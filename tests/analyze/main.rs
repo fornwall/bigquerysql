@@ -81,6 +81,7 @@ mod sink;
 #[path = "../support/stack_budget.rs"]
 mod stack_budget;
 mod star_and_pseudo_columns;
+mod statement_support;
 mod stored_body_reads;
 mod subquery_scope;
 mod subscript_array_struct;
@@ -93,7 +94,6 @@ mod txn;
 mod type_parameters;
 mod type_spelling;
 mod undeclared_parameters;
-mod unported_frontier;
 mod value_table;
 mod vector_search_metadata;
 mod with_clause;
