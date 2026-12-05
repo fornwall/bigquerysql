@@ -54,37 +54,35 @@ fn error_stack_trace_type() -> Type {
 
 static SYSTEM_VARIABLES: LazyLock<Vec<SystemVariable>> = LazyLock::new(|| {
     use SystemVariableSupport::{ReadOnly, ReadOnlyAndAbsentFromTheWriteCatalog, Writable};
-    let rows: Vec<(&'static [&'static str], SystemVariableSupport)> = vec![
-        (&["dataset_id"], Writable(Type::String)),
-        (&["time_zone"], Writable(Type::String)),
-        (&["location"], Writable(Type::String)),
-        (&["query_label"], Writable(Type::String)),
-        (&["reservation"], Writable(Type::String)),
-        (&["project_id"], ReadOnly(Type::String)),
-        (&["session_id"], ReadOnly(Type::String)),
-        (&["last_job_id"], ReadOnly(Type::String)),
-        (&["row_count"], ReadOnly(Type::Int64)),
-        (
+    let variable = |path, support| SystemVariable { path, support };
+    vec![
+        variable(&["dataset_id"], Writable(Type::String)),
+        variable(&["time_zone"], Writable(Type::String)),
+        variable(&["location"], Writable(Type::String)),
+        variable(&["query_label"], Writable(Type::String)),
+        variable(&["reservation"], Writable(Type::String)),
+        variable(&["project_id"], ReadOnly(Type::String)),
+        variable(&["session_id"], ReadOnly(Type::String)),
+        variable(&["last_job_id"], ReadOnly(Type::String)),
+        variable(&["row_count"], ReadOnly(Type::Int64)),
+        variable(
             &["current_job_id"],
             ReadOnlyAndAbsentFromTheWriteCatalog(Type::String),
         ),
-        (&["error", "message"], ReadOnly(Type::String)),
-        (&["error", "statement_text"], ReadOnly(Type::String)),
-        (&["error", "formatted_stack_trace"], ReadOnly(Type::String)),
-        (
+        variable(&["error", "message"], ReadOnly(Type::String)),
+        variable(&["error", "statement_text"], ReadOnly(Type::String)),
+        variable(&["error", "formatted_stack_trace"], ReadOnly(Type::String)),
+        variable(
             &["error", "stack_trace"],
             ReadOnly(error_stack_trace_type()),
         ),
-        (&["script", "job_id"], ReadOnly(Type::String)),
-        (&["script", "creation_time"], ReadOnly(Type::Timestamp)),
-        (&["script", "bytes_processed"], ReadOnly(Type::Int64)),
-        (&["script", "bytes_billed"], ReadOnly(Type::Int64)),
-        (&["script", "slot_ms"], ReadOnly(Type::Int64)),
-        (&["script", "num_child_jobs"], ReadOnly(Type::Int64)),
-    ];
-    rows.into_iter()
-        .map(|(path, support)| SystemVariable { path, support })
-        .collect()
+        variable(&["script", "job_id"], ReadOnly(Type::String)),
+        variable(&["script", "creation_time"], ReadOnly(Type::Timestamp)),
+        variable(&["script", "bytes_processed"], ReadOnly(Type::Int64)),
+        variable(&["script", "bytes_billed"], ReadOnly(Type::Int64)),
+        variable(&["script", "slot_ms"], ReadOnly(Type::Int64)),
+        variable(&["script", "num_child_jobs"], ReadOnly(Type::Int64)),
+    ]
 });
 
 pub fn lookup(path: &[&str]) -> Option<&'static SystemVariable> {
