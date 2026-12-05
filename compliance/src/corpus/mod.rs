@@ -51,23 +51,35 @@ pub fn checkout_root() -> Option<PathBuf> {
     tree.join(".git").exists().then_some(tree)
 }
 
+/// `name` under this repository's root, absolute so that the hint also reads
+/// correctly from a downstream checkout that links this crate by path.
+fn in_repository(name: &str) -> String {
+    ancestors_find(PIN)
+        .and_then(|pin| Some(pin.parent()?.join(name)))
+        .map_or_else(|| name.to_owned(), |path| path.display().to_string())
+}
+
 pub fn missing() -> String {
     format!(
-        "no upstream GoogleSQL checkout. Run `scripts/fetch-googlesql.sh` to \
-         check out the commit pinned in {PIN}, or set \
-         GOOGLESQL_DIR=/path/to/googlesql."
+        "no upstream GoogleSQL checkout. Run `{}` to check out the commit \
+         pinned in {}, or set GOOGLESQL_DIR=/path/to/googlesql.",
+        in_repository("scripts/fetch-googlesql.sh"),
+        in_repository(PIN),
     )
 }
 
-pub fn incomplete() -> &'static str {
+pub fn incomplete() -> String {
+    let fetch = in_repository("scripts/fetch-googlesql.sh");
     if override_dir().is_some() {
-        "GOOGLESQL_DIR points at a checkout without it: point it at a complete \
-         googlesql checkout, or unset it for the tree \
-         `scripts/fetch-googlesql.sh` fetches."
+        format!(
+            "GOOGLESQL_DIR points at a checkout without it: point it at a complete \
+             googlesql checkout, or unset it for the tree `{fetch}` fetches."
+        )
     } else {
-        "The checkout is incomplete — re-run `scripts/fetch-googlesql.sh`, \
-         which repairs it in place from the local objects, or set \
-         GOOGLESQL_DIR=/path/to/googlesql."
+        format!(
+            "The checkout is incomplete — re-run `{fetch}`, which repairs it in \
+             place from the local objects, or set GOOGLESQL_DIR=/path/to/googlesql."
+        )
     }
 }
 

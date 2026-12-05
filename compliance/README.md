@@ -1,7 +1,7 @@
 # bigquerysql-compliance
 
 Scores bigquerysql's parser and analyzer against the corpora GoogleSQL ships
-with itself. Fetch the commit `googlesql.pin` names with
+with itself. Fetch the commit the repository's `googlesql.pin` names with its
 `scripts/fetch-googlesql.sh`, or point `GOOGLESQL_DIR` at a checkout; normal
 runs are offline.
 
