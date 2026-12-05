@@ -42,14 +42,12 @@ from concurrent.futures import ThreadPoolExecutor
 DEFAULT_CACHE = pathlib.Path.home() / ".cache/smallquery-bq-oracle/replies.jsonl"
 DEFAULT_PROJECT = "bigquerytest-503519"
 PROJECT = DEFAULT_PROJECT
-ENDPOINT = f"https://bigquery.googleapis.com/bigquery/v2/projects/{PROJECT}/queries"
 
 
 def use_project(project):
     """Point every request in this run at `project`."""
-    global PROJECT, ENDPOINT
+    global PROJECT
     PROJECT = project
-    ENDPOINT = f"https://bigquery.googleapis.com/bigquery/v2/projects/{PROJECT}/queries"
 
 
 # Measured account-layer replies; false positives would discard semantic evidence.
@@ -131,16 +129,24 @@ def canonical_default_dataset(spec):
     return spec if len(parts) == 2 else f"{PROJECT}.{spec}"
 
 
+# Passed as `use_legacy_sql` to leave the field off the request.
+ABSENT = object()
+
+
+def dataset_reference(default_dataset):
+    project, _, dataset = default_dataset.partition(".")
+    return {"datasetId": dataset, "projectId": project}
+
+
 def request_body(sql, dry, default_dataset, use_legacy_sql=False):
-    """Build a request, with `ABSENT` omitting `useLegacySql`."""
-    body = {"query": sql, "useLegacySql": use_legacy_sql, "dryRun": dry}
-    if use_legacy_sql is ABSENT:
-        del body["useLegacySql"]
+    """A `jobs.query` request body."""
+    body = {"query": sql, "dryRun": dry}
+    if use_legacy_sql is not ABSENT:
+        body["useLegacySql"] = use_legacy_sql
     if not dry:
         body["timeoutMs"] = 120000
     if default_dataset:
-        project, _, dataset = default_dataset.partition(".")
-        body["defaultDataset"] = {"datasetId": dataset, "projectId": project}
+        body["defaultDataset"] = dataset_reference(default_dataset)
     return body
 
 
@@ -370,16 +376,45 @@ def refused_replays(refusals):
     )
 
 
+def api(path, upload=False):
+    """The URL of a v2 REST `path`, in which `%s` stands for the run's project."""
+    return (
+        f"https://bigquery.googleapis.com/{'upload/' if upload else ''}bigquery/v2/"
+        + path.replace("%s", PROJECT)
+    )
+
+
+def send(token, method, url, body=None, content_type="application/json"):
+    """The open response to one authorized request; an error status raises
+    `HTTPError`. `body` is JSON to encode, or bytes to send as they are."""
+    headers = {"Authorization": f"Bearer {token}"}
+    data = None
+    if body is not None:
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    return urllib.request.urlopen(request, timeout=180)
+
+
+def whole_reply(token, method, url, body=None, content_type="application/json"):
+    """The reply to one request as the service sent it, an error's included;
+    nothing is read out of it here."""
+    try:
+        with send(token, method, url, body, content_type) as response:
+            text = response.read()
+            return json.loads(text) if text else {"httpStatus": response.status, "body": ""}
+    except urllib.error.HTTPError as e:
+        try:
+            return json.load(e)
+        except Exception:
+            return {"httpStatus": e.code, "body": "no JSON error body"}
+
+
 def post(token, sql, dry, default_dataset):
     """Return `(error, complete rows, affected DML rows)`; refuse partial results."""
-    request = urllib.request.Request(
-        ENDPOINT,
-        data=json.dumps(request_body(sql, dry, default_dataset)).encode(),
-        method="POST",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
+    body = request_body(sql, dry, default_dataset)
     try:
-        with urllib.request.urlopen(request, timeout=180) as response:
+        with send(token, "POST", api("projects/%s/queries"), body) as response:
             if dry:
                 return None, None, None
             payload = json.load(response)
@@ -424,14 +459,9 @@ def post(token, sql, dry, default_dataset):
 
 def dry_run_envelope(token, sql, default_dataset):
     """Return an uncached dry-run HTTP error envelope."""
-    request = urllib.request.Request(
-        ENDPOINT,
-        data=json.dumps(request_body(sql, True, default_dataset)).encode(),
-        method="POST",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
+    body = request_body(sql, True, default_dataset)
     try:
-        with urllib.request.urlopen(request, timeout=180):
+        with send(token, "POST", api("projects/%s/queries"), body):
             return 200, "", "", ""
     except urllib.error.HTTPError as e:
         try:
@@ -458,9 +488,8 @@ def raw_reply(
     use_legacy_sql=False,
     query_config=None,
 ):
-    """The whole `jobs.query` response body for `sql`, as the service sent it.
+    """The whole `jobs.query` response body for `sql`.
 
-    Success body and error body both; nothing is read out of it here.
     `job_creation_mode` asks for the stateless (`JOB_CREATION_OPTIONAL`) reply,
     a `timeout_ms` of 0 for the incomplete one, and `format_options` is the
     only way to ask what `useInt64Timestamp` and `timestampOutputFormat` do.
@@ -474,23 +503,7 @@ def raw_reply(
         body["formatOptions"] = format_options
     if query_config:
         body.update(query_config)
-    request = urllib.request.Request(
-        ENDPOINT,
-        data=json.dumps(body).encode(),
-        method="POST",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as e:
-        try:
-            return json.load(e)
-        except Exception:
-            return {"httpStatus": e.code, "body": "no JSON error body"}
-
-
-ABSENT = object()
+    return whole_reply(token, "POST", api("projects/%s/queries"), body)
 
 
 def jobs_insert_dry_run(
@@ -523,46 +536,20 @@ def jobs_insert_dry_run(
         query["queryParameters"] = query_parameters
     if query_config:
         query.update(query_config)
-    configuration = {"query": query, "dryRun": True}
     if default_dataset:
-        project, _, dataset = default_dataset.partition(".")
-        configuration["query"]["defaultDataset"] = {"datasetId": dataset, "projectId": project}
-    request = urllib.request.Request(
-        f"https://bigquery.googleapis.com/bigquery/v2/projects/{PROJECT}/jobs",
-        data=json.dumps({"configuration": configuration}).encode(),
-        method="POST",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as e:
-        try:
-            return json.load(e)
-        except Exception:
-            return {"httpStatus": e.code, "body": "no JSON error body"}
+        query["defaultDataset"] = dataset_reference(default_dataset)
+    job = {"configuration": {"query": query, "dryRun": True}}
+    return whole_reply(token, "POST", api("projects/%s/jobs"), job)
 
 
 def rest_get(token, path):
-    """One `GET` on the v2 REST API, body and all, for a path under
-    `https://bigquery.googleapis.com/bigquery/v2/`.
+    """One `GET` on the v2 REST API, body and all.
 
     `tabledata.list` and `getQueryResults` bind their `formatOptions` and
     paging through a different layer than `jobs.query`, so what one refuses
-    says nothing about another. A `%s` in the path becomes the run's project.
+    says nothing about another.
     """
-    url = "https://bigquery.googleapis.com/bigquery/v2/" + path.replace("%s", PROJECT)
-    request = urllib.request.Request(
-        url, method="GET", headers={"Authorization": f"Bearer {token}"}
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as e:
-        try:
-            return json.load(e)
-        except Exception:
-            return {"httpStatus": e.code, "body": "no JSON error body"}
+    return whole_reply(token, "GET", api(path))
 
 
 def named_ids(path, body):
@@ -629,24 +616,7 @@ def write_refusal(method, path, body):
 
 def rest_write(token, method, path, body):
     """One mutating request on the v2 REST API, and the reply verbatim."""
-    url = "https://bigquery.googleapis.com/bigquery/v2/" + path.replace("%s", PROJECT)
-    headers = {"Authorization": f"Bearer {token}"}
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers["Content-Type"] = "application/json"
-    request = urllib.request.Request(url, data=data, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            text = response.read()
-            if not text:
-                return {"httpStatus": response.status, "body": ""}
-            return json.loads(text)
-    except urllib.error.HTTPError as e:
-        try:
-            return json.load(e)
-        except Exception:
-            return {"httpStatus": e.code, "body": "no JSON error body"}
+    return whole_reply(token, method, api(path), body)
 
 
 def upload_load(token, path, metadata, data):
@@ -659,25 +629,8 @@ def upload_load(token, path, metadata, data):
         + data
         + f"\r\n--{boundary}--\r\n".encode()
     )
-    request = urllib.request.Request(
-        "https://bigquery.googleapis.com/upload/bigquery/v2/"
-        + path.replace("%s", PROJECT)
-        + "?uploadType=multipart",
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": f"multipart/related; boundary={boundary}",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        try:
-            return json.load(error)
-        except Exception:
-            return {"httpStatus": error.code, "body": "no JSON error body"}
+    url = api(path, upload=True) + "?uploadType=multipart"
+    return whole_reply(token, "POST", url, body, f"multipart/related; boundary={boundary}")
 
 
 def make_cached_dry_run(token, cache, default_dataset):

@@ -471,6 +471,64 @@ class AWriteIsCachedByMethodPathAndBody(unittest.TestCase):
         )
 
 
+class WholeRepliesAreTheServiceBodies(unittest.TestCase):
+    """`raw`, `job`, `rest` and `rest-write` print what the service sent."""
+
+    def send(self, reply):
+        sent = []
+
+        def urlopen(request, timeout):
+            sent.append(request)
+            if isinstance(reply, Exception):
+                raise reply
+            return io.BytesIO(reply)
+
+        return sent, replaced(oracle.urllib.request, "urlopen", urlopen)
+
+    def test_each_mode_reaches_its_endpoint_in_the_runs_project(self):
+        self.addCleanup(oracle.use_project, oracle.PROJECT)
+        oracle.use_project("smallquery-billing")
+        v2 = "https://bigquery.googleapis.com/bigquery/v2/projects/smallquery-billing/"
+        for call, method, url, body in (
+            (lambda: oracle.raw_reply("token", "SELECT 1", True, "", None, None, None),
+             "POST", v2 + "queries", {"query": "SELECT 1", "dryRun": True, "useLegacySql": False}),
+            (lambda: oracle.jobs_insert_dry_run("token", "SELECT 1", "p.d"), "POST", v2 + "jobs",
+             {"configuration": {"dryRun": True, "query": {
+                 "query": "SELECT 1", "useLegacySql": False,
+                 "defaultDataset": {"projectId": "p", "datasetId": "d"}}}}),
+            (lambda: oracle.rest_get("token", "projects/%s/jobs/j"), "GET", v2 + "jobs/j", None),
+            (lambda: oracle.rest_write("token", "DELETE", "projects/%s/datasets/sq_run_x", None),
+             "DELETE", v2 + "datasets/sq_run_x", None),
+        ):
+            with self.subTest(url=url):
+                sent, patch = self.send(b'{"kind": "reply"}')
+                with patch:
+                    self.assertEqual(call(), {"kind": "reply"})
+                (request,) = sent
+                self.assertEqual((request.get_method(), request.full_url), (method, url))
+                self.assertEqual(request.get_header("Authorization"), "Bearer token")
+                self.assertEqual(None if request.data is None else json.loads(request.data), body)
+
+    def test_an_error_body_is_the_reply_and_an_unreadable_one_is_named(self):
+        for payload, reply in (
+            (b'{"error": {"code": 404}}', {"error": {"code": 404}}),
+            (b"gateway error", {"httpStatus": 404, "body": "no JSON error body"}),
+        ):
+            error = oracle.urllib.error.HTTPError("https://x", 404, "", {}, io.BytesIO(payload))
+            _, patch = self.send(error)
+            with patch:
+                self.assertEqual(oracle.rest_get("token", "projects/%s/jobs/j"), reply)
+
+    def test_an_empty_success_body_is_named(self):
+        response = io.BytesIO(b"")
+        response.status = 204
+        with replaced(oracle.urllib.request, "urlopen", lambda request, timeout: response):
+            self.assertEqual(
+                oracle.rest_write("token", "DELETE", "projects/%s/datasets/sq_run_x", None),
+                {"httpStatus": 204, "body": ""},
+            )
+
+
 class LoadUploadsPreserveTheQuestion(unittest.TestCase):
     def metadata(self, dataset="sq_scratch"):
         return {"configuration": {"load": {"destinationTable": {
