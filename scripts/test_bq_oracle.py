@@ -280,6 +280,64 @@ class VerdictAgreesWithItsEvidence(unittest.TestCase):
         self.assertEqual(asked, ["SELECT 1", self.probe("SELECT 1")])
 
 
+class ATruncationIsReadWithoutAProbe(unittest.TestCase):
+    """`rejected_at_end_of_input` answers without a probe, so its position
+    arithmetic must land where the service's parser ran out of input."""
+
+    # Measured against bigquerytest-503519; both replies are evidence rows in
+    # compliance/data/parser/bigquery_verified.txt.
+    MEASURED = (
+        ("update T\n", "Syntax error: Unexpected end of script at [1:9]"),
+        (
+            "GRAPH my.graph.name\nMATCH (n:Person) -[e1]-> (m:Person)\nWHERE n.id = 1\n"
+            "LET score = e.val\nRETURN m, score\nNEXT\nMATCH (m) -[e2]-> (k:Person)\n"
+            "LET score2 = score + e2.val\nFILTER score2 > 100\n",
+            "Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or "
+            "keyword SET but got end of script at [9:20]",
+        ),
+    )
+
+    def test_measured_truncations_end_where_the_service_reported_them(self):
+        for sql, reply in self.MEASURED:
+            with self.subTest(reply=reply):
+                self.assertEqual(oracle.end_position(sql), oracle.reported_position(reply))
+                self.assertEqual(oracle.rejected_at_end_of_input(sql, reply), "yes")
+
+    def test_end_position_follows_upstreams_column_arithmetic(self):
+        for sql, position in (
+            ("", (1, 1)),
+            ("SELECT 1", (1, 9)),
+            ("SELECT 1 \t\r\n \n", (1, 9)),
+            ("SELECT\n1", (2, 2)),
+            ("SELECT\r\n1", (2, 2)),
+            ("SELECT\r1", (2, 2)),
+            ("\tx", (1, 10)),
+            ("1234567\tx", (1, 10)),
+            ("12345678\tx", (1, 18)),
+            # A column per code point, not per UTF-8 byte or UTF-16 unit.
+            ("SELECT '\u00e9\U00010348'", (1, 12)),
+        ):
+            self.assertEqual(oracle.end_position(sql), position, repr(sql))
+
+    def test_only_a_parser_error_naming_end_of_input_at_the_end_is_a_truncation(self):
+        sql = "SELECT 1 +"
+        for eoi in oracle.END_OF_INPUT:
+            for reply in (f"Syntax error: Unexpected {eoi} at [1:11]",
+                          f'Syntax error: Expected ")" but got {eoi} at [1:11]'):
+                self.assertEqual(oracle.rejected_at_end_of_input(sql, reply), "yes", reply)
+        for reply, answer in (
+            (None, "no"),
+            ("Syntax error: Unexpected keyword FROM at [1:11]", "no"),
+            # The probe's own reply names end of input as what was expected.
+            ('Syntax error: Expected end of input but got "@@" at [1:11]', "no"),
+            # Not the parser's error reporting, though it reads like it.
+            ("Invalid query: Unexpected end of script at [1:11]", "no"),
+            ("Syntax error: Unexpected end of script at [1:3]", "unconfirmed"),
+            ("Syntax error: Unexpected end of script", "unconfirmed"),
+        ):
+            self.assertEqual(oracle.rejected_at_end_of_input(sql, reply), answer, reply)
+
+
 class LedgerHeaderNamesEveryVerdictItWrites(unittest.TestCase):
     def test_no_verdict_is_written_that_the_header_does_not_explain(self):
         for label in ("ACCEPTS", "ERROR: ", "POST_PARSE ERROR:", "ACCOUNT", "VALUE ", "DML "):
