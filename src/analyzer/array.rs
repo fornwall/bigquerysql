@@ -44,6 +44,7 @@ impl Analyzer<'_> {
             ast::TablePathBase::Path(path) => self
                 .path_starts_from_preceding_scan(path, scope)
                 .then_some(ArraySource::FieldPath(path)),
+            ast::TablePathBase::StringLiteral(_) => None,
         }
     }
 

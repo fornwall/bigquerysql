@@ -23336,6 +23336,21 @@ Unsupported combination of table operators. The only allowed combination is PIVO
 == analyze::table_name_and_sample::bigquery_tablesample_restrictions_are_measured_and_ordered :: CREATE TABLE sampled PARTITION BY x AS SELECT x FROM t TABLESAMPLE RESERVOIR (1 ROWS)
 Unsupported sampling method RESERVOIR for TABLESAMPLE.
 
+== analyze::table_name_and_sample::a_string_literal_table_parses_and_is_refused_at_its_literal :: SELECT * FROM 'a.csv' AS t
+ERROR: String literal table references are not supported [at 1:15]
+
+== analyze::table_name_and_sample::a_string_literal_table_is_refused_ahead_of_a_missing_table :: SELECT * FROM no_such_table, 'a.csv'
+ERROR: String literal table references are not supported [at 1:30]
+
+== analyze::table_name_and_sample::a_string_literal_table_is_refused_ahead_of_resolution_errors :: SELECT undefined_fn(), (SELECT 1 FROM 'a.csv')
+ERROR: String literal table references are not supported [at 1:39]
+
+== analyze::table_name_and_sample::a_from_clause_literal_is_refused_ahead_of_one_in_the_select_list :: SELECT (SELECT 1 FROM 'b.csv') AS y FROM 'a.csv'
+ERROR: String literal table references are not supported [at 1:42]
+
+== analyze::table_name_and_sample::a_merge_source_literal_is_refused_like_a_from_item :: MERGE t USING 'source.csv' ON t.a = source.a WHEN MATCHED THEN DELETE
+ERROR: String literal table references are not supported [at 1:15]
+
 == analyze::temporal_literal::a_decimal_literal_names_the_word_the_query_wrote :: SELECT NUMERIC 'abc'
 ERROR: Invalid NUMERIC literal: "abc" [at 1:8]
 

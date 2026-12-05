@@ -149,6 +149,13 @@ impl<'a> Node<'a> {
         self.table_paths(relation_arguments).catalog
     }
 
+    /// The first string literal naming a table under this node, in the order the service
+    /// extracts table names: WITH entries, then each SELECT's FROM clause ahead of its other
+    /// clauses.
+    pub(crate) fn first_string_literal_table(self) -> Option<&'a Expr> {
+        self.table_paths(&[]).literals.first().copied()
+    }
+
     /// Table paths under this node that name no catalog object: references to
     /// a CTE and paths rooted in a range variable in scope, such as `t.arr`.
     pub fn local_table_paths(self) -> Vec<&'a PathExpression> {
@@ -170,6 +177,7 @@ impl<'a> Node<'a> {
         let mut scopes = vec![scope];
         let mut paths = Vec::new();
         let mut local = Vec::new();
+        let mut literals = Vec::new();
         let mut stack = vec![Action::Visit(self, 0)];
         let mut children = Vec::new();
         while let Some(action) = stack.pop() {
@@ -267,6 +275,10 @@ impl<'a> Node<'a> {
                             }
                             Some(path)
                         }
+                        TablePathBase::StringLiteral(literal) => {
+                            literals.push(&**literal);
+                            None
+                        }
                         TablePathBase::Unnest(_) => None,
                     };
                     if let Some(name) = alias_name(table.alias.as_ref(), table_path) {
@@ -297,6 +309,7 @@ impl<'a> Node<'a> {
         TablePaths {
             catalog: paths,
             local,
+            literals,
         }
     }
 }
@@ -304,6 +317,7 @@ impl<'a> Node<'a> {
 struct TablePaths<'a> {
     catalog: Vec<CatalogTablePath<'a>>,
     local: Vec<&'a PathExpression>,
+    literals: Vec<&'a Expr>,
 }
 
 fn push_with_entries<'a>(

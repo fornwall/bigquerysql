@@ -216,6 +216,8 @@ pub enum TablePathBase {
     Path(PathExpression),
     /// `UNNEST(array)`.
     Unnest(Box<UnnestExpression>),
+    /// A string literal naming a table, as in `FROM 'a.csv'`, which BigQuery parses and refuses.
+    StringLiteral(Box<Expr>),
 }
 
 impl TablePathBase {
@@ -224,11 +226,16 @@ impl TablePathBase {
         match self {
             TablePathBase::Path(p) => p.span,
             TablePathBase::Unnest(u) => u.span,
+            TablePathBase::StringLiteral(literal) => literal.span(),
         }
     }
 }
 
-dump_delegating!(TablePathBase { Path, Unnest });
+dump_delegating!(TablePathBase {
+    Path,
+    Unnest,
+    StringLiteral
+});
 
 node! {
     /// A table name or `UNNEST(...)` in `FROM`, with its hint, alias, `WITH OFFSET`,

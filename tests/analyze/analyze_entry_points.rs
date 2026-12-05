@@ -479,3 +479,21 @@ fn tables_looked_up_before_analysis_are_a_reading_statements_paths() {
         assert!(looked_up(sql).is_empty(), "for `{sql}`");
     }
 }
+
+#[test]
+fn the_service_entry_points_refuse_a_string_literal_table_before_any_lookup() {
+    // BigQuery, 2026-12-05: `SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF 1, 'a.csv'`
+    // answers at the literal; without it, the snapshot time is refused as no TIMESTAMP.
+    let sql = "SELECT * FROM ds.missing FOR SYSTEM_TIME AS OF 1, 'a.csv'";
+    let stmt = parse(sql).expect("parses");
+    let options = AnalyzeOptions::default();
+    let refusal = "String literal table references are not supported at [1:51]";
+    let request =
+        bigquerysql::service::analyze_request(ParsedIn::new(&stmt, sql), &catalog(), &options)
+            .unwrap_err();
+    assert_eq!(request.bigquery_string(), refusal);
+    let routing =
+        bigquerysql::service::read_snapshot_times(ParsedIn::new(&stmt, sql), &catalog(), &options)
+            .unwrap_err();
+    assert_eq!(routing.bigquery_string(), refusal);
+}

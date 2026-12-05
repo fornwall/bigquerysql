@@ -61,10 +61,10 @@ pub const OVERRIDE_CENSUS: &[Excuse] = &[
     Excuse { cases: 20, why: "gate error for ALLOW_DASHES_IN_TABLE_NAME (BigQuery has it)" },
     Excuse { cases: 22, why: "+SPANNER_LEGACY_DDL (BigQuery lacks)" },
     Excuse { cases: 23, why: "the DELETE USING clause (newer than the service's parser)" },
+    Excuse { cases: 27, why: "+ALLOW_SLASH_PATHS, +FOR_UPDATE (BigQuery lacks)" },
     Excuse { cases: 35, why: "gate error for PIPES (BigQuery has it)" },
     Excuse { cases: 37, why: "+FOR_UPDATE (BigQuery lacks)" },
     Excuse { cases: 42, why: "macro expansion" },
-    Excuse { cases: 77, why: "+ALLOW_SLASH_PATHS, +FOR_UPDATE (BigQuery lacks)" },
     Excuse { cases: 77, why: "ALIGN reserved differently" },
 ];
 

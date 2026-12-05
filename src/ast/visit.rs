@@ -379,7 +379,7 @@ visit_nodes! {
             Value {},
         },
         TablePathBase {
-            [Path(PathExpression), Unnest(UnnestExpression)]
+            [Path(PathExpression), Unnest(UnnestExpression), StringLiteral(Expr)]
         },
         TypeKind {
             [Simple(PathExpression), Array(Type), Struct([StructField]), Range(Type)]
@@ -431,7 +431,7 @@ impl<'a> Node<'a> {
         match self {
             Node::TablePathExpression(table) => match &table.base {
                 TablePathBase::Path(path) => Some(path),
-                TablePathBase::Unnest(_) => None,
+                TablePathBase::Unnest(_) | TablePathBase::StringLiteral(_) => None,
             },
             Node::InsertStatement(stmt) => super::catalog_paths::path(&stmt.target),
             Node::DeleteStatement(stmt) => super::catalog_paths::path(&stmt.target),

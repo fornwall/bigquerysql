@@ -7,7 +7,8 @@ use crate::catalog::{Catalog, StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result};
 use crate::options::AnalyzeOptions;
 use crate::product::tables_before_analysis::{
-    ReadingStatement, TablesLookedUpFirst, tables_looked_up_before_analysis,
+    ReadingStatement, TablesLookedUpFirst, string_literal_table_answers_first,
+    tables_looked_up_before_analysis,
 };
 use crate::resolved as r;
 use std::sync::Arc;
@@ -130,6 +131,16 @@ pub(crate) fn read_snapshot_times_before_ids(
     if matches!(stmt.kind, ast::StatementKind::CreateProcedure(_)) {
         return Ok(());
     }
+    read_statement_snapshot_times(stmt, src, catalog, analyze_options)
+        .map_err(|error| string_literal_table_answers_first(stmt, src, error))
+}
+
+fn read_statement_snapshot_times(
+    stmt: &ast::Statement,
+    src: &str,
+    catalog: &dyn Catalog,
+    analyze_options: &AnalyzeOptions,
+) -> Result<()> {
     if let ast::StatementKind::CreateTable(create) = &stmt.kind {
         super::ddl::refuse_malformed_created_table_name(create)
             .map_err(|error| error.with_source(src))?;

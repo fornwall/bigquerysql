@@ -1,4 +1,6 @@
 use crate::ast;
+use crate::ast::visit::Node;
+use crate::error::Error;
 use crate::product::ddl_option::OptionSite;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +15,36 @@ pub(crate) struct TablesLookedUpFirst<'a> {
     pub(crate) statement: ReadingStatement,
     pub(crate) query: &'a ast::Query,
     pub(crate) recursive_self_reference: Option<&'a ast::PathExpression>,
+}
+
+/// BigQuery extracts the table names a statement reads before it analyzes the statement, and
+/// refuses there the first string literal standing for a table. The resolver refuses each such
+/// literal it reaches, so only a failing statement can hold one; its first literal then answers
+/// ahead of `failure`.
+pub(crate) fn string_literal_table_answers_first(
+    stmt: &ast::Statement,
+    src: &str,
+    failure: Error,
+) -> Error {
+    let quoted = stmt
+        .span
+        .text(src)
+        .bytes()
+        .any(|byte| matches!(byte, b'\'' | b'"'));
+    if !quoted {
+        return failure;
+    }
+    match Node::Statement(stmt).first_string_literal_table() {
+        Some(literal) => string_literal_table(literal).with_source(src),
+        None => failure,
+    }
+}
+
+pub(crate) fn string_literal_table(literal: &ast::Expr) -> Error {
+    Error::feature_not_enabled(
+        Some(literal.span()),
+        "String literal table references are not supported",
+    )
 }
 
 pub(crate) fn tables_looked_up_before_analysis(

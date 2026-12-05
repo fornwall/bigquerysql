@@ -40,7 +40,7 @@ impl Parser<'_> {
         if self.at_reserved(kw!("unnest")) {
             return self.parse_unnest_table_path_expression();
         }
-        self.parse_table_path_expression_from_name(false)
+        self.parse_table_name_or_literal(false)
     }
 
     fn parse_merge_when_clause_list(&mut self) -> Result<MergeWhenClauseList> {

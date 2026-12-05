@@ -28,6 +28,9 @@ impl Analyzer<'_> {
                     &outer,
                 );
             }
+            ast::TablePathBase::StringLiteral(literal) => {
+                return Err(crate::product::tables_before_analysis::string_literal_table(literal));
+            }
             ast::TablePathBase::Path(path) => path,
         };
         if self.path_starts_from_preceding_scan(path, &outer) {

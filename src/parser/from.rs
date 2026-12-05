@@ -112,7 +112,7 @@ impl Parser<'_> {
             return self.parse_if_tvf_operand();
         }
 
-        self.parse_table_path_expression_from_name(true)
+        self.parse_table_name_or_literal(true)
     }
 
     pub(super) fn parse_unnest_table_path_expression(&mut self) -> Result<TableExpr> {
@@ -127,10 +127,11 @@ impl Parser<'_> {
         )))
     }
 
-    pub(super) fn parse_table_path_expression_from_name(
-        &mut self,
-        allow_tvf: bool,
-    ) -> Result<TableExpr> {
+    pub(super) fn parse_table_name_or_literal(&mut self, allow_tvf: bool) -> Result<TableExpr> {
+        if self.at_string_literal() {
+            let literal = self.parse_string_literal()?;
+            return self.finish_table_path(TablePathBase::StringLiteral(Box::new(literal)));
+        }
         let path = match self.parse_leading_name()? {
             LeadingName::Plain(first) => {
                 let path = self.continue_path_expression_deferring_dot(first);
