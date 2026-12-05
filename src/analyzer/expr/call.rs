@@ -636,19 +636,9 @@ impl Analyzer<'_> {
         call: &WrittenCall<'_>,
         resolved_args: functions::BoundCall<'_, special_args::ArgumentSpans<'_>>,
     ) -> Result<r::Expr> {
-        let input = call.args.input().with_named_opt(&resolved_args.named);
-        functions::match_analytic_call(
-            functions::Call {
-                function,
-                written_name: call.name,
-                args: resolved_args.args,
-                arg_span: &|index| resolved_args.spans.at(index),
-                span: call.span,
-                env: self.fold_env(),
-                input,
-            },
-            call.distinct,
-        )?;
+        self.with_builtin_call(function, call, resolved_args, |bound| {
+            functions::match_analytic_call(bound, call.distinct)
+        })?;
         Err(functions::analytic_called_without_over(
             call.name, call.span,
         ))
@@ -660,20 +650,30 @@ impl Analyzer<'_> {
         call: WrittenCall<'_>,
         resolved_args: functions::BoundCall<'_, special_args::ArgumentSpans<'_>>,
     ) -> Result<r::Expr> {
-        let input = call.args.input().with_named_opt(&resolved_args.named);
-        let resolved = functions::resolve_builtin_call(
-            functions::Call {
-                function,
-                written_name: call.name,
-                args: resolved_args.args,
-                arg_span: &|index| resolved_args.spans.at(index),
-                span: call.span,
-                env: self.fold_env(),
-                input,
-            },
-            call.error_mode,
-        )?;
+        let resolved = self.with_builtin_call(function, &call, resolved_args, |bound| {
+            functions::resolve_builtin_call(bound, call.error_mode)
+        })?;
         attach_call_hints(resolved, call.hint_list)
+    }
+
+    /// Hands `finish` the builtin call that `call` writes with `resolved_args`.
+    fn with_builtin_call<T>(
+        &self,
+        function: BuiltinFunction,
+        call: &WrittenCall<'_>,
+        resolved_args: functions::BoundCall<'_, special_args::ArgumentSpans<'_>>,
+        finish: impl FnOnce(functions::Call<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let functions::BoundCall { args, spans, named } = resolved_args;
+        finish(functions::Call {
+            function,
+            written_name: call.name,
+            args,
+            arg_span: &|index| spans.at(index),
+            span: call.span,
+            env: self.fold_env(),
+            input: call.args.input().with_named_opt(&named),
+        })
     }
 
     fn resolve_user_analytic_without_over(
