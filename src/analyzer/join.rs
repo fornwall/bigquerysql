@@ -211,15 +211,13 @@ impl Analyzer<'_> {
                 let expr = self.resolve_on_condition(expr, *span, &kind, &scope)?;
                 (scope, expr, Vec::new())
             }
-            Some(ast::JoinCondition::Using { columns, span }) => self.join_on_using_columns(
-                columns,
-                *span,
-                &mut left_scan,
-                &mut right_scan,
-                left_scope,
-                right_scope,
-                kind.resolved,
-            )?,
+            Some(ast::JoinCondition::Using { columns, span }) => {
+                let using =
+                    self.resolve_using(columns, left_scope, right_scope, kind.resolved, *span)?;
+                take_and_wrap_using_fields(&mut left_scan, using.left_fields);
+                take_and_wrap_using_fields(&mut right_scan, using.right_fields);
+                (using.scope, Some(using.join_expr), using.full_join_columns)
+            }
             None => {
                 let scope =
                     merge_scopes(left_scope, right_scope, &[], alias_location(&join.right))?
@@ -247,24 +245,7 @@ impl Analyzer<'_> {
         Ok((super::wrap_in_project(scan, full_join_columns), scope))
     }
 
-    #[expect(clippy::too_many_arguments)]
     #[inline(never)]
-    fn join_on_using_columns(
-        &mut self,
-        columns: &[ast::Identifier],
-        span: Span,
-        left_scan: &mut r::Scan,
-        right_scan: &mut r::Scan,
-        left_scope: Scope,
-        right_scope: Scope,
-        join_type: r::JoinType,
-    ) -> Result<(Scope, Option<r::Expr>, Vec<r::ComputedColumn>)> {
-        let using = self.resolve_using(columns, left_scope, right_scope, join_type, span)?;
-        take_and_wrap_using_fields(left_scan, using.left_fields);
-        take_and_wrap_using_fields(right_scan, using.right_fields);
-        Ok((using.scope, Some(using.join_expr), using.full_join_columns))
-    }
-
     fn resolve_using(
         &mut self,
         names: &[ast::Identifier],
