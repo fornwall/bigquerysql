@@ -44,6 +44,78 @@ enum DeclarationKind {
     Procedure,
 }
 
+/// The language a CREATE FUNCTION is written in, refusing a body and
+/// LANGUAGE clause that do not agree.
+fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<String> {
+    let language = stmt.language.as_ref();
+    let sql_body = match &stmt.body {
+        Some(ast::FunctionBody::Sql(sql)) => Some(sql),
+        Some(ast::FunctionBody::Query(_)) => {
+            return Err(Error::unsupported(
+                "a query body on CREATE FUNCTION (the grammar admits one only for the table \
+                 form)",
+            ));
+        }
+        Some(ast::FunctionBody::Code(_)) | None => None,
+    };
+    if language.is_none() && sql_body.is_none() {
+        return Err(Error::invalid_clause(
+            Some(stmt.span),
+            "Function must specify LANGUAGE or have a SQL body in parentheses",
+        ));
+    }
+    if language.is_some()
+        && let Some(sql) = sql_body
+    {
+        if matches!(
+            sql.expression.unparenthesized(),
+            ast::Expr::StringLiteral { .. }
+        ) {
+            return Err(Error::invalid_clause(
+                Some(sql.span),
+                "Function body should not be enclosed in ( ) for non-SQL functions",
+            ));
+        }
+        return Err(Error::invalid_clause(
+            Some(stmt.span),
+            "Function cannot specify a LANGUAGE and include a SQL body",
+        ));
+    }
+    let Some(language) = language.filter(|_| sql_body.is_none()) else {
+        return Ok("SQL".to_string());
+    };
+    if stmt.returns.is_none() {
+        return Err(Error::invalid_clause(
+            Some(stmt.span),
+            "Non-SQL functions must specify a return type",
+        ));
+    }
+    if language.name.eq_ignore_ascii_case("SQL") {
+        return Err(Error::invalid_clause(
+            Some(language.span),
+            "To write SQL functions, omit the LANGUAGE clause and write the function body \
+             using 'AS (expression)'",
+        ));
+    }
+    Ok(language.name.clone())
+}
+
+fn scalar_signature_argument(argument: &FunctionArgument) -> r::ScalarFunctionSignatureArgument {
+    r::ScalarFunctionSignatureArgument {
+        name: argument.name.clone(),
+        is_not_aggregate: argument.argument_kind == r::ArgumentKind::NotAggregate,
+        ty: match &argument.kind {
+            FunctionArgumentKind::Scalar(ty) => {
+                r::ScalarFunctionSignatureType::Concrete(ty.clone())
+            }
+            FunctionArgumentKind::AnyType => r::ScalarFunctionSignatureType::AnyType,
+            FunctionArgumentKind::AnyTable | FunctionArgumentKind::Relation { .. } => {
+                unreachable!("a relation argument is refused before a scalar signature is built")
+            }
+        },
+    }
+}
+
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn coerce_to_declared_return_type(
         &mut self,
@@ -98,68 +170,15 @@ impl Analyzer<'_> {
             None => None,
         };
 
-        let language = stmt.language.as_ref();
-        let body = stmt.body.as_ref();
-        let sql_body = match body {
+        let sql_body = match &stmt.body {
             Some(ast::FunctionBody::Sql(sql)) => Some(sql),
             _ => None,
         };
-        let code_literal = match body {
+        let code_literal = match &stmt.body {
             Some(ast::FunctionBody::Code(code)) => Some(code),
             _ => None,
         };
-        if let Some(ast::FunctionBody::Query(_)) = body {
-            return Err(Error::unsupported(
-                "a query body on CREATE FUNCTION (the grammar admits one only for the table \
-                 form)",
-            ));
-        }
-
-        if language.is_none() && sql_body.is_none() {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "Function must specify LANGUAGE or have a SQL body in parentheses",
-            ));
-        }
-        if language.is_some()
-            && let Some(sql) = sql_body
-        {
-            if matches!(
-                sql.expression.unparenthesized(),
-                ast::Expr::StringLiteral { .. }
-            ) {
-                return Err(Error::invalid_clause(
-                    Some(sql.span),
-                    "Function body should not be enclosed in ( ) for non-SQL functions",
-                ));
-            }
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "Function cannot specify a LANGUAGE and include a SQL body",
-            ));
-        }
-        let is_sql_function = sql_body.is_some();
-        if !is_sql_function && !has_explicit_return_type {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "Non-SQL functions must specify a return type",
-            ));
-        }
-        let language_string = match (&language, is_sql_function) {
-            (_, true) => "SQL".to_string(),
-            (Some(name), false) => name.name.clone(),
-            (None, false) => unreachable!(
-                "a function with neither a LANGUAGE clause nor a SQL body is refused above"
-            ),
-        };
-        if !is_sql_function && language_string.eq_ignore_ascii_case("SQL") {
-            let language = language.expect("only a LANGUAGE clause can spell the language SQL");
-            return Err(Error::invalid_clause(
-                Some(language.span),
-                "To write SQL functions, omit the LANGUAGE clause and write the function body \
-                 using 'AS (expression)'",
-            ));
-        }
+        let language_string = scalar_function_language(stmt)?;
 
         if let Some(sql) = sql_body {
             reject_query_parameter_in_body(
@@ -255,25 +274,7 @@ impl Analyzer<'_> {
             has_explicit_return_type,
             return_type,
             signature: r::ScalarFunctionSignature {
-                arguments: arguments
-                    .iter()
-                    .map(|a| r::ScalarFunctionSignatureArgument {
-                        name: a.name.clone(),
-                        is_not_aggregate: a.argument_kind == r::ArgumentKind::NotAggregate,
-                        ty: match &a.kind {
-                            FunctionArgumentKind::Scalar(ty) => {
-                                r::ScalarFunctionSignatureType::Concrete(ty.clone())
-                            }
-                            FunctionArgumentKind::AnyType => {
-                                r::ScalarFunctionSignatureType::AnyType
-                            }
-                            FunctionArgumentKind::AnyTable
-                            | FunctionArgumentKind::Relation { .. } => unreachable!(
-                                "a relation argument is refused before a scalar signature is built"
-                            ),
-                        },
-                    })
-                    .collect(),
+                arguments: arguments.iter().map(scalar_signature_argument).collect(),
                 result: signature_result,
             },
             is_aggregate: stmt.is_aggregate,
