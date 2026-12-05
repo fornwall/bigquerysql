@@ -1158,7 +1158,11 @@ fn generalized_path_string(path: &ast::Expr) -> String {
         ast::Expr::ArrayElement { array, .. } => {
             format!("{}[]", generalized_path_string(array))
         }
-        other => format!("{other:?}"),
+        other => unreachable!(
+            "`resolve_update_target` accepted a target outside the four generalized path \
+             variants: {:?}",
+            other.span()
+        ),
     }
 }
 
