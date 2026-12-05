@@ -338,6 +338,18 @@ impl CreateModelStmt {
     }
 }
 
+fn security_line(
+    out: &mut dyn fmt::Write,
+    depth: usize,
+    field: &str,
+    security: SqlSecurity,
+) -> fmt::Result {
+    if security == SqlSecurity::Unspecified {
+        return Ok(());
+    }
+    write_line!(out, depth, "{field}: {}", security.label())
+}
+
 fn connection_line(
     out: &mut dyn fmt::Write,
     depth: usize,
@@ -380,9 +392,7 @@ impl CreateViewBase {
         if self.has_explicit_columns {
             write_line!(out, depth, "has_explicit_columns")?;
         }
-        if self.sql_security != SqlSecurity::Unspecified {
-            write_line!(out, depth, "sql_security: {}", self.sql_security.label())?;
-        }
+        security_line(out, depth, "sql_security", self.sql_security)?;
         for cd in &self.column_definition_list {
             column_definition_line(out, depth, cd)?;
         }
@@ -410,10 +420,7 @@ impl CreateFunctionStmt {
         if self.has_explicit_return_type {
             write_line!(out, depth + 1, "has_explicit_return_type")?;
         }
-        if self.sql_security != SqlSecurity::Unspecified {
-            indent(out, depth + 1)?;
-            writeln!(out, "sql_security: {}", self.sql_security.label())?;
-        }
+        security_line(out, depth + 1, "sql_security", self.sql_security)?;
         if self.determinism_level != DeterminismLevel::Unspecified {
             indent(out, depth + 1)?;
             writeln!(out, "determinism_level: {}", self.determinism_level.label())?;
@@ -526,10 +533,7 @@ impl CreateTableFunctionStmt {
         if self.is_value_table {
             write_line!(out, depth + 1, "is_value_table")?;
         }
-        if self.sql_security != SqlSecurity::Unspecified {
-            indent(out, depth + 1)?;
-            writeln!(out, "sql_security: {}", self.sql_security.label())?;
-        }
+        security_line(out, depth + 1, "sql_security", self.sql_security)?;
         output_columns_block(out, depth + 1, &self.output_column_list)?;
         match &self.query {
             Some(query) => scan_block(out, depth + 1, "query", query),
@@ -590,10 +594,7 @@ impl CreateProcedureStmt {
         if !self.code.is_empty() {
             write_line!(out, depth + 1, "code: {}", self.code)?;
         }
-        if self.external_security != SqlSecurity::Unspecified {
-            indent(out, depth + 1)?;
-            writeln!(out, "external_security: {}", self.external_security.label())?;
-        }
+        security_line(out, depth + 1, "external_security", self.external_security)?;
         Ok(())
     }
 }
