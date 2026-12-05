@@ -25,8 +25,7 @@ impl Parser<'_> {
         let elements = self.parse_optional_table_element_list()?;
         let partitions = self.parse_load_data_partitions_clause()?;
         let collate = self.parse_collate_clause()?;
-        let partition_by = self.parse_optional_partition_by_no_hint()?;
-        let cluster_by = self.parse_optional_cluster_by()?;
+        let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by()?;
         let options = self.parse_optional_options_list()?;
         let from = self.expect_reserved(kw!("from"))?;
         self.expect_unreserved(kw!("files"))?;

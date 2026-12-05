@@ -5,29 +5,23 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 
 impl Parser<'_> {
-    fn parse_partition_by(&mut self) -> Result<PartitionBy> {
-        let start = self.expect_reserved(kw!("partition"))?;
-        let hint = self.parse_optional_hint_before_by()?;
-        let (exprs, span) = self.parse_by_expression_list(start)?;
-        Ok(PartitionBy { hint, exprs, span })
-    }
-
-    fn parse_partition_by_no_hint(&mut self) -> Result<PartitionBy> {
-        let start = self.expect_reserved(kw!("partition"))?;
-        let (exprs, span) = self.parse_by_expression_list(start)?;
-        Ok(PartitionBy {
-            hint: None,
-            exprs,
-            span,
-        })
-    }
-
     pub(super) fn parse_optional_partition_by(&mut self) -> Result<Option<PartitionBy>> {
-        self.parse_at_reserved(kw!("partition"), Self::parse_partition_by)
+        self.parse_after_reserved(kw!("partition"), |p| p.parse_partition_by_after(true))
     }
 
     pub(super) fn parse_optional_partition_by_no_hint(&mut self) -> Result<Option<PartitionBy>> {
-        self.parse_at_reserved(kw!("partition"), Self::parse_partition_by_no_hint)
+        self.parse_after_reserved(kw!("partition"), |p| p.parse_partition_by_after(false))
+    }
+
+    fn parse_partition_by_after(&mut self, hinted: bool) -> Result<PartitionBy> {
+        let start = self.prev_span();
+        let hint = if hinted {
+            self.parse_optional_hint_before_by()?
+        } else {
+            None
+        };
+        let (exprs, span) = self.parse_by_expression_list(start)?;
+        Ok(PartitionBy { hint, exprs, span })
     }
 
     fn parse_cluster_by(&mut self) -> Result<ClusterBy> {
