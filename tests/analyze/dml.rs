@@ -1,36 +1,15 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_messages,
-    assert_product_restrictions, assert_resolves, assert_service_replies, assert_unsupported,
-    assert_upstream_replies, catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, analyzed, analyzed_against, assert_analysis_error, assert_messages,
+    assert_product_restrictions, assert_replies_against, assert_resolves, assert_service_replies,
+    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
 };
-use bigquerysql::analyze;
-use bigquerysql::{AnalysisKind, Error, resolved as r};
+use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type, resolved as r};
 
 #[test]
-fn insert_values_resolves_into_an_insert_statement() {
+fn an_insert_without_a_column_list_writes_every_column() {
     assert_eq!(
         resolved("INSERT INTO KeyValue VALUES (1, 'a')"),
         resolved("INSERT INTO KeyValue (Key, Value) VALUES (1, 'a')"),
-    );
-
-    for sql in [
-        "INSERT OR IGNORE INTO KeyValue (Key) VALUES (1), (2)",
-        "INSERT IGNORE INTO KeyValue (Key) VALUES (1), (2)",
-    ] {
-        assert_eq!(
-            err(sql).message(),
-            "Unsupported INSERT statement mode.",
-            "both spellings reach the same insert_mode: `{sql}`",
-        );
-    }
-}
-
-#[test]
-fn delete_resolves_into_a_delete_statement() {
-    assert_eq!(
-        err("DELETE FROM KeyValue WHERE true ASSERT_ROWS_MODIFIED 5").message(),
-        "Unsupported DELETE statement.",
-        "the assert_rows_modified field resolves; BigQuery has no ASSERT_ROWS_MODIFIED",
     );
 }
 
@@ -48,8 +27,6 @@ UpdateStmt
     set_value: Literal(Int64(1)) [INT64]
   table_scan:
     TableScan(deep) [deep.st#2] column_index_list=[1]",
-        "a field path writes the column it is rooted at; `UPDATE va_n SET s.x = 1 WHERE true` \
-         is what real BigQuery validates",
     );
 }
 
@@ -122,13 +99,12 @@ fn a_field_path_target_implies_a_read_of_the_column_it_is_rooted_at() {
     assert_eq!(
         access("UPDATE deep SET st.a = 1 WHERE true"),
         [r::ObjectAccess::ReadWrite],
-        "an update item whose target is not directly a column ref implies a READ",
     );
 }
 
 #[test]
-fn update_set_refuses_a_container_element_with_the_gate_bigquery_raises() {
-    for (sql, expected) in [
+fn update_set_refuses_a_subscripted_or_json_field_target() {
+    assert_upstream_replies(&[
         (
             "UPDATE deep SET sarr[0].e = 1 WHERE true",
             "ERROR: UPDATE ... SET does not support array modification with [] [at 1:22]",
@@ -159,52 +135,34 @@ fn update_set_refuses_a_container_element_with_the_gate_bigquery_raises() {
             "UPDATE deep SET cs.a = 1 WHERE true",
             "ERROR: Constant cs cannot be used as a column to update [at 1:17]",
         ),
-    ] {
-        assert_eq!(err(sql).upstream_string(), expected, "for `{sql}`");
-        assert!(
-            matches!(err(sql), Error::Analysis { .. }),
-            "{sql} should be an analysis error, never Unsupported"
-        );
-    }
-
+    ]);
     assert_eq!(
         err("UPDATE deep SET sarr[0].e = 1 WHERE true").analysis_kind(),
         Some(AnalysisKind::FeatureNotEnabled),
-        "the service dry-runs `UPDATE va_n SET arr[OFFSET(0)].x = 1 WHERE true` to exactly \
-         this sentence",
     );
     assert_eq!(
         err("UPDATE deep SET n[0] = 1 WHERE true").analysis_kind(),
         Some(AnalysisKind::InvalidClause),
-        "a subscript on an unsubscriptable type is refused unconditionally",
     );
 }
 
 #[test]
 fn update_set_on_a_whole_row_alias_is_refused() {
-    for (sql, at) in [
-        ("UPDATE KeyValue T SET T = STRUCT(1, 'x') WHERE true", 23),
+    assert_upstream_replies(&[
+        (
+            "UPDATE KeyValue T SET T = STRUCT(1, 'x') WHERE true",
+            "ERROR: UPDATE ... SET does not support updating the entire row [at 1:23]",
+        ),
         (
             "UPDATE KeyValue SET KeyValue = STRUCT(1, 'x') WHERE true",
-            21,
+            "ERROR: UPDATE ... SET does not support updating the entire row [at 1:21]",
         ),
-    ] {
-        assert_eq!(
-            err(sql).upstream_string(),
-            format!("ERROR: UPDATE ... SET does not support updating the entire row [at 1:{at}]"),
-            "{sql}; `googlesql-frontend` answers exactly this for `UPDATE KeyValue T SET T = \
-             STRUCT(1,'x')`"
-        );
-        assert!(
-            matches!(err(sql), Error::Analysis { .. }),
-            "{sql} should be an analysis error, never Unsupported"
-        );
-    }
+    ]);
 }
 
 #[test]
-fn two_update_items_over_one_field_path_are_refused_the_way_upstream_refuses_them() {
-    for (sql, expected) in [
+fn overlapping_update_items_are_refused_within_one_clause() {
+    let overlapping = [
         (
             "UPDATE deep SET st.a = 1, st.a = 2 WHERE true",
             "ERROR: Update item st.a assigned more than once [at 1:27]",
@@ -217,59 +175,38 @@ fn two_update_items_over_one_field_path_are_refused_the_way_upstream_refuses_the
             "UPDATE deep SET st.b.c = 1, st.b = STRUCT(2, 'x') WHERE true",
             "ERROR: Update item st.b overlaps with st.b.c [at 1:29]",
         ),
-    ] {
-        assert_eq!(err(sql).upstream_string(), expected, "for `{sql}`");
+    ];
+    assert_upstream_replies(&overlapping);
+    for (sql, _) in overlapping {
         assert_eq!(
             err(sql).analysis_kind(),
             Some(AnalysisKind::DuplicateName),
             "for `{sql}`"
         );
     }
-
-    for sql in [
+    assert_resolves(&[
         "UPDATE deep SET st.a = 1, st.b.c = 2 WHERE true",
         "UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE true",
         "UPDATE deep SET st.a = 1, n = 2 WHERE true",
-    ] {
-        assert!(
-            analyze(sql, &catalog()).is_ok(),
-            "sibling field paths do not overlap: {sql}"
-        );
-    }
-
-    for sql in [
         "MERGE deep T USING KeyValue S ON T.n = S.Key \
          WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.st.a = 1 \
          WHEN MATCHED THEN UPDATE SET T.st.a = 2",
         "MERGE deep T USING KeyValue S ON T.n = S.Key \
          WHEN MATCHED THEN UPDATE SET T.st.a = 1 \
          WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.st.b.c = 2",
-    ] {
-        assert!(
-            analyze(sql, &catalog()).is_ok(),
-            "duplicates and overlaps are looked for within one WHEN clause's item list, so \
-             two clauses may assign the same field path: {sql}",
-        );
-    }
+    ]);
 }
 
 #[test]
 fn merge_resolves_all_three_action_types() {
-    let sql = "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
-               WHEN MATCHED THEN UPDATE SET Value = S.Value \
-               WHEN NOT MATCHED THEN INSERT (Key, Value) VALUES (S.Key, S.Value) \
-               WHEN NOT MATCHED BY SOURCE AND T.Key > 0 THEN DELETE";
-    let stmt = analyze(sql, &catalog())
-        .expect("MERGE resolves")
-        .into_statement();
-    assert!(
-        r::validate::validate(&stmt).is_empty(),
-        "the resolved MERGE satisfies its structural invariants"
-    );
-    let r::Statement::Merge(merge) = stmt else {
+    let r::Statement::Merge(merge) = analyzed(
+        "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
+         WHEN MATCHED THEN UPDATE SET Value = S.Value \
+         WHEN NOT MATCHED THEN INSERT (Key, Value) VALUES (S.Key, S.Value) \
+         WHEN NOT MATCHED BY SOURCE AND T.Key > 0 THEN DELETE",
+    ) else {
         panic!("MERGE resolves to MergeStmt");
     };
-
     assert_eq!(
         merge.column_access_list,
         [r::ObjectAccess::ReadWrite, r::ObjectAccess::Write]
@@ -315,7 +252,6 @@ MergeStmt
     insert_column_list: KeyValue.Key#1, KeyValue.Value#2
     value: ColumnRef(KeyValue.Key#3) [INT64]
     value: ColumnRef(KeyValue.Value#4) [STRING]",
-        "the explicit form is read whole as well",
     );
 }
 
@@ -342,42 +278,149 @@ fn merge_rejects_actions_in_the_wrong_match_clause() {
 
 #[test]
 fn merge_when_scopes_hide_the_absent_side() {
-    let source_hidden = err("MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
-         WHEN NOT MATCHED BY SOURCE AND S.Key > 0 THEN DELETE");
-    assert_eq!(source_hidden.message(), "Unrecognized name: S");
+    assert_messages(&[
+        (
+            "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
+             WHEN NOT MATCHED BY SOURCE AND S.Key > 0 THEN DELETE",
+            "Unrecognized name: S",
+        ),
+        (
+            "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
+             WHEN NOT MATCHED AND T.Key > 0 THEN INSERT ROW",
+            "Unrecognized name: T",
+        ),
+    ]);
+}
 
-    let target_hidden = err("MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
-         WHEN NOT MATCHED AND T.Key > 0 THEN INSERT ROW");
-    assert_eq!(target_hidden.message(), "Unrecognized name: T");
+fn merge_catalog() -> SimpleCatalog {
+    SimpleCatalog::new().with_table(SimpleTable::new("m", vec![Column::new("a", Type::Int64)]))
 }
 
 #[test]
-fn bigquery_refuses_spanners_dml_modes_and_assert_rows_modified() {
-    for sql in [
-        "INSERT IGNORE INTO KeyValue (Key) VALUES (1)",
-        "INSERT OR IGNORE INTO KeyValue (Key) VALUES (1)",
-        "INSERT REPLACE INTO KeyValue (Key) VALUES (1)",
-        "INSERT OR REPLACE INTO KeyValue (Key) VALUES (1)",
-        "INSERT UPDATE INTO KeyValue (Key) VALUES (1)",
-        "INSERT OR UPDATE INTO KeyValue (Key) VALUES (1)",
-    ] {
-        let error = err(sql);
-        assert_eq!(
-            error.message(),
-            "Unsupported INSERT statement mode.",
-            "for `{sql}`"
-        );
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-        assert_eq!(error.span(), None, "for `{sql}`");
-    }
+fn a_correlated_subquery_in_a_merge_clause_is_refused_after_resolution() {
+    assert_replies_against(
+        &merge_catalog(),
+        &[
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND (SELECT t.a)>0 THEN UPDATE SET a=s.a",
+                "Correlated Subquery is unsupported in WHEN clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))",
+                "Correlated Subquery is unsupported in INSERT clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED BY SOURCE THEN UPDATE SET a=(SELECT t.a)",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT (SELECT x) FROM UNNEST([1]) x)",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=WITH(x AS 1, (SELECT x))",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=ARRAY_LENGTH(ARRAY(SELECT x FROM UNNEST([1]) x WHERE x=s.a))",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND false AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE t.a=1) THEN UPDATE SET a=s.a",
+                "Correlated Subquery is unsupported in WHEN clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT MAX(x) FROM UNNEST([1]) x)",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1) THEN UPDATE SET a=s.a",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT 1))",
+                ACCEPTED_OUTRIGHT,
+            ),
+        ],
+        Error::bigquery_string,
+    );
+}
 
+#[test]
+fn the_first_merge_clause_with_a_correlated_subquery_answers() {
+    assert_replies_against(
+        &merge_catalog(),
+        &[
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a)) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)",
+                "Correlated Subquery is unsupported in INSERT clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT s.a))",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN DELETE",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1 FROM UNNEST([1]) x WHERE s.a>0) THEN UPDATE SET a=(SELECT s.a)",
+                "Correlated Subquery is unsupported in WHEN clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a AND EXISTS(SELECT 1) WHEN MATCHED THEN UPDATE SET a=(SELECT s.a)",
+                "Correlated Subquery is unsupported in UPDATE clause.",
+            ),
+            (
+                "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(no_such_column) VALUES (1)",
+                "Column no_such_column is not present in target table ",
+            ),
+        ],
+        super::message,
+    );
+}
+
+#[test]
+fn insert_modes_and_assert_rows_modified_are_product_restrictions() {
     assert_product_restrictions(&[
         (
+            "INSERT IGNORE INTO KeyValue (Key) VALUES (1)",
+            "Unsupported INSERT statement mode.",
+        ),
+        (
+            "INSERT OR IGNORE INTO KeyValue (Key) VALUES (1)",
+            "Unsupported INSERT statement mode.",
+        ),
+        (
+            "INSERT REPLACE INTO KeyValue (Key) VALUES (1)",
+            "Unsupported INSERT statement mode.",
+        ),
+        (
+            "INSERT OR REPLACE INTO KeyValue (Key) VALUES (1)",
+            "Unsupported INSERT statement mode.",
+        ),
+        (
+            "INSERT UPDATE INTO KeyValue (Key) VALUES (1)",
+            "Unsupported INSERT statement mode.",
+        ),
+        (
+            "INSERT OR UPDATE INTO KeyValue (Key) VALUES (1)",
+            "Unsupported INSERT statement mode.",
+        ),
+        (
+            "INSERT OR REPLACE INTO KeyValue (Key) VALUES (1) ASSERT_ROWS_MODIFIED 1",
+            "Unsupported INSERT statement mode.",
+        ),
+        (
             "INSERT INTO KeyValue (Key) VALUES (1) ASSERT_ROWS_MODIFIED 1",
+            "Unsupported INSERT statement.",
+        ),
+        (
+            "insert into KeyValue (Key, Value) values (1,'a') assert_rows_modified 1",
             "Unsupported INSERT statement.",
         ),
         (
@@ -389,17 +432,10 @@ fn bigquery_refuses_spanners_dml_modes_and_assert_rows_modified() {
             "Unsupported UPDATE statement.",
         ),
     ]);
-
-    let sql = "INSERT OR REPLACE INTO KeyValue (Key) VALUES (1) ASSERT_ROWS_MODIFIED 1";
-    assert_eq!(
-        err(sql).message(),
-        "Unsupported INSERT statement mode.",
-        "for `{sql}`"
-    );
 }
 
 #[test]
-fn the_version_aware_clause_resolves_to_nothing_at_all() {
+fn a_version_clause_resolves_to_nothing() {
     for clause in ["AT (5)", "AT ('not a timestamp')", "AT (nosuch)"] {
         assert_eq!(
             resolved(&format!(
@@ -419,10 +455,8 @@ fn the_version_aware_clause_resolves_to_nothing_at_all() {
 }
 
 #[test]
-fn dml_analysis_errors_are_upstreams_own_sentences() {
-    let at = |sql: &str| err(sql).upstream_string();
-
-    for (sql, want) in [
+fn dml_statement_shapes_are_checked() {
+    assert_upstream_replies(&[
         (
             "INSERT INTO KeyValue (Key, Value) VALUES (1)",
             "ERROR: Inserted row has wrong column count; Has 1, expected 2 [at 1:42]",
@@ -507,33 +541,24 @@ fn dml_analysis_errors_are_upstreams_own_sentences() {
             "INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING",
             "ERROR: ON CONFLICT is not supported [at 1:39]",
         ),
-    ] {
-        assert_eq!(at(sql), want, "for `{sql}`");
-    }
-
-    for (sql, at_position) in [
-        ("DELETE FROM KeyValue WHERE true THEN RETURN *", 33),
-        ("INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *", 39),
+        (
+            "DELETE FROM KeyValue WHERE true THEN RETURN *",
+            "ERROR: THEN RETURN is not supported [at 1:33]",
+        ),
+        (
+            "INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *",
+            "ERROR: THEN RETURN is not supported [at 1:39]",
+        ),
         (
             "UPDATE KeyValue SET Value = 'a' WHERE true THEN RETURN *",
-            44,
+            "ERROR: THEN RETURN is not supported [at 1:44]",
         ),
         (
             "DELETE FROM KeyValue WHERE true THEN RETURN WITH ACTION *",
-            33,
+            "ERROR: THEN RETURN is not supported [at 1:33]",
         ),
-    ] {
-        assert_eq!(
-            at(sql),
-            format!("ERROR: THEN RETURN is not supported [at 1:{at_position}]"),
-            "for `{sql}`"
-        );
-    }
-
+    ]);
     assert_analysis_error(&[
-        "INSERT INTO KeyValue (Key, Value) VALUES (1)",
-        "DELETE FROM KeyValue",
-        "UPDATE KeyValue SET Value = 'a'",
         "INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING",
         "DELETE FROM KeyValue WHERE true THEN RETURN *",
         "INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *",
@@ -543,22 +568,18 @@ fn dml_analysis_errors_are_upstreams_own_sentences() {
 
 #[test]
 fn an_explicitly_cast_string_is_not_a_literal_in_a_dml_value() {
-    let at = |sql: &str| err(sql).upstream_string();
-
-    assert_eq!(
-        at("INSERT INTO dated (d) VALUES (CAST('2020-01-01' AS STRING))"),
-        "ERROR: Value has type STRING which cannot be inserted into column d, which has type \
-         DATE [at 1:31]"
-    );
-    assert_eq!(
-        at("UPDATE dated SET d = CAST('2020-01-01' AS STRING) WHERE true"),
-        "ERROR: Value of type STRING cannot be assigned to d, which has type DATE [at 1:22]"
-    );
-    assert_analysis_error(&[
-        "INSERT INTO dated (d) VALUES (CAST('2020-01-01' AS STRING))",
-        "UPDATE dated SET d = CAST('2020-01-01' AS STRING) WHERE true",
-        "INSERT INTO dated (d) VALUES (CAST(NULL AS STRING))",
+    assert_upstream_replies(&[
+        (
+            "INSERT INTO dated (d) VALUES (CAST('2020-01-01' AS STRING))",
+            "ERROR: Value has type STRING which cannot be inserted into column d, which has type \
+             DATE [at 1:31]",
+        ),
+        (
+            "UPDATE dated SET d = CAST('2020-01-01' AS STRING) WHERE true",
+            "ERROR: Value of type STRING cannot be assigned to d, which has type DATE [at 1:22]",
+        ),
     ]);
+    assert_analysis_error(&["INSERT INTO dated (d) VALUES (CAST(NULL AS STRING))"]);
 }
 
 #[test]
@@ -577,22 +598,19 @@ fn an_anonymous_struct_is_inserted_into_a_named_column() {
         "SELECT STRUCT<p STRUCT<q STRUCT<r INT64>>>(STRUCT(STRUCT(1)))",
         "SELECT ARRAY<STRUCT<x ARRAY<STRUCT<a INT64>>>>[STRUCT([STRUCT(1)])]",
     ]);
-
-    for sql in [
+    assert_analysis_error(&[
         "INSERT INTO nested (st) VALUES (STRUCT('a', 1))",
         "SELECT ARRAY<STRUCT<x INT64>>[STRUCT('a')]",
-    ] {
-        assert!(
-            matches!(err(sql), Error::Analysis { .. }),
-            "{sql} has an incompatible STRUCT field and should be a type mismatch, never \
-             Unsupported"
-        );
-    }
+    ]);
 }
 
 #[test]
 fn an_untyped_literal_output_column_escapes_the_assignment_rule() {
-    assert_resolves(&["INSERT INTO KeyValue (Value) SELECT NULL"]);
+    assert_resolves(&[
+        "INSERT INTO KeyValue (Value) SELECT NULL",
+        "CREATE TABLE tt (a INT64) AS SELECT NULL AS a",
+        "CREATE TABLE tt (a ARRAY<INT64>) AS SELECT [] AS a",
+    ]);
     assert_unsupported(&[
         "CREATE TABLE tt (a STRING) AS SELECT [] AS a",
         "CREATE TABLE tt (a INT64) AS SELECT [] AS a",
@@ -609,25 +627,16 @@ fn an_untyped_literal_output_column_escapes_the_assignment_rule() {
              which has type STRING [at 1:30]",
         ),
     ]);
-    for sql in [
-        "CREATE TABLE tt (a INT64) AS SELECT NULL AS a",
-        "CREATE TABLE tt (a ARRAY<INT64>) AS SELECT [] AS a",
-    ] {
-        assert!(resolved(sql).contains("$create_as"), "{sql} should resolve");
-    }
+    // An untyped literal the assignment rule waves through still reaches the declared type
+    // through the cast wrapper; BigQuery accepts all three.
     for sql in [
         "CREATE TABLE tt (a ARRAY<INT64>) AS SELECT NULL AS a",
         "CREATE TABLE tt (a STRUCT<x INT64>) AS SELECT NULL AS a",
         "CREATE TABLE tt (a ARRAY<STRING>) AS SELECT [] AS a",
     ] {
-        assert!(
-            resolved(sql).contains("$create_as_cast"),
-            "an untyped literal waved through by the assignment rule still reaches the \
-             declared type through the cast wrapper. Real BigQuery accepts all three (dry run \
-             2026-08-02 as `sq_scratch.cac_bb`, `cac_bc` and `cac_bd`) and refuses the pair \
-             above with `Could not cast literal [] to type STRING`. {sql} should resolve"
-        );
+        assert!(resolved(sql).contains("$create_as_cast"), "for `{sql}`");
     }
+    // Only a literal written as the output column itself escapes the rule.
     for sql in [
         "CREATE TABLE tt (a STRING) AS SELECT NULL AS a LIMIT 1",
         "CREATE TABLE tt (a STRING) AS SELECT a FROM (SELECT NULL AS a)",
@@ -635,12 +644,10 @@ fn an_untyped_literal_output_column_escapes_the_assignment_rule() {
         "CREATE TABLE tt (a STRING) AS SELECT CAST(NULL AS INT64) AS a",
         "CREATE TABLE tt (a STRING) AS SELECT ARRAY<INT64>[] AS a",
     ] {
+        let reply = err(sql).upstream_string();
         assert!(
-            err(sql)
-                .upstream_string()
-                .starts_with("ERROR: Column 'a' has type STRING which cannot be coerced"),
-            "for `{sql}`: {}",
-            err(sql).upstream_string()
+            reply.starts_with("ERROR: Column 'a' has type STRING which cannot be coerced"),
+            "for `{sql}`: {reply}"
         );
     }
 }
@@ -684,7 +691,7 @@ fn an_assignment_mismatch_is_reported_at_the_column_that_has_one() {
              output type STRUCT<y INT64, z INT64> [at 1:18]",
         ),
     ]);
-    for sql in [
+    assert_resolves(&[
         "CREATE TABLE tt (a FLOAT64, b INT64) AS SELECT 1 AS a, 1 AS b",
         "CREATE TABLE tt (a BIGNUMERIC) AS SELECT NUMERIC '1' AS a",
         "CREATE TABLE tt (a FLOAT64) AS SELECT BIGNUMERIC '1' AS a",
@@ -692,54 +699,35 @@ fn an_assignment_mismatch_is_reported_at_the_column_that_has_one() {
         "CREATE TABLE tt (a INTERVAL) AS SELECT NULL AS a",
         "CREATE TABLE tt (a GEOGRAPHY) AS SELECT NULL AS a",
         "CREATE TABLE tt (a ARRAY<STRUCT<x INT64>>) AS SELECT [] AS a",
-    ] {
-        assert!(
-            resolved(sql).contains("$create_as"),
-            "a `CREATE TABLE ... AS SELECT` column list uses assignment coercion, so {sql} \
-             should resolve"
-        );
-    }
-    assert_resolves(&["INSERT INTO KeyValue (Key, Value) SELECT 1, NULL"]);
-}
-
-#[test]
-fn an_insert_carrying_assert_rows_modified_is_refused_whatever_its_row_list_holds() {
-    assert_eq!(
-        err("insert into KeyValue (Key, Value) values (1,'a') assert_rows_modified 1").message(),
-        "Unsupported INSERT statement.",
-        "BigQuery has no ASSERT_ROWS_MODIFIED clause on any DML statement",
-    );
+        "INSERT INTO KeyValue (Key, Value) SELECT 1, NULL",
+    ]);
 }
 
 #[test]
 fn truncate_tables_where_clause_is_refused_before_its_target_is_resolved() {
-    #[rustfmt::skip]
-    // upstream resolves a TRUNCATE WHERE clause; BigQuery refuses it outright, positioned at the
-    // statement rather than at the predicate. Measured 2026-08-10 on bigquerytest-503519 by dry
-    // run, including `TRUNCATE TABLE sq_scratch.no_such_table_xyz WHERE TRUE` — the clause is
-    // refused before the target is looked up, so this cannot be a post-resolver rule
-    assert_service_replies(
-        &[
-            ("TRUNCATE TABLE KeyValue", ACCEPTED_OUTRIGHT),
-            (
-                "TRUNCATE TABLE KeyValue WHERE Key > 3",
-                "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
-            ),
-            (
-                "TRUNCATE TABLE KeyValue WHERE 3",
-                "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
-            ),
-            (
-                "TRUNCATE TABLE KeyValue WHERE nosuchcolumn > 3",
-                "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
-            ),
-            (
-                "TRUNCATE TABLE no_such_table WHERE TRUE",
-                "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
-            ),
-            ("TRUNCATE TABLE no_such_table", "Table not found: no_such_table at [1:16]"),
-        ],
-    );
+    assert_service_replies(&[
+        ("TRUNCATE TABLE KeyValue", ACCEPTED_OUTRIGHT),
+        (
+            "TRUNCATE TABLE KeyValue WHERE Key > 3",
+            "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
+        ),
+        (
+            "TRUNCATE TABLE KeyValue WHERE 3",
+            "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
+        ),
+        (
+            "TRUNCATE TABLE KeyValue WHERE nosuchcolumn > 3",
+            "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
+        ),
+        (
+            "TRUNCATE TABLE no_such_table WHERE TRUE",
+            "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
+        ),
+        (
+            "TRUNCATE TABLE no_such_table",
+            "Table not found: no_such_table at [1:16]",
+        ),
+    ]);
 }
 
 #[test]
@@ -778,8 +766,7 @@ fn insert_query_casts_preserve_source_columns() {
         "INSERT INTO KeyValue SELECT 1, NULL",
         "INSERT INTO nested (arr) SELECT NULL",
     ] {
-        let statement = analyzed(sql);
-        let r::Statement::Insert(insert) = statement else {
+        let r::Statement::Insert(insert) = analyzed(sql) else {
             panic!("{sql}")
         };
         let r::InsertSource::Query {
@@ -797,10 +784,7 @@ fn insert_query_casts_preserve_source_columns() {
                 .all(|expr| expr.column.table_name.as_ref() == "$insert_cast"),
             "{sql}"
         );
-        assert!(
-            !project.input.column_list().is_empty(),
-            "source columns remain read after folding: {sql}"
-        );
+        assert!(!project.input.column_list().is_empty(), "{sql}");
         for (output, target) in output_column_list.iter().zip(&insert.insert_column_list) {
             assert!(output.ty.equals(&target.ty), "{sql}");
         }
@@ -810,7 +794,7 @@ fn insert_query_casts_preserve_source_columns() {
 #[test]
 fn insert_query_undeclared_parameters_default_before_assignment() {
     use bigquerysql::{
-        AnalyzeOptions, NamedParameters, QueryParameters, Type, UndeclaredParameters, analyze_with,
+        AnalyzeOptions, NamedParameters, QueryParameters, UndeclaredParameters, analyze_with,
     };
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::UndeclaredNamed(NamedParameters::default()));
@@ -839,7 +823,7 @@ fn insert_query_undeclared_parameters_default_before_assignment() {
 
 #[test]
 fn insert_query_casts_apply_target_collation_to_literals_and_columns() {
-    use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::Collation};
+    use bigquerysql::types::Collation;
     let catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new(
             "plain",
@@ -863,8 +847,7 @@ fn insert_query_casts_apply_target_collation_to_literals_and_columns() {
         "INSERT INTO ci (s, arr) SELECT 'abc', []",
         "INSERT INTO plain SELECT 1, COLLATE('abc', 'und:ci')",
     ] {
-        let statement = super::analyzed_against(&catalog, sql);
-        let r::Statement::Insert(insert) = statement else {
+        let r::Statement::Insert(insert) = analyzed_against(&catalog, sql) else {
             panic!("{sql}")
         };
         let r::InsertSource::Query {

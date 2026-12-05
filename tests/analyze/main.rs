@@ -27,7 +27,6 @@ mod ddl_keys_and_partitioning;
 mod ddl_pseudo_columns;
 mod dml;
 mod dml_nested;
-mod dml_subquery;
 mod dml_writability;
 mod dot_star_proto_enum;
 mod drop_function;
