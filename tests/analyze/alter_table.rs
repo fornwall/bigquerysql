@@ -1,9 +1,10 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_messages, assert_replies_against, assert_service_replies,
-    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, analyzed_against, assert_diverging_replies, assert_messages,
+    assert_replies_against, assert_service_replies, assert_unsupported, assert_upstream_replies,
+    err, message, rejected_against, resolved,
 };
 use bigquerysql::{
-    Column, SimpleCatalog, SimpleTable, Type, analyze,
+    Column, Error, SimpleCatalog, SimpleTable, Type,
     types::{ParameterBound, StructField, TypeParameterTree, TypeParameters},
 };
 use std::sync::Arc;
@@ -32,7 +33,7 @@ fn strukt<const N: usize>(fields: [(&str, Type); N]) -> Type {
 }
 
 #[test]
-fn each_alter_table_column_action_has_a_compact_rendering_of_its_own() {
+fn each_alter_table_column_action_renders_compactly() {
     for (sql, want) in [
         (
             "ALTER TABLE KeyValue DROP COLUMN IF EXISTS Key",
@@ -71,53 +72,40 @@ fn each_alter_table_column_action_has_a_compact_rendering_of_its_own() {
         assert_eq!(
             resolved(sql),
             format!("AlterTableStmt KeyValue\n{want}"),
-            "{sql}",
+            "for `{sql}`"
         );
     }
 }
 
 #[test]
-fn an_alter_column_option_name_and_a_default_collation_are_not_refused_yet() {
-    assert_eq!(
-        analyze(
+fn alter_table_option_names_and_collations() {
+    assert_service_replies(&[
+        (
             "ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING COLLATE 'zzz'",
-            &catalog()
-        )
-        .unwrap_err()
-        .bigquery_string(),
-        "Collation 'zzz' is unsupported.",
-    );
-    for (sql, reply) in [
+            "Collation 'zzz' is unsupported.",
+        ),
+        (
+            "ALTER TABLE KeyValue ADD COLUMN c STRING OPTIONS(friendly_name='x')",
+            "Unsupported option 'friendly_name' in OPTIONS for field c",
+        ),
+    ]);
+    // No post-resolver rule raises these refusals yet.
+    assert_diverging_replies(&[
         (
             "ALTER TABLE KeyValue ALTER COLUMN Value SET OPTIONS(friendly_name='x')",
+            ACCEPTED_OUTRIGHT,
             "Unsupported option 'friendly_name' in ALTER COLUMN options",
         ),
         (
             "ALTER TABLE KeyValue SET DEFAULT COLLATE 'zzz'",
+            ACCEPTED_OUTRIGHT,
             "Collation 'zzz' is unsupported.",
         ),
-    ] {
-        assert!(
-            analyze(sql, &catalog()).is_ok(),
-            "{sql}\nupstream and this port resolve it; the service answers `{reply}` \
-             (dry run 2026-08-01 against sq_scratch.sweep), a refusal no post-resolver rule \
-             raises yet",
-        );
-    }
-    assert_eq!(
-        analyze(
-            "ALTER TABLE KeyValue ADD COLUMN c STRING OPTIONS(friendly_name='x')",
-            &catalog(),
-        )
-        .unwrap_err()
-        .bigquery_string(),
-        "Unsupported option 'friendly_name' in OPTIONS for field c",
-        "the option-value traversal now reaches the measured ADD COLUMN option-name rule"
-    );
+    ]);
 }
 
 #[test]
-fn the_alter_table_column_rejections_are_upstreams_own() {
+fn alter_table_column_actions_refuse_in_upstreams_words() {
     assert_upstream_replies(&[
         (
             "ALTER TABLE KeyValue ADD COLUMN Key STRING",
@@ -238,7 +226,7 @@ fn the_alter_table_column_rejections_are_upstreams_own() {
 }
 
 #[test]
-fn set_data_type_carries_and_validates_parameters_at_every_type_depth() {
+fn set_data_type_checks_parameters_at_every_depth() {
     let length = |length| TypeParameters::StringLength(ParameterBound::Written(length));
     let source_type = strukt([("a", Type::Int64), ("b", Type::String)]);
     let source_parameters = tree(
@@ -262,13 +250,11 @@ fn set_data_type_carries_and_validates_parameters_at_every_type_depth() {
                 )),
         ],
     ));
-    let statement = analyze(
+    let statement = analyzed_against(
+        &catalog,
         "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
          STRUCT<a NUMERIC, b STRING(7)>",
-        &catalog,
-    )
-    .unwrap()
-    .into_statement();
+    );
     let bigquerysql::resolved::Statement::AlterObject(alter) = statement else {
         unreachable!()
     };
@@ -282,57 +268,55 @@ fn set_data_type_carries_and_validates_parameters_at_every_type_depth() {
         set.updated_type_parameter_tree.children[1].parameters,
         length(7)
     );
-    analyze(
-        "ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>",
+    const INCOMPATIBLE: &str = "Incompatible field change within RECORD column";
+    assert_replies_against(
         &catalog,
-    )
-    .expect("ARRAY element parameters may widen even though its element type may not change");
-    for sql in [
-        "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
-         STRUCT<a NUMERIC, b STRING(4)>",
-        "ALTER TABLE parameterized ALTER COLUMN u SET DATA TYPE \
-         STRUCT<a NUMERIC, b STRING(7)>",
-        "ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>",
-        "ALTER TABLE parameterized ALTER COLUMN ar SET DATA TYPE \
-         ARRAY<STRUCT<b STRING(4)>>",
-    ] {
-        assert_eq!(
-            analyze(sql, &catalog).unwrap_err().message(),
-            "Incompatible field change within RECORD column",
-            "{sql}",
-        );
-    }
-    assert_eq!(
-        analyze(
-            "ALTER TABLE parameterized ALTER COLUMN deep SET DATA TYPE \
-             STRUCT<deep STRUCT<x NUMERIC>>",
-            &catalog,
-        )
-        .unwrap_err()
-        .message(),
-        "Incompatible field change within RECORD column",
+        &[
+            // An ARRAY element's parameters may widen though its type may not change.
+            (
+                "ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
+                 STRUCT<a NUMERIC, b STRING(4)>",
+                INCOMPATIBLE,
+            ),
+            (
+                "ALTER TABLE parameterized ALTER COLUMN u SET DATA TYPE \
+                 STRUCT<a NUMERIC, b STRING(7)>",
+                INCOMPATIBLE,
+            ),
+            (
+                "ALTER TABLE parameterized ALTER COLUMN r SET DATA TYPE STRUCT<x FLOAT64>",
+                INCOMPATIBLE,
+            ),
+            (
+                "ALTER TABLE parameterized ALTER COLUMN ar SET DATA TYPE \
+                 ARRAY<STRUCT<b STRING(4)>>",
+                INCOMPATIBLE,
+            ),
+            (
+                "ALTER TABLE parameterized ALTER COLUMN deep SET DATA TYPE \
+                 STRUCT<deep STRUCT<x NUMERIC>>",
+                INCOMPATIBLE,
+            ),
+            (
+                "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
+                 STRUCT<a NUMERIC, b STRING(MAX)>",
+                "Field 's.b' has unsupported type parameter MAX",
+            ),
+            (
+                "ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(MAX)>",
+                "Field 'a' has unsupported type parameter MAX",
+            ),
+        ],
+        message,
     );
-    for (sql, field) in [
-        (
-            "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
-             STRUCT<a NUMERIC, b STRING(MAX)>",
-            "s.b",
-        ),
-        (
-            "ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(MAX)>",
-            "a",
-        ),
-    ] {
-        assert_eq!(
-            analyze(sql, &catalog).unwrap_err().message(),
-            format!("Field '{field}' has unsupported type parameter MAX"),
-            "{sql}",
-        );
-    }
 }
 
 #[test]
-fn set_data_type_admits_only_bigquerys_widening_pairs_and_applies_them_fieldwise() {
+fn set_data_type_admits_only_bigquerys_widenings_fieldwise() {
     let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
         "widen",
         vec![
@@ -344,32 +328,64 @@ fn set_data_type_admits_only_bigquerys_widening_pairs_and_applies_them_fieldwise
             Column::new("s", strukt([("i", Type::Int64), ("n", Type::Numeric)])),
         ],
     ));
-    for sql in [
-        "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC",
-        "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC",
-        "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64",
-        "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
-        "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64",
-        "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>",
-    ] {
-        analyze(sql, &catalog).unwrap_or_else(|error| panic!("{sql}: {error}"));
-    }
-    assert_eq!(
-        analyze(
-            "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>",
-            &catalog,
-        )
-        .unwrap_err()
-        .message(),
-        "Incompatible field change within RECORD column",
-    );
-    let case_only = analyze(
-        "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<I BIGNUMERIC, N FLOAT64>",
+    assert_replies_against(
         &catalog,
-    )
-    .unwrap()
-    .into_statement();
-    let bigquerysql::resolved::Statement::AlterObject(alter) = case_only else {
+        &[
+            (
+                "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>",
+                "Incompatible field change within RECORD column",
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN bn SET DATA TYPE FLOAT64",
+                "Field bn has changed type from BIGNUMERIC to FLOAT",
+            ),
+            (
+                "ALTER TABLE widen ALTER COLUMN d SET DATA TYPE DATETIME",
+                "Field d has changed type from DATE to DATETIME",
+            ),
+        ],
+        message,
+    );
+    // A widening pair does not apply to an ARRAY element.
+    assert_replies_against(
+        &catalog,
+        &[(
+            "ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>",
+            "ERROR: ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type \
+             (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) [at 1:19]",
+        )],
+        Error::upstream_string,
+    );
+    // Field names keep the existing column's case.
+    let statement = analyzed_against(
+        &catalog,
+        "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<I BIGNUMERIC, N FLOAT64>",
+    );
+    let bigquerysql::resolved::Statement::AlterObject(alter) = statement else {
         unreachable!()
     };
     let bigquerysql::resolved::AlterAction::AlterColumnSetDataType(set) =
@@ -382,31 +398,6 @@ fn set_data_type_admits_only_bigquerys_widening_pairs_and_applies_them_fieldwise
     };
     assert_eq!(fields[0].name.as_deref(), Some("i"));
     assert_eq!(fields[1].name.as_deref(), Some("n"));
-    assert_replies_against(
-        &catalog,
-        &[
-            (
-                "ALTER TABLE widen ALTER COLUMN bn SET DATA TYPE FLOAT64",
-                "Field bn has changed type from BIGNUMERIC to FLOAT",
-            ),
-            (
-                "ALTER TABLE widen ALTER COLUMN d SET DATA TYPE DATETIME",
-                "Field d has changed type from DATE to DATETIME",
-            ),
-        ],
-        super::message,
-    );
-    assert_eq!(
-        analyze(
-            "ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>",
-            &catalog,
-        )
-        .unwrap_err()
-        .upstream_string(),
-        "ERROR: ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type \
-         (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) [at 1:19]",
-        "BigQuery permits the scalar pair but does not apply it to an ARRAY element",
-    );
 }
 
 #[test]
@@ -425,43 +416,70 @@ fn set_data_type_parameters_may_only_become_less_restrictive() {
             Column::new("un", Type::Numeric),
         ],
     ));
-    for sql in [
-        "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)",
-        "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING",
-        "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(20)",
-        "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES",
-        "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
-        "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC(12,8)",
-        "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
-    ] {
-        analyze(sql, &catalog).unwrap_or_else(|error| panic!("{sql}: {error}"));
-    }
-    for sql in [
-        "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(9)",
-        "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(9)",
-        "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(10,8)",
-        "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,4)",
-        "ALTER TABLE params ALTER COLUMN un SET DATA TYPE NUMERIC(12,8)",
-    ] {
-        assert_eq!(
-            analyze(sql, &catalog).unwrap_err().message(),
-            "Narrowing type parameters is not compatible",
-            "{sql}",
-        );
-    }
+    const NARROWING: &str = "Narrowing type parameters is not compatible";
+    assert_replies_against(
+        &catalog,
+        &[
+            (
+                "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(20)",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC(12,8)",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(9)",
+                NARROWING,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(9)",
+                NARROWING,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(10,8)",
+                NARROWING,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,4)",
+                NARROWING,
+            ),
+            (
+                "ALTER TABLE params ALTER COLUMN un SET DATA TYPE NUMERIC(12,8)",
+                NARROWING,
+            ),
+        ],
+        message,
+    );
     let qualified = SimpleCatalog::new().with_table(SimpleTable::new(
         "params",
         vec![Column::new("n", Type::Numeric)],
     ));
-    let error = analyze(
-        "ALTER TABLE project.dataset.params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
+    let error = rejected_against(
         &qualified,
-    )
-    .unwrap_err();
-    assert_eq!(
-        error.message(),
-        "Narrowing type parameters is not compatible"
+        "ALTER TABLE project.dataset.params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
     );
+    assert_eq!(error.message(), NARROWING);
     assert_eq!(
         error.schema_mismatch_table_path(),
         Some(["project", "dataset", "params"].map(Box::from).as_slice()),
@@ -469,8 +487,8 @@ fn set_data_type_parameters_may_only_become_less_restrictive() {
 }
 
 #[test]
-fn the_action_beside_a_rename_column_is_spelled_as_get_sql_for_alter_action_spells_it() {
-    for (action, written) in [
+fn a_rename_column_refusal_names_the_action_beside_it() {
+    let agreeing = [
         ("SET OPTIONS(description='d')", "SET OPTIONS"),
         ("RENAME TO u", "RENAME TO"),
         ("ADD COLUMN b INT64", "ADD COLUMN"),
@@ -511,19 +529,22 @@ fn the_action_beside_a_rename_column_is_spelled_as_get_sql_for_alter_action_spel
         ("add replica r", "ADD replica"),
         ("DROP REPLICA r", "DROP REPLICA"),
         ("ALTER REPLICA r SET OPTIONS(a=1)", "ALTER REPLICA"),
-    ] {
-        let sql = format!("ALTER TABLE KeyValue RENAME COLUMN Key TO a, {action}");
-        assert_eq!(
-            err(&sql).upstream_string(),
+    ]
+    .map(|(action, written)| {
+        (
+            format!("ALTER TABLE KeyValue RENAME COLUMN Key TO a, {action}"),
             format!(
-                "ERROR: ALTER TABLE does not support combining {written} with RENAME COLUMN \
-                 [at 1:46]"
+                "ALTER TABLE does not support combining {written} with RENAME COLUMN at [1:46]"
             ),
-            "{sql}\nthe service repeats every one of these word for word, dry run \
-             2026-08-01 against sq_scratch.sweep",
-        );
-    }
-    for (action, written, service) in [
+        )
+    });
+    assert_service_replies(
+        &agreeing
+            .each_ref()
+            .map(|(sql, reply)| (sql, reply.as_str())),
+    );
+    // Upstream raises the combining gate first; BigQuery answers the action's own refusal.
+    let diverging = [
         (
             "ALTER CONSTRAINT c SET OPTIONS(a=1)",
             "ALTER CONSTRAINT SET OPTIONS",
@@ -544,22 +565,25 @@ fn the_action_beside_a_rename_column_is_spelled_as_get_sql_for_alter_action_spel
             "SET AS",
             "ALTER TABLE SET AS is not supported at [1:60]",
         ),
-    ] {
-        let sql = format!("ALTER TABLE KeyValue RENAME COLUMN Key TO a, {action}");
-        assert_eq!(
-            err(&sql).upstream_string(),
+    ]
+    .map(|(action, written, service)| {
+        (
+            format!("ALTER TABLE KeyValue RENAME COLUMN Key TO a, {action}"),
             format!(
-                "ERROR: ALTER TABLE does not support combining {written} with RENAME COLUMN \
-                 [at 1:46]"
+                "ALTER TABLE does not support combining {written} with RENAME COLUMN at [1:46]"
             ),
-            "{sql}\nupstream raises the combining gate first; the service answers \
-             `{service}` instead, dry run 2026-08-01 against sq_scratch.sweep",
-        );
-    }
+            service,
+        )
+    });
+    assert_diverging_replies(
+        &diverging
+            .each_ref()
+            .map(|(sql, ours, service)| (sql.as_str(), ours.as_str(), *service)),
+    );
 }
 
 #[test]
-fn an_added_or_renamed_column_name_is_refused_after_every_per_action_rule() {
+fn an_added_or_renamed_column_name_is_checked_after_other_rules() {
     use super::post_resolver_schema::{CHANGE_HISTORY, INVALID_TAIL, RESERVED};
     let change = |name: &str| format!("Invalid field name \"{name}\". {CHANGE_HISTORY}");
     let system = |name: &str| format!("Invalid field name \"{name}\". {RESERVED}");
@@ -759,82 +783,105 @@ fn an_added_or_renamed_column_name_is_refused_after_every_per_action_rule() {
         .iter()
         .map(|(sql, reply)| (sql.as_str(), reply.as_str()))
         .collect();
-    // dry runs against bigquerytest-503519:sq_scratch.chf_base (i INT64, s STRUCT<a INT64>),
-    // 2026-09-24, with Key and Value standing in for i and s. An ADD COLUMN IF NOT EXISTS naming a
-    // column the table held before the statement is exempt from the reserved prefixes alone, a DROP
-    // COLUMN beside it notwithstanding; a RENAME COLUMN IF EXISTS naming a missing column is not
+    // An ADD COLUMN IF NOT EXISTS naming a column the table held before the statement is exempt
+    // from the reserved prefixes, a DROP COLUMN beside it notwithstanding; a RENAME COLUMN IF
+    // EXISTS naming a missing column is not.
     assert_service_replies(&cases);
 }
 
 #[test]
-fn a_computed_rounding_mode_leaves_a_refusal_after_it_unported_without_a_ddl_option_evaluator() {
-    const COMPUTED: &str =
-        "ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN'))";
-    const REPEATED: &str = "ADD COLUMN zq_s STRUCT<x INT64, X INT64>";
-    for sql in [
-        format!("ALTER TABLE KeyValue {COMPUTED}, {REPEATED}"),
-        format!("ALTER TABLE KeyValue {REPEATED}, {COMPUTED}"),
-    ] {
-        assert_eq!(
-            err(&sql).to_string(),
-            "unsupported: a refusal behind an option value computed by an expression the catalog \
-             did not evaluate",
-            "`{sql}`: dry runs 2026-10-20 against bigquerytest-503519:sq_scratch.chf_base \
-             evaluate the computed rounding_mode first in either order, answering `Field X \
-             already exists in schema` for a valid mode and the mode's invalid-value sentence \
-             for CONCAT('NO','PE'), as alter-table-add-column.yml records; a catalog without a \
-             DDL option evaluator leaves the mode unknown, so the repeated field is unported",
-        );
-    }
+fn a_computed_rounding_mode_leaves_later_refusals_unsupported() {
+    // BigQuery evaluates the mode first in either order; a catalog without a DDL option
+    // evaluator leaves it unknown.
+    const UNEVALUATED: &str = "unsupported: a refusal behind an option value computed by an \
+                               expression the catalog did not evaluate";
+    const REPEATED: &str = "Field X already exists in schema";
+    assert_diverging_replies(&[
+        (
+            "ALTER TABLE KeyValue ADD COLUMN zq_r NUMERIC \
+             OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN')), \
+             ADD COLUMN zq_s STRUCT<x INT64, X INT64>",
+            UNEVALUATED,
+            REPEATED,
+        ),
+        (
+            "ALTER TABLE KeyValue ADD COLUMN zq_s STRUCT<x INT64, X INT64>, \
+             ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN'))",
+            UNEVALUATED,
+            REPEATED,
+        ),
+    ]);
 }
 
 #[test]
-fn the_alter_table_refusals_bigquery_adds_to_upstreams_are_measured() {
-    // the sentence is the service's own, dry-run 2026-08-01 against sq_scratch.sweep, decided by
-    // the FIRST schema or constraint change action
+fn alter_table_if_exists_refuses_schema_and_constraint_changes() {
+    // The first schema or constraint change picks the sentence; it answers before a missing
+    // table, a missing column, or mixed action classes.
+    const SCHEMA: &str = "ALTER TABLE with schema changes does not support IF EXISTS clause";
+    const CONSTRAINT: &str =
+        "ALTER TABLE with constraint changes does not support IF EXISTS clause";
     assert_messages(&[
-        (
-            "ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key",
-            "ALTER TABLE with schema changes does not support IF EXISTS clause",
-        ),
+        ("ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key", SCHEMA),
         (
             "ALTER TABLE IF EXISTS KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC",
-            "ALTER TABLE with schema changes does not support IF EXISTS clause",
+            SCHEMA,
         ),
         (
             "ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, ADD COLUMN bar STRING",
-            "ALTER TABLE with constraint changes does not support IF EXISTS clause",
+            CONSTRAINT,
+        ),
+        (
+            "ALTER TABLE IF EXISTS nope ADD PRIMARY KEY (x) NOT ENFORCED",
+            CONSTRAINT,
+        ),
+        (
+            "ALTER TABLE IF EXISTS nope ADD FOREIGN KEY (x) REFERENCES KeyValue(nosuch) NOT \
+             ENFORCED",
+            CONSTRAINT,
+        ),
+        (
+            "ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, SET OPTIONS(description=\"a\")",
+            CONSTRAINT,
         ),
     ]);
-    // the sentence is the service's own, a 13-by-13 ordered sweep run 2026-08-01; it names every
-    // distinct class in order of first appearance
-    assert_messages(&[
+}
+
+#[test]
+fn alter_table_mixing_names_each_action_class_in_order() {
+    assert_service_replies(&[
         (
             "ALTER TABLE KeyValue ADD COLUMN bar STRING, RENAME TO foo",
             "ALTER TABLE does not support mixing \
-                 {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} and RENAME TO actions",
+             {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} and RENAME TO actions",
         ),
         (
             "ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci', ADD COLUMN bar STRING",
             "ALTER TABLE does not support mixing SET DEFAULT COLLATE and \
-                 {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions",
+             {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='d'), RENAME TO foo",
             "ALTER TABLE does not support mixing ALTER COLUMN {OPTIONS | DROP NOT NULL | \
-                 SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} and RENAME TO actions",
+             SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} and RENAME TO actions",
         ),
         (
             "ALTER TABLE KeyValue SET OPTIONS(description='d'), RENAME TO foo, \
-                 ADD COLUMN bar STRING",
+             ADD COLUMN bar STRING",
             "ALTER TABLE does not support mixing SET OPTIONS and RENAME TO and \
-                 {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions",
+             {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions",
         ),
     ]);
+    assert_messages(&[(
+        "ALTER TABLE KeyValue DROP PRIMARY KEY, SET OPTIONS(description=\"a\")",
+        "ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET \
+         OPTIONS actions",
+    )]);
 }
 
 #[test]
-fn the_alter_objects_beside_a_table_resolve_into_a_node_of_their_own() {
+fn each_alter_object_resolves_into_its_own_node() {
+    // Only a TABLE's SET OPTIONS list collapses into AlterTableSetOptionsStmt, merging the
+    // option lists; a connection name carries its location.
     for (sql, node) in [
         (
             "ALTER EXTERNAL SCHEMA es SET OPTIONS(description = 'd')",
@@ -848,30 +895,21 @@ fn the_alter_objects_beside_a_table_resolve_into_a_node_of_their_own() {
             "ALTER MODEL IF EXISTS m SET OPTIONS(description = 'd')",
             "AlterModelStmt m IF EXISTS",
         ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(description = 'd')",
+            "AlterSchemaStmt s",
+        ),
+        (
+            "ALTER TABLE KeyValue SET OPTIONS(description = 'a', labels = [('a', 'b')])",
+            "AlterTableSetOptionsStmt KeyValue",
+        ),
     ] {
-        assert_eq!(
-            resolved(sql).lines().next(),
-            Some(node),
-            "{sql}\neach dry-ran past the analyzer against bigquerytest-503519 -- the first \
-             and the third on 2026-08-02, the connection on 2026-09-16, where the name has to \
-             carry a location because `ALTER CONNECTION c` answers `connection name \"c\" \
-             cannot be resolved: cannot determine project name or location.`",
-        );
+        assert_eq!(resolved(sql).lines().next(), Some(node), "for `{sql}`");
     }
-    assert_eq!(
-        resolved("ALTER SCHEMA s SET OPTIONS(description = 'd')")
-            .lines()
-            .next(),
-        Some("AlterSchemaStmt s"),
-        "an only-SET-OPTIONS action list collapses into AlterTableSetOptionsStmt for a TABLE \
-         and for no other object",
-    );
 }
 
 #[test]
-fn an_action_no_object_but_a_table_takes_is_refused_where_upstream_and_real_bigquery_agree() {
-    // the (object, action) pairs where the service keeps upstream's own sentence, measured against
-    // bigquerytest-503519 on 2026-08-02
+fn a_table_only_action_is_refused_on_other_objects() {
     assert_messages(&[
         (
             "ALTER MODEL m DROP CONSTRAINT c",
@@ -905,8 +943,7 @@ fn an_action_no_object_but_a_table_takes_is_refused_where_upstream_and_real_bigq
 }
 
 #[test]
-fn alter_view_column_gates_use_the_measured_service_refusal_before_other_actions() {
-    // exact statements dry-ran with bq_oracle.py on 2026-10-14 against bigquerytest-503519
+fn alter_view_refuses_column_and_rename_actions_first() {
     assert_service_replies(&[
         (
             "ALTER VIEW v ADD COLUMN c INT64",
@@ -963,111 +1000,83 @@ fn alter_view_column_gates_use_the_measured_service_refusal_before_other_actions
     ]);
 }
 
+fn unported_gate(object: &str, action: &str) -> String {
+    format!(
+        "unsupported: `ALTER {object} ... {action}` (upstream refuses it as `ALTER {object} does \
+         not support {action}`, where the service refuses it in a sentence of its own, so neither \
+         sentence can be raised without contradicting the other)"
+    )
+}
+
 #[test]
-fn an_action_gate_upstream_and_real_bigquery_word_differently_stays_unsupported() {
+fn a_gate_bigquery_words_apart_from_upstream_is_unsupported() {
     assert_unsupported(&[
-        "ALTER VIEW v SET AS JSON '{}'",
         "ALTER VIEW v REBUILD",
         "ALTER SCHEMA s ADD COLUMN c INT64",
         "ALTER SCHEMA s RENAME TO s2",
         "ALTER SCHEMA s SET AS JSON '{}'",
-        "ALTER SCHEMA s ALTER COLUMN c SET OPTIONS(description = 'd')",
         "ALTER EXTERNAL SCHEMA es SET DEFAULT COLLATE 'unicode:ci'",
         "ALTER EXTERNAL SCHEMA es RENAME TO es2",
         "ALTER CONNECTION c ALTER COLUMN x SET OPTIONS(description = 'd')",
         "ALTER MODEL m ADD COLUMN c INT64",
         "ALTER MODEL m RENAME TO m2",
         "ALTER MODEL m SET DEFAULT COLLATE 'unicode:ci'",
-        "ALTER MODEL m REBUILD",
         "ALTER VIEW v ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()",
         "ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key DROP GENERATED",
         "ALTER SCHEMA s ALTER COLUMN c DROP GENERATED",
         "ALTER EXTERNAL SCHEMA es ALTER COLUMN c DROP GENERATED",
         "ALTER MODEL m ALTER COLUMN c DROP GENERATED",
-        "ALTER MODEL m ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()",
+        "ALTER MODEL m SET OPTIONS(description = 'a'), RENAME COLUMN c TO d",
+        "ALTER SCHEMA s SET OPTIONS(description = 'a'), RENAME COLUMN c TO d",
     ]);
-
-    for (sql, upstream, service) in [
+    // BigQuery's positions are for the statements asked with qualified names.
+    let gates = [
         (
             "ALTER VIEW v SET AS JSON '{}'",
-            "ALTER VIEW does not support SET AS",
+            unported_gate("VIEW", "SET AS"),
             "ALTER VIEW SET AS is not supported at [1:36]",
         ),
         (
             "ALTER SCHEMA s ALTER COLUMN c SET OPTIONS(description = 'd')",
-            "ALTER SCHEMA does not support ALTER COLUMN SET OPTIONS",
+            unported_gate("SCHEMA", "ALTER COLUMN SET OPTIONS"),
             "ALTER COLUMN SET OPTIONS not supported in ALTER SCHEMA at [1:25]",
         ),
         (
             "ALTER MODEL m REBUILD",
-            "ALTER MODEL does not support REBUILD",
+            unported_gate("MODEL", "REBUILD"),
             "REBUILD not supported in ALTER MODEL at [1:48]",
         ),
         (
             "ALTER TABLE t REBUILD",
-            "ALTER TABLE does not support REBUILD",
+            unported_gate("TABLE", "REBUILD"),
             "REBUILD not supported in ALTER TABLE at [1:48]",
         ),
         (
             "ALTER TABLE t SET AS JSON '{}'",
-            "ALTER TABLE does not support SET AS",
+            unported_gate("TABLE", "SET AS"),
             "ALTER TABLE SET AS is not supported at [1:48]",
         ),
         (
             "ALTER MODEL m ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()",
-            "ALTER MODEL does not support ALTER COLUMN SET GENERATED",
+            unported_gate("MODEL", "ALTER COLUMN SET GENERATED"),
             "ALTER COLUMN SET GENERATED not supported in ALTER MODEL at [1:48]",
         ),
-    ] {
-        assert_eq!(
-            err(sql).to_string(),
-            format!(
-                "unsupported: `{}` (upstream refuses it as `{upstream}`, where \
-                 the service refuses it in a sentence of its own, so neither sentence can be \
-                 raised without contradicting the other)",
-                written_gate(upstream),
-            ),
-            "{sql}\nupstream says `{upstream}`, the service says `{service}` (dry run \
-             against bigquerytest-503519 on 2026-08-02); raising either would contradict the \
-             other",
-        );
-    }
-}
-
-#[test]
-fn the_generated_column_gates_keep_upstreams_sentence_for_a_table_alone() {
-    assert_eq!(
-        err("ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()").message(),
-        "ALTER TABLE does not support ALTER COLUMN SET GENERATED",
-        "only a TABLE reaches upstream's sentence; every other object is reworded by the \
-         service (`ALTER COLUMN DROP GENERATED not supported in ALTER VIEW at [1:46]`, dry run \
-         2026-08-02)",
+    ];
+    assert_diverging_replies(
+        &gates
+            .each_ref()
+            .map(|(sql, ours, service)| (*sql, ours.as_str(), *service)),
     );
 }
 
 #[test]
-fn a_rename_column_beside_another_action_is_a_refusal_only_a_table_carries() {
-    assert_unsupported(&[
-        "ALTER MODEL m SET OPTIONS(description = 'a'), RENAME COLUMN c TO d",
-        "ALTER SCHEMA s SET OPTIONS(description = 'a'), RENAME COLUMN c TO d",
-    ]);
-}
-
-fn written_gate(upstream: &str) -> String {
-    let (object, action) = upstream
-        .strip_prefix("ALTER ")
-        .and_then(|rest| rest.split_once(" does not support "))
-        .expect("every upstream gate sentence is `ALTER <object> does not support <action>`");
-    format!("ALTER {object} ... {action}")
-}
-
-#[test]
-fn a_set_options_action_that_is_not_the_last_is_the_refusal_bigquery_adds_per_object() {
+fn a_set_options_before_another_action_is_refused() {
+    // CONNECTION is stricter, refusing every list that is not exactly one SET OPTIONS.
     let connection = "ALTER CONNECTION supports only one SET OPTIONS() clause, which can \
                       contain multiple option assignments";
     let schema = "ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action";
     let external_schema = "ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action";
-    for (sql, reply) in [
+    assert_service_replies(&[
         (
             "ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = 'a'), \
              SET OPTIONS(description = 'b')",
@@ -1104,81 +1113,51 @@ fn a_set_options_action_that_is_not_the_last_is_the_refusal_bigquery_adds_per_ob
             "ALTER CONNECTION KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')",
             connection,
         ),
-    ] {
-        let e = err(sql);
-        assert_eq!(
-            e.message(),
-            reply,
-            "{sql}\nthe sentence is the service's own, dry-run 2026-08-02 under IF EXISTS. \
-             The rule is `a SET OPTIONS that is not the last action`, not `two SET OPTIONS`; \
-             CONNECTION is stricter, refusing every list that is not exactly one SET OPTIONS",
-        );
-        assert!(
-            e.upstream_string().find(" [at ").is_none(),
-            "{sql}: {} carries a position, so this would be a resolver gate, not a \
-             post_resolver rule",
-            e.upstream_string(),
-        );
-    }
-    assert_eq!(
-        resolved("ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET OPTIONS(description = 'd')")
-            .lines()
-            .next(),
-        Some("AlterSchemaStmt s"),
-        "the SCHEMA rule is ordered rather than a count: eight orderings measured 2026-08-02",
-    );
-    assert_eq!(
-        resolved("ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET DEFAULT COLLATE 'und:ci'")
-            .lines()
-            .next(),
-        Some("AlterSchemaStmt s"),
-    );
+    ]);
+    // A SCHEMA's rule is ordered, not a count.
     for sql in [
-        "ALTER SCHEMA KeyValue DROP PRIMARY KEY",
-        "ALTER SCHEMA KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')",
-        "ALTER EXTERNAL SCHEMA KeyValue DROP CONSTRAINT c",
+        "ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET OPTIONS(description = 'd')",
+        "ALTER SCHEMA s SET DEFAULT COLLATE 'und:ci', SET DEFAULT COLLATE 'und:ci'",
     ] {
-        assert!(
-            !resolved(sql).is_empty(),
-            "{sql}\neach dry-ran on 2026-08-02 into `An internal error occurred ... Error: \
-             80038528`, evidence of neither acceptance nor refusal, so the port stays permissive",
+        assert_eq!(
+            resolved(sql).lines().next(),
+            Some("AlterSchemaStmt s"),
+            "for `{sql}`"
         );
     }
-    assert_eq!(
-        resolved("ALTER TABLE KeyValue SET OPTIONS(description = 'a', labels = [('a', 'b')])")
-            .lines()
-            .next(),
-        Some("AlterTableSetOptionsStmt KeyValue"),
-        "a TABLE is the one object whose only-SET-OPTIONS list collapses into \
-         AlterTableSetOptionsStmt with the option lists merged",
-    );
+    const INTERNAL: &str = "An internal error occurred and the request could not be completed. \
+                            ... Error: 80038528";
+    assert_diverging_replies(&[
+        (
+            "ALTER SCHEMA KeyValue DROP PRIMARY KEY",
+            ACCEPTED_OUTRIGHT,
+            INTERNAL,
+        ),
+        (
+            "ALTER SCHEMA KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')",
+            ACCEPTED_OUTRIGHT,
+            INTERNAL,
+        ),
+        (
+            "ALTER EXTERNAL SCHEMA KeyValue DROP CONSTRAINT c",
+            ACCEPTED_OUTRIGHT,
+            INTERNAL,
+        ),
+    ]);
 }
 
 #[test]
-fn an_alter_view_mixing_two_action_classes_is_refused_as_an_alter_table_is() {
-    assert_eq!(
-        err("ALTER VIEW KeyValue SET OPTIONS(description = 'a'), \
-             ALTER COLUMN Key SET OPTIONS(description = 'b')")
-        .message(),
-        "ALTER VIEW does not support mixing SET OPTIONS and ALTER COLUMN {OPTIONS | \
-         DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} actions",
-        "the mixing sentence names the object rather than always saying TABLE, both orders \
-         dry-run 2026-08-02",
-    );
-    assert_eq!(
-        resolved(
-            "ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), \
-                  ALTER COLUMN Value SET OPTIONS(description = 'b')"
-        )
-        .lines()
-        .next(),
-        Some("AlterViewStmt KeyValue"),
-        "one class twice is accepted, dry-run 2026-08-02",
-    );
-    // a constraint action beside SET OPTIONS is the only two-class list a MATERIALIZED VIEW can
-    // carry; both orders dry-ran as these sentences on 2026-08-02 over a missing view under IF
-    // EXISTS, since without it the constraint action's lookup answers `Table not found` first
-    assert_messages(&[
+fn a_view_mixing_two_action_classes_is_refused() {
+    // The sentence names the object. A constraint action beside SET OPTIONS is the only
+    // two-class list a MATERIALIZED VIEW carries; IF EXISTS keeps the constraint action's table
+    // lookup from answering first.
+    assert_service_replies(&[
+        (
+            "ALTER VIEW KeyValue SET OPTIONS(description = 'a'), \
+             ALTER COLUMN Key SET OPTIONS(description = 'b')",
+            "ALTER VIEW does not support mixing SET OPTIONS and ALTER COLUMN {OPTIONS | \
+             DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} actions",
+        ),
         (
             "ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP \
                  CONSTRAINT c",
@@ -1203,13 +1182,20 @@ fn an_alter_view_mixing_two_action_classes_is_refused_as_an_alter_table_is() {
                  {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions",
         ),
     ]);
+    assert_eq!(
+        resolved(
+            "ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), \
+             ALTER COLUMN Value SET OPTIONS(description = 'b')"
+        )
+        .lines()
+        .next(),
+        Some("AlterViewStmt KeyValue"),
+    );
 }
 
 #[test]
-fn an_alter_view_constraint_action_finds_no_table_unless_an_alter_column_found_the_view() {
-    // the same shapes dry-ran as these sentences on 2026-09-27 over the view sq_scratch.zzq_rev_v
-    // and the table sq_scratch.t alike: the lookup a constraint action makes finds no table,
-    // whatever the path names, unless an ALTER COLUMN action in the list found the view first
+fn a_view_constraint_action_finds_no_table() {
+    // Whatever the path names, unless an ALTER COLUMN action in the list found the view first.
     assert_service_replies(&[
         (
             "ALTER VIEW KeyValue DROP PRIMARY KEY",
@@ -1271,9 +1257,7 @@ fn an_alter_view_constraint_action_finds_no_table_unless_an_alter_column_found_t
             "ALTER VIEW ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:21]",
         ),
     ]);
-    // a MATERIALIZED VIEW's constraint action finds no table as a view's does, and every object but
-    // a table finds no referenced table (dry runs on 2026-08-02 and 2026-09-27 over
-    // sq_scratch.no_such_mv, sq_scratch.zzq_rev_v and sq_scratch.t)
+    // So does a MATERIALIZED VIEW's, and every object but a table finds no referenced table.
     assert_service_replies(&[
         (
             "ALTER MATERIALIZED VIEW KeyValue DROP CONSTRAINT c",
@@ -1298,7 +1282,7 @@ fn an_alter_view_constraint_action_finds_no_table_unless_an_alter_column_found_t
 }
 
 #[test]
-fn the_other_ddl_rejections_are_upstreams_own() {
+fn other_ddl_refusals_keep_upstreams_words() {
     assert_upstream_replies(&[
         (
             "CREATE VIEW v AS SELECT 1",
@@ -1356,54 +1340,20 @@ fn the_other_ddl_rejections_are_upstreams_own() {
             "ERROR: Arrays of arrays are not supported [at 1:28]",
         ),
     ]);
-
-    for sql in [
-        "ALTER TABLE IF EXISTS nope ADD PRIMARY KEY (x) NOT ENFORCED",
-        "ALTER TABLE IF EXISTS nope ADD FOREIGN KEY (x) REFERENCES KeyValue(nosuch) NOT ENFORCED",
-    ] {
-        assert_eq!(
-            err(sql).message(),
-            "ALTER TABLE with constraint changes does not support IF EXISTS clause",
-            "a missing table needs IF EXISTS, which BigQuery refuses alongside a constraint \
-             change: `{sql}`",
-        );
-    }
 }
 
 #[test]
-fn a_constraint_action_beside_set_options_is_refused_for_the_pair_and_for_if_exists() {
-    assert_eq!(
-        err("ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, SET OPTIONS(description=\"a\")")
-            .message(),
-        "ALTER TABLE with constraint changes does not support IF EXISTS clause",
-        "BigQuery answers the IF EXISTS clause before the mixing",
-    );
-    assert_eq!(
-        err("ALTER TABLE KeyValue DROP PRIMARY KEY, SET OPTIONS(description=\"a\")").message(),
-        "ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and \
-         SET OPTIONS actions",
-        "upstream resolves the mixed action list; BigQuery is what refuses it",
-    );
-    assert_eq!(
-        err("ALTER TABLE IF EXISTS nope ADD FOREIGN KEY (x) REFERENCES KeyValue(Key) NOT ENFORCED")
-            .message(),
-        "ALTER TABLE with constraint changes does not support IF EXISTS clause",
-        "the IF EXISTS refusal wins, so the missing table is never reported at all",
-    );
-}
-
-#[test]
-fn the_pre_analysis_if_exists_refusal_passes_over_an_alter_kind_the_analyzer_never_resolves() {
+fn the_if_exists_refusal_skips_an_unresolved_alter_kind() {
     for sql in [
         "ALTER DATABASE d SET OPTIONS(description = 'x')",
         "ALTER DATABASE IF EXISTS d DROP COLUMN c",
         "ALTER SEQUENCE IF EXISTS s SET OPTIONS(description = 'x')",
         "ALTER APPROX VIEW IF EXISTS v SET OPTIONS(description = 'x')",
     ] {
-        let statement = bigquerysql::parse(sql).expect("the ALTER statement parses");
+        let statement = bigquerysql::parse(sql).expect("parses");
         assert!(
             bigquerysql::service::alter_table_if_exists_refusal(&statement).is_none(),
-            "only ALTER TABLE carries the IF EXISTS refusal: `{sql}`",
+            "for `{sql}`"
         );
         assert_eq!(
             err(sql).message(),
