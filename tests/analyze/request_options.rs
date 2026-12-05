@@ -1,6 +1,7 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
+use super::request;
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Column, ParsedIn, SimpleCatalog, SimpleTable, Type,
+    Column, SimpleCatalog, SimpleTable, Type,
     catalog::{CatalogError, SnapshotChecks, SnapshotEvaluation, Table, TableSnapshot},
     resolved as r,
 };
@@ -74,15 +75,6 @@ impl CatalogAnswers for RequestCatalog {
             .expect("one answer per key")
             .map(Some)
     }
-}
-
-fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<bigquerysql::Analysis> {
-    let parsed = bigquerysql::parse(sql)?;
-    bigquerysql::service::analyze_request(
-        ParsedIn::new(&parsed, sql),
-        catalog,
-        &AnalyzeOptions::default(),
-    )
 }
 
 #[test]

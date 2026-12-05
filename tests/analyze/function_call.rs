@@ -1,20 +1,13 @@
 use super::{
     ACCEPTED_OUTRIGHT, assert_analysis_error, assert_messages, assert_replies_against,
-    assert_resolves, assert_service_replies, assert_upstream_replies, err, resolved,
+    assert_resolves, assert_service_replies, assert_trees_contain, assert_upstream_replies, err,
+    resolved,
 };
 use bigquerysql::catalog::{
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type};
-
-#[track_caller]
-fn assert_trees_contain(cases: &[(&str, &str)]) {
-    for (sql, fragment) in cases {
-        let tree = resolved(sql);
-        assert!(tree.contains(fragment), "for `{sql}`:\n{tree}");
-    }
-}
 
 #[test]
 fn overloads_are_chosen_by_argument_type() {

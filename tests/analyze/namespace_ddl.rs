@@ -1,6 +1,6 @@
 use super::{
     ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_product_restrictions, assert_resolves,
-    assert_service_replies, assert_unsupported, catalog, resolved,
+    assert_service_replies, assert_unsupported, catalog, request, resolved,
 };
 
 const BARE_CONNECTION: &str = "connection name \"zz_bare_conn\" cannot be resolved: cannot determine project name or \
@@ -612,16 +612,6 @@ fn each_statement_builds_the_node_upstream_names() {
     );
 }
 
-fn requested(sql: &str) -> Result<(), bigquerysql::Error> {
-    let stmt = bigquerysql::parse(sql).expect("the probe parses");
-    bigquerysql::service::analyze_request(
-        bigquerysql::ParsedIn::new(&stmt, sql),
-        &catalog(),
-        &bigquerysql::AnalyzeOptions::default(),
-    )
-    .map(drop)
-}
-
 #[test]
 fn a_request_checks_the_schema_location_before_analysis() {
     for (sql, reply) in [
@@ -647,7 +637,7 @@ fn a_request_checks_the_schema_location_before_analysis() {
         ),
     ] {
         assert_eq!(
-            requested(sql).expect_err(sql).bigquery_string(),
+            request(sql, &catalog()).expect_err(sql).bigquery_string(),
             reply,
             "for `{sql}`"
         );
@@ -659,12 +649,15 @@ fn a_request_checks_the_schema_location_before_analysis() {
         "CREATE SCHEMA sq_zz_s OPTIONS(location=LOWER('US'))",
         "CREATE SCHEMA sq_zz_s OPTIONS(location=UPPER('us'))",
     ] {
-        requested(sql).unwrap_or_else(|e| panic!("`{sql}` should be accepted: {e:?}"));
+        request(sql, &catalog()).unwrap_or_else(|e| panic!("`{sql}` should be accepted: {e:?}"));
     }
     // BigQuery accepts the collated location, which cannot be folded before analysis.
     assert!(
-        requested("CREATE SCHEMA sq_zz_s OPTIONS(location=LOWER(COLLATE('US','und:ci')))")
-            .is_err_and(|e| e.is_unsupported())
+        request(
+            "CREATE SCHEMA sq_zz_s OPTIONS(location=LOWER(COLLATE('US','und:ci')))",
+            &catalog()
+        )
+        .is_err_and(|e| e.is_unsupported())
     );
 }
 

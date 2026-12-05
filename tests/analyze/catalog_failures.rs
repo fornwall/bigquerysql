@@ -1,6 +1,6 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Column, ParsedIn, SimpleTable, Type,
+    AnalysisKind, Column, SimpleTable, Type,
     catalog::{
         CatalogError, CatalogFailure, DdlOptionEvaluation, MaterializedViewPredicate,
         SnapshotEvaluation, Table, TableSnapshot,
@@ -114,13 +114,7 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
         let second = CatalogFailure::from_error(Refusal(2));
         let analyze = |failure: CatalogFailure| {
             let catalog = StubCatalog(FailingCatalog { site, failure });
-            let parsed = bigquerysql::parse(sql).unwrap();
-            bigquerysql::service::analyze_request(
-                ParsedIn::new(&parsed, sql),
-                &catalog,
-                &AnalyzeOptions::default(),
-            )
-            .unwrap_err()
+            super::request(sql, &catalog).unwrap_err()
         };
         let first_error = analyze(first.clone());
         let second_error = analyze(second);

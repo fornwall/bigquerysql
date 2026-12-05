@@ -86,7 +86,10 @@ mod vector_search_metadata;
 mod with_clause;
 mod with_expression;
 
-use bigquerysql::{AnalysisKind, AnalyzeOptions, Catalog, Error, analyze_with, resolved as r};
+use bigquerysql::{
+    Analysis, AnalysisKind, AnalyzeOptions, Catalog, Error, ParsedIn, analyze_with, parse,
+    resolved as r,
+};
 
 #[path = "../support/analyze_fixture.rs"]
 mod analyze_fixture;
@@ -117,6 +120,16 @@ fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
         .into_statement();
     assert_well_formed(sql, &stmt);
     stmt.debug_string()
+}
+
+/// Analyzes `sql` through the service's request entry point, which adds the request checks.
+fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
+    let parsed = parse(sql)?;
+    bigquerysql::service::analyze_request(
+        ParsedIn::new(&parsed, sql),
+        catalog,
+        &AnalyzeOptions::default(),
+    )
 }
 
 #[track_caller]
@@ -150,6 +163,14 @@ fn reply(sql: &str) -> String {
 /// Renders a rejection as its bare message, for the `render` of a reply table.
 fn message(error: &Error) -> String {
     error.message().to_string()
+}
+
+#[track_caller]
+fn assert_trees_contain(cases: &[(&str, &str)]) {
+    for (sql, fragment) in cases {
+        let tree = resolved(sql);
+        assert!(tree.contains(fragment), "for `{sql}`:\n{tree}");
+    }
 }
 
 #[track_caller]
