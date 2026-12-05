@@ -41,7 +41,6 @@ mod function_call;
 mod function_declaration;
 mod geography_signatures;
 mod grant;
-mod graph;
 mod group_by;
 mod hint;
 mod index_ddl;

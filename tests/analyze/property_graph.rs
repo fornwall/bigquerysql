@@ -1,11 +1,61 @@
-use super::{ACCEPTED_OUTRIGHT, assert_service_replies, assert_unsupported};
-
-// measured against bigquerytest-503519 on 2026-08-13 through scripts/bq_oracle.py, over
-// sq_scratch.g_person, sq_scratch.g_knows and sq_scratch.pk1_t; the graph and table names are this
-// catalog's
+use super::{
+    ACCEPTED_OUTRIGHT, assert_resolves, assert_service_replies, assert_unsupported,
+    assert_upstream_replies, err,
+};
+use bigquerysql::AnalysisKind;
 
 #[test]
-fn the_element_table_gates_answer_as_the_service_does() {
+fn graph_queries_resolve_bounded_patterns_and_path_modes() {
+    assert_resolves(&[
+        "GRAPH g MATCH (n) RETURN 1 AS x",
+        "GRAPH g RETURN 1 AS x NEXT RETURN 2 AS y",
+        "GRAPH g MATCH (a)-[e]->{1,3}(b) RETURN 1 AS x",
+        "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1 AS one))",
+        "SELECT * FROM GRAPH_TABLE(g MATCH (n) RETURN 1 AS one) gt",
+        "GRAPH g MATCH p = (a)-[e]->(b) RETURN PATH_LENGTH(p) AS n",
+        "GRAPH g MATCH WALK (a)-[e]->(b) RETURN 1 AS x",
+        "GRAPH g MATCH TRAIL (a)-[e]->(b) RETURN 1 AS x",
+        "GRAPH g MATCH ACYCLIC (a)-[e]->(b) RETURN 1 AS x",
+    ]);
+}
+
+#[test]
+fn graph_query_refusals() {
+    // SIMPLE is refused in every path pattern the statement holds, not only the outermost.
+    assert_upstream_replies(&[
+        (
+            "GRAPH g MATCH (a)-[e]->{1,}(b) RETURN 1 AS x",
+            "ERROR: Unbounded quantifier is not supported [at 1:24]",
+        ),
+        (
+            "GRAPH g MATCH SIMPLE (a)-[e]->(b) RETURN 1 AS x",
+            "ERROR: SIMPLE path mode not supported",
+        ),
+        (
+            "GRAPH g MATCH TRAIL (SIMPLE (a)-[e]->(b)) RETURN 1 AS x",
+            "ERROR: SIMPLE path mode not supported",
+        ),
+        (
+            "GRAPH g INSERT (n:Person {id: 1})",
+            "ERROR: Graph INSERT is not supported [at 1:9]",
+        ),
+        (
+            "GRAPH absent INSERT (n:Person {id: 1})",
+            "ERROR: Not found: Property graph absent",
+        ),
+    ]);
+    assert_eq!(
+        err("GRAPH g INSERT (n:Person {id: 1})").analysis_kind(),
+        Some(AnalysisKind::FeatureNotEnabled)
+    );
+    assert_eq!(
+        err("GRAPH absent INSERT (n:Person {id: 1})").analysis_kind(),
+        Some(AnalysisKind::PropertyGraphNotFound)
+    );
+}
+
+#[test]
+fn element_table_keys_and_labels_are_checked() {
     #[rustfmt::skip]
     assert_service_replies(
         &[
@@ -45,7 +95,7 @@ fn the_element_table_gates_answer_as_the_service_does() {
 }
 
 #[test]
-fn the_property_gates_answer_as_the_service_does() {
+fn property_definitions_are_checked() {
     assert_service_replies(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id AS n1, name AS N1))",
@@ -97,9 +147,6 @@ fn the_property_gates_answer_as_the_service_does() {
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES ALL COLUMNS EXCEPT (name, name))",
             "Duplicate column 'name' is used in the property definition EXCEPT list. at [1:105]",
         ),
-    ]);
-    // measured against bigquerytest-503519 on 2026-09-27 over sq_scratch.g_person
-    assert_service_replies(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES \
                  (SUM(id) AS x))",
@@ -119,7 +166,7 @@ fn the_property_gates_answer_as_the_service_does() {
 }
 
 #[test]
-fn the_graph_wide_gates_answer_as_the_service_does() {
+fn graph_wide_definitions_must_agree() {
     assert_service_replies(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id), gt_person KEY (id) LABEL Q PROPERTIES (id))",
@@ -156,7 +203,7 @@ fn the_graph_wide_gates_answer_as_the_service_does() {
 }
 
 #[test]
-fn the_node_reference_gates_answer_as_the_service_does() {
+fn edge_node_references_are_checked() {
     assert_service_replies(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES gt_person DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))",
@@ -193,27 +240,21 @@ fn the_node_reference_gates_answer_as_the_service_does() {
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id), `sq_scratch.pk_one` KEY (k) SOURCE KEY (k) REFERENCES gt_person LABEL Q PROPERTIES (k))",
             "Node table cannot have source or destination references at [1:85]",
         ),
+        // A lone DESTINATION reference is reported as the missing one.
+        (
+            "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))",
+            "Edge table must have its destination node reference defined at [1:98]",
+        ),
+        // A referenced column is looked up by the node table's path, not its alias.
+        (
+            "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES p(nope) DESTINATION KEY (b) REFERENCES p LABEL K PROPERTIES (c))",
+            "Column 'nope' not found in table 'gt_person' at [1:162]",
+        ),
     ]);
-    #[rustfmt::skip]
-    // measured against bigquerytest-503519 on 2026-09-27 over sq_scratch.g_person and
-    // sq_scratch.g_knows: a lone DESTINATION reference is reported as the missing one, and a
-    // referenced column is looked up in the node table as its path was written, not under its alias
-    assert_service_replies(
-        &[
-            (
-                "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))",
-                "Edge table must have its destination node reference defined at [1:98]",
-            ),
-            (
-                "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES p(nope) DESTINATION KEY (b) REFERENCES p LABEL K PROPERTIES (c))",
-                "Column 'nope' not found in table 'gt_person' at [1:162]",
-            ),
-        ],
-    );
 }
 
 #[test]
-fn a_dynamically_labelled_element_table_is_refused_where_the_service_refuses_it() {
+fn dynamic_labels_and_properties_are_refused() {
     assert_service_replies(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC LABEL (name))",
@@ -227,16 +268,14 @@ fn a_dynamically_labelled_element_table_is_refused_where_the_service_refuses_it(
 }
 
 #[test]
-fn derived_measure_properties_stay_at_the_porting_frontier() {
+fn a_derived_measure_property_is_unsupported() {
     assert_unsupported(&["CREATE PROPERTY GRAPH sq.g NODE TABLES \
          (gt_person KEY (id) LABEL P PROPERTIES (id, MEASURE(SUM(id)) AS total, \
           MEASURE(AGG(total)) AS derived))"]);
 }
 
-// measured against bigquerytest-503519 on 2026-08-19 through scripts/bq_oracle.py; the service
-// matches the written name path against the written path of each node and edge table, segment for
-// segment and case for case
-
+// The graph's name collides with an element table only when their written paths match, segment
+// for segment and case for case.
 #[test]
 fn a_bare_create_may_not_name_one_of_its_own_element_tables() {
     assert_service_replies(&[
@@ -290,7 +329,7 @@ fn a_create_naming_a_table_it_does_not_read_is_accepted() {
 }
 
 #[test]
-fn the_name_collision_is_the_last_thing_a_create_is_refused_for() {
+fn a_name_collision_is_checked_after_the_definitions() {
     assert_service_replies(&[
         (
             "CREATE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (nosuch) LABEL P PROPERTIES (id))",
@@ -307,10 +346,6 @@ fn the_name_collision_is_the_last_thing_a_create_is_refused_for() {
     ]);
 }
 
-// measured against bigquerytest-503519 on 2026-11-07 through scripts/bq_oracle.py over
-// sq_run_graph_20261107, as `CREATE PROPERTY GRAPH pgq_l1 NODE TABLES (Person KEY (id) LABEL X
-// PROPERTIES (id), Account KEY (id) LABEL x PROPERTIES (id))`; the table names are this catalog's
-
 #[test]
 fn a_label_written_in_two_cases_is_one_label() {
     assert_service_replies(&[(
@@ -320,14 +355,11 @@ fn a_label_written_in_two_cases_is_one_label() {
     )]);
 }
 
-// measured against bigquerytest-503519 on 2026-11-07 through scripts/bq_oracle.py over
-// sq_run_graph_20261107, with Person, Account and DynamicGraphNode written where this catalog's
-// gt_person and no_such_table stand: a missing table anywhere in the statement answers `Not found:
-// Table ...` first, unpositioned; then each element table in turn answers its DYNAMIC LABEL, then
-// its DYNAMIC PROPERTIES, then its KEY, labels and properties, then its inlined edge
-
+// A missing table anywhere in the statement answers first; then each element table in turn
+// answers its DYNAMIC LABEL, its DYNAMIC PROPERTIES, its KEY, labels and properties, and last its
+// inlined edge.
 #[test]
-fn graph_ddl_refusals_come_in_the_services_order() {
+fn graph_ddl_refusals_follow_the_element_tables_in_order() {
     assert_service_replies(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (nosuch), no_such_table)",
