@@ -92,64 +92,64 @@ cargo run --example referenced_columns              # list the columns a query r
 
 ## Concepts
 
-**Parsing** turns SQL text into a syntax tree in the `ast` module. `parse`
-reads one statement, `parse_statements` a sequence of them, and
-`parse_expression`, `parse_type` and `parse_script` read an expression, a type
-or a multi-statement script. Parsing needs no catalog. Every node records the
-byte span of the text it came from.
+**Parsing** turns SQL text into a syntax tree in the [`ast`] module. [`parse`]
+reads one statement, [`parse_statements`] a sequence of them, and
+[`parse_expression`], [`parse_type`] and [`parse_script`] read an expression, a
+type or a multi-statement script. Parsing needs no catalog. Every node records
+the byte span of the text it came from.
 
 **Analysis** resolves a statement against a catalog: it binds table, column
 and function names, infers and checks types, applies implicit coercions, and
-enforces BigQuery's rules. `analyze` parses and analyzes one statement,
-`analyze_with` does the same with `AnalyzeOptions`, and `analyze_parsed`
-analyzes a statement already parsed. `analyze_statements` analyzes a sequence
-of statements independently: a `CREATE TABLE` earlier in the sequence does
-not make its table visible to later statements.
+enforces BigQuery's rules. [`analyze`] parses and analyzes one statement,
+[`analyze_with`] does the same with [`AnalyzeOptions`], and [`analyze_parsed`]
+analyzes a statement already parsed. [`analyze_statements`] analyzes a
+sequence of statements independently: a `CREATE TABLE` earlier in the
+sequence does not make its table visible to later statements.
 
 **The catalog** is how analysis finds the objects a statement names. The
-`Catalog` trait looks up tables, views, functions, table-valued functions,
+[`Catalog`] trait looks up tables, views, functions, table-valued functions,
 procedures, models, connections, types, constants and property graphs by the
-path written in the SQL. `SimpleCatalog` is an in-memory implementation for
-tests and small tools; implement `Catalog` to analyze against your own
-metadata. The `catalog` module holds the trait and the object traits it
+path written in the SQL. [`SimpleCatalog`] is an in-memory implementation for
+tests and small tools; implement [`Catalog`] to analyze against your own
+metadata. The [`catalog`] module holds the trait and the object traits it
 returns.
 
-**Options** in `AnalyzeOptions` declare query parameters (named, positional,
-or undeclared with their types inferred), the default time zone, and how
-statements in scripts and sessions are treated.
+**Options** in [`AnalyzeOptions`] declare query parameters (named,
+positional, or undeclared with their types inferred), the default time zone,
+and how statements in scripts and sessions are treated.
 
-**The result** of analysis is an `Analysis`. Its `statement()` is the root of
-the resolved tree in the `resolved` module: a `resolved::Statement` whose
-queries are trees of relational scans (`TableScan`, `FilterScan`,
+**The result** of analysis is an [`Analysis`]. Its `statement()` is the root
+of the resolved tree in the [`resolved`] module: a [`resolved::Statement`]
+whose queries are trees of relational scans (`TableScan`, `FilterScan`,
 `AggregateScan`, ...) computing typed expressions over numbered columns. Node
-and field names follow GoogleSQL's resolved AST. `resolved::visit` walks a
-tree, `debug_string` prints one, and `resolved::validate` checks a tree's
-invariants. An `Analysis` also carries deprecation warnings and the inferred
+and field names follow GoogleSQL's resolved AST. [`resolved::visit`] walks a
+tree, [`debug_string`] prints one, and [`resolved::validate`] checks a tree's
+invariants. An [`Analysis`] also carries deprecation warnings and the inferred
 types of undeclared parameters.
 
-**Errors** are one `Error` type whose variant says what went wrong:
+**Errors** are one [`Error`] type whose variant says what went wrong:
 
-- `Error::Lex` and `Error::Parse`: the input is not valid SQL.
-- `Error::Analysis`: the SQL is well-formed but does not resolve, does not
-  type-check or breaks a BigQuery rule. Its `AnalysisKind` classifies the
+- [`Error::Lex`] and [`Error::Parse`]: the input is not valid SQL.
+- [`Error::Analysis`]: the SQL is well-formed but does not resolve, does not
+  type-check or breaks a BigQuery rule. Its [`AnalysisKind`] classifies the
   problem, and the message follows BigQuery's wording.
-- `Error::Unsupported`: valid GoogleSQL that this crate does not support yet.
-  It is not a verdict on the input.
+- [`Error::Unsupported`]: valid GoogleSQL that this crate does not support
+  yet. It is not a verdict on the input.
 
 Errors with a source location carry a byte span and a line and column.
-`bigquery_string` renders an error as BigQuery does (`... at [1:8]`), and
-`caret_string` adds the source line with a caret under the position.
+[`bigquery_string`] renders an error as BigQuery does (`... at [1:8]`), and
+[`caret_string`] adds the source line with a caret under the position.
 
-The `types` module holds the type system, `column_schema` a stored table
-schema, `encoding` BigQuery's text formats for values, and `service` the rules
-BigQuery applies around analysis when it runs requests, for emulators.
+The [`types`] module holds the type system, [`column_schema`] a stored table
+schema, [`encoding`] BigQuery's text formats for values, and [`service`] the
+rules BigQuery applies around analysis when it runs requests, for emulators.
 
 ## Stack size
 
 The parser and analyzer are recursive, so deeply nested SQL needs deep stacks.
 They measure their own stack use and reject SQL nested too deeply with an
 error instead of overflowing, but that guard assumes the calling thread has at
-least `REQUIRED_STACK_SIZE` (2 MiB) of stack left. The main thread on Linux
+least [`REQUIRED_STACK_SIZE`] (2 MiB) of stack left. The main thread on Linux
 and macOS has 8 MiB, which is enough. Elsewhere, for example on Windows, in a
 thread pool, or in an async runtime's worker threads, run parsing and analysis
 on a thread you create with room for them and for your own code:
@@ -207,7 +207,7 @@ behavior:
 
 ## Known limitations
 
-- Some valid GoogleSQL is not supported yet and returns `Error::Unsupported`.
+- Some valid GoogleSQL is not supported yet and returns [`Error::Unsupported`].
   The status files in `compliance/data/` list every corpus case that fails and
   why.
 - Analysis does not evaluate anything that needs data, storage or a clock,
@@ -254,3 +254,37 @@ followed by everyone.
 
 Apache-2.0; see
 [LICENSE.txt](https://github.com/fornwall/bigquerysql/blob/main/LICENSE.txt).
+
+[`ast`]: src/ast/mod.rs
+[`parse`]: src/parser/mod.rs
+[`parse_statements`]: src/parser/next.rs
+[`parse_expression`]: src/parser/mod.rs
+[`parse_type`]: src/parser/mod.rs
+[`parse_script`]: src/parser/mod.rs
+[`analyze`]: src/lib.rs
+[`analyze_with`]: src/lib.rs
+[`analyze_parsed`]: src/lib.rs
+[`analyze_statements`]: src/lib.rs
+[`AnalyzeOptions`]: src/options.rs
+[`Catalog`]: src/catalog.rs
+[`SimpleCatalog`]: src/catalog.rs
+[`catalog`]: src/catalog.rs
+[`Analysis`]: src/analysis.rs
+[`resolved`]: src/resolved/mod.rs
+[`resolved::Statement`]: src/resolved/mod.rs
+[`resolved::visit`]: src/resolved/visit.rs
+[`debug_string`]: src/resolved/dump/mod.rs
+[`resolved::validate`]: src/resolved/validate/mod.rs
+[`Error`]: src/error.rs
+[`Error::Lex`]: src/error.rs
+[`Error::Parse`]: src/error.rs
+[`Error::Analysis`]: src/error.rs
+[`Error::Unsupported`]: src/error.rs
+[`AnalysisKind`]: src/error.rs
+[`bigquery_string`]: src/error.rs
+[`caret_string`]: src/error.rs
+[`types`]: src/types/mod.rs
+[`column_schema`]: src/column_schema.rs
+[`encoding`]: src/encoding/mod.rs
+[`service`]: src/service.rs
+[`REQUIRED_STACK_SIZE`]: src/stack.rs

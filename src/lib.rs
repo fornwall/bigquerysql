@@ -1,5 +1,40 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+// Rustdoc targets for the README's links. They precede the README, so they take
+// precedence over its own definitions, which point GitHub readers at the sources.
+//! [`ast`]: ast
+//! [`parse`]: parse
+//! [`parse_statements`]: parse_statements
+//! [`parse_expression`]: parse_expression
+//! [`parse_type`]: parse_type
+//! [`parse_script`]: parse_script
+//! [`analyze`]: analyze
+//! [`analyze_with`]: analyze_with
+//! [`analyze_parsed`]: analyze_parsed
+//! [`analyze_statements`]: analyze_statements
+//! [`AnalyzeOptions`]: AnalyzeOptions
+//! [`Catalog`]: Catalog
+//! [`SimpleCatalog`]: SimpleCatalog
+//! [`catalog`]: catalog
+//! [`Analysis`]: Analysis
+//! [`resolved`]: resolved
+//! [`resolved::Statement`]: resolved::Statement
+//! [`resolved::visit`]: resolved::visit
+//! [`debug_string`]: crate::resolved::Statement::debug_string
+//! [`resolved::validate`]: resolved::validate
+//! [`Error`]: Error
+//! [`Error::Lex`]: Error::Lex
+//! [`Error::Parse`]: Error::Parse
+//! [`Error::Analysis`]: Error::Analysis
+//! [`Error::Unsupported`]: Error::Unsupported
+//! [`AnalysisKind`]: AnalysisKind
+//! [`bigquery_string`]: Error::bigquery_string
+//! [`caret_string`]: Error::caret_string
+//! [`types`]: types
+//! [`column_schema`]: column_schema
+//! [`encoding`]: encoding
+//! [`service`]: service
+//! [`REQUIRED_STACK_SIZE`]: REQUIRED_STACK_SIZE
 #![doc = include_str!("../README.md")]
 
 mod analysis;
