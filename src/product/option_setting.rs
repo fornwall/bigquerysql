@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::Function;
 use crate::error::{Error, Result};
 use crate::function::OptionConstantExpressionSupport;
@@ -30,13 +32,13 @@ pub enum OptionList<'a> {
 }
 
 impl OptionList<'_> {
-    fn describe(self) -> String {
-        match self {
-            OptionList::Table => "table OPTIONS".to_owned(),
-            OptionList::Schema => "schema OPTIONS".to_owned(),
-            OptionList::Procedure => "procedure OPTIONS".to_owned(),
-            OptionList::Field(path) => options_for_field(path),
-        }
+    fn describe(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
+            OptionList::Table => "table OPTIONS",
+            OptionList::Schema => "schema OPTIONS",
+            OptionList::Procedure => "procedure OPTIONS",
+            OptionList::Field(path) => return Cow::Owned(options_for_field(path)),
+        })
     }
 }
 
