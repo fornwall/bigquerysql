@@ -215,6 +215,41 @@ fn aggregate_call_modifiers_resolve() {
 }
 
 #[test]
+fn an_aggregate_modifier_on_a_scalar_call_is_refused_at_the_modifier() {
+    assert_upstream_replies(&[
+        (
+            "SELECT CONCAT('a' HAVING MAX 'a')",
+            "ERROR: HAVING MAX and HAVING MIN are not supported on scalar functions [at 1:19]",
+        ),
+        (
+            "SELECT CONCAT('a' CLAMPED BETWEEN 1 AND 2)",
+            "ERROR: The CLAMPED BETWEEN clause is not allowed in the function call arguments \
+             for function CONCAT [at 1:8]",
+        ),
+        (
+            "SELECT CONCAT('a' ORDER BY 'a')",
+            "ERROR: ORDER BY in arguments is not supported on scalar functions [at 1:19]",
+        ),
+        (
+            "SELECT CONCAT('a' LIMIT 1)",
+            "ERROR: LIMIT in arguments is not supported on scalar functions [at 1:19]",
+        ),
+        (
+            "SELECT CONCAT('a' GROUP BY 'a')",
+            "ERROR: GROUP BY in arguments is not supported on scalar functions [at 1:19]",
+        ),
+        (
+            "SELECT CONCAT('a' WHERE true)",
+            "ERROR: WHERE in arguments is not supported on scalar functions [at 1:19]",
+        ),
+        (
+            "SELECT ABS(ANY_VALUE(x) GROUP BY label) FROM t",
+            "ERROR: GROUP BY in arguments is not supported on scalar functions [at 1:25]",
+        ),
+    ]);
+}
+
+#[test]
 fn model_and_sequence_arguments_are_refused_after_function_lookup() {
     // The gates come after the function lookup and the analytic placement check but before
     // signature matching, so DISTINCT and a wrong argument count lose to them.

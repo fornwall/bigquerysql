@@ -1,12 +1,10 @@
 use super::{
     ACCEPTED_OUTRIGHT, assert_service_replies, assert_unsupported, assert_upstream_replies,
-    catalog, err,
 };
-use bigquerysql::analyze;
 
 #[test]
-fn the_service_words_every_function_declaration_gate_this_port_raises() {
-    for (sql, reply) in [
+fn each_function_declaration_gate_answers_at_its_position() {
+    assert_service_replies(&[
         (
             "CREATE FUNCTION sq_scratch.f(x INT64)",
             "Function must specify LANGUAGE or have a SQL body in parentheses at [1:1]",
@@ -128,70 +126,16 @@ fn the_service_words_every_function_declaration_gate_this_port_raises() {
             "CREATE TABLE FUNCTION sq_scratch.tf(n INT64) AS \"body\"",
             "Function cannot specify a literal string body without a LANGUAGE at [1:1]",
         ),
-    ] {
-        let ours = analyze(sql, &catalog())
-            .expect_err("the declaration is refused")
-            .upstream_string();
-        let want = format!("ERROR: {}", reply.replace(" at [", " [at "));
-        assert_eq!(
-            ours, want,
-            "`{sql}`\n  real BigQuery, dry run against bigquerytest-503519 on 2026-08-01:\n    \
-             {reply}\n  this port:\n    {ours}",
-        );
-    }
+    ]);
 }
 
 #[test]
-fn a_remote_function_declaration_is_refused_until_connections_are_modelled() {
+fn a_remote_function_declaration_is_unsupported() {
     assert_unsupported(&["CREATE FUNCTION f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION c"]);
 }
 
 #[test]
-fn an_aggregate_argument_modifier_on_a_scalar_call_is_refused_by_its_own_name() {
-    for (sql, expected) in [
-        (
-            "SELECT CONCAT('a' HAVING MAX 'a')",
-            "ERROR: HAVING MAX and HAVING MIN are not supported on scalar functions [at 1:19]",
-        ),
-        (
-            "SELECT CONCAT('a' CLAMPED BETWEEN 1 AND 2)",
-            "ERROR: The CLAMPED BETWEEN clause is not allowed in the function call arguments for function CONCAT [at 1:8]",
-        ),
-        (
-            "SELECT CONCAT('a' ORDER BY 'a')",
-            "ERROR: ORDER BY in arguments is not supported on scalar functions [at 1:19]",
-        ),
-        (
-            "SELECT CONCAT('a' LIMIT 1)",
-            "ERROR: LIMIT in arguments is not supported on scalar functions [at 1:19]",
-        ),
-        (
-            "SELECT CONCAT('a' GROUP BY 'a')",
-            "ERROR: GROUP BY in arguments is not supported on scalar functions [at 1:19]",
-        ),
-        (
-            "SELECT CONCAT('a' WHERE true)",
-            "ERROR: WHERE in arguments is not supported on scalar functions [at 1:19]",
-        ),
-        (
-            "SELECT ABS(ANY_VALUE(x) GROUP BY label) FROM t",
-            "ERROR: GROUP BY in arguments is not supported on scalar functions [at 1:25]",
-        ),
-    ] {
-        assert_eq!(
-            err(sql).upstream_string(),
-            expected,
-            "each refusal is positioned at its own modifier: `{sql}`",
-        );
-    }
-}
-
-#[test]
 fn a_default_value_is_refused_on_a_templated_function_parameter_too() {
-    // BigQuery answers the same sentence at the same place for `CREATE FUNCTION sq_scratch.defany(x
-    // ANY TYPE DEFAULT 1) AS (x)` (dry run 2026-08-01), and refuses `CREATE TABLE FUNCTION
-    // sq_scratch.sq_optional_probe(x INT64 DEFAULT 1) AS SELECT x` at its default expression too
-    // (dry run 2026-10-24)
     assert_upstream_replies(&[
         (
             "CREATE FUNCTION f(x INT64 DEFAULT 1) AS (x)",
@@ -209,7 +153,7 @@ fn a_default_value_is_refused_on_a_templated_function_parameter_too() {
 }
 
 #[test]
-fn a_table_function_signature_naming_one_column_twice_is_unsupported_rather_than_refused() {
+fn a_table_signature_naming_a_column_twice_is_unsupported() {
     assert_unsupported(&[
         "CREATE TABLE FUNCTION tf(t TABLE<a INT64, a INT64>) AS SELECT 1 AS c",
         "CREATE TABLE FUNCTION tf() RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS a, 2 AS b",
@@ -217,15 +161,13 @@ fn a_table_function_signature_naming_one_column_twice_is_unsupported_rather_than
 }
 
 #[test]
-fn a_with_connection_procedure_is_unsupported_rather_than_refused() {
+fn a_with_connection_procedure_is_unsupported() {
     assert_unsupported(&["CREATE PROCEDURE p() WITH CONNECTION sq_scratch.conn LANGUAGE python"]);
 }
 
 #[test]
 fn an_aggregate_argument_read_outside_an_aggregate_is_refused_at_the_reference() {
-    // the check runs over the resolved body, so a resolution failure answers first and the position
-    // is the reference's own; every line was measured on bigquerytest-503519 as a dry run on
-    // 2026-08-25
+    // The check runs over the resolved body, so a resolution failure answers first.
     assert_upstream_replies(&[
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (x)",
@@ -260,7 +202,6 @@ fn an_aggregate_argument_read_outside_an_aggregate_is_refused_at_the_reference()
 
 #[test]
 fn an_aggregate_function_body_refuses_what_it_cannot_represent() {
-    // measured on bigquerytest-503519 as a dry run on 2026-08-25
     assert_upstream_replies(&[
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (GROUPING(x))",
@@ -299,10 +240,9 @@ fn an_aggregate_function_body_refuses_what_it_cannot_represent() {
 }
 
 #[test]
-fn only_sql_and_js_are_routine_languages_the_service_admits() {
-    // dry runs against bigquerytest-503519 on 2026-09-27: the language check is case-sensitive, a
-    // scalar function meets it after its option values, an aggregate or table function before them,
-    // and every kind after an unknown option name
+fn only_sql_and_js_are_routine_languages() {
+    // The language check is case-sensitive. A scalar function meets it after its option values,
+    // an aggregate or table function before them, and every kind after an unknown option name.
     assert_service_replies(&[
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS 'return 1'",
@@ -386,11 +326,33 @@ fn only_sql_and_js_are_routine_languages_the_service_admits() {
                  OPTIONS(zz = 1) AS 'return 1'",
             "Unknown option: zz at [1:82]",
         ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<x STRING> LANGUAGE testlang",
+            "Language \"testlang\" is unsupported",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.f() LANGUAGE REMOTE",
+            "Language \"REMOTE\" is unsupported",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.f() LANGUAGE REMOTE AS 'blah blah blah'",
+            "Language \"REMOTE\" is unsupported",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<x INT64, y STRING> LANGUAGE \
+                 REMOTE",
+            "Language \"REMOTE\" is unsupported",
+        ),
+        (
+            "CREATE AGGREGATE FUNCTION sq_scratch.agg(x STRING) RETURNS BYTES LANGUAGE java \
+                 AS \"\"\"test program\"\"\"",
+            "CREATE AGGREGATE FUNCTION with language java is not supported",
+        ),
     ]);
 }
 
 #[test]
-fn a_python_or_remote_language_function_is_unsupported_rather_than_refused() {
+fn a_python_or_remote_function_is_unsupported() {
     assert_unsupported(&[
         "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python AS 'return 1'",
         "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE python \
@@ -401,7 +363,6 @@ fn a_python_or_remote_language_function_is_unsupported_rather_than_refused() {
 
 #[test]
 fn a_null_library_sets_no_library_and_a_sql_function_takes_only_an_empty_one() {
-    // dry runs against bigquerytest-503519 on 2026-09-27
     assert_service_replies(&[
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL) AS ('x')",
@@ -478,9 +439,7 @@ fn a_js_or_python_library_is_typed_while_the_options_resolve() {
             "Expected STRING or ARRAY<STRING>; got {ty}; failed to set 'library' in OPTIONS() at [1:{at}]"
         )
     };
-    // dry runs against bigquerytest-503519, 2026-09-27: for the lowercase language names BigQuery
-    // runs, a mistyped library is refused at its name before any other option is coerced or
-    // counted; a js function with no body at all is refused without a position
+    // A mistyped library is refused at its name before any other option is coerced or counted.
     assert_service_replies(&[
         (js("library = 1"), mistyped("INT64", "67").as_str()),
         (js("LIBRARY = 1"), mistyped("INT64", "67").as_str()),
@@ -512,36 +471,6 @@ fn a_js_or_python_library_is_typed_while_the_options_resolve() {
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS ''".to_string(),
             ACCEPTED_OUTRIGHT,
-        ),
-    ]);
-}
-
-#[test]
-fn the_upstream_corpus_routine_languages_are_refused() {
-    // dry runs against bigquerytest-503519, 2026-09-27: the shapes the compliance ledger scores as
-    // BigQuery's own refusal of the upstream test languages
-    assert_service_replies(&[
-        (
-            "CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<x STRING> LANGUAGE testlang",
-            "Language \"testlang\" is unsupported",
-        ),
-        (
-            "CREATE TABLE FUNCTION sq_scratch.f() LANGUAGE REMOTE",
-            "Language \"REMOTE\" is unsupported",
-        ),
-        (
-            "CREATE TABLE FUNCTION sq_scratch.f() LANGUAGE REMOTE AS 'blah blah blah'",
-            "Language \"REMOTE\" is unsupported",
-        ),
-        (
-            "CREATE TABLE FUNCTION sq_scratch.f() RETURNS TABLE<x INT64, y STRING> LANGUAGE \
-                 REMOTE",
-            "Language \"REMOTE\" is unsupported",
-        ),
-        (
-            "CREATE AGGREGATE FUNCTION sq_scratch.agg(x STRING) RETURNS BYTES LANGUAGE java \
-                 AS \"\"\"test program\"\"\"",
-            "CREATE AGGREGATE FUNCTION with language java is not supported",
         ),
     ]);
 }
