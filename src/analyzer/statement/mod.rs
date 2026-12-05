@@ -312,26 +312,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
 }
 
 fn all_named_tables_found(analyzer: &Analyzer, stmt: &ast::Statement) -> bool {
-    let relation_arguments = match &stmt.kind {
-        ast::StatementKind::CreateFunction(create) => {
-            super::time_travel::relation_arguments(&create.declaration.parameters)
-        }
-        ast::StatementKind::CreateTableFunction(create) => {
-            super::time_travel::relation_arguments(&create.declaration.parameters)
-        }
-        _ => Vec::new(),
-    };
-    let self_reference =
-        crate::product::tables_before_analysis::tables_looked_up_before_analysis(stmt)
-            .and_then(|reads| reads.recursive_self_reference);
     let probe = Analyzer::new(analyzer.catalog, analyzer.src, analyzer.analyze_options);
-    Node::Statement(stmt)
-        .catalog_table_paths(&relation_arguments)
+    table_prefetch::statement_catalog_tables(stmt)
         .iter()
-        .filter(|table| {
-            self_reference.is_none_or(|target| {
-                !crate::ascii::same_names(super::name_parts(target), super::name_parts(table.path))
-            })
-        })
         .all(|table| probe.find_table(table.path).is_ok())
 }

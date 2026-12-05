@@ -134,6 +134,14 @@ pub(crate) fn read_snapshot_times_before_ids(
         super::ddl::refuse_malformed_created_table_name(create)
             .map_err(|error| error.with_source(src))?;
     }
+    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let tables = statement_catalog_tables(stmt);
+    read_snapshot_times(Node::Statement(stmt), &tables, src, &mut analyzer)
+}
+
+/// The catalog tables a statement names, less the relation arguments it declares and a
+/// recursive view's reference to itself.
+pub(super) fn statement_catalog_tables(stmt: &ast::Statement) -> Vec<CatalogTablePath<'_>> {
     let relation_arguments = match &stmt.kind {
         ast::StatementKind::CreateFunction(create) => {
             super::time_travel::relation_arguments(&create.declaration.parameters)
@@ -143,14 +151,13 @@ pub(crate) fn read_snapshot_times_before_ids(
         }
         _ => Vec::new(),
     };
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
     let mut tables = Node::Statement(stmt).catalog_table_paths(&relation_arguments);
     if let Some(reads) = tables_looked_up_before_analysis(stmt)
         && let Some(target) = reads.recursive_self_reference
     {
         tables.retain(|table| !ascii::same_names(name_parts(target), name_parts(table.path)));
     }
-    read_snapshot_times(Node::Statement(stmt), &tables, src, &mut analyzer)
+    tables
 }
 
 pub(crate) fn read_expression_snapshot_times_before_ids(
