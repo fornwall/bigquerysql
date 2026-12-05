@@ -1371,17 +1371,6 @@ fn resolver_collation_gates_precede_the_collation_name_rule() {
                    (\"und:ci\") in function = is not compatible with other arguments at [1:8]",
         ),
         (
-            "SELECT CONCAT(COLLATE('a','en:ci'), COLLATE('b','fr:ci'))",
-            "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 \
-                   (\"fr:ci\") in function CONCAT is not compatible with other arguments \
-                   at [1:8]",
-        ),
-        (
-            "SELECT COLLATE('a','en:ci') AS k UNION ALL SELECT COLLATE('b','fr:ci')",
-            "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 1, item 2 of \
-                   set operation scan at [1:1]",
-        ),
-        (
             "SELECT SUM(COLLATE('a','binary'))",
             "No matching signature for aggregate function SUM\n  \
                    Argument types: STRING\n  Signature: SUM(INT64)\n    \

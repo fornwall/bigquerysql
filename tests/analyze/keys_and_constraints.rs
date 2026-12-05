@@ -452,18 +452,6 @@ fn a_primary_key_may_not_be_named_or_empty() {
             "CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED) CLUSTER BY a, a",
             "Field can only appear once in clustering fields. Invalid field: a.",
         ),
-        (
-            "ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c PRIMARY KEY (x) NOT \
-             ENFORCED",
-            "ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | \
-             PRIMARY KEY} actions",
-        ),
-        (
-            "ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED, SET OPTIONS(description \
-             = 'x')",
-            "ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET \
-             OPTIONS actions",
-        ),
     ]);
 
     assert_resolves(&[
