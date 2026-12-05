@@ -910,34 +910,35 @@ fn each_alter_object_resolves_into_its_own_node() {
 
 #[test]
 fn a_table_only_action_is_refused_on_other_objects() {
-    assert_messages(&[
+    // Measured 2026-12-05: each refusal is positioned at its action.
+    assert_service_replies(&[
         (
             "ALTER MODEL m DROP CONSTRAINT c",
-            "ALTER MODEL does not support DROP CONSTRAINT",
+            "ALTER MODEL does not support DROP CONSTRAINT at [1:15]",
         ),
         (
             "ALTER MODEL m DROP PRIMARY KEY",
-            "ALTER MODEL does not support DROP PRIMARY KEY",
+            "ALTER MODEL does not support DROP PRIMARY KEY at [1:15]",
         ),
         (
             "ALTER MODEL m ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED",
-            "ALTER MODEL does not support ADD CONSTRAINT",
+            "ALTER MODEL does not support ADD CONSTRAINT at [1:15]",
         ),
         (
             "ALTER MODEL m ADD REPLICA r OPTIONS(a = 1)",
-            "ALTER MODEL does not support ADD REPLICA",
+            "ALTER MODEL does not support ADD REPLICA at [1:15]",
         ),
         (
             "ALTER MODEL m SET OPTIONS(description = 'd'), DROP CONSTRAINT c",
-            "ALTER MODEL does not support DROP CONSTRAINT",
+            "ALTER MODEL does not support DROP CONSTRAINT at [1:47]",
         ),
         (
             "ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'd')",
-            "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS",
+            "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS at [1:34]",
         ),
         (
             "ALTER MATERIALIZED VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description='d')",
-            "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS",
+            "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS at [1:40]",
         ),
     ]);
 }

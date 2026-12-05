@@ -534,6 +534,7 @@ fn distinct_is_refused_on_the_binary_stats_family() {
             "SELECT CORR(DISTINCT x, x) OVER () FROM UNNEST([1.0, 2.0]) AS x",
             "ERROR: DISTINCT is not allowed for function CORR [at 1:8]",
         ),
+        // Measured 2026-12-05: the refusal names the prefix, not the function.
         (
             "SELECT SAFE.CORR(DISTINCT x, x) FROM UNNEST([1.0]) AS x",
             "ERROR: DISTINCT is not allowed for function SAFE [at 1:8]",

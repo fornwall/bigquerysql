@@ -1588,11 +1588,14 @@ fn googlesql_functions_bigquery_lacks_are_not_found() {
                 "SELECT IFERROR(1, 2)",
                 "Function not found: IFERROR; Did you mean error?",
             ),
+            // Measured 2026-12-05.
+            (
+                "SELECT LCASE('A')",
+                "Function not found: LCASE; Did you mean last?",
+            ),
         ],
         message,
     );
-    let lcase = super::rejected_against(&catalog(), "SELECT LCASE('A')");
-    assert!(lcase.message().starts_with("Function not found: LCASE"));
 }
 
 #[test]
