@@ -1,6 +1,7 @@
-use super::{analyzed, assert_messages, assert_unsupported, catalog, err, resolved};
-use bigquerysql::Error;
-use bigquerysql::analyze;
+use super::{
+    ACCEPTED_OUTRIGHT, analyzed, assert_messages, assert_resolves, assert_service_replies,
+    assert_unsupported, err, resolved,
+};
 use bigquerysql::resolved as r;
 
 #[test]
@@ -17,14 +18,19 @@ fn match_recognize_resolves_pattern_definitions_and_measures() {
     assert!(dump.contains("define A:"), "{dump}");
     assert!(dump.contains("after_match_skip: NEXT ROW"), "{dump}");
     assert!(dump.contains("measure: $agg1#"), "{dump}");
+
+    let pipe = resolved(
+        "FROM t
+         |> MATCH_RECOGNIZE(
+              ORDER BY x MEASURES max(A.x) AS m PATTERN (A) DEFINE A AS true)",
+    );
+    assert!(pipe.contains("MatchRecognizeScan"), "{pipe}");
+    assert!(pipe.contains("m := $match_recognize.m#"), "{pipe}");
 }
 
 #[test]
-fn a_match_recognize_partition_registers_the_field_path_it_was_written_as() {
-    const EVIDENCE: &str = "a MATCH_RECOGNIZE PARTITION BY entry is a grouping key of the \
-        MEASURES clause under the path it was written as, not only as the column the analytic \
-        pass minted for it. Every row below matches BigQuery";
-    for sql in [
+fn a_match_recognize_partition_groups_its_written_field_path() {
+    assert_resolves(&[
         "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f \
          ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)",
         "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f \
@@ -38,14 +44,8 @@ fn a_match_recognize_partition_registers_the_field_path_it_was_written_as() {
          DEFINE a AS TRUE)",
         "SELECT m FROM (SELECT 1 AS x, 2 AS z) MATCH_RECOGNIZE(PARTITION BY z ORDER BY x \
          MEASURES z AS m PATTERN (a) DEFINE a AS TRUE)",
-    ] {
-        analyze(sql, &catalog()).unwrap_or_else(|e| {
-            panic!("{EVIDENCE}, and it accepts this one outright.\n{sql}\n{e}")
-        });
-    }
-
-    // The registration is not a blanket permission: a shorter path, a sibling field and a
-    // partition that is not a field path are all ungrouped.
+    ]);
+    // a shorter path, a sibling field and a non-path partition stay ungrouped
     assert_messages(&[
         (
             "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f \
@@ -77,100 +77,63 @@ fn a_match_recognize_partition_registers_the_field_path_it_was_written_as() {
 }
 
 #[test]
-fn match_recognize_pipe_and_frontier_errors_are_explicit() {
-    let pipe = resolved(
-        "FROM t
-         |> MATCH_RECOGNIZE(
-              ORDER BY x MEASURES max(A.x) AS m PATTERN (A) DEFINE A AS true)",
-    );
-    assert!(pipe.contains("MatchRecognizeScan"), "{pipe}");
-    assert!(pipe.contains("m := $match_recognize.m#"), "{pipe}");
-
-    let array = err("SELECT m FROM UNNEST([1]) x MATCH_RECOGNIZE(
-             ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true)");
-    assert!(matches!(
-        array,
-        Error::Analysis { message, .. }
-            if message == "MATCH_RECOGNIZE is not allowed with array scans"
-    ));
+fn match_recognize_refuses_array_scans_and_bad_options() {
+    assert_messages(&[
+        (
+            "SELECT m FROM UNNEST([1]) x MATCH_RECOGNIZE(
+             ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true)",
+            "MATCH_RECOGNIZE is not allowed with array scans",
+        ),
+        (
+            "SELECT * FROM t MATCH_RECOGNIZE(
+          ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true
+          OPTIONS(use_longest_match = true, use_longest_match = false))",
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times",
+        ),
+        (
+            "SELECT * FROM t MATCH_RECOGNIZE(
+          ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true
+          OPTIONS(use_longest_match = true IS NOT NULL))",
+            "MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter",
+        ),
+    ]);
+    // BigQuery answered these over a table and column with longer names, 16 columns later
+    assert_service_replies(&[
+        (
+            "SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES max(x) AS m PATTERN (A) \
+             DEFINE A AS true OPTIONS(use_longest_match += true))",
+            "Operators '+=' and '-=' are not allowed for option use_longest_match at [1:102]",
+        ),
+        (
+            "SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES max(x) AS m PATTERN (A) \
+             DEFINE A AS true OPTIONS(use_longest_match = CAST(COUNT(*) AS BOOL)))",
+            "Aggregate function COUNT(*) not allowed in option at [1:127]",
+        ),
+    ]);
 }
 
 #[test]
-fn match_recognize_options_are_refused_the_way_every_option_list_is() {
-    assert_eq!(
-        err("SELECT * FROM t MATCH_RECOGNIZE(
-          ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true
-          OPTIONS(use_longest_match = true, use_longest_match = false))")
-        .message(),
-        "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times"
-    );
-    assert_eq!(
-        err("SELECT * FROM t MATCH_RECOGNIZE(
-          ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true
-          OPTIONS(use_longest_match = true IS NOT NULL))")
-        .message(),
-        "MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter"
-    );
-    assert_eq!(
-        err(
-            "SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES max(x) AS m PATTERN (A) \
-             DEFINE A AS true OPTIONS(use_longest_match += true))"
-        )
-        .bigquery_string(),
-        "Operators '+=' and '-=' are not allowed for option use_longest_match at [1:102]",
-        "every options list reaches this sentence through one funnel, MATCH_RECOGNIZE's \
-         included, and it anchors on the option *name*. Both callers are measured (dry runs \
-         2026-07-31): the service answered `SELECT * FROM sq_scratch.pk_t MATCH_RECOGNIZE(... \
-         OPTIONS(use_longest_match += true))` with `Operators '+=' and '-=' are not allowed for \
-         option use_longest_match at [1:118]`, and `ALTER TABLE sq_scratch.pk_t SET OPTIONS \
-         (description += 'x')` with `... for option description at [1:42]`. The column differs \
-         from 118 only because this catalog spells the table `t` and the column `x`.",
-    );
-    assert_eq!(
-        err(
-            "SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES max(x) AS m PATTERN (A) \
-             DEFINE A AS true OPTIONS(use_longest_match = CAST(COUNT(*) AS BOOL)))"
-        )
-        .message(),
-        "Aggregate function COUNT(*) not allowed in option",
-        "a MATCH_RECOGNIZE option value resolves under the same clause word every other option \
-         list uses. Measured: `SELECT * FROM sq_scratch.pk_t MATCH_RECOGNIZE(... \
-         OPTIONS(use_longest_match = CAST(COUNT(*) AS BOOL)))` answered `Aggregate function \
-         COUNT(*) not allowed in option at [1:143]` (dry run 2026-07-31).",
-    );
-}
-
-#[test]
-fn a_match_recognize_navigation_or_state_call_is_the_scalar_function_upstream_resolves() {
+fn a_match_recognize_function_is_an_ordinary_scalar_call() {
     let inside =
         |body: &str| format!("SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x {body})");
-    for (body, expected) in [
+    assert_service_replies(&[
         (
-            "MEASURES MATCH_NUMBER(DISTINCT) AS m PATTERN (a) DEFINE a AS TRUE",
-            "ERROR: Non-aggregate function MATCH_NUMBER cannot be called with DISTINCT [at 1:68]",
+            inside("MEASURES MATCH_NUMBER(DISTINCT) AS m PATTERN (a) DEFINE a AS TRUE"),
+            "Non-aggregate function MATCH_NUMBER cannot be called with DISTINCT at [1:68]",
         ),
         (
-            "MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS PREV(DISTINCT x) IS NULL",
-            "ERROR: Non-aggregate function PREV cannot be called with DISTINCT [at 1:106]",
+            inside("MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS PREV(DISTINCT x) IS NULL"),
+            "Non-aggregate function PREV cannot be called with DISTINCT at [1:106]",
         ),
         (
-            "MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS PREV(x ORDER BY x) IS NULL",
-            "ERROR: ORDER BY in arguments is not supported on scalar functions [at 1:113]",
+            inside("MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS PREV(x ORDER BY x) IS NULL"),
+            "ORDER BY in arguments is not supported on scalar functions at [1:113]",
         ),
         (
-            "MEASURES SAFE.MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE",
-            "ERROR: Function MATCH_NUMBER does not support SAFE error mode [at 1:68]",
+            inside("MEASURES SAFE.MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE"),
+            "Function MATCH_NUMBER does not support SAFE error mode at [1:68]",
         ),
-    ] {
-        assert_eq!(
-            err(&inside(body)).upstream_string(),
-            expected,
-            "PREV, NEXT, MATCH_NUMBER and CLASSIFIER are ordinary non-aggregate functions to \
-             the resolver, so a modifier on one answers with the sentence every other scalar \
-             call answers with — each of these dry-runs to exactly this against \
-             bigquerytest-503519 (2026-08-02)",
-        );
-    }
+    ]);
     assert_unsupported(&[
         &inside("MEASURES (1).MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE"),
         &inside("MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS (x).PREV() IS NULL"),
@@ -179,8 +142,9 @@ fn a_match_recognize_navigation_or_state_call_is_the_scalar_function_upstream_re
 }
 
 #[test]
-fn the_five_match_recognize_special_functions_are_refused_outside_the_clause_each_belongs_to() {
-    for (sql, reply) in [
+fn a_match_recognize_function_is_refused_outside_its_clause() {
+    // PREV and NEXT need DEFINE, the others MEASURES; only `SAFE.` outranks that gate
+    assert_service_replies(&[
         (
             "SELECT PREV(1)",
             "function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without \
@@ -302,65 +266,46 @@ fn the_five_match_recognize_special_functions_are_refused_outside_the_clause_eac
             "function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause \
              at [1:106]",
         ),
-    ] {
-        let ours = err(sql).upstream_string();
-        assert_eq!(
-            ours,
-            format!("ERROR: {}", reply.replace(" at [", " [at ")),
-            "`{sql}`\n  real BigQuery, dry run against bigquerytest-503519 on 2026-08-04:\n    \
-             {reply}\n  this port:\n    {ours}\n  PREV and NEXT need the DEFINE phase, the \
-             other three the MEASURES phase, and every refusal in this table comes second to \
-             that phase gate — DISTINCT, the argument modifiers and the arity included. Only \
-             `SAFE.` outranks it.",
-        );
-    }
+    ]);
 }
 
 #[test]
-fn a_match_recognize_state_function_called_from_a_measures_subquery_says_so() {
+fn a_state_function_in_a_measures_subquery_is_refused() {
     let inside = |body: &str| {
         format!(
-            "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES {body} AS m PATTERN (a) DEFINE a AS TRUE)"
+            "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES {body} AS m \
+             PATTERN (a) DEFINE a AS TRUE)"
         )
     };
-    for (body, reply) in [
+    assert_service_replies(&[
         (
-            "(SELECT MATCH_NUMBER())",
+            inside("(SELECT MATCH_NUMBER())"),
             "MATCH_NUMBER must be called directly from the MEASURES clause, not from a subquery \
              at [1:75]",
         ),
         (
-            "(SELECT MATCH_ROW_NUMBER())",
+            inside("(SELECT MATCH_ROW_NUMBER())"),
             "MATCH_ROW_NUMBER must be called directly from the MEASURES clause, not from a \
              subquery at [1:75]",
         ),
         (
-            "(SELECT CLASSIFIER())",
+            inside("(SELECT CLASSIFIER())"),
             "CLASSIFIER must be called directly from the MEASURES clause, not from a subquery \
              at [1:75]",
         ),
         (
-            "MAX((SELECT MATCH_NUMBER()))",
+            inside("MAX((SELECT MATCH_NUMBER()))"),
             "MATCH_NUMBER must be called directly from the MEASURES clause, not from a subquery \
              at [1:79]",
         ),
-    ] {
-        let sql = inside(body);
-        let ours = err(&sql).upstream_string();
-        assert_eq!(
-            ours,
-            format!("ERROR: {}", reply.replace(" at [", " [at ")),
-            "`{sql}`\n  real BigQuery, dry run against bigquerytest-503519 on 2026-08-04:\n    \
-             {reply}\n  this port:\n    {ours}\n  a MEASURES subquery keeps the clause but \
-             loses the state, which is what \
-             `Analyzer::inside_a_subquery_of_match_recognize_measures` remembers.",
-        );
-    }
+    ]);
 }
 
 #[test]
-fn a_measures_expression_reads_only_what_the_partitioning_grouped_or_an_aggregate_produced() {
-    for (sql, reply) in [
+fn measures_read_only_partitioning_or_aggregated_columns() {
+    // MEASURES resolves against the scope its partitioning columns group, so a subquery inside
+    // it names its own clause and a bare range variable is a `table alias`
+    assert_service_replies(&[
         (
             "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES y AS m \
              PATTERN (a) DEFINE a AS TRUE)",
@@ -415,37 +360,32 @@ fn a_measures_expression_reads_only_what_the_partitioning_grouped_or_an_aggregat
             "SELECT without FROM clause expression references column y which is neither grouped \
              nor aggregated at [1:83]",
         ),
-    ] {
-        let ours = err(sql).upstream_string();
-        assert_eq!(
-            ours,
-            format!("ERROR: {}", reply.replace(" at [", " [at ")),
-            "`{sql}`\n  real BigQuery, dry run against bigquerytest-503519 on 2026-08-04:\n    \
-             {reply}\n  this port:\n    {ours}\n  MEASURES resolves against the post-group-by \
-             name scope its partitioning columns build, so this is the ordinary ungrouped \
-             refusal under the clause name `MATCH_RECOGNIZE MEASURES clause` — which is why a \
-             subquery inside MEASURES names *its own* clause, a field path is written as \
-             written, and a bare range variable gets the `table alias` wording.",
-        );
-    }
-    for sql in [
-        "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
-         MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)",
-        "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
-         MEASURES y+1 AS m PATTERN (a) DEFINE a AS TRUE)",
-        "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
-         MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)",
-        "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
-         MEASURES y + MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)",
-        "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(y) AS m \
-         PATTERN (a) DEFINE a AS TRUE)",
-    ] {
-        analyze(sql, &catalog()).expect(
-            "the service accepts each of these, dry-run against bigquerytest-503519 on \
-             2026-08-04: a partitioning column is grouped in MEASURES, an aggregate produces \
-             its own, and MATCH_NUMBER() is neither",
-        );
-    }
+        (
+            "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
+             MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
+             MEASURES y+1 AS m PATTERN (a) DEFINE a AS TRUE)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
+             MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
+             MEASURES y + MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(y) AS m \
+             PATTERN (a) DEFINE a AS TRUE)",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 fn over_rows(measures: &str) -> String {
@@ -456,7 +396,8 @@ fn over_rows(measures: &str) -> String {
 }
 
 #[test]
-fn a_measures_aggregate_ranges_over_the_rows_its_resolution_pinned() {
+fn a_measures_aggregate_ranges_over_its_pattern_variable() {
+    // every column an aggregate reads, its ORDER BY and GROUP BY included, picks the range
     for (measures, groups) in [
         ("ARRAY_AGG(1 ORDER BY A.x) AS m", vec![Some("A")]),
         ("MAX(A.x) + MIN(B.y) AS m", vec![Some("A"), Some("B")]),
@@ -477,17 +418,13 @@ fn a_measures_aggregate_ranges_over_the_rows_its_resolution_pinned() {
                 _ => None,
             })
             .expect("the statement holds a MATCH_RECOGNIZE");
-        assert_eq!(
-            pinned, groups,
-            "`{sql}`: a measure group is the set of rows every column its aggregates read ranges \
-             over, the ORDER BY and GROUP BY modifiers included, named by the DEFINE spelling; \
-             googlesql_frontend groups these trees the same way"
-        );
+        assert_eq!(pinned, groups, "for `{sql}`");
     }
 }
 
 #[test]
-fn a_multi_level_measures_aggregate_over_a_pattern_variable_is_refused_as_bigquery_fails_on_it() {
+fn multi_level_aggregation_over_a_pattern_variable_is_unsupported() {
+    // BigQuery fails internally on these (error 80038528), and no nesting refusal answers first
     for measures in [
         "MAX(MIN(A.x) GROUP BY A.y) AS m",
         "MAX(MIN(1) GROUP BY A.y) AS m",
@@ -500,18 +437,11 @@ fn a_multi_level_measures_aggregate_over_a_pattern_variable_is_refused_as_bigque
         let sql = over_rows(measures);
         let error = err(&sql);
         assert!(
-            matches!(error, Error::Unsupported { .. })
-                && error.message().contains("ranges over a pattern variable"),
-            "`{sql}`: real BigQuery answers a dry run of a multi-level aggregate ranging over a \
-             pattern variable with internal error 80038528 and its execution with \
-             jobInternalError (bigquerytest-503519, 2026-11-08), and a nesting refusal in the \
-             statement never answers first; got {error:?}"
+            error.is_unsupported() && error.message().contains("ranges over a pattern variable"),
+            "for `{sql}`: {error:?}"
         );
     }
-    // each dry-runs to exactly this against bigquerytest-503519 on 2026-11-08: the multi-level
-    // shape, inner WHERE, ARRAY_AGG and GroupRowsScan refusals answer ahead of the service's
-    // internal failure on a pattern variable's rows, and over all input rows the nesting refusal
-    // answers
+    // BigQuery answers these refusals ahead of its internal failure
     assert_messages(&[
         (
             over_rows("ANY_VALUE(ARRAY_AGG(A.x ORDER BY A.x) GROUP BY A.y) AS m"),

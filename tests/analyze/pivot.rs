@@ -1,4 +1,7 @@
-use super::{ACCEPTED_OUTRIGHT, assert_service_replies, err, resolved};
+use super::{
+    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_service_replies, assert_upstream_replies,
+    resolved,
+};
 
 #[test]
 fn unpivot_resolves_multi_column_groups_integer_labels_and_null_policy() {
@@ -39,30 +42,27 @@ $subquery1.keep#5]
 
 #[test]
 fn unpivot_enforces_column_group_and_label_rules() {
-    for (sql, want) in [
+    assert_upstream_replies(&[
         (
             "SELECT * FROM (SELECT 1 a, 'x' b) UNPIVOT(v FOR k IN (a, b))",
-            "The datatype of column does not match other datatypes in the IN clause. Expected INT64, Found STRING [at 1:58]",
+            "ERROR: The datatype of column does not match other datatypes in the IN clause. \
+             Expected INT64, Found STRING [at 1:58]",
         ),
         (
             "SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a, a))",
-            "Column names in UNPIVOT IN clause cannot be repeated [at 1:56]",
+            "ERROR: Column names in UNPIVOT IN clause cannot be repeated [at 1:56]",
         ),
         (
             "SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a AS 1, b))",
-            "All UNPIVOT labels must be the same type; when non-string labels are present then all labels must be explicitly provided [at 1:61]",
+            "ERROR: All UNPIVOT labels must be the same type; when non-string labels are present \
+             then all labels must be explicitly provided [at 1:61]",
         ),
         (
             "SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT((v1, v2) FOR k IN (a, b))",
-            "The number of output value columns does not match the number of columns in each column group of the UNPIVOT IN clause [at 1:42]",
+            "ERROR: The number of output value columns does not match the number of columns in \
+             each column group of the UNPIVOT IN clause [at 1:42]",
         ),
-    ] {
-        assert_eq!(
-            err(sql).upstream_string(),
-            format!("ERROR: {want}"),
-            "{sql}"
-        );
-    }
+    ]);
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn a_non_literal_pivot_in_list_item_is_type_checked() {
 }
 
 #[test]
-fn the_pivot_for_and_pivot_in_expression_contexts_each_refuse_aggregates_and_analytics() {
+fn pivot_for_and_in_expressions_refuse_aggregates_and_analytics() {
     assert_service_replies(&[
         (
             "SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR label IN ('a'))",
@@ -219,7 +219,7 @@ fn the_pivot_for_and_pivot_in_expression_contexts_each_refuse_aggregates_and_ana
 }
 
 #[test]
-fn the_unpivot_in_list_is_gated_by_the_parser_before_any_expression_context_is_reached() {
+fn the_parser_gates_an_unpivot_in_list_item() {
     assert_service_replies(&[
         (
             "SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (a, b))",
@@ -246,14 +246,12 @@ fn the_unpivot_in_list_is_gated_by_the_parser_before_any_expression_context_is_r
             "Syntax error: Expected \")\" or \",\" but got \"+\" at [1:61]",
         ),
     ]);
-    assert_eq!(
-        err("SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (**a))").bigquery_string(),
+    // the parser admits a `**` unpacking, which is refused before it is resolved
+    assert_diverging_replies(&[(
+        "SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (**a))",
         "UNPIVOT IN clause cannot have expressions, only column names are allowed at [1:59]",
-        "the port's own answer, not a measured one: the service replies `An internal error \
-         occurred and the request could not be completed ... Error: 80038528`. The parser \
-         admits only a path and this `**` unpacking into an UNPIVOT IN item, and the second is \
-         refused before it is resolved",
-    );
+        "An internal error occurred and the request could not be completed. ... Error: 80038528",
+    )]);
 }
 
 #[test]
@@ -263,24 +261,20 @@ fn a_coercible_non_literal_pivot_in_list_item_still_resolves() {
         dump.contains(
             "pivot_value: Cast(length(Literal(String(\"ab\")) [STRING]) [INT64]) [FLOAT64]"
         ),
-        "the INT64 -> FLOAT64 widening must survive:\n{dump}"
+        "{dump}"
     );
 
     let dump = resolved("SELECT * FROM t PIVOT(SUM(x) FOR label IN (NULL AS a))");
     assert!(
         dump.contains("pivot_value: Literal(Null) [STRING]"),
-        "an untyped NULL retypes in place:\n{dump}"
+        "{dump}"
     );
 }
 
 #[test]
-fn the_pivot_rewriters_aggregate_restrictions_are_the_services_own() {
-    // the PIVOT rewrite substitutes NULL for the aggregate's argument on the rows a pivot value
-    // does not match, so an aggregate that respects a NULL argument is refused rather than
-    // answered, as is a HAVING MAX/MIN modifier. Which names are refused is this sweep's answer and
-    // not the reference's kFunctionsNotIgnoreNullSet, which disagrees in both directions: ANY_VALUE
-    // is in it and BigQuery accepts it, while MAX_BY and MIN_BY are not in it and BigQuery refuses
-    // them -- so do not change post_resolver/pivot.rs's refusal set without a dry run
+fn the_pivot_rewriter_refuses_null_respecting_aggregates() {
+    // the rewrite feeds NULL to the aggregate on unmatched rows. The refused names are BigQuery's,
+    // not upstream's kFunctionsNotIgnoreNullSet: ANY_VALUE is in that set and BigQuery accepts it
     assert_service_replies(&[
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))",
@@ -348,13 +342,8 @@ fn the_pivot_rewriters_aggregate_restrictions_are_the_services_own() {
 }
 
 #[test]
-fn the_pivot_rewriter_rule_outranks_every_aggregate_rule_and_yields_to_every_resolver_gate() {
-    // the rewriter runs over the finished tree, which both halves measure (dry runs 2026-08-08,
-    // bigquerytest-503519). It outranks post_resolver's aggregate rules -- SAFE, the in-aggregate
-    // null order, composite DISTINCT and the having modifier -- and yields to a resolver failure
-    // anywhere in the statement, including one written after the PIVOT clause. It applies inside a
-    // stored view body too: `CREATE VIEW sq_scratch.zzz_pivot_probe AS SELECT * FROM (SELECT 1 AS
-    // k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))` is refused at [1:87]
+fn the_pivot_rewriter_outranks_aggregate_rules_not_the_resolver() {
+    // it runs over the finished tree, so a resolver failure written after PIVOT still wins
     assert_service_replies(&[
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SAFE.ARRAY_AGG(v) AS a \
@@ -395,21 +384,20 @@ fn the_pivot_rewriter_rule_outranks_every_aggregate_rule_and_yields_to_every_res
                  FOR k IN (1))",
             "Unrecognized name: nosuchcolumn at [1:12]",
         ),
+        (
+            "CREATE VIEW sq_scratch.zzz_pivot_probe AS SELECT * FROM (SELECT 1 AS k, 2 AS v) \
+             PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))",
+            "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
+                 unless IGNORE NULLS is specified at [1:87]",
+        ),
     ]);
 }
 
 #[test]
-fn the_pivot_rewriter_refuses_a_collation_in_three_positions_and_in_that_order() {
-    // the same rewriter pass that refuses an aggregate by name refuses a collation, in three
-    // positions with two sentences. The FOR expression's collation outranks every pivot expression,
-    // and within one pivot expression the call's operation collation outranks the aggregate-name
-    // census, which outranks an argument's collation. Every pairing is measured rather than read
-    // off the source. `min`, `count(distinct ...)` and `approx_count_distinct` carry an operation
-    // collation, while `count`, `string_agg`, `any_value` and `ARRAY_AGG(... IGNORE NULLS)` carry
-    // only the argument's; `sum(length(val))` reaches neither and is accepted. A collated implicit
-    // grouping column is accepted by the service, and a non-scalar collation renders as `Collation
-    // <"und:ci"> is not supported on argument 1 ...`, a shape this port does not build -- so it
-    // stands down there and smallquery-engine refuses it
+fn the_pivot_rewriter_refuses_collations_in_measured_order() {
+    // the FOR expression's collation, then per pivot expression the call's operation collation,
+    // the aggregate name, and an argument's collation. BigQuery accepts a collated implicit
+    // grouping column; a non-scalar argument collation is left to smallquery-engine
     const T: &str = "WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL \
                      SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(";
     let case = |tail: &str| format!("{T}{tail}");
@@ -478,12 +466,6 @@ fn the_pivot_rewriter_refuses_a_collation_in_three_positions_and_in_that_order()
 
 #[test]
 fn a_pivot_input_subquery_keeps_the_collation_its_columns_compute() {
-    // measured against BigQuery on 2026-10-14, the FOR l case executed and the rest dry runs: the
-    // subquery written directly before PIVOT computes every output column, and that column carries
-    // the COLLATE result's und:ci into each position measured here -- the FOR expression bare or
-    // through UPPER, MIN's operation collation, COUNT's argument collation, and a FOR expression
-    // reading a column a nested subquery passed through -- so the PIVOT rewriter refuses each
-    // exactly as it refuses the same column read through a WITH alias
     assert_service_replies(&[
         (
             "SELECT * FROM (SELECT COLLATE('A','und:ci') AS l, 1 AS x) \
