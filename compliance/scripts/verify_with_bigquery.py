@@ -165,8 +165,8 @@ HEADER = """\
 # and observation date. Rows without a prefix use bigquerytest-503519. This is
 # what lets an entry in bigquery_overrides.txt stop being a placeholder. Nothing
 # may be added by hand or by inference, only by
-# `compliance/scripts/verify_with_bigquery.py`, where the method is
-# documented.
+# `compliance/scripts/verify_with_bigquery.py`; `scripts/bq_oracle.py`'s
+# `parser_verdict` documents the method.
 #
 # One entry per line, sorted, tab-separated:
 #
@@ -180,7 +180,8 @@ HEADER = """\
 #                 case behind whichever placeholder it already had
 #
 # An evidence column reading `not probed: a syntax error at end of input` is the
-# one shape the `@@@@` reply says nothing about; see `rejected_at_end_of_input`.
+# one shape the `@@@@` reply says nothing about; see `rejected_at_end_of_input`
+# in `scripts/bq_oracle.py`.
 #
 # The evidence column is not commentary: `tests/status.rs`'s
 # `bigquery_verified_ledger_is_evidence` re-derives every verdict from it, and
