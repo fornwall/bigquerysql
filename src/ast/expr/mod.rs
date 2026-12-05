@@ -763,11 +763,8 @@ impl Expr {
                 span: Span { start: 0, end: 0 },
             }
         }
-        fn one(slot: &mut Box<Expr>, stack: &mut Vec<Expr>) {
-            stack.push(std::mem::replace(&mut **slot, taken()));
-        }
-        fn link(slot: &mut Spine<Expr>, stack: &mut Vec<Expr>) {
-            stack.push(std::mem::replace(&mut **slot, taken()));
+        fn one(slot: &mut Expr, stack: &mut Vec<Expr>) {
+            stack.push(std::mem::replace(slot, taken()));
         }
         fn opt(slot: &mut Option<Box<Expr>>, stack: &mut Vec<Expr>) {
             if let Some(b) = slot {
@@ -793,12 +790,12 @@ impl Expr {
                 is_not: _,
                 label: _,
                 span: _,
-            } => link(expr, stack),
+            } => one(expr, stack),
             Expr::Unary {
                 op: _,
                 operand,
                 span: _,
-            } => link(operand, stack),
+            } => one(operand, stack),
             Expr::Binary {
                 op: _,
                 left,
@@ -812,7 +809,7 @@ impl Expr {
                 shift_loc: _,
                 span: _,
             } => {
-                link(left, stack);
+                one(left, stack);
                 one(right, stack);
             }
             Expr::FunctionCall {
@@ -825,7 +822,7 @@ impl Expr {
                 span: _,
             } => {
                 if let Some(base) = chained_base {
-                    link(base, stack);
+                    one(base, stack);
                 }
                 stack.append(args);
             }
@@ -870,7 +867,7 @@ impl Expr {
                 path: _,
                 span: _,
             } => {
-                link(expr, stack);
+                one(expr, stack);
             }
             Expr::NamedArgument {
                 name: _,
@@ -948,7 +945,7 @@ impl Expr {
                 bracket_loc: _,
                 span: _,
             } => {
-                link(array, stack);
+                one(array, stack);
                 one(position, stack);
             }
             Expr::CastOperator {
@@ -956,7 +953,7 @@ impl Expr {
                 type_name: _,
                 is_safe: _,
                 span: _,
-            } => link(operand, stack),
+            } => one(operand, stack),
             Expr::Extract {
                 part,
                 source,
@@ -984,7 +981,7 @@ impl Expr {
                 expr,
                 ctor: _,
                 span: _,
-            } => link(expr, stack),
+            } => one(expr, stack),
             Expr::UpdateConstructor {
                 function,
                 ctor: _,
