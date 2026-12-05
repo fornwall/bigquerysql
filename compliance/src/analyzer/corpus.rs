@@ -109,6 +109,12 @@ pub struct Case {
 }
 
 impl Case {
+    /// Whether byte `offset` of the SQL is the `line:column` an error `position` names.
+    pub fn is_at(&self, offset: usize, position: &str) -> bool {
+        let at = bigquerysql::Position::in_source(&self.sql, offset);
+        position == format!("{}:{}", at.line, at.column)
+    }
+
     pub fn key(&self) -> String {
         crate::corpus::format::case_key(
             &self.file,

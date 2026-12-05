@@ -50,8 +50,7 @@ pub(super) fn recorded_type_gate_bigquery_does_not_expose(case: &Case) -> Option
                 };
                 (features, ty.span.start)
             };
-        let at = bigquerysql::Position::in_source(&case.sql, start);
-        if *position != format!("{}:{}", at.line, at.column) {
+        if !case.is_at(start, position) {
             return None;
         }
         features

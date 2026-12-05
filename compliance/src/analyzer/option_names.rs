@@ -152,9 +152,8 @@ pub(super) fn unknown_option_bigquery_raises_first(
         return None;
     }
     let first = first_option_entry(&statement)?;
-    let at = bigquerysql::Position::in_source(&case.sql, first.name.span.start);
     if first.name.as_str() != name
-        || position != format!("{}:{}", at.line, at.column)
+        || !case.is_at(first.name.span.start, position)
         || !recording_admits_an_unknown_option(&evaluation.expected, name)
     {
         return None;

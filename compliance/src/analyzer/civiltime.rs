@@ -421,10 +421,8 @@ fn recorded_missing_builtin_call(
             let [identifier] = path.names.as_slice() else {
                 return None;
             };
-            let at = bigquerysql::Position::in_source(&case.sql, path.span.start);
-            (identifier.name.eq_ignore_ascii_case(name)
-                && position == format!("{}:{}", at.line, at.column))
-            .then(|| args.last().and_then(written_date_part))
+            (identifier.name.eq_ignore_ascii_case(name) && case.is_at(path.span.start, position))
+                .then(|| args.last().and_then(written_date_part))
         })?;
     Some((name.to_string(), *feature, written_part))
 }

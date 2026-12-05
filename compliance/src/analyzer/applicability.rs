@@ -123,8 +123,7 @@ fn a_unary_minus_may_negate_the_literal_at(case: &Case, position: &str) -> bool 
             let Expr::IntLiteral { span, .. } = &**operand else {
                 return false;
             };
-            let at = bigquerysql::Position::in_source(&case.sql, span.start);
-            position == format!("{}:{}", at.line, at.column)
+            case.is_at(span.start, position)
         })
 }
 
@@ -1548,9 +1547,7 @@ pub fn braced_constructor_bigquery_refuses(case: &Case, evaluation: &Evaluation)
             | Expr::BracedNewConstructor { .. }
             | Expr::StructBracedConstructor { .. }
             | Expr::UpdateConstructor { .. } => {
-                let at = bigquerysql::Position::in_source(&case.sql, expr.span().start);
-                measured_constructor_at_position |=
-                    position == format!("{}:{}", at.line, at.column);
+                measured_constructor_at_position |= case.is_at(expr.span().start, position);
             }
             _ => {}
         }
@@ -1598,10 +1595,7 @@ pub fn map_expression_type_bigquery_refuses(
             Expr::TypedBracedConstructor { ty, .. } => first_map_type(ty),
             _ => None,
         })
-        .any(|ty| {
-            let at = bigquerysql::Position::in_source(&case.sql, ty.span.start);
-            position == format!("{}:{}", at.line, at.column)
-        })
+        .any(|ty| case.is_at(ty.span.start, position))
         .then(|| {
             "we answered with the service's MAP type refusal at the first MAP type reached \
              after resolving child types in CAST or a typed braced expression, measured by \
@@ -1624,8 +1618,7 @@ pub fn plain_create_index_bigquery_refuses(case: &Case, evaluation: &Evaluation)
     if index.index_type != bigquerysql::ast::IndexType::Default {
         return None;
     }
-    let at = bigquerysql::Position::in_source(&case.sql, index.span.start);
-    (position == format!("{}:{}", at.line, at.column)).then(|| {
+    case.is_at(index.span.start, position).then(|| {
         "we answered with the service's plain CREATE INDEX refusal at the statement's start, \
          measured by dry runs against bigquerytest-503519 on 2026-10-24 before catalog, \
          expression, and conflicting-modifier checks, including exact corpus inputs whose \
@@ -1768,9 +1761,8 @@ pub fn quantified_comparison_bigquery_refuses(
         AnySomeAll::Some => "SOME",
         AnySomeAll::All => "ALL",
     };
-    let at = bigquerysql::Position::in_source(&case.sql, op_loc.start);
     (ours == format!("ERROR: Quantified comparisons ({operator} {quantifier}) are not supported")
-        && position == format!("{}:{}", at.line, at.column))
+        && case.is_at(op_loc.start, position))
     .then(|| {
         "we answered with the service's quantified-comparison refusal for a single outer \
          expression in a bare SELECT, with its exact operator, quantifier, and position; \
@@ -1798,12 +1790,11 @@ fn like_subquery_refusal_matches(
         AnySomeAll::Some => "SOME",
         AnySomeAll::All => "ALL",
     };
-    let at = bigquerysql::Position::in_source(&case.sql, query.span.start);
     ours == format!(
         "ERROR: The LIKE ANY|SOME|ALL operator does not support subquery expression \
              as patterns. Patterns must be string or bytes; did you mean LIKE \
              {quantifier} (pattern1, pattern2, ...)?"
-    ) && position == format!("{}:{}", at.line, at.column)
+    ) && case.is_at(query.span.start, position)
 }
 
 pub fn like_subquery_bigquery_refuses(case: &Case, evaluation: &Evaluation) -> Option<String> {

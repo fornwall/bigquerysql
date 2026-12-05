@@ -62,10 +62,10 @@ fn driver_expression_column(case: &Case, evaluation: &Evaluation) -> Option<Stri
         .iter()
         .find(|(column, _)| column.eq_ignore_ascii_case(written))?;
     let position = position?;
-    let writes_it_there = case.sql.match_indices(written).any(|(at, _)| {
-        let at = bigquerysql::Position::in_source(&case.sql, at);
-        format!("{}:{}", at.line, at.column) == position
-    });
+    let writes_it_there = case
+        .sql
+        .match_indices(written)
+        .any(|(at, _)| case.is_at(at, position));
     writes_it_there.then(|| {
         format!(
             "{column} is the {ty} expression column run_analyzer_test.cc:796-801 adds to every \
@@ -109,12 +109,10 @@ fn duplicate_synthetic_option(case: &Case, evaluation: &Evaluation) -> Option<St
         let Some(second) = repeated.nth(1) else {
             return false;
         };
-        let at = bigquerysql::Position::in_source(&case.sql, second.name.span.start);
-        expected_position == Some(format!("{}:{}", at.line, at.column).as_str())
+        expected_position.is_some_and(|at| case.is_at(second.name.span.start, at))
             && options.entries.iter().any(|entry| {
-                let at = bigquerysql::Position::in_source(&case.sql, entry.name.span.start);
                 entry.name.as_str() == unknown
-                    && actual_position == Some(format!("{}:{}", at.line, at.column).as_str())
+                    && actual_position.is_some_and(|at| case.is_at(entry.name.span.start, at))
             })
     });
     matches.then(|| {
@@ -248,9 +246,8 @@ fn synthetic_registry(case: &Case, evaluation: &Evaluation) -> Option<String> {
             let Node::OptionsEntry(option) = node else {
                 return false;
             };
-            let at = bigquerysql::Position::in_source(&case.sql, option.name.span.start);
             option.name.as_str() == name
-                && position == Some(format!("{}:{}", at.line, at.column).as_str())
+                && position.is_some_and(|at| case.is_at(option.name.span.start, at))
         });
         return matches_option.then(|| {
             format!(

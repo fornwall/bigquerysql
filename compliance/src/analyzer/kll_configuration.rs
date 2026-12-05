@@ -44,10 +44,9 @@ pub(super) fn unavailable_builtin(case: &Case, evaluation: &Evaluation) -> Optio
             let [namespace, written] = name.names.as_slice() else {
                 return false;
             };
-            let at = bigquerysql::Position::in_source(&case.sql, name.span.start);
             namespace.name.eq_ignore_ascii_case("kll_quantiles")
                 && written.name.eq_ignore_ascii_case(function)
-                && position == format!("{}:{}", at.line, at.column)
+                && case.is_at(name.span.start, position)
         });
     rejected_call.then(|| {
         format!(
