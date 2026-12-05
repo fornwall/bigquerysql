@@ -301,6 +301,8 @@ pub fn render(tier: Tier, rows: &Rows) -> String {
     out
 }
 
+/// The `ignored` rows whose reason a person wrote, which a tier that discards
+/// those verdicts hands back as its measurement.
 pub fn authoritative(rows: &Rows) -> BTreeMap<String, String> {
     rows.iter()
         .filter(|(_, row)| row.status == Status::Ignored && is_authoritative(&row.reason))
@@ -440,7 +442,7 @@ pub fn diff(committed: &Rows, measured: &Rows, scope: Scope<'_>) -> Diff {
 ///
 /// Only a divergence's argument outlives the measurement. A `nondeterministic:`
 /// or `declined:` reason survives because the tier hands it back as its
-/// measurement (the engine's `ignored` rows, see `authoritative`); on any other
+/// measurement (smallquery's engine tier does, see `authoritative`); on any other
 /// row the tier measured the case, so its reason replaces the pinned one.
 fn regenerated(pinned: Option<&Row>, row: &Row) -> Row {
     match pinned {
@@ -792,7 +794,7 @@ mod tests {
     /// Pinned rows, and measurements regeneration writes each of them back
     /// unchanged for: a plain reason measured again, a divergence whose
     /// recorded failure is the measured one, and an authoritative `ignored`
-    /// row the engine tier hands back verbatim instead of measuring it.
+    /// row a tier hands back verbatim instead of measuring it.
     fn unchanged_by_regeneration() -> (Rows, Rows) {
         let argued = format!("{DIVERGENCE}the service answers 3, measured 2026-08-09");
         let random = format!("{NONDETERMINISTIC}the CTE draws a random 4-of-10");

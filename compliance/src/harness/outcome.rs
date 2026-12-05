@@ -40,9 +40,9 @@ pub fn classify_error(got: &str, message: &str, position: &Option<String>) -> Er
     }
 }
 
-/// The cap a parser or analyzer failure reason is written at. The engine tier
-/// keeps its own, wider, cap: its reasons carry a signature list rather than one
-/// error line.
+/// The cap a parser or analyzer failure reason is written at. smallquery's engine
+/// tier keeps its own, wider, cap: its reasons carry a signature list rather than
+/// one error line.
 pub const MAX_FAILURE_REASON: usize = 200;
 
 /// The row a case that ran and disagreed is pinned as, in both tiers.

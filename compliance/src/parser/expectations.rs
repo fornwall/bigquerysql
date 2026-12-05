@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::corpus::format::unescape_one_line;
+use crate::corpus::format::{split_bigquery_position, unescape_one_line};
 use crate::harness::ledger::{self, Verified};
 use crate::parser::corpus::{self, Case};
 use crate::reference::googlesql_frontend::ParseRoot;
@@ -405,14 +405,10 @@ const ACCEPTED_OUTRIGHT: &str = "accepted outright";
 const NO_REPLY: &str = "None";
 
 fn upstream_shape(reply: &str) -> String {
-    if reply.ends_with(']')
-        && let Some(open) = reply.rfind(" at [")
-    {
-        let (head, position) = reply.split_at(open);
-        let position = &position[" at [".len()..position.len() - 1];
-        return format!("ERROR: {head} [at {position}]");
+    match split_bigquery_position(reply) {
+        (head, Some(position)) => format!("ERROR: {head} [at {position}]"),
+        (_, None) => format!("ERROR: {reply}"),
     }
-    format!("ERROR: {reply}")
 }
 
 const END_OF_INPUT: [&str; 3] = ["end of script", "end of statement", "end of input"];
@@ -446,8 +442,7 @@ fn end_position(sql: &str) -> (u32, u32) {
 }
 
 fn reported_position(reply: &str) -> Option<(u32, u32)> {
-    let inside = reply.rsplit_once(" at [")?.1.strip_suffix(']')?;
-    let (line, column) = inside.split_once(':')?;
+    let (line, column) = split_bigquery_position(reply).1?.split_once(':')?;
     Some((line.parse().ok()?, column.parse().ok()?))
 }
 
