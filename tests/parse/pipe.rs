@@ -1,6 +1,5 @@
-use crate::support::{
-    Sink, assert_parses, parses_clones_and_dumps, renders_and_drops_on_a_small_stack,
-};
+use crate::sink::Sink;
+use crate::support::{assert_parses, parses_clones_and_dumps, renders_and_drops_on_a_small_stack};
 use bigquerysql::parse;
 use std::fmt::Write as _;
 

@@ -1,19 +1,25 @@
-use crate::support::{Sink, assert_parses, assert_script_parse_errors, assert_script_parses};
+use crate::nestings::ParseRoot;
+use crate::sink::Sink;
+use crate::support::{assert_accepts, assert_parses, assert_rejects};
+use bigquerysql::ErrorKind;
 use bigquerysql::ast::visit::Visitable as _;
 
 #[test]
 fn every_script_block_the_script_root_accepts() {
-    assert_script_parses(&[
-        "BEGIN",
-        "BEGIN TRANSACTION;",
-        "BEGIN READ ONLY;",
-        "BEGIN SELECT EXCEPTION, ERROR FROM Foo.Bar; END;",
-        "CASE WHEN 1 THEN END CASE",
-        "WHILE LOOP DO LOOP END LOOP; END WHILE",
-        "WHILE DO DO END WHILE;",
-        "SELECT Key AS REPEAT FROM KeyValue AS UNTIL;",
-        "FOR x IN (WITH d AS (SELECT 1) SELECT * FROM d) DO SELECT x; END FOR;",
-    ]);
+    assert_accepts(
+        ParseRoot::Script,
+        &[
+            "BEGIN",
+            "BEGIN TRANSACTION;",
+            "BEGIN READ ONLY;",
+            "BEGIN SELECT EXCEPTION, ERROR FROM Foo.Bar; END;",
+            "CASE WHEN 1 THEN END CASE",
+            "WHILE LOOP DO LOOP END LOOP; END WHILE",
+            "WHILE DO DO END WHILE;",
+            "SELECT Key AS REPEAT FROM KeyValue AS UNTIL;",
+            "FOR x IN (WITH d AS (SELECT 1) SELECT * FROM d) DO SELECT x; END FOR;",
+        ],
+    );
 }
 
 #[test]
@@ -68,5 +74,9 @@ fn a_deeply_nested_script_hits_the_depth_guard_instead_of_the_stack() {
         "l: LOOP ".repeat(10_000),
         " END LOOP;".repeat(10_000)
     );
-    assert_script_parse_errors(&[&block, &if_stmt, &labelled]);
+    assert_rejects(
+        ParseRoot::Script,
+        ErrorKind::Parse,
+        &[&block, &if_stmt, &labelled],
+    );
 }

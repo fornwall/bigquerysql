@@ -1,17 +1,17 @@
-use bigquerysql::Error;
+use crate::nestings::ParseRoot;
+use crate::sink::Sink;
 use bigquerysql::ast::visit::Visitable as _;
-use bigquerysql::{parse, parse_expression, parse_script, parse_type};
+use bigquerysql::{ErrorKind, parse};
 
 pub(crate) fn dump(sql: &str) -> String {
     parse(sql).expect("should parse").debug_string(sql)
 }
 
 pub(crate) fn assert_tree(sql: &str, expected: &str) {
-    assert_dump(&dump(sql), expected);
-}
-
-fn assert_dump(got: &str, expected: &str) {
-    assert_eq!(got.trim_end(), expected.trim_end().trim_start_matches('\n'));
+    assert_eq!(
+        dump(sql).trim_end(),
+        expected.trim_end().trim_start_matches('\n')
+    );
 }
 
 pub(crate) fn assert_one_tree(sqls: &[&str], why: &str) {
@@ -29,46 +29,40 @@ pub(crate) fn assert_one_tree(sqls: &[&str], why: &str) {
     }
 }
 
-pub(crate) type Root = fn(&str) -> Result<(), Error>;
-
-pub(crate) const STATEMENT: Root = |sql| parse(sql).map(drop);
-pub(crate) const SCRIPT: Root = |sql| parse_script(sql).map(drop);
-pub(crate) const TYPE: Root = |sql| parse_type(sql).map(drop);
-pub(crate) const EXPRESSION: Root = |sql| parse_expression(sql).map(drop);
+pub(crate) fn assert_parses(sqls: &[&str]) {
+    assert_accepts(ParseRoot::Statement, sqls);
+}
 
 pub(crate) fn assert_parse_errors(sqls: &[&str]) {
-    assert_rejected(sqls, STATEMENT, "a Parse error", is_parse);
+    assert_rejects(ParseRoot::Statement, ErrorKind::Parse, sqls);
 }
 
-pub(crate) fn assert_script_parse_errors(sqls: &[&str]) {
-    assert_rejected(sqls, SCRIPT, "a Parse error", is_parse);
+pub(crate) fn assert_accepts(root: ParseRoot, sqls: &[&str]) {
+    assert_all(sqls, |sql| match root.parse(sql) {
+        Ok(_) => Ok(()),
+        Err(err) => Err(format!("expected {root:?} to accept `{sql}`, got {err:?}")),
+    });
 }
 
-pub(crate) fn assert_type_parse_errors(sqls: &[&str]) {
-    assert_rejected(sqls, TYPE, "a Parse error", is_parse);
-}
-
-pub(crate) fn assert_expression_parse_errors(sqls: &[&str]) {
-    assert_rejected(sqls, EXPRESSION, "a Parse error", is_parse);
-}
-
-pub(crate) fn assert_unsupported(sqls: &[&str]) {
-    assert_rejected(sqls, STATEMENT, "Unsupported", is_unsupported);
-}
-
-pub(crate) fn assert_script_unsupported(sqls: &[&str]) {
-    assert_rejected(sqls, SCRIPT, "Unsupported", is_unsupported);
-}
-
-pub(crate) fn assert_expression_unsupported(sqls: &[&str]) {
-    assert_rejected(sqls, EXPRESSION, "Unsupported", is_unsupported);
+pub(crate) fn assert_rejects(root: ParseRoot, kind: ErrorKind, sqls: &[&str]) {
+    assert_all(sqls, |sql| match root.parse(sql) {
+        Ok(_) => Err(format!(
+            "expected a {kind:?} error for `{sql}`, but {root:?} accepted it"
+        )),
+        Err(err) if err.kind() == kind => Ok(()),
+        Err(err) => Err(format!(
+            "expected a {kind:?} error for `{sql}`, got {err:?}"
+        )),
+    });
 }
 
 /// Pins the reply BigQuery gave each statement; `why` names the measurement.
 pub(crate) fn assert_bigquery_parse_errors(cases: &[(&str, &str)], why: &str) {
-    assert_all(cases, "a Parse error", |(sql, reply)| match parse(sql) {
-        Ok(_) => Err(format!("expected a Parse error for `{sql}`, but it parsed")),
-        Err(err) if !is_parse(&err) => Err(format!("expected a Parse error for `{sql}`: {err:?}")),
+    assert_all(cases, |(sql, reply)| match parse(sql) {
+        Ok(_) => Err(format!("expected a parse error for `{sql}`, but it parsed")),
+        Err(err) if err.kind() != ErrorKind::Parse => {
+            Err(format!("expected a parse error for `{sql}`, got {err:?}"))
+        }
         Err(err) if err.bigquery_string() != *reply => Err(format!(
             "for `{sql}`:\n    expected `{reply}`\n    got      `{}`\n  {why}",
             err.bigquery_string()
@@ -77,44 +71,16 @@ pub(crate) fn assert_bigquery_parse_errors(cases: &[(&str, &str)], why: &str) {
     });
 }
 
-fn assert_all<'a, T: 'a>(
-    cases: impl IntoIterator<Item = &'a T>,
-    label: &str,
-    check: impl Fn(&T) -> Result<(), String>,
-) {
-    let cases = cases.into_iter();
-    let mut total = 0usize;
-    let mut failures = Vec::new();
-    for case in cases {
-        total += 1;
-        if let Err(message) = check(case) {
-            failures.push(message);
-        }
-    }
+fn assert_all<T>(cases: &[T], check: impl Fn(&T) -> Result<(), String>) {
+    let failures: Vec<String> = cases.iter().filter_map(|case| check(case).err()).collect();
     assert!(
         failures.is_empty(),
-        "{label}: {} of {total} case(s) failed:\n  {}",
+        "{} of {} case(s) failed:\n  {}",
         failures.len(),
+        cases.len(),
         failures.join("\n  ")
     );
 }
-
-pub(crate) fn assert_parses(sqls: &[&str]) {
-    assert_accepted(sqls, STATEMENT);
-}
-
-pub(crate) fn assert_script_parses(sqls: &[&str]) {
-    assert_accepted(sqls, SCRIPT);
-}
-
-fn assert_accepted(sqls: &[&str], root: Root) {
-    assert_all(sqls, "should parse", |sql| match root(sql) {
-        Ok(()) => Ok(()),
-        Err(err) => Err(format!("expected `{sql}` to parse, got {err:?}")),
-    });
-}
-
-pub(crate) use crate::sink::Sink;
 
 #[track_caller]
 pub(crate) fn parses_clones_and_dumps(
@@ -162,20 +128,4 @@ pub(crate) fn renders_and_drops_on_a_small_stack(
         .expect("spawn")
         .join()
         .expect("rendering a deep tree overflowed the stack");
-}
-
-fn is_parse(e: &Error) -> bool {
-    matches!(e, Error::Parse { .. })
-}
-
-fn is_unsupported(e: &Error) -> bool {
-    matches!(e, Error::Unsupported { .. })
-}
-
-fn assert_rejected(sqls: &[&str], root: Root, want: &str, pred: fn(&Error) -> bool) {
-    assert_all(sqls, want, |sql| match root(sql) {
-        Ok(()) => Err(format!("expected {want} for `{sql}`, but it parsed")),
-        Err(err) if pred(&err) => Ok(()),
-        Err(err) => Err(format!("expected {want} for `{sql}`, got {err:?}")),
-    });
 }

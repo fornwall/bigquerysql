@@ -1,3 +1,5 @@
+#[path = "../support/nestings.rs"]
+mod nestings;
 #[path = "../support/sink.rs"]
 mod sink;
 #[path = "../support/stack_budget.rs"]

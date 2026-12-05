@@ -1,4 +1,5 @@
-use crate::support::{assert_parse_errors, assert_parses, assert_script_parses};
+use crate::nestings::ParseRoot;
+use crate::support::{assert_accepts, assert_parse_errors, assert_parses};
 
 #[test]
 fn every_function_statement_the_parser_accepts() {
@@ -47,11 +48,14 @@ fn every_function_statement_the_parser_accepts() {
         "CREATE PROCEDURE p() BEGIN IF true THEN TABLE t; END IF; END",
         "CREATE PROCEDURE p() BEGIN SELECT 1; EXCEPTION WHEN ERROR THEN TABLE t; END",
     ]);
-    assert_script_parses(&[
-        "BEGIN lbl: LOOP BREAK; END LOOP; END;",
-        "BEGIN TABLE t; END;",
-        "BEGIN (TABLE t); END;",
-    ]);
+    assert_accepts(
+        ParseRoot::Script,
+        &[
+            "BEGIN lbl: LOOP BREAK; END LOOP; END;",
+            "BEGIN TABLE t; END;",
+            "BEGIN (TABLE t); END;",
+        ],
+    );
 }
 
 #[test]
@@ -68,8 +72,11 @@ fn every_function_statement_the_parser_refuses() {
 
 #[test]
 fn every_function_statement_the_script_root_accepts() {
-    assert_script_parses(&[
-        "CREATE PROCEDURE p() BEGIN SELECT 1; END;",
-        "CREATE PROCEDURE p(OUT a int64) LANGUAGE js AS \"x\";\nSELECT 1;",
-    ]);
+    assert_accepts(
+        ParseRoot::Script,
+        &[
+            "CREATE PROCEDURE p() BEGIN SELECT 1; END;",
+            "CREATE PROCEDURE p(OUT a int64) LANGUAGE js AS \"x\";\nSELECT 1;",
+        ],
+    );
 }

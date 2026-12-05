@@ -1,4 +1,5 @@
-use crate::support::{assert_parses, assert_script_parses};
+use crate::nestings::ParseRoot;
+use crate::support::{assert_accepts, assert_parses};
 use bigquerysql::parse_statements;
 
 #[test]
@@ -35,7 +36,10 @@ fn every_grant_statement_the_parser_accepts() {
 
 #[test]
 fn a_privilege_restrictions_tail_is_judged_by_its_enclosing_statement_rule() {
-    assert_script_parses(&["BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t; END"]);
+    assert_accepts(
+        ParseRoot::Script,
+        &["BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t; END"],
+    );
 
     let sql = "CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t FOO";
     let err = parse_statements(sql)

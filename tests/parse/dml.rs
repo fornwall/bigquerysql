@@ -1,4 +1,5 @@
-use crate::support::{assert_parse_errors, assert_parses, assert_script_parses};
+use crate::nestings::ParseRoot;
+use crate::support::{assert_accepts, assert_parse_errors, assert_parses};
 
 #[test]
 fn every_dml_statement_the_parser_accepts() {
@@ -94,10 +95,13 @@ fn every_dml_statement_the_parser_refuses() {
 
 #[test]
 fn every_dml_statement_the_script_root_accepts() {
-    assert_script_parses(&[
-        "IF true THEN DELETE FROM t WHERE true; END IF;",
-        "IF true THEN DELETE FROM t WHERE true THEN RETURN *; END IF;",
-        "BEGIN DELETE FROM t WHERE true; EXCEPTION WHEN ERROR THEN SELECT 1; END;",
-        "CASE WHEN true THEN UPDATE t SET a = 1 WHERE true; END CASE;",
-    ]);
+    assert_accepts(
+        ParseRoot::Script,
+        &[
+            "IF true THEN DELETE FROM t WHERE true; END IF;",
+            "IF true THEN DELETE FROM t WHERE true THEN RETURN *; END IF;",
+            "BEGIN DELETE FROM t WHERE true; EXCEPTION WHEN ERROR THEN SELECT 1; END;",
+            "CASE WHEN true THEN UPDATE t SET a = 1 WHERE true; END CASE;",
+        ],
+    );
 }

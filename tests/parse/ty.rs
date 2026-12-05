@@ -1,4 +1,6 @@
-use crate::support::{assert_bigquery_parse_errors, assert_type_parse_errors};
+use crate::nestings::ParseRoot;
+use crate::support::{assert_bigquery_parse_errors, assert_rejects};
+use bigquerysql::ErrorKind;
 
 #[test]
 fn measure_is_not_a_template_type_name_in_any_type_position() {
@@ -28,27 +30,31 @@ fn measure_is_not_a_template_type_name_in_any_type_position() {
 
 #[test]
 fn every_type_the_type_root_refuses() {
-    assert_type_parse_errors(&[
-        "ARRAY<>",
-        "RANGE<>",
-        "ARRAY< >",
-        "RANGE< >",
-        "MAP<>",
-        "MAP< >",
-        "FUNCTION<>",
-        "FUNCTION< >",
-        "MAP<INT64>",
-        "FUNCTION<()>",
-        "ARRAY<a BOOL, b STRING>",
-        "RANGE<DATE, DATE>",
-        "prot<a.b>",
-        "table<x int32>",
-        "proto<a.b>",
-        "enum<a.b>",
-        "string(10 + 20)",
-        "numeric(MAX(), 10)",
-        "timestamp(0,1,)",
-        "string()",
-        "string collate concat('abc', 'def')",
-    ]);
+    assert_rejects(
+        ParseRoot::Type,
+        ErrorKind::Parse,
+        &[
+            "ARRAY<>",
+            "RANGE<>",
+            "ARRAY< >",
+            "RANGE< >",
+            "MAP<>",
+            "MAP< >",
+            "FUNCTION<>",
+            "FUNCTION< >",
+            "MAP<INT64>",
+            "FUNCTION<()>",
+            "ARRAY<a BOOL, b STRING>",
+            "RANGE<DATE, DATE>",
+            "prot<a.b>",
+            "table<x int32>",
+            "proto<a.b>",
+            "enum<a.b>",
+            "string(10 + 20)",
+            "numeric(MAX(), 10)",
+            "timestamp(0,1,)",
+            "string()",
+            "string collate concat('abc', 'def')",
+        ],
+    );
 }
