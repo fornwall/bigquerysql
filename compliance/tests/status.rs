@@ -25,7 +25,7 @@ fn every_committed_status_file_is_the_one_its_generator_writes() {
 /// preserves each rationale only while its recorded failure still matches.
 #[test]
 fn every_argued_failure_is_counted_in_its_tier() {
-    for (tier, divergences) in [(parser::TIER, 0), (analyzer::TIER, 81)] {
+    for (tier, divergences) in [(parser::TIER, 0), (analyzer::TIER, 85)] {
         let pinned = status::read(tier).unwrap_or_else(|why| panic!("{why}"));
         let counts = status::counts(&pinned);
         assert_eq!(counts.divergences, divergences, "{}: {counts:?}", tier.name);

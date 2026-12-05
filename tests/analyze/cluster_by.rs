@@ -540,12 +540,12 @@ fn a_temporary_table_meets_the_rules_only_in_a_script() {
         ],
         Error::upstream_string,
     );
-    // BigQuery refuses CREATE TEMP VIEW outright; analysis passes it for the engine to refuse.
+    // BigQuery refuses CREATE TEMP VIEW before it judges the view's options.
     assert_messages(&[
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv OPTIONS(description='x', description='y') \
              AS SELECT 1 AS a",
-            ACCEPTED_OUTRIGHT,
+            "CREATE TEMP VIEW is unsupported",
         ),
         (
             "CREATE VIEW sq_scratch.zz_x22_v OPTIONS(description='x', description='y') \

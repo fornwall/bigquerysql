@@ -85,9 +85,6 @@ pub(crate) fn validate(
     collected.raise_at(RejectionPriority::PrivacyPolicyOption)?;
     collected.raise_at(RejectionPriority::DifferentialPrivacyOptionValue)?;
     routine_options::temporary_function_option(stmt)?;
-    if creates_a_temporary_view(stmt) {
-        return Ok(());
-    }
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unmodelled_language(stmt)?;
     let checking = Checking::of(stmt, reads.stored_bodies);
@@ -119,7 +116,7 @@ pub(crate) fn validate(
     dml::column_writes(stmt)?;
     tablesample::tablesample_method(stmt, checking)?;
     collected.raise_at(RejectionPriority::GraphPathModeSimple)?;
-    view_kind::recursive_view(stmt)?;
+    view_kind::refused_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
     option_constant_expression::alter_schema_options(stmt)?;
@@ -505,15 +502,6 @@ impl<'a> TableCreation<'a> {
             _ => None,
         }
     }
-}
-
-fn creates_a_temporary_view(stmt: &r::Statement) -> bool {
-    let scope = match stmt {
-        r::Statement::CreateView(view) => view.base.create_scope,
-        r::Statement::CreateMaterializedView(view) => view.base.create_scope,
-        _ => return false,
-    };
-    scope == r::CreateScope::CreateTemp
 }
 
 #[derive(Clone, Copy)]

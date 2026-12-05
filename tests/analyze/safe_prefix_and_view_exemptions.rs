@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_product_restrictions,
-    assert_service_replies, resolved,
-};
+use super::{ACCEPTED_OUTRIGHT, assert_product_restrictions, assert_service_replies, resolved};
 
 #[track_caller]
 fn assert_safe_error_mode(sqls: &[&str]) {
@@ -588,45 +585,47 @@ fn a_created_view_keeps_threshold_and_positioned_gates() {
 }
 
 #[test]
-fn a_temporary_view_makes_the_whole_product_pass_stand_down() {
+fn a_temporary_view_is_refused_before_its_options_and_body_rules() {
     const UNSUPPORTED: &str = "CREATE TEMP VIEW is unsupported";
-    assert_diverging_replies(&[
+    assert_product_restrictions(&[
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c",
-            ACCEPTED_OUTRIGHT,
             UNSUPPORTED,
         ),
         (
             "CREATE TEMPORARY VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c",
-            ACCEPTED_OUTRIGHT,
             UNSUPPORTED,
         ),
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
             UNSUPPORTED,
         ),
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS \
              SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
             UNSUPPORTED,
         ),
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv OPTIONS(use_longest_match = true) \
              AS SELECT 1 AS x",
-            ACCEPTED_OUTRIGHT,
             UNSUPPORTED,
         ),
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT COLLATE('a','binary') AS x",
-            ACCEPTED_OUTRIGHT,
             UNSUPPORTED,
         ),
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS `bad!name`",
-            ACCEPTED_OUTRIGHT,
             UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_tv \
+             OPTIONS(description = 'x', description = 'y') AS SELECT 1 AS a",
+            UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMP RECURSIVE VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS x",
+            "CREATE RECURSIVE VIEW is not supported.",
         ),
     ]);
 }

@@ -1219,26 +1219,39 @@ fn view_body_refuses_only_the_reservoir_sampling_method() {
 }
 
 #[test]
-fn temp_view_body_skips_the_post_resolver_pass() {
-    // BigQuery exempts a temporary view body from none of the rules.
-    assert_diverging_replies(&[
+fn a_temporary_view_is_refused_after_its_sampling_method_and_before_its_sampling_shape() {
+    // Measured 2026-12-05.
+    const TEMP_VIEW: &str = "CREATE TEMP VIEW is unsupported";
+    assert_messages(&[
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x \
                 FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)",
-            ACCEPTED_OUTRIGHT,
             RESERVOIR,
         ),
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x \
                 FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)",
-            ACCEPTED_OUTRIGHT,
-            "CREATE TEMP VIEW is unsupported",
+            TEMP_VIEW,
         ),
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x \
                 FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)",
-            ACCEPTED_OUTRIGHT,
-            "CREATE TEMP VIEW is unsupported",
+            TEMP_VIEW,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x \
+                FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)",
+            TEMP_VIEW,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x \
+                FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)",
+            TEMP_VIEW,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x \
+                FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH WEIGHT",
+            TEMP_VIEW,
         ),
     ]);
 }
