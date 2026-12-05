@@ -5119,6 +5119,96 @@ QueryStatement [0-32] [SELECT 1 IN...LABELED M]
             GraphElementLabel [31-32] [M]
               Identifier(M) [31-32] [M]
 
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 = 2 IS SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:14]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 = 2 IS NOT SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:14]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 = 2 IS DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:14]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 = 2 IS NOT DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:14]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 = 2 IS LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:14]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 = 2 IS NOT LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:14]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 LIKE '2' IS SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:19]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 LIKE '2' IS NOT SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:19]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 LIKE '2' IS DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:19]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 LIKE '2' IS NOT DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:19]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 LIKE '2' IS LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:19]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 LIKE '2' IS NOT LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:19]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 BETWEEN 2 AND 3 IS SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:26]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 BETWEEN 2 AND 3 IS NOT SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:26]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 BETWEEN 2 AND 3 IS DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:26]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 BETWEEN 2 AND 3 IS NOT DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:26]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 BETWEEN 2 AND 3 IS LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:26]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 BETWEEN 2 AND 3 IS NOT LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:26]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS DISTINCT FROM 2 IS SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:29]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS DISTINCT FROM 2 IS NOT SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:29]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS DISTINCT FROM 2 IS DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:29]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS DISTINCT FROM 2 IS NOT DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:29]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS DISTINCT FROM 2 IS LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:29]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS DISTINCT FROM 2 IS NOT LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:29]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS SOURCE OF e IS SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:25]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS SOURCE OF e IS NOT SOURCE OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:25]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS SOURCE OF e IS DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:25]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS SOURCE OF e IS NOT DESTINATION OF e
+ERROR: Syntax error: Unexpected keyword IS [at 1:25]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS SOURCE OF e IS LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:25]
+
+== parse::expr_predicate::the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate :: SELECT 1 IS SOURCE OF e IS NOT LABELED M
+ERROR: Syntax error: Unexpected keyword IS [at 1:25]
+
 == parse::expr_predicate::a_parenthesized_query_right_hand_side_nests_without_bound :: select 1 IN ((((select 1))))
 QueryStatement [0-28] [select 1 IN ((((select 1))))]
   Query [0-28] [select 1 IN ((((select 1))))]
@@ -8173,6 +8263,84 @@ QueryStatement [0-190] [SELECT * FROM...OPTIONS(x=1) )]
                 BooleanLiteral(true) [169-173] [true]
                 Alias [164-168] [A AS]
                   Identifier(A) [164-165] [A]
+
+== parse::match_recognize::after_match_skip_takes_both_targets_and_names_them_when_wrong :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m AFTER MATCH SKIP ALL PATTERN ( a ) DEFINE a AS true)
+ERROR: Syntax error: Expected keyword PAST or keyword TO but got keyword ALL [at 1:82]
+
+== parse::match_recognize::after_match_skip_takes_both_targets_and_names_them_when_wrong :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m AFTER MATCH SKIP TO END PATTERN ( a ) DEFINE a AS true)
+ERROR: Syntax error: Expected keyword NEXT but got keyword END [at 1:85]
+
+== parse::match_recognize::an_anchor_is_a_bare_dollar_and_a_macro_token_is_not_one :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( $a ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "$a" [at 1:75]
+
+== parse::match_recognize::an_anchor_is_a_bare_dollar_and_a_macro_token_is_not_one :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( $1 ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "$1" [at 1:75]
+
+== parse::match_recognize::no_table_path_expression_suffix_may_follow_the_clause :: select * from t match_recognize(ORDER BY a MEASURES max(A.b) AS m PATTERN (A) DEFINE A AS true) as outer_alias PIVOT
+ERROR: Syntax error: Expected end of input but got keyword PIVOT [at 1:112]
+
+== parse::match_recognize::no_table_path_expression_suffix_may_follow_the_clause :: select * from t match_recognize(ORDER BY a MEASURES max(A.b) AS m PATTERN (A) DEFINE A AS true) as outer_alias FOR SYSTEM TIME
+ERROR: Syntax error: Expected end of input but got keyword FOR [at 1:112]
+
+== parse::match_recognize::no_table_path_expression_suffix_may_follow_the_clause :: select * from t match_recognize(ORDER BY a MEASURES max(A.b) AS m PATTERN (A) DEFINE A AS true) as outer_alias WITH OFFSET
+ERROR: Syntax error: Expected end of input but got keyword WITH [at 1:112]
+
+== parse::match_recognize::quantifier_bounds_are_literals_or_parameters :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( a{} ) DEFINE a AS true)
+ERROR: Syntax error: Expected "," but got "}" [at 1:77]
+
+== parse::match_recognize::quantifier_bounds_are_literals_or_parameters :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( a{a} ) DEFINE a AS true)
+ERROR: Syntax error: Expected "," but got identifier "a" [at 1:77]
+
+== parse::match_recognize::quantifier_bounds_are_literals_or_parameters :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( a{-1} ) DEFINE a AS true)
+ERROR: Syntax error: Expected "," but got "-" [at 1:77]
+
+== parse::match_recognize::quantifier_bounds_are_literals_or_parameters :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( a{1+1} ) DEFINE a AS true)
+ERROR: Syntax error: Expected "," but got "+" [at 1:78]
+
+== parse::match_recognize::quantifier_bounds_are_literals_or_parameters :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( a{1,2,3} ) DEFINE a AS true)
+ERROR: Syntax error: Expected "}" but got "," [at 1:80]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize(MEASURES max(A.x) AS m PATTERN (A) DEFINE A AS x)
+ERROR: Syntax error: Expected keyword ORDER but got keyword MEASURES [at 1:33]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize(ORDER BY c PATTERN (A) DEFINE A AS x)
+ERROR: Syntax error: Expected keyword MEASURES but got keyword PATTERN [at 1:44]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize(ORDER BY c MEASURES max(A.x) AS m DEFINE A AS x)
+ERROR: Syntax error: Expected keyword PATTERN but got keyword DEFINE [at 1:67]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize(ORDER BY c MEASURES max(A.x) AS m PATTERN (A))
+ERROR: Syntax error: Expected keyword DEFINE but got ")" [at 1:78]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize(ORDER BY c MEASURES max(A.x) AS m PATTERN A DEFINE A AS x)
+ERROR: Syntax error: Expected "(" but got identifier "A" [at 1:75]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize OPTIONS(a=1) (ORDER BY c)
+ERROR: Syntax error: Expected "(" but got keyword OPTIONS [at 1:33]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize(ORDER BY c MEASURES min(x) m PATTERN (A) DEFINE A AS x)
+ERROR: Syntax error: Expected keyword AS but got identifier "m" [at 1:60]
+
+== parse::match_recognize::the_required_clauses_name_themselves_when_missing :: select * from t match_recognize(ORDER BY c MEASURES min(x) AS m PATTERN (A) DEFINE A true)
+ERROR: Syntax error: Expected keyword AS but got keyword TRUE [at 1:86]
+
+== parse::match_recognize::the_pattern_language_parses :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( ? ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "?" [at 1:75]
+
+== parse::match_recognize::the_pattern_language_parses :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( ^+ a ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "+" [at 1:76]
+
+== parse::match_recognize::the_pattern_language_parses :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( (A|+) ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "+" [at 1:78]
+
+== parse::match_recognize::the_pattern_language_parses :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( (A B)+* ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "*" [at 1:81]
+
+== parse::match_recognize::the_pattern_language_parses :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( (A B){3}? ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "?" [at 1:83]
+
+== parse::match_recognize::the_pattern_language_parses :: SELECT * FROM t MATCH_RECOGNIZE(ORDER BY k MEASURES max(v) AS m PATTERN ( (A B)** ) DEFINE a AS true)
+ERROR: Syntax error: Expected ")" or "|" or || but got "**" [at 1:80]
 
 == parse::merge::merge_when_matched_then_update_reuses_the_update_item_list :: MERGE INTO T\nUSING S\nON t1 = s1\nWHEN MATCHED AND T.T1 = 5 THEN\nUPDATE SET T1 = T1 + 10
 MergeStatement [0-86] [MERGE INTO...= T1 + 10]
@@ -12296,6 +12464,30 @@ ERROR: Syntax error: Expected keyword FUNCTION but got end of statement [at 1:15
 == parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f(
 ERROR: Syntax error: Expected ")" but got end of statement [at 1:27]
 
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function ds.f
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function if exists f
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f(int64)
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f ON t
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f RESTRICT
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f(int64) ON t RESTRICT
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
+== parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f RESTRICT extra
+ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
+
 == parse::drop::an_undrop_tail_past_the_grammar_is_a_syntax_error_the_service_agrees_on :: UNDROP SCHEMA s EXTRA
 ERROR: Syntax error: Expected end of input but got identifier "EXTRA" [at 1:17]
 
@@ -12349,6 +12541,78 @@ ERROR: Syntax error: Expected keyword GRAPH but got identifier "x" [at 1:17]
 
 == parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP SCHEMA s OPTIONS
 ERROR: Syntax error: Expected "(" but got end of statement [at 1:24]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP VIEW v
+ERROR: UNDROP VIEW is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP MATERIALIZED VIEW v
+ERROR: UNDROP MATERIALIZED VIEW is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP APPROX VIEW v
+ERROR: UNDROP APPROX VIEW is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP FUNCTION f
+ERROR: UNDROP FUNCTION is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP AGGREGATE FUNCTION f
+ERROR: UNDROP AGGREGATE FUNCTION is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP PROCEDURE p
+ERROR: UNDROP PROCEDURE is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP INDEX i
+ERROR: UNDROP INDEX is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP SEARCH INDEX i
+ERROR: UNDROP SEARCH INDEX is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP VECTOR INDEX i
+ERROR: UNDROP VECTOR INDEX is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP AI INDEX i
+ERROR: UNDROP AI INDEX is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP MODEL m
+ERROR: UNDROP MODEL is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP DATABASE d
+ERROR: UNDROP DATABASE is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP CONNECTION c
+ERROR: UNDROP CONNECTION is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP CONSTANT c
+ERROR: UNDROP CONSTANT is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP SEQUENCE s
+ERROR: UNDROP SEQUENCE is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP EXTERNAL TABLE t
+ERROR: UNDROP EXTERNAL TABLE is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP EXTERNAL SCHEMA s
+ERROR: UNDROP EXTERNAL SCHEMA is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP PROPERTY GRAPH g
+ERROR: UNDROP PROPERTY GRAPH is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP PROPERTY GRAPH TYPE g
+ERROR: UNDROP PROPERTY GRAPH TYPE is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP LIVE TABLE t
+ERROR: UNDROP LIVE TABLE is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP VIEW IF NOT EXISTS v
+ERROR: UNDROP VIEW is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP VIEW v OPTIONS(a=1)
+ERROR: UNDROP VIEW is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP VIEW v EXTRA
+ERROR: UNDROP VIEW is not supported [at 1:8]
+
+== parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP VIEW v;
+ERROR: UNDROP VIEW is not supported [at 1:8]
 
 == parse::entity::a_create_scope_is_parsed_before_every_entity_type_but_data_policy :: CREATE TEMP RESERVATION a.b
 CreateEntityStatement(is_temp) [0-27] [CREATE TEMP RESERVATION a.b]
@@ -13445,6 +13709,42 @@ ERROR: Syntax error: Unexpected end of statement [at 1:27]
 == parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a OR b
 ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
 
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a = b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a < b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a > b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a <= b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a >= b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a <> b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a !=b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a OR b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a LIKE b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a IN (b) AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a IS FALSE AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
+== parse::expr_predicate::an_unparenthesized_middle_operand_is_reported_at_its_start :: select x BETWEEN a BETWEEN b AND b AND c
+ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]
+
 == parse::expr_predicate::a_closed_left_operand_is_rejected_only_once_the_rule_reduces :: select x IS NULL BETWEEN a AND b
 ERROR: Syntax error: Expression to the left of BETWEEN must be parenthesized [at 1:18]
 
@@ -13837,6 +14137,54 @@ ERROR: Syntax error: Expected "," but got identifier "ds" [at 1:20]
 
 == parse::expr_predicate::a_table_clause_right_hand_side_answers_the_retag_lookback :: select 1 IN (TABLE t WHERE true)
 ERROR: Syntax error: Expected "," but got identifier "t" [at 1:20]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a NOT DISTINCT FROM b
+ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT [at 1:14]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a NOT DISTINCT
+ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT [at 1:14]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a NOT DISTINCT b
+ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT [at 1:14]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a NOT distinct FROM b
+ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT [at 1:14]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a NOT DISTINCT FROM b AND c
+ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT [at 1:14]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a IS NULL NOT DISTINCT FROM c
+ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT [at 1:22]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT (a = b) NOT DISTINCT FROM c
+ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got keyword DISTINCT [at 1:20]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a = b NOT DISTINCT FROM c
+ERROR: Syntax error: Unexpected keyword NOT [at 1:14]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a LIKE 'x' NOT DISTINCT FROM c
+ERROR: Syntax error: Unexpected keyword NOT [at 1:19]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a BETWEEN 1 AND 2 NOT DISTINCT FROM c
+ERROR: Syntax error: Unexpected keyword NOT [at 1:26]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT NOT DISTINCT FROM b
+ERROR: Syntax error: Unexpected keyword NOT [at 1:8]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT NOT IN (1)
+ERROR: Syntax error: Unexpected keyword NOT [at 1:8]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT NOT LIKE 'x'
+ERROR: Syntax error: Unexpected keyword NOT [at 1:8]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT NOT BETWEEN 1 AND 2
+ERROR: Syntax error: Unexpected keyword NOT [at 1:8]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT a + NOT IN (1)
+ERROR: Syntax error: Unexpected keyword NOT [at 1:12]
+
+== parse::expr_predicate::a_not_distinct_without_its_is_is_shifted_and_then_rejected :: SELECT NOT NOT DISTINCT
+ERROR: Syntax error: Unexpected keyword NOT [at 1:12]
 
 == parse::expr_primary::generalized_field_access_rejections :: select a.()
 ERROR: Syntax error: Unexpected ")" [at 1:11]
@@ -16491,6 +16839,30 @@ ERROR: Syntax error: Expected end of input but got keyword TABLE [at 1:53]
 == parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: CREATE MODEL m OPTIONS(x=1) AS (q AS (SELECT 1) WITH DEPTH MAX @@p.a TABLE t)
 ERROR: Syntax error: Expected ")" or "," but got keyword TABLE [at 1:70]
 
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a TABLE t
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:79]
+
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a.b TABLE t
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:81]
+
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.a AND 3 TABLE t
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:89]
+
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a TABLE
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:79]
+
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a (TABLE t)
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:80]
+
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a (TABLE t JOIN u ON true)
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:80]
+
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.a AND @q (TABLE t)
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:91]
+
+== parse::query::a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.a ((TABLE pivot(1)))
+ERROR: Syntax error: Unexpected keyword TABLE [at 1:81]
+
 == parse::query::an_aliased_querys_paren_opens_no_query_to_the_tokenizer :: WITH q AS (TABLE pivot(1)) SELECT 1
 ERROR: Syntax error: Unexpected keyword TABLE [at 1:12]
 
@@ -16502,6 +16874,51 @@ ERROR: Syntax error: Unexpected keyword TABLE [at 1:12]
 
 == parse::query::an_aliased_querys_paren_opens_no_query_to_the_tokenizer :: WITH q AS (TABLE) SELECT 1
 ERROR: Syntax error: Unexpected keyword TABLE [at 1:12]
+
+== parse::query::an_aliased_query_and_its_depth_modifier_override_the_lookback :: WITH t AS (SELECT 1).5 SELECT 1
+ERROR: Syntax error: Unexpected floating point literal ".5" [at 1:21]
+
+== parse::query::an_aliased_query_and_its_depth_modifier_override_the_lookback :: WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH BETWEEN 1x AND 2 SELECT * FROM t
+ERROR: Syntax error: Expected keyword AND but got identifier "x" [at 1:95]
+
+== parse::query::an_aliased_query_and_its_depth_modifier_override_the_lookback :: WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH MAX 3z SELECT * FROM t
+ERROR: Syntax error: Unexpected identifier "z" [at 1:91]
+
+== parse::query::an_aliased_query_and_its_depth_modifier_override_the_lookback :: WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH BETWEEN 1 AND 2z SELECT * FROM t
+ERROR: Syntax error: Unexpected identifier "z" [at 1:101]
+
+== parse::query::an_aliased_query_and_its_depth_modifier_override_the_lookback :: WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3) WITH DEPTH MAX.5 SELECT * FROM t
+ERROR: Syntax error: Unexpected floating point literal ".5" [at 1:89]
+
+== parse::query::an_aliased_query_and_its_depth_modifier_override_the_lookback :: FROM t |> RECURSIVE UNION ALL WITH DEPTH MAX 3z (SELECT 1)
+ERROR: Syntax error: Expected "(" but got "z" [at 1:47]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.5 SELECT 1 FROM t
+ERROR: Syntax error: Unexpected floating point literal ".5" [at 1:76]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.0x1 SELECT 1 FROM t
+ERROR: Syntax error: Unexpected integer literal "0x1" [at 1:77]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@p.select SELECT 1 FROM t
+ERROR: Syntax error: Unexpected keyword SELECT [at 1:77]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @@ p.5 SELECT 1 FROM t
+ERROR: Syntax error: Unexpected floating point literal ".5" [at 1:77]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.5 AND 3 SELECT 1 FROM t
+ERROR: Syntax error: Expected keyword AND but got floating point literal ".5" [at 1:80]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN 1 AND @@p.5 SELECT 1 FROM t
+ERROR: Syntax error: Unexpected floating point literal ".5" [at 1:86]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH AS a MAX @@p.5 SELECT 1 FROM t
+ERROR: Syntax error: Unexpected floating point literal ".5" [at 1:81]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH BETWEEN @@p.a AND 3x SELECT 1 FROM t
+ERROR: Syntax error: Unexpected "x" [at 1:88]
+
+== parse::query::a_system_variable_bound_stops_its_path_at_the_first_component :: WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t) WITH DEPTH MAX @p.5 SELECT 1 FROM t
+ERROR: Syntax error: Unexpected floating point literal ".5" [at 1:75]
 
 == parse::rename::the_three_failure_positions_are_upstreams :: rename ;
 ERROR: Syntax error: Unexpected ";" [at 1:8]
@@ -16749,6 +17166,18 @@ ERROR: Syntax error: Expected ")" but got identifier "b" [at 1:21]
 == parse::errors::a_call_argument_list_names_only_its_closing_parenthesis :: CALL p(GROUP)
 ERROR: Syntax error: Expected ")" but got keyword GROUP [at 1:8]
 
+== parse::errors::a_truncated_token_stream_reports_its_lex_error_rather_than_overflowing :: /*/\x20
+ERROR: Syntax error: Unclosed comment [at 1:1]
+
+== parse::errors::a_truncated_token_stream_reports_its_lex_error_rather_than_overflowing :: #\n'*/\x20\x20\x20
+ERROR: Syntax error: Unclosed string literal [at 2:1]
+
+== parse::errors::a_truncated_token_stream_reports_its_lex_error_rather_than_overflowing :: --\n'*/\x20\x20\x20\x20
+ERROR: Syntax error: Unclosed string literal [at 2:1]
+
+== parse::errors::a_truncated_token_stream_reports_its_lex_error_rather_than_overflowing :: /*a*/'*/\x20\x20\x20\x20\x20\x20
+ERROR: Syntax error: Unclosed string literal [at 1:6]
+
 == parse::script::every_rejection_the_three_files_record_is_reproduced_word_for_word :: EXECUTE IMMEDIATE ;
 ERROR: Syntax error: Unexpected ";" [at 1:19]
 
@@ -16964,6 +17393,30 @@ ERROR: Syntax error: Unexpected FROM; FROM queries following a set operation mus
 
 == parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT EXCEPT @param;
 ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 1:8]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\nselect 2
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\nGarbage
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\n5
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\n'abc'
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\nFROM
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\n;
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\n+
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
+
+== parse::set_op::except_outside_its_two_roles_is_reported_at_the_except :: SELECT * FROM Table\nEXCEPT\nCORRESPONDING
+ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 2:1]
 
 == parse::set_op::a_trailing_except_is_retagged_over_the_finished_token_stream :: select 1 except
 ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 1:10]
@@ -17486,6 +17939,15 @@ ERROR: Syntax error: Expected end of input but got keyword CURRENT [at 1:19]
 
 == parse::window::inline_clauses_require_the_parentheses :: select f() over w order by a,b from T
 ERROR: Syntax error: Expected end of input but got keyword FROM [at 1:32]
+
+== parse::window::window_frame_direction_errors_point_to_the_unconsumed_token :: f() OVER (ROWS UNBOUNDED invalid)
+ERROR: Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got identifier "invalid" [at 1:26]
+
+== parse::window::window_frame_direction_errors_point_to_the_unconsumed_token :: f() OVER (ROWS 1 invalid)
+ERROR: Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got identifier "invalid" [at 1:18]
+
+== parse::window::window_frame_direction_errors_point_to_the_unconsumed_token :: f() OVER (ROWS (1 + 2) invalid)
+ERROR: Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got identifier "invalid" [at 1:24]
 
 == analyze::alter_table::each_alter_table_column_action_has_a_compact_rendering_of_its_own :: ALTER TABLE KeyValue ADD COLUMN bar STRING, ADD COLUMN IF NOT EXISTS baz INT64
 AlterTableStmt KeyValue

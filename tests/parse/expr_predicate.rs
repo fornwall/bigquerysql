@@ -1,4 +1,4 @@
-use crate::support::{assert_parse_error_messages, assert_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses};
 use bigquerysql::parse;
 
 #[test]
@@ -163,26 +163,7 @@ fn every_predicate_the_parser_accepts() {
 }
 
 #[test]
-fn an_unparenthesized_middle_operand_is_reported_at_its_start() {
-    for middle in [
-        "a = b",
-        "a < b",
-        "a > b",
-        "a <= b",
-        "a >= b",
-        "a <> b",
-        "a !=b",
-        "a OR b",
-        "a LIKE b",
-        "a IN (b)",
-        "a IS FALSE",
-        "a BETWEEN b AND b",
-    ] {
-        assert_parse_error_messages(&[(
-            &format!("select x BETWEEN {middle} AND c"),
-            "ERROR: Syntax error: Expression in BETWEEN must be parenthesized [at 1:18]",
-        )]);
-    }
+fn a_middle_operand_binding_tighter_than_a_comparison_needs_no_parentheses() {
     assert_parses(&[
         "select x BETWEEN a << b AND c",
         "select x BETWEEN a >> b AND c",
@@ -195,45 +176,7 @@ fn an_unparenthesized_middle_operand_is_reported_at_its_start() {
 }
 
 #[test]
-fn a_not_distinct_without_its_is_is_shifted_and_then_rejected() {
-    const EXPECTED_AT_14: &str = "ERROR: Syntax error: Expected keyword BETWEEN or keyword IN \
-                                  or keyword LIKE but got keyword DISTINCT [at 1:14]";
-    #[rustfmt::skip]
-    assert_parse_error_messages(&[
-        ("SELECT a NOT DISTINCT FROM b", EXPECTED_AT_14),
-        ("SELECT a NOT DISTINCT", EXPECTED_AT_14),
-        ("SELECT a NOT DISTINCT b", EXPECTED_AT_14),
-        ("SELECT a NOT distinct FROM b", EXPECTED_AT_14),
-        ("SELECT a NOT DISTINCT FROM b AND c", EXPECTED_AT_14),
-        (
-            "SELECT a IS NULL NOT DISTINCT FROM c",
-            "ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got \
-             keyword DISTINCT [at 1:22]",
-        ),
-        (
-            "SELECT (a = b) NOT DISTINCT FROM c",
-            "ERROR: Syntax error: Expected keyword BETWEEN or keyword IN or keyword LIKE but got \
-             keyword DISTINCT [at 1:20]",
-        ),
-        (
-            "SELECT a = b NOT DISTINCT FROM c",
-            "ERROR: Syntax error: Unexpected keyword NOT [at 1:14]",
-        ),
-        (
-            "SELECT a LIKE 'x' NOT DISTINCT FROM c",
-            "ERROR: Syntax error: Unexpected keyword NOT [at 1:19]",
-        ),
-        (
-            "SELECT a BETWEEN 1 AND 2 NOT DISTINCT FROM c",
-            "ERROR: Syntax error: Unexpected keyword NOT [at 1:26]",
-        ),
-        ("SELECT NOT DISTINCT FROM b", "ERROR: Syntax error: Unexpected keyword NOT [at 1:8]"),
-        ("SELECT NOT IN (1)", "ERROR: Syntax error: Unexpected keyword NOT [at 1:8]"),
-        ("SELECT NOT LIKE 'x'", "ERROR: Syntax error: Unexpected keyword NOT [at 1:8]"),
-        ("SELECT NOT BETWEEN 1 AND 2", "ERROR: Syntax error: Unexpected keyword NOT [at 1:8]"),
-        ("SELECT a + NOT IN (1)", "ERROR: Syntax error: Unexpected keyword NOT [at 1:12]"),
-        ("SELECT NOT NOT DISTINCT", "ERROR: Syntax error: Unexpected keyword NOT [at 1:12]"),
-    ]);
+fn not_parses_as_a_prefix_and_before_in_like_and_between() {
     assert_parses(&[
         "SELECT NOT a",
         "SELECT NOT NOT a",
@@ -309,26 +252,6 @@ fn the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_g
                 "`{sql}` must parse: googlesql.tm's graph_expression arms carry no \
                  IsAllowedInComparison check, so the gate is_operator's null, boolean and \
                  UNKNOWN arms carry does not reach them"
-            );
-        }
-    }
-
-    for lhs in [
-        "1 = 2",
-        "1 LIKE '2'",
-        "1 BETWEEN 2 AND 3",
-        "1 IS DISTINCT FROM 2",
-        "1 IS SOURCE OF e",
-    ] {
-        for arm in GRAPH_IS_ARMS {
-            let sql = format!("SELECT {lhs} {arm}");
-            let at = lhs.len() + 9;
-            let err = parse(&sql).expect_err("an open left operand stays refused");
-            assert_eq!(
-                err.upstream_string(),
-                format!("ERROR: Syntax error: Unexpected keyword IS [at 1:{at}]"),
-                "`{sql}`: an open left operand puts the %nonassoc lookahead ahead of the graph \
-                 rule's reduce, and no gate of ours may take that error's place"
             );
         }
     }

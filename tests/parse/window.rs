@@ -59,20 +59,3 @@ fn window_frame_bounds_retain_their_boundary_offset_and_span() {
         }
     }
 }
-
-#[test]
-fn window_frame_direction_errors_point_to_the_unconsumed_token() {
-    for offset in ["UNBOUNDED", "1", "(1 + 2)"] {
-        let sql = format!("f() OVER (ROWS {offset} invalid)");
-        let column = sql.find("invalid").expect("the direction is invalid") + 1;
-        let err = parse_expression(&sql).expect_err("a frame bound needs a direction");
-        assert_eq!(
-            err.upstream_string(),
-            format!(
-                "ERROR: Syntax error: Expected keyword FOLLOWING or keyword PRECEDING \
-                 but got identifier \"invalid\" [at 1:{column}]"
-            ),
-            "{sql}"
-        );
-    }
-}

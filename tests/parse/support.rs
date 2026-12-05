@@ -64,10 +64,6 @@ pub(crate) fn assert_expression_unsupported(sqls: &[&str]) {
     assert_rejected(sqls, EXPRESSION, "Unsupported", is_unsupported);
 }
 
-pub(crate) fn assert_parse_error_messages(cases: &[(&str, &str)]) {
-    assert_error_messages(cases, STATEMENT, "a Parse error", is_parse);
-}
-
 pub(crate) fn assert_parse_error_messages_and_bigquery(cases: &[(&str, &str, &str)], why: &str) {
     let upstream: Vec<(&str, &str)> = cases.iter().map(|(sql, up, _)| (*sql, *up)).collect();
     assert_error_messages(&upstream, STATEMENT, "a Parse error", is_parse);
@@ -82,10 +78,6 @@ pub(crate) fn assert_parse_error_messages_and_bigquery(cases: &[(&str, &str, &st
             "for `{sql}`:\n    expected `{service}`\n    got      `{got}`\n  {why}"
         ))
     });
-}
-
-pub(crate) fn assert_lex_error_messages(cases: &[(&str, &str)]) {
-    assert_error_messages(cases, STATEMENT, "a Lex error", is_lex);
 }
 
 fn assert_all<'a, T: 'a>(
@@ -189,10 +181,6 @@ pub(crate) fn renders_and_drops_on_a_small_stack(
 
 fn is_parse(e: &Error) -> bool {
     matches!(e, Error::Parse { .. })
-}
-
-fn is_lex(e: &Error) -> bool {
-    matches!(e, Error::Lex { .. })
 }
 
 fn is_unsupported(e: &Error) -> bool {

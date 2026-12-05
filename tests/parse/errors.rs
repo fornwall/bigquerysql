@@ -1,8 +1,7 @@
 use crate::stack_budget::on_the_parser_stack_budget;
 use crate::support::{
-    assert_expression_unsupported, assert_lex_error_messages, assert_parse_errors, assert_parses,
-    assert_script_unsupported, assert_unsupported, parses_clones_and_dumps,
-    renders_and_drops_on_a_small_stack,
+    assert_expression_unsupported, assert_parse_errors, assert_parses, assert_script_unsupported,
+    assert_unsupported, parses_clones_and_dumps, renders_and_drops_on_a_small_stack,
 };
 use bigquerysql::Error;
 use bigquerysql::ast::visit::Visitable as _;
@@ -419,37 +418,6 @@ fn deeply_nested_input_errors_instead_of_overflowing_the_stack() {
             "SELECT 1 |> FORK (|> FORK (|> FORK (|> FORK ())))",
         ]);
     });
-}
-
-const WHY_A_TRUNCATED_TOKEN_STREAM_NEEDS_A_BOUNDED_TAIL: &str = "cursor_error_span must measure trailing comments only through the deferred lex error's \
-     end_of_input. Including later whitespace can underflow its span calculation for an \
-     unterminated comment or string ending in `*/`";
-
-#[test]
-fn a_truncated_token_stream_reports_its_lex_error_rather_than_overflowing() {
-    const CASES: &[(&str, &str)] = &[
-        ("/*/ ", "ERROR: Syntax error: Unclosed comment [at 1:1]"),
-        (
-            "#\n'*/   ",
-            "ERROR: Syntax error: Unclosed string literal [at 2:1]",
-        ),
-        (
-            "--\n'*/    ",
-            "ERROR: Syntax error: Unclosed string literal [at 2:1]",
-        ),
-        (
-            "/*a*/'*/      ",
-            "ERROR: Syntax error: Unclosed string literal [at 1:6]",
-        ),
-    ];
-    for (sql, _) in CASES {
-        assert!(
-            sql.ends_with(' ') && sql.trim_end().ends_with("*/"),
-            "`{sql}` must end in `*/` followed by whitespace: \
-             {WHY_A_TRUNCATED_TOKEN_STREAM_NEEDS_A_BOUNDED_TAIL}"
-        );
-    }
-    assert_lex_error_messages(CASES);
 }
 
 #[test]

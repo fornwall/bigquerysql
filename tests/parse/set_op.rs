@@ -1,4 +1,4 @@
-use crate::support::{assert_parse_error_messages, assert_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses};
 use bigquerysql::Span;
 use bigquerysql::ast::{GqlSetOperation, SetOperation, visit::Visitable};
 
@@ -82,22 +82,7 @@ fn empty_set_operation_metadata_uses_the_owning_nodes_span() {
 }
 
 #[test]
-fn except_outside_its_two_roles_is_reported_at_the_except() {
-    for tail in [
-        "select 2",
-        "Garbage",
-        "5",
-        "'abc'",
-        "FROM",
-        ";",
-        "+",
-        "CORRESPONDING",
-    ] {
-        assert_parse_error_messages(&[(
-            &format!("SELECT * FROM Table\nEXCEPT\n{tail}"),
-            "ERROR: EXCEPT must be followed by ALL, DISTINCT, or \"(\" [at 2:1]",
-        )]);
-    }
+fn except_parses_as_a_set_operation_and_a_column_exclusion() {
     assert_parses(&[
         "select * EXCEPT (a) from t",
         "select 1 EXCEPT DISTINCT select 2",

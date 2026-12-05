@@ -1,6 +1,4 @@
-use crate::support::{
-    assert_parse_error_messages, assert_parse_errors, assert_parses, assert_tree,
-};
+use crate::support::{assert_parse_errors, assert_parses, assert_tree};
 
 #[test]
 fn every_query_suffix_the_parser_refuses() {
@@ -108,78 +106,8 @@ QueryStatement [0-35] [SELECT x FROM...x LIMIT 10]
 }
 
 #[test]
-fn an_aliased_query_and_its_depth_modifier_override_the_lookback() {
-    const CTE: &str = "WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM t WHERE a<3)";
-    assert_parse_error_messages(&[
-        (
-            "WITH t AS (SELECT 1).5 SELECT 1",
-            "ERROR: Syntax error: Unexpected floating point literal \".5\" [at 1:21]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH BETWEEN 1x AND 2 SELECT * FROM t"),
-            "ERROR: Syntax error: Expected keyword AND but got identifier \"x\" [at 1:95]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX 3z SELECT * FROM t"),
-            "ERROR: Syntax error: Unexpected identifier \"z\" [at 1:91]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH BETWEEN 1 AND 2z SELECT * FROM t"),
-            "ERROR: Syntax error: Unexpected identifier \"z\" [at 1:101]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX.5 SELECT * FROM t"),
-            "ERROR: Syntax error: Unexpected floating point literal \".5\" [at 1:89]",
-        ),
-        (
-            "FROM t |> RECURSIVE UNION ALL WITH DEPTH MAX 3z (SELECT 1)",
-            "ERROR: Syntax error: Expected \"(\" but got \"z\" [at 1:47]",
-        ),
-    ]);
-}
-
-#[test]
 fn a_system_variable_bound_stops_its_path_at_the_first_component() {
     const CTE: &str = "WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t)";
-    assert_parse_error_messages(&[
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.5 SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected floating point literal \".5\" [at 1:76]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.0x1 SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected integer literal \"0x1\" [at 1:77]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.select SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected keyword SELECT [at 1:77]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@ p.5 SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected floating point literal \".5\" [at 1:77]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH BETWEEN @@p.5 AND 3 SELECT 1 FROM t"),
-            "ERROR: Syntax error: Expected keyword AND but got floating point \
-             literal \".5\" [at 1:80]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH BETWEEN 1 AND @@p.5 SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected floating point literal \".5\" [at 1:86]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH AS a MAX @@p.5 SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected floating point literal \".5\" [at 1:81]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH BETWEEN @@p.a AND 3x SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected \"x\" [at 1:88]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @p.5 SELECT 1 FROM t"),
-            "ERROR: Syntax error: Unexpected floating point literal \".5\" [at 1:75]",
-        ),
-    ]);
     assert_parses(&[
         &format!("{CTE} WITH DEPTH MAX @@p SELECT 1 FROM t"),
         &format!("{CTE} WITH DEPTH MAX @@ p SELECT 1 FROM t"),
@@ -192,40 +120,6 @@ fn a_system_variable_bound_stops_its_path_at_the_first_component() {
 #[test]
 fn a_dropped_depth_mark_leaves_a_following_table_a_plain_keyword() {
     const CTE: &str = "WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 1 FROM t)";
-    assert_parse_error_messages(&[
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.a TABLE t"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:79]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.a.b TABLE t"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:81]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH BETWEEN @@p.a AND 3 TABLE t"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:89]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.a TABLE"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:79]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.a (TABLE t)"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:80]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.a (TABLE t JOIN u ON true)"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:80]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH BETWEEN @@p.a AND @q (TABLE t)"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:91]",
-        ),
-        (
-            &format!("{CTE} WITH DEPTH MAX @@p.a ((TABLE pivot(1)))"),
-            "ERROR: Syntax error: Unexpected keyword TABLE [at 1:81]",
-        ),
-    ]);
     assert_parses(&[
         &format!("{CTE} WITH DEPTH TABLE t"),
         &format!("{CTE} WITH DEPTH AS d TABLE t"),

@@ -1,4 +1,5 @@
-use crate::support::{assert_parse_error_messages, assert_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses};
+use bigquerysql::parse;
 
 #[test]
 fn every_from_clause_the_parser_refuses() {
@@ -118,9 +119,17 @@ fn a_rewritten_chain_is_bounded_like_every_other_right_nesting() {
         )
     };
     assert_parses(&[&deep(3), &deep(20), &deep(60), &deep(127)]);
-    assert_parse_errors(&[&deep(128), &deep(129), &deep(4_000)]);
-    assert_parse_error_messages(&[(
-        &deep(128),
-        "ERROR: Syntax error: input nests deeper than 128 levels [at 1:1552]",
-    )]);
+    assert_parse_errors(&[&deep(129), &deep(4_000)]);
+
+    let sql = deep(128);
+    let err = parse(&sql).expect_err("128 joins nest past the guard");
+    assert!(
+        err.message().contains("input nests deeper than 128 levels"),
+        "{err}"
+    );
+    assert_eq!(
+        err.span().map(|span| span.start),
+        Some(sql.len()),
+        "the guard refuses the chain at the end of its input: {err}"
+    );
 }
