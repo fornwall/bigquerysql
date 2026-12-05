@@ -205,11 +205,15 @@ macro_rules! visit_nodes {
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
         $out:ident, $field:tt, [$ty:ident]) => {
-        $out.extend($field.$it().map($N::$ty))
+        if !$field.is_empty() {
+            $crate::visit_nodes::extend_nodes($out, $field.$it().map($N::$ty));
+        }
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
         $out:ident, $field:tt, (*$ty:ident)) => {
-        $out.extend($field.$ad().map($N::$ty))
+        if let Some(inner) = $field.$ad() {
+            $out.push($N::$ty(inner));
+        }
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
         $out:ident, $field:tt, (*{$ty:ident})) => {
@@ -227,7 +231,9 @@ macro_rules! visit_nodes {
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
         $out:ident, $field:tt, ($ty:ident)) => {
-        $out.extend($field.$ar().map($N::$ty))
+        if let Some(inner) = $field.$ar() {
+            $out.push($N::$ty(inner));
+        }
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] []
         $out:ident, $field:tt, {$ty:ident}) => {
@@ -344,3 +350,10 @@ macro_rules! visit_nodes {
 }
 
 pub(crate) use visit_nodes;
+
+// Out of line: inlined, the reserve-and-copy loop took about 200 bytes at each of the hundreds of
+// list fields both trees declare. Callers skip the call for an empty list.
+#[inline(never)]
+pub(crate) fn extend_nodes<N>(out: &mut Vec<N>, nodes: impl Iterator<Item = N>) {
+    out.extend(nodes);
+}
