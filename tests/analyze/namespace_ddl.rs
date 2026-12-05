@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_resolves, assert_service_replies, catalog,
-    resolved,
+    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_product_restrictions, assert_resolves,
+    assert_service_replies, assert_unsupported, catalog, resolved,
 };
 
 const BARE_CONNECTION: &str = "connection name \"zz_bare_conn\" cannot be resolved: cannot determine project name or \
@@ -692,5 +692,117 @@ fn create_or_replace_schema_is_refused() {
         "CREATE SCHEMA IF NOT EXISTS sq_scratch_probe_zz",
         "CREATE OR REPLACE TABLE sq_scratch.opt_probe_zz (a INT64)",
         "CREATE OR REPLACE VIEW sq_scratch.opt_probe_vzz AS SELECT 1 AS a",
+    ]);
+}
+
+#[test]
+fn alter_schema_admits_its_own_option_set() {
+    // BigQuery answers four admitted names with a complaint about the value, which only a site
+    // admitting the name reaches. Unlike CREATE SCHEMA, ALTER SCHEMA admits failover_reservation
+    // and primary_replica and calls replica_kms_key an unknown option.
+    assert_resolves(&[
+        "ALTER SCHEMA sq_scratch SET OPTIONS(default_kms_key_name = 'k')",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(default_partition_expiration_days = 3.0)",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(default_rounding_mode = 'ROUND_HALF_EVEN')",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(default_table_expiration_days = 3.0)",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(description = 'x')",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(failover_reservation = 'r')",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(friendly_name = 'f')",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(is_case_insensitive = true)",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(labels = [('k', 'v')])",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(max_time_travel_hours = 48)",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(primary_replica = 'r')",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(storage_billing_model = 'LOGICAL')",
+        "ALTER SCHEMA sq_scratch SET OPTIONS(tags = [('k', 'v')])",
+    ]);
+    assert_product_restrictions(&[
+        (
+            "ALTER SCHEMA sq_scratch SET OPTIONS(location = 'EU')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA sq_scratch SET OPTIONS(replica_kms_key = 'k')",
+            "Unknown option: replica_kms_key",
+        ),
+        (
+            "ALTER SCHEMA sq_scratch SET OPTIONS(use_longest_match = true)",
+            "Unsupported option 'use_longest_match' in schema OPTIONS",
+        ),
+    ]);
+}
+
+#[test]
+fn alter_schema_option_refusals_rank_location_first() {
+    // Then a repeated name, use_longest_match, replica_kms_key and the one-action rule.
+    // At BigQuery, location even outranks the dataset lookup.
+    assert_service_replies(&[
+        (
+            "ALTER SCHEMA s SET OPTIONS(location = 'EU'), SET OPTIONS(description = 'x')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(description = 'x'), SET OPTIONS(location = 'EU')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(location = 'EU'), SET DEFAULT COLLATE 'und:ci'",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(use_longest_match = true, location = 'EU')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(replica_kms_key = 'k', location = 'EU')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(location = 'EU', location = 'US')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(description = 'x', description = 'y', location = 'EU')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA IF EXISTS s SET OPTIONS(location = 'EU')",
+            "Unknown option: location",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(description = 'x', description = 'y', \
+             use_longest_match = true)",
+            "'description' is specified more than once in schema OPTIONS",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(description = 'x', description = 'y', \
+             replica_kms_key = 'k')",
+            "'description' is specified more than once in schema OPTIONS",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(replica_kms_key = 'k', use_longest_match = true)",
+            "Unsupported option 'use_longest_match' in schema OPTIONS",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(use_longest_match = true), SET OPTIONS(description = 'x')",
+            "Unsupported option 'use_longest_match' in schema OPTIONS",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(replica_kms_key = 'k'), SET OPTIONS(description = 'x')",
+            "Unknown option: replica_kms_key",
+        ),
+        (
+            "ALTER SCHEMA s SET OPTIONS(description = 'x'), SET OPTIONS(description = 'y')",
+            "ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action",
+        ),
+    ]);
+}
+
+#[test]
+fn computed_schema_option_values_are_unsupported() {
+    assert_unsupported(&[
+        "CREATE SCHEMA s OPTIONS(labels = IF(TRUE, [('a', 'b')], NULL), max_time_travel_hours = 1)",
+        "CREATE SCHEMA s OPTIONS(max_time_travel_hours = 1 + 0)",
+        "CREATE SCHEMA s OPTIONS(default_table_expiration_days = 1 / 48)",
+        "ALTER SCHEMA s SET OPTIONS(storage_billing_model = CONCAT('x', ''))",
     ]);
 }

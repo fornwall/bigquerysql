@@ -1,10 +1,11 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{
-    analyzed_against, assert_messages, assert_product_restrictions, assert_resolves,
-    assert_service_replies, assert_upstream_replies, err, resolved,
+    ACCEPTED_OUTRIGHT, analyzed_against, assert_messages, assert_product_restrictions,
+    assert_replies_against, assert_resolves, assert_service_replies, assert_upstream_replies, err,
+    rejected_against, resolved,
 };
 use bigquerysql::{
-    Column, SimpleCatalog, SimpleTable, Type,
+    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type,
     catalog::{CatalogError, Table},
 };
 use std::sync::Arc;
@@ -1003,4 +1004,51 @@ fn a_ctas_key_needs_explicit_column_definitions() {
              CREATE TABLE AS SELECT [at 1:1]",
         ),
     ]);
+}
+
+#[test]
+fn an_alter_foreign_key_cannot_reference_its_own_table() {
+    const SELF_REFERENCE: &str =
+        "ALTER TABLE self_ref ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED";
+    let catalog = SimpleCatalog::new()
+        .with_table(
+            SimpleTable::new("self_ref", vec![Column::new("x", Type::Int64)])
+                .with_primary_key(vec![0]),
+        )
+        .with_table(SimpleTable::new(
+            "no_stated_key",
+            vec![Column::new("x", Type::Int64)],
+        ));
+    assert_eq!(
+        rejected_against(&catalog, SELF_REFERENCE).analysis_kind(),
+        Some(AnalysisKind::ProductRestriction)
+    );
+    // The rule stands down beside a foreign key it cannot judge, and CREATE is outside it.
+    assert_replies_against(
+        &catalog,
+        &[
+            (
+                SELF_REFERENCE,
+                "Foreign key constraints cannot reference the table itself.",
+            ),
+            (
+                "ALTER TABLE self_ref \
+                 ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED, \
+                 ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "ALTER TABLE self_ref \
+                 ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED, \
+                 ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "CREATE TABLE self_ref (x INT64, FOREIGN KEY (x) REFERENCES self_ref(x) NOT \
+                 ENFORCED)",
+                ACCEPTED_OUTRIGHT,
+            ),
+        ],
+        Error::bigquery_string,
+    );
 }

@@ -1,8 +1,18 @@
 use super::{
-    assert_diverging_replies, assert_messages, assert_service_replies, assert_upstream_replies, err,
+    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_messages, assert_product_restrictions,
+    assert_replies_against, assert_replies_with, assert_resolves, assert_service_replies,
+    assert_upstream_replies, catalog, message, udf_stub::StubFunction,
+};
+use bigquerysql::{
+    AnalyzeOptions, Error, QueryParameters, Type, catalog::UserDefinedFunctionSignature,
 };
 
-const PARTITION_SHAPE_PREFIX: &str = "PARTITION BY expression must be _PARTITIONDATE";
+const PARTITION_SHAPE: &str = "PARTITION BY expression must be _PARTITIONDATE, \
+    DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), \
+    DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
+    TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), \
+    DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
+    GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
 
 #[test]
 fn a_ddl_pseudo_column_resolves_only_in_partitioning_clauses() {
@@ -72,11 +82,10 @@ fn clustering_by_a_ddl_pseudo_column_is_refused() {
 #[test]
 fn a_volatile_call_is_not_a_constant_partitioning_expression() {
     // It clears the must-not-be-constant gate, leaving the shape rules to refuse it.
-    assert!(
-        err("CREATE TABLE tt (x INT64) PARTITION BY CAST(RAND() AS INT64)")
-            .message()
-            .starts_with(PARTITION_SHAPE_PREFIX)
-    );
+    assert_product_restrictions(&[(
+        "CREATE TABLE tt (x INT64) PARTITION BY CAST(RAND() AS INT64)",
+        PARTITION_SHAPE,
+    )]);
 }
 
 #[test]
@@ -109,11 +118,10 @@ fn a_partitioning_expression_may_not_read_a_table() {
         ),
     ]);
     // A scan-free subquery is still none of the shapes BigQuery lists.
-    assert!(
-        err("CREATE TABLE t1 (c1 INT64) PARTITION BY (WITH q AS (SELECT 1 AS k) SELECT k FROM q)")
-            .message()
-            .starts_with(PARTITION_SHAPE_PREFIX)
-    );
+    assert_product_restrictions(&[(
+        "CREATE TABLE t1 (c1 INT64) PARTITION BY (WITH q AS (SELECT 1 AS k) SELECT k FROM q)",
+        PARTITION_SHAPE,
+    )]);
 }
 
 #[test]
@@ -147,4 +155,336 @@ fn a_sample_partition_scope_restores_the_enclosing_clause() {
          TABLESAMPLE RESERVOIR (1 ROWS PARTITION BY s.z), KeyValue",
         "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
     )]);
+}
+
+#[test]
+fn partition_by_shape_is_refused() {
+    const CTAS_PARTITION: &str = "PARTITION BY expression must be DATE(<timestamp_column>), \
+        DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE \
+        column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), \
+        DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
+        GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
+    let shape = [
+        "CREATE TABLE t (a INT64, b STRING) PARTITION BY b",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64, y INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, y, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64, y INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(y, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64, y INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, y))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, (SELECT 100), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, CAST(RAND() * 100 AS INT64), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (f FLOAT64) PARTITION BY \
+         RANGE_BUCKET(f, GENERATE_ARRAY(0.0, 100.0, 10.0))",
+        "CREATE TABLE sq_scratch.rb_probe (n NUMERIC) PARTITION BY \
+         RANGE_BUCKET(n, GENERATE_ARRAY(NUMERIC '0', NUMERIC '100', NUMERIC '10'))",
+        "CREATE TABLE sq_scratch.rb_probe (bn BIGNUMERIC) PARTITION BY \
+         RANGE_BUCKET(bn, GENERATE_ARRAY(BIGNUMERIC '0', BIGNUMERIC '100', BIGNUMERIC '10'))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0.0, 100.0, 10.0))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10.0))",
+        "CREATE TABLE sq_scratch.rb_probe (d DATE) PARTITION BY \
+         RANGE_BUCKET(d, GENERATE_DATE_ARRAY(DATE '2020-01-01', DATE '2020-12-31', \
+         INTERVAL 1 MONTH))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY RANGE_BUCKET(x, [0, 10, 20])",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, ARRAY_CONCAT([0, 10], [20]))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, ARRAY_REVERSE([0, 10, 20]))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, ARRAY_CONCAT(GENERATE_ARRAY(0, 50, 10), GENERATE_ARRAY(60, 100, 10)))",
+        "CREATE TABLE sq_scratch.rb_probe (s STRING) PARTITION BY RANGE_BUCKET(s, ['a', 'b'])",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x + 1, GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(ABS(x), GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(COALESCE(x), GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (f FLOAT64) PARTITION BY \
+         RANGE_BUCKET(CAST(f AS INT64), GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) + 0",
+    ];
+    assert_product_restrictions(&shape.map(|sql| (sql, PARTITION_SHAPE)));
+    let ctas = [
+        "CREATE TABLE t PARTITION BY b AS SELECT 'x' AS b",
+        "CREATE TABLE sq_scratch.rb_probe PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, y, 10)) AS SELECT 1 AS x, 2 AS y",
+        "CREATE TABLE sq_scratch.rb_probe PARTITION BY \
+         RANGE_BUCKET(x + 1, GENERATE_ARRAY(0, 100, 10)) AS SELECT 1 AS x",
+        "CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY \
+         RANGE_BUCKET(id, GENERATE_ARRAY(0, id, 10)) AS SELECT id FROM sq_scratch.gt_person",
+    ];
+    assert_product_restrictions(&ctas.map(|sql| (sql, CTAS_PARTITION)));
+}
+
+#[test]
+fn supported_partition_shapes_resolve() {
+    assert_resolves(&[
+        "CREATE TABLE t (d DATE) PARTITION BY d",
+        "CREATE TABLE t (d DATE) PARTITION BY DATE_TRUNC(d, MONTH)",
+        "CREATE TABLE t (ts TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(ts, DAY)",
+        "CREATE TABLE t (dt DATETIME) PARTITION BY DATE(dt)",
+        "CREATE TABLE t (d DATE) PARTITION BY d OPTIONS(require_partition_filter=true)",
+        "CREATE TABLE sq_scratch.rb_probe (d DATE) PARTITION BY CAST(d AS DATE)",
+        "CREATE TABLE sq_scratch.rb_probe (ts TIMESTAMP) PARTITION BY CAST(DATE(ts) AS DATE)",
+        "CREATE TABLE sq_scratch.rb_probe (ts TIMESTAMP) PARTITION BY DATE(CAST(ts AS TIMESTAMP))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(-100, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, +100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 0x64, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY((0), 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 50 + 50, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, CAST(100 AS INT64), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(CAST('0' AS INT64), 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH('abc') * 50, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, ARRAY_LENGTH([1, 2, 3]) * 50, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, IF(TRUE, 100, 200), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, EXTRACT(YEAR FROM CURRENT_DATE()), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET((x), GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(CAST(x AS INT64), GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(SAFE_CAST(x AS INT64), GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64 NOT NULL) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64 DEFAULT 1) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64 OPTIONS(description = 'd')) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) OPTIONS(require_partition_filter = true)",
+        "CREATE OR REPLACE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) AS SELECT 1 AS x",
+        "CREATE TABLE sq_scratch.rb_probe PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) AS SELECT 1 AS x",
+        "CREATE TABLE sq_scratch.rb_probe PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100)) AS SELECT 1 AS x",
+        "CREATE TABLE sq_scratch.rb_probe PARTITION BY \
+         RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM sq_scratch.gt_person",
+    ]);
+}
+
+#[test]
+fn range_partition_values_are_not_folded() {
+    // BigQuery folds the GENERATE_ARRAY bounds and judges their values; this analyzer judges
+    // their shape only. `GENERATE_ARRAY(0, 100, 0)` is absent: BigQuery answers it with an
+    // internal error.
+    assert_diverging_replies(&[
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, -10))",
+            ACCEPTED_OUTRIGHT,
+            "Interval must be larger than 0 for range partition.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(100, 0, 10))",
+            ACCEPTED_OUTRIGHT,
+            "End must be larger than start for range partition.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(100, 0, -10))",
+            ACCEPTED_OUTRIGHT,
+            "End must be larger than start for range partition.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 1000000, 1))",
+            ACCEPTED_OUTRIGHT,
+            "The number of possible partitions for range partitioning is 1000000, exceeding the \
+             limit of 10000.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 9223372036854775807, 1))",
+            ACCEPTED_OUTRIGHT,
+            "The number of possible partitions for range partitioning is 9223372036854775807, \
+             exceeding the limit of 10000.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, NULL, 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, CAST(NULL AS INT64), 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, DIV(100, 0), 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+    ]);
+}
+
+#[test]
+fn range_partition_bounds_are_narrower_than_constant_expressions() {
+    // BigQuery's bound slot admits only what its folder evaluates at analysis time, without
+    // short-circuiting; this analyzer admits any non-volatile constant expression.
+    assert_diverging_replies(&[
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(SESSION_USER()), 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, ERROR('x'), 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, IF(FALSE, LENGTH(SESSION_USER()), 100), 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, IF(FALSE, ERROR('x'), 100), 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, 100 + 0 * LENGTH(SESSION_USER()), 10))",
+            ACCEPTED_OUTRIGHT,
+            PARTITION_SHAPE,
+        ),
+    ]);
+    let declared = AnalyzeOptions::default()
+        .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
+    // BigQuery answers PARTITION_SHAPE.
+    assert_replies_with(
+        &catalog(),
+        &declared,
+        &[(
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, @p, 10))",
+            ACCEPTED_OUTRIGHT,
+        )],
+        Error::bigquery_string,
+    );
+    // A bound reading the query's clock folds; one reading SESSION_USER() does not.
+    assert_resolves(&[
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, [100][OFFSET(0)], 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, INT64(JSON '100'), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, STRUCT(100 AS a).a, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, CASE WHEN TRUE THEN 100 ELSE 200 END, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, BIT_COUNT(b'\\x01') * 50, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(FORMAT('%d', 100)) * 50, 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, UNIX_DATE(CURRENT_DATE()), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, EXTRACT(YEAR FROM CURRENT_TIMESTAMP()), 10))",
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(FORMAT('%T', CURRENT_DATE())) * 10, 10))",
+    ]);
+    assert_product_restrictions(&[(
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+         RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(GENERATE_UUID()), 10))",
+        PARTITION_SHAPE,
+    )]);
+}
+
+#[test]
+fn a_function_call_is_constant_but_not_a_range_partition_bound() {
+    let catalog = catalog().with_function(StubFunction::new(
+        ["sq_bound"],
+        vec![UserDefinedFunctionSignature {
+            arguments: Vec::new(),
+            result_type: Type::Int64,
+        }],
+    ));
+    assert_replies_against(
+        &catalog,
+        &[
+            (
+                "CREATE TABLE sq_scratch.rb_probe (x INT64) CLUSTER BY sq_bound()",
+                "CLUSTER BY expression must not be constant",
+            ),
+            (
+                "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+                 RANGE_BUCKET(x, GENERATE_ARRAY(sq_bound(), 100, 10))",
+                PARTITION_SHAPE,
+            ),
+        ],
+        message,
+    );
+}
+
+#[test]
+fn unported_partition_refusals_are_accepted() {
+    // The materialized view rule turns on whether the base table is partitioned, which
+    // `SimpleTable` does not model.
+    assert_diverging_replies(&[
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY \
+             RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM sq_scratch.gt_person",
+            ACCEPTED_OUTRIGHT,
+            "Partitioned incremental materialized view must be created on top of partitioned \
+             managed storage base table.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) OPTIONS(partition_expiration_days = 1)",
+            ACCEPTED_OUTRIGHT,
+            "partition_expiration_days in table OPTIONS is only supported for time partitioned \
+             tables.",
+        ),
+    ]);
+}
+
+#[test]
+fn partition_options_require_a_single_partition_by_expression() {
+    assert_product_restrictions(&[
+        (
+            "CREATE TABLE t (a DATE, b DATE) PARTITION BY a, b",
+            "Only a single PARTITION BY expression is supported but found 2",
+        ),
+        (
+            "CREATE TABLE t (a INT64) OPTIONS(require_partition_filter=true)",
+            "require_partition_filter value in table OPTIONS is only supported for a CREATE \
+             TABLE statement with a PARTITION BY clause",
+        ),
+        (
+            "CREATE TABLE t OPTIONS(partition_expiration_days=1) AS SELECT 1 AS a",
+            "partition_expiration_days value in table OPTIONS is only supported for a CREATE \
+             TABLE statement with a PARTITION BY clause",
+        ),
+    ]);
 }

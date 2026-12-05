@@ -822,3 +822,57 @@ fn with_connection_tables_admit_iceberg_format_options() {
          OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a",
     ]);
 }
+
+#[test]
+fn duplicate_option_names_are_refused() {
+    assert_product_restrictions(&[
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS (description='x', \
+             description='y')",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(DeScRiPtIoN='x', \
+             DESCRIPTION='y')",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(friendly_name='x', \
+             description='p', friendly_name='y', description='q')",
+            "'friendly_name' is specified more than once in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz OPTIONS(description='x', description='y') AS \
+             SELECT 1 AS a",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "ALTER TABLE t SET OPTIONS(description='x', description='y')",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(description='x', description='y') AS \
+             SELECT 1 AS a",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(description='x', description='y')",
+            "'description' is specified more than once in schema OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(description='x', \
+             description='y'))",
+            "'description' is specified more than once in OPTIONS for field a",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64, b INT64 OPTIONS(description='x', \
+             description='y'))",
+            "'description' is specified more than once in OPTIONS for field b",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(description='x', \
+             description='y')>)",
+            "'description' is specified more than once in OPTIONS for field a.b",
+        ),
+    ]);
+}

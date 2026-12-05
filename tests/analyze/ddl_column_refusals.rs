@@ -4,10 +4,22 @@
 //! in written order), then COLLATE; a field is judged before its own subfields.
 
 use super::{
-    assert_diverging_replies, assert_replies_against, assert_service_replies,
-    assert_upstream_replies, catalog, resolved,
+    assert_diverging_replies, assert_product_restrictions, assert_replies_against, assert_resolves,
+    assert_service_replies, assert_upstream_replies, catalog, resolved,
 };
 use bigquerysql::Error;
+
+pub(super) const RESERVED: &str = "Field names are not allowed to start with the \
+    (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, \
+    _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_";
+
+pub(super) const INVALID_TAIL: &str = "Fields must contain the allowed characters, and be at most \
+    300 characters long. For allowed characters, please refer to \
+    https://cloud.google.com/bigquery/docs/schemas#column_names";
+
+pub(super) const CHANGE_HISTORY: &str = "Field names are not allowed to start with the \
+    (case-insensitive) prefixes _CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and \
+    _CHANGE_SEQUENCE_NUMBER";
 
 #[test]
 fn the_max_type_parameter_is_refused_on_a_ddl_field() {
@@ -427,4 +439,96 @@ fn a_bare_identifier_option_value_is_a_string_literal() {
             "ERROR: Unrecognized name: abc [at 1:50]",
         ),
     ]);
+}
+
+#[test]
+fn field_names_and_array_nullability_are_refused_unpositioned() {
+    assert_product_restrictions(&[
+        (
+            "CREATE TABLE t (a ARRAY<INT64> NOT NULL)",
+            "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
+             empty array.",
+        ),
+        (
+            "CREATE TABLE t (s STRUCT<a ARRAY<INT64> NOT NULL>)",
+            "NOT NULL cannot be applied to ARRAY field 's.a'. NULL arrays are always stored as \
+             an empty array.",
+        ),
+        ("CREATE TABLE t (`a.b` INT64)", "Illegal field name: a.b"),
+        (
+            "CREATE VIEW v AS SELECT 1 AS `a.b`",
+            "Illegal field name: a.b",
+        ),
+    ]);
+    assert_product_restrictions(&[
+        (
+            "CREATE TABLE t (`_file_x` INT64)",
+            format!("Invalid field name \"_file_x\". {RESERVED}"),
+        ),
+        (
+            "CREATE TABLE t (s STRUCT<`_row_timestamp_x` INT64>)",
+            format!("Invalid field name \"_row_timestamp_x\". {RESERVED}"),
+        ),
+        (
+            "CREATE VIEW v AS SELECT 1 AS `_partitiontime`",
+            format!("Invalid field name \"_partitiontime\". {RESERVED}"),
+        ),
+        (
+            "CREATE VIEW v (`_table_x`) AS SELECT 1 AS a",
+            format!("Invalid field name \"_table_x\". {RESERVED}"),
+        ),
+        (
+            "CREATE VIEW v AS SELECT STRUCT(1 AS `_partitiontime`) AS s",
+            format!("Invalid field name \"_partitiontime\". {RESERVED}"),
+        ),
+        (
+            "SELECT 1 AS `a.b`",
+            format!("Invalid field name \"a.b\". {INVALID_TAIL}"),
+        ),
+        (
+            "SELECT 1 AS `a😀b`",
+            format!("Invalid field name \"a😀b\". {INVALID_TAIL}"),
+        ),
+    ]);
+    assert_resolves(&[
+        "CREATE TABLE t (s STRUCT<a INT64> NOT NULL)",
+        "CREATE TABLE t (a ARRAY<INT64 NOT NULL>)",
+        "SELECT 1 AS `_partitiontime`",
+        "SELECT 1 AS `áb`",
+        "SELECT 1 AS `a‿b`",
+        "SELECT 1 AS `a—b`",
+        "SELECT STRUCT(1 AS `a.b`) AS s",
+    ]);
+}
+
+#[test]
+fn reserved_field_name_prefixes_are_refused() {
+    let reserved = [
+        "_PARTITION",
+        "_TABLE_",
+        "_FILE_",
+        "_ROW_TIMESTAMP",
+        "__ROOT__",
+        "_COLIDENTIFIER",
+        "__DREMEL_PK_MERGED_STRUCT_",
+    ]
+    .map(|prefix| (prefix, RESERVED));
+    let change_history = [
+        "_CHANGE_TYPE",
+        "_CHANGE_TIMESTAMP",
+        "_ADJUSTED_CHANGE_TIMESTAMP",
+        "_CHANGE_SEQUENCE_NUMBER",
+    ]
+    .map(|prefix| (prefix, CHANGE_HISTORY));
+    let cases: Vec<_> = reserved
+        .iter()
+        .chain(&change_history)
+        .map(|(prefix, sentence)| {
+            (
+                format!("CREATE TABLE t (`{prefix}x` INT64)"),
+                format!("Invalid field name \"{prefix}x\". {sentence}"),
+            )
+        })
+        .collect();
+    assert_product_restrictions(&cases);
 }
