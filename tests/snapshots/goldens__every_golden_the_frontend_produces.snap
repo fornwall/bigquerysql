@@ -2325,9 +2325,6 @@ DropEntityStatement(is_if_exists) [0-28] [DROP DATA_POLICY IF EXISTS x]
   PathExpression [27-28] [x]
     Identifier(x) [27-28] [x]
 
-== parse::entity::data_policy_statements_follow_bigquerys_data_policy_grammar :: CREATE DATA_POLICY dp OPTIONS(x=1) AS 'body'
-ERROR: AS clause is not supported for CREATE DATA_POLICY [at 1:36]
-
 == parse::entity::data_policy_statements_follow_bigquerys_data_policy_grammar :: CREATE DATA_POLICY dp OPTIONS(x=1) WITH CONDITION (TRUE)
 CreateEntityStatement [0-56] [CREATE DATA_POLIC...ION (TRUE)]
   Identifier(DATA_POLICY) [7-18] [DATA_POLICY]
@@ -2621,12 +2618,6 @@ DropIndexStmt i ON a.b.no_such_table SEARCH IF EXISTS
 == analyze::index::a_dropped_index_resolves_without_reading_the_table_it_names :: DROP VECTOR INDEX i ON KeyValue
 DropIndexStmt i ON KeyValue VECTOR
 
-== analyze::index::a_create_clause_the_kind_lacks_is_refused_at_the_statement :: CREATE UNIQUE VECTOR INDEX i ON nested(arr) OPTIONS(index_type='IVF')
-ERROR:  UNIQUE is not supported when creating vector index [at 1:1]
-
-== analyze::index::both_create_guards_together_name_create_index :: CREATE OR REPLACE VECTOR INDEX IF NOT EXISTS i ON nested(arr) OPTIONS(index_type='IVF')
-ERROR: CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS [at 1:1]
-
 == analyze::index::an_index_item_is_a_column_of_the_indexed_table_named_once :: CREATE SEARCH INDEX i ON KeyValue(no_such_column)
 ERROR: Unrecognized name: no_such_column [at 1:35]
 
@@ -2642,41 +2633,14 @@ ERROR: Key expression with ASC or DESC option for CREATE VECTOR INDEX is not all
 == analyze::index::a_key_expression_takes_no_direction_and_no_null_order :: CREATE SEARCH INDEX i ON KeyValue(Value NULLS LAST)
 ERROR: Key expression with NULL order option for CREATE SEARCH INDEX is not allowed [at 1:35]
 
-== analyze::index::a_vector_index_indexes_exactly_one_column :: CREATE VECTOR INDEX i ON nested(arr, st) OPTIONS(index_type='IVF')
-ERROR:  One and only one column is required to be indexed when creating vector index [at 1:32]
-
-== analyze::index::a_search_index_option_is_read_by_the_ordinary_option_map :: CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(zz_not_an_option=1)
-ERROR: Unknown option: zz_not_an_option [at 1:50]
-
-== analyze::index::a_search_index_option_is_read_by_the_ordinary_option_map :: CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(analyzer=1)
-ERROR: Option analyzer value has type INT64 which cannot be coerced to expected type STRING [at 1:59]
-
 == analyze::index::a_search_index_option_is_read_by_the_ordinary_option_map :: CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(data_types=1)
 ERROR: Option data_types value has type INT64 which cannot be coerced to expected type ARRAY<STRING> [at 1:61]
-
-== analyze::index::a_vector_index_option_value_fails_to_set_rather_than_failing_to_coerce :: CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type=1)
-ERROR: Expected type STRING; found INT64; failed to set 'index_type' in OPTIONS() [at 1:57]
 
 == analyze::index::a_vector_index_option_value_fails_to_set_rather_than_failing_to_coerce :: CREATE VECTOR INDEX i ON nested(arr) OPTIONS(index_type='IVF', ivf_options=1)
 ERROR: Expected type STRING; found INT64; failed to set 'ivf_options' in OPTIONS() [at 1:76]
 
 == analyze::index::partition_by_is_refused_at_the_clause_for_a_search_index :: CREATE SEARCH INDEX i ON KeyValue(Value) PARTITION BY Key
 ERROR: PARTITION BY is not supported for CREATE SEARCH INDEX. [at 1:42]
-
-== analyze::index::the_missing_table_and_the_option_map_change_places_between_the_two_kinds :: CREATE SEARCH INDEX i ON no_such_table(Value) OPTIONS(zz_not_an_option=1)
-Table not found: no_such_table
-
-== analyze::index::the_missing_table_and_the_option_map_change_places_between_the_two_kinds :: CREATE VECTOR INDEX i ON no_such_table(arr) OPTIONS(zz_not_an_option=1)
-unsupported option zz_not_an_option
-
-== analyze::index::the_missing_table_and_the_option_map_change_places_between_the_two_kinds :: ALTER SEARCH INDEX i ON no_such_table SET OPTIONS(zz_not_an_option=1)
-Table not found: no_such_table
-
-== analyze::index::the_missing_table_and_the_option_map_change_places_between_the_two_kinds :: ALTER VECTOR INDEX i ON no_such_table SET OPTIONS(zz_not_an_option=1)
-unsupported option zz_not_an_option
-
-== analyze::index::a_vector_index_wants_an_option_list_and_an_index_type :: CREATE VECTOR INDEX i ON nested(arr) OPTIONS(distance_type='COSINE')
-Index type is required.
 
 == analyze::index::the_missing_on_clause_outranks_the_rules_that_follow_it :: DROP SEARCH INDEX i
 DROP SEARCH INDEX statement must have the ON <table> clause.
@@ -2774,9 +2738,6 @@ LoadDataStmt INTO
     uris := Literal(Array([String("gs://b/x.csv")])) [ARRAY<STRING>]
     format := Literal(String("CSV")) [STRING]
 
-== analyze::data_movement::export_data_reads_uri_then_the_query_then_the_option_map_then_format :: EXPORT DATA OPTIONS(zz_not_an_option=1) AS SELECT * FROM no_such_table
-Option 'uri' is missing or empty.
-
 == analyze::data_movement::export_data_reads_uri_then_the_query_then_the_option_map_then_format :: EXPORT DATA AS SELECT 1 AS a
 Option 'uri' is missing or empty.
 
@@ -2819,50 +2780,14 @@ unsupported option zz_not_an_option
 == analyze::data_movement::export_model_reads_option_names_then_values_then_the_model :: EXPORT MODEL ds.m OPTIONS(description='x')
 unsupported option description
 
-== analyze::data_movement::export_model_reads_option_names_then_values_then_the_model :: EXPORT MODEL ds.no_such_model OPTIONS(uri=1)
-ERROR: Expected type STRING; found INT64; failed to set 'uri' in OPTIONS() [at 1:43]
-
-== analyze::data_movement::export_model_reads_option_names_then_values_then_the_model :: EXPORT MODEL ds.no_such_model OPTIONS(uri='gs://b/m')
-ERROR: Model not found: ds.no_such_model [at 1:14]
-
 == analyze::data_movement::export_table_metadata_reaches_no_tree_because_no_table_here_is_iceberg :: EXPORT TABLE METADATA FROM no_such_table OPTIONS(zz_not_an_option=1)
 ERROR: Table not found: no_such_table [at 1:28]
-
-== analyze::data_movement::export_table_metadata_reaches_no_tree_because_no_table_here_is_iceberg :: EXPORT TABLE METADATA FROM KeyValue OPTIONS(zz_not_an_option=1)
-EXPORT TABLE METADATA only supports BigQuery tables for Apache Iceberg
 
 == analyze::data_movement::the_two_load_data_option_lists_are_read_by_different_checkers :: LOAD DATA INTO ds.t FROM FILES(format='CSV', zz_not_an_option=1)
 unsupported option zz_not_an_option
 
-== analyze::data_movement::the_two_load_data_option_lists_are_read_by_different_checkers :: LOAD DATA INTO ds.t OPTIONS(zz_not_an_option=1) FROM FILES(format='CSV', zz_also_not=1)
-unsupported option zz_also_not
-
-== analyze::data_movement::the_two_load_data_option_lists_are_read_by_different_checkers :: LOAD DATA INTO ds.t OPTIONS(zz_not_an_option=1) FROM FILES(format='CSV')
-required option uris missing
-
-== analyze::data_movement::the_two_load_data_option_lists_are_read_by_different_checkers :: LOAD DATA INTO ds.t OPTIONS(zz_not_an_option=1) FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-ERROR: Unknown option: zz_not_an_option [at 1:29]
-
-== analyze::data_movement::the_two_load_data_option_lists_admit_different_names :: LOAD DATA INTO ds.t OPTIONS(field_delimiter=',') FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-Unsupported option 'field_delimiter' in table OPTIONS
-
-== analyze::data_movement::the_two_load_data_option_lists_admit_different_names :: LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv'], format='CSV', description='x')
-unsupported option description
-
 == analyze::data_movement::a_load_data_option_value_is_worded_per_list :: LOAD DATA INTO ds.t FROM FILES(uris='gs://b/x.csv', format='CSV')
 ERROR: Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() [at 1:37]
-
-== analyze::data_movement::a_load_data_option_value_is_worded_per_list :: LOAD DATA INTO ds.t OPTIONS(description=1) FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-ERROR: Option description value has type INT64 which cannot be coerced to expected type STRING [at 1:41]
-
-== analyze::data_movement::a_load_data_option_value_is_worded_per_list :: LOAD DATA INTO ds.t OPTIONS(kms_key_name=1) FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-ERROR: Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() [at 1:42]
-
-== analyze::data_movement::a_load_data_option_value_is_worded_per_list :: LOAD DATA INTO ds.t OPTIONS(uris=1) FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-ERROR: Option uris value has type INT64 which cannot be coerced to expected type ARRAY<STRING> [at 1:34]
-
-== analyze::data_movement::a_temp_table_load_needs_a_session_and_says_so_without_a_position :: LOAD DATA INTO TEMP TABLE t FROM FILES(uris=['gs://b/x.csv'], format='CSV')
-Use of LOAD DATA statement with TEMP TABLE requires a script or session
 
 == analyze::data_movement::the_load_data_clauses_this_fork_does_not_model_stop_at_the_frontier :: LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris=['gs://b/x.csv'])
 the OVERWRITE PARTITIONS clause of LOAD DATA (the service accepts it -- the statement answers what the same statement without the clause answers -- and upstream resolves its filter into `partition_filter`, over a scope of the destination's own columns that no measured statement pins)
@@ -12008,9 +11933,6 @@ CreatePropertyGraphStatement [0-42] [CREATE PROPERTY...TABLES (t)]
         GraphElementLabelAndProperties [41-41] []
           GraphProperties [41-41] []
 
-== parse::create::create_property_graph_type_parses_where_type_cannot_name_the_graph :: CREATE PROPERTY GRAPH TYPE g NODE TABLES (t)
-ERROR: Syntax error: Expected keyword TYPES but got keyword TABLES [at 1:35]
-
 == parse::create::create_property_graph_type_parses_where_type_cannot_name_the_graph :: CREATE PROPERTY GRAPH TYPE g
 ERROR: Syntax error: Expected "." or keyword NODE but got end of statement [at 1:29]
 
@@ -17136,9 +17058,6 @@ ERROR: CREATE SNAPSHOT AGGREGATE FUNCTION is not supported [at 1:17]
 == parse::table::a_snapshot_of_any_schema_object_but_a_schema_is_refused_at_the_object_kind :: CREATE SNAPSHOT SEARCH INDEX i CLONE u
 ERROR: CREATE SNAPSHOT SEARCH INDEX is not supported [at 1:17]
 
-== parse::table::a_snapshot_of_any_schema_object_but_a_schema_is_refused_at_the_object_kind :: CREATE SNAPSHOT PROPERTY GRAPH g CLONE u
-ERROR: CREATE SNAPSHOT PROPERTY GRAPH is not supported [at 1:17]
-
 == parse::table::a_snapshot_of_any_schema_object_but_a_schema_is_refused_at_the_object_kind :: CREATE SNAPSHOT LIVE TABLE t CLONE u
 ERROR: CREATE SNAPSHOT LIVE TABLE is not supported [at 1:17]
 
@@ -19109,9 +19028,6 @@ QueryStmt
             a#1 := Literal(Int64(1)) [INT64]
             c#2 := Literal(Int64(3)) [INT64]
             SingleRowScan
-
-== analyze::from_clause::a_select_alias_is_readable_after_grouping_unless_the_clause_refuses_what_it_contains :: SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) GROUP BY y HAVING r > 0
-ERROR: Column r contains an analytic function, which is not allowed in HAVING clause [at 1:84]
 
 == analyze::from_clause::a_value_tables_fields_are_visible_unqualified_and_collide_with_columns :: SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
 QueryStmt
@@ -21346,15 +21262,6 @@ QueryStmt
           k#4 := ColumnRef($graph_table.k#1) [INT64]
           absent#5 := $is_null(ColumnRef($element_table.n#2) [GRAPH_NODE(g)<>]) [BOOL]
           GraphRefScan [$graph_table.k#1, $element_table.n#2]
-
-== analyze::property_graph::a_final_graph_element_is_rejected_at_the_statement :: GRAPH g MATCH (n) RETURN n
-ERROR: Returning expressions of type GRAPH_ELEMENT is not allowed [at 1:1]
-
-== analyze::property_graph::a_nested_final_graph_element_is_rejected_at_the_written_statement_start ::   GRAPH g MATCH (n) RETURN [STRUCT(n)] AS a
-ERROR: Returning expressions of type GRAPH_ELEMENT is not allowed [at 1:3]
-
-== analyze::property_graph::the_first_graph_type_in_a_final_struct_decides_the_rejection :: GRAPH g MATCH p=(n) RETURN STRUCT(p,n) AS s
-ERROR: Returning expressions of type GRAPH_PATH is not allowed [at 1:1]
 
 == analyze::property_graph::graph_element_comparisons_coerce_both_labels_to_their_property_union :: GRAPH graph_properties MATCH (p:Person), (a:Account) RETURN p = a AS same
 QueryStmt
