@@ -9,12 +9,14 @@ pub use failure::CatalogFailure;
 
 macro_rules! catalog_object_naming {
     ($noun:literal) => {
+        /// The last segment of the name path.
         fn name(&self) -> &str {
             self.name_path()
                 .last()
                 .expect(concat!("a ", $noun, "'s name path is never empty"))
         }
 
+        /// The name path joined with dots.
         fn full_name(&self) -> String {
             self.name_path().join(".")
         }
@@ -32,10 +34,14 @@ macro_rules! catalog_object_identity {
 }
 
 macro_rules! named_catalog_object {
-    ($object:ident, $simple:ident, $noun:literal) => {
+    ($(#[$doc:meta])* $object:ident, $simple:ident, $noun:literal) => {
+        $(#[$doc])*
         pub trait $object: fmt::Debug + Send + Sync {
+            /// The implementation as [`Any`](std::any::Any), for downcasting a handle the
+            /// resolved tree carries back to the caller's type.
             fn as_any(&self) -> &dyn std::any::Any;
 
+            #[doc = concat!("The ", $noun, "'s full identifier path; never empty.")]
             fn name_path(&self) -> &[String];
 
             catalog_object_naming!($noun);
@@ -43,12 +49,18 @@ macro_rules! named_catalog_object {
 
         catalog_object_identity!($object);
 
+        #[doc = concat!("A ", $noun, " known only by its name path.")]
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub struct $simple {
             name_path: Vec<String>,
         }
 
         impl $simple {
+            #[doc = concat!("Creates a ", $noun, " with the given name path.")]
+            ///
+            /// # Panics
+            ///
+            /// Panics if the path is empty.
             pub fn new(name_path: impl IntoIterator<Item = impl Into<String>>) -> Self {
                 let name_path: Vec<String> = name_path.into_iter().map(Into::into).collect();
                 assert!(
@@ -71,8 +83,19 @@ macro_rules! named_catalog_object {
     };
 }
 
-named_catalog_object!(Model, SimpleModel, "model");
-named_catalog_object!(Connection, SimpleConnection, "connection");
+named_catalog_object!(
+    /// A BigQuery ML model, referenced by a `MODEL` argument or an `EXPORT MODEL` statement.
+    Model,
+    SimpleModel,
+    "model"
+);
+named_catalog_object!(
+    /// A connection resource, referenced by a `WITH CONNECTION` clause or a `CONNECTION`
+    /// argument.
+    Connection,
+    SimpleConnection,
+    "connection"
+);
 
 mod graph;
 mod tvf;
@@ -96,14 +119,35 @@ pub use crate::function::{
 };
 pub use crate::product::temporary_table::{dotted_pieces, written_path_segments};
 
-/// Supplies named objects and optional evaluation hooks to the analyzer.
+/// The analyzer's view of the objects a statement may reference.
 ///
-/// Implementations own lookup policy and retain object identity through returned handles.
-/// Return [`CatalogError::NotFound`] for absent objects and [`CatalogError::Failed`] for
-/// lookup failures. Default lookups report absent objects; default evaluation hooks leave
-/// runtime-dependent checks unevaluated.
+/// Analysis asks the catalog for tables and views, user-defined and table-valued functions,
+/// procedures, models, connections, named types, constants and property graphs, each by the
+/// identifier path written in the SQL (`["dataset", "orders"]` for `dataset.orders`). A lookup
+/// returns [`CatalogError::NotFound`] when nothing has that name, which analysis reports as an
+/// ordinary "not found" error, and [`CatalogError::Failed`] when the lookup itself failed,
+/// which analysis propagates as a catalog failure. Every method has a default: lookups find
+/// nothing, and the evaluation hooks leave checks that need runtime state, such as snapshot
+/// times and computed option values, unevaluated.
+///
+/// [`SimpleCatalog`] is an in-memory implementation for tests and tools. Implement the trait
+/// to analyze against your own metadata store; the handles it returns appear unchanged in
+/// the resolved tree, where `as_any` downcasts them back to your types.
+///
+/// ```
+/// use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type};
+///
+/// let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
+///     "orders",
+///     vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
+/// ));
+/// let orders = catalog.find_table(&["shop", "orders"]).unwrap();
+/// assert_eq!(orders.columns()[1].name(), "total");
+/// ```
 pub trait Catalog {
-    /// Resolves the output schema of an `EXTERNAL_QUERY` call; the default reports no match.
+    /// Computes the output columns of an `EXTERNAL_QUERY` call from its connection, query and
+    /// options arguments. The default returns `NotFound`, which analysis reports as
+    /// unsupported.
     fn resolve_external_query(
         &self,
         _connection_id: &crate::resolved::Expr,
@@ -146,8 +190,11 @@ pub trait Catalog {
         Err(CatalogError::NotFound)
     }
 
-    /// Qualifies a stored SQL template's table path in its owning project.
-    /// Catalogs with metadata namespaces may override their path layout here.
+    /// Qualifies a table path written in a templated SQL function body with the project that
+    /// owns the function, before [`find_table`](Self::find_table) looks it up.
+    ///
+    /// The default splits dotted segments and prefixes `project` to a `dataset.table` path.
+    /// Override it for a different path layout, or return `Err` to refuse the path.
     fn table_path_in_project<'a>(
         &self,
         path: &[&'a str],
@@ -170,14 +217,19 @@ pub trait Catalog {
         Err(CatalogError::NotFound)
     }
 
-    /// Resolves a constant prefix and returns how many path segments it consumed.
+    /// Finds the constant or script variable named by a prefix of `path`, returning it with
+    /// the number of segments that prefix spans, between one and the path's length.
+    ///
+    /// Analysis reads any remaining segments as field accesses on the constant's value.
     fn find_constant(&self, _path: &[&str]) -> Result<(Arc<dyn Constant>, usize), CatalogError> {
         Err(CatalogError::NotFound)
     }
 
-    /// Evaluates a snapshot time and, when requested, checks table availability.
+    /// Evaluates a `FOR SYSTEM_TIME AS OF` expression and, when
+    /// [`SnapshotReading::TimeAndTable`] asks for it, checks that the table existed then.
     ///
-    /// Storage and clock checks belong to the caller; the default leaves the request unevaluated.
+    /// Analysis has no clock or storage, so these checks belong to the caller; return `Err` to
+    /// reject the read. The default leaves the snapshot unevaluated.
     fn read_table_snapshot(
         &self,
         _snapshot: &TableSnapshot<'_>,
@@ -185,12 +237,14 @@ pub trait Catalog {
         Ok(TableSnapshotReading::NotEvaluated)
     }
 
-    /// Supplies a time zone for request-option evaluation, if the caller has one.
+    /// The default time zone for resolving options evaluated before analysis, overriding the
+    /// one in [`AnalyzeOptions`](crate::AnalyzeOptions); `None` keeps the latter.
     fn request_option_time_zone(&self) -> Option<crate::TimeZone> {
         None
     }
 
-    /// Evaluates a request option, such as a CTAS encryption key; `None` leaves it unevaluated.
+    /// Evaluates an option needed before analysis, such as a `CREATE TABLE AS SELECT`
+    /// encryption key. Returning `None` makes analysis report the option as unsupported.
     fn evaluate_request_option(
         &self,
         _option: &crate::resolved::ResolvedOption,
@@ -198,7 +252,8 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// Evaluates a computed DDL option, distinguishing no evaluation from an expression error.
+    /// Evaluates a DDL option value that is not a literal, such as an expression over
+    /// `CURRENT_TIMESTAMP()`. The default leaves it unevaluated.
     fn evaluate_ddl_option(
         &self,
         _value: &crate::resolved::Expr,
@@ -206,7 +261,8 @@ pub trait Catalog {
         Ok(DdlOptionEvaluation::NotEvaluated)
     }
 
-    /// Supplies predicate evaluation and column dependencies for materialized-view checks.
+    /// Evaluates a filter predicate in a materialized view's query. `None` makes analysis fold
+    /// the predicate itself, which succeeds only for constants.
     fn materialized_view_predicate(
         &self,
         _expression: &crate::resolved::Expr,
@@ -214,17 +270,20 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// Supplies the caller's canonical name for a resolved table-valued function.
+    /// The fully qualified name that identifies a table-valued function in materialized view
+    /// diagnostics; `None` uses its name path.
     fn canonical_table_function_name(&self, _function: &dyn TableValuedFunction) -> Option<String> {
         None
     }
 
-    /// Supplies the caller's canonical name for a resolved table.
+    /// The fully qualified name that identifies a table, so materialized view checks recognize
+    /// two references to it as the same source; `None` compares handles instead.
     fn canonical_table_name(&self, _table: &dyn Table) -> Option<String> {
         None
     }
 
-    /// Provides a resolved view definition for checks that inspect its underlying query.
+    /// The analysis of a view's stored query, for materialized view checks that look through
+    /// views to the tables beneath them; `None` skips the view's body.
     fn resolved_view_body(
         &self,
         _table: &dyn Table,
@@ -232,22 +291,29 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// Checks a stored-body read when [`crate::service::StoredBodies::AsRead`] is selected.
+    /// Lets the catalog check each stored body a statement reads: a view, a user-defined
+    /// function or a table-valued function, as [`StoredBodyRead`] describes. Return `Err` to
+    /// reject the statement, for example when stored bodies nest too deeply or one no longer
+    /// analyzes. The default accepts every read.
     fn read_stored_body(&self, _body: StoredBodyRead<'_>) -> crate::Result<()> {
         Ok(())
     }
 
-    /// Supplies a table name using the caller's project number for diagnostics.
+    /// The table's name with its project number in place of the project ID, as some BigQuery
+    /// error messages show it; `None` uses the name as written.
     fn numbered_table_name(&self, _table: &dyn Table) -> Option<String> {
         None
     }
 }
 
-/// Outcome of evaluating a DDL option expression through the catalog.
+/// Outcome of [`Catalog::evaluate_ddl_option`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum DdlOptionEvaluation {
+    /// The expression's value.
     Evaluated(Value),
+    /// Evaluation failed with this message.
     EvaluationError(String),
+    /// The catalog did not evaluate the expression.
     NotEvaluated,
 }
 
@@ -284,7 +350,8 @@ pub(crate) fn evaluated_request_option(
         })
 }
 
-/// Caller-evaluated predicate information used in materialized-view validation.
+/// A materialized view filter predicate as [`Catalog::materialized_view_predicate`] evaluates
+/// it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaterializedViewPredicate {
     /// `None` means not folded; `Some(None)` is SQL `NULL`.
@@ -293,9 +360,10 @@ pub struct MaterializedViewPredicate {
     pub columns: Vec<usize>,
 }
 
-/// A stored function, view, or table-function body about to be checked as a reader.
+/// A stored body a statement reads, offered to [`Catalog::read_stored_body`].
 #[derive(Debug, Clone, Copy)]
 pub enum StoredBodyRead<'a> {
+    /// A user-defined function the analyzed statement calls, checked after resolution.
     Function(&'a dyn UserDefinedFunction),
     /// A table a stored body scans, which takes a level of the stored bodies' nesting.
     Table,
@@ -303,43 +371,59 @@ pub enum StoredBodyRead<'a> {
     CalledFunction(&'a dyn UserDefinedFunction),
     /// A table function a statement calls, read before the call resolves its arguments.
     CalledTableFunction(&'a dyn TableValuedFunction),
+    /// A view the analyzed statement scans, checked after resolution.
     View(&'a dyn Table),
     /// A view a statement's query names, read once every table it names is found.
     NamedView {
+        /// The view's catalog handle.
         view: &'a dyn Table,
+        /// The view's path as written in the statement.
         written_path: &'a [&'a str],
     },
+    /// A table-valued function the analyzed statement calls, checked after resolution.
     TableFunction(&'a dyn TableValuedFunction),
 }
 
-/// A `FOR SYSTEM_TIME AS OF` expression and table path offered to the catalog for evaluation.
+/// A `FOR SYSTEM_TIME AS OF` expression and table path offered to
+/// [`Catalog::read_table_snapshot`].
 #[derive(Debug, Clone, Copy)]
 pub struct TableSnapshot<'a> {
+    /// The table path as written, for diagnostics.
     pub written_path: &'a str,
+    /// The table's identifier path, as [`Catalog::find_table`] receives it.
     pub table_path: &'a [&'a str],
+    /// The resolved `AS OF` expression.
     pub expression: &'a crate::resolved::Expr,
+    /// The expression cast to `TIMESTAMP`, or `None` when no explicit cast allows it.
     pub as_timestamp: Option<&'a crate::resolved::Expr>,
+    /// Which checks the analyzer asks for.
     pub reading: SnapshotReading,
 }
 
-/// Selects time-only evaluation or evaluation together with table availability checks.
+/// The checks [`Catalog::read_table_snapshot`] is asked to perform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SnapshotReading {
+    /// Evaluate the snapshot time only.
     TimeOnly,
+    /// Evaluate the snapshot time and check that the table existed at that time.
     TimeAndTable,
 }
 
-/// Whether the catalog performed the requested snapshot checks.
+/// Whether [`Catalog::read_table_snapshot`] performed the requested checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableSnapshotReading {
+    /// The catalog did not evaluate the snapshot.
     NotEvaluated,
+    /// The catalog evaluated the snapshot and found it valid.
     Evaluated,
 }
 
-/// Distinguishes an absent catalog object from a failure while accessing the catalog.
+/// The error a [`Catalog`] lookup or hook returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogError {
+    /// No object has the requested name, or the hook has nothing to offer.
     NotFound,
+    /// The catalog failed; analysis stops with this failure.
     Failed(CatalogFailure),
 }
 
@@ -362,6 +446,9 @@ impl std::error::Error for CatalogError {
 }
 
 /// Schema and analysis-relevant metadata for a table, without row storage.
+///
+/// Where a method answers `None` for "unknown", analysis rejects the constructs that depend
+/// on the answer as unsupported instead of guessing.
 pub trait Table: fmt::Debug + Send + Sync {
     /// Exposes the concrete implementation for caller-side downcasting.
     fn as_any(&self) -> &dyn std::any::Any;
@@ -380,14 +467,24 @@ pub trait Table: fmt::Debug + Send + Sync {
         self.primary_key()
     }
 
+    /// The path to the privacy unit (user-id) column, starting with a top-level column and
+    /// continuing through `STRUCT` fields, for differential privacy and aggregation threshold
+    /// queries; `None` when the table has no privacy policy.
     fn anonymization_user_id_column_name_path(&self) -> Option<&[String]>;
 
+    /// Whether the table is partitioned, which decides whether a `CREATE TABLE` that is
+    /// `LIKE`, clones or copies this table may set partitioning options.
     fn is_partitioned(&self) -> bool;
 
+    /// Whether this is an object table over Cloud Storage objects, as
+    /// `EXTERNAL_OBJECT_TRANSFORM` requires; `None` for unknown.
     fn is_external_object_table(&self) -> Option<bool> {
         None
     }
 
+    /// The column holding generated embeddings for `source_column`, as `VECTOR_SEARCH`
+    /// uses it; `Ok(None)` when the column has none. The default returns `NotFound`, which
+    /// analysis reports as unsupported.
     fn vector_search_embedding(
         &self,
         _source_column: &str,
@@ -395,14 +492,19 @@ pub trait Table: fmt::Debug + Send + Sync {
         Err(CatalogError::NotFound)
     }
 
+    /// Whether the `enable_change_history` option is set, as the `CHANGES` table function
+    /// requires; `None` for unknown.
     fn change_history_enabled(&self) -> Option<bool> {
         None
     }
 
+    /// The kind of object behind the name, such as a view or a wildcard table; `None` for
+    /// unknown.
     fn kind(&self) -> Option<TableKind> {
         None
     }
 
+    /// Whether this is a temporary table of a script or session.
     fn is_temporary(&self) -> bool {
         false
     }
@@ -415,19 +517,28 @@ pub trait Table: fmt::Debug + Send + Sync {
 
 catalog_object_identity!(Table);
 
-/// Table category used by product-specific analysis checks.
+/// The kind of object a [`Table`] handle stands for, which BigQuery-specific checks consult.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableKind {
+    /// A standard table stored in BigQuery.
     BaseTable,
+    /// An external table over data outside BigQuery storage.
     External,
+    /// A table snapshot.
     Snapshot,
+    /// A logical view; its stored query is read through [`Catalog::read_stored_body`].
     View,
+    /// A wildcard table such as `dataset.events_*`.
     Wildcard,
+    /// An `INFORMATION_SCHEMA` view.
     InformationSchemaView,
 }
 
+/// The column holding generated embeddings for a source column, as
+/// [`Table::vector_search_embedding`] reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VectorSearchEmbedding {
+    /// The name of the column whose values are the generated embeddings.
     pub embedding_column: String,
 }
 
@@ -435,22 +546,32 @@ pub struct VectorSearchEmbedding {
 ///
 /// Its name path must be nonempty. A value may be unavailable during analysis.
 pub trait Constant: fmt::Debug + Send + Sync {
+    /// Exposes the concrete implementation for caller-side downcasting.
     fn as_any(&self) -> &dyn std::any::Any;
 
+    /// The constant's full identifier path.
     fn name_path(&self) -> &[String];
 
+    /// The constant's SQL type.
     fn ty(&self) -> &Type;
 
+    /// The value, or `None` when it is unknown during analysis.
     fn value(&self) -> Option<&Value>;
 
+    /// Whether this is a script variable declared with `DECLARE`, which stored bodies may
+    /// not reference.
     fn is_script_variable(&self) -> bool;
 
     catalog_object_naming!("constant");
 }
 
+/// A stored procedure that a `CALL` statement invokes.
 pub trait Procedure: fmt::Debug + Send + Sync {
+    /// Exposes the concrete implementation for caller-side downcasting.
     fn as_any(&self) -> &dyn std::any::Any;
+    /// The procedure's full identifier path.
     fn name_path(&self) -> &[String];
+    /// The parameters a `CALL` must supply, with their modes and types.
     fn signature(&self) -> &ProcedureSignature;
 }
 
@@ -506,18 +627,22 @@ impl Column {
         self
     }
 
+    /// Whether an `UPDATE` may set this unwritable column to `DEFAULT`.
     pub(crate) fn can_update_unwritable_to_default(&self) -> bool {
         self.can_update_unwritable_to_default
     }
 
+    /// The column name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// The column's SQL type.
     pub fn ty(&self) -> &Type {
         &self.ty
     }
 
+    /// Type parameters such as `STRING(10)` or `NUMERIC(10, 2)`, arranged like the type.
     pub fn type_parameter_tree(&self) -> &TypeParameterTree {
         &self.type_parameters
     }
@@ -556,10 +681,12 @@ impl Column {
         self
     }
 
+    /// The column's resolved collation.
     pub fn collation(&self) -> &Collation {
         &self.collation
     }
 
+    /// The collation names as written for the column, arranged like the type.
     pub fn collation_names(&self) -> &crate::types::CollationNameTree {
         &self.collation_names
     }
@@ -594,19 +721,22 @@ impl Column {
         self
     }
 
+    /// Whether this is a pseudo-column, such as `_PARTITIONTIME`, which `SELECT *` omits.
     pub fn is_pseudo_column(&self) -> bool {
         self.is_pseudo_column
     }
 
+    /// Whether DML may write this column.
     pub fn is_writable_column(&self) -> bool {
         self.is_writable_column
     }
 }
 
-/// An in-memory catalog for analysis without an execution engine.
+/// An in-memory [`Catalog`] for tests and tools.
 ///
 /// Table lookup uses the final path segment, ignores ASCII case, and keeps the first
-/// table registered under each name. Optional evaluation hooks retain their defaults.
+/// table registered under each name. Other objects match their whole name path, with dotted
+/// segments split and ASCII case ignored. Procedures are never found, and the evaluation hooks keep their defaults.
 #[derive(Clone, Default)]
 pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
@@ -637,10 +767,12 @@ impl fmt::Debug for SimpleCatalog {
 }
 
 impl SimpleCatalog {
+    /// Creates an empty catalog.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Adds a table, as [`add_table`](Self::add_table) does.
     #[must_use]
     pub fn with_table(mut self, table: SimpleTable) -> Self {
         self.add_table(table);
@@ -656,6 +788,7 @@ impl SimpleCatalog {
         self.tables.push(Arc::new(table));
     }
 
+    /// Adds a user-defined function, as [`add_function`](Self::add_function) does.
     #[must_use]
     pub fn with_function<F>(mut self, function: F) -> Self
     where
@@ -665,6 +798,7 @@ impl SimpleCatalog {
         self
     }
 
+    /// Registers a user-defined function; the first registration wins for duplicate names.
     pub fn add_function<F>(&mut self, function: F)
     where
         F: UserDefinedFunction + 'static,
@@ -672,10 +806,12 @@ impl SimpleCatalog {
         self.functions.push(Arc::new(function));
     }
 
+    /// Registers a shared user-defined function handle, keeping its identity.
     pub fn add_function_handle(&mut self, function: Arc<dyn UserDefinedFunction>) {
         self.functions.push(function);
     }
 
+    /// Adds a table-valued function.
     #[must_use]
     pub fn with_table_valued_function<F: TableValuedFunction + 'static>(
         mut self,
@@ -685,22 +821,30 @@ impl SimpleCatalog {
         self
     }
 
+    /// Adds a model.
     #[must_use]
     pub fn with_model<M: Model + 'static>(mut self, model: M) -> Self {
         self.models.push(Arc::new(model));
         self
     }
 
+    /// Adds a connection.
     #[must_use]
     pub fn with_connection<C: Connection + 'static>(mut self, connection: C) -> Self {
         self.connections.push(Arc::new(connection));
         self
     }
 
+    /// The registered tables, in registration order.
     pub fn tables(&self) -> impl Iterator<Item = &SimpleTable> {
         self.tables.iter().map(Arc::as_ref)
     }
 
+    /// Adds a named type, such as a proto or enum type, that SQL can reference by its path.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the path is empty.
     #[must_use]
     pub fn with_type(
         mut self,
@@ -713,12 +857,15 @@ impl SimpleCatalog {
         self
     }
 
+    /// Adds a property graph.
     #[must_use]
     pub fn with_property_graph(mut self, graph: SimplePropertyGraph) -> Self {
         self.property_graphs.push(Arc::new(graph));
         self
     }
 
+    /// Adds a constant. Lookup matches its last name segment against the first written
+    /// segment, ignoring ASCII case.
     #[must_use]
     pub fn with_constant(mut self, constant: SimpleConstant) -> Self {
         self.constants.push(Arc::new(constant));
@@ -835,6 +982,7 @@ pub struct SimpleTable {
 }
 
 impl SimpleTable {
+    /// Creates an unpartitioned base table with the given columns and no primary key.
     pub fn new(name: impl Into<String>, columns: Vec<Column>) -> Self {
         SimpleTable {
             name: name.into(),
@@ -868,25 +1016,34 @@ impl SimpleTable {
         self
     }
 
-    /// Sets the table category used by product-specific analysis checks.
+    /// Sets the kind of object the table stands for; the default is [`TableKind::BaseTable`].
     #[must_use]
     pub fn with_kind(mut self, kind: TableKind) -> Self {
         self.kind = kind;
         self
     }
 
+    /// Marks the table as partitioned.
     #[must_use]
     pub fn partitioned(mut self) -> Self {
         self.is_partitioned = true;
         self
     }
 
+    /// Marks the table as an object table over Cloud Storage objects.
     #[must_use]
     pub fn external_object_table(mut self) -> Self {
         self.is_external_object_table = true;
         self
     }
 
+    /// Declares that column `embedding` holds the generated embeddings of column `source`,
+    /// replacing any earlier declaration for `source`. Names match ignoring ASCII case.
+    ///
+    /// # Panics
+    ///
+    /// Panics if either column is missing or `embedding` does not have the `AI.EMBED` result
+    /// type, `STRUCT<result ARRAY<FLOAT64>, status STRING>`.
     #[must_use]
     pub fn with_vector_search_embedding(mut self, source: &str, embedding: &str) -> Self {
         let source = self
@@ -942,11 +1099,20 @@ impl SimpleTable {
         self
     }
 
+    /// Sets a top-level column as the privacy unit column, as
+    /// [`with_anonymization_user_id_column_path`](Self::with_anonymization_user_id_column_path)
+    /// does.
     #[must_use]
     pub fn with_anonymization_user_id_column(self, name: impl Into<String>) -> Self {
         self.with_anonymization_user_id_column_path([name])
     }
 
+    /// Sets the privacy unit column: a top-level column followed by `STRUCT` field names.
+    /// Names match ignoring ASCII case.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the path is empty or does not name a column or a nested field.
     #[must_use]
     pub fn with_anonymization_user_id_column_path(
         mut self,
@@ -1066,6 +1232,11 @@ pub struct SimpleConstant {
 }
 
 impl SimpleConstant {
+    /// Creates a constant with a known value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name path is empty.
     pub fn new(
         name_path: impl IntoIterator<Item = impl Into<String>>,
         ty: Type,

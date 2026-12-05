@@ -6,35 +6,51 @@ use crate::types::Type;
 use std::fmt;
 use std::sync::Arc;
 
+/// A property graph, as `CREATE PROPERTY GRAPH` defines it, that `GRAPH_TABLE` and graph
+/// queries read.
+///
+/// The `find_*` lookups match names ignoring ASCII case.
 pub trait PropertyGraph: fmt::Debug + Send + Sync {
+    /// Exposes the concrete implementation for caller-side downcasting.
     fn as_any(&self) -> &dyn std::any::Any;
 
+    /// The graph's full identifier path; never empty.
     fn name_path(&self) -> &[String];
 
+    /// The node tables.
     fn node_tables(&self) -> &[Arc<GraphNodeTable>];
 
+    /// The edge tables.
     fn edge_tables(&self) -> &[Arc<GraphEdgeTable>];
 
+    /// The labels its element tables carry.
     fn labels(&self) -> &[Arc<InstalledGraphElementLabel>];
 
+    /// The properties its labels and element tables declare.
     fn property_declarations(&self) -> &[Arc<InstalledGraphPropertyDeclaration>];
 
     catalog_object_naming!("property graph");
 
+    /// The node table with this name.
     fn find_node_table(&self, name: &str) -> Option<Arc<GraphNodeTable>> {
         find_named(self.node_tables(), name, |table| table.name()).cloned()
     }
 
+    /// The edge table with this name.
     fn find_edge_table(&self, name: &str) -> Option<Arc<GraphEdgeTable>> {
         find_named(self.edge_tables(), name, |table| table.name()).cloned()
     }
 
+    /// The label with this name.
     fn find_label(&self, name: &str) -> Option<Arc<InstalledGraphElementLabel>> {
         find_named(self.labels(), name, |label| label.name()).cloned()
     }
 
+    /// The error message analysis reports when a label expression names a label the graph
+    /// does not have.
     fn label_not_found(&self, name: &str) -> String;
 
+    /// The property declaration with this name.
     fn find_property_declaration(
         &self,
         name: &str,
@@ -52,12 +68,16 @@ fn find_named<'a, T>(values: &'a [T], name: &str, key: impl Fn(&T) -> &str) -> O
         .find(|value| key(value).eq_ignore_ascii_case(name))
 }
 
+/// Whether a graph property holds a value or a measure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GraphPropertyKind {
+    /// An ordinary property with a value per element.
     Scalar,
+    /// A measure property, whose value is an aggregation defined with the graph.
     Measure,
 }
 
+/// A property name and type that a property graph declares.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct InstalledGraphPropertyDeclaration {
     name: String,
@@ -66,29 +86,43 @@ pub struct InstalledGraphPropertyDeclaration {
 }
 
 impl InstalledGraphPropertyDeclaration {
+    /// Declares a scalar property.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name is empty.
     pub fn new(name: impl Into<String>, ty: Type) -> Self {
         Self::of_kind(name, ty, GraphPropertyKind::Scalar)
     }
 
+    /// Declares a property of the given kind.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name is empty.
     pub fn of_kind(name: impl Into<String>, ty: Type, kind: GraphPropertyKind) -> Self {
         let name = name.into();
         assert!(!name.is_empty(), "a graph property name is never empty");
         InstalledGraphPropertyDeclaration { name, ty, kind }
     }
 
+    /// The property name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// The property's type.
     pub fn ty(&self) -> &Type {
         &self.ty
     }
 
+    /// Whether the property is a scalar or a measure.
     pub fn kind(&self) -> GraphPropertyKind {
         self.kind
     }
 }
 
+/// A graph label and the properties it exposes.
 #[derive(Debug, Clone)]
 pub struct InstalledGraphElementLabel {
     name: String,
@@ -96,6 +130,11 @@ pub struct InstalledGraphElementLabel {
 }
 
 impl InstalledGraphElementLabel {
+    /// Creates a label exposing the given property declarations.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name is empty or two declarations share a name.
     pub fn new(
         name: impl Into<String>,
         property_declarations: Vec<Arc<InstalledGraphPropertyDeclaration>>,
@@ -113,21 +152,27 @@ impl InstalledGraphElementLabel {
         }
     }
 
+    /// The label name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// The properties the label exposes.
     pub fn property_declarations(&self) -> &[Arc<InstalledGraphPropertyDeclaration>] {
         &self.property_declarations
     }
 }
 
+/// How an element table computes a property from its input table's row.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GraphPropertyValue {
+    /// The input table's column at this index.
     InputColumn(usize),
+    /// An expression whose column references use input table column indexes as their ids.
     ExpressionOverInputColumnOffsets(Expr),
 }
 
+/// A property declaration bound to its value on one element table.
 #[derive(Debug, Clone)]
 pub struct InstalledGraphPropertyDefinition {
     declaration: Arc<InstalledGraphPropertyDeclaration>,
@@ -135,6 +180,7 @@ pub struct InstalledGraphPropertyDefinition {
 }
 
 impl InstalledGraphPropertyDefinition {
+    /// Defines the property as the input table's column at `input_column`.
     pub fn from_input_column(
         declaration: Arc<InstalledGraphPropertyDeclaration>,
         input_column: usize,
@@ -145,6 +191,7 @@ impl InstalledGraphPropertyDefinition {
         }
     }
 
+    /// Defines the property as an expression over input table columns, referenced by index.
     pub fn from_expression(
         declaration: Arc<InstalledGraphPropertyDeclaration>,
         expr: Expr,
@@ -155,15 +202,18 @@ impl InstalledGraphPropertyDefinition {
         }
     }
 
+    /// The property being defined.
     pub fn declaration(&self) -> &Arc<InstalledGraphPropertyDeclaration> {
         &self.declaration
     }
 
+    /// How the property's value is computed.
     pub fn value(&self) -> &GraphPropertyValue {
         &self.value
     }
 }
 
+/// What node and edge tables share: an input table, its key, labels and property definitions.
 #[derive(Debug, Clone)]
 pub struct InstalledGraphElementTable {
     name: String,
@@ -175,6 +225,15 @@ pub struct InstalledGraphElementTable {
 }
 
 impl InstalledGraphElementTable {
+    /// Creates an element table of the graph at `property_graph_name_path`, keyed by the
+    /// input table's columns at `key_columns`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a name or the graph path is empty, the key is empty, repeats a column or
+    /// indexes outside the input table, labels or property definitions repeat a name, a
+    /// definition's type disagrees with its input column or expression, or a label exposes a
+    /// property the table does not define.
     pub fn new(
         name: impl Into<String>,
         property_graph_name_path: impl IntoIterator<Item = impl Into<String>>,
@@ -291,34 +350,42 @@ impl InstalledGraphElementTable {
         }
     }
 
+    /// The element table's name within its graph.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// The owning graph's name path.
     pub fn property_graph_name_path(&self) -> &[String] {
         &self.property_graph_name_path
     }
 
+    /// The graph's name path and the element table's name, joined with dots.
     pub fn full_name(&self) -> String {
         format!("{}.{}", self.property_graph_name_path.join("."), self.name)
     }
 
+    /// The table whose rows are the elements.
     pub fn input_table(&self) -> &Arc<dyn Table> {
         &self.input_table
     }
 
+    /// The input table column indexes that identify an element.
     pub fn key_columns(&self) -> &[usize] {
         &self.key_columns
     }
 
+    /// The labels the elements carry.
     pub fn labels(&self) -> &[Arc<InstalledGraphElementLabel>] {
         &self.labels
     }
 
+    /// The properties the element table defines.
     pub fn property_definitions(&self) -> &[InstalledGraphPropertyDefinition] {
         &self.property_definitions
     }
 
+    /// The definition of the property with this name, ignoring ASCII case.
     pub fn find_property_definition(
         &self,
         name: &str,
@@ -329,25 +396,31 @@ impl InstalledGraphElementTable {
     }
 }
 
+/// A node table of a property graph.
 #[derive(Debug, Clone)]
 pub struct GraphNodeTable {
     element: InstalledGraphElementTable,
 }
 
 impl GraphNodeTable {
+    /// Makes the element table a node table.
     pub fn new(element: InstalledGraphElementTable) -> Self {
         GraphNodeTable { element }
     }
 
+    /// The node table's input table, key, labels and properties.
     pub fn element(&self) -> &InstalledGraphElementTable {
         &self.element
     }
 
+    /// The node table's name within its graph.
     pub fn name(&self) -> &str {
         self.element.name()
     }
 }
 
+/// One endpoint of an edge table: the node table it connects to and the columns that join
+/// them.
 #[derive(Debug, Clone)]
 pub struct InstalledGraphNodeTableReference {
     node_table: Arc<GraphNodeTable>,
@@ -356,6 +429,13 @@ pub struct InstalledGraphNodeTableReference {
 }
 
 impl InstalledGraphNodeTableReference {
+    /// Joins the edge input table's `edge_columns` to the node input table's
+    /// `node_columns`, pairwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the lists are empty or differ in length, or `node_columns` repeats a column
+    /// or indexes outside the node's input table.
     pub fn new(
         node_table: Arc<GraphNodeTable>,
         edge_columns: Vec<usize>,
@@ -377,19 +457,23 @@ impl InstalledGraphNodeTableReference {
         }
     }
 
+    /// The node table at this endpoint.
     pub fn node_table(&self) -> &Arc<GraphNodeTable> {
         &self.node_table
     }
 
+    /// The edge input table's join columns.
     pub fn edge_columns(&self) -> &[usize] {
         &self.edge_columns
     }
 
+    /// The node input table's join columns, paired with [`edge_columns`](Self::edge_columns).
     pub fn node_columns(&self) -> &[usize] {
         &self.node_columns
     }
 }
 
+/// An edge table of a property graph, connecting a source node table to a destination.
 #[derive(Debug, Clone)]
 pub struct GraphEdgeTable {
     element: InstalledGraphElementTable,
@@ -398,6 +482,12 @@ pub struct GraphEdgeTable {
 }
 
 impl GraphEdgeTable {
+    /// Makes the element table an edge table between the two endpoints.
+    ///
+    /// # Panics
+    ///
+    /// Panics if an endpoint's edge columns are empty, repeat a column or index outside the
+    /// element's input table.
     pub fn new(
         element: InstalledGraphElementTable,
         source: InstalledGraphNodeTableReference,
@@ -421,23 +511,28 @@ impl GraphEdgeTable {
         }
     }
 
+    /// The edge table's input table, key, labels and properties.
     pub fn element(&self) -> &InstalledGraphElementTable {
         &self.element
     }
 
+    /// The edge table's name within its graph.
     pub fn name(&self) -> &str {
         self.element.name()
     }
 
+    /// The endpoint edges leave.
     pub fn source(&self) -> &InstalledGraphNodeTableReference {
         &self.source
     }
 
+    /// The endpoint edges reach.
     pub fn destination(&self) -> &InstalledGraphNodeTableReference {
         &self.destination
     }
 }
 
+/// An in-memory [`PropertyGraph`].
 #[derive(Debug, Clone)]
 pub struct SimplePropertyGraph {
     name_path: Vec<String>,
@@ -448,10 +543,23 @@ pub struct SimplePropertyGraph {
 }
 
 impl SimplePropertyGraph {
+    /// Creates a graph with no element tables, labels or properties.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name path is empty.
     pub fn new(name_path: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self::with_schema(name_path, Vec::new(), Vec::new(), Vec::new(), Vec::new())
     }
 
+    /// Creates a graph from its schema. The graph owns every declaration, label and node
+    /// table its parts reference, compared by handle identity.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name path is empty; if declarations, labels, or node and edge tables
+    /// together repeat a name; if an element table belongs to another graph path; or if a
+    /// part references a declaration, label or node table the graph does not own.
     pub fn with_schema(
         name_path: impl IntoIterator<Item = impl Into<String>>,
         property_declarations: Vec<Arc<InstalledGraphPropertyDeclaration>>,

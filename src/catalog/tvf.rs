@@ -4,27 +4,41 @@ use super::Column;
 use crate::resolved::ConcreteTvfArgument;
 use crate::types::Type;
 
+/// What a table-valued function argument accepts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TableValuedFunctionArgumentKind {
+    /// A scalar expression coercible to this type.
     Scalar(Type),
+    /// A scalar expression of any type.
     AnyScalar,
+    /// A `TABLE` argument or subquery with any schema.
     AnyRelation,
+    /// A `TABLE` argument or subquery providing these columns, matched by name.
     RelationWithSchema {
+        /// The required columns.
         columns: Vec<Column>,
+        /// Whether the input may have columns beyond the required ones.
         extra_input_columns_allowed: bool,
     },
+    /// A `MODEL` argument.
     AnyModel,
+    /// A `CONNECTION` argument.
     AnyConnection,
+    /// A `DESCRIPTOR(...)` argument listing column names.
     AnyDescriptor {
+        /// The position of the table argument whose columns the names must resolve
+        /// against, if any.
         resolution_table_offset: Option<usize>,
     },
 }
 
 impl TableValuedFunctionArgumentKind {
+    /// Whether the argument takes a table.
     pub fn is_relation(&self) -> bool {
         matches!(self, Self::AnyRelation | Self::RelationWithSchema { .. })
     }
 
+    /// The required type of a [`Scalar`](Self::Scalar) argument.
     pub(crate) fn scalar_type(&self) -> Option<&Type> {
         match self {
             Self::Scalar(ty) => Some(ty),
@@ -38,13 +52,20 @@ impl TableValuedFunctionArgumentKind {
     }
 }
 
+/// One parameter of a [`TableValuedFunctionSignature`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableValuedFunctionArgument {
+    /// The parameter name, which a call may use as `name => value`.
     pub name: Option<String>,
+    /// What the argument accepts.
     pub kind: TableValuedFunctionArgumentKind,
+    /// Whether a call may omit the argument.
     pub optional: bool,
+    /// Whether a call must pass the argument by name.
     pub named_only: bool,
+    /// Whether a call must pass the argument by position.
     pub positional_only: bool,
+    /// The value an omitted optional argument takes.
     pub default_value: Option<crate::resolved::Value>,
 }
 
@@ -60,18 +81,23 @@ impl TableValuedFunctionArgument {
         }
     }
 
+    /// A required named scalar argument of the given type.
     pub fn scalar(name: impl Into<String>, ty: Type) -> Self {
         Self::of(TableValuedFunctionArgumentKind::Scalar(ty)).with_name(name)
     }
 
+    /// A required unnamed scalar argument of the given type.
     pub fn positional(ty: Type) -> Self {
         Self::of(TableValuedFunctionArgumentKind::Scalar(ty))
     }
 
+    /// A required table argument with any schema.
     pub fn any_relation() -> Self {
         Self::of(TableValuedFunctionArgumentKind::AnyRelation)
     }
 
+    /// A required table argument providing `columns`, and possibly more when
+    /// `extra_input_columns_allowed` is set.
     pub fn relation_with_schema(columns: Vec<Column>, extra_input_columns_allowed: bool) -> Self {
         Self::of(TableValuedFunctionArgumentKind::RelationWithSchema {
             columns,
@@ -79,36 +105,44 @@ impl TableValuedFunctionArgument {
         })
     }
 
+    /// A required scalar argument of any type.
     pub fn any_scalar() -> Self {
         Self::of(TableValuedFunctionArgumentKind::AnyScalar)
     }
 
+    /// A required `MODEL` argument.
     pub fn any_model() -> Self {
         Self::of(TableValuedFunctionArgumentKind::AnyModel)
     }
 
+    /// A required `CONNECTION` argument.
     pub fn any_connection() -> Self {
         Self::of(TableValuedFunctionArgumentKind::AnyConnection)
     }
 
+    /// A required `DESCRIPTOR` argument whose names are not resolved.
     pub fn any_descriptor() -> Self {
         Self::of(TableValuedFunctionArgumentKind::AnyDescriptor {
             resolution_table_offset: None,
         })
     }
 
+    /// A required `DESCRIPTOR` argument whose names must be columns of the table argument at
+    /// position `argument_offset`.
     pub fn descriptor_resolving_names_from(argument_offset: usize) -> Self {
         Self::of(TableValuedFunctionArgumentKind::AnyDescriptor {
             resolution_table_offset: Some(argument_offset),
         })
     }
 
+    /// Names the argument.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
+    /// Makes the argument optional, with the value an omitted argument takes.
     #[must_use]
     pub fn optional(mut self, default_value: Option<crate::resolved::Value>) -> Self {
         self.optional = true;
@@ -116,6 +150,11 @@ impl TableValuedFunctionArgument {
         self
     }
 
+    /// Requires a call to pass the argument by name.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the argument has no name.
     #[must_use]
     pub fn named_only(mut self) -> Self {
         assert!(self.name.is_some(), "a named-only TVF argument has a name");
@@ -123,6 +162,7 @@ impl TableValuedFunctionArgument {
         self
     }
 
+    /// Requires a call to pass the argument by position.
     #[must_use]
     pub fn positional_only(mut self) -> Self {
         self.positional_only = true;
@@ -130,15 +170,22 @@ impl TableValuedFunctionArgument {
     }
 }
 
+/// The declared result of a [`TableValuedFunctionSignature`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum TableValuedFunctionResult {
+    /// A table whose schema only the call determines, through
+    /// [`TableValuedFunction::resolve`].
     AnyRelation,
+    /// A table with these columns.
     RelationWithSchema(Vec<Column>),
 }
 
+/// One overload of a table-valued function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableValuedFunctionSignature {
+    /// The parameters, in positional order.
     pub arguments: Vec<TableValuedFunctionArgument>,
+    /// The declared result.
     pub result: TableValuedFunctionResult,
 }
 
@@ -150,17 +197,29 @@ impl TableValuedFunctionSignature {
     }
 }
 
+/// A table-valued function that a `FROM` clause can call, such as one created with
+/// `CREATE TABLE FUNCTION`.
 pub trait TableValuedFunction: fmt::Debug + Send + Sync {
+    /// The resolved query of a SQL table function, which materialized view checks and
+    /// stored-body nesting limits look through; `None` when there is none to inspect.
     fn resolved_body(&self) -> Option<&crate::resolved::Scan> {
         None
     }
 
+    /// Exposes the concrete implementation for caller-side downcasting.
     fn as_any(&self) -> &dyn std::any::Any;
+    /// The function's full identifier path.
     fn name_path(&self) -> &[String];
+    /// The overloads a call is matched against; never empty.
     fn signatures(&self) -> &[TableValuedFunctionSignature];
+    /// Whether diagnostics spell the function name in upper case.
     fn uses_upper_case_sql_name(&self) -> bool;
+    /// Why calls cannot be analyzed, which analysis reports as unsupported; `None` when they
+    /// can.
     fn body_instantiation_not_ported(&self) -> Option<String>;
 
+    /// Computes the output columns of a call that matched `matched_signature` with
+    /// `actual_arguments`. Analysis reports `Err` as an invalid call without its message.
     fn resolve(
         &self,
         matched_signature: &TableValuedFunctionSignature,
@@ -168,13 +227,18 @@ pub trait TableValuedFunction: fmt::Debug + Send + Sync {
     ) -> Result<Vec<Column>, String>;
 }
 
+/// How a [`SimpleTableValuedFunction`] computes its output columns.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TableValuedFunctionOutput {
+    /// Every call returns these columns.
     Fixed(Vec<Column>),
+    /// A call returns the columns of its first argument, a table.
     ForwardInput,
+    /// A call returns the columns of its first argument, a table, followed by these.
     ForwardInputWithAppendedColumns(Vec<Column>),
 }
 
+/// An in-memory [`TableValuedFunction`] whose output follows a [`TableValuedFunctionOutput`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimpleTableValuedFunction {
     name_path: Vec<String>,
@@ -184,6 +248,17 @@ pub struct SimpleTableValuedFunction {
 }
 
 impl SimpleTableValuedFunction {
+    /// Creates a table-valued function from its name path, overloads and output rule.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name path or the signature list is empty, or if a signature does not
+    /// fit the output rule: a [`Fixed`](TableValuedFunctionOutput::Fixed) output needs
+    /// signatures returning a fixed schema; a forwarded output needs signatures that take a
+    /// table first and return [`AnyRelation`](TableValuedFunctionResult::AnyRelation); and
+    /// appended columns need exactly one signature, whose first argument is
+    /// [`any_relation`](TableValuedFunctionArgument::any_relation), and distinct, nonempty
+    /// column names.
     pub fn new(
         name_path: impl IntoIterator<Item = impl Into<String>>,
         signatures: Vec<TableValuedFunctionSignature>,
@@ -293,12 +368,14 @@ impl SimpleTableValuedFunction {
         }
     }
 
+    /// Spells the function name in upper case in diagnostics.
     #[must_use]
     pub fn with_upper_case_sql_name(mut self) -> Self {
         self.uses_upper_case_sql_name = true;
         self
     }
 
+    /// The rule computing the output columns.
     pub fn output(&self) -> &TableValuedFunctionOutput {
         &self.output
     }
