@@ -48,100 +48,56 @@ impl Analyzer<'_> {
                 analyzer.resolve_aggregate_call_unhoisted(function, call, scope, false, None)
             });
         }
-        let group_by = modifiers.and_then(|modifiers| modifiers.group_by.as_ref());
-        let mut saved = None;
-        let mut match_recognize_depth = None;
-        if let Some(group_by) = group_by {
-            self.validate_aggregate_group_by(group_by, modifiers, function, span)?;
-            match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
-            let pre_scope = self
-                .aggregation
-                .as_ref()
-                .map_or_else(|| Rc::new(scope.clone()), |agg| Rc::clone(&agg.pre_scope));
-            let inherited = self
-                .aggregation
-                .as_ref()
-                .filter(|agg| agg.grouping_set_list.is_empty())
-                .map_or_default(|agg| {
-                    agg.group_by_list
-                        .iter()
-                        .map(|cc| cc.expr.clone())
-                        .collect::<Vec<_>>()
-                });
-            let in_a_pivot = self
-                .aggregation
-                .as_ref()
-                .is_some_and(|parent| parent.output == AggregationOutput::Pivot);
-            let privacy_mode = self.privacy_mode();
-            let mut local = Aggregation::new(Rc::clone(&pre_scope), privacy_mode, Vec::new());
-            local.is_multi_level = true;
-            if in_a_pivot {
-                local.output = AggregationOutput::Pivot;
-            }
-            saved = self.aggregation.replace(local);
-            for expr in inherited {
-                if field_path_fingerprint(&expr).is_some()
-                    && !r::visit::Node::Expr(&expr).descendants().any(|node| {
-                        matches!(
-                            node.as_expr(),
-                            Some(r::Expr::ColumnRef {
-                                is_correlated: true,
-                                ..
-                            })
-                        )
-                    })
-                {
-                    self.add_aggregate_group_key(expr);
-                } else {
-                    self.new_column_for_expr("$group_by_list", "$groupbymod", &expr);
-                }
-            }
-            let resolution = self.resolve_aggregate_group_by(group_by, &pre_scope);
-            if let Err(error) = resolution {
-                self.aggregation = saved;
-                self.match_recognize
-                    .leave_aggregate_arguments(match_recognize_depth);
-                return Err(error);
-            }
-        }
-        let result = self.resolve_aggregate_call_unhoisted(
-            function,
-            call,
-            scope,
-            group_by.is_some(),
-            match_recognize_order,
-        );
-        self.match_recognize
-            .leave_aggregate_arguments(match_recognize_depth);
-        let call = if group_by.is_some() {
-            let local = self
-                .aggregation
-                .take()
-                .expect("multi-level aggregate state");
-            self.aggregation = saved;
-            let mut call = result?;
-            let r::Expr::AggregateFunctionCall(aggregate) = &mut call else {
-                unreachable!("multi-level GROUPING is rejected before resolving arguments");
-            };
-            let grouping = aggregate
-                .multi_level
-                .as_mut()
-                .expect("multi-level aggregate grouping");
-            grouping.group_by_list = local.group_by_list;
-            grouping.hint_list = local.hints;
-            grouping.aggregate_list = local.aggregate_list;
-            if let Some(parent) = self.aggregation.as_mut() {
-                parent.pre_aggregate_list.extend(local.pre_aggregate_list);
-            }
-            call
-        } else {
-            result?
+        let call = match modifiers.and_then(|modifiers| modifiers.group_by.as_ref()) {
+            Some(group_by) => self.resolve_multi_level_aggregate_call(
+                function,
+                call,
+                scope,
+                group_by,
+                match_recognize_order,
+            )?,
+            None => self.resolve_aggregate_call_unhoisted(
+                function,
+                call,
+                scope,
+                false,
+                match_recognize_order,
+            )?,
         };
         if matches!(call, r::Expr::AggregateFunctionCall(_)) {
             self.hoist_aggregate_call(call, span)
         } else {
             Ok(call)
         }
+    }
+
+    /// Resolves an aggregate with a GROUP BY modifier in an aggregation of its
+    /// own, whose grouping the resolved call carries.
+    // Inlined, the aggregation state it holds would weigh on the frame of
+    // every function call.
+    #[inline(never)]
+    fn resolve_multi_level_aggregate_call(
+        &mut self,
+        function: BuiltinFunction,
+        call: WrittenCall<'_>,
+        scope: &Scope,
+        group_by: &ast::GroupBy,
+        match_recognize_order: Option<r::ResolvedColumn>,
+    ) -> Result<r::Expr> {
+        self.validate_aggregate_group_by(group_by, call.modifiers, function, call.span)?;
+        let enclosing = self.enter_multi_level_aggregation(scope);
+        if let Err(error) = self.resolve_aggregate_group_by(group_by) {
+            self.restore_enclosing_aggregation(enclosing);
+            return Err(error);
+        }
+        let call = self.resolve_aggregate_call_unhoisted(
+            function,
+            call,
+            scope,
+            true,
+            match_recognize_order,
+        );
+        self.leave_multi_level_aggregation(enclosing, call)
     }
 
     fn resolve_aggregate_call_unhoisted(

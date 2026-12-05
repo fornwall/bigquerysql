@@ -103,21 +103,120 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(super) fn resolve_aggregate_group_by(
+    /// Replaces the enclosing aggregation with a multi-level aggregate's own,
+    /// which starts with the grouping keys it inherits.
+    // Inlined, its temporaries would weigh on the frame that resolves the arguments.
+    #[inline(never)]
+    pub(super) fn enter_multi_level_aggregation(&mut self, scope: &Scope) -> EnclosingAggregation {
+        let match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
+        let pre_scope = self
+            .aggregation
+            .as_ref()
+            .map_or_else(|| Rc::new(scope.clone()), |agg| Rc::clone(&agg.pre_scope));
+        let inherited = self
+            .aggregation
+            .as_ref()
+            .filter(|agg| agg.grouping_set_list.is_empty())
+            .map_or_default(|agg| {
+                agg.group_by_list
+                    .iter()
+                    .map(|cc| cc.expr.clone())
+                    .collect::<Vec<_>>()
+            });
+        let in_a_pivot = self
+            .aggregation
+            .as_ref()
+            .is_some_and(|parent| parent.output == AggregationOutput::Pivot);
+        let privacy_mode = self.privacy_mode();
+        let mut local = Aggregation::new(Rc::clone(&pre_scope), privacy_mode, Vec::new());
+        local.is_multi_level = true;
+        if in_a_pivot {
+            local.output = AggregationOutput::Pivot;
+        }
+        let enclosing = EnclosingAggregation {
+            aggregation: self.aggregation.replace(local),
+            match_recognize_depth,
+        };
+        for expr in inherited {
+            if field_path_fingerprint(&expr).is_some()
+                && !r::visit::Node::Expr(&expr).descendants().any(|node| {
+                    matches!(
+                        node.as_expr(),
+                        Some(r::Expr::ColumnRef {
+                            is_correlated: true,
+                            ..
+                        })
+                    )
+                })
+            {
+                self.add_aggregate_group_key(expr);
+            } else {
+                self.new_column_for_expr("$group_by_list", "$groupbymod", &expr);
+            }
+        }
+        enclosing
+    }
+
+    /// Restores the enclosing aggregation, moving the multi-level aggregate's
+    /// grouping into its resolved call.
+    // Inlined, its temporaries would weigh on the frame that resolves the arguments.
+    #[inline(never)]
+    pub(super) fn leave_multi_level_aggregation(
         &mut self,
-        group_by: &ast::GroupBy,
-        scope: &Scope,
-    ) -> Result<()> {
+        enclosing: EnclosingAggregation,
+        call: Result<r::Expr>,
+    ) -> Result<r::Expr> {
+        let local = self
+            .restore_enclosing_aggregation(enclosing)
+            .expect("multi-level aggregate state");
+        let mut call = call?;
+        let r::Expr::AggregateFunctionCall(aggregate) = &mut call else {
+            unreachable!("multi-level GROUPING is rejected before resolving arguments");
+        };
+        let grouping = aggregate
+            .multi_level
+            .as_mut()
+            .expect("multi-level aggregate grouping");
+        grouping.group_by_list = local.group_by_list;
+        grouping.hint_list = local.hints;
+        grouping.aggregate_list = local.aggregate_list;
+        if let Some(parent) = self.aggregation.as_mut() {
+            parent.pre_aggregate_list.extend(local.pre_aggregate_list);
+        }
+        Ok(call)
+    }
+
+    /// Puts back what entering a multi-level aggregation replaced and returns
+    /// the aggregation in its place.
+    pub(super) fn restore_enclosing_aggregation(
+        &mut self,
+        enclosing: EnclosingAggregation,
+    ) -> Option<Aggregation> {
+        self.match_recognize
+            .leave_aggregate_arguments(enclosing.match_recognize_depth);
+        std::mem::replace(&mut self.aggregation, enclosing.aggregation)
+    }
+
+    /// Resolves a multi-level aggregate's GROUP BY modifier into the keys of
+    /// its own aggregation.
+    pub(super) fn resolve_aggregate_group_by(&mut self, group_by: &ast::GroupBy) -> Result<()> {
         let ast::GroupByKind::Items(items) = &group_by.kind else {
             unreachable!("validated aggregate GROUP BY");
         };
+        let scope = Rc::clone(
+            &self
+                .aggregation
+                .as_ref()
+                .expect("multi-level aggregate state")
+                .pre_scope,
+        );
         for item in items {
             let ast::GroupingItemKind::Expr(expr) = &item.kind else {
                 unreachable!("validated aggregate grouping item");
             };
             let key = self.in_context(
                 ExprContext::clause("GROUP BY inside aggregate"),
-                |analyzer| analyzer.resolve_expr(expr, scope),
+                |analyzer| analyzer.resolve_expr(expr, &scope),
             )?;
             if let Some(description) = types::ungroupable_description(key.ty()) {
                 return Err(Error::type_mismatch(
@@ -309,4 +408,11 @@ impl Analyzer<'_> {
         }
         Ok(())
     }
+}
+
+/// What a multi-level aggregate's own aggregation replaces while its
+/// arguments and modifiers resolve.
+pub(super) struct EnclosingAggregation {
+    aggregation: Option<Aggregation>,
+    match_recognize_depth: Option<usize>,
 }
