@@ -80,6 +80,40 @@ struct MatchRecognizeState {
     used_classifier: bool,
 }
 
+impl MatchRecognizeState {
+    fn new(definitions: Rc<HashMap<String, String>>, input_scope: &Scope) -> Self {
+        MatchRecognizeState {
+            phase: MatchRecognizePhase::Define,
+            match_number_column: None,
+            match_row_number_column: None,
+            classifier_column: None,
+            definitions,
+            input_column_ids: Rc::new(
+                input_scope
+                    .columns
+                    .iter()
+                    .chain(input_scope.pseudo_columns.iter())
+                    .chain(
+                        input_scope.range_vars.iter().flat_map(|range| {
+                            range.columns.iter().chain(range.pseudo_columns.iter())
+                        }),
+                    )
+                    .map(|named| named.column.id)
+                    .collect(),
+            ),
+            navigation_depth: 0,
+            aggregate_depth: 0,
+            aggregate_range: None,
+            pattern_variable_by_aggregate: HashMap::new(),
+            post_grouping_depth: None,
+            analytic_calls: Vec::new(),
+            used_match_number: false,
+            used_match_row_number: false,
+            used_classifier: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum ColumnRange {
     AllInputRows,
@@ -794,27 +828,7 @@ impl Analyzer<'_> {
             &computed_by_the_window,
         );
 
-        let mut definitions = HashMap::<String, String>::new();
-        for definition in &clause.definitions {
-            let ast::SelectColumn::Expr {
-                alias: Some(alias), ..
-            } = definition
-            else {
-                unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE alias");
-            };
-            let name = alias.name.name.clone();
-            let folded = name.to_ascii_lowercase();
-            if definitions.insert(folded, name).is_some() {
-                return Err(Error::duplicate_name(
-                    Some(alias.span),
-                    format!(
-                        "Pattern variable `{}` is defined multiple times",
-                        alias.name.name
-                    ),
-                ));
-            }
-        }
-        let definitions = Rc::new(definitions);
+        let definitions = Rc::new(pattern_variable_names(clause)?);
 
         let mut referenced = HashSet::new();
         let pattern = self.resolve_pattern(&clause.pattern, &definitions, &mut referenced)?;
@@ -839,65 +853,12 @@ impl Analyzer<'_> {
         let pattern_scope = with_pattern_variables(&input_scope);
         let measures_scope = with_pattern_variables(&input_names);
 
-        self.match_recognize.state =
-            Some(Box::new(MatchRecognizeState {
-                phase: MatchRecognizePhase::Define,
-                match_number_column: None,
-                match_row_number_column: None,
-                classifier_column: None,
-                definitions: Rc::clone(&definitions),
-                input_column_ids: Rc::new(
-                    input_scope
-                        .columns
-                        .iter()
-                        .chain(input_scope.pseudo_columns.iter())
-                        .chain(input_scope.range_vars.iter().flat_map(|range| {
-                            range.columns.iter().chain(range.pseudo_columns.iter())
-                        }))
-                        .map(|named| named.column.id)
-                        .collect(),
-                ),
-                navigation_depth: 0,
-                aggregate_depth: 0,
-                aggregate_range: None,
-                pattern_variable_by_aggregate: HashMap::new(),
-                post_grouping_depth: None,
-                analytic_calls: Vec::new(),
-                used_match_number: false,
-                used_match_row_number: false,
-                used_classifier: false,
-            }));
-
-        let mut variable_definitions = Vec::with_capacity(clause.definitions.len());
-        for definition in &clause.definitions {
-            let ast::SelectColumn::Expr {
-                expr,
-                alias: Some(alias),
-                ..
-            } = definition
-            else {
-                unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE expression");
-            };
-            if !referenced.contains(lower(&alias.name.name).as_str()) {
-                return Err(Error::invalid_clause(
-                    Some(alias.span),
-                    format!(
-                        "Pattern variable `{}` is defined but not used in the pattern",
-                        alias.name.name
-                    ),
-                ));
-            }
-            let resolved = self.in_context(
-                ExprContext::clause("MATCH_RECOGNIZE DEFINE predicate"),
-                |analyzer| analyzer.resolve_expr(expr, &pattern_scope),
-            )?;
-            let predicate =
-                self.coerce_to_bool(resolved, "MATCH_RECOGNIZE DEFINE predicate", expr.span())?;
-            variable_definitions.push(r::MatchRecognizeVariableDefinition {
-                name: alias.name.name.clone(),
-                predicate,
-            });
-        }
+        self.match_recognize.state = Some(Box::new(MatchRecognizeState::new(
+            Rc::clone(&definitions),
+            &input_scope,
+        )));
+        let variable_definitions =
+            self.resolve_pattern_variable_definitions(clause, &referenced, &pattern_scope)?;
         let match_number_column =
             self.new_column(MATCH_RECOGNIZE_PRODUCER, "$match_number", Type::Int64);
         let match_row_number_column =
@@ -929,103 +890,19 @@ impl Analyzer<'_> {
             super::aggregate::AggregationOutput::Sql,
         );
         self.record_partition_columns_as_grouping_keys(&partition_columns, &input);
-        let mut measures = Vec::with_capacity(clause.measures.len());
-        for measure in &clause.measures {
-            let ast::SelectColumn::Expr {
-                expr,
-                alias: Some(alias),
-                ..
-            } = measure
-            else {
-                unreachable!("the MATCH_RECOGNIZE grammar requires a MEASURES alias");
-            };
-            let resolved = self.in_context(
-                ExprContext {
-                    clause: "MATCH_RECOGNIZE MEASURES clause",
-                    allows_aggregation: true,
-                    analytic: AnalyticContext::Forbidden,
-                    post_group_by: true,
-                    top_level_expr: Some(expr.unparenthesized().span()),
-                    ..ExprContext::default()
-                },
-                |analyzer| analyzer.resolve_expr(expr, &measures_scope),
-            )?;
-            let name: Arc<str> = alias.name.name.as_str().into();
-            let column =
-                self.new_column_for_expr(MATCH_RECOGNIZE_PRODUCER, Arc::clone(&name), &resolved);
-            measures.push((
-                expr,
-                NamedColumn::explicit(name, column.clone()),
-                r::ComputedColumn {
-                    column,
-                    expr: resolved,
-                },
-            ));
-        }
+        let measures = self.resolve_measures(clause, &measures_scope)?;
         let aggregate_spans = self.pending_aggregate_spans();
-        let aggregated = self.finish_aggregation(input)?;
-        let (input, aggregate_list) = match aggregated {
-            r::Scan::Aggregate(aggregate) => {
-                let r::AggregateScan { input, base, .. } = *aggregate;
-                let r::AggregateBase {
-                    group_by_list,
-                    aggregate_list,
-                    grouping_set_list,
-                    grouping_call_list,
-                    column_list: _,
-                } = base;
-                debug_assert!(group_by_list.is_empty());
-                debug_assert!(grouping_set_list.is_empty());
-                debug_assert!(
-                    grouping_call_list.is_empty(),
-                    "MEASURES has no GROUP BY to rewrite GROUPING against"
-                );
-                (input, aggregate_list)
-            }
-            input => (r::ScanSpine::new(input), Vec::new()),
-        };
-
-        let pattern_variable_by_aggregate = std::mem::take(
-            &mut self
-                .match_recognize
-                .state
-                .as_mut()
-                .expect("MATCH_RECOGNIZE state is installed")
-                .pattern_variable_by_aggregate,
-        );
-        let aggregate_variables: Vec<Option<String>> = aggregate_spans
-            .iter()
-            .map(|span| {
-                pattern_variable_by_aggregate
-                    .get(span)
-                    .cloned()
-                    .expect("every MEASURES aggregate is noted when it is hoisted")
-            })
-            .collect();
-        debug_assert_eq!(aggregate_variables.len(), aggregate_list.len());
-        let mut measure_groups = Vec::<r::MeasureGroup>::new();
-        for (variable, aggregate) in aggregate_variables.into_iter().zip(aggregate_list) {
-            if let Some(group) = measure_groups
-                .iter_mut()
-                .find(|group| group.pattern_variable_ref == variable)
-            {
-                group.aggregate_list.push(aggregate);
-            } else {
-                measure_groups.push(r::MeasureGroup {
-                    pattern_variable_ref: variable,
-                    aggregate_list: vec![aggregate],
-                });
-            }
-        }
-        measure_groups.sort_unstable_by(|left, right| {
-            left.pattern_variable_ref.cmp(&right.pattern_variable_ref)
-        });
-
+        let (input, aggregate_list) = measure_aggregates(self.finish_aggregation(input)?);
         let mut state = self
             .match_recognize
             .state
             .take()
             .expect("MATCH_RECOGNIZE state is installed");
+        let measure_groups = measure_groups(
+            &aggregate_spans,
+            aggregate_list,
+            &state.pattern_variable_by_aggregate,
+        );
         window_group
             .analytic_function_list
             .append(&mut state.analytic_calls);
@@ -1035,7 +912,7 @@ impl Analyzer<'_> {
             .zip(&partition_columns)
             .map(|(name, column)| NamedColumn::implicit(Arc::clone(name), column.clone()))
             .collect();
-        output_names.extend(measures.iter().map(|(_, named, _)| named.clone()));
+        output_names.extend(measures.iter().map(|(named, _)| named.clone()));
 
         let mut inner_column_list = partition_columns.clone();
         inner_column_list.extend(
@@ -1071,7 +948,7 @@ impl Analyzer<'_> {
             classifier_column,
             column_list: inner_column_list,
         }));
-        let measure_exprs: Vec<_> = measures.into_iter().map(|(.., cc)| cc).collect();
+        let measure_exprs: Vec<_> = measures.into_iter().map(|(_, cc)| cc).collect();
         let mut column_list = partition_columns;
         column_list.extend(measure_exprs.iter().map(|cc| cc.column.clone()));
         for column in &column_list {
@@ -1088,6 +965,85 @@ impl Analyzer<'_> {
             output,
             super::join::aliased_operand_scope(alias, output_names),
         ))
+    }
+
+    fn resolve_pattern_variable_definitions(
+        &mut self,
+        clause: &ast::MatchRecognizeClause,
+        referenced: &HashSet<String>,
+        pattern_scope: &Scope,
+    ) -> Result<Vec<r::MatchRecognizeVariableDefinition>> {
+        let mut variable_definitions = Vec::with_capacity(clause.definitions.len());
+        for definition in &clause.definitions {
+            let ast::SelectColumn::Expr {
+                expr,
+                alias: Some(alias),
+                ..
+            } = definition
+            else {
+                unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE expression");
+            };
+            if !referenced.contains(lower(&alias.name.name).as_str()) {
+                return Err(Error::invalid_clause(
+                    Some(alias.span),
+                    format!(
+                        "Pattern variable `{}` is defined but not used in the pattern",
+                        alias.name.name
+                    ),
+                ));
+            }
+            let resolved = self.in_context(
+                ExprContext::clause("MATCH_RECOGNIZE DEFINE predicate"),
+                |analyzer| analyzer.resolve_expr(expr, pattern_scope),
+            )?;
+            let predicate =
+                self.coerce_to_bool(resolved, "MATCH_RECOGNIZE DEFINE predicate", expr.span())?;
+            variable_definitions.push(r::MatchRecognizeVariableDefinition {
+                name: alias.name.name.clone(),
+                predicate,
+            });
+        }
+        Ok(variable_definitions)
+    }
+
+    fn resolve_measures(
+        &mut self,
+        clause: &ast::MatchRecognizeClause,
+        measures_scope: &Scope,
+    ) -> Result<Vec<(NamedColumn, r::ComputedColumn)>> {
+        let mut measures = Vec::with_capacity(clause.measures.len());
+        for measure in &clause.measures {
+            let ast::SelectColumn::Expr {
+                expr,
+                alias: Some(alias),
+                ..
+            } = measure
+            else {
+                unreachable!("the MATCH_RECOGNIZE grammar requires a MEASURES alias");
+            };
+            let resolved = self.in_context(
+                ExprContext {
+                    clause: "MATCH_RECOGNIZE MEASURES clause",
+                    allows_aggregation: true,
+                    analytic: AnalyticContext::Forbidden,
+                    post_group_by: true,
+                    top_level_expr: Some(expr.unparenthesized().span()),
+                    ..ExprContext::default()
+                },
+                |analyzer| analyzer.resolve_expr(expr, measures_scope),
+            )?;
+            let name: Arc<str> = alias.name.name.as_str().into();
+            let column =
+                self.new_column_for_expr(MATCH_RECOGNIZE_PRODUCER, Arc::clone(&name), &resolved);
+            measures.push((
+                NamedColumn::explicit(name, column.clone()),
+                r::ComputedColumn {
+                    column,
+                    expr: resolved,
+                },
+            ));
+        }
+        Ok(measures)
     }
 
     fn resolve_pattern(
@@ -1222,6 +1178,86 @@ impl Analyzer<'_> {
         }
         Ok(resolved)
     }
+}
+
+/// The DEFINE list's pattern variables, by case-folded name.
+fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<HashMap<String, String>> {
+    let mut definitions = HashMap::<String, String>::new();
+    for definition in &clause.definitions {
+        let ast::SelectColumn::Expr {
+            alias: Some(alias), ..
+        } = definition
+        else {
+            unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE alias");
+        };
+        let name = alias.name.name.clone();
+        let folded = name.to_ascii_lowercase();
+        if definitions.insert(folded, name).is_some() {
+            return Err(Error::duplicate_name(
+                Some(alias.span),
+                format!(
+                    "Pattern variable `{}` is defined multiple times",
+                    alias.name.name
+                ),
+            ));
+        }
+    }
+    Ok(definitions)
+}
+
+/// The MEASURES aggregation's input and aggregates.
+fn measure_aggregates(aggregated: r::Scan) -> (r::ScanSpine, Vec<r::ComputedColumn>) {
+    match aggregated {
+        r::Scan::Aggregate(aggregate) => {
+            let r::AggregateScan { input, base, .. } = *aggregate;
+            let r::AggregateBase {
+                group_by_list,
+                aggregate_list,
+                grouping_set_list,
+                grouping_call_list,
+                column_list: _,
+            } = base;
+            debug_assert!(group_by_list.is_empty());
+            debug_assert!(grouping_set_list.is_empty());
+            debug_assert!(
+                grouping_call_list.is_empty(),
+                "MEASURES has no GROUP BY to rewrite GROUPING against"
+            );
+            (input, aggregate_list)
+        }
+        input => (r::ScanSpine::new(input), Vec::new()),
+    }
+}
+
+/// Groups the MEASURES aggregates by the pattern variable each ranges over,
+/// the all-rows group first.
+fn measure_groups(
+    aggregate_spans: &[Span],
+    aggregate_list: Vec<r::ComputedColumn>,
+    pattern_variable_by_aggregate: &HashMap<Span, Option<String>>,
+) -> Vec<r::MeasureGroup> {
+    debug_assert_eq!(aggregate_spans.len(), aggregate_list.len());
+    let mut measure_groups = Vec::<r::MeasureGroup>::new();
+    for (span, aggregate) in aggregate_spans.iter().zip(aggregate_list) {
+        let variable = pattern_variable_by_aggregate
+            .get(span)
+            .cloned()
+            .expect("every MEASURES aggregate is noted when it is hoisted");
+        if let Some(group) = measure_groups
+            .iter_mut()
+            .find(|group| group.pattern_variable_ref == variable)
+        {
+            group.aggregate_list.push(aggregate);
+        } else {
+            measure_groups.push(r::MeasureGroup {
+                pattern_variable_ref: variable,
+                aggregate_list: vec![aggregate],
+            });
+        }
+    }
+    measure_groups
+        .sort_unstable_by(|left, right| left.pattern_variable_ref.cmp(&right.pattern_variable_ref));
+    measure_groups
 }
 
 fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
