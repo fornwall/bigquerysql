@@ -175,6 +175,17 @@ def replaced(module, name, value):
         setattr(module, name, original)
 
 
+@contextlib.contextmanager
+def invoked(argv):
+    """`sys.argv` set for `oracle.main`, and the project it selects put back."""
+    project = oracle.PROJECT
+    try:
+        with replaced(sys, "argv", argv):
+            yield
+    finally:
+        oracle.use_project(project)
+
+
 def answering(answers):
     """A dry run answering from `answers`, and refusing anything else."""
 
@@ -389,7 +400,7 @@ class AWriteIsAnExplicitAct(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
             argv = ["bq_oracle.py", *argv, "--cache", os.path.join(directory, "replies.jsonl")]
-            with replaced(sys, "argv", argv), replaced(oracle, "rest_write", rest_write):
+            with invoked(argv), replaced(oracle, "rest_write", rest_write):
                 with replaced(oracle, "access_token", lambda: "token"):
                     with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                         try:
@@ -438,7 +449,7 @@ class AWriteIsAnExplicitAct(unittest.TestCase):
         ):
             argv = ["bq_oracle.py", "ask", "SELECT 1", *flag]
             stderr = io.StringIO()
-            with replaced(sys, "argv", argv), contextlib.redirect_stderr(stderr):
+            with invoked(argv), contextlib.redirect_stderr(stderr):
                 with self.assertRaises(SystemExit) as raised:
                     oracle.main()
             self.assertIn("rest-write and nothing else", str(raised.exception))
@@ -576,7 +587,7 @@ class LoadUploadsPreserveTheQuestion(unittest.TestCase):
                         str(pathlib.Path(directory) / "cache.jsonl")]
                 if mutate:
                     argv.append("--mutate")
-                with replaced(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                with invoked(argv), contextlib.redirect_stdout(io.StringIO()):
                     with contextlib.redirect_stderr(io.StringIO()):
                         oracle.main()
 
@@ -597,19 +608,8 @@ class LoadUploadsPreserveTheQuestion(unittest.TestCase):
         self.assertEqual([entry[2] for entry in sent], [b"POINT(1 2)\n", b"POINT(3 4)\n"])
 
 
-class AStateChangeIsNeverReplayed(unittest.TestCase):
-    """A cached answer to a question is served again; a cached record of an
-    executed CREATE, DROP, DML or write is refused, since serving it would
-    report an act that did not happen this time."""
-
-    CREATE = "CREATE TABLE sq_scratch.t (a INT64)"
-    SELECT = "SELECT a FROM sq_scratch.t"
-    TABLES = "projects/%s/datasets/sq_scratch/tables"
-    BODY = '{"tableReference": {"projectId": "%s", "datasetId": "sq_scratch", "tableId": "zz"}}'
-    # What `raw --real` cached for a CREATE TABLE, measured: no statementType,
-    # nothing that says DDL.
-    CREATE_REPLY = {"kind": "bigquery#queryResponse", "jobComplete": True,
-                    "totalBytesProcessed": "0"}
+class RecordedRun(unittest.TestCase):
+    """Runs of `oracle.main` over a scratch cache, every transport a recorder."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -641,12 +641,17 @@ class AStateChangeIsNeverReplayed(unittest.TestCase):
             self.sent.append((method, path))
             return {"fresh": True}
 
+        def jobs_insert_dry_run(_token, sql, *_rest):
+            self.sent.append(("job", sql))
+            return {"fresh": True}
+
         stdout = io.StringIO()
         argv = ["bq_oracle.py", *argv, "--cache", str(self.cache)]
         with contextlib.ExitStack() as stack:
-            stack.enter_context(replaced(sys, "argv", argv))
+            stack.enter_context(invoked(argv))
             for name, fake in (("raw_reply", raw_reply), ("post", post),
-                               ("rest_get", rest_get), ("rest_write", rest_write)):
+                               ("rest_get", rest_get), ("rest_write", rest_write),
+                               ("jobs_insert_dry_run", jobs_insert_dry_run)):
                 stack.enter_context(replaced(oracle, name, fake))
             stack.enter_context(replaced(oracle, "access_token", lambda: "token"))
             stack.enter_context(contextlib.redirect_stdout(stdout))
@@ -657,6 +662,59 @@ class AStateChangeIsNeverReplayed(unittest.TestCase):
                 self.assertTrue(exit.code, "a refusal exits non-zero")
                 return str(exit.code), stdout.getvalue()
         return None, stdout.getvalue()
+
+
+class CachedRepliesStayHits(RecordedRun):
+    """The cache already holds paid-for replies, so the key each mode and flag
+    files a request under must not move."""
+
+    def assert_served(self, row, *argv):
+        self.seed({**row, "reply": {"cached": row["mode"]}})
+        refusal, stdout = self.main(*argv)
+        self.assertIsNone(refusal)
+        self.assertEqual(json.loads(stdout), {"cached": row["mode"]})
+        self.assertEqual(self.sent, [])
+
+    def test_job_keys(self):
+        self.assert_served({"mode": "job-dry", "sql": "SELECT 1"}, "job", "SELECT 1")
+        self.assert_served(
+            {"mode": 'job-dry+legacyabsent+paramPOSITIONAL+params[]+config{"a": 2, "b": 1}',
+             "sql": "SELECT ?", "project": "smallquery-billing",
+             "default_dataset": "smallquery-billing.sq_scratch"},
+            "job", "SELECT ?", "--use-legacy-sql", "absent", "--parameter-mode", "POSITIONAL",
+            "--query-parameters", "[]", "--query-config", '{"b": 1, "a": 2}',
+            "--project", "smallquery-billing", "--default-dataset", "sq_scratch",
+        )
+
+    def test_raw_keys(self):
+        self.assert_served({"mode": "raw-dry", "sql": "SELECT 1"}, "raw", "SELECT 1")
+        self.assert_served(
+            {"mode": 'raw-real+JOB_CREATION_OPTIONAL+timeout0+fmt{"useInt64Timestamp": true}'
+                     '+legacytrue+config{"maxResults": 1}',
+             "sql": "SELECT 1"},
+            "raw", "SELECT 1", "--real", "--job-creation-mode", "JOB_CREATION_OPTIONAL",
+            "--timeout-ms", "0", "--format-options", '{"useInt64Timestamp": true}',
+            "--use-legacy-sql", "true", "--query-config", '{"maxResults": 1}',
+        )
+
+    def test_rest_key(self):
+        self.assert_served({"mode": "rest-get", "sql": "projects/%s/jobs/j"},
+                           "rest", "projects/%s/jobs/j")
+
+
+class AStateChangeIsNeverReplayed(RecordedRun):
+    """A cached answer to a question is served again; a cached record of an
+    executed CREATE, DROP, DML or write is refused, since serving it would
+    report an act that did not happen this time."""
+
+    CREATE = "CREATE TABLE sq_scratch.t (a INT64)"
+    SELECT = "SELECT a FROM sq_scratch.t"
+    TABLES = "projects/%s/datasets/sq_scratch/tables"
+    BODY = '{"tableReference": {"projectId": "%s", "datasetId": "sq_scratch", "tableId": "zz"}}'
+    # What `raw --real` cached for a CREATE TABLE, measured: no statementType,
+    # nothing that says DDL.
+    CREATE_REPLY = {"kind": "bigquery#queryResponse", "jobComplete": True,
+                    "totalBytesProcessed": "0"}
 
     def assert_refused(self, refusal, named):
         self.assertIsNotNone(refusal)

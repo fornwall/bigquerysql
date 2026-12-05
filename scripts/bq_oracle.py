@@ -362,6 +362,12 @@ class Cache:
             self.handle.close()
             self.handle = None
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
 
 def refused_replays(refusals):
     """The exit message for cached state changes that were asked for again."""
@@ -855,6 +861,18 @@ def executed_replay_refusals(cache, default_dataset, cases):
     return refusals
 
 
+def print_whole_reply(cache, mode, default_dataset, key, fetch):
+    """Print the reply cached under this key, or else `fetch()`'s, which is
+    cached unless it is an account-layer reply (see `make_cached_dry_run`)."""
+    with cache:
+        payload, hit = cache.get(mode, default_dataset, key)
+        if not hit:
+            payload = fetch()
+            if not is_account_reply((payload.get("error") or {}).get("message")):
+                cache.put(mode, default_dataset, key, payload)
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
 def read_cases(path):
     """Read each non-comment line verbatim."""
     cases = []
@@ -1154,6 +1172,11 @@ def main():
     args = parser.parse_args()
     use_project(args.project)
     default_dataset = canonical_default_dataset(args.default_dataset)
+    legacy = ABSENT if args.use_legacy_sql == "absent" else json.loads(args.use_legacy_sql)
+    query_config = None if args.query_config is None else json.loads(args.query_config)
+
+    def open_cache():
+        return Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
 
     if args.ledger and PROJECT != DEFAULT_PROJECT:
         sys.exit(
@@ -1192,8 +1215,6 @@ def main():
     if args.mode == "job":
         if args.real:
             sys.exit("job: dry run only — an executed jobs.insert is metered and leaves a job")
-        cache = Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
-        legacy = ABSENT if args.use_legacy_sql == "absent" else json.loads(args.use_legacy_sql)
         # `false` keeps the bare key the mode has always cached under, so the
         # replies already on disk stay hits.
         mode = "job-dry" if legacy is False else f"job-dry+legacy{args.use_legacy_sql}"
@@ -1204,12 +1225,11 @@ def main():
         )
         if query_parameters is not None:
             mode = f"{mode}+params{json.dumps(query_parameters, sort_keys=True)}"
-        query_config = None if args.query_config is None else json.loads(args.query_config)
         if query_config:
             mode = f"{mode}+config{json.dumps(query_config, sort_keys=True)}"
-        payload, hit = cache.get(mode, default_dataset, args.target)
-        if not hit:
-            payload = jobs_insert_dry_run(
+
+        def ask_job():
+            return jobs_insert_dry_run(
                 access_token(),
                 args.target,
                 default_dataset,
@@ -1218,23 +1238,14 @@ def main():
                 query_parameters,
                 query_config,
             )
-            message = (payload.get("error") or {}).get("message")
-            if not is_account_reply(message):
-                cache.put(mode, default_dataset, args.target, payload)
-        print(json.dumps(payload, indent=2, sort_keys=True))
-        cache.close()
+
+        print_whole_reply(open_cache(), mode, default_dataset, args.target, ask_job)
         return
 
     if args.mode == "rest":
-        cache = Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
-        payload, hit = cache.get("rest-get", "", args.target)
-        if not hit:
-            payload = rest_get(access_token(), args.target)
-            message = (payload.get("error") or {}).get("message")
-            if not is_account_reply(message):
-                cache.put("rest-get", "", args.target, payload)
-        print(json.dumps(payload, indent=2, sort_keys=True))
-        cache.close()
+        print_whole_reply(
+            open_cache(), "rest-get", "", args.target, lambda: rest_get(access_token(), args.target)
+        )
         return
 
     if args.mode == "rest-write":
@@ -1257,29 +1268,22 @@ def main():
             if not isinstance(configuration, dict) or not isinstance(configuration.get("load"), dict):
                 sys.exit("--upload-data requires configuration.load job metadata in --body")
             upload_data = pathlib.Path(args.upload_data).read_bytes()
-        cache = Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
         key = f"{args.target}\n{json.dumps(body, sort_keys=True)}"
         mode = f"rest-{method.lower()}"
         if upload_data is not None:
             mode = "rest-upload-load"
             key += "\n" + hashlib.sha256(upload_data).hexdigest()
-        payload, hit = cache.get(mode, "", key)
-        if not hit:
+
+        def write():
             print(f"sending 1 MUTATING {method}", file=sys.stderr)
-            payload = (
-                rest_write(access_token(), method, args.target, body)
-                if upload_data is None
-                else upload_load(access_token(), args.target, body, upload_data)
-            )
-            message = (payload.get("error") or {}).get("message")
-            if not is_account_reply(message):
-                cache.put(mode, "", key, payload)
-        print(json.dumps(payload, indent=2, sort_keys=True))
-        cache.close()
+            if upload_data is None:
+                return rest_write(access_token(), method, args.target, body)
+            return upload_load(access_token(), args.target, body, upload_data)
+
+        print_whole_reply(open_cache(), mode, "", key, write)
         return
 
     if args.mode == "raw":
-        cache = Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
         mode = "raw-real" if args.real else "raw-dry"
         if args.job_creation_mode:
             mode = f"{mode}+{args.job_creation_mode}"
@@ -1291,19 +1295,17 @@ def main():
             if not isinstance(format_options, dict):
                 sys.exit("--format-options: expected a JSON object")
             mode = f"{mode}+fmt{json.dumps(format_options, sort_keys=True)}"
-        legacy = ABSENT if args.use_legacy_sql == "absent" else json.loads(args.use_legacy_sql)
         # `false` is what this mode has always sent, so its cached replies stay
         # hits under the bare key.
         if legacy is not False:
             mode = f"{mode}+legacy{args.use_legacy_sql}"
-        raw_config = None if args.query_config is None else json.loads(args.query_config)
-        if raw_config:
-            mode = f"{mode}+config{json.dumps(raw_config, sort_keys=True)}"
-        payload, hit = cache.get(mode, default_dataset, args.target)
-        if not hit:
+        if query_config:
+            mode = f"{mode}+config{json.dumps(query_config, sort_keys=True)}"
+
+        def ask_raw():
             if args.real:
                 print("executing 1 REAL, METERED query", file=sys.stderr)
-            payload = raw_reply(
+            return raw_reply(
                 access_token(),
                 args.target,
                 not args.real,
@@ -1312,13 +1314,10 @@ def main():
                 args.timeout_ms,
                 format_options,
                 legacy,
-                raw_config,
+                query_config,
             )
-            message = (payload.get("error") or {}).get("message")
-            if not is_account_reply(message):
-                cache.put(mode, default_dataset, args.target, payload)
-        print(json.dumps(payload, indent=2, sort_keys=True))
-        cache.close()
+
+        print_whole_reply(open_cache(), mode, default_dataset, args.target, ask_raw)
         return
 
     cases = [args.target] if args.mode == "ask" else read_cases(args.target)
@@ -1331,7 +1330,7 @@ def main():
             f"minimum. Pass --yes-really if that is what you want, or drop --real to dry-run them "
             f"for free."
         )
-    cache = Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
+    cache = open_cache()
     if args.real:
         refusals = executed_replay_refusals(cache, default_dataset, cases)
         if refusals:
