@@ -1,13 +1,12 @@
 use super::{
-    assert_analysis_error, assert_resolves, assert_upstream_replies, catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_replies_against, assert_resolves, assert_service_replies,
+    assert_upstream_replies, err, resolved,
 };
-use bigquerysql::AnalysisKind;
-use bigquerysql::analyze;
+use bigquerysql::{AnalysisKind, Error};
 
+// The parser refuses these, so the analyzer's FROM-query path never sees either clause.
 #[test]
-fn a_standalone_from_query_is_its_from_clauses_scan_with_no_projection() {
-    // the parser owns these two, which is why the analyzer's FROM-query path asserts both clauses
-    // are absent rather than resolving them
+fn a_from_query_refuses_a_trailing_order_by_or_limit() {
     assert_upstream_replies(&[
         (
             "FROM t ORDER BY x",
@@ -23,22 +22,19 @@ fn a_standalone_from_query_is_its_from_clauses_scan_with_no_projection() {
 }
 
 #[test]
-fn a_select_alias_is_readable_after_grouping_unless_the_clause_refuses_what_it_contains() {
+fn a_select_alias_is_readable_in_having_qualify_and_order_by() {
     assert_resolves(&[
         "SELECT COUNT(*) + 1 AS n FROM (SELECT 1 AS a) GROUP BY a HAVING n > 1",
         "SELECT MIN(c) + 1 AS m FROM (SELECT 1 AS a, 3 AS c) GROUP BY a HAVING m > 1",
         "SELECT IF(MIN(c) > 0,1,2) AS m FROM (SELECT 1 AS a, 3 AS c) GROUP BY a HAVING m > 1",
         "SELECT a FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY x HAVING a > 0",
-    ]);
-
-    assert_resolves(&[
         "SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) QUALIFY r > 0",
         "SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) ORDER BY r",
     ]);
 }
 
 #[test]
-fn a_select_alias_is_invisible_outside_the_three_clauses_that_install_it() {
+fn a_select_alias_is_unreadable_outside_those_clauses() {
     assert_upstream_replies(&[
         (
             "SELECT a + 1 AS z FROM (SELECT 1 AS a, 'x' AS b) WHERE z > 0",
@@ -77,7 +73,7 @@ fn a_select_alias_is_invisible_outside_the_three_clauses_that_install_it() {
 }
 
 #[test]
-fn a_value_tables_fields_are_visible_unqualified_and_collide_with_columns() {
+fn value_table_fields_are_visible_unqualified_and_collide() {
     #[rustfmt::skip]
     assert_upstream_replies(&[
         (
@@ -115,12 +111,20 @@ fn a_value_tables_fields_are_visible_unqualified_and_collide_with_columns() {
 }
 
 #[test]
-fn a_value_tables_qualified_field_is_ambiguous_by_its_range_variables_namelist() {
-    // the namelist sentence belongs to the first name after a value table's range variable, and
-    // only while that name is still a range-variable target; once grouping has rewritten the alias,
-    // `x.a` is a plain field access and the struct's sentence is right. The two `Column name x is
-    // ambiguous` rows are the live service's dry-run replies of 2026-07-31; the rest are
-    // `googlesql-frontend`'s
+fn a_duplicated_value_table_field_is_ambiguous_by_scope() {
+    assert_service_replies(&[
+        (
+            "SELECT x FROM (SELECT AS VALUE STRUCT(1 AS x)) t, (SELECT 2 AS x) u",
+            "Column name x is ambiguous at [1:8]",
+        ),
+        (
+            "SELECT x FROM UNNEST([STRUCT(1 AS x)]) t, (SELECT 2 AS x) u",
+            "Column name x is ambiguous at [1:8]",
+        ),
+    ]);
+    // The namelist sentence answers the first name after a value table's range variable while it
+    // is still a range-variable target; after grouping, `x.a` is a plain field access and the
+    // struct's sentence answers.
     assert_upstream_replies(&[
         (
             "SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
@@ -141,14 +145,6 @@ fn a_value_tables_qualified_field_is_ambiguous_by_its_range_variables_namelist()
         (
             "SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
             "ERROR: Column name a is ambiguous [at 1:8]",
-        ),
-        (
-            "SELECT x FROM (SELECT AS VALUE STRUCT(1 AS x)) t, (SELECT 2 AS x) u",
-            "ERROR: Column name x is ambiguous [at 1:8]",
-        ),
-        (
-            "SELECT x FROM UNNEST([STRUCT(1 AS x)]) t, (SELECT 2 AS x) u",
-            "ERROR: Column name x is ambiguous [at 1:8]",
         ),
         (
             "SELECT x.z FROM UNNEST([STRUCT(1 AS a)]) x",
@@ -273,7 +269,7 @@ fn select_star_over_a_value_table_expands_to_its_fields() {
 }
 
 #[test]
-fn multiway_unnest_is_rejected_with_the_services_own_sentences() {
+fn unnest_takes_exactly_one_unaliased_argument() {
     assert_upstream_replies(&[
         (
             "SELECT 1 FROM UNNEST([1],[2])",
@@ -291,11 +287,7 @@ fn multiway_unnest_is_rejected_with_the_services_own_sentences() {
 }
 
 #[test]
-fn an_unnest_operands_rejections_are_the_services_own() {
-    // the last three are the service's own replies (dry runs 2026-08-04), and what they settle is
-    // which node a duplicate alias is reported at: upstream's whole ASTAlias, not its identifier.
-    // Written `AS` moves the position left by its own width, so the two spellings have to be pinned
-    // together or the difference is invisible
+fn array_scan_rejections_match_upstream() {
     assert_upstream_replies(&[
         (
             "SELECT 1 FROM UNNEST(5)",
@@ -314,30 +306,34 @@ fn an_unnest_operands_rejections_are_the_services_own() {
             "SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b ON 5",
             "ERROR: JOIN ON clause should return type BOOL, but returns INT64 [at 1:51]",
         ),
+    ]);
+    assert_resolves(&[
+        "SELECT 1 FROM UNNEST([1]) a CROSS JOIN UNNEST([2]) b ON TRUE",
+        "SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b",
+    ]);
+}
+
+// A duplicate alias is reported at the whole alias, so a written `AS` moves the position.
+#[test]
+fn a_duplicate_array_scan_alias_is_located_at_the_alias() {
+    assert_service_replies(&[
         (
             "SELECT 1 FROM UNNEST([1]) a, UNNEST([2]) a",
-            "ERROR: Duplicate alias a found [at 1:42]",
+            "Duplicate alias a found at [1:42]",
         ),
         (
             "SELECT 1 FROM UNNEST([1]) AS a, UNNEST([2]) AS a",
-            "ERROR: Duplicate alias a found [at 1:45]",
+            "Duplicate alias a found at [1:45]",
         ),
         (
             "SELECT 1 FROM UNNEST([1]) AS a WITH OFFSET AS a",
-            "ERROR: Duplicate alias a found [at 1:44]",
+            "Duplicate alias a found at [1:44]",
         ),
     ]);
-
-    for sql in [
-        "SELECT 1 FROM UNNEST([1]) a CROSS JOIN UNNEST([2]) b ON TRUE",
-        "SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b",
-    ] {
-        analyze(sql, &catalog()).unwrap_or_else(|e| panic!("`{sql}` should resolve, got {e:?}"));
-    }
 }
 
 #[test]
-fn a_from_clause_path_starting_from_a_preceding_scan_is_an_array_scan_and_never_a_missing_table() {
+fn a_path_into_a_preceding_scan_is_an_array_scan() {
     assert_eq!(
         resolved("SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e").trim_end(),
         "\
@@ -350,11 +346,9 @@ QueryStmt
       ProjectScan [tt.arr#1]
         arr#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
         SingleRowScan",
-        "`tt.arr` after a preceding FROM item is a path into that item's array-valued field, \
-         never a table name: the service accepts this statement outright (dry run 2026-08-04), \
-         so no catalog lookup for `tt.arr` may happen at all"
     );
 
+    // Without an alias the element column takes the path's last name.
     assert_eq!(
         resolved("SELECT * FROM (SELECT [1,2] AS arr) AS tt, tt.arr").trim_end(),
         "\
@@ -368,49 +362,42 @@ QueryStmt
       ProjectScan [tt.arr#1]
         arr#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
         SingleRowScan",
-        "with no alias written the element column takes the path's last name — upstream's \
-         GetAliasForExpression — where an UNNEST operand with no alias gets an internal one \
-         instead, and the service accepts this statement outright (dry run 2026-08-04)"
     );
 
-    for sql in [
-        "SELECT e FROM (SELECT [1,2] AS arr) AS tt LEFT JOIN tt.arr AS e ON true",
-        "SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS o",
-        "SELECT (SELECT SUM(e) FROM tt.arr AS e) FROM (SELECT [1,2] AS arr) AS tt",
-        "SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s) AS tt, tt.s.a AS e",
-        "SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s), s.a AS e",
-    ] {
-        analyze(sql, &catalog()).unwrap_or_else(|e| {
-            panic!(
-                "the service accepts `{sql}` outright (dry runs 2026-08-04), including the \
-                 unaliased-subquery row whose head `s` is a *column* and not a range variable — \
-                 a dry run answers that one `Not found: Dataset bigquerytest-503519:s`, which is \
-                 BigQuery's pre-analysis table-reference fetch and not its resolver. The \
-                 discriminator that separates the two layers is \
-                 `SELECT e.c_int64 FROM (SELECT STRUCT([1,2] AS sweep) AS sq_scratch), \
-                 sq_scratch.sweep AS e`, where `sq_scratch.sweep` is a table that really exists \
-                 in the live project so the fetch succeeds: the service still answers `Cannot \
-                 access field c_int64 on a value with type INT64 at [1:10]` (dry run \
-                 2026-08-04), which is the column having won. Got {e:?}"
-            )
-        });
-    }
+    // In the last row the head `s` is a column of an unaliased subquery, not a range variable.
+    assert_service_replies(&[
+        (
+            "SELECT e FROM (SELECT [1,2] AS arr) AS tt LEFT JOIN tt.arr AS e ON true",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS o",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT (SELECT SUM(e) FROM tt.arr AS e) FROM (SELECT [1,2] AS arr) AS tt",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s) AS tt, tt.s.a AS e",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s), s.a AS e",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
+}
 
-    let missing_column = err("SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e");
-    assert_eq!(
-        missing_column.bigquery_string(),
-        "Unrecognized name: no_such_col at [1:11]",
-        "the service names the unrecognized column and not the path (dry run 2026-08-04)"
-    );
-    assert_eq!(
-        missing_column.analysis_kind(),
-        Some(AnalysisKind::NameNotFound),
-        "asking the catalog for `tt.arr` and reporting its miss would classify this \
-         TableNotFound, which `smallquery-gcp-api` turns into a 404 `notFound` for a statement \
-         whose only fault is a column name — a 400 `invalidQuery` on every surface"
-    );
-
+// A path into a preceding scan never reaches the catalog, so none of its refusals is a
+// TableNotFound, which smallquery reports as a 404.
+#[test]
+fn a_path_into_a_preceding_scan_is_refused_as_a_query_error() {
     for (sql, reply) in [
+        (
+            "SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e",
+            "Unrecognized name: no_such_col at [1:11]",
+        ),
         (
             "SELECT e FROM (SELECT 1 AS arr) AS tt, tt.arr AS e",
             "Values referenced in FROM clause must be arrays. tt.arr has type INT64 at [1:40]",
@@ -445,20 +432,17 @@ QueryStmt
         ),
     ] {
         let error = err(sql);
-        assert_eq!(
-            error.bigquery_string(),
-            reply,
-            "every reply here is the live service's for that exact statement (dry runs \
-             2026-08-04). The join labels are the path as written where an UNNEST operand reads \
-             `UNNEST expression`. {sql}"
-        );
+        assert_eq!(error.bigquery_string(), reply, "for `{sql}`");
         assert_ne!(
             error.analysis_kind(),
             Some(AnalysisKind::TableNotFound),
-            "a path into a preceding scan never reaches the catalog, so none of its refusals is \
-             a 404: {sql}"
+            "for `{sql}`"
         );
     }
+    assert_eq!(
+        err("SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e").analysis_kind(),
+        Some(AnalysisKind::NameNotFound)
+    );
 }
 
 const IMPLICIT_HEAD_SUBQUERY: &str =
@@ -469,134 +453,120 @@ const EXPLICIT_HEAD_SUBQUERY: &str =
 
 const VALUE_TABLE_SUBQUERY: &str = "(SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt";
 
-const WHY_SQ_SCRATCH_AND_SWEEP: &str = "`sq_scratch` names a dataset and `sq_scratch.sweep` a table that really exist in \
-     bigquerytest-503519, so BigQuery's pre-analysis table-reference fetch succeeds and its \
-     *resolver* is the layer that answers — a made-up head answers `Not found: Dataset ...` \
-     instead and settles nothing. Every reply below is that resolver's, measured by free dry \
-     run on 2026-08-05.";
+const COLUMN_HEAD_REFUSAL: &str = "Aliases referenced in the from clause must refer to preceding \
+     scans, and cannot refer to columns on those scans. sq_scratch refers to a column and must \
+     be qualified with a table name.";
 
+const FIELD_HEAD_REFUSAL: &str = "Aliases referenced in the from clause must refer to preceding \
+     scans, and cannot refer to columns or fields on those scans. sq_scratch refers to a field \
+     and must be qualified with a table name.";
+
+/// Pins each `(sql, refusal, position)` as BigQuery's reply, refused for what the head is
+/// rather than as a missing table.
+#[track_caller]
+fn assert_head_refusals(cases: &[(String, &str, &str)]) {
+    for (sql, refusal, at) in cases {
+        let error = err(sql);
+        assert_eq!(
+            error.bigquery_string(),
+            format!("{refusal} at [{at}]"),
+            "for `{sql}`"
+        );
+        assert_ne!(
+            error.analysis_kind(),
+            Some(AnalysisKind::TableNotFound),
+            "for `{sql}`"
+        );
+    }
+}
+
+// A star-expanded column is implicit and a value table's field is not a range variable, so
+// neither may head a FROM-clause path; written out or reached through an alias, both may.
 #[test]
-fn a_from_clause_array_path_headed_by_an_implicit_column_or_a_value_table_field_is_refused() {
-    for (sql, reply) in [
+fn an_implicit_column_or_field_cannot_head_an_array_path() {
+    assert_head_refusals(&[
         (
             format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY}, sq_scratch.sweep"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:93]",
+            COLUMN_HEAD_REFUSAL,
+            "1:93",
         ),
         (
             format!("SELECT (SELECT COUNT(*) FROM sq_scratch.sweep) FROM {IMPLICIT_HEAD_SUBQUERY}"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:30]",
+            COLUMN_HEAD_REFUSAL,
+            "1:30",
         ),
         (
             format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY} LEFT JOIN sq_scratch.sweep ON TRUE"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:102]",
+            COLUMN_HEAD_REFUSAL,
+            "1:102",
         ),
         (
             format!("FROM {IMPLICIT_HEAD_SUBQUERY} |> JOIN sq_scratch.sweep ON TRUE"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:91]",
+            COLUMN_HEAD_REFUSAL,
+            "1:91",
         ),
         (
             format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY} CROSS JOIN sq_scratch.sweep"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:103]",
+            COLUMN_HEAD_REFUSAL,
+            "1:103",
         ),
         (
             format!(
                 "SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY} WHERE EXISTS(SELECT 1 FROM \
                  sq_scratch.sweep)"
             ),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:119]",
+            COLUMN_HEAD_REFUSAL,
+            "1:119",
         ),
         (
             format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY}, sq_scratch.sweep WITH OFFSET"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:93]",
+            COLUMN_HEAD_REFUSAL,
+            "1:93",
         ),
         (
             format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY} AS t, sq_scratch.sweep"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:98]",
+            COLUMN_HEAD_REFUSAL,
+            "1:98",
         ),
         (
             format!("FROM {IMPLICIT_HEAD_SUBQUERY} |> WHERE TRUE |> JOIN sq_scratch.sweep ON TRUE"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:105]",
+            COLUMN_HEAD_REFUSAL,
+            "1:105",
         ),
         (
             format!(
                 "CREATE VIEW sq_scratch.review_v AS SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY}, \
                  sq_scratch.sweep"
             ),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:128]",
+            COLUMN_HEAD_REFUSAL,
+            "1:128",
         ),
         (
             format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY}, sq_scratch.sweep"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns or fields on those scans. sq_scratch refers to a field and must \
-             be qualified with a table name. at [1:78]",
+            FIELD_HEAD_REFUSAL,
+            "1:78",
         ),
         (
             format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY} CROSS JOIN sq_scratch.sweep"),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns or fields on those scans. sq_scratch refers to a field and must \
-             be qualified with a table name. at [1:88]",
+            FIELD_HEAD_REFUSAL,
+            "1:88",
         ),
-    ] {
-        let error = err(&sql);
-        assert_eq!(
-            error.bigquery_string(),
-            reply,
-            "{WHY_SQ_SCRATCH_AND_SWEEP} The `s.*` rows differ from the accepted \
-             `SELECT s.sq_scratch` only in the star, and the value-table rows differ from the \
-             accepted `vt.sq_scratch.sweep` only in the missing qualifier — the head name, the \
-             array field and the catalog are identical across each pair, so what the sentence \
-             turns on is the head's own kind and nothing else. The rows past the first \
-             enumerate the syntactic slots one condition now reaches — comma join, LEFT and \
-             CROSS JOIN, a scalar subquery's FROM, an EXISTS subquery's FROM, a pipe JOIN with \
-             and without a preceding pipe operator, WITH OFFSET, a subquery carrying its own \
-             range variable, and a CREATE VIEW body — and each was asked separately, because a \
-             rejection is as wide as its condition and not as wide as the query that motivated \
-             it. {sql}"
-        );
-        assert_ne!(
-            error.analysis_kind(),
-            Some(AnalysisKind::TableNotFound),
-            "smallquery-engine's db.rs turns TableNotFound into a 404 `notFound`, and this \
-             refusal is a 400 on every surface: the head *was* found, and refused for what it \
-             is. {sql}"
-        );
-    }
+    ]);
 
-    for sql in [
-        format!("SELECT 1 FROM {EXPLICIT_HEAD_SUBQUERY}, sq_scratch.sweep"),
-        format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY}, vt.sq_scratch.sweep"),
-        format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY} AS t, t.sq_scratch.sweep"),
-    ] {
-        analyze(&sql, &catalog()).unwrap_or_else(|e| {
-            panic!(
-                "{WHY_SQ_SCRATCH_AND_SWEEP} The service accepts this one: a select item \
-                     written out is explicit whatever a star expansion of the same column would \
-                     be, and the very column the star made implicit is reachable again through \
-                     a range variable, whether the range variable is a value table's or a \
-                     subquery's alias. `{sql}` answered {e:?}"
-            )
-        });
-    }
+    assert_service_replies(&[
+        (
+            format!("SELECT 1 FROM {EXPLICIT_HEAD_SUBQUERY}, sq_scratch.sweep"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY}, vt.sq_scratch.sweep"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY} AS t, t.sq_scratch.sweep"),
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 const RENAMED_HEAD_PIPELINE: &str = "FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS other) AS s)) \
@@ -609,107 +579,96 @@ const SET_OPERATION_OVER_IMPLICIT_HEADS: &str = "SELECT 1 FROM (SELECT s.* FROM 
 const SET_OPERATION_OVER_EXPLICIT_HEADS: &str = "SELECT 1 FROM (SELECT STRUCT([1,2] AS sweep) AS sq_scratch \
      UNION ALL SELECT STRUCT([3] AS sweep)), sq_scratch.sweep";
 
+// Upstream's `NameList::MergeFrom` marks a renamed column explicit and would accept both RENAME
+// rows; BigQuery refuses them.
 #[test]
-fn the_operators_a_head_columns_explicitness_survives_and_the_ones_that_replace_it() {
-    for (sql, reply) in [
+fn implicitness_survives_rename_set_operations_and_with() {
+    assert_head_refusals(&[
         (
             RENAMED_HEAD_PIPELINE.to_string(),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:116]",
+            COLUMN_HEAD_REFUSAL,
+            "1:116",
         ),
         (
             format!(
                 "FROM {IMPLICIT_HEAD_SUBQUERY} |> RENAME sq_scratch AS sq_scratch \
                  |> JOIN sq_scratch.sweep ON TRUE"
             ),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:126]",
+            COLUMN_HEAD_REFUSAL,
+            "1:126",
         ),
         (
             SET_OPERATION_OVER_IMPLICIT_HEADS.to_string(),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:176]",
+            COLUMN_HEAD_REFUSAL,
+            "1:176",
         ),
         (
+            format!("WITH q AS {IMPLICIT_HEAD_SUBQUERY} SELECT 1 FROM q, sq_scratch.sweep"),
+            COLUMN_HEAD_REFUSAL,
+            "1:105",
+        ),
+    ]);
+
+    // A pipe SET writes a column the query names, set operations and WITH carry their first
+    // input's explicitness, and UNNEST resolves an expression rather than a path.
+    assert_service_replies(&[
+        (
             format!(
-                "WITH q AS {IMPLICIT_HEAD_SUBQUERY} SELECT 1 FROM q, \
-                 sq_scratch.sweep"
+                "FROM {IMPLICIT_HEAD_SUBQUERY} |> SET sq_scratch = STRUCT([3,4] AS sweep) \
+                 |> JOIN sq_scratch.sweep ON TRUE"
             ),
-            "Aliases referenced in the from clause must refer to preceding scans, and cannot \
-             refer to columns on those scans. sq_scratch refers to a column and must be \
-             qualified with a table name. at [1:105]",
+            ACCEPTED_OUTRIGHT,
         ),
-    ] {
-        assert_eq!(
-            err(&sql).bigquery_string(),
-            reply,
-            "{WHY_SQ_SCRATCH_AND_SWEEP} Each row carries an implicit head through one operator \
-             and asks whether it is still implicit on the far side: a pipe RENAME onto a fresh \
-             name, a pipe RENAME onto its own name, a set operation reading its first input's \
-             column, and a WITH reference. The RENAME rows are the load-bearing ones, because \
-             upstream disagrees with the service there: `NameList::MergeFrom` writes \
-             `is_explicit=true` for a renamed column (name_scope.cc, the `renamed_column` \
-             branch) and would accept both, where the service refuses both. Porting that line \
-             is what this pin exists to stop. {sql}"
-        );
-    }
-
-    for sql in [
-        format!(
-            "FROM {IMPLICIT_HEAD_SUBQUERY} |> SET sq_scratch = STRUCT([3,4] AS sweep) \
-             |> JOIN sq_scratch.sweep ON TRUE"
+        (
+            SET_OPERATION_OVER_EXPLICIT_HEADS.to_string(),
+            ACCEPTED_OUTRIGHT,
         ),
-        SET_OPERATION_OVER_EXPLICIT_HEADS.to_string(),
-        "WITH q AS (SELECT STRUCT([1,2] AS sweep) AS sq_scratch) SELECT 1 FROM q, \
-         sq_scratch.sweep"
-            .to_string(),
-        format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY}, UNNEST(sq_scratch.sweep)"),
-        format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY}, UNNEST(sq_scratch.sweep)"),
-    ] {
-        analyze(&sql, &catalog()).unwrap_or_else(|e| {
-            panic!(
-                "{WHY_SQ_SCRATCH_AND_SWEEP} The service accepts this one, and each row says \
-                     why a head this gate would otherwise refuse is allowed here: a pipe SET \
-                     writes a replacement column the query text names, a set operation and a \
-                     WITH reference both carry their first input's explicitness rather than \
-                     inventing one, and the two UNNEST rows resolve an *expression* — upstream \
-                     reaches the five-arm switch only under `table_ref->path_expr() != nullptr` \
-                     (resolver_query.cc), so the same name refused a comma to the left of it is \
-                     accepted inside UNNEST. `{sql}` answered {e:?}"
-            )
-        });
-    }
+        (
+            "WITH q AS (SELECT STRUCT([1,2] AS sweep) AS sq_scratch) SELECT 1 FROM q, \
+             sq_scratch.sweep"
+                .to_string(),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY}, UNNEST(sq_scratch.sweep)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY}, UNNEST(sq_scratch.sweep)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 #[test]
-fn a_lateral_operand_is_rejected_with_the_services_own_sentence() {
-    let lateral = [
-        "SELECT * FROM KeyValue AS t, LATERAL (SELECT t.Key AS x)",
-        "SELECT * FROM KeyValue AS t JOIN LATERAL (SELECT 1 AS x) ON TRUE",
-        "SELECT * FROM KeyValue AS t, LATERAL nosuchtvf(t.Key)",
-        "SELECT * FROM LATERAL (SELECT 1 AS x) CROSS JOIN KeyValue",
-    ];
-    assert_analysis_error(&lateral);
-    for sql in lateral {
-        let msg = err(sql).to_string();
-        assert!(
-            msg.contains("LATERAL join is not supported"),
-            "`{sql}` answered `{msg}`"
-        );
-    }
-    let e = err("SELECT * FROM LATERAL (SELECT 1 AS x)");
-    assert_eq!(
-        e.upstream_string(),
-        "ERROR: LATERAL join is not supported [at 1:15]"
-    );
+fn a_lateral_operand_is_refused() {
+    assert_upstream_replies(&[
+        (
+            "SELECT * FROM KeyValue AS t, LATERAL (SELECT t.Key AS x)",
+            "ERROR: LATERAL join is not supported [at 1:30]",
+        ),
+        (
+            "SELECT * FROM KeyValue AS t JOIN LATERAL (SELECT 1 AS x) ON TRUE",
+            "ERROR: LATERAL join is not supported [at 1:34]",
+        ),
+        (
+            "SELECT * FROM KeyValue AS t, LATERAL nosuchtvf(t.Key)",
+            "ERROR: LATERAL join is not supported [at 1:30]",
+        ),
+        (
+            "SELECT * FROM LATERAL (SELECT 1 AS x) CROSS JOIN KeyValue",
+            "ERROR: LATERAL join is not supported [at 1:15]",
+        ),
+        (
+            "SELECT * FROM LATERAL (SELECT 1 AS x)",
+            "ERROR: LATERAL join is not supported [at 1:15]",
+        ),
+    ]);
 }
 
 #[test]
-fn group_rows_is_refused_with_all_three_of_upstreams_sentences() {
-    let cases = [
+fn group_rows_is_refused_with_upstreams_three_sentences() {
+    assert_upstream_replies(&[
         (
             "SELECT * FROM GROUP ROWS",
             "ERROR: GROUP ROWS is not supported in this (sub)query. [at 1:15]",
@@ -738,12 +697,11 @@ fn group_rows_is_refused_with_all_three_of_upstreams_sentences() {
             "SELECT ARRAY(SELECT Key FROM (GROUP ROWS JOIN KeyValue ON TRUE)) FROM KeyValue",
             "ERROR: GROUP ROWS is not supported [at 1:31]",
         ),
-    ];
-    for (sql, expected) in cases {
-        assert_eq!(err(sql).upstream_string(), expected, "for `{sql}`");
-    }
+    ]);
 }
 
+// An aliased or unaliased range variable over a value table is the value itself, and the
+// value table names no column.
 #[test]
 fn a_catalog_value_tables_range_variable_is_the_value_itself() {
     use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
@@ -769,37 +727,23 @@ fn a_catalog_value_tables_range_variable_is_the_value_itself() {
             "plain",
             vec![Column::new("a", Type::Int64)],
         ));
-    for sql in [
-        "SELECT t + 1 AS v FROM ints t",
-        "SELECT t.a FROM pairs t",
-        "SELECT t FROM plain t",
-    ] {
-        assert!(
-            analyze(sql, &catalog).is_ok(),
-            "`{sql}`: over `CREATE TABLE FUNCTION sq_scratch.tc_vt_scalar() AS (SELECT AS VALUE \
-             1)` real_bigquery executed `SELECT t + 1 AS v FROM sq_scratch.tc_vt_scalar() t` to \
-             2 (2026-11-07): an aliased range variable is the value itself"
-        );
-    }
-    for sql in ["SELECT ints + 1 AS v FROM ints", "SELECT a FROM pairs"] {
-        assert!(
-            analyze(sql, &catalog).is_ok(),
-            "`{sql}`: an unaliased table name is its own range variable, which a table function \
-             call lacks and a WITH table has. real_bigquery accepts `WITH ints AS (SELECT AS \
-             VALUE 1) SELECT ints + 1 AS v FROM ints` and `WITH pairs AS (SELECT AS VALUE \
-             STRUCT(1 AS a, 'x' AS b)) SELECT a FROM pairs` (dry runs, 2026-11-07)"
-        );
-    }
-    assert_eq!(
-        analyze("SELECT value FROM ints", &catalog)
-            .unwrap_err()
-            .upstream_string(),
-        "ERROR: Unrecognized name: value [at 1:8]",
-        "real_bigquery names no column of a value table: `WITH ints AS (SELECT AS VALUE 1 AS \
-         value) SELECT value FROM ints` answers `Unrecognized name: value at [1:50]` (dry run, \
-         2026-11-07)"
+    assert_replies_against(
+        &catalog,
+        &[
+            ("SELECT t + 1 AS v FROM ints t", ACCEPTED_OUTRIGHT),
+            ("SELECT t.a FROM pairs t", ACCEPTED_OUTRIGHT),
+            ("SELECT t FROM plain t", ACCEPTED_OUTRIGHT),
+            ("SELECT ints + 1 AS v FROM ints", ACCEPTED_OUTRIGHT),
+            ("SELECT a FROM pairs", ACCEPTED_OUTRIGHT),
+            (
+                "SELECT value FROM ints",
+                "ERROR: Unrecognized name: value [at 1:8]",
+            ),
+        ],
+        Error::upstream_string,
     );
-    let ordinary = analyze("SELECT plain + 1 FROM plain", &catalog)
+    // An ordinary table's range variable is a STRUCT row.
+    let ordinary = bigquerysql::analyze("SELECT plain + 1 FROM plain", &catalog)
         .unwrap_err()
         .message()
         .to_string();
@@ -807,8 +751,6 @@ fn a_catalog_value_tables_range_variable_is_the_value_itself() {
         ordinary.starts_with(
             "No matching signature for operator +\n  Argument types: STRUCT<a INT64>, INT64\n"
         ),
-        "the control: an ordinary table's range variable is a STRUCT row, and real_bigquery \
-         answered `WITH plain AS (SELECT 1 AS a) SELECT plain + 1 AS v FROM plain` with this \
-         sentence (dry run, 2026-11-07); got {ordinary:?}"
+        "{ordinary:?}"
     );
 }
