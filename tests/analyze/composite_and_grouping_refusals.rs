@@ -1,9 +1,7 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_resolves, assert_service_replies,
-    assert_well_formed, catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_diverging_replies, assert_resolves,
+    assert_service_replies, err, resolved,
 };
-use bigquerysql::Error;
-use bigquerysql::analyze;
 
 #[test]
 fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
@@ -13,6 +11,8 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
         "SELECT arr BETWEEN arr AND arr FROM nested",
         "SELECT arr IN (arr) FROM nested",
         "SELECT NULLIF(arr, arr) FROM nested",
+        "SELECT arr IS DISTINCT FROM label FROM nested",
+        "SELECT COALESCE(arr, [1.5]) FROM nested",
     ]);
     assert_resolves(&[
         "SELECT st = st FROM nested",
@@ -20,10 +20,6 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
         "SELECT CASE st WHEN st THEN 1 END FROM nested",
         "SELECT STRUCT(STRUCT(1 AS i) AS s, 2 AS b) = STRUCT(STRUCT(1 AS i), 2)",
     ]);
-    // the refusal is BigQuery's own unpositioned one, whose wording the live service gave for the
-    // same shapes (dry runs 2026-08-01): `SELECT [1] IS DISTINCT FROM [2]` answers `IS DISTINCT
-    // FROM can't be used with arguments of type ARRAY` and `SELECT STRUCT(1 AS a) IS NOT DISTINCT
-    // FROM NULL` answers the STRUCT spelling
     assert_service_replies(&[
         (
             "SELECT arr IS DISTINCT FROM arr FROM nested",
@@ -40,11 +36,6 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
              Literal(Struct([Float64(1.5)])) [STRUCT<a FLOAT64>]) [STRUCT<a FLOAT64>]"
         )
     );
-    assert_analysis_error(&[
-        "SELECT arr IS DISTINCT FROM label FROM nested",
-        "SELECT COALESCE(arr, [1.5]) FROM nested",
-    ]);
-
     assert!(
         resolved(
             "SELECT IF(true, CAST(NULL AS STRUCT<a INT64>), \
@@ -52,7 +43,6 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
         )
         .contains("[STRUCT<a INT64>]")
     );
-
     assert!(
         resolved("SELECT arr IS NULL FROM nested")
             .contains("$is_null(ColumnRef(nested.arr#1) [ARRAY<INT64>]) [BOOL]")
@@ -64,27 +54,19 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
         "SELECT COALESCE(arr, 1) FROM nested",
         "SELECT COALESCE(st, (1, 2, 3)) FROM nested",
     ] {
-        let e = err(sql);
-        let Error::Analysis { message, .. } = &e else {
-            panic!("{sql}: {e:?}");
-        };
+        assert_analysis_error(&[sql]);
+        let message = err(sql).message().to_string();
         assert!(
-            message.starts_with("No matching signature for function COALESCE\n"),
-            "{sql}: {message}"
-        );
-        assert!(
-            message.contains("Unable to find common supertype for templated argument"),
-            "{sql}: {message}"
+            message.starts_with("No matching signature for function COALESCE\n")
+                && message.contains("Unable to find common supertype for templated argument"),
+            "for `{sql}`: {message}"
         );
     }
 }
 
 #[test]
-fn a_set_operation_column_passes_upstreams_grouping_gate() {
-    // every operation but UNION ALL needs a supertype that supports grouping. Each reply above is
-    // the live service's for that exact statement (dry runs 2026-08-01) — including the EXCEPT ALL
-    // row, which shows this resolver gate outranking BigQuery's own `EXCEPT ALL is not supported`
-    // refusal
+fn a_set_operation_column_must_support_grouping() {
+    // every operation but UNION ALL; the EXCEPT ALL row outranks `EXCEPT ALL is not supported`
     assert_service_replies(&[
         (
             "SELECT CAST(NULL AS GEOGRAPHY) UNION DISTINCT SELECT CAST(NULL AS GEOGRAPHY)",
@@ -137,15 +119,13 @@ fn a_set_operation_column_passes_upstreams_grouping_gate() {
                  GEOGRAPHY at [1:43]",
         ),
     ]);
-    analyzed("SELECT CAST(NULL AS GEOGRAPHY) UNION ALL SELECT CAST(NULL AS GEOGRAPHY)");
+    assert_resolves(&["SELECT CAST(NULL AS GEOGRAPHY) UNION ALL SELECT CAST(NULL AS GEOGRAPHY)"]);
 }
 
 #[test]
-fn a_composite_set_operation_column_is_bigquerys_own_unpositioned_refusal() {
-    // the resolver accepts all of these — ARRAY and STRUCT support grouping under BigQuery's
-    // feature set — and the refusal is BigQuery's own post-resolver one, unpositioned, naming the
-    // first offending column's outer kind and nothing else. Every reply above is the live service's
-    // for that exact statement (dry runs 2026-08-01)
+fn a_composite_set_operation_column_is_refused_unpositioned() {
+    // the resolver accepts these; BigQuery's post-resolver refusal names the first offending
+    // column's outer kind, and the ALL-quantifier refusal answers before it
     assert_service_replies(&[
         (
             "SELECT [1] UNION DISTINCT SELECT [2]",
@@ -194,15 +174,6 @@ fn a_composite_set_operation_column_is_bigquerys_own_unpositioned_refusal() {
             "SELECT EXISTS(SELECT [1] INTERSECT DISTINCT SELECT [1])",
             "Type ARRAY is not supported in INTERSECT DISTINCT or EXCEPT DISTINCT operation",
         ),
-    ]);
-    assert_resolves(&[
-        "SELECT [1] UNION ALL SELECT [2]",
-        "SELECT STRUCT(1 AS a) UNION ALL SELECT STRUCT(2 AS a)",
-        "SELECT [1] AS x UNION ALL BY NAME SELECT [2] AS x",
-    ]);
-    // the ALL-quantifier refusal is reached first, so the composite one never states a phrase for
-    // EXCEPT ALL or INTERSECT ALL (dry runs 2026-08-01)
-    assert_service_replies(&[
         (
             "SELECT [1] EXCEPT ALL SELECT [2]",
             "EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.",
@@ -212,13 +183,15 @@ fn a_composite_set_operation_column_is_bigquerys_own_unpositioned_refusal() {
             "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.",
         ),
     ]);
+    assert_resolves(&[
+        "SELECT [1] UNION ALL SELECT [2]",
+        "SELECT STRUCT(1 AS a) UNION ALL SELECT STRUCT(2 AS a)",
+        "SELECT [1] AS x UNION ALL BY NAME SELECT [2] AS x",
+    ]);
 }
 
 #[test]
 fn a_case_value_operand_must_support_equality() {
-    // the value operand must support equality, so the position is that operand and the spelling is
-    // the short type name. Each reply is the live service's for that exact statement (dry runs
-    // 2026-08-01)
     assert_service_replies(&[
         (
             "SELECT CASE [1] WHEN [1] THEN 1 END",
@@ -242,18 +215,13 @@ fn a_case_value_operand_must_support_equality() {
             "Argument 1 to CASE must support equality; Type ARRAY<GEOGRAPHY> does not at [1:13]",
         ),
     ]);
-    analyzed("SELECT CASE STRUCT(1 AS a) WHEN STRUCT(1 AS a) THEN 1 END");
+    assert_resolves(&["SELECT CASE STRUCT(1 AS a) WHEN STRUCT(1 AS a) THEN 1 END"]);
 }
 
 #[test]
-fn a_window_partition_by_a_composite_column_is_bigquerys_own_refusal() {
-    // two layers again: the last two rows are the positioned partitioning gate, which an ARRAY or
-    // STRUCT of partitionable elements passes, and the rest are BigQuery's own unpositioned refusal
-    // of the composite kinds it lets through — the two spellings differ, `is unsupported` against
-    // `is not allowed`. The rows after the plain `OVER (PARTITION BY ...)` ones are the other slots
-    // that refusal reaches: a named window, QUALIFY, a subquery, a second partitioning expression
-    // (the service names the *offending* one) and MATCH_RECOGNIZE. Each reply is the live service's
-    // for that exact statement (dry runs 2026-08-01)
+fn partitioning_by_a_composite_column_is_refused() {
+    // the positioned resolver gate (the last two rows) lets an ARRAY or STRUCT of partitionable
+    // elements through to BigQuery's own unpositioned refusal, which names the offending expression
     assert_service_replies(&[
         (
             "SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [1] AS x)",
@@ -309,8 +277,10 @@ fn a_window_partition_by_a_composite_column_is_bigquerys_own_refusal() {
                  at [1:36]",
         ),
     ]);
-    analyzed("SELECT COUNT(*) OVER (ORDER BY x) FROM (SELECT 1 AS x)");
-    analyzed("SELECT 1 FROM (SELECT [1] AS x) WINDOW w AS (PARTITION BY x)");
+    assert_resolves(&[
+        "SELECT COUNT(*) OVER (ORDER BY x) FROM (SELECT 1 AS x)",
+        "SELECT 1 FROM (SELECT [1] AS x) WINDOW w AS (PARTITION BY x)",
+    ]);
 }
 
 #[test]
@@ -323,11 +293,11 @@ fn select_distinct_and_group_by_admit_arrays_and_structs() {
         "SELECT DISTINCT arr FROM nested",
         "SELECT x FROM (SELECT [1] AS x) GROUP BY x",
     ]);
-    // SELECT DISTINCT is the grouping gate and nothing more: the service accepts `SELECT DISTINCT s
-    // FROM UNNEST([STRUCT(1 AS x)]) AS s` outright, so a composite of groupable parts is no reason
-    // to refuse. The two above it does refuse, with these words at [1:17] (dry runs 2026-08-01) —
-    // the select-list item
     assert_service_replies(&[
+        (
+            "SELECT DISTINCT s FROM UNNEST([STRUCT(1 AS x)]) AS s",
+            ACCEPTED_OUTRIGHT,
+        ),
         (
             "SELECT DISTINCT x FROM (SELECT CAST(NULL AS GEOGRAPHY) AS x)",
             "Column x of type GEOGRAPHY cannot be used in SELECT DISTINCT at [1:17]",
@@ -342,10 +312,7 @@ fn select_distinct_and_group_by_admit_arrays_and_structs() {
 
 #[test]
 fn the_composite_grouping_refusals_stand_in_the_measured_order() {
-    // these are the orderings a flat sequence of whole-tree passes can express, each the live
-    // service's answer to that exact statement (dry runs 2026-08-01 and 2026-08-07): both
-    // violations sit in one query block, so the winner is a rule priority rather than a position in
-    // the tree
+    // both violations sit in one query block, so a rule priority picks the winner
     assert_service_replies(&[
         (
             "SELECT COLLATE('a','binary') AS c, ([1] IS DISTINCT FROM [2]) AS b",
@@ -388,11 +355,10 @@ fn the_composite_grouping_refusals_stand_in_the_measured_order() {
 }
 
 #[test]
-fn the_innermost_query_blocks_violation_is_the_services_answer_and_not_this_passs() {
-    // the service's answer to that exact statement (dry runs 2026-08-01 and 2026-08-02), and this
-    // pass's too. The first three are the innermost block's violation; the fourth is the counter-
-    // example that keeps `innermost` from being a rule to implement — TABLESAMPLE sits in the
-    // *outer* block and still wins
+fn nested_query_block_violations_answer_by_rule_priority() {
+    // BigQuery answers the innermost query block's violation, except that TABLESAMPLE in an
+    // outer block still wins. Whole-tree passes cannot express that: the same two families swap
+    // places when their depths swap, so closing the divergences needs per-query-block validation
     assert_service_replies(&[
         (
             "SELECT COLLATE('a','binary') AS c FROM (SELECT [1] AS x UNION DISTINCT \
@@ -420,231 +386,214 @@ fn the_innermost_query_blocks_violation_is_the_services_answer_and_not_this_pass
             "Type ARRAY is not supported in UNION DISTINCT operation",
         ),
     ]);
-
-    for (sql, service, ours) in [
+    assert_diverging_replies(&[
         (
             "SELECT [1] AS x FROM (SELECT COLLATE('a','binary') AS c) UNION DISTINCT \
              SELECT [2] AS x",
-            "Collation 'binary' in collate function is not supported.",
             "Type ARRAY is not supported in UNION DISTINCT operation",
+            "Collation 'binary' in collate function is not supported.",
         ),
         (
             "SELECT [1] AS x FROM (SELECT COUNT(DISTINCT z) AS n FROM (SELECT [1] AS z)) \
              UNION DISTINCT SELECT [2] AS x",
-            "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
             "Type ARRAY is not supported in UNION DISTINCT operation",
+            "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
         ),
         (
             "SELECT COUNT(DISTINCT x) AS n FROM (SELECT [1] AS x), \
              (SELECT ([1] IS DISTINCT FROM [2]) AS b)",
-            "IS DISTINCT FROM can't be used with arguments of type ARRAY",
             "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
+            "IS DISTINCT FROM can't be used with arguments of type ARRAY",
         ),
         (
             "SELECT COUNT(DISTINCT y) FROM (SELECT [1] AS y), \
              (SELECT COUNT(*) OVER (PARTITION BY z) AS c FROM (SELECT [1] AS z))",
-            "Partitioning by expressions of type ARRAY is unsupported",
             "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
+            "Partitioning by expressions of type ARRAY is unsupported",
         ),
         (
             "SELECT COLLATE('a','binary') AS c FROM (SELECT COUNT(*) OVER (PARTITION BY x) \
              AS n FROM (SELECT [1] AS x))",
-            "Partitioning by expressions of type ARRAY is unsupported",
             "Collation 'binary' in collate function is not supported.",
+            "Partitioning by expressions of type ARRAY is unsupported",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS a, [1] AS b \
              UNION DISTINCT SELECT true AS a, [2] AS b",
-            "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.",
             "Type ARRAY is not supported in UNION DISTINCT operation",
+            "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS y \
              FROM (SELECT COLLATE('a','binary') AS c)",
-            "Collation 'binary' in collate function is not supported.",
             "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.",
+            "Collation 'binary' in collate function is not supported.",
         ),
         (
             "SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a, [STRUCT(1 AS b)] AS c \
              FROM UNNEST([1, 2]) x UNION DISTINCT SELECT [1], [STRUCT(2 AS b)]",
-            "NULLS LAST not supported with ascending sort order in aggregate functions.",
             "Type ARRAY is not supported in UNION DISTINCT operation",
+            "NULLS LAST not supported with ascending sort order in aggregate functions.",
         ),
-    ] {
-        let got = err(sql).bigquery_string();
-        assert_ne!(
-            service, ours,
-            "a row here claims a divergence, so the two answers must differ: {sql}"
-        );
-        assert_eq!(
-            got, ours,
-            "the service answers `{service}` here — the *innermost* query block's violation, \
-             whichever family it belongs to (dry runs 2026-08-01, 2026-08-02 and 2026-08-07) — and \
-             this port answers `{ours}`, the first rule `product/post_resolver/validate` reaches. \
-             Both reject, and no reordering of whole-tree passes closes it: the same two families \
-             swap places when their depths swap. Closing it needs `validate` to run per query \
-             block. {sql}"
-        );
-    }
+    ]);
 }
 
 #[test]
-fn the_array_is_distinct_element_types_split_into_two_refusal_families() {
-    const UNGROUPABLE: &str = "ARRAY_IS_DISTINCT cannot be used on argument of type";
-    const NO_GROUPING: &str = "because the array's element type does not support grouping";
-    const UNSUPPORTED: &str = "is not supported by ARRAY_IS_DISTINCT function.";
-    let ungroupable = |spelled: &str, column: u32| {
-        format!("{UNGROUPABLE} {spelled} {NO_GROUPING} at [1:{column}]")
-    };
-    let unsupported = |spelled: &str| format!("Type {spelled} {UNSUPPORTED}");
-    #[rustfmt::skip]
+fn array_is_distinct_refuses_element_types_in_two_families() {
+    // the positioned resolver gate refuses an element type that cannot group, even where the
+    // unpositioned post-resolver rule (spelling FLOAT64 as DOUBLE) also applies, and whichever
+    // select item comes first; a function body defers the unpositioned rule, as a view body does
     assert_service_replies(&[
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BOOL>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRING>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BYTES>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<NUMERIC>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BIGNUMERIC>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<DATE>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<DATETIME>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIME>))", ACCEPTED_OUTRIGHT),
-        ("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIMESTAMP>))", ACCEPTED_OUTRIGHT),
-    ]);
-    for (sql, spelled) in [
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BOOL>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRING>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BYTES>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<NUMERIC>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BIGNUMERIC>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<DATE>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<DATETIME>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIME>))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIMESTAMP>))",
+            ACCEPTED_OUTRIGHT,
+        ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>))",
-            "ARRAY<DOUBLE>",
+            "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.",
         ),
-        ("SELECT ARRAY_IS_DISTINCT([1.0])", "ARRAY<DOUBLE>"),
+        (
+            "SELECT ARRAY_IS_DISTINCT([1.0])",
+            "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.",
+        ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<INTERVAL>))",
-            "ARRAY<INTERVAL>",
+            "Type ARRAY<INTERVAL> is not supported by ARRAY_IS_DISTINCT function.",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT([INTERVAL 1 DAY])",
-            "ARRAY<INTERVAL>",
+            "Type ARRAY<INTERVAL> is not supported by ARRAY_IS_DISTINCT function.",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>))",
-            "ARRAY<STRUCT<x INT64>>",
+            "Type ARRAY<STRUCT<x INT64>> is not supported by ARRAY_IS_DISTINCT function.",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x FLOAT64>>))",
-            "ARRAY<STRUCT<x DOUBLE>>",
+            "Type ARRAY<STRUCT<x DOUBLE>> is not supported by ARRAY_IS_DISTINCT function.",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<i INTERVAL>>))",
-            "ARRAY<STRUCT<i INTERVAL>>",
+            "Type ARRAY<STRUCT<i INTERVAL>> is not supported by ARRAY_IS_DISTINCT function.",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<a ARRAY<INT64>>>))",
-            "ARRAY<STRUCT<a ARRAY<INT64>>>",
+            "Type ARRAY<STRUCT<a ARRAY<INT64>>> is not supported by ARRAY_IS_DISTINCT function.",
         ),
-    ] {
-        assert_eq!(
-            err(sql).bigquery_string(),
-            unsupported(spelled),
-            "an unpositioned sentence, so BigQuery's own post-resolver validator and not a \
-             resolver gate: it spells the type the internal way (DOUBLE, not FLOAT64) and names \
-             the whole array rather than the element. Dry runs 2026-07-28 and 2026-08-02 against \
-             bigquerytest-503519. {sql}"
-        );
-    }
-    for (sql, spelled) in [
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>))",
-            "ARRAY<GEOGRAPHY>",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because \
+             the array's element type does not support grouping at [1:8]",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<JSON>))",
-            "ARRAY<JSON>",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<JSON> because \
+             the array's element type does not support grouping at [1:8]",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<g GEOGRAPHY>>))",
-            "ARRAY<STRUCT<g GEOGRAPHY>>",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<STRUCT<g GEOGRAPHY>> \
+             because the array's element type does not support grouping at [1:8]",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<j JSON>>))",
-            "ARRAY<STRUCT<j JSON>>",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<STRUCT<j JSON>> \
+             because the array's element type does not support grouping at [1:8]",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<s STRUCT<g GEOGRAPHY>>>))",
-            "ARRAY<STRUCT<s STRUCT<g GEOGRAPHY>>>",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type \
+             ARRAY<STRUCT<s STRUCT<g GEOGRAPHY>>> because the array's element type does not \
+             support grouping at [1:8]",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<a ARRAY<GEOGRAPHY>>>))",
-            "ARRAY<STRUCT<a ARRAY<GEOGRAPHY>>>",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type \
+             ARRAY<STRUCT<a ARRAY<GEOGRAPHY>>> because the array's element type does not \
+             support grouping at [1:8]",
         ),
-    ] {
-        assert_eq!(
-            err(sql).bigquery_string(),
-            ungroupable(spelled, 8),
-            "a positioned sentence, so a resolver gate `analyzer/` owns: an element type that does \
-             not support grouping outranks the unpositioned rule even where both apply, which is \
-             what the two STRUCT rows measure. Dry runs 2026-07-28 and 2026-08-02. {sql}"
-        );
-    }
-    assert_eq!(
-        err(
+        (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>)), \
-             ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>))"
-        )
-        .bigquery_string(),
-        ungroupable("ARRAY<GEOGRAPHY>", 65),
-        "the second select item's resolver gate, not the first item's unpositioned refusal: every \
-         positioned gate in the statement runs before the post-resolver pass does, whatever order \
-         the items are written in. Dry run 2026-08-02",
-    );
-    assert_eq!(
-        err("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)), \
-             ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>))")
-        .bigquery_string(),
-        ungroupable("ARRAY<GEOGRAPHY>", 8),
-        "the same pair written the other way round answers the same gate at the other \
-         position. Dry run 2026-08-02",
-    );
-    assert_eq!(
-        err("SELECT ARRAY_IS_DISTINCT(range_arr) FROM RangeArrayTable").bigquery_string(),
-        "Array of element type RANGE is not supported by ARRAY_IS_DISTINCT",
-        "a RANGE element gets its own unpositioned sentence, which names the element rather than \
-         the array, spells it unparameterised, and ends without a full stop. Measured as `SELECT \
-         ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<RANGE<DATE>>))` -> `Array of element type RANGE is \
-         not supported by ARRAY_IS_DISTINCT` (dry run 2026-08-02); a catalog column stands in for \
-         the cast because `ARRAY<RANGE<DATE>>` is not a type name this port writes yet",
-    );
-    assert_eq!(
-        err("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT32>))").bigquery_string(),
-        "Type not found: FLOAT32 at [1:45]",
-        "why the refused set has a FLOAT64 arm and no FLOAT32 one: BigQuery has no such type \
-         name (dry run 2026-08-02), so no expression of the dialect this port implements can \
-         reach that arm and nothing could measure what the service would say about it",
-    );
-    assert_eq!(
-        err("SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<ARRAY<INT64>>))").bigquery_string(),
-        "Arrays of arrays are not supported at [1:39]",
-        "the other element type the rule never meets, refused while the type is being built \
-         rather than by either family. Dry run 2026-08-02",
-    );
-    for sql in [
-        "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
-         (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)))",
-        "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
-         (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>)))",
-        "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
-         (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<INTERVAL>)))",
-        "CREATE TABLE FUNCTION sq_scratch.zz_aid_tf() AS SELECT \
-         ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
-    ] {
-        let stmt = analyze(sql, &catalog())
-            .unwrap_or_else(|e| {
-                panic!(
-                    "a function body carries the unpositioned refusal no further than a stored \
-                     view body does: dry runs 2026-08-02 accept all four outright, while `CREATE \
-                     FUNCTION sq_scratch.zz_aid_f() AS (ARRAY_IS_DISTINCT(CAST(NULL AS \
-                     ARRAY<GEOGRAPHY>)))` still answers the positioned grouping gate at [1:43]. \
-                     `{sql}` answered {e}"
-                )
-            })
-            .into_statement();
-        assert_well_formed(sql, &stmt);
-    }
+             ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>))",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because \
+             the array's element type does not support grouping at [1:65]",
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)), \
+             ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>))",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because \
+             the array's element type does not support grouping at [1:8]",
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<RANGE<DATE>>))",
+            "Array of element type RANGE is not supported by ARRAY_IS_DISTINCT",
+        ),
+        // BigQuery has no FLOAT32 type name, so the refused set needs no FLOAT32 arm
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT32>))",
+            "Type not found: FLOAT32 at [1:45]",
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<ARRAY<INT64>>))",
+            "Arrays of arrays are not supported at [1:39]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
+             (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
+             (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>)))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
+             (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<INTERVAL>)))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_aid_tf() AS SELECT \
+             ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
+             (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)))",
+            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because \
+             the array's element type does not support grouping at [1:43]",
+        ),
+    ]);
 }
