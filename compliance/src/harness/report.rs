@@ -105,6 +105,16 @@ pub fn group_total<K, G: Ord>(
         .map_or(0, |rows| rows.iter().map(|(_, count)| count).sum())
 }
 
+/// Writes one `count  name` row per entry, the way every tally lists its counts.
+pub fn count_rows<K: std::fmt::Display>(
+    out: &mut String,
+    rows: impl IntoIterator<Item = (K, usize)>,
+) {
+    for (name, count) in rows {
+        out.push_str(&format!("    {count:>5}  {name}\n"));
+    }
+}
+
 pub fn ranked_counts<K: Ord>(counts: &std::collections::BTreeMap<K, usize>) -> Vec<(&K, usize)> {
     let mut rows: Vec<_> = counts.iter().map(|(name, count)| (name, *count)).collect();
     rows.sort_by(|(name_a, count_a), (name_b, count_b)| {
@@ -129,9 +139,10 @@ pub fn fail_by_reason<R: Copy>(
             "  FAIL {:>5} {heading}, by reason:\n",
             group_total(groups, reach),
         ));
-        for (reason, count) in rows {
-            out.push_str(&format!("    {count:>5}  {}\n", label(*reason)));
-        }
+        count_rows(
+            out,
+            rows.iter().map(|&(reason, count)| (label(reason), count)),
+        );
     }
 }
 

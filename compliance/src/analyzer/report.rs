@@ -1,7 +1,7 @@
 use crate::analyzer::Run;
 use crate::analyzer::outcome::{Reach, Reason};
 use crate::harness::report::{
-    fail_by_reason, golden_detail, group_counts, group_total, percent, ranked_counts,
+    count_rows, fail_by_reason, golden_detail, group_counts, group_total, percent, ranked_counts,
 };
 
 const RANKED_ROWS: usize = 15;
@@ -9,9 +9,7 @@ const RANKED_ROWS: usize = 15;
 fn ranked(out: &mut String, heading: &str, counts: &std::collections::BTreeMap<String, usize>) {
     out.push_str(heading);
     let rows = ranked_counts(counts);
-    for (name, count) in rows.iter().take(RANKED_ROWS) {
-        out.push_str(&format!("    {count:>5}  {name}\n"));
-    }
+    count_rows(out, rows.iter().take(RANKED_ROWS).copied());
     if rows.len() > RANKED_ROWS {
         out.push_str(&format!("    … and {} more\n", rows.len() - RANKED_ROWS));
     }
@@ -66,9 +64,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
             "  {override_total} BigQuery overrides (`passing(override)` in \
              compliance/data/analyzer/cases.txt), by reason:\n",
         ));
-        for (bucket, count) in ranked_counts(&run.override_buckets) {
-            report.push_str(&format!("    {count:>5}  {bucket}\n"));
-        }
+        count_rows(&mut report, ranked_counts(&run.override_buckets));
     }
     if !run.comparisons_under_lacking_features.is_empty() {
         let named = ranked_counts(&run.comparisons_under_lacking_features);
@@ -77,9 +73,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
              Configuration differences alone do not establish the cause of a mismatch:\n",
             run.comparisons,
         ));
-        for (name, count) in named {
-            report.push_str(&format!("    {count:>5}  {name}\n"));
-        }
+        count_rows(&mut report, named);
     }
     if !run.syntax_verdicts.accepted_by_bigquery.is_empty() {
         report.push_str(&format!(
@@ -128,11 +122,8 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
             let msg = run.evaluations[&case.key()].actual.clone();
             *per_msg.entry(msg).or_insert(0) += 1;
         }
-        let rows = ranked_counts(&per_msg);
         report.push_str("\n  BY MESSAGE:\n");
-        for (name, count) in rows.iter().take(120) {
-            report.push_str(&format!("    {count:>5}  {name}\n"));
-        }
+        count_rows(&mut report, ranked_counts(&per_msg).into_iter().take(120));
     }
     if let Ok(filter) = std::env::var("ANALYZER_GOLDEN_BY_FILE") {
         let mut per_file: std::collections::BTreeMap<String, usize> = Default::default();

@@ -1,6 +1,6 @@
 use crate::harness::report::{
-    detail_limit, fail_by_reason, golden_detail, group_counts, group_total, keys, percent,
-    ranked_counts, some_of,
+    count_rows, detail_limit, fail_by_reason, golden_detail, group_counts, group_total, keys,
+    percent, ranked_counts, some_of,
 };
 use crate::parser::Run;
 use crate::parser::expectations::Override;
@@ -70,10 +70,7 @@ fn self_judged(
     for bucket in cases.values() {
         *buckets.entry(bucket.as_str()).or_insert(0) += 1;
     }
-    let ranked = ranked_counts(&buckets);
-    for (bucket, count) in ranked {
-        report.push_str(&format!("    {count:>5}  {bucket}\n"));
-    }
+    count_rows(report, ranked_counts(&buckets));
 }
 
 pub fn summary(run: &Run, dir: &std::path::Path) -> String {
@@ -163,10 +160,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
             .filter(|e| e.is_committed_row())
             .count(),
     ));
-    let ranked = ranked_counts(&run.override_buckets);
-    for (bucket, count) in ranked {
-        report.push_str(&format!("    {count:>5}  {bucket}\n"));
-    }
+    count_rows(&mut report, ranked_counts(&run.override_buckets));
     if !run.self_contradicting.is_empty() {
         report.push_str(&format!(
             "    ({} unexpectedly match upstream; see override validation below)\n",
@@ -179,11 +173,8 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         for case in run.cases_with_reason(&filter) {
             *per_file.entry(case.file.as_str()).or_insert(0) += 1;
         }
-        let ranked = ranked_counts(&per_file);
         report.push_str(&format!("\n  PARSER_GOLDEN_BY_FILE={filter:?}, by file:\n"));
-        for (file, count) in ranked {
-            report.push_str(&format!("    {count:>5}  {file}\n"));
-        }
+        count_rows(&mut report, ranked_counts(&per_file));
     }
     if let Ok(filter) = std::env::var("PARSER_GOLDEN_BY_BUCKET") {
         let limit = detail_limit("PARSER_GOLDEN_BY_BUCKET_LIMIT");
