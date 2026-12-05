@@ -34,8 +34,11 @@ QueryStmt
 #[test]
 fn pipe_call_written_arguments_cannot_resolve_input_columns() {
     use bigquerysql::{
-        Column, SimpleCatalog, SimpleTable, SimpleTableValuedFunction, TableValuedFunctionArgument,
-        TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature, Type,
+        Column, SimpleCatalog, SimpleTable, Type,
+        catalog::{
+            SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+            TableValuedFunctionResult, TableValuedFunctionSignature,
+        },
     };
     let out = || vec![Column::new("out", Type::Int64)];
     let catalog = SimpleCatalog::new()

@@ -154,7 +154,7 @@ pub(crate) fn read_a_location_before_analysis(
         ));
     };
     match &*value {
-        r::Value::String(text) if crate::canonical_location(text).is_none() => {
+        r::Value::String(text) if crate::service::location::canonical_location(text).is_none() => {
             Err(Error::product_restriction(
                 Some(Span::new(stmt.span.start, stmt.span.start)),
                 invalid_location(text),

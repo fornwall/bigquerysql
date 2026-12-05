@@ -208,7 +208,9 @@ fn named_geography_overloads_store_arguments_in_signature_order() {
                 return None;
             };
             (*function
-                == bigquerysql::Function::Builtin(bigquerysql::BuiltinFunction::StGeogfromwkb))
+                == bigquerysql::resolved::Function::Builtin(
+                    bigquerysql::resolved::BuiltinFunction::StGeogfromwkb,
+                ))
             .then_some((args, signature))
         })
         .unwrap();
@@ -241,7 +243,7 @@ fn named_geography_overloads_store_arguments_in_signature_order() {
 
 #[test]
 fn geography_optional_defaults_are_materialized_only_for_the_selected_signature() {
-    use bigquerysql::BuiltinFunction as B;
+    use bigquerysql::resolved::BuiltinFunction as B;
     for (sql, builtin, skip, expected) in [
         (
             "SELECT S2_CELLIDFROMPOINT(NULL)",
@@ -340,7 +342,8 @@ fn geography_optional_defaults_are_materialized_only_for_the_selected_signature(
                 else {
                     return None;
                 };
-                (*function == bigquerysql::Function::Builtin(builtin)).then_some((args, signature))
+                (*function == bigquerysql::resolved::Function::Builtin(builtin))
+                    .then_some((args, signature))
             })
             .unwrap();
         let actual = args[skip..]

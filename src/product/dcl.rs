@@ -60,9 +60,9 @@ pub(crate) fn statement_type(
     })
 }
 
-pub const DCL_OBJECT_TYPE_IS_REQUIRED: &str = "object_type is required, but missing";
+pub(crate) const DCL_OBJECT_TYPE_IS_REQUIRED: &str = "object_type is required, but missing";
 
-pub const INVALID_DCL_OBJECT_TYPE: &str = "Invalid object type for ";
+pub(crate) const INVALID_DCL_OBJECT_TYPE: &str = "Invalid object type for ";
 
 pub(crate) fn invalid_object_type(object_type: &[&str], verb: DclVerb) -> String {
     format!(

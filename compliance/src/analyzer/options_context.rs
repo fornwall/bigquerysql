@@ -178,7 +178,7 @@ fn statement_kind_filter(case: &Case, evaluation: &Evaluation) -> Option<String>
     if position != Some("1:1")
         || kind.is_empty()
         || !kind.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        || !kind.ends_with("Stmt") && !bigquerysql::analyzes_statement_kind(kind)
+        || !kind.ends_with("Stmt") && !bigquerysql::dialect::analyzes_statement_kind(kind)
     {
         return None;
     }

@@ -52,7 +52,7 @@ impl Default for AnalyzeOptions {
 }
 
 impl AnalyzeOptions {
-    /// Defers procedure option checks to [`crate::validate_procedure_options`].
+    /// Defers procedure option checks to [`crate::service::validate_procedure_options`].
     #[must_use]
     pub fn with_deferred_procedure_options(mut self, deferred: bool) -> Self {
         self.deferred_procedure_options = deferred;

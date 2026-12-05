@@ -16,11 +16,14 @@ use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_st
 use crate::reference::parameters;
 use bigquerysql as fe;
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Error, ParsedIn, QueryParameters, TemporaryTableHolder, Type,
-    to_identifier_literal,
+    AnalyzeOptions, Catalog, Error, ParsedIn, QueryParameters, Type,
+    encoding::literal::to_identifier_literal, service::session::TemporaryTableHolder,
 };
 #[cfg(test)]
-use bigquerysql::{EnumType, EnumValue, SimpleCatalog};
+use bigquerysql::{
+    SimpleCatalog,
+    types::{EnumType, EnumValue},
+};
 
 fn options_for(case: &Case) -> AnalyzeOptions {
     AnalyzeOptions::default()
@@ -82,7 +85,7 @@ fn analyze_type_text(sql: &str, catalog: &dyn Catalog) -> Result<fe::AnalyzedTyp
 fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
     let options = options_for(case);
     let mut rendered: Vec<String> = Vec::new();
-    for analysis in fe::analyze_statements_with(&case.sql, catalog, &options) {
+    for analysis in fe::analyze_statements(&case.sql, catalog, &options) {
         let answer = analysis.map(|analysis| render(&analysis, &case.sql));
         match answer {
             Ok(dump) => rendered.push(dump.trim_end_matches('\n').to_string()),
@@ -136,17 +139,17 @@ fn type_name_string(analyzed: &fe::AnalyzedType) -> String {
 
 fn type_with_modifiers_string(
     ty: &Type,
-    parameters: &fe::TypeParameterTree,
-    collation: &fe::Collation,
+    parameters: &fe::types::TypeParameterTree,
+    collation: &fe::types::Collation,
 ) -> String {
     let child = |ty: &Type, index: usize| {
-        let empty = fe::TypeParameterTree::default();
+        let empty = fe::types::TypeParameterTree::default();
         let parameters = parameters.children.get(index).unwrap_or(&empty);
         let collation = match collation {
-            fe::Collation::Children(children) => children.get(index),
+            fe::types::Collation::Children(children) => children.get(index),
             _ => None,
         }
-        .unwrap_or(&fe::Collation::Unspecified);
+        .unwrap_or(&fe::types::Collation::Unspecified);
         type_with_modifiers_string(ty, parameters, collation)
     };
     let mut out = match ty {
@@ -173,11 +176,11 @@ fn type_with_modifiers_string(
         ty => ty.to_string(),
     };
     match parameters.parameters {
-        fe::TypeParameters::Unwritten => {}
-        fe::TypeParameters::StringLength(length) => {
+        fe::types::TypeParameters::Unwritten => {}
+        fe::types::TypeParameters::StringLength(length) => {
             out.push_str(&format!("({})", parameter_bound_string(length)));
         }
-        fe::TypeParameters::NumericDigits { precision, scale } => {
+        fe::types::TypeParameters::NumericDigits { precision, scale } => {
             out.push_str(&format!("({}, {scale})", parameter_bound_string(precision)));
         }
     }
@@ -187,15 +190,15 @@ fn type_with_modifiers_string(
     out
 }
 
-fn parameter_bound_string(bound: fe::ParameterBound) -> String {
+fn parameter_bound_string(bound: fe::types::ParameterBound) -> String {
     match bound {
-        fe::ParameterBound::Written(value) => value.to_string(),
-        fe::ParameterBound::MaxKeyword => "MAX".to_string(),
+        fe::types::ParameterBound::Written(value) => value.to_string(),
+        fe::types::ParameterBound::MaxKeyword => "MAX".to_string(),
     }
 }
 
 fn type_modifiers_string(analyzed: &fe::AnalyzedType) -> String {
-    fn parameters_string(parameters: &fe::TypeParameterTree) -> Option<String> {
+    fn parameters_string(parameters: &fe::types::TypeParameterTree) -> Option<String> {
         if parameters.children.is_empty() {
             parameters.parameters.debug_string()
         } else {

@@ -1,7 +1,7 @@
 use super::{catalog, err, udf_stub::StubFunction};
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
-    UserDefinedFunctionSignature,
+    catalog::UserDefinedFunctionSignature,
 };
 use bigquerysql::{analyze, analyze_with};
 

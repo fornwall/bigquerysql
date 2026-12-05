@@ -1,6 +1,6 @@
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
-use bigquerysql::{CatalogError, Column, Type, analyze};
+use bigquerysql::{Column, Type, analyze, catalog::CatalogError};
 
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use crate::well_formed::assert_well_formed;

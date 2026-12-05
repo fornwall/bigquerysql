@@ -1,4 +1,4 @@
-use bigquerysql::{StatementType, parse, parse_script};
+use bigquerysql::{parse, parse_script, service::StatementType};
 
 fn statement_type(sql: &str) -> Option<StatementType> {
     parse(sql).expect("should parse").kind.statement_type()

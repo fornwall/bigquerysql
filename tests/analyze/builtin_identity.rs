@@ -5,9 +5,13 @@ use bigquerysql::analyze;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::resolved::{self, ErrorMode};
 use bigquerysql::{
-    AnalysisKind, ArgumentCardinality as Cardinality, BuiltinFunction, Catalog, Column, ErrorKind,
-    Function, FunctionKind, SimpleCatalog, SimpleTable, StructField, Type, UserDefinedArgumentInfo,
-    UserDefinedArgumentType, UserDefinedFunction, UserDefinedFunctionSignature,
+    AnalysisKind, Catalog, Column, ErrorKind, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
+        UserDefinedFunctionSignature,
+    },
+    resolved::{ArgumentCardinality as Cardinality, BuiltinFunction, Function, FunctionKind},
+    types::StructField,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

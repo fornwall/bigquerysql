@@ -364,7 +364,7 @@ impl Analyzer<'_> {
         let mut pseudo_column_list = Vec::new();
         if a_partitioning_clause_of_a_table_that_writes_its_own_schema {
             let producer: Arc<str> = table_name.as_str().into();
-            for declared in crate::DdlPseudoColumn::ALL {
+            for declared in crate::service::resource::DdlPseudoColumn::ALL {
                 pseudo_column_list.push(self.new_column(
                     Arc::clone(&producer),
                     declared.name().to_ascii_lowercase(),
@@ -496,11 +496,10 @@ impl Analyzer<'_> {
             return Ok(());
         }
         match self.analyze_options.temporary_table_holder() {
-            crate::TemporaryTableHolder::ScriptOrSession => Ok(()),
-            crate::TemporaryTableHolder::NoneForALoneStatement => Err(Error::product_restriction(
-                None,
-                CREATE_TEMPORARY_TABLE_NEEDS_A_SCRIPT_OR_SESSION,
-            )),
+            crate::service::session::TemporaryTableHolder::ScriptOrSession => Ok(()),
+            crate::service::session::TemporaryTableHolder::NoneForALoneStatement => Err(
+                Error::product_restriction(None, CREATE_TEMPORARY_TABLE_NEEDS_A_SCRIPT_OR_SESSION),
+            ),
         }
     }
 }

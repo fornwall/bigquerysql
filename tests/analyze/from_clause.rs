@@ -746,7 +746,7 @@ fn group_rows_is_refused_with_all_three_of_upstreams_sentences() {
 
 #[test]
 fn a_catalog_value_tables_range_variable_is_the_value_itself() {
-    use bigquerysql::{Column, SimpleCatalog, SimpleTable, StructField, Type};
+    use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
     let catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new("ints", vec![Column::new("value", Type::Int64)]).value_table())
         .with_table(

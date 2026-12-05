@@ -1,10 +1,11 @@
 #![no_main]
 
-use libfuzzer_sys::fuzz_target;
 use bigquerysql::ast::visit::Visitable;
 use bigquerysql::{
-    Error, parse, parse_expression, parse_script, parse_type, script_statements, statements,
+    Error, parse, parse_expression, parse_script, parse_script_statements, parse_statements,
+    parse_type,
 };
+use libfuzzer_sys::fuzz_target;
 
 fn consume_error(error: &Error, sql: &str) {
     let _ = error.to_string();
@@ -47,13 +48,13 @@ fuzz_target!(|sql: &str| {
         Err(error) => consume_error(&error, sql),
     }
 
-    for result in statements(sql) {
+    for result in parse_statements(sql) {
         match result {
             Ok(statement) => consume_tree(&statement, sql),
             Err(error) => consume_error(&error, sql),
         }
     }
-    for result in script_statements(sql) {
+    for result in parse_script_statements(sql) {
         match result {
             Ok(statement) => consume_tree(&statement, sql),
             Err(error) => consume_error(&error, sql),

@@ -1,5 +1,5 @@
 use bigquerysql::{
-    parse, parse_expression, parse_script, parse_type, script_statements, statements,
+    parse, parse_expression, parse_script, parse_script_statements, parse_statements, parse_type,
 };
 
 const CONTEXTS: &[&str] = &[
@@ -92,8 +92,8 @@ fn through_every_entry_point(sql: &str) {
     let _ = parse_script(sql);
     let _ = parse_expression(sql);
     let _ = parse_type(sql);
-    let _ = statements(sql).count();
-    let _ = script_statements(sql).count();
+    let _ = parse_statements(sql).count();
+    let _ = parse_script_statements(sql).count();
 }
 
 #[test]

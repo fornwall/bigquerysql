@@ -6,10 +6,10 @@ pub(crate) const UNDECLARED: &str = "UNDECLARED";
 
 pub(crate) const EMPTY_DEFINITION_BODY: &str = "Empty definition body";
 
-pub const A_TEMPORARY_FUNCTION_RUNS_JS_OR_PYTHON: &str =
+pub(crate) const A_TEMPORARY_FUNCTION_RUNS_JS_OR_PYTHON: &str =
     "Only 'js' or 'python' is supported as the 'language' for CREATE [TEMP] FUNCTION.";
 
-pub const A_TEMPORARY_PYTHON_FUNCTION_IS_NOT_SUPPORTED: &str =
+pub(crate) const A_TEMPORARY_PYTHON_FUNCTION_IS_NOT_SUPPORTED: &str =
     "CREATE TEMP FUNCTION with language \"python\" is not supported";
 
 pub(crate) fn checks_library_while_resolving(language: &str) -> bool {

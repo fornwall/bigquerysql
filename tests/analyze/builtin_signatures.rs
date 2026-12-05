@@ -33,7 +33,7 @@ fn analyzed(sql: &str) -> r::Statement {
 }
 
 fn call_shape(sql: &str) -> String {
-    fn shape(function: &bigquerysql::Function, args: &[r::Expr], ty: &Type) -> String {
+    fn shape(function: &bigquerysql::resolved::Function, args: &[r::Expr], ty: &Type) -> String {
         format!(
             "{function}({}) -> {ty}",
             args.iter()
@@ -1712,7 +1712,7 @@ fn max_by_and_min_by_list_one_two_argument_signature() {
 
 #[test]
 fn no_registered_builtin_name_is_reported_as_not_found() {
-    for builtin in bigquerysql::BuiltinFunction::ALL {
+    for builtin in bigquerysql::resolved::BuiltinFunction::ALL {
         let name = builtin.name();
         if name.starts_with('$') {
             continue;

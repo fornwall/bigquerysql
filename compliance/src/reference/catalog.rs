@@ -1,16 +1,20 @@
-use bigquerysql::MeasureType;
-use bigquerysql::{
-    ArgumentCardinality, Catalog, CatalogFunctionOptions, Collation, Column, FunctionKind,
-    GraphEdgeTable, GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
-    InstalledGraphNodeTableReference, InstalledGraphPropertyDeclaration,
-    InstalledGraphPropertyDefinition, SimpleCatalog, SimpleConnection, SimpleModel,
-    SimplePropertyGraph, SimpleTable, SimpleTableValuedFunction, StructField, Table, TableKind,
-    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature, Type, UserDefinedArgumentInfo, UserDefinedArgumentType,
-    UserDefinedFunction, UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
-};
 #[cfg(test)]
-use bigquerysql::{CatalogError, GraphPropertyValue, PropertyGraph};
+use bigquerysql::catalog::{CatalogError, GraphPropertyValue, PropertyGraph};
+use bigquerysql::types::MeasureType;
+use bigquerysql::{
+    Catalog, Column, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        CatalogFunctionOptions, GraphEdgeTable, GraphNodeTable, InstalledGraphElementLabel,
+        InstalledGraphElementTable, InstalledGraphNodeTableReference,
+        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimpleConnection,
+        SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table, TableKind,
+        TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+        TableValuedFunctionSignature, UserDefinedArgumentInfo, UserDefinedArgumentType,
+        UserDefinedFunction, UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
+    },
+    resolved::{ArgumentCardinality, FunctionKind},
+    types::{Collation, StructField},
+};
 use std::sync::Arc;
 
 use super::array;
@@ -126,7 +130,10 @@ struct SampleCatalog {
 }
 
 impl Catalog for SampleCatalog {
-    fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, bigquerysql::CatalogError> {
+    fn find_table(
+        &self,
+        path: &[&str],
+    ) -> Result<Arc<dyn Table>, bigquerysql::catalog::CatalogError> {
         let prefix = path
             .iter()
             .take_while(|part| part.eq_ignore_ascii_case("recursive_catalog"))
@@ -143,53 +150,58 @@ impl Catalog for SampleCatalog {
     fn find_table_valued_function(
         &self,
         path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::TableValuedFunction>, bigquerysql::CatalogError> {
+    ) -> Result<
+        Arc<dyn bigquerysql::catalog::TableValuedFunction>,
+        bigquerysql::catalog::CatalogError,
+    > {
         self.objects.find_table_valued_function(path)
     }
 
     fn find_model(
         &self,
         path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::Model>, bigquerysql::CatalogError> {
+    ) -> Result<Arc<dyn bigquerysql::catalog::Model>, bigquerysql::catalog::CatalogError> {
         self.objects.find_model(path)
     }
 
     fn find_connection(
         &self,
         path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::Connection>, bigquerysql::CatalogError> {
+    ) -> Result<Arc<dyn bigquerysql::catalog::Connection>, bigquerysql::catalog::CatalogError> {
         self.objects.find_connection(path)
     }
 
     fn find_function(
         &self,
         path: &[&str],
-    ) -> Result<Arc<dyn UserDefinedFunction>, bigquerysql::CatalogError> {
+    ) -> Result<Arc<dyn UserDefinedFunction>, bigquerysql::catalog::CatalogError> {
         self.objects.find_function(path)
     }
 
     fn find_procedure(
         &self,
         path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::Procedure>, bigquerysql::CatalogError> {
+    ) -> Result<Arc<dyn bigquerysql::catalog::Procedure>, bigquerysql::catalog::CatalogError> {
         self.objects.find_procedure(path)
     }
 
-    fn find_type(&self, path: &[&str]) -> Result<Type, bigquerysql::CatalogError> {
+    fn find_type(&self, path: &[&str]) -> Result<Type, bigquerysql::catalog::CatalogError> {
         self.objects.find_type(path)
     }
 
     fn find_property_graph(
         &self,
         path: &[&str],
-    ) -> Result<Arc<dyn bigquerysql::PropertyGraph>, bigquerysql::CatalogError> {
+    ) -> Result<Arc<dyn bigquerysql::catalog::PropertyGraph>, bigquerysql::catalog::CatalogError>
+    {
         self.objects.find_property_graph(path)
     }
 
     fn find_constant(
         &self,
         path: &[&str],
-    ) -> Result<(Arc<dyn bigquerysql::Constant>, usize), bigquerysql::CatalogError> {
+    ) -> Result<(Arc<dyn bigquerysql::catalog::Constant>, usize), bigquerysql::catalog::CatalogError>
+    {
         self.objects.find_constant(path)
     }
 }
@@ -1805,8 +1817,8 @@ impl SampleFunction {
 }
 
 impl UserDefinedFunction for SampleFunction {
-    fn name_options(&self) -> Option<bigquerysql::UserDefinedFunctionNameOptions<'_>> {
-        Some(bigquerysql::UserDefinedFunctionNameOptions {
+    fn name_options(&self) -> Option<bigquerysql::catalog::UserDefinedFunctionNameOptions<'_>> {
+        Some(bigquerysql::catalog::UserDefinedFunctionNameOptions {
             group: self.group,
             uses_upper_case_sql_name: self.group == SAMPLE_FUNCTIONS_GROUP,
             sql_name_includes_group: true,

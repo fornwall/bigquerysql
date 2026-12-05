@@ -316,13 +316,15 @@ fn origins(
 fn predicate(
     expression: &r::Expr,
     catalog: Option<&dyn crate::Catalog>,
-) -> Result<crate::MaterializedViewPredicate> {
+) -> Result<crate::catalog::MaterializedViewPredicate> {
     if let Some(catalog) = catalog
         && let Some(value) = catalog
             .materialized_view_predicate(expression)
             .map_err(|error| match error {
-                crate::CatalogError::Failed(failure) => Error::from_catalog_failure(None, failure),
-                crate::CatalogError::NotFound => Error::catalog_failure(
+                crate::catalog::CatalogError::Failed(failure) => {
+                    Error::from_catalog_failure(None, failure)
+                }
+                crate::catalog::CatalogError::NotFound => Error::catalog_failure(
                     None,
                     "The materialized view predicate evaluator was not found",
                 ),
@@ -342,5 +344,5 @@ fn predicate(
             _ => None,
         })
         .collect();
-    Ok(crate::MaterializedViewPredicate { value, columns })
+    Ok(crate::catalog::MaterializedViewPredicate { value, columns })
 }

@@ -1,6 +1,6 @@
 use super::{upstream, upstream_dump};
 use bigquerysql as fe;
-use bigquerysql::{Collation, Column, SimpleCatalog, SimpleTable, Type};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::Collation};
 
 #[test]
 fn collate_preserves_only_its_name_argument_even_when_the_name_is_empty() {

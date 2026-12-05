@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use super::array;
 use crate::feature::LanguageFeature;
-use bigquerysql::{QueryParameters, StructField, Type};
+use bigquerysql::{QueryParameters, Type, types::StructField};
 
 pub fn positional_types(written: &str) -> Option<Vec<Type>> {
     fn resolve(ty: &bigquerysql::ast::Type, sql: &str) -> Option<Type> {

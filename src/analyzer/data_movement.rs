@@ -120,7 +120,7 @@ impl Analyzer<'_> {
         an_iceberg_table_option_load_data_refuses(written_options(stmt.options.as_ref()))?;
         if stmt.is_temp_table
             && self.analyze_options.temporary_table_holder()
-                == crate::TemporaryTableHolder::NoneForALoneStatement
+                == crate::service::session::TemporaryTableHolder::NoneForALoneStatement
         {
             return Err(Error::product_restriction(
                 None,

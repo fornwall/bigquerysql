@@ -241,7 +241,7 @@ fn partitioned_catalog() -> SimpleCatalog {
                 "arr",
                 Type::Array(
                     Type::Struct(
-                        vec![bigquerysql::StructField {
+                        vec![bigquerysql::types::StructField {
                             name: Some("x".into()),
                             ty: Type::Int64,
                         }]

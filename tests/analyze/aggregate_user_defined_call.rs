@@ -1,10 +1,13 @@
 use super::{assert_well_formed, udf_stub::StubFunction};
 
 use bigquerysql::{
-    AnalyzeOptions, ArgumentCardinality, CatalogFunctionOptions, Column, NamedParameters,
-    QueryParameters, SimpleCatalog, SimpleTable, Type, UserDefinedArgumentInfo,
-    UserDefinedArgumentType, UserDefinedFunctionSignature, WindowOrdering, WindowSupport, analyze,
-    analyze_with,
+    AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
+    analyze, analyze_with,
+    catalog::{
+        CatalogFunctionOptions, UserDefinedArgumentInfo, UserDefinedArgumentType,
+        UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
+    },
+    resolved::ArgumentCardinality,
 };
 
 fn argument(name: &str, ty: Type, is_not_aggregate: bool) -> UserDefinedArgumentInfo {
@@ -161,7 +164,7 @@ fn a_not_aggregate_argument_takes_a_literal_a_parameter_and_a_folded_cast() {
 
 #[test]
 fn sql_declaration_metadata_controls_annotation_refusals_without_an_executable_body() {
-    use bigquerysql::{Error, FunctionKind, UserDefinedFunction};
+    use bigquerysql::{Error, catalog::UserDefinedFunction, resolved::FunctionKind};
 
     #[derive(Debug)]
     struct SqlDeclaration {
@@ -283,7 +286,8 @@ fn a_horizontal_user_defined_aggregate_keeps_its_array_and_element_binding() {
         Expr,
         visit::{Node, Visitable},
     };
-    let catalog = catalog().with_property_graph(bigquerysql::SimplePropertyGraph::new(["g"]));
+    let catalog =
+        catalog().with_property_graph(bigquerysql::catalog::SimplePropertyGraph::new(["g"]));
     let sql = "GRAPH g LET x=[1,2,3] LET z=f(x) RETURN z";
     let statement = analyze(sql, &catalog)
         .expect("BigQuery accepts the equivalent sq_scratch.ghorizontal_sum_20261021 on 2026-10-21")
@@ -301,7 +305,7 @@ fn a_horizontal_user_defined_aggregate_keeps_its_array_and_element_binding() {
     };
     assert!(matches!(
         call.function,
-        bigquerysql::Function::UserDefined(_)
+        bigquerysql::resolved::Function::UserDefined(_)
     ));
     assert_eq!(
         array.array.ty(),
@@ -407,12 +411,13 @@ fn a_resolved_analytic_call_on_a_routine_is_malformed() {
     let sql = "SELECT g(x, x) OVER () AS r FROM t";
     let mut statement = super::analyzed_against(&catalog_function_catalog(), sql);
     assert_well_formed(sql, &statement);
-    let routine: std::sync::Arc<dyn bigquerysql::UserDefinedFunction> =
+    let routine: std::sync::Arc<dyn bigquerysql::catalog::UserDefinedFunction> =
         std::sync::Arc::new(StubFunction::new(["g"], two_any1_arguments()).aggregate());
     let mut changed = 0;
     statement.for_each_node_mut(|node| {
         if let NodeMut::Expr(bigquerysql::resolved::Expr::AnalyticFunctionCall(call)) = node {
-            call.function = bigquerysql::Function::UserDefined(std::sync::Arc::clone(&routine));
+            call.function =
+                bigquerysql::resolved::Function::UserDefined(std::sync::Arc::clone(&routine));
             changed += 1;
         }
     });

@@ -2,7 +2,7 @@ use super::{
     ACCEPTED_OUTRIGHT, assert_replies_against, assert_service_replies, udf_stub::StubFunction,
 };
 use bigquerysql::Error;
-use bigquerysql::{SimpleCatalog, Type, UserDefinedFunctionSignature};
+use bigquerysql::{SimpleCatalog, Type, catalog::UserDefinedFunctionSignature};
 
 #[test]
 fn table_option_constant_expressions_use_bigquerys_post_resolver_refusals() {

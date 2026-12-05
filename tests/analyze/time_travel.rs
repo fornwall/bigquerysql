@@ -405,7 +405,7 @@ fn routine_arguments_are_hidden_while_script_catalog_constants_remain_visible() 
             "Query parameter 'missing' not found at [1:136]",
         ),
     ]);
-    let catalog = catalog().with_constant(bigquerysql::SimpleConstant::new(
+    let catalog = catalog().with_constant(bigquerysql::catalog::SimpleConstant::new(
         ["ts"],
         Type::Timestamp,
         r::Value::Timestamp(1_789_430_400_000_000_000_000),
@@ -486,14 +486,17 @@ fn non_catalog_operands_reject_snapshots_before_resolving_the_expression() {
 }
 
 struct SnapshotReadingCatalog {
-    table: std::sync::Arc<dyn bigquerysql::Table>,
-    reading: Result<bigquerysql::TableSnapshotReading, bigquerysql::CatalogError>,
+    table: std::sync::Arc<dyn bigquerysql::catalog::Table>,
+    reading: Result<bigquerysql::catalog::TableSnapshotReading, bigquerysql::catalog::CatalogError>,
     read: std::cell::RefCell<Vec<(String, Type, Option<Type>)>>,
 }
 
 impl SnapshotReadingCatalog {
     fn answering(
-        reading: Result<bigquerysql::TableSnapshotReading, bigquerysql::CatalogError>,
+        reading: Result<
+            bigquerysql::catalog::TableSnapshotReading,
+            bigquerysql::catalog::CatalogError,
+        >,
     ) -> super::catalog_stub::StubCatalog<Self> {
         super::catalog_stub::StubCatalog(SnapshotReadingCatalog {
             table: std::sync::Arc::new(SimpleTable::new("t", vec![Column::new("x", Type::Int64)])),
@@ -504,24 +507,26 @@ impl SnapshotReadingCatalog {
 }
 
 impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
-    fn unanswered(&self, _path: &[&str]) -> bigquerysql::CatalogError {
-        bigquerysql::CatalogError::NotFound
+    fn unanswered(&self, _path: &[&str]) -> bigquerysql::catalog::CatalogError {
+        bigquerysql::catalog::CatalogError::NotFound
     }
 
     fn find_table(
         &self,
         path: &[&str],
-    ) -> Result<std::sync::Arc<dyn bigquerysql::Table>, bigquerysql::CatalogError> {
+    ) -> Result<std::sync::Arc<dyn bigquerysql::catalog::Table>, bigquerysql::catalog::CatalogError>
+    {
         match path {
             ["t"] => Ok(std::sync::Arc::clone(&self.table)),
-            _ => Err(bigquerysql::CatalogError::NotFound),
+            _ => Err(bigquerysql::catalog::CatalogError::NotFound),
         }
     }
 
     fn read_table_snapshot(
         &self,
-        snapshot: &bigquerysql::TableSnapshot<'_>,
-    ) -> Result<bigquerysql::TableSnapshotReading, bigquerysql::CatalogError> {
+        snapshot: &bigquerysql::catalog::TableSnapshot<'_>,
+    ) -> Result<bigquerysql::catalog::TableSnapshotReading, bigquerysql::catalog::CatalogError>
+    {
         assert_eq!(snapshot.table_path, [snapshot.written_path]);
         self.read.borrow_mut().push((
             snapshot.written_path.to_owned(),
@@ -534,7 +539,7 @@ impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
 
 #[test]
 fn a_catalog_reads_a_table_snapshot_before_the_type_rule_and_the_missing_cast() {
-    use bigquerysql::{CatalogError, TableSnapshotReading};
+    use bigquerysql::catalog::{CatalogError, TableSnapshotReading};
 
     let refusing = SnapshotReadingCatalog::answering(Err(CatalogError::Failed(
         "the value the catalog refused".into(),

@@ -4,10 +4,10 @@ use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to}
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
 use crate::ast;
+use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::Dispatch;
 use crate::resolved as r;
-use crate::to_identifier_literal;
 
 #[derive(Clone, Copy)]
 pub(in crate::analyzer) struct WrittenArguments<'a> {
@@ -146,13 +146,13 @@ fn unbindable_user_defined_call(
 fn user_defined_slots(
     function: &dyn crate::UserDefinedFunction,
     written: &[Option<functions::WrittenName<'_>>],
-    parameters: &[crate::UserDefinedArgumentInfo],
+    parameters: &[crate::catalog::UserDefinedArgumentInfo],
     slot_names: &[Option<&str>],
 ) -> std::result::Result<Vec<usize>, String> {
     if written.iter().any(Option::is_some)
-        && parameters
-            .iter()
-            .any(|parameter| parameter.cardinality != crate::ArgumentCardinality::Required)
+        && parameters.iter().any(|parameter| {
+            parameter.cardinality != crate::resolved::ArgumentCardinality::Required
+        })
     {
         return Err(format!(
             "this emulator binds a named argument only to a required slot, and `{}` declares one \
@@ -330,7 +330,7 @@ impl Analyzer<'_> {
                     "`qualified` is false only for a one-part name, which `single` then holds"
                 ),
             };
-            let names = crate::written_path_segments(written_names);
+            let names = crate::catalog::written_path_segments(written_names);
             match (self.templated_function_project, names.as_ref()) {
                 (Some(_), [_]) => None,
                 (Some(project), [dataset, name]) => crate::analyzer::catalog_hit(
@@ -677,7 +677,7 @@ impl Analyzer<'_> {
         }
         if function.templated_body().is_some() {
             let path_names = super::super::name_strs(path);
-            let path_names = crate::written_path_segments(&path_names);
+            let path_names = crate::catalog::written_path_segments(&path_names);
             let mut name: Vec<_> = function.name_path().iter().map(String::as_str).collect();
             if name.len() == 2 && path_names.len() == 3 {
                 name.insert(0, path_names[0]);
@@ -729,7 +729,8 @@ impl Analyzer<'_> {
         let mut mismatches: Vec<String> = Vec::with_capacity(function.signatures().len());
         'signatures: for signature in function.signatures() {
             use crate::{
-                ArgumentCardinality as Cardinality, UserDefinedArgumentType as ArgumentType,
+                catalog::UserDefinedArgumentType as ArgumentType,
+                function::ArgumentCardinality as Cardinality,
             };
 
             let mut optional_started = false;
@@ -1138,7 +1139,8 @@ pub(in crate::analyzer) fn attach_call_hints(
 mod tests {
     #[test]
     fn a_chained_call_suggestion_preserves_the_catalog_cause_and_object_path() {
-        let failure = crate::CatalogFailure::from_error(std::io::Error::other("caller failure"));
+        let failure =
+            crate::catalog::CatalogFailure::from_error(std::io::Error::other("caller failure"));
         let error =
             crate::Error::from_catalog_failure(Some(crate::Span::new(0, 1)), failure.clone())
                 .naming_the_unresolved_object_path(&["ds", "t"]);

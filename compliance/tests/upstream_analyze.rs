@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use bigquerysql as fe;
-use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, QueryParameters, StructField, Type};
+use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, QueryParameters, Type, types::StructField};
 use bigquerysql_compliance::harness::all_variants::enum_with_all;
 use bigquerysql_compliance::harness::report::diff_block;
 use bigquerysql_compliance::reference::dump::upstream_debug_string;

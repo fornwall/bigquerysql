@@ -1,4 +1,4 @@
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, StructField, Type};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
@@ -387,7 +387,7 @@ fn display_is_not_a_second_spelling_of_the_same_type() {
 #[test]
 fn struct_type_name_quotes_field_names_around_an_already_rendered_type() {
     assert_eq!(
-        bigquerysql::struct_type_name([
+        bigquerysql::types::struct_type_name([
             (Some("select"), "INT64 NOT NULL".to_string()),
             (Some("plain"), "STRING(5)".to_string()),
             (None, "FLOAT64".to_string()),

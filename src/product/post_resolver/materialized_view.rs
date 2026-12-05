@@ -85,7 +85,7 @@ pub(super) fn materialized_view_operations(
     let bodies = definition::view_bodies(query, catalog)?;
     let definition = definition::Definition::collect(query, &bodies, catalog)?;
     let written = definition::written_sources(query, &bodies, catalog);
-    if written.iter().any(|(node, _)| matches!(node.as_scan(), Some(r::Scan::Table(table)) if table.table.kind() == Some(crate::TableKind::Snapshot))) {
+    if written.iter().any(|(node, _)| matches!(node.as_scan(), Some(r::Scan::Table(table)) if table.table.kind() == Some(crate::catalog::TableKind::Snapshot))) {
         return refuse("Materialized views can only reference native tables or BigLake external tables with cached metadata enabled or Iceberg external tables.");
     }
     if !definition.blocks[0].has_table

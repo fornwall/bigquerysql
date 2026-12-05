@@ -1,6 +1,6 @@
 use bigquerysql::{
-    GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType, StructField, Type,
-    resolved as r,
+    Type, resolved as r,
+    types::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType, StructField},
 };
 use bigquerysql_compliance::reference::dump as upstream_dump;
 use std::sync::Arc;
@@ -11,7 +11,9 @@ fn measure_columns_render_the_result_type_in_upstream_spelling() {
         12,
         "MeasureTable_SingleKey",
         "measure_ratio_price_to_quantity",
-        Type::Measure(Arc::new(bigquerysql::MeasureType::new(Type::Float64))),
+        Type::Measure(Arc::new(bigquerysql::types::MeasureType::new(
+            Type::Float64,
+        ))),
     );
     let expr = r::Expr::ColumnRef {
         column,
@@ -201,7 +203,7 @@ fn graph_measure_property_references_keep_the_written_name_case() {
 
 #[test]
 fn agg_renders_its_measure_argument_and_full_result_signature() {
-    use bigquerysql::{Column, MeasureType, SimpleCatalog, SimpleTable};
+    use bigquerysql::{Column, SimpleCatalog, SimpleTable, types::MeasureType};
     let mut columns = vec![
         Column::new("key", Type::Int64),
         Column::new("country", Type::String),

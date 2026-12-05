@@ -2,17 +2,17 @@ use crate::ast;
 use crate::ast::visit::Node;
 use crate::error::{Error, Result};
 
-pub const NESTED_WITH_RECURSIVE: &str = "WITH RECURSIVE is only allowed at the top level of \
+pub(crate) const NESTED_WITH_RECURSIVE: &str = "WITH RECURSIVE is only allowed at the top level of \
                                          the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, \
                                          INSERT, EXPORT DATA statements.";
 
-pub const PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED: &str =
+pub(crate) const PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED: &str =
     "WITH RECURSIVE is not supported in pipe syntax.";
 
 pub(crate) fn with_recursive_refused_before_resolution(
     stmt: &ast::Statement,
     src: &str,
-    temporary_tables: crate::TemporaryTableHolder,
+    temporary_tables: crate::service::session::TemporaryTableHolder,
 ) -> Result<()> {
     let written = stmt.span.text(src).as_bytes();
     if !written
@@ -64,14 +64,18 @@ struct Placement<'a> {
 }
 
 impl<'a> Placement<'a> {
-    fn of(stmt: &'a ast::Statement, temporary_tables: crate::TemporaryTableHolder) -> Self {
+    fn of(
+        stmt: &'a ast::Statement,
+        temporary_tables: crate::service::session::TemporaryTableHolder,
+    ) -> Self {
         use ast::StatementKind as K;
         let (nesting, refuses_a_pipe_with_recursive) = match &stmt.kind {
             K::Hinted(hinted) => return Placement::of(&hinted.statement, temporary_tables),
             K::Query(query) => (Nesting::AtTheTopOf(&query.query), true),
             K::CreateTable(create)
                 if create.scope == ast::CreateScope::Temporary
-                    && temporary_tables == crate::TemporaryTableHolder::NoneForALoneStatement =>
+                    && temporary_tables
+                        == crate::service::session::TemporaryTableHolder::NoneForALoneStatement =>
             {
                 (Nesting::Unchecked, false)
             }

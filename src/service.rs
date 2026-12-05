@@ -1,0 +1,247 @@
+//! The BigQuery service's rules around analysis, for executors and emulators.
+//!
+//! The crate root analyzes SQL as the BigQuery language defines it. A program that also runs
+//! requests, such as the [smallquery](https://github.com/fornwall/smallquery) emulator, needs the
+//! rules the BigQuery service applies around that analysis, with the exact messages it returns:
+//! how a request is read before it is routed and analyzed, how stored views, routines and
+//! property graphs are analyzed again when read, which statement type a job reports, and how
+//! [scripts](script), [sessions](session), [system variables](system_variable),
+//! [locations](location) and [resources](resource) behave. None of it is needed to parse or
+//! analyze SQL.
+
+use crate::{Analysis, AnalyzeOptions, Catalog, Error, ParsedIn, Result, analyzer, ast};
+
+pub use crate::analyzer::alter::alter_table_if_exists_refusal;
+pub use crate::analyzer::stored_body_reads::{StoredBodyReads, stored_body_reads};
+pub use crate::analyzer::tvf::relation_schema_text;
+pub use crate::options::StoredBodies;
+pub use crate::product::materialized_view_sources::{
+    MOST_NESTED_STORED_BODIES, TOO_MANY_NESTED_STORED_BODIES,
+};
+pub use crate::product::statement_type::{DmlKind, StatementCategory, StatementType};
+pub use crate::product::time_travel::{
+    TABLE_SNAPSHOT_OF_A_WILDCARD, table_snapshot_failed_to_evaluate,
+    table_snapshot_is_not_a_timestamp, table_snapshot_is_null,
+};
+pub use crate::script::{RequestShape, defines_a_procedure, request_shape};
+
+/// Analyzes a parsed statement as the service does a request: with request-level evaluation
+/// and validation on top of [`crate::analyze_parsed`].
+///
+/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+pub fn analyze_request(
+    stmt: ParsedIn<'_, ast::Statement>,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<Analysis> {
+    analyzer::analyze_request(stmt.node, stmt.sql, catalog, options)
+}
+
+/// Performs the snapshot-time and encryption-key evaluation the service needs before it routes
+/// a request.
+pub fn evaluate_before_routing(
+    stmt: ParsedIn<'_, ast::Statement>,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<()> {
+    read_snapshot_times(stmt, catalog, options)?;
+    analyzer::key_before_analysis::evaluate_kms_keys(stmt.node, stmt.sql, catalog, options)?;
+    Ok(())
+}
+
+/// Reads a statement's snapshot times through the catalog before resolving table identifiers.
+pub fn read_snapshot_times(
+    stmt: ParsedIn<'_, ast::Statement>,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<()> {
+    analyzer::table_prefetch::read_snapshot_times_before_ids(stmt.node, stmt.sql, catalog, options)
+}
+
+/// Reads the snapshot times inside an expression before resolving table identifiers.
+pub fn read_expression_snapshot_times(
+    expression: ParsedIn<'_, ast::Expr>,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<()> {
+    analyzer::table_prefetch::read_expression_snapshot_times_before_ids(
+        expression.node,
+        expression.sql,
+        catalog,
+        options,
+    )
+}
+
+/// The catalog table paths [`analyze_request`] looks up before it analyzes `stmt`, as the
+/// service does for a query, CREATE TABLE AS SELECT, CREATE VIEW and CREATE MATERIALIZED VIEW;
+/// empty for a statement it analyzes without that lookup.
+pub fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Vec<&ast::PathExpression> {
+    analyzer::table_prefetch::tables_looked_up_first(stmt)
+}
+
+/// Returns a source-positioned rejection for an unsupported `ALTER VIEW` action, if any.
+pub fn alter_view_clause_refusal(statement: ParsedIn<'_, ast::AlterStatement>) -> Option<Error> {
+    analyzer::alter::refused_view_action(statement.node)
+        .map(|error| error.with_source(statement.sql))
+}
+
+/// Validates procedure options after
+/// [`AnalyzeOptions::with_deferred_procedure_options`] deferred their checks during analysis.
+pub fn validate_procedure_options(
+    statement: ParsedIn<'_, ast::CreateProcedureStatement>,
+    resolved: &crate::resolved::CreateProcedureStmt,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<()> {
+    analyzer::procedure_options::validate_procedure_options(statement, resolved, catalog, options)
+}
+
+/// Analyzes a stored view's query as a statement reading the view does: the tables it names and
+/// the views among them first, then the query.
+///
+/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+pub fn analyze_stored_view_body(
+    sql: &str,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<Analysis> {
+    let stmt = crate::parse(sql)?;
+    analyzer::table_prefetch::look_up_tables_before_analysis(&stmt, sql, catalog, options)?;
+    analyzer::analyze(&stmt, sql, catalog, options)
+}
+
+/// Analyzes a stored property graph's definition as a statement reading the graph does.
+///
+/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+pub fn analyze_stored_property_graph(
+    sql: &str,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<Analysis> {
+    let stmt = crate::parse(sql)?;
+    analyzer::analyze(
+        &stmt,
+        sql,
+        catalog,
+        &options.clone().reading_a_stored_property_graph(),
+    )
+}
+
+/// Analyzes a stored routine's statement as a call reads it: what it names first, then the body.
+///
+/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+pub fn analyze_stored_routine(
+    stmt: ParsedIn<'_, ast::Statement>,
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+) -> Result<Analysis> {
+    analyzer::table_prefetch::look_up_what_a_routine_reads(stmt.node, stmt.sql, catalog, options)?;
+    analyzer::analyze(stmt.node, stmt.sql, catalog, options)
+}
+
+/// Scripts: the checks the service applies to a script before running it, the analysis of its
+/// expressions and variable types, and the rules for dynamic SQL, procedures and temporary
+/// functions.
+pub mod script {
+    use crate::{
+        AnalyzeOptions, AnalyzedType, Catalog, ExpressionAnalysis, ExpressionContext, ParsedIn,
+        Result, Type, analyzer, ast, resolved,
+    };
+
+    pub use crate::product::procedure::{ProcedureStatementAnalysis, procedure_statement_analysis};
+    pub use crate::product::procedure_strict_mode_is_off;
+    pub use crate::product::script_evaluation::{ExpressionEvaluation, expression_evaluation};
+    pub use crate::script::{
+        SuppliedParameters, declared_variable, declares_a_temporary_function,
+        query_behind_temporary_functions, refuse_mixed_using, refuse_repeated_assignment_targets,
+        refuse_repeated_into_targets, refuse_unsupplied_placeholders,
+        statement_kind_refused_by_dynamic_sql, validate, validate_session,
+    };
+
+    /// Resolves and optionally coerces a script expression before passing it to `fold`.
+    ///
+    /// Returning `true` from `fold` marks evaluation as successful and clears deferred
+    /// execution-time function rejections; the resolved expression is retained.
+    pub fn analyze_expression(
+        expr: ParsedIn<'_, ast::Expr>,
+        catalog: &dyn Catalog,
+        options: &AnalyzeOptions,
+        assigned_to: Option<&Type>,
+        fold: impl FnOnce(&resolved::Expr) -> bool,
+    ) -> Result<ExpressionAnalysis> {
+        analyzer::standalone::analyze_expression(
+            expr.node,
+            expr.sql,
+            catalog,
+            options,
+            ExpressionContext::Script,
+            assigned_to,
+            fold,
+        )
+    }
+
+    /// Resolves a parsed type with the restrictions of a script variable declaration.
+    pub fn analyze_variable_type(
+        ty: ParsedIn<'_, ast::Type>,
+        catalog: &dyn Catalog,
+    ) -> Result<AnalyzedType> {
+        analyzer::types::resolve_variable_type(ty.node, catalog, ty.sql)
+            .map_err(|error| error.with_source(ty.sql))
+    }
+}
+
+/// Sessions: whether a request can hold temporary tables, and how paths name the `_SESSION`
+/// dataset.
+pub mod session {
+    pub use crate::options::TemporaryTableHolder;
+    pub use crate::product::temporary_table::{
+        SESSION_IS_NOT_ALLOWED_HERE, SessionReading, session_reading, temporary_table_name,
+    };
+}
+
+/// System variables such as `@@time_zone`: their types, which are writable, and how
+/// assignments to them are validated.
+pub mod system_variable {
+    pub use crate::system_variable::{
+        SystemVariable, SystemVariableSupport, assignment_target, assignment_to_read_only,
+        dataset_id_is_valid, invalid_dataset_id, invalid_query_label_list_unpositioned,
+        invalid_time_zone, lookup, normalized_query_label_list,
+    };
+}
+
+/// BigQuery locations: their canonical spellings, the default for datasets, and the location a
+/// script selects.
+pub mod location {
+    pub use crate::product::resource::DEFAULT_DATASET_LOCATION;
+    pub use crate::system_variable::{
+        canonical_location, canonical_or_given_location, initial_script_location, invalid_location,
+        location_needs_a_string_literal,
+    };
+}
+
+/// Datasets, tables and their schemas as DDL statements and the REST API validate them:
+/// clustering, constraints, partitions, labels, encryption keys, field names, options and
+/// grants.
+pub mod resource {
+    pub use crate::product::dcl::{DclObjectKind, dcl_object_kind};
+    pub use crate::product::ddl_pseudo_column::DdlPseudoColumn;
+    pub use crate::product::field_name::{
+        a_reserved_field_name, published_column_name, published_field_names,
+        the_first_reserved_field_name,
+    };
+    pub use crate::product::option_setting::{
+        OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, ROUNDING_MODES,
+        an_evaluation_error, not_a_valid_value, rounding_mode_named,
+    };
+    pub use crate::product::resource::{
+        KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, provided_schema_mismatch,
+        range_partition_count, validate_constraint_name, validate_kms_key_name, validate_labels,
+    };
+    pub use crate::product::table_schema::{
+        CLUSTERING_WITHOUT_FIELDS, ConstraintError, ConstraintSurface, ForeignKeyTarget,
+        QueryClusteringRefusal, SchemaColumn, a_snapshot_is_immutable,
+        a_value_over_its_maximum_length, allocate_derived_names, repeated_clustering_field,
+        too_many_clustering_fields, validate_clustering, validate_constraints,
+        validate_foreign_key_target, validate_query_clustering,
+    };
+}

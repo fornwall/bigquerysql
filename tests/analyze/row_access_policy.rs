@@ -1,8 +1,9 @@
 use super::{assert_upstream_replies, catalog, err, resolved, udf_stub::StubFunction};
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, ArgumentCardinality, Column, Error, QueryParameters,
-    SimpleCatalog, SimpleTable, Type, UserDefinedArgumentInfo, UserDefinedArgumentType,
-    UserDefinedFunctionSignature, resolved as r,
+    AnalysisKind, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
+    catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    resolved as r,
+    resolved::ArgumentCardinality,
 };
 use bigquerysql::{analyze, analyze_with};
 

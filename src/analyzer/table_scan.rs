@@ -118,11 +118,11 @@ impl Analyzer<'_> {
                 self.catalog
                     .table_path_in_project(&names, project)
                     .map_err(|error| match error {
-                        crate::CatalogError::NotFound => Error::table_not_found(
+                        crate::catalog::CatalogError::NotFound => Error::table_not_found(
                             Some(path.span),
                             format!("Table not found: {}", path.to_sql()),
                         ),
-                        crate::CatalogError::Failed(message) => {
+                        crate::catalog::CatalogError::Failed(message) => {
                             Error::from_catalog_failure(Some(path.span), message)
                         }
                     })

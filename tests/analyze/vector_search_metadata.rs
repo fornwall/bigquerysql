@@ -1,5 +1,5 @@
 use super::analyzed_against;
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, StructField, Type, analyze};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze, types::StructField};
 
 fn embedding_result() -> Type {
     Type::Struct(
@@ -55,7 +55,7 @@ struct InconsistentGeneration {
     target: String,
 }
 
-impl bigquerysql::Table for InconsistentGeneration {
+impl bigquerysql::catalog::Table for InconsistentGeneration {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -77,8 +77,11 @@ impl bigquerysql::Table for InconsistentGeneration {
     fn vector_search_embedding(
         &self,
         _source: &str,
-    ) -> Result<Option<bigquerysql::VectorSearchEmbedding>, bigquerysql::CatalogError> {
-        Ok(Some(bigquerysql::VectorSearchEmbedding {
+    ) -> Result<
+        Option<bigquerysql::catalog::VectorSearchEmbedding>,
+        bigquerysql::catalog::CatalogError,
+    > {
+        Ok(Some(bigquerysql::catalog::VectorSearchEmbedding {
             embedding_column: self.target.clone(),
         }))
     }
@@ -87,13 +90,14 @@ impl bigquerysql::Table for InconsistentGeneration {
 struct InconsistentCatalog(std::sync::Arc<InconsistentGeneration>);
 
 impl super::catalog_stub::CatalogAnswers for InconsistentCatalog {
-    fn unanswered(&self, _path: &[&str]) -> bigquerysql::CatalogError {
-        bigquerysql::CatalogError::NotFound
+    fn unanswered(&self, _path: &[&str]) -> bigquerysql::catalog::CatalogError {
+        bigquerysql::catalog::CatalogError::NotFound
     }
     fn find_table(
         &self,
         _path: &[&str],
-    ) -> Result<std::sync::Arc<dyn bigquerysql::Table>, bigquerysql::CatalogError> {
+    ) -> Result<std::sync::Arc<dyn bigquerysql::catalog::Table>, bigquerysql::catalog::CatalogError>
+    {
         Ok(self.0.clone())
     }
 }

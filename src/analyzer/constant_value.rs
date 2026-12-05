@@ -833,7 +833,7 @@ mod tests {
         let r::Expr::FunctionCall { collation_list, .. } = &mut expression else {
             unreachable!();
         };
-        *collation_list = r::OperationCollation::one(crate::Collation::UndCi);
+        *collation_list = r::OperationCollation::one(crate::types::Collation::UndCi);
         assert!(folded_constant(&expression).is_none());
     }
 
@@ -872,7 +872,7 @@ mod tests {
         let r::Expr::FunctionCall { collation_list, .. } = &mut expression else {
             unreachable!();
         };
-        *collation_list = r::OperationCollation::one(crate::Collation::UndCi);
+        *collation_list = r::OperationCollation::one(crate::types::Collation::UndCi);
         assert!(folded_constant(&expression).is_none());
     }
 
@@ -882,8 +882,8 @@ mod tests {
         let unknown =
             r::Expr::local_column_ref(r::ResolvedColumn::new(1, "t", "s", crate::Type::String));
         let ty = crate::Type::Struct(std::sync::Arc::new(vec![
-            crate::StructField::named("a", crate::Type::String),
-            crate::StructField::named("b", crate::Type::String),
+            crate::types::StructField::named("a", crate::Type::String),
+            crate::types::StructField::named("b", crate::Type::String),
         ]));
         for fields in [
             vec![known.clone(), unknown.clone()],
@@ -1025,7 +1025,7 @@ mod tests {
         let r::Expr::FunctionCall { collation_list, .. } = &mut collated else {
             unreachable!()
         };
-        *collation_list = r::OperationCollation::one(crate::Collation::UndCi);
+        *collation_list = r::OperationCollation::one(crate::types::Collation::UndCi);
         assert!(folded_constant(&collated).is_none());
     }
 

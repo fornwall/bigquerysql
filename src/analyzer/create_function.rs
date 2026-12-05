@@ -148,8 +148,8 @@ impl Analyzer<'_> {
         if templated && let Some(sql) = sql_body {
             let mut paths = sql.expression.catalog_table_paths();
             paths.sort_by(|a, b| {
-                crate::dotted_pieces(super::name_parts(a))
-                    .cmp(crate::dotted_pieces(super::name_parts(b)))
+                crate::catalog::dotted_pieces(super::name_parts(a))
+                    .cmp(crate::catalog::dotted_pieces(super::name_parts(b)))
             });
             for path in paths {
                 self.find_table(path)?;

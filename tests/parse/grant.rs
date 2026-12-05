@@ -1,5 +1,5 @@
 use crate::support::{assert_parses, assert_script_parses};
-use bigquerysql::statements;
+use bigquerysql::parse_statements;
 
 #[test]
 fn every_grant_statement_the_parser_accepts() {
@@ -38,7 +38,7 @@ fn a_privilege_restrictions_tail_is_judged_by_its_enclosing_statement_rule() {
     assert_script_parses(&["BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t; END"]);
 
     let sql = "CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t FOO";
-    let err = statements(sql)
+    let err = parse_statements(sql)
         .next()
         .expect("one statement")
         .expect_err("a leftover token");

@@ -63,7 +63,8 @@ fn overlong(
     i64::try_from(length)
         .is_ok_and(|length| length > max)
         .then(|| {
-            let violation = crate::a_value_over_its_maximum_length(type_name, max, length);
+            let violation =
+                crate::service::resource::a_value_over_its_maximum_length(type_name, max, length);
             format!("Field {path}: {violation}")
         })
 }

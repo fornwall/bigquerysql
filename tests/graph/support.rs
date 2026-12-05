@@ -1,4 +1,4 @@
-use bigquerysql::{SimpleCatalog, SimplePropertyGraph, resolved as r};
+use bigquerysql::{SimpleCatalog, catalog::SimplePropertyGraph, resolved as r};
 
 pub(crate) use crate::reply::{
     assert_messages, assert_service_replies_with_evidence, assert_upstream_replies,

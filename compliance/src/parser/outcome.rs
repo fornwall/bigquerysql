@@ -41,7 +41,7 @@ fn dump<T: Visitable>(node: &T, sql: &str, snippets: bool) -> String {
 
 fn multi_statement_case(sql: &str, snippets: bool, separator: &str) -> Result<String, Error> {
     let mut sections: Vec<String> = Vec::new();
-    for statement in fe::script_statements(sql) {
+    for statement in fe::parse_script_statements(sql) {
         match statement {
             Ok(node) => sections.push(dump(&node, sql, snippets)),
             Err(e) if sections.is_empty() => return Err(e),

@@ -81,7 +81,10 @@ fn select_passes_revisit_subqueries_when_grouping_changes_the_context() {
 
 fn table_resolutions(sql: &str) -> usize {
     use super::catalog_stub::{CatalogAnswers, StubCatalog};
-    use bigquerysql::{CatalogError, Column, SimpleTable, Table, Type};
+    use bigquerysql::{
+        Column, SimpleTable, Type,
+        catalog::{CatalogError, Table},
+    };
     use std::cell::Cell;
     use std::sync::Arc;
 

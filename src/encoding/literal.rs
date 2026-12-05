@@ -1,3 +1,5 @@
+pub use crate::lexer::keyword::{to_always_quoted_identifier_literal, to_identifier_literal};
+
 fn push_hex_escape(out: &mut String, b: u8) {
     out.push_str("\\x");
     out.extend(super::hex::byte_digits(b).map(char::from));

@@ -186,7 +186,7 @@ fn read_snapshot_times(
                 .read_a_table_snapshot_before_its_type(
                     path,
                     &expression,
-                    crate::SnapshotReading::TimeOnly,
+                    crate::catalog::SnapshotReading::TimeOnly,
                 )
                 .map_err(|error| error.with_source(src))?;
         }
@@ -436,5 +436,5 @@ fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression
 }
 
 fn dotted_components(path: &ast::PathExpression) -> impl Iterator<Item = &str> {
-    crate::dotted_pieces(name_parts(path))
+    crate::catalog::dotted_pieces(name_parts(path))
 }

@@ -6,8 +6,8 @@ use super::{Analyzer, functions};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::{
-    ArgumentCardinality, UserDefinedArgumentInfo, UserDefinedArgumentType,
-    UserDefinedFunctionSignature,
+    catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    function::ArgumentCardinality,
 };
 
 pub(super) struct TemplatedSpecialization {

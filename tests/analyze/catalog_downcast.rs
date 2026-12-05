@@ -3,13 +3,18 @@ use super::analyzed_against;
 use bigquerysql::resolved::Value;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
-    ArgumentCardinality, Catalog, CatalogError, Column, Connection, Constant, Function,
-    GraphEdgeTable, GraphNodeTable, InstalledGraphElementLabel, InstalledGraphPropertyDeclaration,
-    Model, PropertyGraph, SimpleCatalog, SimpleConnection, SimpleConstant, SimpleModel,
-    SimplePropertyGraph, SimpleTable, SimpleTableValuedFunction, Table, TableValuedFunction,
-    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature, Type, UserDefinedArgumentInfo, UserDefinedArgumentType,
-    UserDefinedFunction, UserDefinedFunctionSignature, resolved as r,
+    Catalog, Column, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        CatalogError, Connection, Constant, GraphEdgeTable, GraphNodeTable,
+        InstalledGraphElementLabel, InstalledGraphPropertyDeclaration, Model, PropertyGraph,
+        SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph,
+        SimpleTableValuedFunction, Table, TableValuedFunction, TableValuedFunctionArgument,
+        TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
+        UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
+        UserDefinedFunctionSignature,
+    },
+    resolved as r,
+    resolved::{ArgumentCardinality, Function},
 };
 use std::sync::Arc;
 
@@ -213,8 +218,8 @@ impl UserDefinedFunction for HostUserDefinedFunction {
         &self.name_path
     }
 
-    fn kind(&self) -> bigquerysql::FunctionKind {
-        bigquerysql::FunctionKind::Scalar
+    fn kind(&self) -> bigquerysql::resolved::FunctionKind {
+        bigquerysql::resolved::FunctionKind::Scalar
     }
 
     fn signatures(&self) -> &[UserDefinedFunctionSignature] {

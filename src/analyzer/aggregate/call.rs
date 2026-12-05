@@ -633,7 +633,7 @@ impl Analyzer<'_> {
     fn finish_catalog_aggregate_call(
         &mut self,
         function: Arc<dyn crate::UserDefinedFunction>,
-        options: crate::CatalogFunctionOptions,
+        options: crate::catalog::CatalogFunctionOptions,
         matched: crate::analyzer::expr::call::UserDefinedMatch,
         call: CatalogAggregateCall<'_>,
     ) -> Result<r::Expr> {

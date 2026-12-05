@@ -31,8 +31,10 @@ mod with_clause;
 
 use bigquerysql as fe;
 use bigquerysql::{
-    Column, ParameterBound, SimpleCatalog, SimpleConnection, SimpleTable, Type, TypeParameters,
+    Column, SimpleCatalog, SimpleTable, Type,
+    catalog::SimpleConnection,
     resolved as r,
+    types::{ParameterBound, TypeParameters},
 };
 use bigquerysql_compliance::reference::dump as upstream_dump;
 
@@ -97,7 +99,7 @@ fn upstream(sql: &str) -> String {
 
 fn upstream_in_a_script(sql: &str) -> String {
     let options = fe::AnalyzeOptions::default()
-        .with_temporary_table_holder(fe::TemporaryTableHolder::ScriptOrSession);
+        .with_temporary_table_holder(fe::service::session::TemporaryTableHolder::ScriptOrSession);
     let stmt = fe::analyze_with(sql, &catalog(), &options)
         .expect("should analyze in a script")
         .into_statement();

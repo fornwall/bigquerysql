@@ -839,7 +839,7 @@ fn insert_query_undeclared_parameters_default_before_assignment() {
 
 #[test]
 fn insert_query_casts_apply_target_collation_to_literals_and_columns() {
-    use bigquerysql::{Collation, Column, SimpleCatalog, SimpleTable, Type};
+    use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::Collation};
     let catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new(
             "plain",
@@ -893,8 +893,8 @@ fn insert_query_casts_apply_target_collation_to_literals_and_columns() {
 
 #[test]
 fn cast_collation_must_be_compatible_with_the_result_type() {
-    use bigquerysql::Collation;
     use bigquerysql::resolved::visit::{NodeMut, VisitableMut};
+    use bigquerysql::types::Collation;
     let mut statement = analyzed("INSERT INTO measured SELECT Key FROM KeyValue");
     let mut changed = false;
     statement.for_each_node_mut(|node| {

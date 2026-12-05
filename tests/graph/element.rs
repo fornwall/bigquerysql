@@ -3,10 +3,14 @@ use std::sync::Arc;
 
 use bigquerysql::analyze;
 use bigquerysql::{
-    AnalysisKind, Catalog, CatalogError, Column, GraphEdgeTable, GraphNodeTable,
-    InstalledGraphElementLabel, InstalledGraphElementTable, InstalledGraphNodeTableReference,
-    InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, PropertyGraph,
-    SimpleCatalog, SimpleConstant, SimplePropertyGraph, SimpleTable, Table, Type, resolved as r,
+    AnalysisKind, Catalog, Column, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        CatalogError, GraphEdgeTable, GraphNodeTable, InstalledGraphElementLabel,
+        InstalledGraphElementTable, InstalledGraphNodeTableReference,
+        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, PropertyGraph,
+        SimpleConstant, SimplePropertyGraph, Table,
+    },
+    resolved as r,
 };
 
 struct Fixture {
@@ -418,7 +422,7 @@ fn target_element_tables_are_retained_in_name_order_not_declaration_order() {
         node_type
             .property_types()
             .iter()
-            .map(bigquerysql::GraphPropertyType::name)
+            .map(bigquerysql::types::GraphPropertyType::name)
             .collect::<Vec<_>>(),
         ["apple", "Zeta"],
         "property names take the same case-insensitive sort, observable in the printed element \

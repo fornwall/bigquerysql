@@ -14,12 +14,12 @@ enum Root {
 }
 
 /// Parses successive SQL statements, excluding script-only statements such as `DECLARE`.
-pub fn statements(sql: &str) -> Statements<'_> {
+pub fn parse_statements(sql: &str) -> Statements<'_> {
     Statements::new(sql, Root::NextStatement)
 }
 
 /// Parses successive script statements, returning each procedural block as one statement.
-pub fn script_statements(sql: &str) -> Statements<'_> {
+pub fn parse_script_statements(sql: &str) -> Statements<'_> {
     Statements::new(sql, Root::NextScriptStatement)
 }
 
@@ -145,11 +145,11 @@ mod tests {
     use crate::error::Span;
 
     fn walk(sql: &str) -> (Vec<String>, Option<String>) {
-        walk_with(statements(sql), sql)
+        walk_with(parse_statements(sql), sql)
     }
 
     fn walk_script(sql: &str) -> (Vec<String>, Option<String>) {
-        walk_with(script_statements(sql), sql)
+        walk_with(parse_script_statements(sql), sql)
     }
 
     fn walk_with(mut it: Statements<'_>, sql: &str) -> (Vec<String>, Option<String>) {
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn resume_offset_is_past_the_semicolon() {
         let sql = "SELECT 1;\nSELECT 2";
-        let mut it = statements(sql);
+        let mut it = parse_statements(sql);
         assert_eq!(it.resume_offset(), 0);
         assert!(!it.at_end_of_input());
 
@@ -220,7 +220,7 @@ mod tests {
             let (texts, err) = walk(sql);
             assert_eq!(texts, ["SELECT 1"], "{sql:?}");
             assert_eq!(err, None, "{sql:?}");
-            let mut it = statements(sql);
+            let mut it = parse_statements(sql);
             assert_eq!(it.next_statement().unwrap().unwrap().span, Span::new(0, 8));
             assert_eq!(it.resume_offset(), sql.len(), "{sql:?}");
             assert!(it.at_end_of_input(), "{sql:?}");
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn an_error_ends_the_walk() {
-        let mut it = statements("SELECT 1; SELECT ) FROM t; SELECT 3");
+        let mut it = parse_statements("SELECT 1; SELECT ) FROM t; SELECT 3");
         it.next_statement().unwrap().unwrap();
         let resume = it.resume_offset();
         assert_eq!(resume, 9);
@@ -258,7 +258,7 @@ mod tests {
             "SELECT 1; SELECT é",
             "SELECT ) é",
         ] {
-            let mut it = statements(sql);
+            let mut it = parse_statements(sql);
             for result in it.by_ref() {
                 if result.is_err() {
                     break;
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn a_deferred_lexical_error_is_returned_without_cloning() {
-        let mut it = statements("SELECT é");
+        let mut it = parse_statements("SELECT é");
         let original_message = it.lex_error.as_ref().unwrap().message().as_ptr();
         let error = it.next_statement().unwrap_err();
         assert_eq!(error.message().as_ptr(), original_message);
@@ -298,9 +298,9 @@ mod tests {
     #[test]
     fn collects_as_a_result() {
         let sql = "SELECT 1; SELECT 2; SELECT 3";
-        let parsed: Result<Vec<Statement>> = statements(sql).collect();
+        let parsed: Result<Vec<Statement>> = parse_statements(sql).collect();
         assert_eq!(parsed.unwrap().len(), 3);
-        let broken: Result<Vec<Statement>> = statements("SELECT 1; SELECT )").collect();
+        let broken: Result<Vec<Statement>> = parse_statements("SELECT 1; SELECT )").collect();
         assert!(broken.is_err());
     }
 }

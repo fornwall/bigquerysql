@@ -376,13 +376,14 @@ impl<'a> Analyzer<'a> {
     }
 
     fn defer_the_body(&mut self) {
-        self.defers_a_body = self.analyze_options.stored_bodies() == crate::StoredBodies::AsCreated;
+        self.defers_a_body =
+            self.analyze_options.stored_bodies() == crate::service::StoredBodies::AsCreated;
     }
 
     fn stored_body_history_timestamps(&self) -> r::HistoryBoundsEvaluation {
         match self.analyze_options.stored_bodies() {
-            crate::StoredBodies::AsCreated => r::HistoryBoundsEvaluation::Stored,
-            crate::StoredBodies::AsRead => r::HistoryBoundsEvaluation::AtStatementTime,
+            crate::service::StoredBodies::AsCreated => r::HistoryBoundsEvaluation::Stored,
+            crate::service::StoredBodies::AsRead => r::HistoryBoundsEvaluation::AtStatementTime,
         }
     }
 }
@@ -410,7 +411,7 @@ impl ColumnIds {
         producer: impl Into<Arc<str>>,
         name: impl Into<Arc<str>>,
         ty: Type,
-        collation: crate::Collation,
+        collation: crate::types::Collation,
     ) -> r::ResolvedColumn {
         r::ResolvedColumn::new_with_collation(self.new_column_id(), producer, name, ty, collation)
     }
@@ -592,7 +593,7 @@ impl Analyzer<'_> {
         producer: impl Into<Arc<str>>,
         name: impl Into<Arc<str>>,
         ty: Type,
-        collation: crate::Collation,
+        collation: crate::types::Collation,
     ) -> r::ResolvedColumn {
         self.column_ids
             .new_column_with_collation(producer, name, ty, collation)

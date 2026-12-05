@@ -1,9 +1,8 @@
 #![no_main]
 
 use bigquerysql::{
-    Analysis, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimplePropertyGraph,
-    SimpleTable, StructField, Type, analyze, analyze_statements, analyze_statements_with,
-    analyze_with,
+    Analysis, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
+    analyze, analyze_statements, analyze_with, catalog::SimplePropertyGraph, types::StructField,
 };
 use libfuzzer_sys::fuzz_target;
 use std::sync::{Arc, OnceLock};
@@ -87,10 +86,10 @@ fuzz_target!(|sql: &str| {
     consume_result(analyze(sql, catalog), sql);
     consume_result(analyze_with(sql, catalog, options), sql);
 
-    for analysis in analyze_statements(sql, catalog) {
+    for analysis in analyze_statements(sql, catalog, &AnalyzeOptions::default()) {
         consume_result(analysis, sql);
     }
-    for analysis in analyze_statements_with(sql, catalog, options) {
+    for analysis in analyze_statements(sql, catalog, options) {
         consume_result(analysis, sql);
     }
 });

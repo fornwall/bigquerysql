@@ -10,7 +10,7 @@ GoogleSQL returns `Error::Unsupported`, distinct from invalid syntax.
 Use `parse`, `parse_expression`, or `parse_type` for syntax trees with source spans.
 Use `analyze` or `analyze_with` to resolve names and types against a `Catalog`;
 `AnalyzeOptions` configures parameters and analysis context. Inspect the result
-through `Analysis::statement`. `statements` and `analyze_statements` iterate over
+through `Analysis::statement`. `parse_statements` and `analyze_statements` iterate over
 multiple statements without executing them or applying their DDL.
 
 ```rust

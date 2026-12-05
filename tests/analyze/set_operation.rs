@@ -275,7 +275,7 @@ fn recursive_by_name_terms_map_columns_and_collations_in_seed_order() {
         }
         assert_ne!(
             recursive.column_list[1].collation,
-            bigquerysql::Collation::Unspecified
+            bigquerysql::types::Collation::Unspecified
         );
         let r::Scan::Project(project) = &*recursive.recursive_term.scan else {
             panic!("reordered project")

@@ -250,7 +250,7 @@ pub(super) enum ModifiedAggregate<'a> {
     Builtin(BuiltinFunction),
     Catalog {
         function: &'a dyn crate::UserDefinedFunction,
-        options: crate::CatalogFunctionOptions,
+        options: crate::catalog::CatalogFunctionOptions,
     },
 }
 

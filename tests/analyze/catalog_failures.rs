@@ -1,8 +1,11 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, CatalogError, CatalogFailure, Column, DdlOptionEvaluation,
-    MaterializedViewPredicate, ParsedIn, SimpleTable, Table, TableSnapshot, TableSnapshotReading,
-    Type, resolved as r,
+    AnalysisKind, AnalyzeOptions, Column, ParsedIn, SimpleTable, Type,
+    catalog::{
+        CatalogError, CatalogFailure, DdlOptionEvaluation, MaterializedViewPredicate, Table,
+        TableSnapshot, TableSnapshotReading,
+    },
+    resolved as r,
 };
 use std::error::Error as _;
 use std::fmt;
@@ -112,7 +115,7 @@ fn catalog_callbacks_preserve_caller_identity_through_analysis_and_cloning() {
         let analyze = |failure: CatalogFailure| {
             let catalog = StubCatalog(FailingCatalog { site, failure });
             let parsed = bigquerysql::parse(sql).unwrap();
-            bigquerysql::analyze_request_statement(
+            bigquerysql::service::analyze_request(
                 ParsedIn::new(&parsed, sql),
                 &catalog,
                 &AnalyzeOptions::default(),

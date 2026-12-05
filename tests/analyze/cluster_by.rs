@@ -5,7 +5,9 @@ use super::{
 };
 use bigquerysql::Error;
 use bigquerysql::analyze;
-use bigquerysql::{AnalysisKind, AnalyzeOptions, TemporaryTableHolder, analyze_with};
+use bigquerysql::{
+    AnalysisKind, AnalyzeOptions, analyze_with, service::session::TemporaryTableHolder,
+};
 
 #[test]
 fn cluster_by_carries_bigquerys_own_type_rule() {

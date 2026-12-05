@@ -217,7 +217,7 @@ fn a_positional_listing_names_the_positions_it_saw_rather_than_indexing_by_them(
         .statements
         .iter()
         .map(|statement| {
-            let analysis = bigquerysql::analyze_statement(
+            let analysis = bigquerysql::analyze_parsed(
                 bigquerysql::ParsedIn::new(statement, sql),
                 &catalog(),
                 &options,

@@ -4,7 +4,7 @@ use bigquerysql::{
     UndeclaredParameters, ast, resolved as r,
 };
 use bigquerysql::{
-    analyze, analyze_expression, analyze_statement, analyze_with, parse, script_statements,
+    analyze, analyze_expression, analyze_parsed, analyze_with, parse, parse_script_statements,
 };
 
 #[test]
@@ -13,7 +13,7 @@ fn an_unreferenced_table_column_is_pruned_from_the_scan_it_would_have_listed() {
     let sql = "SELECT 1 AS c FROM t";
     let stmt = parse(sql).expect("parses");
 
-    let analyzed = analyze_statement(
+    let analyzed = analyze_parsed(
         ParsedIn::new(&stmt, sql),
         &catalog,
         &AnalyzeOptions::default(),
@@ -37,7 +37,7 @@ QueryStmt
     );
 
     assert_eq!(
-        analyze_statement(
+        analyze_parsed(
             ParsedIn::new(&stmt, sql),
             &catalog,
             &AnalyzeOptions::default(),
@@ -55,7 +55,7 @@ fn the_three_analyze_entry_points_agree_on_the_defaults() {
 
     let plain = analyze(sql, &catalog).expect("resolves");
     let with = analyze_with(sql, &catalog, &AnalyzeOptions::default()).expect("resolves");
-    let from_stmt = analyze_statement(
+    let from_stmt = analyze_parsed(
         ParsedIn::new(&parse(sql).expect("parses"), sql),
         &catalog,
         &AnalyzeOptions::default(),
@@ -85,7 +85,7 @@ fn analyze_statement_refuses_an_empty_path_expression() {
     };
     path.names.clear();
 
-    let error = analyze_statement(
+    let error = analyze_parsed(
         ParsedIn::new(&stmt, sql),
         &SimpleCatalog::new(),
         &AnalyzeOptions::default(),
@@ -105,7 +105,7 @@ fn analyze_statement_locates_errors_in_the_text_it_is_given() {
     let stmt = parse(sql).expect("parses");
 
     assert_eq!(
-        analyze_statement(
+        analyze_parsed(
             ParsedIn::new(&stmt, sql),
             &catalog(),
             &AnalyzeOptions::default()
@@ -117,7 +117,7 @@ fn analyze_statement_locates_errors_in_the_text_it_is_given() {
     let padded = "\n\n  SELECT nope FROM t";
     let padded_stmt = parse(padded).expect("parses");
     assert_eq!(
-        analyze_statement(
+        analyze_parsed(
             ParsedIn::new(&padded_stmt, padded),
             &catalog(),
             &AnalyzeOptions::default(),
@@ -129,7 +129,7 @@ fn analyze_statement_locates_errors_in_the_text_it_is_given() {
 }
 
 fn assignment_value(sql: &str) -> ast::Expr {
-    let statement = script_statements(sql)
+    let statement = parse_script_statements(sql)
         .nth(1)
         .expect("a second statement")
         .expect("parses");
@@ -164,7 +164,7 @@ fn script_evaluator_receives_assignment_coercion_once() {
     let sql = "1 + 2";
     let expr = bigquerysql::parse_expression(sql).unwrap();
     let mut calls = 0;
-    let analysis = bigquerysql::analyze_script_expression(
+    let analysis = bigquerysql::service::script::analyze_expression(
         ParsedIn::new(&expr, sql),
         &catalog(),
         &AnalyzeOptions::default(),
@@ -184,7 +184,7 @@ fn script_evaluator_receives_assignment_coercion_once() {
 fn script_evaluator_runs_only_after_resolution_and_coercion_succeed() {
     for (sql, target) in [("missing", None), ("STRUCT(1)", Some(Type::Int64))] {
         let expr = bigquerysql::parse_expression(sql).unwrap();
-        let error = bigquerysql::analyze_script_expression(
+        let error = bigquerysql::service::script::analyze_expression(
             ParsedIn::new(&expr, sql),
             &catalog(),
             &AnalyzeOptions::default(),
@@ -313,7 +313,7 @@ fn standalone_subquery_columns_remain_distinct_from_the_execution_projection() {
 
 #[test]
 fn standalone_type_parameters_and_collation_follow_the_type_tree() {
-    use bigquerysql::{Collation, ParameterBound, TypeParameterTree, TypeParameters};
+    use bigquerysql::types::{Collation, ParameterBound, TypeParameterTree, TypeParameters};
 
     let sql = "STRUCT<plain INT64, strings ARRAY<STRING(3) COLLATE 'und:ci'>, amount NUMERIC(5,2)>";
     let parsed = bigquerysql::parse_type(sql).expect("parses");
@@ -370,8 +370,11 @@ fn a_variable_type_refusal_found_inside_the_type_is_positioned_at_the_whole_type
         ),
     ] {
         let parsed = bigquerysql::parse_type(sql).expect("parses");
-        let error = bigquerysql::analyze_variable_type(ParsedIn::new(&parsed, sql), &catalog())
-            .expect_err("the variable type is refused");
+        let error = bigquerysql::service::script::analyze_variable_type(
+            ParsedIn::new(&parsed, sql),
+            &catalog(),
+        )
+        .expect_err("the variable type is refused");
         assert_eq!(
             error.bigquery_string(),
             format!("{message} at [1:1]"),
@@ -410,15 +413,15 @@ fn script_folding_distinguishes_evaluable_calls_from_deferred_expressions() {
     ] {
         let expr = bigquerysql::parse_expression(sql).unwrap();
         let mut eligibility = None;
-        bigquerysql::analyze_script_expression(
+        bigquerysql::service::script::analyze_expression(
             ParsedIn::new(&expr, sql),
             &catalog(),
             &AnalyzeOptions::default(),
             None,
             |expression| {
                 eligibility = Some(matches!(
-                    bigquerysql::script_expression_evaluation(expression),
-                    bigquerysql::ScriptExpressionEvaluation::Fold
+                    bigquerysql::service::script::expression_evaluation(expression),
+                    bigquerysql::service::script::ExpressionEvaluation::Fold
                 ));
                 false
             },
@@ -433,20 +436,22 @@ fn script_folding_defers_measured_calls_without_needing_runtime_support() {
     let sql = "ST_AREA(ST_GEOGPOINT(1, 2))";
     let expr = bigquerysql::parse_expression(sql).unwrap();
     let mut eligibility = None;
-    bigquerysql::analyze_script_expression(
+    bigquerysql::service::script::analyze_expression(
         ParsedIn::new(&expr, sql),
         &catalog(),
         &AnalyzeOptions::default(),
         None,
         |expression| {
-            eligibility = Some(bigquerysql::script_expression_evaluation(expression));
+            eligibility = Some(bigquerysql::service::script::expression_evaluation(
+                expression,
+            ));
             false
         },
     )
     .unwrap();
     assert_eq!(
         eligibility,
-        Some(bigquerysql::ScriptExpressionEvaluation::Deferred)
+        Some(bigquerysql::service::script::ExpressionEvaluation::Deferred)
     );
 }
 
@@ -455,7 +460,7 @@ fn successful_script_evaluation_retires_runtime_call_refusals() {
     for sql in ["SAFE.ARRAY_LENGTH([1])", "ARRAY_IS_DISTINCT([1.0, 2.0])"] {
         let expr = bigquerysql::parse_expression(sql).unwrap();
         for folded in [false, true] {
-            let result = bigquerysql::analyze_script_expression(
+            let result = bigquerysql::service::script::analyze_expression(
                 ParsedIn::new(&expr, sql),
                 &catalog(),
                 &AnalyzeOptions::default(),
@@ -471,15 +476,15 @@ fn successful_script_evaluation_retires_runtime_call_refusals() {
 fn deferred_array_expressions_do_not_request_constant_evaluation() {
     let sql = "[SAFE_CAST((SELECT 'bad') AS INTERVAL)]";
     let expr = bigquerysql::parse_expression(sql).unwrap();
-    bigquerysql::analyze_script_expression(
+    bigquerysql::service::script::analyze_expression(
         ParsedIn::new(&expr, sql),
         &catalog(),
         &AnalyzeOptions::default(),
         None,
         |expression| {
             assert_eq!(
-                bigquerysql::script_expression_evaluation(expression),
-                bigquerysql::ScriptExpressionEvaluation::Deferred
+                bigquerysql::service::script::expression_evaluation(expression),
+                bigquerysql::service::script::ExpressionEvaluation::Deferred
             );
             false
         },
@@ -491,7 +496,7 @@ fn deferred_array_expressions_do_not_request_constant_evaluation() {
 fn the_tables_looked_up_before_analysis_are_a_reading_statements_catalog_paths() {
     let looked_up = |sql: &str| {
         let stmt = parse(sql).expect("parses");
-        let mut paths = bigquerysql::tables_looked_up_before_analysis(&stmt)
+        let mut paths = bigquerysql::service::tables_looked_up_before_analysis(&stmt)
             .iter()
             .map(|path| path.to_sql())
             .collect::<Vec<_>>();

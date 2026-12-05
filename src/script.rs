@@ -5,10 +5,10 @@ use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
 
 pub fn validate(script: ParsedIn<'_, ast::Script>) -> Result<()> {
-    validate_session_script(script, &[])
+    validate_session(script, &[])
 }
 
-pub fn validate_session_script<'a>(
+pub fn validate_session<'a>(
     script: ParsedIn<'a, ast::Script>,
     existing_names: &[&'a str],
 ) -> Result<()> {
@@ -34,7 +34,7 @@ pub fn validate_session_script<'a>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestShape {
     Script,
-    Statement(Option<crate::StatementType>),
+    Statement(Option<crate::service::StatementType>),
 }
 
 pub fn request_shape(sql: &str) -> RequestShape {

@@ -5,9 +5,9 @@ use std::process::Command;
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{
     Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ExpressionContext, ParsedIn,
-    SimpleCatalog, SimplePropertyGraph, SimpleTable, Type, analyze, analyze_expression,
-    analyze_statement, analyze_statements, analyze_type, parse, parse_expression, parse_type,
-    resolved,
+    SimpleCatalog, SimpleTable, Type, analyze, analyze_expression, analyze_parsed,
+    analyze_statements, analyze_type, catalog::SimplePropertyGraph, parse, parse_expression,
+    parse_type, resolved,
 };
 
 #[path = "support/nestings.rs"]
@@ -191,7 +191,7 @@ fn analyze_nesting(nesting: &nestings::Nesting, depth: usize, marker: &str, leaf
     let catalog = catalog();
     let parsed = parse(&sql).unwrap();
     consume_analysis(
-        analyze_statement(
+        analyze_parsed(
             ParsedIn::new(&parsed, &sql),
             &catalog,
             &AnalyzeOptions::default(),
@@ -283,7 +283,7 @@ fn graph_array_lifecycle() {
     let catalog = catalog();
     let tree = parse(&sql).unwrap();
     consume_analysis(
-        analyze_statement(
+        analyze_parsed(
             ParsedIn::new(&tree, &sql),
             &catalog,
             &AnalyzeOptions::default(),
@@ -353,9 +353,7 @@ fn analyzer_lifecycle() {
         eprintln!("analyze {name}");
         let sql = format!("SELECT {expression}");
         let parsed = parse(&sql).unwrap();
-        consume_analysis(
-            analyze_statement(ParsedIn::new(&parsed, &sql), &catalog, &options).unwrap(),
-        );
+        consume_analysis(analyze_parsed(ParsedIn::new(&parsed, &sql), &catalog, &options).unwrap());
         consume_analysis(analyze(&sql, &catalog).unwrap());
         let malformed = format!("SELECT {expression}, missing_column");
         let error = analyze(&malformed, &catalog).unwrap_err();
@@ -433,7 +431,11 @@ fn analyzer_lifecycle() {
     assert!(!ty.ty.type_name().is_empty());
     drop(copy);
     drop(ty);
-    for analysis in analyze_statements("SELECT 1; SELECT IF(TRUE, 2, 3)", &catalog) {
+    for analysis in analyze_statements(
+        "SELECT 1; SELECT IF(TRUE, 2, 3)",
+        &catalog,
+        &AnalyzeOptions::default(),
+    ) {
         consume_analysis(analysis.unwrap());
     }
 }

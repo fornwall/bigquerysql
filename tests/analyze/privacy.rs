@@ -469,7 +469,7 @@ fn only_a_listing_that_refuses_report_format_on_every_signature_is_the_report_fo
     ] {
         let sentence = err(&format!("{DP_OPTIONS} {call} {DP_INPUT}")).sentence();
         assert_eq!(
-            bigquerysql::is_a_report_format_refusal(&sentence),
+            bigquerysql::dialect::is_a_report_format_refusal(&sentence),
             is_the_refusal,
             "{sentence}",
         );
@@ -732,11 +732,15 @@ fn bigquery_hides_upstreams_dp_var_pop_stddev_pop_approx_quantiles_and_approx_co
              fails the catalog lookup (dry runs, 2026-07-31)",
         );
         assert_eq!(error.analysis_kind(), Some(AnalysisKind::NameNotFound));
-        assert!(bigquerysql::is_an_unregistered_differential_privacy_function(&error.sentence()));
+        assert!(
+            bigquerysql::dialect::is_an_unregistered_differential_privacy_function(
+                &error.sentence()
+            )
+        );
     }
     for registered_or_absent in ["sum", "count_star", "percentile_cont", "max"] {
         assert!(
-            !bigquerysql::is_an_unregistered_differential_privacy_function(&format!(
+            !bigquerysql::dialect::is_an_unregistered_differential_privacy_function(&format!(
                 "Function not found: `$differential_privacy_{registered_or_absent}`"
             ))
         );

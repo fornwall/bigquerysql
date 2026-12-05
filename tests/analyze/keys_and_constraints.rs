@@ -4,7 +4,10 @@ use super::{
     assert_resolves, assert_service_replies, assert_unpositioned_messages, err,
 };
 use bigquerysql::analyze;
-use bigquerysql::{CatalogError, Column, SimpleTable, Table, Type};
+use bigquerysql::{
+    Column, SimpleTable, Type,
+    catalog::{CatalogError, Table},
+};
 use std::sync::Arc;
 
 const ONE_REPEAT_SENTENCE: &str = "the service words a schema creation's repeated clustering \

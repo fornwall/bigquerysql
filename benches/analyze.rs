@@ -8,7 +8,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use analyze_workloads::{Expect, Workload, fixtures};
-use bigquerysql::{AnalyzeOptions, SimpleCatalog, Table as _};
+use bigquerysql::{AnalyzeOptions, SimpleCatalog, catalog::Table as _};
 use harness::{DEFAULT_SECS, flag, measure};
 
 fn main() {

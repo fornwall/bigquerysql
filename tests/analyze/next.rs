@@ -1,11 +1,11 @@
+use bigquerysql::analyze_statements;
 use bigquerysql::{AnalyzeOptions, QueryParameters, SimpleCatalog, Type};
-use bigquerysql::{analyze_statements, analyze_statements_with};
 
 #[test]
 fn analyzes_each_statement_against_the_whole_input() {
     let catalog = SimpleCatalog::new();
     let sql = "SELECT 1;\nSELECT missing;\nSELECT 3";
-    let mut analyses = analyze_statements(sql, &catalog);
+    let mut analyses = analyze_statements(sql, &catalog, &AnalyzeOptions::default());
 
     let first = analyses
         .next_analysis()
@@ -39,7 +39,7 @@ fn caller_options_are_snapshotted_for_the_whole_walk() {
         ("first", Type::Int64),
         ("second", Type::String),
     ]));
-    let analyses = analyze_statements_with("SELECT @first; SELECT @second", &catalog, &options)
+    let analyses = analyze_statements("SELECT @first; SELECT @second", &catalog, &options)
         .collect::<Result<Vec<_>, _>>()
         .expect("both declared parameters resolve");
 
@@ -61,7 +61,11 @@ fn caller_options_are_snapshotted_for_the_whole_walk() {
 #[test]
 fn a_parse_error_is_terminal_too() {
     let catalog = SimpleCatalog::new();
-    let mut analyses = analyze_statements("SELECT 1; SELECT ); SELECT 3", &catalog);
+    let mut analyses = analyze_statements(
+        "SELECT 1; SELECT ); SELECT 3",
+        &catalog,
+        &AnalyzeOptions::default(),
+    );
 
     assert!(matches!(analyses.next(), Some(Ok(_))));
     assert!(matches!(analyses.next(), Some(Err(_))));

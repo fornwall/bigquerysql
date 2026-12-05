@@ -3,7 +3,10 @@ use super::{assert_analysis_error, assert_replies_against, catalog, err, resolve
 use bigquerysql::Error;
 use bigquerysql::analyze;
 use bigquerysql::resolved::visit::{Node, Visitable};
-use bigquerysql::{AnalysisKind, CatalogError, Constant, SimpleCatalog, Type};
+use bigquerysql::{
+    AnalysisKind, SimpleCatalog, Type,
+    catalog::{CatalogError, Constant},
+};
 use std::sync::Arc;
 
 #[test]

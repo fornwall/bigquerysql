@@ -1,4 +1,3 @@
-use crate::UserDefinedFunction;
 use crate::resolved::{ProcedureSignature, Value};
 use crate::types::{Collation, StructField, Type, TypeParameterTree, TypeParameters};
 use std::collections::HashMap;
@@ -90,6 +89,13 @@ pub use tvf::{
     TableValuedFunctionSignature,
 };
 
+pub use crate::function::{
+    CatalogFunctionOptions, ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedArgumentInfo,
+    UserDefinedArgumentType, UserDefinedFunction, UserDefinedFunctionNameOptions,
+    UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
+};
+pub use crate::product::temporary_table::{dotted_pieces, written_path_segments};
+
 /// Supplies named objects and optional evaluation hooks to the analyzer.
 ///
 /// Implementations own lookup policy and retain object identity through returned handles.
@@ -147,7 +153,7 @@ pub trait Catalog {
         path: &[&'a str],
         project: &'a str,
     ) -> Result<Vec<&'a str>, CatalogError> {
-        let mut path = crate::written_path_segments(path).into_owned();
+        let mut path = crate::catalog::written_path_segments(path).into_owned();
         if path.len() == 2 {
             path.insert(0, project);
         }
@@ -226,7 +232,7 @@ pub trait Catalog {
         Ok(None)
     }
 
-    /// Checks a stored-body read when [`crate::StoredBodies::AsRead`] is selected.
+    /// Checks a stored-body read when [`crate::service::StoredBodies::AsRead`] is selected.
     fn read_stored_body(&self, _body: StoredBodyRead<'_>) -> crate::Result<()> {
         Ok(())
     }
@@ -809,8 +815,8 @@ fn find_by_name_path<T: ?Sized>(
 
 fn path_matches(registered: &[String], written: &[&str]) -> bool {
     crate::ascii::same_names(
-        crate::dotted_pieces(registered.iter().map(String::as_str)),
-        crate::dotted_pieces(written.iter().copied()),
+        crate::catalog::dotted_pieces(registered.iter().map(String::as_str)),
+        crate::catalog::dotted_pieces(written.iter().copied()),
     )
 }
 

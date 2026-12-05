@@ -303,7 +303,7 @@ fn every_statement_kind_the_analyzer_lacks_is_one_some_statement_reaches() {
     .iter()
     .map(|sql| err(sql).upstream_string())
     .collect();
-    for kind in bigquerysql::STATEMENT_KINDS_THE_ANALYZER_LACKS {
+    for kind in bigquerysql::dialect::STATEMENT_KINDS_THE_ANALYZER_LACKS {
         assert!(
             reaching
                 .iter()
@@ -313,13 +313,15 @@ fn every_statement_kind_the_analyzer_lacks_is_one_some_statement_reaches() {
              product boundary. Answers seen: {reaching:?}",
         );
         assert!(
-            !bigquerysql::analyzes_statement_kind(kind),
+            !bigquerysql::dialect::analyzes_statement_kind(kind),
             "`Statement not supported: {kind}` is raised only for a kind the resolver builds no \
              statement for, so a row here without a measured refusal from the service would invent \
              a product boundary rather than report one",
         );
     }
-    assert!(bigquerysql::analyzes_statement_kind("AlterTableStatement"));
+    assert!(bigquerysql::dialect::analyzes_statement_kind(
+        "AlterTableStatement"
+    ));
 }
 
 #[test]

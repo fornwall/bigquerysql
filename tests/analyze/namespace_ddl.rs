@@ -707,7 +707,7 @@ fn each_statement_builds_the_node_upstream_names() {
 
 fn requested(sql: &str) -> Result<(), bigquerysql::Error> {
     let stmt = bigquerysql::parse(sql).expect("the probe parses");
-    bigquerysql::analyze_request_statement(
+    bigquerysql::service::analyze_request(
         bigquerysql::ParsedIn::new(&stmt, sql),
         &catalog(),
         &bigquerysql::AnalyzeOptions::default(),

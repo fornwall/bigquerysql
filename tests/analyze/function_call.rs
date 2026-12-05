@@ -5,16 +5,21 @@ use super::{
 };
 use bigquerysql::analyze;
 use bigquerysql::{
-    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, SimpleTableValuedFunction,
-    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature, Type,
+    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        TableValuedFunctionResult, TableValuedFunctionSignature,
+    },
 };
 
 #[test]
 fn catalog_diagnostic_spelling_is_independent_of_function_identity_and_named_binding_spelling() {
     use bigquerysql::{
-        ArgumentCardinality, FunctionKind, UserDefinedArgumentInfo, UserDefinedArgumentType,
-        UserDefinedFunction, UserDefinedFunctionNameOptions, UserDefinedFunctionSignature,
+        catalog::{
+            UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
+            UserDefinedFunctionNameOptions, UserDefinedFunctionSignature,
+        },
+        resolved::{ArgumentCardinality, FunctionKind},
     };
 
     #[derive(Debug)]
@@ -461,18 +466,18 @@ fn argument_values_resolve_before_their_names_are_refused() {
 
 #[test]
 fn a_user_defined_call_checks_names_then_arity_before_refusing_misplaced_names() {
-    let pair = bigquerysql::UserDefinedArgumentInfo {
+    let pair = bigquerysql::catalog::UserDefinedArgumentInfo {
         name: Some("x".to_string()),
-        ty: bigquerysql::UserDefinedArgumentType::Concrete(Type::Int64),
-        cardinality: bigquerysql::ArgumentCardinality::Required,
+        ty: bigquerysql::catalog::UserDefinedArgumentType::Concrete(Type::Int64),
+        cardinality: bigquerysql::resolved::ArgumentCardinality::Required,
         is_not_aggregate: false,
     };
     let catalog = SimpleCatalog::new().with_function(StubFunction::new(
         ["sq_scratch", "sq_w2_named_pair_20261014"],
-        vec![bigquerysql::UserDefinedFunctionSignature {
+        vec![bigquerysql::catalog::UserDefinedFunctionSignature {
             arguments: vec![
                 pair.clone(),
-                bigquerysql::UserDefinedArgumentInfo {
+                bigquerysql::catalog::UserDefinedArgumentInfo {
                     name: Some("y".to_string()),
                     ..pair
                 },
@@ -577,8 +582,9 @@ fn a_user_defined_call_checks_names_then_arity_before_refusing_misplaced_names()
 #[test]
 fn a_user_defined_signature_keeps_the_selected_overloads_names_and_cardinalities() {
     use bigquerysql::{
-        ArgumentCardinality as C, UserDefinedArgumentInfo as A, UserDefinedArgumentType,
+        catalog::{UserDefinedArgumentInfo as A, UserDefinedArgumentType},
         resolved as r,
+        resolved::ArgumentCardinality as C,
     };
 
     let parameter = |name: &str, ty, cardinality| A {
@@ -590,14 +596,14 @@ fn a_user_defined_signature_keeps_the_selected_overloads_names_and_cardinalities
     let catalog = SimpleCatalog::new().with_function(StubFunction::new(
         ["named_overloads"],
         vec![
-            bigquerysql::UserDefinedFunctionSignature {
+            bigquerysql::catalog::UserDefinedFunctionSignature {
                 arguments: vec![
                     parameter("integer_value", Type::Int64, C::Required),
                     parameter("suffix", Type::String, C::Optional),
                 ],
                 result_type: Type::Int64,
             },
-            bigquerysql::UserDefinedFunctionSignature {
+            bigquerysql::catalog::UserDefinedFunctionSignature {
                 arguments: vec![
                     parameter("string_value", Type::String, C::Required),
                     parameter("tail", Type::String, C::Repeated),
@@ -679,8 +685,12 @@ fn signature_argument_names_compare_by_content_and_distinguish_absence_from_empt
 #[test]
 fn sql_annotation_refusals_use_body_parameter_metadata_and_leave_generic_catalog_calls_alone() {
     use bigquerysql::{
-        ArgumentCardinality, FunctionKind, ResolvedFunctionBody, UserDefinedArgumentInfo,
-        UserDefinedArgumentType, UserDefinedFunction, UserDefinedFunctionSignature, resolved as r,
+        catalog::{
+            ResolvedFunctionBody, UserDefinedArgumentInfo, UserDefinedArgumentType,
+            UserDefinedFunction, UserDefinedFunctionSignature,
+        },
+        resolved as r,
+        resolved::{ArgumentCardinality, FunctionKind},
     };
 
     #[derive(Debug)]

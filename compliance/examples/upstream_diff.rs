@@ -197,7 +197,7 @@ fn our_dump(sql: &str, start_symbol: ParseRoot) -> Answer {
 
 fn every_statement(sql: &str) -> Result<String, bigquerysql::Error> {
     let mut dumps: Vec<String> = Vec::new();
-    for statement in fe::script_statements(sql) {
+    for statement in fe::parse_script_statements(sql) {
         dumps.push(statement?.debug_string_without_snippets(sql));
     }
     Ok(dumps

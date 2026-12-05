@@ -35,7 +35,7 @@ fn aggregate_sql_declarations_retain_parameter_metadata_without_claiming_executa
 
 #[test]
 fn a_named_tail_selects_the_required_overload_without_naming_its_positional_prefix() {
-    use bigquerysql::{Catalog as _, Function, resolved as r};
+    use bigquerysql::{Catalog as _, resolved as r, resolved::Function};
 
     let catalog = bigquerysql_compliance::reference::catalog::sample_catalog();
     let identity = catalog

@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn indexed_composite_keys_share_the_original_type() {
-        let fields = Arc::new(vec![crate::StructField::named("Field", Type::Int64)]);
+        let fields = Arc::new(vec![crate::types::StructField::named("Field", Type::Int64)]);
         let member = element(Type::Struct(Arc::clone(&fields)), false);
         let (key, _) = member_key(&member);
         let Type::Struct(held) = &key.0 else {
@@ -228,7 +228,7 @@ mod tests {
     fn type_keys_hash_equal_spellings_without_folding_unicode() {
         let hasher = RandomState::new();
         let named = |name: Option<&str>| {
-            Type::Struct(Arc::new(vec![crate::StructField {
+            Type::Struct(Arc::new(vec![crate::types::StructField {
                 name: name.map(str::to_owned),
                 ty: Type::Int64,
             }]))

@@ -272,9 +272,9 @@ fn cannot_run(error: &str) -> String {
 }
 
 pub fn reserved_keywords() -> Vec<String> {
-    bigquerysql::reservable_keyword_names()
+    bigquerysql::dialect::reservable_keyword_names()
         .iter()
-        .filter(|lower| bigquerysql::reserves_keyword(lower))
+        .filter(|lower| bigquerysql::dialect::reserves_keyword(lower))
         .map(|lower| lower.to_ascii_uppercase())
         .collect()
 }
@@ -285,11 +285,11 @@ fn bigquery_option_lists() -> Vec<(&'static str, Vec<String>)> {
         ("reservedKeywords", reserved_keywords()),
         (
             "supportedGenericEntityTypes",
-            names(bigquerysql::GENERIC_ENTITY_TYPES),
+            names(bigquerysql::dialect::GENERIC_ENTITY_TYPES),
         ),
         (
             "supportedGenericSubEntityTypes",
-            names(bigquerysql::GENERIC_SUB_ENTITY_TYPES),
+            names(bigquerysql::dialect::GENERIC_SUB_ENTITY_TYPES),
         ),
     ]
 }

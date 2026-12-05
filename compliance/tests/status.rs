@@ -609,7 +609,7 @@ fn every_transcribed_tvf_signature_is_the_one_the_corpus_records() {
                 argument.optional
                     || matches!(
                         argument.kind,
-                        bigquerysql::TableValuedFunctionArgumentKind::AnyScalar
+                        bigquerysql::catalog::TableValuedFunctionArgumentKind::AnyScalar
                     )
             })
         }) {

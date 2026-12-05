@@ -341,10 +341,10 @@ fn the_request_reserves_the_keywords_bigquery_reserves_and_leaves_the_others_ide
         ["GRAPH_TABLE", "MATCH_RECOGNIZE", "QUALIFY"],
         "the three `product::reserves_keyword` names, which is what the request carries",
     );
-    for keyword in bigquerysql::reservable_keyword_names() {
+    for keyword in bigquerysql::dialect::reservable_keyword_names() {
         let sql = format!("select 1 as {keyword}");
         let answer = client.parse(&sql, ParseRoot::Statement, &features);
-        let expected = bigquerysql::reserves_keyword(keyword).then(|| {
+        let expected = bigquerysql::dialect::reserves_keyword(keyword).then(|| {
             format!(
                 "ERROR: Syntax error: Unexpected keyword {} [at 1:13]",
                 keyword.to_uppercase(),

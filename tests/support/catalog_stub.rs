@@ -1,6 +1,9 @@
 use bigquerysql::{
-    Catalog, CatalogError, Connection, Constant, Model, PropertyGraph, StoredBodyRead, Table,
-    TableSnapshot, TableSnapshotReading, TableValuedFunction, Type, UserDefinedFunction,
+    Catalog, Type,
+    catalog::{
+        CatalogError, Connection, Constant, Model, PropertyGraph, StoredBodyRead, Table,
+        TableSnapshot, TableSnapshotReading, TableValuedFunction, UserDefinedFunction,
+    },
 };
 use std::sync::Arc;
 
@@ -49,14 +52,14 @@ pub(crate) trait CatalogAnswers {
     fn evaluate_ddl_option(
         &self,
         _value: &bigquerysql::resolved::Expr,
-    ) -> Result<bigquerysql::DdlOptionEvaluation, CatalogError> {
-        Ok(bigquerysql::DdlOptionEvaluation::NotEvaluated)
+    ) -> Result<bigquerysql::catalog::DdlOptionEvaluation, CatalogError> {
+        Ok(bigquerysql::catalog::DdlOptionEvaluation::NotEvaluated)
     }
 
     fn materialized_view_predicate(
         &self,
         _expression: &bigquerysql::resolved::Expr,
-    ) -> Result<Option<bigquerysql::MaterializedViewPredicate>, CatalogError> {
+    ) -> Result<Option<bigquerysql::catalog::MaterializedViewPredicate>, CatalogError> {
         Ok(None)
     }
 
@@ -127,14 +130,14 @@ impl<T: CatalogAnswers> Catalog for StubCatalog<T> {
     fn evaluate_ddl_option(
         &self,
         value: &bigquerysql::resolved::Expr,
-    ) -> Result<bigquerysql::DdlOptionEvaluation, CatalogError> {
+    ) -> Result<bigquerysql::catalog::DdlOptionEvaluation, CatalogError> {
         self.0.evaluate_ddl_option(value)
     }
 
     fn materialized_view_predicate(
         &self,
         expression: &bigquerysql::resolved::Expr,
-    ) -> Result<Option<bigquerysql::MaterializedViewPredicate>, CatalogError> {
+    ) -> Result<Option<bigquerysql::catalog::MaterializedViewPredicate>, CatalogError> {
         self.0.materialized_view_predicate(expression)
     }
 

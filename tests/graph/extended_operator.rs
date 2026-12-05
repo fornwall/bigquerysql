@@ -409,7 +409,7 @@ fn for_carries_the_arrays_element_collation_onto_the_element_column() {
     };
     assert_eq!(
         for_scan.element_column_list[0].collation,
-        bigquerysql::Collation::UndCi
+        bigquerysql::types::Collation::UndCi
     );
     assert_eq!(
         for_scan
@@ -417,6 +417,6 @@ fn for_carries_the_arrays_element_collation_onto_the_element_column() {
             .as_ref()
             .expect("WITH OFFSET column")
             .collation,
-        bigquerysql::Collation::Unspecified
+        bigquerysql::types::Collation::Unspecified
     );
 }

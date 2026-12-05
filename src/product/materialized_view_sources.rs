@@ -96,7 +96,7 @@ fn read_function(
     let Some(body) = function.resolved_body() else {
         return Ok(());
     };
-    catalog.read_stored_body(crate::StoredBodyRead::Function(&**function))?;
+    catalog.read_stored_body(crate::catalog::StoredBodyRead::Function(&**function))?;
     read_body(
         body.nodes(),
         format!("function:{:p}", Arc::as_ptr(function)),

@@ -14,6 +14,7 @@ mod structural;
 
 pub(crate) use structural::{TypeComparisons, TypeIdentity, TypePairs};
 
+pub use crate::analyzer::types::type_is_assignable;
 pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
 pub use measure::MeasureType;
 

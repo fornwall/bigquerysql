@@ -2,12 +2,15 @@ use std::sync::Arc;
 
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
-    AnalyzeOptions, Column, GraphEdgeTable, GraphNodeTable, GraphPropertyKind, GraphPropertyValue,
-    InstalledGraphElementLabel, InstalledGraphElementTable, InstalledGraphNodeTableReference,
-    InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, QueryParameters,
-    SimpleCatalog, SimplePropertyGraph, SimpleTable, SimpleTableValuedFunction, Table,
-    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature, Type, analyze, resolved as r,
+    AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type, analyze,
+    catalog::{
+        GraphEdgeTable, GraphNodeTable, GraphPropertyKind, GraphPropertyValue,
+        InstalledGraphElementLabel, InstalledGraphElementTable, InstalledGraphNodeTableReference,
+        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimplePropertyGraph,
+        SimpleTableValuedFunction, Table, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        TableValuedFunctionResult, TableValuedFunctionSignature,
+    },
+    resolved as r,
 };
 
 use crate::reply::{self, assert_replies_against, rejected_with};

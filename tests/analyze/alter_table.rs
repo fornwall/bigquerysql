@@ -3,8 +3,8 @@ use super::{
     assert_unsupported, assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::{
-    Column, ParameterBound, SimpleCatalog, SimpleTable, StructField, Type, TypeParameterTree,
-    TypeParameters, analyze,
+    Column, SimpleCatalog, SimpleTable, Type, analyze,
+    types::{ParameterBound, StructField, TypeParameterTree, TypeParameters},
 };
 use std::sync::Arc;
 
@@ -1402,7 +1402,7 @@ fn the_pre_analysis_if_exists_refusal_passes_over_an_alter_kind_the_analyzer_nev
     ] {
         let statement = bigquerysql::parse(sql).expect("the ALTER statement parses");
         assert!(
-            bigquerysql::alter_table_if_exists_refusal(&statement).is_none(),
+            bigquerysql::service::alter_table_if_exists_refusal(&statement).is_none(),
             "only ALTER TABLE carries the IF EXISTS refusal: `{sql}`",
         );
         assert_eq!(

@@ -729,7 +729,7 @@ mod tests {
             1,
             "t",
             "v",
-            Type::Struct(vec![crate::StructField::named("field", Type::Int64)].into()),
+            Type::Struct(vec![crate::types::StructField::named("field", Type::Int64)].into()),
         );
         let mut scope = Scope {
             columns: shared_names(vec![NamedColumn::value_table("v", column)]),
@@ -753,7 +753,7 @@ mod tests {
     fn value_table_field_visibility_is_independent_of_star_expansion_and_column_replacement() {
         let ty = Type::Struct(
             ["x", "y"]
-                .map(|name| crate::StructField {
+                .map(|name| crate::types::StructField {
                     name: Some(name.to_string()),
                     ty: Type::Int64,
                 })
@@ -783,7 +783,7 @@ mod tests {
             "a",
             Type::Struct(
                 ["x", "y"]
-                    .map(|name| crate::StructField::named(name, Type::Int64))
+                    .map(|name| crate::types::StructField::named(name, Type::Int64))
                     .to_vec()
                     .into(),
             ),

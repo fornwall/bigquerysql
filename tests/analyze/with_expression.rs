@@ -4,7 +4,7 @@ use super::resolved;
 fn with_bindings_preserve_scalar_and_nested_expression_collations() {
     use bigquerysql::resolved as r;
     use bigquerysql::resolved::visit::{Node, Visitable};
-    use bigquerysql::{Collation, SimpleCatalog, analyze};
+    use bigquerysql::{SimpleCatalog, analyze, types::Collation};
 
     for (sql, expected) in [
         (

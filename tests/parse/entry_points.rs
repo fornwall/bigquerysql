@@ -1,6 +1,6 @@
 use bigquerysql::Result;
 use bigquerysql::{
-    parse, parse_expression, parse_script, parse_type, script_statements, statements,
+    parse, parse_expression, parse_script, parse_script_statements, parse_statements, parse_type,
 };
 
 #[track_caller]
@@ -8,12 +8,12 @@ fn agreed_error(sql: &str) -> String {
     let parse = error_of(parse(sql), sql, "parse");
     let script = error_of(parse_script(sql), sql, "parse_script");
     let walk = error_of(
-        statements(sql).collect::<Result<Vec<_>>>(),
+        parse_statements(sql).collect::<Result<Vec<_>>>(),
         sql,
         "statements",
     );
     let script_walk = error_of(
-        script_statements(sql).collect::<Result<Vec<_>>>(),
+        parse_script_statements(sql).collect::<Result<Vec<_>>>(),
         sql,
         "script_statements",
     );
@@ -149,7 +149,7 @@ fn the_bare_type_and_expression_roots_defer_the_same_way() {
 #[test]
 fn the_resumable_walk_still_yields_what_it_parsed_first() {
     let sql = "SELECT 1; SELECT 'abc";
-    let mut it = statements(sql);
+    let mut it = parse_statements(sql);
     let first = it.next_statement().unwrap().unwrap();
     assert_eq!(&sql[first.span.start..first.span.end], "SELECT 1");
     assert_eq!(
@@ -176,7 +176,7 @@ fn the_script_root_reports_its_leftover_token_not_the_lexical_error() {
 fn statement_root_error(sql: &str) -> String {
     let parse = error_of(parse(sql), sql, "parse");
     let walk = error_of(
-        statements(sql).collect::<Result<Vec<_>>>(),
+        parse_statements(sql).collect::<Result<Vec<_>>>(),
         sql,
         "statements",
     );
@@ -263,7 +263,7 @@ fn a_label_after_a_semicolon_reads_as_a_label_in_every_root() {
     let sql = "SELECT 1; select: BEGIN END";
     let reserved = "ERROR: Reserved keyword 'select' may not be used as a label name \
                     without backticks [at 1:11]";
-    let mut walk = statements(sql);
+    let mut walk = parse_statements(sql);
     walk.next_statement()
         .expect("the first statement parses")
         .expect("and is a statement");

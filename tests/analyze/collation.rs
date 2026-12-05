@@ -3,8 +3,10 @@ use super::{
 };
 use bigquerysql::analyze;
 use bigquerysql::{
-    AnalysisKind, ArgumentCardinality, Collation, Column, Error, SimpleCatalog, SimpleTable, Type,
-    UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature,
+    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type,
+    catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    resolved::ArgumentCardinality,
+    types::Collation,
 };
 
 #[test]

@@ -33,7 +33,7 @@ impl<'sql, 'catalog> Analyses<'sql, 'catalog> {
             sql,
             catalog,
             options,
-            statements: crate::statements(sql),
+            statements: crate::parse_statements(sql),
             done: false,
         }
     }
@@ -47,7 +47,7 @@ impl<'sql, 'catalog> Analyses<'sql, 'catalog> {
         let Some(statement) = self.statements.next_statement()? else {
             return Ok(None);
         };
-        let analysis = crate::analyze_statement(
+        let analysis = crate::analyze_parsed(
             crate::ParsedIn::new(&statement, self.sql),
             self.catalog,
             &self.options,

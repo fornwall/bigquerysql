@@ -272,7 +272,7 @@ struct MeasuredRefusal {
 
 const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
     MeasuredRefusal {
-        patterns: &[&[bigquerysql::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED]],
+        patterns: &[&["CREATE APPROX VIEW is not supported"]],
         position: RefusalPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised before name resolution, so no configuration of upstream reaches the \
@@ -280,8 +280,8 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
     },
     MeasuredRefusal {
         patterns: &[
-            &[bigquerysql::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED],
-            &[bigquerysql::CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED],
+            &["CREATE TEMP EXTERNAL TABLE is not supported"],
+            &["CREATE TEMP PROCEDURE is not supported"],
         ],
         position: RefusalPosition::Positioned,
         recorded: Recorded::TreeOrError,
@@ -306,7 +306,8 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
     },
     MeasuredRefusal {
         patterns: &[&[
-            bigquerysql::ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE,
+            "ANY TYPE parameter can only be used with procedure having \
+             OPTIONS(strict_mode=false): ",
             "",
         ]],
         position: RefusalPosition::Positioned,
@@ -316,8 +317,8 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
     },
     MeasuredRefusal {
         patterns: &[
-            &[bigquerysql::AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT],
-            &[bigquerysql::TEMP_AGGREGATE_FUNCTION_TEMPLATE_ARGUMENT],
+            &["ANY TYPE arguments are not supported for aggregate functions"],
+            &["User defined aggregate function does not support template argument"],
         ],
         position: RefusalPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
@@ -425,8 +426,8 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
     },
     MeasuredRefusal {
         patterns: &[
-            &[bigquerysql::A_TEMPORARY_FUNCTION_RUNS_JS_OR_PYTHON],
-            &[bigquerysql::A_TEMPORARY_PYTHON_FUNCTION_IS_NOT_SUPPORTED],
+            &["Only 'js' or 'python' is supported as the 'language' for CREATE [TEMP] FUNCTION."],
+            &["CREATE TEMP FUNCTION with language \"python\" is not supported"],
         ],
         position: RefusalPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
@@ -488,7 +489,11 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    taken under CONTEXT_MODULE, a statement context BigQuery does not have",
     },
     MeasuredRefusal {
-        patterns: &[&[bigquerysql::INVALID_SELECT_WITH_MODE, ""]],
+        patterns: &[&[
+            "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
+             AGGREGATION_THRESHOLD but got: ",
+            "",
+        ]],
         position: RefusalPosition::Positioned,
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery has two SELECT WITH modes and names both in the sentence, so no \
@@ -526,8 +531,8 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
     },
     MeasuredRefusal {
         patterns: &[
-            &[bigquerysql::DCL_OBJECT_TYPE_IS_REQUIRED],
-            &[bigquerysql::INVALID_DCL_OBJECT_TYPE, ""],
+            &["object_type is required, but missing"],
+            &["Invalid object type for ", ""],
         ],
         position: RefusalPosition::Positioned,
         recorded: Recorded::TreeOrError,
@@ -549,11 +554,21 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
     },
     MeasuredRefusal {
         patterns: &[
-            &[bigquerysql::MEASURE_TYPE_REWRITER_REFUSALS[0]],
-            &[bigquerysql::MEASURE_TYPE_REWRITER_REFUSALS[1]],
-            &[bigquerysql::MEASURE_TYPE_REWRITER_REFUSALS[2]],
-            &[bigquerysql::MEASURE_TYPE_REWRITER_REFUSALS[3]],
-            &[bigquerysql::MEASURE_TYPE_REWRITER_REFUSALS[4]],
+            &[
+                "Measure type rewriter expects argument to AGG function to be a direct column \
+                 reference or a struct field access resolving to measure, or a row field access \
+                 resolving to measure",
+            ],
+            &[
+                "Measure type rewriter does not support aggregating measures in a \
+                 MATCH_RECOGNIZE scan",
+            ],
+            &["Measure type rewriter does not support WITH expressions emitting a measure type"],
+            &[
+                "Measure type rewriter does not support WITH scans emitting duplicate measure \
+                 columns",
+            ],
+            &["Measure type rewriter does not support scalar subqueries that emit measure columns"],
         ],
         position: RefusalPosition::Unpositioned,
         recorded: Recorded::Tree,
@@ -563,7 +578,7 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    type rewriter, which raises the same refusal as a rewrite error",
     },
     MeasuredRefusal {
-        patterns: &[&[bigquerysql::SIMPLE_PATH_MODE_IS_NOT_SUPPORTED]],
+        patterns: &[&["SIMPLE path mode not supported"]],
         position: RefusalPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "measured 2026-08-14 and pinned in graph/match.yml, where GoogleSQL resolves \
@@ -582,7 +597,7 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    configuration",
     },
     MeasuredRefusal {
-        patterns: &[&[bigquerysql::TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED]],
+        patterns: &[&["TRUNCATE TABLE with WHERE clause is not supported."]],
         position: RefusalPosition::At("1:1"),
         recorded: Recorded::TreeOrError,
         evidence: "raised at the statement, where upstream resolves a TRUNCATE TABLE WHERE \
@@ -669,7 +684,7 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    whole graph",
     },
     MeasuredRefusal {
-        patterns: &[&[bigquerysql::PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED]],
+        patterns: &[&["WITH RECURSIVE is not supported in pipe syntax."]],
         position: RefusalPosition::Unpositioned,
         recorded: Recorded::QueryStmtOrErrorLike(&[
             &["Pipe WITH not supported"],
@@ -689,7 +704,10 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    excused",
     },
     MeasuredRefusal {
-        patterns: &[&[bigquerysql::NESTED_WITH_RECURSIVE]],
+        patterns: &[&[
+            "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS \
+             SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.",
+        ]],
         position: RefusalPosition::Unpositioned,
         recorded: Recorded::ErrorLike(&[
             &[
@@ -999,11 +1017,15 @@ pub fn generic_object_type_bigquery_lacks(evaluation: &Evaluation) -> Option<Str
     let ours = our_refusal(evaluation, RefusalPosition::Positioned)?;
     let (written, noun, bigquerys_set) = match ours.strip_suffix(" is not a supported object type")
     {
-        Some(name) => (name, "object type", bigquerysql::GENERIC_ENTITY_TYPES),
+        Some(name) => (
+            name,
+            "object type",
+            bigquerysql::dialect::GENERIC_ENTITY_TYPES,
+        ),
         None => (
             ours.strip_suffix(" is not a supported nested object type")?,
             "nested object type",
-            bigquerysql::GENERIC_SUB_ENTITY_TYPES,
+            bigquerysql::dialect::GENERIC_SUB_ENTITY_TYPES,
         ),
     };
     let name = written
@@ -1450,7 +1472,7 @@ const STATEMENT_NOT_SUPPORTED: &str = "Statement not supported: ";
 pub fn statement_kind_bigquery_does_not_analyze(evaluation: &Evaluation) -> Option<String> {
     let ours = our_refusal(evaluation, RefusalPosition::Positioned)?;
     let kind = ours.strip_prefix(STATEMENT_NOT_SUPPORTED)?;
-    (!bigquerysql::analyzes_statement_kind(kind)).then(|| {
+    (!bigquerysql::dialect::analyzes_statement_kind(kind)).then(|| {
         format!(
             "we answered with the service's own `Statement not supported: {kind}`, the sentence \
              upstream raises for a kind left out of SupportsStatementKind — a set BigQuery \
@@ -1474,8 +1496,9 @@ pub fn aggregate_shape_bigquery_refuses(evaluation: &Evaluation) -> Option<Strin
             ]
             .into_iter()
             .find_map(|suffix| rest.strip_suffix(suffix))?;
-        bigquerysql::BuiltinFunction::lookup_by_name_or_alias(function)
-            .is_some_and(|function| function.kind() == bigquerysql::FunctionKind::Aggregate)
+        bigquerysql::resolved::BuiltinFunction::lookup_by_name_or_alias(function).is_some_and(
+            |function| function.kind() == bigquerysql::resolved::FunctionKind::Aggregate,
+        )
     };
     supported_refusal.then(|| {
         format!(
@@ -1506,8 +1529,9 @@ pub fn multilevel_rewrite_bigquery_refuses(evaluation: &Evaluation) -> Option<St
                      expressions. Aggregate function ",
                 )?
                 .strip_suffix(" violates this requirement.")?;
-            bigquerysql::BuiltinFunction::lookup_by_name_or_alias(function)
-                .is_some_and(|function| function.kind() == bigquerysql::FunctionKind::Aggregate)
+            bigquerysql::resolved::BuiltinFunction::lookup_by_name_or_alias(function).is_some_and(
+                |function| function.kind() == bigquerysql::resolved::FunctionKind::Aggregate,
+            )
         }
     };
     measured.then(|| {
@@ -1992,7 +2016,7 @@ pub fn report_format_bigquery_refuses(evaluation: &Evaluation) -> Option<String>
     let (ours, our_at) = split_position(evaluation.actual.trim_end());
     let ours = ours.strip_prefix("ERROR: ")?;
     if our_at.is_none()
-        || !bigquerysql::is_a_report_format_refusal(ours)
+        || !bigquerysql::dialect::is_a_report_format_refusal(ours)
         || a_kind_external_has_no_signatures_over(&evaluation.actual).is_some()
     {
         return None;
@@ -2021,7 +2045,7 @@ pub fn differential_privacy_function_bigquery_lacks(evaluation: &Evaluation) -> 
         recorded.starts_with("ERROR: ") && line_and_column(recorded_at) < line_and_column(our_at);
     (our_at.is_some()
         && !recorded_ahead
-        && bigquerysql::is_an_unregistered_differential_privacy_function(ours))
+        && bigquerysql::dialect::is_an_unregistered_differential_privacy_function(ours))
     .then(|| {
         format!(
             "we answered with the service's own refusal — {ours} — measured as dry runs against \
@@ -2270,7 +2294,7 @@ fn the_reserved_keyword_rule_fires_on_the_operator_and_not_on_a_lookalike() {
         "one word, and adding a second is a claim about the live service: that BigQuery does \
          not reserve it. The parser tier asks a different question of the same corpus axis — \
          `parser::applicability` compares each case's own `reserved_keyword` directive with \
-         `bigquerysql::reserves_keyword` — which this tier cannot do, the analyzer \
+         `bigquerysql::dialect::reserves_keyword` — which this tier cannot do, the analyzer \
          corpus having no per-case directive to read",
     );
 }
@@ -3275,7 +3299,7 @@ fn the_generic_object_type_rule_asks_the_front_ends_own_two_sets() {
          is a different layer",
     );
 
-    for known in bigquerysql::GENERIC_ENTITY_TYPES {
+    for known in bigquerysql::dialect::GENERIC_ENTITY_TYPES {
         assert!(
             fires(&format!(
                 "ERROR: {known} is not a supported object type [at 1:8]"
@@ -3286,7 +3310,7 @@ fn the_generic_object_type_rule_asks_the_front_ends_own_two_sets() {
              opposite of what the front end does",
         );
     }
-    for known in bigquerysql::GENERIC_SUB_ENTITY_TYPES {
+    for known in bigquerysql::dialect::GENERIC_SUB_ENTITY_TYPES {
         assert!(
             fires(&format!(
                 "ERROR: {known} is not a supported nested object type [at 1:8]"
@@ -3400,7 +3424,7 @@ fn the_statement_kind_witness_reads_our_own_answer_and_needs_a_listed_kind() {
     let fires =
         |actual: &str| statement_kind_bigquery_does_not_analyze(&evaluation_of(&tree, actual));
 
-    for kind in bigquerysql::STATEMENT_KINDS_THE_ANALYZER_LACKS {
+    for kind in bigquerysql::dialect::STATEMENT_KINDS_THE_ANALYZER_LACKS {
         let ours = format!("ERROR: Statement not supported: {kind} [at 1:1]");
         assert!(fires(&ours).is_some(), "{ours}");
         assert!(fires(&format!("{ours}\n")).is_some(), "{ours}");
@@ -4487,7 +4511,7 @@ fn like_subquery_overrides_reject_fabricated_inner_later_and_catalog_dependent_r
 
 #[test]
 fn measured_like_fixture_refusals_precede_column_checks_without_claiming_complete_schemas() {
-    use bigquerysql::{Collation, Column, SimpleCatalog, SimpleTable, Type};
+    use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::Collation};
 
     let catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new(

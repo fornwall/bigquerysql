@@ -112,7 +112,7 @@ mod tests {
         assert_eq!(clone.downcast_ref::<Refusal>().unwrap().0, 1);
         assert!(clone.source().unwrap().is::<Refusal>());
         assert!(clone.downcast_ref::<std::io::Error>().is_none());
-        let catalog_error = crate::CatalogError::Failed(clone);
+        let catalog_error = crate::catalog::CatalogError::Failed(clone);
         assert!(
             catalog_error
                 .source()

@@ -548,7 +548,7 @@ fn analyze_table(only: Option<&str>) -> Vec<String> {
 const VALIDATE_ALLOC_PINS: &[(&str, u64)] = &[("script_1k", 8), ("script_blocks_200", 10)];
 
 fn validate_table(only: Option<&str>) -> Vec<String> {
-    use bigquerysql::{ParsedIn, parse_script, validate_script};
+    use bigquerysql::{ParsedIn, parse_script, service::script::validate};
 
     println!(
         "\n{:<26} {:>7} {:>9} {:>9} {:>11} {:>11} {:>8}",
@@ -562,7 +562,7 @@ fn validate_table(only: Option<&str>) -> Vec<String> {
         }
         let script = parse_script(&w.sql)
             .unwrap_or_else(|e| panic!("validate workload {} must parse: {e:?}", w.name));
-        let (c, outcome) = count(|| validate_script(ParsedIn::new(&script, &w.sql)));
+        let (c, outcome) = count(|| validate(ParsedIn::new(&script, &w.sql)));
         if let Err(e) = outcome {
             panic!("validate workload {} must validate: {e:?}", w.name);
         }

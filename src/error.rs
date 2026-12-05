@@ -308,7 +308,7 @@ pub enum ErrorKind {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AnalysisContext {
     pub object_path: Option<Box<[Box<str>]>>,
-    pub catalog_failure: Option<crate::CatalogFailure>,
+    pub catalog_failure: Option<crate::catalog::CatalogFailure>,
     pub names_its_stored_body: bool,
     pub names_a_table_function: bool,
 }
@@ -384,7 +384,10 @@ fn lossy_string(bytes: Vec<u8>) -> String {
 
 impl Error {
     /// Preserves a catalog failure and its caller-owned cause in an analysis diagnostic.
-    pub fn from_catalog_failure(span: Option<Span>, failure: crate::CatalogFailure) -> Self {
+    pub fn from_catalog_failure(
+        span: Option<Span>,
+        failure: crate::catalog::CatalogFailure,
+    ) -> Self {
         Self::Analysis {
             span,
             position: None,
@@ -508,7 +511,7 @@ impl Error {
         Self::Analysis {
             span: None,
             position: None,
-            message: crate::TOO_MANY_NESTED_STORED_BODIES.to_owned(),
+            message: crate::service::TOO_MANY_NESTED_STORED_BODIES.to_owned(),
             kind: AnalysisKind::ProductRestriction,
             context: Some(Box::new(AnalysisContext {
                 names_its_stored_body: true,
@@ -544,7 +547,7 @@ impl Error {
     }
 
     /// Returns the retained catalog failure independently of diagnostic wording and positioning.
-    pub fn catalog_cause(&self) -> Option<&crate::CatalogFailure> {
+    pub fn catalog_cause(&self) -> Option<&crate::catalog::CatalogFailure> {
         match self {
             Self::Analysis { context, .. } => context.as_ref()?.catalog_failure.as_ref(),
             _ => None,
@@ -1243,7 +1246,8 @@ mod tests {
 mod end_to_end {
     use super::AnalysisKind;
     use crate::{
-        Catalog, CatalogError, Column, Error, SimpleCatalog, SimpleTable, Table, Type, analyze,
+        Catalog, Column, Error, SimpleCatalog, SimpleTable, Type, analyze,
+        catalog::{CatalogError, Table},
         parse,
     };
     use std::sync::Arc;
@@ -1341,18 +1345,21 @@ mod end_to_end {
         fn find_table_valued_function(
             &self,
             path: &[&str],
-        ) -> Result<Arc<dyn crate::TableValuedFunction>, CatalogError> {
+        ) -> Result<Arc<dyn crate::catalog::TableValuedFunction>, CatalogError> {
             self.0.find_table_valued_function(path)
         }
 
-        fn find_model(&self, path: &[&str]) -> Result<Arc<dyn crate::Model>, CatalogError> {
+        fn find_model(
+            &self,
+            path: &[&str],
+        ) -> Result<Arc<dyn crate::catalog::Model>, CatalogError> {
             self.0.find_model(path)
         }
 
         fn find_connection(
             &self,
             path: &[&str],
-        ) -> Result<Arc<dyn crate::Connection>, CatalogError> {
+        ) -> Result<Arc<dyn crate::catalog::Connection>, CatalogError> {
             self.0.find_connection(path)
         }
 
@@ -1363,7 +1370,10 @@ mod end_to_end {
             self.0.find_function(path)
         }
 
-        fn find_procedure(&self, path: &[&str]) -> Result<Arc<dyn crate::Procedure>, CatalogError> {
+        fn find_procedure(
+            &self,
+            path: &[&str],
+        ) -> Result<Arc<dyn crate::catalog::Procedure>, CatalogError> {
             self.0.find_procedure(path)
         }
 
@@ -1381,7 +1391,7 @@ mod end_to_end {
         fn find_property_graph(
             &self,
             path: &[&str],
-        ) -> Result<Arc<dyn crate::PropertyGraph>, CatalogError> {
+        ) -> Result<Arc<dyn crate::catalog::PropertyGraph>, CatalogError> {
             self.0.find_property_graph(path)
         }
 
@@ -1585,7 +1595,7 @@ mod end_to_end {
             let (sql, message) = reach(kind);
             let result = if kind == AnalysisKind::InvalidOptionValue {
                 let statement = crate::parse(&sql).unwrap();
-                crate::analyze_request_statement(
+                crate::service::analyze_request(
                     crate::ParsedIn::new(&statement, &sql),
                     &catalog,
                     &crate::AnalyzeOptions::default(),

@@ -2,17 +2,17 @@ use crate::resolved as r;
 use crate::types::Type;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScriptExpressionEvaluation {
+pub enum ExpressionEvaluation {
     Fold,
     Deferred,
     Unsupported(&'static str),
 }
 
-pub fn script_expression_evaluation(expression: &r::Expr) -> ScriptExpressionEvaluation {
+pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
     use crate::analyzer::functions::builtins::ScriptEvaluation;
     use crate::resolved::visit::{Node, Visitable};
 
-    let mut result = ScriptExpressionEvaluation::Fold;
+    let mut result = ExpressionEvaluation::Fold;
     let mut pending = vec![(expression, false, false)];
     while let Some((expression, type_only, array_element)) = pending.pop() {
         let mut nodes = expression.descendants();
@@ -30,7 +30,7 @@ pub fn script_expression_evaluation(expression: &r::Expr) -> ScriptExpressionEva
                     }
                 )
             {
-                result = ScriptExpressionEvaluation::Deferred;
+                result = ExpressionEvaluation::Deferred;
             }
             let folds = match expression {
                 r::Expr::Literal { .. }
@@ -43,14 +43,15 @@ pub fn script_expression_evaluation(expression: &r::Expr) -> ScriptExpressionEva
                     *declaration == r::ParameterDeclaration::Declared
                 }
                 r::Expr::SystemVariable { name_path, .. } => {
-                    crate::system_variable::lookup(name_path)
-                        .is_some_and(crate::SystemVariable::folds_in_script_dry_run)
+                    crate::system_variable::lookup(name_path).is_some_and(
+                        crate::service::system_variable::SystemVariable::folds_in_script_dry_run,
+                    )
                 }
                 r::Expr::FunctionCall { function, args, .. } => match function {
                     crate::Function::Builtin(builtin) => {
                         if *builtin == crate::BuiltinFunction::InternalMakeArray {
                             if !args.is_empty() && expression.value_collation().is_specified() {
-                                result = ScriptExpressionEvaluation::Deferred;
+                                result = ExpressionEvaluation::Deferred;
                             }
                             pending.extend(args.iter().map(|arg| (arg, type_only, true)));
                             nodes.skip_children();
@@ -62,7 +63,7 @@ pub fn script_expression_evaluation(expression: &r::Expr) -> ScriptExpressionEva
                             ScriptEvaluation::Fold => true,
                             ScriptEvaluation::Deferred | ScriptEvaluation::NonScalar => false,
                             ScriptEvaluation::Unsupported => {
-                                return ScriptExpressionEvaluation::Unsupported(builtin.name());
+                                return ExpressionEvaluation::Unsupported(builtin.name());
                             }
                         }
                     }
@@ -79,14 +80,14 @@ pub fn script_expression_evaluation(expression: &r::Expr) -> ScriptExpressionEva
                     false
                 }
                 r::Expr::MakeProto { .. } | r::Expr::GetProtoField { .. } => {
-                    return ScriptExpressionEvaluation::Unsupported("PROTO expressions");
+                    return ExpressionEvaluation::Unsupported("PROTO expressions");
                 }
                 r::Expr::GraphGetElementProperty(_) => {
-                    return ScriptExpressionEvaluation::Unsupported("GRAPH expressions");
+                    return ExpressionEvaluation::Unsupported("GRAPH expressions");
                 }
             };
             if !folds {
-                result = ScriptExpressionEvaluation::Deferred;
+                result = ExpressionEvaluation::Deferred;
             }
         }
     }

@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use bigquerysql::{Column, MeasureType, SimpleCatalog, SimpleTable, StructField, Type};
+use bigquerysql::{
+    Column, SimpleCatalog, SimpleTable, Type,
+    types::{MeasureType, StructField},
+};
 
 fn catalog() -> SimpleCatalog {
     let measure = Type::Measure(Arc::new(MeasureType::new(Type::Int64)));
@@ -298,7 +301,7 @@ fn agg_preserves_the_measure_identity_and_returns_its_complete_result_type() {
         };
         assert_eq!(
             call.function.clone(),
-            bigquerysql::Function::Builtin(bigquerysql::BuiltinFunction::Agg)
+            bigquerysql::resolved::Function::Builtin(bigquerysql::resolved::BuiltinFunction::Agg)
         );
         assert_eq!(call.args[0].ty(), &measure);
         assert_eq!(

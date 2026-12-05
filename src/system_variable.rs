@@ -223,9 +223,11 @@ pub fn initial_script_location(script: ParsedIn<'_, ast::Script>) -> Option<&'st
     let ast::StatementKind::SystemVariableAssignment(assignment) = &first.kind else {
         return None;
     };
-    let variable =
-        crate::assignment_target_system_variable(ParsedIn::new(&assignment.variable, script.sql))
-            .ok()?;
+    let variable = crate::service::system_variable::assignment_target(ParsedIn::new(
+        &assignment.variable,
+        script.sql,
+    ))
+    .ok()?;
     if variable.name_path() != ["location"] {
         return None;
     }

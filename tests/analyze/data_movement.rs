@@ -1,6 +1,6 @@
 use super::{catalog, err, rejected_against, reply};
 use bigquerysql::{Error, analyze};
-use bigquerysql::{SimpleCatalog, SimpleModel};
+use bigquerysql::{SimpleCatalog, catalog::SimpleModel};
 
 fn with_a_model() -> SimpleCatalog {
     SimpleCatalog::new().with_model(SimpleModel::new(["ds", "m"]))

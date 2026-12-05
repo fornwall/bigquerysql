@@ -1,9 +1,12 @@
 use bigquerysql::resolved as r;
 use bigquerysql::{
-    Column, EnumType, EnumValue, ProtoField, ProtoFieldCardinality, ProtoType, SimpleCatalog,
-    SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph, SimpleTable,
-    SimpleTableValuedFunction, StructField, TableValuedFunctionArgument, TableValuedFunctionOutput,
-    TableValuedFunctionResult, TableValuedFunctionSignature, Type,
+    Column, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph,
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        TableValuedFunctionResult, TableValuedFunctionSignature,
+    },
+    types::{EnumType, EnumValue, ProtoField, ProtoFieldCardinality, ProtoType, StructField},
 };
 use std::sync::Arc;
 
@@ -93,9 +96,11 @@ pub(crate) fn catalog() -> SimpleCatalog {
             "collated_insert",
             vec![
                 Column::new("v", Type::Float64),
-                Column::new("s", Type::String).with_collation(bigquerysql::Collation::UndCi),
+                Column::new("s", Type::String).with_collation(bigquerysql::types::Collation::UndCi),
                 Column::new("arr", Type::Array(Arc::new(Type::String))).with_collation(
-                    bigquerysql::Collation::Children(vec![bigquerysql::Collation::UndCi].into()),
+                    bigquerysql::types::Collation::Children(
+                        vec![bigquerysql::types::Collation::UndCi].into(),
+                    ),
                 ),
             ],
         ))
@@ -260,7 +265,7 @@ pub(crate) fn catalog() -> SimpleCatalog {
 }
 
 fn graph_properties() -> SimplePropertyGraph {
-    use bigquerysql::{
+    use bigquerysql::catalog::{
         GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
         InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition,
     };

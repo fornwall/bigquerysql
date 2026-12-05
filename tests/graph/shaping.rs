@@ -2,9 +2,13 @@ use std::sync::Arc;
 
 use crate::reply::{self, assert_replies_against};
 use bigquerysql::{
-    Column, GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
-    InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimpleCatalog,
-    SimplePropertyGraph, SimpleTable, Table, Type, resolved as r,
+    Column, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
+        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimplePropertyGraph,
+        Table,
+    },
+    resolved as r,
 };
 
 fn catalog() -> SimpleCatalog {

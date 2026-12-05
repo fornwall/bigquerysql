@@ -1,13 +1,16 @@
 use super::{assert_well_formed, catalog};
 use bigquerysql::{AnalyzeOptions, ParsedIn, Position, ast};
 use bigquerysql::{
-    analyze_expression, analyze_type, declared_variable, parse_script, parse_type,
-    refuse_repeated_assignment_targets, statement_kind_refused_by_dynamic_sql, validate_script,
+    analyze_expression, analyze_type, parse_script, parse_type,
+    service::script::{
+        declared_variable, refuse_repeated_assignment_targets,
+        statement_kind_refused_by_dynamic_sql, validate,
+    },
 };
 
 fn structure_of(sql: &str) -> String {
     let script = parse_script(sql).expect("parses as a script");
-    match validate_script(ParsedIn::new(&script, sql)) {
+    match validate(ParsedIn::new(&script, sql)) {
         Ok(()) => "accepted".to_owned(),
         Err(e) => e.bigquery_string(),
     }
@@ -35,8 +38,9 @@ fn session_names_can_be_replaced_only_by_new_top_level_declarations() {
         ),
     ] {
         let script = parse_script(sql).expect("parses");
-        let actual = bigquerysql::validate_session_script(ParsedIn::new(&script, sql), &["v"])
-            .map_or_else(|error| error.bigquery_string(), |()| "accepted".to_owned());
+        let actual =
+            bigquerysql::service::script::validate_session(ParsedIn::new(&script, sql), &["v"])
+                .map_or_else(|error| error.bigquery_string(), |()| "accepted".to_owned());
         assert_eq!(
             actual, expected,
             "BigQuery session measured 2026-10-14: {sql}"
@@ -945,7 +949,7 @@ fn a_sentence_is_the_bigquery_string_without_the_position_it_would_append() {
     ] {
         let refusal = match parse_script(sql) {
             Err(e) => e,
-            Ok(script) => validate_script(ParsedIn::new(&script, sql)).expect_err("refused"),
+            Ok(script) => validate(ParsedIn::new(&script, sql)).expect_err("refused"),
         };
         assert_eq!(
             (
@@ -961,7 +965,7 @@ fn a_sentence_is_the_bigquery_string_without_the_position_it_would_append() {
 
 #[test]
 fn a_value_is_assignable_to_a_variable_it_widens_to_and_not_to_one_it_narrows_to() {
-    use bigquerysql::{Type, type_is_assignable};
+    use bigquerysql::{Type, types::type_is_assignable};
     for (from, to, assignable) in [
         (Type::Int64, Type::Int64, true),
         (Type::Int64, Type::Float64, true),

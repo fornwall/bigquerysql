@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn equal_named_inferences_keep_the_first_type() {
         let named_struct =
-            |name| Type::Struct(vec![crate::StructField::named(name, Type::Int64)].into());
+            |name| Type::Struct(vec![crate::types::StructField::named(name, Type::Int64)].into());
         let first = named_struct("Field");
         let inferred = [
             ("p", first.clone()),

@@ -1,7 +1,8 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, CatalogError, Column, Error, SimpleCatalog, StoredBodies,
-    StoredBodyRead, Table, TableKind, Type, analyze, analyze_with,
+    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, Type, analyze, analyze_with,
+    catalog::{CatalogError, StoredBodyRead, Table, TableKind},
+    service::StoredBodies,
 };
 use std::cell::Cell;
 use std::sync::Arc;

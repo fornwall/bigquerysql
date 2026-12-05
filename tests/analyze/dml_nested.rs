@@ -1,5 +1,5 @@
 use bigquerysql::{
-    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, StructField, Type, analyze,
+    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type, analyze, types::StructField,
 };
 use std::sync::Arc;
 

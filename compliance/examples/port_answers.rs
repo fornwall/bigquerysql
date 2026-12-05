@@ -27,7 +27,7 @@ fn catalog() -> SimpleCatalog {
             Column::new("c_arr_float64", arr(Type::Float64)),
             Column::new(
                 "c_struct",
-                Type::Struct(Arc::new(vec![bigquerysql::StructField {
+                Type::Struct(Arc::new(vec![bigquerysql::types::StructField {
                     name: Some("x".into()),
                     ty: Type::Int64,
                 }])),

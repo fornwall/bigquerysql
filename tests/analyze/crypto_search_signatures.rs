@@ -1,4 +1,4 @@
-use bigquerysql::{SimpleCatalog, StructField, Type, resolved as r};
+use bigquerysql::{SimpleCatalog, Type, resolved as r, types::StructField};
 use std::sync::Arc;
 
 fn output_types(sql: &str) -> Vec<Type> {

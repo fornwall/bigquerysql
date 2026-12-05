@@ -1,5 +1,6 @@
 use bigquerysql::{
-    CatalogFunctionOptions, FunctionKind, UserDefinedFunction, UserDefinedFunctionSignature,
+    catalog::{CatalogFunctionOptions, UserDefinedFunction, UserDefinedFunctionSignature},
+    resolved::FunctionKind,
 };
 
 #[derive(Debug)]

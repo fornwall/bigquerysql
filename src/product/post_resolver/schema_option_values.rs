@@ -174,7 +174,7 @@ fn labels(options: &[&r::ResolvedOption]) -> Result<()> {
             .collect::<Option<Vec<_>>>(),
         _ => None,
     };
-    match pairs.map(crate::validate_labels) {
+    match pairs.map(crate::service::resource::validate_labels) {
         Some(Ok(())) => Ok(()),
         Some(Err(message)) => refuse(message),
         None => Err(unevaluated(&labels.name)),

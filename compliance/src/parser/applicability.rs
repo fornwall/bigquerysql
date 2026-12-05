@@ -371,13 +371,13 @@ fn generic_type_axis(sql: &str, config: &Config) -> Option<&'static str> {
         (
             GENERIC_SUB_ENTITY_TYPES,
             &config.generic_sub_entity_types,
-            bigquerysql::GENERIC_SUB_ENTITY_TYPES,
+            bigquerysql::dialect::GENERIC_SUB_ENTITY_TYPES,
             SUB_ENTITY_TYPE_INTRODUCERS,
         ),
         (
             GENERIC_ENTITY_TYPES,
             &config.generic_entity_types,
-            bigquerysql::GENERIC_ENTITY_TYPES,
+            bigquerysql::dialect::GENERIC_ENTITY_TYPES,
             ENTITY_TYPE_INTRODUCERS,
         ),
     ];
@@ -456,9 +456,12 @@ pub fn needs_override(case: &Case) -> Option<OverrideReason> {
         ));
     }
 
-    for keyword in bigquerysql::reservable_keyword_names().iter().copied() {
+    for keyword in bigquerysql::dialect::reservable_keyword_names()
+        .iter()
+        .copied()
+    {
         let corpus_reserves = case.config.reserved.contains(keyword);
-        if corpus_reserves != bigquerysql::reserves_keyword(keyword)
+        if corpus_reserves != bigquerysql::dialect::reserves_keyword(keyword)
             && uses_word(&case.sql, keyword)
         {
             return Some(OverrideReason::KeywordReservation {

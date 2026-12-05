@@ -2,10 +2,14 @@ use super::{analyzed_against, assert_well_formed};
 
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
 use bigquerysql::{
-    Collation, Column, Error, SimpleCatalog, SimpleConnection, SimpleModel, SimpleTable,
-    SimpleTableValuedFunction, StructField, TableValuedFunction, TableValuedFunctionArgument,
-    TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature, Type,
+    Column, Error, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        SimpleConnection, SimpleModel, SimpleTableValuedFunction, TableValuedFunction,
+        TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+        TableValuedFunctionSignature,
+    },
     resolved as r,
+    types::{Collation, StructField},
 };
 use bigquerysql::{analyze, parse};
 

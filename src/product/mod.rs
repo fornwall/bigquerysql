@@ -12,8 +12,7 @@ pub(crate) mod namespace;
 pub(crate) mod option_setting;
 pub(crate) mod post_resolver;
 pub(crate) mod privacy_option;
-mod procedure;
-pub use procedure::{ProcedureStatementAnalysis, procedure_statement_analysis};
+pub(crate) mod procedure;
 pub(crate) mod rejection_priority;
 pub(crate) mod resource;
 pub(crate) mod routine_language;
@@ -171,19 +170,20 @@ pub(crate) fn statement_kind_the_analyzer_lacks(
     ))
 }
 
-pub const INVALID_SELECT_WITH_MODE: &str = "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
+pub(crate) const INVALID_SELECT_WITH_MODE: &str = "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
      AGGREGATION_THRESHOLD but got: ";
 
-pub const CREATE_APPROX_VIEW_IS_NOT_SUPPORTED: &str = "CREATE APPROX VIEW is not supported";
+pub(crate) const CREATE_APPROX_VIEW_IS_NOT_SUPPORTED: &str = "CREATE APPROX VIEW is not supported";
 
-pub const SIMPLE_PATH_MODE_IS_NOT_SUPPORTED: &str = "SIMPLE path mode not supported";
+pub(crate) const SIMPLE_PATH_MODE_IS_NOT_SUPPORTED: &str = "SIMPLE path mode not supported";
 
-pub const CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED: &str =
+pub(crate) const CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED: &str =
     "CREATE TEMP EXTERNAL TABLE is not supported";
 
-pub const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str = "CREATE TEMP PROCEDURE is not supported";
+pub(crate) const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str =
+    "CREATE TEMP PROCEDURE is not supported";
 
-pub const ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE: &str =
+pub(crate) const ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE: &str =
     "ANY TYPE parameter can only be used with procedure having OPTIONS(strict_mode=false): ";
 
 pub fn procedure_strict_mode_is_off(options: &[crate::resolved::ResolvedOption]) -> bool {
@@ -199,18 +199,18 @@ pub fn procedure_strict_mode_is_off(options: &[crate::resolved::ResolvedOption])
     })
 }
 
-pub const TEMP_AGGREGATE_FUNCTION_TEMPLATE_ARGUMENT: &str =
+pub(crate) const TEMP_AGGREGATE_FUNCTION_TEMPLATE_ARGUMENT: &str =
     "User defined aggregate function does not support template argument";
 
-pub const AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT: &str =
+pub(crate) const AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT: &str =
     "ANY TYPE arguments are not supported for aggregate functions";
 
-pub const TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED: &str =
+pub(crate) const TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED: &str =
     "TRUNCATE TABLE with WHERE clause is not supported.";
 
 /// The measure type rewriter's refusals of query shapes it cannot rewrite, which the service
 /// raises without a position once a statement calls AGG.
-pub const MEASURE_TYPE_REWRITER_REFUSALS: [&str; 5] = [
+pub(crate) const MEASURE_TYPE_REWRITER_REFUSALS: [&str; 5] = [
     "Measure type rewriter expects argument to AGG function to be a direct column reference or \
      a struct field access resolving to measure, or a row field access resolving to measure",
     "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan",

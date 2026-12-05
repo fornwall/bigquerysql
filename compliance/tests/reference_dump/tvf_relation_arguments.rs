@@ -2,9 +2,13 @@ use super::assert_well_formed;
 use bigquerysql as fe;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
-    Collation, Column, SimpleCatalog, SimpleTable, SimpleTableValuedFunction, StructField,
-    TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature, Type, resolved as r,
+    Column, SimpleCatalog, SimpleTable, Type,
+    catalog::{
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        TableValuedFunctionResult, TableValuedFunctionSignature,
+    },
+    resolved as r,
+    types::{Collation, StructField},
 };
 use bigquerysql_compliance::reference::dump as upstream_dump;
 
@@ -276,7 +280,7 @@ fn catalog_tvf_trees_with_optional_or_templated_arguments_match_the_corpus() {
                                 argument.optional
                                     || matches!(
                                         argument.kind,
-                                        bigquerysql::TableValuedFunctionArgumentKind::AnyScalar
+                                        bigquerysql::catalog::TableValuedFunctionArgumentKind::AnyScalar
                                     )
                             })
                         })

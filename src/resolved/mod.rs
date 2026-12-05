@@ -19,6 +19,7 @@ pub mod visit;
 #[cfg(test)]
 mod tests;
 
+pub use crate::function::{ArgumentCardinality, BuiltinFunction, Function, FunctionKind};
 pub use crate::product::system_procedure::SystemProcedure;
 pub use builtin_tvf::BuiltinTableValuedFunction;
 pub use create_property_graph::{

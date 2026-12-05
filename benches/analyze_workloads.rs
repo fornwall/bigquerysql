@@ -4,11 +4,15 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use bigquerysql::{
-    AnalyzeOptions, Column, ParsedIn, SimpleCatalog, SimpleTable, SimpleTableValuedFunction,
-    StructField, TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-    TableValuedFunctionSignature, Type, ast, resolved,
+    AnalyzeOptions, Column, ParsedIn, SimpleCatalog, SimpleTable, Type, ast,
+    catalog::{
+        SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        TableValuedFunctionResult, TableValuedFunctionSignature,
+    },
+    resolved,
+    types::StructField,
 };
-use bigquerysql::{analyze_statement, parse};
+use bigquerysql::{analyze_parsed, parse};
 
 pub(crate) const WIDE: usize = 200;
 pub(crate) const NARROW: usize = 50;
@@ -44,7 +48,7 @@ impl Workload {
         catalog: &SimpleCatalog,
         options: &AnalyzeOptions,
     ) -> bigquerysql::Result<resolved::Statement> {
-        analyze_statement(ParsedIn::new(stmt, &self.sql), catalog, options)
+        analyze_parsed(ParsedIn::new(stmt, &self.sql), catalog, options)
             .map(bigquerysql::Analysis::into_statement)
     }
 }

@@ -14,8 +14,8 @@ pub(super) enum SourceId {
     Written(String),
 }
 
-fn source_id(catalog: Option<&dyn crate::Catalog>, table: &dyn crate::Table) -> SourceId {
-    if table.kind() == Some(crate::TableKind::InformationSchemaView) {
+fn source_id(catalog: Option<&dyn crate::Catalog>, table: &dyn crate::catalog::Table) -> SourceId {
+    if table.kind() == Some(crate::catalog::TableKind::InformationSchemaView) {
         return SourceId::Written(table.name().to_owned());
     }
     catalog
@@ -124,14 +124,14 @@ pub(super) fn view_bodies(
     Ok(bodies)
 }
 
-fn collect_views(node: Node<'_>, tables: &mut Vec<std::sync::Arc<dyn crate::Table>>) {
+fn collect_views(node: Node<'_>, tables: &mut Vec<std::sync::Arc<dyn crate::catalog::Table>>) {
     let mut pending = vec![node];
     let mut functions = HashSet::new();
     while let Some(node) = pending.pop() {
         for node in node.descendants() {
             match node {
                 Node::Scan(r::Scan::Table(table))
-                    if table.table.kind() == Some(crate::TableKind::View) =>
+                    if table.table.kind() == Some(crate::catalog::TableKind::View) =>
                 {
                     tables.push(table.table.clone());
                 }
@@ -799,8 +799,8 @@ fn reads_a_column_of(expr: &r::Expr, columns: &[r::ResolvedColumn]) -> bool {
     })
 }
 
-fn table_name(catalog: Option<&dyn crate::Catalog>, table: &dyn crate::Table) -> String {
-    if table.kind() == Some(crate::TableKind::InformationSchemaView) {
+fn table_name(catalog: Option<&dyn crate::Catalog>, table: &dyn crate::catalog::Table) -> String {
+    if table.kind() == Some(crate::catalog::TableKind::InformationSchemaView) {
         return table.name().to_owned();
     }
     catalog
@@ -842,7 +842,7 @@ mod tests {
         let separate = Definition::collect(&query, &bodies, None).unwrap();
         assert_ne!(separate.sources[0].0, separate.sources[1].0);
         separate.duplicate_source().unwrap();
-        let shared: Arc<dyn crate::Table> = Arc::new(table("same"));
+        let shared: Arc<dyn crate::catalog::Table> = Arc::new(table("same"));
         query.for_each_node_mut(|node| {
             if let NodeMut::Scan(r::Scan::Table(table_scan)) = node {
                 table_scan.table = shared.clone();

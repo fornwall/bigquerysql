@@ -1,10 +1,14 @@
+use bigquerysql::encoding::literal::to_identifier_literal;
 use bigquerysql::encoding::literal::{to_bytes_literal, to_string_literal};
 use bigquerysql::encoding::{double, interval, temporal};
 use bigquerysql::resolved as r;
-use bigquerysql::to_identifier_literal;
 use bigquerysql::{
-    ArgumentCardinality, Collation, CollationName, Column, StructField,
-    TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature, Type,
+    Column, Type,
+    catalog::{
+        TableValuedFunctionArgumentKind, TableValuedFunctionResult, TableValuedFunctionSignature,
+    },
+    resolved::ArgumentCardinality,
+    types::{Collation, CollationName, StructField},
 };
 use std::fmt::Write;
 
@@ -2718,7 +2722,7 @@ fn tvf_signature_string(signature: &TableValuedFunctionSignature, site: Signatur
 }
 
 fn tvf_argument_type_string(
-    argument: &bigquerysql::TableValuedFunctionArgument,
+    argument: &bigquerysql::catalog::TableValuedFunctionArgument,
     site: SignatureSite,
 ) -> String {
     let text = match &argument.kind {
@@ -2831,7 +2835,7 @@ fn type_is_simple(ty: &Type) -> bool {
 }
 
 fn property_declaration_string(
-    declaration: &bigquerysql::InstalledGraphPropertyDeclaration,
+    declaration: &bigquerysql::catalog::InstalledGraphPropertyDeclaration,
 ) -> String {
     format!(
         "{}({})",
@@ -2840,10 +2844,13 @@ fn property_declaration_string(
     )
 }
 
-fn scalar_function_arguments(function: &bigquerysql::Function, args: &[r::Expr]) -> Vec<Node> {
+fn scalar_function_arguments(
+    function: &bigquerysql::resolved::Function,
+    args: &[r::Expr],
+) -> Vec<Node> {
     let collate = matches!(
         function,
-        bigquerysql::Function::Builtin(bigquerysql::BuiltinFunction::Collate)
+        bigquerysql::resolved::Function::Builtin(bigquerysql::resolved::BuiltinFunction::Collate)
     );
     args.iter()
         .enumerate()
@@ -2858,10 +2865,10 @@ fn scalar_function_arguments(function: &bigquerysql::Function, args: &[r::Expr])
         .collect()
 }
 
-fn qualified_function_name(function: &bigquerysql::Function) -> String {
+fn qualified_function_name(function: &bigquerysql::resolved::Function) -> String {
     match function {
-        bigquerysql::Function::Builtin(_) => format!("GoogleSQL:{function}"),
-        bigquerysql::Function::UserDefined(catalogued) => {
+        bigquerysql::resolved::Function::Builtin(_) => format!("GoogleSQL:{function}"),
+        bigquerysql::resolved::Function::UserDefined(catalogued) => {
             let sample = catalogued
                 .as_any()
                 .downcast_ref::<crate::reference::catalog::SampleFunction>()

@@ -1,7 +1,8 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use bigquerysql::{
-    AnalyzeOptions, Catalog, CatalogError, Column, ParsedIn, SimpleCatalog, SimpleTable,
-    SnapshotReading, Table, TableSnapshot, TableSnapshotReading, Type, resolved as r,
+    AnalyzeOptions, Catalog, Column, ParsedIn, SimpleCatalog, SimpleTable, Type,
+    catalog::{CatalogError, SnapshotReading, Table, TableSnapshot, TableSnapshotReading},
+    resolved as r,
 };
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -77,7 +78,7 @@ impl CatalogAnswers for RequestCatalog {
 
 fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<bigquerysql::Analysis> {
     let parsed = bigquerysql::parse(sql)?;
-    bigquerysql::analyze_request_statement(
+    bigquerysql::service::analyze_request(
         ParsedIn::new(&parsed, sql),
         catalog,
         &AnalyzeOptions::default(),

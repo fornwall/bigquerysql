@@ -214,22 +214,22 @@ fn multi_level_aggregate_grouping_keys_cannot_contain_aggregate_calls() {
 #[derive(Debug)]
 struct BodyFunction {
     names: Vec<String>,
-    kind: bigquerysql::FunctionKind,
-    signature: [bigquerysql::UserDefinedFunctionSignature; 1],
+    kind: bigquerysql::resolved::FunctionKind,
+    signature: [bigquerysql::catalog::UserDefinedFunctionSignature; 1],
     body: OnceLock<(r::Expr, Vec<r::ComputedColumn>)>,
     visits: AtomicUsize,
 }
 
 impl BodyFunction {
     fn new(name: &str) -> Arc<Self> {
-        Self::of_kind(name, bigquerysql::FunctionKind::Scalar)
+        Self::of_kind(name, bigquerysql::resolved::FunctionKind::Scalar)
     }
 
-    fn of_kind(name: &str, kind: bigquerysql::FunctionKind) -> Arc<Self> {
+    fn of_kind(name: &str, kind: bigquerysql::resolved::FunctionKind) -> Arc<Self> {
         Arc::new(Self {
             names: vec![name.to_owned()],
             kind,
-            signature: [bigquerysql::UserDefinedFunctionSignature {
+            signature: [bigquerysql::catalog::UserDefinedFunctionSignature {
                 arguments: Vec::new(),
                 result_type: Type::Int64,
             }],
@@ -239,23 +239,23 @@ impl BodyFunction {
     }
 }
 
-impl bigquerysql::UserDefinedFunction for BodyFunction {
+impl bigquerysql::catalog::UserDefinedFunction for BodyFunction {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
     fn name_path(&self) -> &[String] {
         &self.names
     }
-    fn kind(&self) -> bigquerysql::FunctionKind {
+    fn kind(&self) -> bigquerysql::resolved::FunctionKind {
         self.kind
     }
-    fn signatures(&self) -> &[bigquerysql::UserDefinedFunctionSignature] {
+    fn signatures(&self) -> &[bigquerysql::catalog::UserDefinedFunctionSignature] {
         &self.signature
     }
-    fn resolved_body(&self) -> Option<bigquerysql::ResolvedFunctionBody<'_>> {
+    fn resolved_body(&self) -> Option<bigquerysql::catalog::ResolvedFunctionBody<'_>> {
         self.visits.fetch_add(1, Ordering::Relaxed);
         let (expr, aggregate_expression_list) = self.body.get()?;
-        Some(bigquerysql::ResolvedFunctionBody {
+        Some(bigquerysql::catalog::ResolvedFunctionBody {
             expr,
             aggregate_expression_list,
         })
@@ -272,7 +272,7 @@ fn body_call(function: Arc<BodyFunction>) -> r::Expr {
         .unwrap();
     r::Expr::FunctionCall {
         hint_list: Vec::new(),
-        function: bigquerysql::Function::UserDefined(function),
+        function: bigquerysql::resolved::Function::UserDefined(function),
         written_alias: r::WrittenAlias::Canonical,
         args: Vec::new(),
         ty: Type::Int64,
@@ -363,8 +363,8 @@ fn called_function_body_traversal_reads_collations_through_scalar_and_aggregate_
     let body = definition.function_expression.unwrap();
     let mut catalog = bigquerysql::SimpleCatalog::new();
     for (name, kind) in [
-        ("scalar", bigquerysql::FunctionKind::Scalar),
-        ("aggregate", bigquerysql::FunctionKind::Aggregate),
+        ("scalar", bigquerysql::resolved::FunctionKind::Scalar),
+        ("aggregate", bigquerysql::resolved::FunctionKind::Aggregate),
     ] {
         let function = BodyFunction::of_kind(name, kind);
         function.body.set((body.clone(), Vec::new())).unwrap();
