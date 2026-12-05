@@ -1,6 +1,9 @@
 #!/bin/sh
-# Local gate; `--commit` adds shellcheck, actionlint, cargo-deny, rustdoc,
-# nextest, doctests, the stack checks and the compliance scoreboard.
+# Run the local checks: clippy, rustfmt and the Python script tests. `--commit`
+# adds what CI also checks: shellcheck, actionlint, cargo-deny, rustdoc,
+# nextest, doctests, the stack checks and the compliance run.
+#
+#   scripts/gate.sh [--commit]
 set -eu
 
 cd "$(dirname "$0")/.."

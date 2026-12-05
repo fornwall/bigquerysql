@@ -1,7 +1,12 @@
 #!/bin/sh
 #
-# Materializes the pinned GoogleSQL tree from a shared blobless clone. Separate
-# commit worktrees are required by the compliance cache; `--force` rebuilds one.
+# Check out the GoogleSQL commit that googlesql.pin names, whose test corpora
+# the bigquerysql-compliance crate replays, at
+# ${XDG_CACHE_HOME:-$HOME/.cache}/googlesql-src/googlesql-<commit>. Each commit
+# gets its own worktree of one shared blobless clone, so checkouts using other
+# pins keep theirs. Repairs a modified worktree; `--force` recreates it.
+#
+#   scripts/fetch-googlesql.sh [--force]
 
 set -eu
 

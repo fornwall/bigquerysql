@@ -12,7 +12,7 @@ Read TSV output from `cargo run --release -p bigquerysql-compliance --example
 port_answers` and `scripts/bq_oracle.py` for the same case file. Report:
 
 * `ONLY BQ`: an overload listed only by BigQuery.
-* `ONLY PORT`: an overload listed only by bigquerysql.
+* `ONLY PORT`: an overload listed only by bigquerysql (the port).
 * `ORDER`: the same overloads in a different order.
 
 These differences identify candidates for further testing; error messages do

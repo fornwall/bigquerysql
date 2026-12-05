@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Query live BigQuery and cache its replies.
+"""Ask live BigQuery how it answers SQL, caching every reply.
+
+    python3 scripts/bq_oracle.py ask "SELECT 1"
+    python3 scripts/bq_oracle.py batch cases.sql > replies.tsv
+
+Needs Google Cloud application-default credentials. Requests bill to
+`DEFAULT_PROJECT` unless `--project` names another. Record what a reply shows
+in an offline test: tests and CI run without credentials.
 
 Dry runs are the default. `--real` is metered and may mutate data;
-`rest-write` additionally requires `--mutate` and writes only inside the
-fence: a project in `WRITE_PROJECTS`, and `sq_scratch` or a dataset the run
-created as `sq_run_*`. Findings from this unaudited tool belong in offline
-tests.
+`rest-write` additionally requires `--mutate` and writes only inside a fence:
+a project in `WRITE_PROJECTS`, and the `sq_scratch` dataset or a dataset the
+run created as `sq_run_*`.
 `rest-write --upload-data FILE` sends a multipart load with `--body` metadata.
 
 Replies are keyed by mode, project, default dataset, and exact SQL. `batch`
@@ -20,8 +26,7 @@ a CREATE or DROP that did not run now. Pass `--refresh` to execute it again, or
 use a fresh name so it is a new request.
 
 `ask` and `batch` tell parser, post-parse, and account failures apart by
-probing rather than interpreting messages; see `parser_verdict`. Credentials
-are application-default.
+probing rather than interpreting messages; see `parser_verdict`.
 """
 
 import argparse

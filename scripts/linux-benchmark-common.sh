@@ -4,8 +4,9 @@
 # Avoid cpu0; select a cache die deliberately on asymmetric CPUs.
 BENCH_CPU="${BENCH_CPU:-2}"
 
-# Volatile record used to restore the machine exactly. The names predate this
-# repository; smallquery runs the same harness, so one setup serves both.
+# Volatile record used to restore the machine exactly. The names come from
+# smallquery, a sibling project that runs the same harness, so one setup serves
+# both.
 # shellcheck disable=SC2034  # used by the scripts that source this file
 STATE_FILE="${SMALLQUERY_BENCH_STATE:-/run/smallquery-benchmark-env.state}"
 

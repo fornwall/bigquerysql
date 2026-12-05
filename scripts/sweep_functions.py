@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Generate SQL covering builtin names, argument types, and arities.
 
-Arity one and two enumerate the product; later rounds extend prefixes the port
-accepted. `listing` uses an unmatchable argument to obtain BigQuery's overload
+Arity one and two enumerate every combination; later rounds extend the
+prefixes bigquerysql accepted. `listing` uses an unmatchable argument to obtain BigQuery's overload
 list. Each run writes `<out>.sql` and a `<out>.map` sidecar used by `extend`.
 
-Compare the SQL with `port_answers` and `scripts/bq_oracle.py`. Use `LC_ALL=C`
+Answer the SQL with `cargo run --release -p bigquerysql-compliance --example
+port_answers` and with `scripts/bq_oracle.py batch`, then compare the two with
+`scripts/diff_signatures.py`. Use `LC_ALL=C`
 when sorting output: locale collation can merge distinct calls.
 """
 

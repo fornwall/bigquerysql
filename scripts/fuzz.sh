@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Fuzz the parser and analyzer targets in fuzz/ in parallel, each for the given
+# number of seconds (default 180). Needs nightly Rust and cargo-fuzz. A crash is
+# minimized and reported with the command that reproduces it.
+#
+#   scripts/fuzz.sh [seconds]
 
 # No `-e`: a crashing target must not abort the others, whose status is
 # collected per target below.
