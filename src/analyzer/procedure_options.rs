@@ -140,15 +140,13 @@ impl Analyzer<'_> {
 
     pub(super) fn refuse_procedure_options(
         &self,
-        list: Option<&ast::OptionsList>,
+        stmt: &ast::CreateProcedureStatement,
         options: &mut [r::ResolvedOption],
-        statement: Span,
-        runs_sql: bool,
     ) -> Result<()> {
-        let Some(list) = list else {
-            return Ok(());
-        };
-        for (entry, option) in list.entries.iter().zip(options.iter_mut()) {
+        let statement = stmt.span;
+        let runs_sql = stmt.body.is_some();
+        let entries = stmt.options.as_ref().map_or(&[][..], |list| &list.entries);
+        for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionSite::Procedure, &entry.name.name) else {
                 return Err(Error::script_step_restriction(
                     Some(entry.name.span),
@@ -178,13 +176,23 @@ impl Analyzer<'_> {
                 ));
             }
         }
-        if let Some(entry) = first_repeated_option(&list.entries) {
+        if let Some(entry) = first_repeated_option(entries) {
             return Err(Error::script_step_restriction(
                 Some(statement),
                 specified_more_than_once(&entry.name.name, PROCEDURE_OPTIONS),
             ));
         }
-        for (entry, option) in list.entries.iter().zip(options.iter()) {
+        if let Some(language) = &stmt.language
+            && !options.iter().any(|option| {
+                option.name.eq_ignore_ascii_case("engine") && !option.value.is_null_literal()
+            })
+        {
+            return Err(Error::script_step_restriction(
+                Some(statement),
+                crate::product::routine_language::missing_engine_option(&language.name),
+            ));
+        }
+        for (entry, option) in entries.iter().zip(options.iter()) {
             let name = entry.name.name.as_str();
             if name.eq_ignore_ascii_case(STRICT_MODE)
                 || name.eq_ignore_ascii_case(DESCRIPTION)
@@ -431,11 +439,6 @@ pub(crate) fn validate_procedure_options(
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
     Analyzer::new(catalog, statement.sql, options)
-        .refuse_procedure_options(
-            statement.node.options.as_ref(),
-            &mut resolved.option_list.clone(),
-            statement.node.span,
-            statement.node.body.is_some(),
-        )
+        .refuse_procedure_options(statement.node, &mut resolved.option_list.clone())
         .map_err(|error| error.with_source(statement.sql))
 }

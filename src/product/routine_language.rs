@@ -23,6 +23,25 @@ pub(crate) fn library_is_mistyped(ty: &crate::types::Type) -> String {
     )
 }
 
+/// Whether a procedure in `language` runs on the engine its options name: BigQuery's
+/// Spark procedures take Python, Java or Scala, and it refuses every other non-SQL language.
+pub(crate) fn a_procedure_language_runs_on_an_engine(language: &str) -> bool {
+    ["python", "java", "scala"]
+        .iter()
+        .any(|engine_language| language.eq_ignore_ascii_case(engine_language))
+}
+
+pub(crate) fn procedure_does_not_support(language: &str) -> String {
+    format!("CREATE PROCEDURE does not support {language}")
+}
+
+pub(crate) fn missing_engine_option(language: &str) -> String {
+    format!(
+        "Missing engine option for language {}",
+        language.to_ascii_uppercase()
+    )
+}
+
 pub(crate) fn language_is_unsupported(language: &str) -> String {
     format!("Language \"{language}\" is unsupported")
 }

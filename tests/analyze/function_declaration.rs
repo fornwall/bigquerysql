@@ -1,6 +1,8 @@
 use super::{
     ACCEPTED_OUTRIGHT, assert_service_replies, assert_unsupported, assert_upstream_replies,
+    resolved_with,
 };
+use bigquerysql::AnalyzeOptions;
 
 #[test]
 fn each_function_declaration_gate_answers_at_its_position() {
@@ -158,6 +160,97 @@ fn a_table_signature_naming_a_column_twice_is_unsupported() {
         "CREATE TABLE FUNCTION tf(t TABLE<a INT64, a INT64>) AS SELECT 1 AS c",
         "CREATE TABLE FUNCTION tf() RETURNS TABLE<a INT64, a INT64> AS SELECT 1 AS a, 2 AS b",
     ]);
+}
+
+#[test]
+fn a_language_procedure_needs_a_spark_language_and_an_engine_option() {
+    // Measured 2026-12-05: an unsupported language answers at LANGUAGE ahead of every option;
+    // a missing engine answers after option names and types and ahead of the Spark options.
+    const MISSING_PYTHON: &str = "Missing engine option for language PYTHON at [1:1]";
+    assert_service_replies(&[
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE python AS 'x'",
+            MISSING_PYTHON,
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE `python` AS 'x'",
+            MISSING_PYTHON,
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE python",
+            MISSING_PYTHON,
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE Java AS 'x'",
+            "Missing engine option for language JAVA at [1:1]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE scala AS 'x'",
+            "Missing engine option for language SCALA at [1:1]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) LANGUAGE python AS 'x'",
+            MISSING_PYTHON,
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = NULL) LANGUAGE python AS 'x'",
+            MISSING_PYTHON,
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = false) \
+             LANGUAGE python AS 'x'",
+            MISSING_PYTHON,
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_file_uri = 'gs://x/y.py') \
+             LANGUAGE python AS 'x'",
+            MISSING_PYTHON,
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (foo = 1) LANGUAGE python AS 'x'",
+            "Unknown option: foo at [1:45]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE js AS 'x'",
+            "CREATE PROCEDURE does not support js at [1:36]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE js",
+            "CREATE PROCEDURE does not support js at [1:36]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE javascript AS 'x'",
+            "CREATE PROCEDURE does not support javascript at [1:36]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE /* c */ js AS 'x'",
+            "CREATE PROCEDURE does not support js at [1:36]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (foo = 1) LANGUAGE js AS 'x'",
+            "CREATE PROCEDURE does not support js at [1:54]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (description = 1) LANGUAGE js AS 'x'",
+            "CREATE PROCEDURE does not support js at [1:62]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_p(x INT64) LANGUAGE foo AS 'x'",
+            "CREATE PROCEDURE does not support foo at [1:43]",
+        ),
+    ]);
+    // Deferred option checks leave the engine to `service::validate_procedure_options`.
+    let tree = resolved_with(
+        "CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python \
+         AS \"print(1)\"",
+        &AnalyzeOptions::default().with_deferred_procedure_options(true),
+    );
+    assert!(
+        tree.contains(
+            "  language: python\n  code: print(1)\n  external_security: SQL_SECURITY_INVOKER\n"
+        ),
+        "{tree}"
+    );
 }
 
 #[test]

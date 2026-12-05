@@ -19768,15 +19768,8 @@ CreateProcedureStmt
   signature: (TABLE<a INT64, b STRING> t, ANY TABLE u, ANY TYPE v) -> <void>
   procedure_body: "BEGIN END"
 
-== analyze::function_declaration::a_language_procedure_carries_its_code_and_external_security_instead_of_a_body :: CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python AS "print(1)"
-CreateProcedureStmt
-  name_path: p
-  create_mode: CREATE_OR_REPLACE
-  argument_name_list: []
-  signature: () -> <void>
-  language: python
-  code: print(1)
-  external_security: SQL_SECURITY_INVOKER
+== analyze::function_declaration::a_language_procedure_without_an_engine_option_is_refused_at_the_statement :: CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python AS "print(1)"
+ERROR: Missing engine option for language PYTHON [at 1:1]
 
 == analyze::function_declaration::an_aggregate_function_body_hoists_its_aggregates_into_an_aggregate_expression_list :: CREATE AGGREGATE FUNCTION agg(x INT64) AS (SUM(x))
 CreateFunctionStmt

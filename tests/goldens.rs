@@ -3394,7 +3394,7 @@ sql security invoker language testlang options(a=b) as select 1 as x"),
              OPTIONS(description = \"z\", strict_mode = true) BEGIN SET a = \"t\"; END"),
     ("analyze::function_declaration::a_procedures_table_and_templated_arguments_resolve_under_a_loose_strict_mode", Render::ResolvedTree, "CREATE PROCEDURE p(t TABLE<a INT64, b STRING>, u ANY TABLE, v ANY TYPE) \
              OPTIONS(strict_mode = false) BEGIN END"),
-    ("analyze::function_declaration::a_language_procedure_carries_its_code_and_external_security_instead_of_a_body", Render::ResolvedTree, "CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python \
+    ("analyze::function_declaration::a_language_procedure_without_an_engine_option_is_refused_at_the_statement", Render::PositionedRejection, "CREATE OR REPLACE PROCEDURE p() EXTERNAL SECURITY INVOKER LANGUAGE python \
              AS \"print(1)\""),
     ("analyze::function_declaration::an_aggregate_function_body_hoists_its_aggregates_into_an_aggregate_expression_list", Render::ResolvedTree, "CREATE AGGREGATE FUNCTION agg(x INT64) AS (SUM(x))"),
     ("analyze::function_declaration::an_aggregate_function_body_hoists_its_aggregates_into_an_aggregate_expression_list", Render::ResolvedTree, "CREATE AGGREGATE FUNCTION agg(x INT64, y INT64 NOT AGGREGATE) AS (SUM(x) + y + \

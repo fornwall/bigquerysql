@@ -12,7 +12,8 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::product::ddl_option::OptionSite;
 use crate::product::rejection_priority::RejectionPriority;
 use crate::product::routine_language::{
-    EMPTY_DEFINITION_BODY, JAVASCRIPT, checks_library_while_resolving,
+    EMPTY_DEFINITION_BODY, JAVASCRIPT, a_procedure_language_runs_on_an_engine,
+    checks_library_while_resolving, procedure_does_not_support,
 };
 use crate::product::type_name::TypeNames;
 use crate::resolved as r;
@@ -567,6 +568,12 @@ impl Analyzer<'_> {
                     "To write SQL procedure, write the function body using 'BEGIN ... END'",
                 ));
             }
+            if !a_procedure_language_runs_on_an_engine(&language.name) {
+                return Err(Error::product_restriction(
+                    Some(language.span),
+                    procedure_does_not_support(&language.name),
+                ));
+            }
             language_string.clone_from(&language.name);
         }
         let code = match &stmt.code {
@@ -595,12 +602,7 @@ impl Analyzer<'_> {
             }
         }
         if !self.analyze_options.deferred_procedure_options() {
-            self.refuse_procedure_options(
-                stmt.options.as_ref(),
-                &mut option_list,
-                stmt.span,
-                stmt.body.is_some(),
-            )?;
+            self.refuse_procedure_options(stmt, &mut option_list)?;
         }
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
