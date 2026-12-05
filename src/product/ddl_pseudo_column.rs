@@ -1,3 +1,4 @@
+use crate::Column;
 use crate::types::Type;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,6 +32,14 @@ impl DdlPseudoColumn {
             .into_iter()
             .find(|column| name.eq_ignore_ascii_case(column.name()))
     }
+}
+
+pub(crate) fn write_is_rejected_after_resolution(column: &Column) -> bool {
+    let partition_date = DdlPseudoColumn::PartitionDate;
+    column.is_pseudo_column()
+        && !column.is_writable_column()
+        && column.name().eq_ignore_ascii_case(partition_date.name())
+        && *column.ty() == partition_date.ty()
 }
 
 #[cfg(test)]

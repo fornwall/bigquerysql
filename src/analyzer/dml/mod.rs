@@ -1171,7 +1171,7 @@ fn verify_table_scan_column_is_writable(
 ) -> Result<()> {
     let catalog_column = table_scan_catalog_column(table_scan, column);
     if catalog_column.is_writable_column()
-        || crate::product::dml::write_is_rejected_after_resolution(catalog_column)
+        || crate::product::ddl_pseudo_column::write_is_rejected_after_resolution(catalog_column)
     {
         return Ok(());
     }
@@ -1202,7 +1202,7 @@ fn verify_update_column_is_writable(
     };
     let catalog_column = &table_scan.table.columns()[table_scan.column_index_list[position]];
     if catalog_column.is_writable_column()
-        || crate::product::dml::write_is_rejected_after_resolution(catalog_column)
+        || crate::product::ddl_pseudo_column::write_is_rejected_after_resolution(catalog_column)
         || (matches!(value, Some(ast::Expr::DefaultLiteral { .. }))
             && catalog_column.can_update_unwritable_to_default())
     {

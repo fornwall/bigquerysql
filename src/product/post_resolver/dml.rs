@@ -1,5 +1,5 @@
 use crate::error::{Error, Result};
-use crate::product::dml::write_is_rejected_after_resolution;
+use crate::product::ddl_pseudo_column::write_is_rejected_after_resolution;
 use crate::resolved as r;
 
 pub(super) fn column_writes(stmt: &r::Statement) -> Result<()> {
