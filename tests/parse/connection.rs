@@ -54,7 +54,7 @@ fn create_connection_parses_with_the_modifiers_the_dedicated_production_takes() 
             "`{sql}` parses on the service — its reply `{reply}` is analysis-level or an \
              outright accept, and the `@@@@` sentinel probe turns it into a syntax error. \
              Upstream's create_connection_statement is a dedicated production, not the \
-             generic-entity rule, and smallquery keeps that shape.\n{MEASURED_BY_DRY_RUN}\n\
+             generic-entity rule, and this parser keeps that shape.\n{MEASURED_BY_DRY_RUN}\n\
              Got: {parsed:?}",
         );
     }

@@ -86,7 +86,7 @@ language_features! {
                `SELECT SUM(x WHERE TRUE) OVER () FROM UNNEST([1]) AS x` fails both dry run and \
                execution with the unpositioned `WHERE clause is not supported inside Window \
                function call`. Invalid filter expressions receive positioned type/name/context \
-               diagnostics before that refusal. Offline cases live in spectests \
+               diagnostics before that refusal. Offline cases live in smallquery's spectests \
                functions/aggregate/where-modifier.yml. The other half of the feature still \
                does not reach the resolver: `SELECT COUNT(c_int64 HAVING c_int64 > 0)` was \
                measured as the syntax error `Expected keyword MAX or keyword MIN but got \
@@ -894,7 +894,7 @@ language_features! {
                at [1:1]`, the refusal resolver_stmt.cc:8548-8553 raises with the feature off, \
                and CAPACITY, ASSIGNMENT and RESERVATION_GROUP answer the same sentence with \
                their own type. On 2026-07-27 the service still refused the scope as a syntax \
-               error at the type word. Offline cases live in spectests \
+               error at the type word. Offline cases live in smallquery's spectests \
                statements/data-definition-language/administrative-ddl.yml. \
                options.proto:961-963 marks it in_development, so MAXIMUM leaves it out too",
         analyzer_gate_errors: &["CREATE TEMP RESERVATION is not supported"],
@@ -1183,8 +1183,9 @@ language_features! {
                with the IF over a correlated MATCH_RECOGNIZE subquery in either syntax, its CASE \
                spelling, and COALESCE or CASE over MEASURES aggregates; executed, it evaluates the \
                subquery for the row IF or CASE discards and answers `division by zero: 1 / 0`. \
-               Offline cases live in spectests query/match-recognize-name-scoping.yml. \
-               options.proto:1871-1874 marks it in_development, so MAXIMUM excludes it too",
+               Offline cases live in smallquery's spectests \
+               query/match-recognize-name-scoping.yml. options.proto:1871-1874 marks it \
+               in_development, so MAXIMUM excludes it too",
         analyzer_errors_it_raises: &["Conditional evaluation is not supported with MATCH_RECOGNIZE"],
     },
     EnforceMicrosModeInIntervalType => "ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE" {

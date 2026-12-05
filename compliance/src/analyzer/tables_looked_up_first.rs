@@ -5,16 +5,16 @@ use bigquerysql::Catalog;
 use bigquerysql::ast::Identifier;
 
 /// Why BigQuery cannot pose a case that reads a fixture table BigQuery cannot have, where it looks
-/// the statement's tables up before analyzing it. On bigquerytest-503519 (2026-11-08), `SELECT
-/// WITH ANONYMIZATION x FROM sq_scratch.no_such_table_zz_review` answers `Not found: Table ...`,
-/// while the same query over a missing table-valued function answers the SELECT WITH mode
-/// refusal; spectests' query/missing-tables-before-analysis.yml pins both. A missing table as a
+/// the statement's tables up before analyzing it. On bigquerytest-503519 (2026-11-08), `SELECT WITH
+/// ANONYMIZATION x FROM sq_scratch.no_such_table_zz_review` answers `Not found: Table ...`, while
+/// the same query over a missing table-valued function answers the SELECT WITH mode refusal;
+/// smallquery's spectest query/missing-tables-before-analysis.yml pins both. A missing table as a
 /// table-valued function's TABLE argument (HOP and TUMBLE included, and under a missing function),
-/// a TABLE statement, or in a hint, a SELECT WITH OPTIONS subquery, a FOR SYSTEM_TIME read, a
-/// LIKE ANY subquery or a braced constructor answers `Not found: Table` first too. So such a
-/// case reaches no analysis answer there, whatever its recording or ours. It reads the case's
-/// parse and the fixture only. A case whose recording the syntax ledger displaces is posable:
-/// BigQuery's parser answers it before any lookup.
+/// a TABLE statement, or in a hint, a SELECT WITH OPTIONS subquery, a FOR SYSTEM_TIME read, a LIKE
+/// ANY subquery or a braced constructor answers `Not found: Table` first too. So such a case
+/// reaches no analysis answer there, whatever its recording or ours. It reads the case's parse and
+/// the fixture only. A case whose recording the syntax ledger displaces is posable: BigQuery's
+/// parser answers it before any lookup.
 pub(super) fn bigquery_cannot_pose(
     case: &Case,
     catalog: &dyn Catalog,

@@ -16639,10 +16639,10 @@ ERROR: WITH CONNECTION clause must be used with LANGUAGE clause [at 1:27]
 ERROR: Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled [at 1:1]
 
 == parse::graph::graph_set_and_remove_are_unported_rather_than_syntax_errors :: GRAPH g MATCH (n) SET n.x = 1
-graph SET and REMOVE operators (BigQuery parses them; smallquery does not yet)
+graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)
 
 == parse::graph::graph_set_and_remove_are_unported_rather_than_syntax_errors :: GRAPH g MATCH (n) REMOVE n:Person
-graph SET and REMOVE operators (BigQuery parses them; smallquery does not yet)
+graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)
 
 == parse::graph::graph_set_and_remove_are_unported_rather_than_syntax_errors :: GRAPH g MATCH (n) DETACH DELETE n
 ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "DETACH" [at 1:19]

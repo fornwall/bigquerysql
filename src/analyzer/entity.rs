@@ -187,7 +187,7 @@ impl Analyzer<'_> {
                 option_list: self.resolve_options_list(Some(options), None)?,
             }),
             ast::AlterAction::SetAs { .. } => Err(Error::unsupported(format!(
-                "the SET AS body of ALTER {} (the service resolves it, and smallquery models no \
+                "the SET AS body of ALTER {} (the service resolves it, and bigquerysql models no \
                  generic entity body on an alter action)",
                 entity.written()
             ))),

@@ -86,7 +86,7 @@ fn a_hint_is_read_after_the_target_type_and_moves_only_its_position() {
         reply("@{a=1} DROP INDEX i"),
         "Unsupported target type INDEX in DROP statement at [1:8]",
         "dry run 2026-09-17, `@{{a=1}} DROP INDEX zz_dp_ix`: the target type outranks the \
-         unpositioned hint refusal smallquery raises after resolution, and the position is the \
+         unpositioned hint refusal this port raises after resolution, and the position is the \
          statement's own start rather than the hint's",
     );
 }

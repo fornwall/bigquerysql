@@ -427,7 +427,7 @@ fn the_destination_of_a_load_data_is_read_by_the_engine_after_every_rule_here() 
          FILES(...)` -> the dataset sentence, and the same statement over \
          `sq_scratch.lcc_view` -> `bigquerytest-503519:sq_scratch.lcc_view is not allowed for \
          this operation because it currently has type VIEW.`, so the destination outranks every \
-         schema rule the front end answers here. The two schema rules smallquery reaches first \
+         schema rule the front end answers here. The two schema rules this port reaches first \
          are the same one",
     );
     assert_eq!(
@@ -437,7 +437,7 @@ fn the_destination_of_a_load_data_is_read_by_the_engine_after_every_rule_here() 
         "Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.",
         "dry run 2026-09-17, `LOAD DATA INTO zz_no_such_ds.t OPTIONS(table_format='ICEBERG') \
          FROM FILES(...)` -> the Iceberg sentence, so that one refusal really does outrank the \
-         destination and smallquery agrees with the service about it",
+         destination and this port agrees with the service about it",
     );
     resolves(
         &catalog(),

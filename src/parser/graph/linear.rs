@@ -131,7 +131,7 @@ impl Parser<'_> {
             && (self.at_word(kw!("set")) || self.at_word(kw!("remove")))
         {
             return Err(Error::unsupported(
-                "graph SET and REMOVE operators (BigQuery parses them; smallquery does not yet)",
+                "graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)",
             ));
         }
         if !self.at_word(kw!("return")) {

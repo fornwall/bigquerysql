@@ -559,7 +559,7 @@ fn a_table_snapshot_that_is_a_null_literal_is_refused_before_the_statements_othe
          `Unsupported cast from INT64 to TIMESTAMP` -- and the TIMESTAMP acceptance, since \
          `CAST(NULL AS TIMESTAMP)` answers it too. `CREATE TABLE sq_scratch.zz_sci8 CLONE \
          sq_scratch.zz_no_such_tbl FOR SYSTEM_TIME AS OF NULL` puts it ahead of the missing \
-         source table, whose written name still reaches the sentence, which is where smallquery \
+         source table, whose written name still reaches the sentence, which is where this port \
          raises it",
     );
     assert!(
@@ -614,7 +614,7 @@ fn the_clone_snapshots_positioned_type_rule_is_ordered_behind_the_statements_oth
         "dry runs on bigquerytest-503519, 2026-09-17. The positioned type rule sits where the \
          cast rule does not: behind the missing source table, the column list, CLONE beside \
          LIKE, the option map and AS SELECT, and ahead only of the partition WHERE. That is why \
-         smallquery reads it at the source scan while it reads the cast and NULL rules before the \
+         this port reads it at the source scan while it reads the cast and NULL rules before the \
          statement. `CREATE TABLE sq_scratch.zz_sci1 CLONE sq_scratch.zz_no_such_tbl FOR \
          SYSTEM_TIME AS OF CURRENT_DATETIME()` answers `Not found: Table \
          bigquerytest-503519:sq_scratch.zz_no_such_tbl@1789637385052 was not found in location \

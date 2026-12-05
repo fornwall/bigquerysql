@@ -1113,7 +1113,7 @@ SELECT CAST((STRUCT(TIMESTAMP '1678-01-01' AS x, 'b' AS y), Key) AS STRUCT<c STR
 
 # Skipping a no-op inner CAST can expose a range-variable MakeStruct without
 # written field expressions. Upstream and BigQuery return an internal error
-# (live measurement 2026-08-05); smallquery retains a struct Cast instead.
+# (live measurement 2026-08-05); this port retains a struct Cast instead.
 # The intentional divergence is tracked by fornwall/smallquery#197.
 KNOWN SPURIOUS-ACCEPT upstream and the service both answer an internal error here and this port answers a struct Cast: SELECT CAST(CAST(kv AS STRUCT<Key INT64, Value STRING>) AS STRUCT<c STRING, d STRING>) FROM KeyValue kv
 
@@ -1787,7 +1787,8 @@ INSERT INTO CollatedTable (array_with_string_ci) SELECT NULL
 SELECT * FROM tvf_overload_positional_or_named_args(arg_d => 2, arg_c => 1)
 SELECT * FROM tvf_overload_positional_or_named_args(1, 2)
 
-# Aggregate WHERE filters: live behavior is in spectests/functions/aggregate/where-modifier.yml.
+# Aggregate WHERE filters: live behavior is in smallquery's spectest
+# functions/aggregate/where-modifier.yml.
 SELECT COUNT(* WHERE NULL) FROM KeyValue
 SELECT ARRAY_AGG(DISTINCT Key IGNORE NULLS WHERE Value = 'yes') FROM KeyValue
 SELECT SUM(Key WHERE Key IN (1, 2)), COUNT(* WHERE Value IS NOT NULL) FROM KeyValue

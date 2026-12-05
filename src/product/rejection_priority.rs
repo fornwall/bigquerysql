@@ -117,7 +117,7 @@ mod tests {
             "first",
             "keeping the first is a measured contract, not a fallback: `UPDATE ... SET s.a = \
              DEFAULT ... ASSERT_ROWS_MODIFIED` notes both DmlSurface sentences and answers the \
-             one resolution reaches first (spectests update-struct-field.yml)"
+             one resolution reaches first (smallquery's spectest update-struct-field.yml)"
         );
     }
 

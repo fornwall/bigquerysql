@@ -194,10 +194,10 @@ fn a_connection_clause_is_resolved_before_an_external_schemas_option_map() {
         "dry run 2026-09-17, `CREATE EXTERNAL SCHEMA zz_ext_probe WITH CONNECTION \
          `us.zz_no_such_conn` OPTIONS(zz_not_an_option = 1)` -> `Not found: Connection \
          zz_no_such_conn`: the connection outranks the option map. The service's sentence names \
-         only the last part of the path and carries no position; smallquery raises the \
+         only the last part of the path and carries no position; this port raises the \
          catalog-wide `Connection not found:` that every other WITH CONNECTION site raises, and \
-         `FrontendCatalog::missing_object_sentence_read_at` remaps only tables, datasets and \
-         property graphs",
+         smallquery-engine's `FrontendCatalog::missing_object_sentence_read_at` remaps only \
+         tables, datasets and property graphs",
     );
 }
 
