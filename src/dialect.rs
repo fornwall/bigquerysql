@@ -2,7 +2,7 @@
 //!
 //! GoogleSQL's own corpora exercise language options and statements BigQuery does not enable.
 //! These items state the BigQuery side of each difference, so corpus tooling can tell a
-//! measured BigQuery restriction from a gap in this port. Parsing and analysis apply them
+//! measured BigQuery restriction from a gap in this crate. Parsing and analysis apply them
 //! already; ordinary callers need none of them.
 
 pub use crate::analyzer::is_a_report_format_refusal;

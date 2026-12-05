@@ -762,12 +762,13 @@ impl Error {
         rendered
     }
 
-    /// Renders an upstream-style diagnostic with an `ERROR:` prefix and optional position.
+    /// Renders the diagnostic as GoogleSQL's tools print it: an `ERROR: ` prefix and, when
+    /// positioned, a `[at line:column]` suffix.
     pub fn upstream_string(&self) -> String {
         lossy_string(self.upstream_bytes())
     }
 
-    /// Renders an upstream-style diagnostic while preserving original message bytes.
+    /// Like [`upstream_string`](Self::upstream_string), preserving the original message bytes.
     #[must_use]
     pub fn upstream_bytes(&self) -> Vec<u8> {
         match self.position() {

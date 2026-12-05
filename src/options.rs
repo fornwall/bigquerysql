@@ -25,7 +25,7 @@ pub struct AnalyzeOptions {
 pub enum StoredBodies {
     /// Applies creation-time checks, deferring rules that belong to a later read.
     AsCreated,
-    /// Checks stored-body reads through the catalog before applying product rules.
+    /// Checks stored-body reads through the catalog before applying BigQuery's rules.
     AsRead,
 }
 

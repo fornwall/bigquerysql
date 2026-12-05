@@ -39,9 +39,9 @@ mod traversal;
 /// Checks resolved-tree invariants and returns all violations found.
 ///
 /// An empty result confirms the checked invariants, not SQL validity or engine support.
-/// Function checks cover stored cardinalities, unambiguous argument types, and fixed
-/// required positional registry overloads, excluding contextual ERROR results.
-/// They do not repeat overload resolution or product semantic checks.
+/// Function calls are checked for argument counts, unambiguous argument types and the
+/// fixed required arguments of builtin signatures, except `ERROR` calls typed by their
+/// context. The checks do not repeat overload resolution or BigQuery's semantic rules.
 pub fn validate(stmt: &Statement) -> Vec<Violation> {
     Validator::run(stmt).out
 }
