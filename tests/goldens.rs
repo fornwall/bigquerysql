@@ -127,6 +127,7 @@ const CASES: &[(&str, Render, &str)] = &[
     ("analyze::aggregate_modifiers::grouped_grouping_function_is_excluded", Render::PositionedRejection, "SELECT SUM(GROUPING(x) GROUP BY x) FROM UNNEST([1,2]) x GROUP BY x"),
     ("analyze::aggregate_modifiers::clamping_rejects_before_argument_resolution", Render::PositionedRejection, "SELECT SUM(missing CLAMPED BETWEEN 0 AND 10) FROM UNNEST([1,2]) AS x"),
     ("analyze::aggregate_modifiers::report_rejects_before_argument_resolution", Render::PositionedRejection, "SELECT SUM(missing WITH REPORT) FROM UNNEST([1,2]) AS x"),
+    ("analyze::aggregate_modifiers::a_differential_privacy_count_takes_no_report", Render::PositionedRejection, "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=0.01, privacy_unit_column=uid) COUNT(* WITH REPORT(FORMAT=JSON)) FROM UNNEST([STRUCT(1 AS uid)])"),
     ("analyze::analytic_modifiers::report_options_do_not_resolve_names", Render::ResolvedTree, "SELECT SUM(x WITH REPORT(foo=missing)) OVER () FROM UNNEST([1,2]) AS x"),
     ("parse::aggregate_modifiers::where_filter_follows_null_handling", Render::ParseTree, "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS WHERE x > 0 ORDER BY x LIMIT 2) FROM UNNEST([1, 2]) x"),
     ("analyze::aggregate_modifiers::where_filter_keeps_input_columns", Render::ResolvedTree, "SELECT SUM(Key WHERE Value = 'yes') FROM KeyValue"),

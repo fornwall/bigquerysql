@@ -1,11 +1,14 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, catalog, err, resolved, udf_stub::StubFunction,
+    ACCEPTED_OUTRIGHT, assert_replies_against, assert_service_replies, catalog, err, message,
+    resolved, udf_stub::StubFunction,
 };
 use bigquerysql::analyze;
 use bigquerysql::{
-    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type,
+    Analysis, AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Span, Type,
     catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    resolved as r,
     resolved::ArgumentCardinality,
+    resolved::visit::{Node, Visitable},
     types::Collation,
 };
 
@@ -425,8 +428,6 @@ fn an_unsupported_collation_name_answers_before_the_distinct_from_rule() {
 }
 
 fn array_scan_columns(sql: &str) -> (Collation, Option<Collation>) {
-    use bigquerysql::resolved as r;
-    use bigquerysql::resolved::visit::{Node, Visitable};
     let stmt = analyze(sql, &catalog()).expect("resolves").into_statement();
     let scans: Vec<&r::ArrayScan> = stmt
         .descendants()
@@ -481,9 +482,6 @@ fn an_array_scan_offset_column_is_uncollated() {
 
 #[test]
 fn precomputed_grouping_columns_keep_the_expression_collation() {
-    use bigquerysql::resolved as r;
-    use bigquerysql::resolved::visit::{Node, Visitable};
-
     for sql in [
         "SELECT s.b AS foo, COUNT(*) AS n FROM \
          (SELECT STRUCT(COLLATE(x, 'und:ci') AS b) AS s \
@@ -519,9 +517,6 @@ fn precomputed_grouping_columns_keep_the_expression_collation() {
 
 #[test]
 fn a_match_recognize_partition_key_and_measure_keep_their_collation() {
-    use bigquerysql::resolved as r;
-    use bigquerysql::resolved::visit::{Node, Visitable};
-
     for sql in [
         "SELECT m = 'a' AS eq FROM (SELECT COLLATE('A','und:ci') AS u, 1 AS x) \
          MATCH_RECOGNIZE(ORDER BY x MEASURES MIN(u) AS m PATTERN (a) DEFINE a AS TRUE)",
@@ -549,4 +544,477 @@ fn a_match_recognize_partition_key_and_measure_keep_their_collation() {
              the partition key both carry the und:ci their input computed",
         );
     }
+}
+
+fn collated_catalog() -> SimpleCatalog {
+    SimpleCatalog::new()
+        .with_table(SimpleTable::new(
+            "t",
+            vec![
+                Column::new("u", Type::String).with_collation(Collation::UndCi),
+                Column::new("b", Type::String).with_collation(Collation::named("binary")),
+            ],
+        ))
+        .with_table(SimpleTable::new(
+            "tb",
+            vec![Column::new("u", Type::String).with_collation(Collation::named("binary"))],
+        ))
+}
+
+fn analyze_collated(sql: &str) -> Analysis {
+    analyze(sql, &collated_catalog()).expect(sql)
+}
+
+fn first<'a, T>(analysis: &'a Analysis, pick: impl FnMut(Node<'a>) -> Option<T>) -> T {
+    analysis
+        .statement()
+        .descendants()
+        .find_map(pick)
+        .expect("the query under test contains the node")
+}
+
+fn first_output_collation(analysis: &Analysis) -> &Collation {
+    let r::Statement::Query(query) = analysis.statement() else {
+        panic!("expected a query");
+    };
+    &query.output_columns[0].column.collation
+}
+
+fn call_named<'a>(analysis: &'a Analysis, name: &str) -> &'a r::Expr {
+    first(analysis, |node| {
+        node.as_expr().filter(|expr| {
+            matches!(expr, r::Expr::FunctionCall { function, .. } if function.name() == name)
+        })
+    })
+}
+
+fn collations<'a>(list: impl Iterator<Item = &'a Collation>) -> Vec<Collation> {
+    list.cloned().collect()
+}
+
+fn only_aggregate_scan(analysis: &Analysis) -> &r::AggregateScan {
+    let mut scans = analysis
+        .statement()
+        .descendants()
+        .filter_map(|node| match node {
+            Node::Scan(r::Scan::Aggregate(scan)) => Some(scan),
+            _ => None,
+        });
+    let scan = scans.next().expect("an AggregateScan");
+    assert!(scans.next().is_none(), "exactly one aggregate scan");
+    scan
+}
+
+#[test]
+fn collate_attaches_and_removes_a_typed_value_annotation() {
+    for (sql, expected) in [
+        ("SELECT COLLATE('a', 'und:ci') AS s", Collation::UndCi),
+        (
+            "SELECT COLLATE(COLLATE('a', 'und:ci'), '') AS s",
+            Collation::Unspecified,
+        ),
+    ] {
+        let analysis = analyze_collated(sql);
+        assert_eq!(*first_output_collation(&analysis), expected, "{sql}");
+        assert_eq!(
+            call_named(&analysis, "collate").value_collation(),
+            expected,
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn a_non_literal_collate_spec_is_refused_at_the_call() {
+    let error = analyze("SELECT COLLATE('a', 1)", &SimpleCatalog::new()).unwrap_err();
+    assert_eq!(error.span(), Some(Span::new(7, 22)), "{error:?}");
+    assert_eq!(
+        error.message(),
+        "The second argument of COLLATE() must be a string literal"
+    );
+}
+
+#[test]
+fn expression_collations_propagate_through_calls_arrays_and_case() {
+    #[rustfmt::skip]
+    let cases = [
+        ("SELECT CONCAT(u, 'x') AS x FROM t", Collation::UndCi),
+        ("SELECT [u] AS x FROM t", Collation::Children(vec![Collation::UndCi].into())),
+        ("SELECT [u][OFFSET(0)] AS x FROM t", Collation::UndCi),
+        ("SELECT CASE WHEN true THEN u ELSE 'x' END AS x FROM t", Collation::UndCi),
+        ("SELECT CASE u WHEN 'X' THEN u ELSE 'x' END AS x FROM t", Collation::UndCi),
+        ("SELECT MIN(u) AS x FROM t", Collation::UndCi),
+        ("SELECT ARRAY_AGG(u) AS x FROM t", Collation::Children(vec![Collation::UndCi].into())),
+        ("SELECT MIN(u) OVER () AS x FROM t", Collation::UndCi),
+    ];
+    for (sql, expected) in cases {
+        assert_eq!(
+            *first_output_collation(&analyze_collated(sql)),
+            expected,
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn comparisons_and_value_case_carry_operation_collation() {
+    for (sql, function) in [
+        ("SELECT u = 'X' FROM t", "$equal"),
+        (
+            "SELECT CASE u WHEN 'X' THEN 1 ELSE 2 END FROM t",
+            "$case_with_value",
+        ),
+    ] {
+        let analysis = analyze_collated(sql);
+        let r::Expr::FunctionCall { collation_list, .. } = call_named(&analysis, function) else {
+            unreachable!("call_named finds a call")
+        };
+        assert_eq!(collation_list.operation(), Some(&Collation::UndCi), "{sql}");
+    }
+}
+
+#[test]
+fn a_column_built_from_the_empty_bigquery_spec_conflicts_with_nothing() {
+    let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
+        "coll_t",
+        vec![
+            Column::new("b", Type::String).with_collation(Collation::named("")),
+            Column::new("u", Type::String).with_collation(Collation::named("und:ci")),
+        ],
+    ));
+    // dry runs of 2026-07-31 against `sq_scratch.coll_t (b STRING COLLATE '', u STRING
+    // COLLATE 'und:ci')`; `binary`, unlike the empty spec, conflicts with und:ci
+    assert_replies_against(
+        &catalog,
+        &[
+            ("SELECT CONCAT(b, u) FROM coll_t", ACCEPTED_OUTRIGHT),
+            ("SELECT CONCAT(u, b) FROM coll_t", ACCEPTED_OUTRIGHT),
+            ("SELECT b = u FROM coll_t", ACCEPTED_OUTRIGHT),
+            (
+                "SELECT 1 FROM coll_t JOIN (SELECT COLLATE('x', 'und:ci') AS b) s USING (b)",
+                ACCEPTED_OUTRIGHT,
+            ),
+        ],
+        Error::bigquery_string,
+    );
+    // dry run of 2026-07-31
+    assert_service_replies(&[(
+        "SELECT 1 FROM (SELECT COLLATE('a', 'und:ci') AS k) a \
+         JOIN (SELECT COLLATE('b', '') AS k) b USING (k)",
+        ACCEPTED_OUTRIGHT,
+    )]);
+}
+
+#[test]
+fn relational_keys_and_subqueries_carry_value_collations() {
+    let grouped = analyze_collated("SELECT u, COUNT(*) FROM t GROUP BY u");
+    let aggregate = only_aggregate_scan(&grouped);
+    assert_eq!(
+        collations(aggregate.base.key_collations()),
+        [Collation::UndCi]
+    );
+    assert_eq!(
+        aggregate.base.group_by_list[0].column.collation,
+        Collation::UndCi
+    );
+
+    let ordered = analyze_collated("SELECT u FROM t ORDER BY u");
+    let order_by = first(&ordered, |node| match node {
+        Node::Scan(r::Scan::OrderBy(scan)) => Some(scan),
+        _ => None,
+    });
+    assert_eq!(order_by.items[0].collation, Collation::UndCi);
+
+    let windowed = analyze_collated("SELECT ROW_NUMBER() OVER (PARTITION BY u ORDER BY u) FROM t");
+    let group = first(&windowed, |node| match node {
+        Node::AnalyticFunctionGroup(group) => Some(group),
+        _ => None,
+    });
+    assert_eq!(
+        collations(group.partition_by.as_ref().unwrap().key_collations()),
+        [Collation::UndCi]
+    );
+    assert_eq!(
+        group.order_by.as_ref().unwrap().order_by_item_list[0].collation,
+        Collation::UndCi
+    );
+
+    let in_query = analyze_collated("SELECT u IN (SELECT 'x') FROM t");
+    let subquery = first(&in_query, |node| match node {
+        Node::Expr(r::Expr::SubqueryExpr(expr)) => Some(expr),
+        _ => None,
+    });
+    assert_eq!(subquery.in_collation, Collation::UndCi);
+}
+
+#[test]
+fn select_distinct_carries_collation_onto_the_columns_it_mints() {
+    let one = analyze_collated("SELECT DISTINCT u FROM t");
+    let scan = only_aggregate_scan(&one);
+    assert_eq!(
+        scan.base.group_by_list[0].column.collation,
+        Collation::UndCi
+    );
+    assert_eq!(collations(scan.base.key_collations()), [Collation::UndCi]);
+
+    let mixed = analyze_collated("SELECT DISTINCT 'x', u FROM t");
+    assert_eq!(
+        collations(only_aggregate_scan(&mixed).base.key_collations()),
+        [Collation::Unspecified, Collation::UndCi],
+        "an uncollated key is a placeholder once any key carries a collation"
+    );
+
+    let uncollated = analyze_collated("SELECT DISTINCT 1, 'abc' FROM t");
+    assert!(collations(only_aggregate_scan(&uncollated).base.key_collations()).is_empty());
+
+    let ordered = analyze_collated("SELECT DISTINCT u FROM t ORDER BY u");
+    let order_by = first(&ordered, |node| match node {
+        Node::Scan(r::Scan::OrderBy(scan)) => Some(scan),
+        _ => None,
+    });
+    assert_eq!(order_by.items[0].collation, Collation::UndCi);
+}
+
+#[test]
+fn set_operations_and_full_using_joins_propagate_collation() {
+    let set = analyze_collated("SELECT u AS x FROM t UNION ALL SELECT 'x'");
+    let set_scan = first(&set, |node| match node {
+        Node::Scan(r::Scan::SetOperation(scan)) => Some(scan),
+        _ => None,
+    });
+    assert_eq!(set_scan.column_list[0].collation, Collation::UndCi);
+
+    let joined = analyze_collated("SELECT u FROM t AS a FULL JOIN t AS z USING (u)");
+    assert_eq!(*first_output_collation(&joined), Collation::UndCi);
+}
+
+#[test]
+fn a_catalog_collation_conflict_is_an_exact_analysis_error() {
+    for (sql, span, message) in [
+        (
+            "SELECT CONCAT(u, b) FROM t",
+            Span::new(7, 19),
+            "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 \
+             (\"binary\") in function CONCAT is not compatible with other arguments",
+        ),
+        (
+            "SELECT u AS x FROM t UNION ALL SELECT b FROM t",
+            Span::new(0, 46),
+            "Collation conflict: \"binary\" vs. \"und:ci\"; in column 1, item 2 of set operation scan",
+        ),
+        (
+            "SELECT b IN (SELECT u FROM t) FROM t",
+            Span::new(13, 28),
+            "Collation conflict: \"binary\" vs. \"und:ci\". Collation for IN operator is \
+             different on input expr (\"binary\") and subquery column (\"und:ci\")",
+        ),
+    ] {
+        let error = analyze(sql, &collated_catalog()).unwrap_err();
+        assert_eq!(error.span(), Some(span), "{sql}: {error:?}");
+        assert_eq!(error.message(), message, "{sql}");
+    }
+}
+
+#[test]
+fn a_merge_conflict_names_the_incoming_collation_first_except_under_in() {
+    // dry runs against bigquerytest-503519, 2026-07-31. A set operation or a call merges each
+    // item into the result, naming the incoming collation first; IN merges the subquery
+    // column first. An array argument's sentence shows its merged annotation, and blame on an
+    // ARRAY_FIRST or OFFSET result lands on the enclosing call.
+    #[rustfmt::skip]
+    let replies = [
+        ("SELECT COLLATE('a','en:ci') AS k UNION ALL SELECT COLLATE('b','fr:ci')",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 1, item 2 of set operation scan at [1:1]"),
+        ("SELECT COLLATE('a','fr:ci') AS k UNION ALL SELECT COLLATE('b','en:ci')",
+         "Collation conflict: \"en:ci\" vs. \"fr:ci\"; in column 1, item 2 of set operation scan at [1:1]"),
+        ("SELECT COLLATE('a','en:ci') AS k UNION ALL SELECT COLLATE('b','en:ci') UNION ALL SELECT COLLATE('c','fr:ci')",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 1, item 3 of set operation scan at [1:1]"),
+        ("SELECT COLLATE('a','en:ci') IN (SELECT COLLATE('b','fr:ci'))",
+         "Collation conflict: \"en:ci\" vs. \"fr:ci\". Collation for IN operator is different on input expr (\"en:ci\") and subquery column (\"fr:ci\") at [1:33]"),
+        ("SELECT COLLATE('a','fr:ci') IN (SELECT COLLATE('b','en:ci'))",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation for IN operator is different on input expr (\"fr:ci\") and subquery column (\"en:ci\") at [1:33]"),
+        ("SELECT CONCAT(COLLATE('a','en:ci'), COLLATE('b','fr:ci'))",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function CONCAT is not compatible with other arguments at [1:8]"),
+        ("SELECT CONCAT(COLLATE('a','fr:ci'), COLLATE('b','en:ci'))",
+         "Collation conflict: \"en:ci\" vs. \"fr:ci\". Collation on argument 2 (\"en:ci\") in function CONCAT is not compatible with other arguments at [1:8]"),
+        ("SELECT COLLATE('a','en:ci') IN UNNEST([COLLATE('b','fr:ci')])",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function IN UNNEST is not compatible with other arguments at [1:29]"),
+        ("SELECT COLLATE('a','en:ci') LIKE ANY UNNEST([COLLATE('b','fr:ci')])",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function LIKE ANY UNNEST is not compatible with other arguments at [1:29]"),
+        ("SELECT COLLATE('a','en:ci') LIKE ALL UNNEST([COLLATE('b','fr:ci')])",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function LIKE ALL UNNEST is not compatible with other arguments at [1:29]"),
+        ("SELECT COLLATE('a','en:ci') NOT LIKE ANY UNNEST([COLLATE('b','fr:ci')])",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function NOT LIKE ANY UNNEST is not compatible with other arguments at [1:33]"),
+        ("SELECT COLLATE('a','en:ci') NOT LIKE ALL UNNEST([COLLATE('b','fr:ci')])",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function NOT LIKE ALL UNNEST is not compatible with other arguments at [1:33]"),
+        ("SELECT RANGE_BUCKET(COLLATE('a','en:ci'), [COLLATE('b','fr:ci')])",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function RANGE_BUCKET is not compatible with other arguments at [1:8]"),
+        ("SELECT ARRAY_TO_STRING([COLLATE('a','en:ci')], COLLATE(',','fr:ci'))",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function ARRAY_TO_STRING is not compatible with other arguments at [1:8]"),
+        ("SELECT ARRAY_FIRST([COLLATE('a','en:ci')]) = COLLATE('b','fr:ci')",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function = is not compatible with other arguments at [1:8]"),
+        ("SELECT [COLLATE('a','en:ci')][OFFSET(0)] = COLLATE('b','fr:ci')",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function = is not compatible with other arguments at [1:8]"),
+    ];
+    assert_service_replies(&replies);
+}
+
+#[test]
+fn a_recursive_scan_has_its_own_collation_conflict_sites() {
+    // dry runs against bigquerytest-503519, 2026-07-31. The seeds' inner set operation and the
+    // recursive scan's merge raise `item N` sentences at the set operation's first input; a
+    // side with no collation survives the merge and fails the later equality loop instead,
+    // which prints raw annotation maps at the recursive term. Every column merges before any
+    // compares, so a column-2 merge conflict outranks a column-1 inequality.
+    #[rustfmt::skip]
+    let replies = [
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:66]"),
+        ("WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT COLLATE(x,'und:ci') FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"null\" vs. \"{Collation:\"und:ci\"}\"; in column 1 of recursive scan at [1:48]"),
+        ("WITH RECURSIVE r AS (SELECT 1 AS n, COLLATE('a','und:ci') AS x UNION ALL SELECT n+1, 'b' FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 2 of recursive scan at [1:74]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION DISTINCT SELECT 'b' FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:71]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL (SELECT 'b' FROM r WHERE false)) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:67]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT COLLATE('b','und:ci') UNION ALL SELECT 'c' FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:105]"),
+        ("WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT 'b' UNION ALL SELECT COLLATE(x,'und:ci') FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"null\" vs. \"{Collation:\"und:ci\"}\"; in column 1 of recursive scan at [1:69]"),
+        ("WITH RECURSIVE r AS (SELECT [COLLATE('a','und:ci')] AS x UNION ALL SELECT ['b'] FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"<{Collation:\"und:ci\"}>\" vs. \"null\"; in column 1 of recursive scan at [1:68]"),
+        ("WITH RECURSIVE r AS (SELECT STRUCT(COLLATE('a','und:ci') AS f, 1 AS g) AS x UNION ALL SELECT STRUCT('b' AS f, 2 AS g) FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"<{Collation:\"und:ci\"},_>\" vs. \"null\"; in column 1 of recursive scan at [1:87]"),
+        ("WITH RECURSIVE r AS (SELECT STRUCT(COLLATE('a','und:ci') AS f, 'z' AS g) AS x UNION ALL SELECT STRUCT('b' AS f, 'y' AS g) FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"<{Collation:\"und:ci\"},_>\" vs. \"null\"; in column 1 of recursive scan at [1:89]"),
+        ("WITH RECURSIVE r AS (SELECT STRUCT('a' AS f, COLLATE('b','und:ci') AS g) AS x UNION ALL SELECT STRUCT(COLLATE('c','und:ci') AS f, 'd' AS g) FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"<_,{Collation:\"und:ci\"}>\" vs. \"<{Collation:\"und:ci\"},_>\"; in column 1 of recursive scan at [1:89]"),
+        ("CREATE VIEW sq_scratch.v_collrec AS WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:102]"),
+        ("CREATE TABLE sq_scratch.t_collrec AS WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:103]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','en:ci') AS x UNION ALL SELECT COLLATE(x,'fr:ci') FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 1, item 2 of recursive scan at [1:22]"),
+        ("WITH RECURSIVE r AS (SELECT STRUCT(COLLATE('a','en:ci') AS f) AS x UNION ALL SELECT STRUCT(COLLATE('b','fr:ci') AS f) FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 1, item 2 of recursive scan at [1:22]"),
+        ("WITH RECURSIVE r AS (SELECT [COLLATE('a','en:ci')] AS x UNION ALL SELECT [COLLATE('b','fr:ci')] FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 1, item 2 of recursive scan at [1:22]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS p, COLLATE('b','en:ci') AS q UNION ALL SELECT 'c', COLLATE(q,'fr:ci') FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 2, item 2 of recursive scan at [1:22]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','en:ci') AS x UNION ALL SELECT COLLATE('b','fr:ci') UNION ALL SELECT x FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\"; in column 1, item 2 of set operation scan at [1:22]"),
+        ("WITH w AS (SELECT COLLATE('a','en:ci') AS x) SELECT CONCAT(x, COLLATE('b','fr:ci')) FROM w",
+         "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function CONCAT is not compatible with other arguments at [1:53]"),
+        ("WITH w AS (SELECT COLLATE('a','und:ci') AS x) SELECT CONCAT(x, COLLATE('b','binary')) FROM w",
+         "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 (\"binary\") in function CONCAT is not compatible with other arguments at [1:54]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT x FROM r WHERE false) SELECT * FROM r",
+         ACCEPTED_OUTRIGHT),
+        ("WITH w AS (SELECT COLLATE('a','und:ci') AS x) SELECT x FROM w",
+         ACCEPTED_OUTRIGHT),
+    ];
+    assert_service_replies(&replies);
+    // also answered for the same subquery inside an outer WITH RECURSIVE (dry runs 2026-07-31)
+    let nested = "SELECT (WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL \
+                  SELECT 'b' FROM r WHERE false) SELECT x FROM r LIMIT 1)";
+    assert_eq!(
+        analyze(nested, &SimpleCatalog::new())
+            .unwrap_err()
+            .message(),
+        "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS \
+         SELECT, CREATE VIEW, INSERT, EXPORT DATA statements."
+    );
+}
+
+#[test]
+fn an_explicit_cast_ends_its_operands_collation() {
+    // dry runs against bigquerytest-503519, 2026-07-31. A cast is elided only when types and
+    // annotations both match, and a kept cast takes no collation from its input; the
+    // unpositioned sentences are the post-resolver collation-spec rule, so the resolver
+    // accepted those rows.
+    #[rustfmt::skip]
+    let replies = [
+        ("SELECT CONCAT(COLLATE('a','und:ci'), COLLATE('b','binary'))",
+         "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 (\"binary\") in function CONCAT is not compatible with other arguments at [1:8]"),
+        ("SELECT CONCAT(CAST(COLLATE('a','und:ci') AS STRING), COLLATE('b','binary'))",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CONCAT(SAFE_CAST(COLLATE('a','und:ci') AS STRING), COLLATE('b','binary'))",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CAST(COLLATE('a','und:ci') AS STRING) = COLLATE('b','binary')",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CONCAT(CAST(COLLATE('a','und:ci') AS STRING), CAST(COLLATE('b','binary') AS STRING))",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CONCAT(CAST(CAST(COLLATE('a','en:ci') AS STRING) AS STRING), COLLATE('b','fr:ci'))",
+         "Collation 'en:ci' in collate function is not supported."),
+        ("SELECT CONCAT(CAST([COLLATE('a','und:ci')][OFFSET(0)] AS STRING), COLLATE('b','binary'))",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CONCAT(COALESCE(CAST(COLLATE('a','und:ci') AS STRING)), COLLATE('b','binary'))",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CONCAT((SELECT CAST(COLLATE('a','und:ci') AS STRING)), COLLATE('b','binary'))",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CAST([COLLATE('a','und:ci')] AS ARRAY<STRING>)[OFFSET(0)] = COLLATE('b','binary')",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CAST(STRUCT(COLLATE('a','und:ci') AS f) AS STRUCT<f STRING>).f = COLLATE('b','binary')",
+         "Collation 'binary' in collate function is not supported."),
+        ("SELECT CONCAT(CAST(COLLATE('a','en:ci') AS STRING COLLATE 'en:ci'), COLLATE('b','fr:ci'))",
+         "Type with collation name is not supported in cast at [1:51]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT CAST(x AS STRING) FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:66]"),
+        ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT COALESCE(CAST(x AS STRING)) FROM r WHERE false) SELECT * FROM r",
+         "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:66]"),
+        ("WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT CAST(COLLATE('b','und:ci') AS STRING) FROM r WHERE false) SELECT * FROM r",
+         ACCEPTED_OUTRIGHT),
+        ("WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT SAFE_CAST(COLLATE('b','und:ci') AS STRING) FROM r WHERE false)SELECT * FROM r",
+         ACCEPTED_OUTRIGHT),
+        ("WITH RECURSIVE r AS (SELECT CAST(COLLATE('a','und:ci') AS STRING) AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r",
+         ACCEPTED_OUTRIGHT),
+    ];
+    assert_service_replies(&replies);
+}
+
+#[test]
+fn a_using_collation_conflict_is_worded_as_an_equality_failure() {
+    // dry runs against bigquerytest-503519, 2026-07-31, answered this sentence with `binary`
+    // keys from COLLATE subqueries, UNNEST arrays and UNNEST structs alike
+    let error = analyze("SELECT 1 FROM t JOIN tb USING(u)", &collated_catalog()).unwrap_err();
+    assert_eq!(error.span(), Some(Span::new(30, 31)), "{error:?}");
+    assert_eq!(
+        error.message(),
+        "Column 'u' in USING has types that do not support equality comparison: STRING"
+    );
+}
+
+#[test]
+fn a_nested_clustering_column_is_refused_for_its_type_whatever_its_collation() {
+    // dry runs of 2026-08-08
+    #[rustfmt::skip]
+    let replies = [
+        ("CREATE TABLE t (x STRING COLLATE 'und:ci') CLUSTER BY x",
+         "Fields specified for clustering cannot have collation. Invalid field: x."),
+        ("CREATE TABLE t (x ARRAY<STRING>) CLUSTER BY x",
+         "CLUSTER BY columns may only have simple types, but column x has type ARRAY<STRING>"),
+        ("CREATE TABLE t (x ARRAY<STRING COLLATE ''>) CLUSTER BY x",
+         "CLUSTER BY columns may only have simple types, but column x has type ARRAY<STRING>"),
+        ("CREATE TABLE t (x STRUCT<a STRING COLLATE ''>) CLUSTER BY x",
+         "CLUSTER BY columns may only have simple types, but column x has type STRUCT<a STRING>"),
+        ("CREATE TABLE t (x STRUCT<a STRING COLLATE 'und:ci'>) CLUSTER BY x",
+         "CLUSTER BY columns may only have simple types, but column x has type STRUCT<a STRING>"),
+    ];
+    assert_service_replies(&replies);
+}
+
+#[test]
+fn a_null_order_resolves_and_collate_beside_it_is_refused() {
+    let catalog =
+        SimpleCatalog::new().with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
+    #[rustfmt::skip]
+    let replies = [
+        ("SELECT x FROM t ORDER BY x NULLS FIRST", ACCEPTED_OUTRIGHT),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY x NULLS LAST) FROM t", ACCEPTED_OUTRIGHT),
+        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci' NULLS LAST", "COLLATE is not supported"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci' NULLS LAST) FROM t", "COLLATE is not supported"),
+        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci', missing", "Unrecognized name: missing"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci', missing) FROM t", "Unrecognized name: missing"),
+    ];
+    assert_replies_against(&catalog, &replies, message);
 }
