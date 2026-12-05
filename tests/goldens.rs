@@ -3206,7 +3206,7 @@ sql security invoker language testlang options(a=b) as select 1 as x"),
     ("analyze::create_view::a_replica_source_is_a_table_scan_and_leaves_the_view_body_empty", Render::ResolvedTree, "CREATE MATERIALIZED VIEW mv AS REPLICA OF KeyValue"),
     ("analyze::create_view::a_replica_source_is_a_table_scan_and_leaves_the_view_body_empty", Render::PositionedRejection, "CREATE MATERIALIZED VIEW mv AS REPLICA OF no_such_table"),
     ("analyze::create_view::a_query_parameter_in_a_materialized_view_body_is_refused_where_upstream_gates_it", Render::PositionedRejection, "CREATE MATERIALIZED VIEW mv AS SELECT @p AS a"),
-    ("analyze::create_view::a_recursive_view_resolves_its_qualified_self_reference_as_a_recursive_scan", Render::ResolvedTree, "CREATE RECURSIVE VIEW a.b AS \
+    ("analyze::create_view::a_recursive_view_resolves_its_qualified_self_reference_and_is_then_refused", Render::RejectionMessage, "CREATE RECURSIVE VIEW a.b AS \
              SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3"),
     ("analyze::create_view::a_recursive_view_self_reference_outside_the_union_shape_is_refused_at_the_body", Render::PositionedRejection, "CREATE RECURSIVE VIEW a.b AS SELECT * FROM a.b"),
     ("analyze::create_view::the_bare_spelling_of_a_recursive_views_name_is_not_registered", Render::RejectionMessage, "CREATE RECURSIVE VIEW a.b AS \

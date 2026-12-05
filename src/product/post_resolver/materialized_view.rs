@@ -73,7 +73,7 @@ pub(super) fn materialized_view_operations(
     let r::Statement::CreateMaterializedView(view) = stmt else {
         return Ok(());
     };
-    let Some(query) = view.base.query.as_ref().filter(|_| !view.base.recursive) else {
+    let Some(query) = view.base.query.as_ref() else {
         return Ok(());
     };
     let non_incremental = allows_non_incremental(&view.base.option_list)?;

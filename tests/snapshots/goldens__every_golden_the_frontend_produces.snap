@@ -18560,26 +18560,8 @@ ERROR: Table not found: no_such_table [at 1:43]
 == analyze::create_view::a_query_parameter_in_a_materialized_view_body_is_refused_where_upstream_gates_it :: CREATE MATERIALIZED VIEW mv AS SELECT @p AS a
 ERROR: Query parameters cannot be used inside SQL view bodies [at 1:39]
 
-== analyze::create_view::a_recursive_view_resolves_its_qualified_self_reference_as_a_recursive_scan :: CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3
-CreateViewStmt
-  name_path: a.b
-  output_columns:
-    n := $union_all.n#2 [INT64]
-  recursive
-  ColumnDefinition n [INT64] := a.b.n#5
-  sql: SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3
-  query:
-    RecursiveScan(UNION_ALL) [$union_all.n#2]
-      non_recursive_term: [$union_all1.n#1]
-        ProjectScan [$union_all1.n#1]
-          n#1 := Literal(Int64(1)) [INT64]
-          SingleRowScan
-      recursive_term: [$union_all2.$col1#4]
-        ProjectScan [$union_all2.$col1#4]
-          $col1#4 := $add(ColumnRef($view.n#3) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-          FilterScan
-            predicate: $less(ColumnRef($view.n#3) [INT64], Literal(Int64(3)) [INT64]) [BOOL]
-            RecursiveRefScan [$view.n#3]
+== analyze::create_view::a_recursive_view_resolves_its_qualified_self_reference_and_is_then_refused :: CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3
+CREATE RECURSIVE VIEW is not supported.
 
 == analyze::create_view::a_recursive_view_self_reference_outside_the_union_shape_is_refused_at_the_body :: CREATE RECURSIVE VIEW a.b AS SELECT * FROM a.b
 ERROR: Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] <recursive-term> [at 1:30]

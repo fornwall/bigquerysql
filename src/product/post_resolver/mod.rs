@@ -40,6 +40,7 @@ mod tablesample;
 mod temporary_table;
 mod text_analysis;
 mod value_table;
+mod view_kind;
 mod with_recursive;
 
 use std::borrow::Cow;
@@ -118,6 +119,7 @@ pub(crate) fn validate(
     dml::column_writes(stmt)?;
     tablesample::tablesample_method(stmt, checking)?;
     collected.raise_at(RejectionPriority::GraphPathModeSimple)?;
+    view_kind::recursive_view(stmt)?;
     partition_by::partition_by_shape(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
     option_constant_expression::alter_schema_options(stmt)?;

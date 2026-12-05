@@ -1,4 +1,4 @@
-use super::{assert_product_restrictions, resolved};
+use super::{assert_messages, assert_product_restrictions, resolved};
 
 #[test]
 fn a_materialized_view_resolves_like_a_view() {
@@ -25,28 +25,91 @@ CreateMaterializedViewStmt
 }
 
 #[test]
-fn a_recursive_view_resolves_its_qualified_self_reference() {
-    assert!(
-        resolved(
+fn a_recursive_view_resolves_its_body_and_is_then_refused() {
+    // Measured 2026-12-05: the body's own errors, a statement hint, RESERVOIR sampling, SIMPLE
+    // path mode and a materialized view's column list answer first; option values,
+    // partitioning, clustering, output names and the body's later rules answer after.
+    const RECURSIVE: &str = "CREATE RECURSIVE VIEW is not supported.";
+    const MATERIALIZED: &str = "CREATE MATERIALIZED RECURSIVE VIEW is not supported.";
+    assert_product_restrictions(&[
+        ("CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n", RECURSIVE),
+        (
+            "CREATE OR REPLACE RECURSIVE VIEW a.b AS SELECT 1 AS n",
+            RECURSIVE,
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b AS \
+             SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3",
+            RECURSIVE,
+        ),
+        (
+            "CREATE RECURSIVE VIEW a AS \
+             (WITH RECURSIVE a AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM a) \
+              SELECT n AS view_n FROM a)",
+            RECURSIVE,
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b AS SELECT 1 AS `_PARTITIONTIME`",
+            RECURSIVE,
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b AS SELECT 1 AS `bad!name`",
+            RECURSIVE,
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b AS SELECT STRUCT(1 AS a, 2 AS a) AS s",
+            RECURSIVE,
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b AS SELECT COLLATE('a', 'und:cs') AS s",
+            RECURSIVE,
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b OPTIONS (use_longest_match = true) AS SELECT 1 AS x",
+            RECURSIVE,
+        ),
+        (
             "CREATE MATERIALIZED RECURSIVE VIEW a.b AS \
-             SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3"
-        )
-        .contains("RecursiveRefScan")
-    );
-}
-
-#[test]
-fn a_recursive_view_need_not_reference_itself() {
-    let dump = resolved("CREATE RECURSIVE VIEW a.b AS SELECT 1 AS n");
-    assert!(dump.contains("\n  recursive\n"), "{dump}");
-    assert!(!dump.contains("RecursiveScan"), "{dump}");
-
-    let dump = resolved(
-        "CREATE RECURSIVE VIEW a AS \
-         (WITH RECURSIVE a AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM a) \
-          SELECT n AS view_n FROM a)",
-    );
-    assert!(dump.contains("WithScan(recursive)"), "{dump}");
+             SELECT 1 AS n UNION ALL SELECT n + 1 FROM a.b WHERE n < 3",
+            MATERIALIZED,
+        ),
+        (
+            "CREATE MATERIALIZED RECURSIVE VIEW a.b PARTITION BY label AS SELECT label FROM t",
+            MATERIALIZED,
+        ),
+        (
+            "CREATE MATERIALIZED RECURSIVE VIEW a.b CLUSTER BY x, x AS SELECT x FROM t",
+            MATERIALIZED,
+        ),
+        (
+            "CREATE MATERIALIZED RECURSIVE VIEW a.b \
+             OPTIONS (allow_non_incremental_definition = TRUE) AS SELECT x FROM t ORDER BY x",
+            MATERIALIZED,
+        ),
+        (
+            "CREATE MATERIALIZED RECURSIVE VIEW a.b AS SELECT RAND() AS r",
+            MATERIALIZED,
+        ),
+    ]);
+    assert_messages(&[
+        (
+            "@{hint=1} CREATE RECURSIVE VIEW a.b AS SELECT 1 AS x",
+            "Hints (@{...}) are unsupported.",
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b AS SELECT x FROM t TABLESAMPLE RESERVOIR (10 ROWS)",
+            "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
+        ),
+        (
+            "CREATE MATERIALIZED RECURSIVE VIEW a.b (n) AS SELECT 1 AS n",
+            "Explicit column lists not supported for MATERIALIZED VIEW",
+        ),
+        (
+            "CREATE RECURSIVE VIEW a.b (x) AS SELECT 1 AS x UNION ALL \
+             SELECT undefined_fn() FROM a.b WHERE x < 3",
+            "Function not found: undefined_fn",
+        ),
+    ]);
 }
 
 #[test]
