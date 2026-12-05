@@ -95,21 +95,10 @@ pub(super) fn perturb_take<T>(
 }
 
 macro_rules! perturbed {
-    ($sql:expr, $pat:pat if $guard:expr => $body:expr $(,)?) => {{
+    ($sql:expr, $pat:pat $(if $guard:expr)? => $body:expr $(,)?) => {{
         let mut stmt = analyzed($sql);
         perturb(&mut stmt, |node| match node {
-            $pat if $guard => {
-                $body;
-                true
-            }
-            _ => false,
-        });
-        stmt
-    }};
-    ($sql:expr, $pat:pat => $body:expr $(,)?) => {{
-        let mut stmt = analyzed($sql);
-        perturb(&mut stmt, |node| match node {
-            $pat => {
+            $pat $(if $guard)? => {
                 $body;
                 true
             }
