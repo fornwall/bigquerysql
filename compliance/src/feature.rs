@@ -2,6 +2,8 @@
 pub struct FeatureInfo {
     pub feature: LanguageFeature,
     pub name: &'static str,
+    /// Whether BigQuery has the feature: the verdict `note` must give evidence for.
+    pub enabled: bool,
     pub in_maximum: bool,
     pub note: &'static str,
     pub gate_errors: &'static [&'static str],
@@ -42,6 +44,7 @@ macro_rules! language_features {
         $errors
     };
     ($($variant:ident => $name:literal {
+        enabled: $enabled:literal,
         in_maximum: $in_maximum:literal,
         note: $note:literal,
         $(gate_errors: $gate_errors:expr,)?
@@ -58,6 +61,7 @@ macro_rules! language_features {
             $(FeatureInfo {
                 feature: LanguageFeature::$variant,
                 name: $name,
+                enabled: $enabled,
                 in_maximum: $in_maximum,
                 note: $note,
                 gate_errors: language_features!(@errors $($gate_errors)?),
@@ -71,6 +75,7 @@ macro_rules! language_features {
 
 language_features! {
     AdditionalStringFunctions => "ADDITIONAL_STRING_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT INSTR('abc','b')` dry-runs clean, and INSTR is registered \
                only behind this feature (builtin_function_internal_3.cc:405, which also adds the \
@@ -78,6 +83,7 @@ language_features! {
                annotations are silent",
     },
     AggregateFiltering => "AGGREGATE_FILTERING" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified open gate, measured 2026-09-16 through scripts/bq_oracle.py. \
                `SELECT SUM(x WHERE x > 1) AS filtered_sum, COUNT(* WHERE x > 1) AS filtered_count \
@@ -98,6 +104,7 @@ language_features! {
         ],
     },
     AggregationThreshold => "AGGREGATION_THRESHOLD" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT WITH AGGREGATION_THRESHOLD \
                OPTIONS(threshold=1, privacy_unit_column=uid) COUNT(*) \
@@ -106,6 +113,7 @@ language_features! {
                aggregate scan",
     },
     AlterColumnDropGenerated => "ALTER_COLUMN_DROP_GENERATED" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified as open, measured 2026-08-26. `ALTER TABLE <real table> ALTER \
                COLUMN c_int64 DROP GENERATED` dry-runs as `Cannot DROP GENERATED value from \
@@ -118,6 +126,7 @@ language_features! {
         analyzer_gate_errors: &["ALTER TABLE does not support ALTER COLUMN DROP GENERATED"],
     },
     AlterColumnSetDataType => "ALTER_COLUMN_SET_DATA_TYPE" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `ALTER TABLE <real table> ALTER COLUMN c_int64 SET DATA TYPE \
                NUMERIC` dry-runs clean, and asking for an unassignable type answers upstream's \
@@ -129,6 +138,7 @@ language_features! {
         analyzer_gate_errors: &["ALTER TABLE does not support ALTER COLUMN SET DATA TYPE"],
     },
     AlterColumnSetGeneratedAsIdentity => "ALTER_COLUMN_SET_GENERATED_AS_IDENTITY" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `ALTER TABLE <real table> ALTER COLUMN c SET GENERATED ALWAYS \
                AS IDENTITY ()` dry-runs as `ALTER TABLE does not support ALTER COLUMN SET \
@@ -137,6 +147,7 @@ language_features! {
         analyzer_gate_errors: &["ALTER TABLE does not support ALTER COLUMN SET GENERATED"],
     },
     AlterMaterializedViewAlterColumnSetOptions => "ALTER_MATERIALIZED_VIEW_ALTER_COLUMN_SET_OPTIONS" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: `ALTER MATERIALIZED VIEW IF EXISTS <absent mv> ALTER COLUMN c \
                SET OPTIONS(description = \'x\')` dry-runs as `ALTER MATERIALIZED VIEW does not \
@@ -151,6 +162,7 @@ language_features! {
         ],
     },
     AlterTableRenameColumn => "ALTER_TABLE_RENAME_COLUMN" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `ALTER TABLE <real table> RENAME COLUMN c_int64 TO \
                c_int64_renamed` dry-runs clean, so the gate at resolver_alter_stmt.cc:388-400 is \
@@ -165,6 +177,7 @@ language_features! {
         analyzer_gate_errors: &["ALTER TABLE does not support RENAME COLUMN"],
     },
     AlterViewsAlterColumnSetOptions => "ALTER_VIEWS_ALTER_COLUMN_SET_OPTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `ALTER VIEW IF EXISTS <absent view> ALTER COLUMN c SET \
                OPTIONS(description = \'x\')` dry-runs clean where the same statement against a \
@@ -174,6 +187,7 @@ language_features! {
         analyzer_gate_errors: &["ALTER VIEW does not support ALTER COLUMN SET OPTIONS"],
     },
     AlignOperator => "ALIGN_OPERATOR" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent, and at the parser rather than at the gate: `FROM \
                <real table> |> ALIGN c_timestamp PERIOD INTERVAL 1 DAY` dry-runs to `Syntax \
@@ -183,6 +197,7 @@ language_features! {
                in_development (2026-08-10)",
     },
     AllowConsecutiveOn => "ALLOW_CONSECUTIVE_ON" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `select 1 from t1 join t2 join t3 on c1 on c2` dry-runs to a \
                catalog error, and to `Unexpected \"@@\"` with the sentinel appended, so the \
@@ -190,12 +205,14 @@ language_features! {
                no product qualifier)",
     },
     AllowDashesInTableName => "ALLOW_DASHES_IN_TABLE_NAME" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-motivated: options.proto:1194-1200 cites GCP project names \
                ('crafty-tractor-287'), and BigQuery documents dashed table names in FROM",
         gate_errors: &["Table name contains '-' character."],
     },
     AllowLegacyRowAccessPolicySyntax => "ALLOW_LEGACY_ROW_ACCESS_POLICY_SYNTAX" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE ROW POLICY p1 ON sq_scratch.rap_kv GRANT TO \
                ('user:a@b.com') FILTER USING (key = 321)` and `DROP ALL ROW POLICIES ON \
@@ -213,6 +230,7 @@ language_features! {
         ],
     },
     AllowMissingPathExpressionInAlterDdl => "ALLOW_MISSING_PATH_EXPRESSION_IN_ALTER_DDL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `ALTER DATA_POLICY SET OPTIONS(a=1)` dry-runs as `ALTER \
                DATA_POLICY statements require a path expression. at [1:19]`, and `ALTER PROJECT \
@@ -223,6 +241,7 @@ language_features! {
         analyzer_gate_errors: &["Missing path expression in ALTER statement"],
     },
     AllowRegexpExtractOptionals => "ALLOW_REGEXP_EXTRACT_OPTIONALS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT REGEXP_EXTRACT(\'abc\', \'b\', 1, 1)` dry-runs clean, so \
                the position and occurrence arguments are registered. Only this feature adds \
@@ -234,12 +253,14 @@ language_features! {
                in_development nor ideally_enabled=false, so the annotations are silent",
     },
     AllowSlashPaths => "ALLOW_SLASH_PATHS" {
+        enabled: false,
         in_maximum: true,
         note: "internal path form: options.proto:1364-1367 describes '/span/test/my-grp:db.Table', \
                a Dremel/Spanner path; BigQuery table paths are project.dataset.table",
         gate_errors: &["Table name contains '/' character."],
     },
     AnalyticFunctions => "ANALYTIC_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT ROW_NUMBER() OVER () FROM UNNEST([1]) x` dry-runs clean, \
                so the gate at resolver_expr.cc:1343 ('Analytic functions not supported') is open; \
@@ -248,6 +269,7 @@ language_features! {
         analyzer_gate_errors: &["Analytic functions not supported"],
     },
     AnnotationFramework => "ANNOTATION_FRAMEWORK" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified, though nothing spells the feature itself: it registers no \
                syntax and no name, and its only effect is that annotation propagation runs at \
@@ -274,6 +296,7 @@ language_features! {
                ideally_enabled=false, so MAXIMUM has it",
     },
     Anonymization => "ANONYMIZATION" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT WITH ANONYMIZATION \
                OPTIONS(epsilon=1.0) ANON_COUNT(*) FROM UNNEST([1])` reaches the resolver and \
@@ -299,6 +322,7 @@ language_features! {
         ],
     },
     ArrayAggregationFunctions => "ARRAY_AGGREGATION_FUNCTIONS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent, both names in the family asked: `SELECT \
                ARRAY_SUM([1,2,3])` dry-runs to `Function not found: ARRAY_SUM at [1:8]` and \
@@ -325,6 +349,7 @@ language_features! {
         ],
     },
     ArrayElementsWithSet => "ARRAY_ELEMENTS_WITH_SET" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: over `va_n (a INT64, s STRUCT<x INT64>, arr ARRAY<STRUCT<x \
                INT64>>)`, `UPDATE va_n SET arr[OFFSET(0)].x = 1 WHERE true` dry-runs to `UPDATE \
@@ -342,6 +367,7 @@ language_features! {
         analyzer_gate_errors: &["UPDATE ... SET does not support array modification with []"],
     },
     ArrayEquality => "ARRAY_EQUALITY" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT [1] = [1]` dry-runs to `Equality is not defined for \
                arguments of type ARRAY<INT64>` and `SELECT [1] != [2]` to the `Inequality` \
@@ -353,6 +379,7 @@ language_features! {
                so the annotations are silent",
     },
     ArrayFindFunctions => "ARRAY_FIND_FUNCTIONS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent, every name in the family asked: `ARRAY_OFFSET`, \
                `ARRAY_OFFSETS`, `ARRAY_FIND_ALL` dry-run to `Function not found: <name> at \
@@ -381,6 +408,7 @@ language_features! {
         ],
     },
     ArrayOfArray => "ARRAY_OF_ARRAY" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT CAST(NULL AS ARRAY<ARRAY<INT64>>)` dry-runs \
                to `Arrays of arrays are not supported at [1:21]`, word for word the refusal \
@@ -392,6 +420,7 @@ language_features! {
         analyzer_gate_errors: &["Arrays of arrays are not supported"],
     },
     ArrayOrdering => "ARRAY_ORDERING" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT * FROM (SELECT [1,2] AS a) ORDER BY a` dry-runs to \
                `ORDER BY does not support expressions of type ARRAY<INT64>` and \
@@ -402,6 +431,7 @@ language_features! {
                are silent",
     },
     ArrayZip => "ARRAY_ZIP" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT ARRAY_ZIP([1,2], [\'a\',\'b\'])` dry-runs to \
                `Function not found: ARRAY_ZIP at [1:8]`, and builtin_function_array.cc:1768 \
@@ -411,6 +441,7 @@ language_features! {
         names_bigquery_lacks: &["Function not found: ARRAY_ZIP"],
     },
     BareArrayAccess => "BARE_ARRAY_ACCESS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT [1,2,3][0]` dry-runs clean, and `SELECT [1,2][offset()]` \
                answers `OFFSET is not a function. It can only be used for array element access \
@@ -427,6 +458,7 @@ language_features! {
         ],
     },
     BigNumericType => "BIGNUMERIC_TYPE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST(1 AS BIGNUMERIC)`, `SELECT BIGNUMERIC '1.5'` and \
                `SELECT CAST(1 AS BIGDECIMAL)` all dry-run clean, so the type name, its alias and \
@@ -447,11 +479,13 @@ language_features! {
         ],
     },
     BracedProtoConstructors => "BRACED_PROTO_CONSTRUCTORS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery has no proto types, but the syntax parses unconditionally upstream, \
                so this cannot change a recorded tree; the gate is resolver_expr.cc:8657",
     },
     ByName => "BY_NAME" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a` dry-runs clean, \
                so the gate at resolver_query.cc:11610/11625 is open — and it is an analyzer gate, \
@@ -463,6 +497,7 @@ language_features! {
         ],
     },
     CaseStmt => "CASE_STMT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: both forms dry-run clean — the searched `CASE WHEN TRUE THEN \
                SELECT 1; END CASE;` and the value `CASE 1 WHEN 1 THEN SELECT 1; ELSE SELECT 2; \
@@ -470,6 +505,7 @@ language_features! {
         gate_errors: &["Statement CASE...WHEN is not supported"],
     },
     CastDifferentArrayTypes => "CAST_DIFFERENT_ARRAY_TYPES" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST([1,2] AS ARRAY<FLOAT64>)` dry-runs to `Casting \
                between arrays with incompatible element types is not supported: Invalid cast from \
@@ -480,12 +516,14 @@ language_features! {
                are silent",
     },
     CbrtFunctions => "CBRT_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CBRT(8.0)` dry-runs clean, and `cbrt` is registered \
                only behind this feature (builtin_function_internal_3.cc:2795, its sole call \
                site); options.proto:661 is a bare declaration",
     },
     ChainedFunctionCalls => "CHAINED_FUNCTION_CALLS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-02: `SELECT (1).ABS()` and `SELECT ('abc').LENGTH()` \
                dry-run clean, and the syntax really resolves rather than being waved through — \
@@ -500,6 +538,7 @@ language_features! {
         analyzer_gate_errors: &["Chained function calls are not supported"],
     },
     CheckConstraint => "CHECK_CONSTRAINT" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE test.t (x INT64, CHECK (x > 0))` dry-runs to \
                `CHECK constraints are not supported at [1:31]` against project \
@@ -513,6 +552,7 @@ language_features! {
         ],
     },
     CivilTime => "CIVIL_TIME" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT DATETIME '2020-01-01 00:00:00', TIME '00:00:00'` \
                dry-runs clean, and this one feature registers *both* TYPE_TIME and TYPE_DATETIME \
@@ -531,6 +571,7 @@ language_features! {
         ],
     },
     CollationInExplicitCast => "COLLATION_IN_EXPLICIT_CAST" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT CAST(\'a\' AS STRING COLLATE \'und:ci\')` \
                dry-runs to `Type with collation name is not supported in cast at [1:27]`, and \
@@ -544,6 +585,7 @@ language_features! {
         analyzer_gate_errors: &["Type with collation name is not supported in cast"],
     },
     CollationSupport => "COLLATION_SUPPORT" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `SELECT COLLATE('a', 'und:ci') = COLLATE('A', 'und:ci')`, \
                `CREATE TABLE sq_scratch.t_probe_coll (x STRING) DEFAULT COLLATE 'und:ci'`, and \
@@ -565,6 +607,7 @@ language_features! {
         ],
     },
     ColumnDefaultValue => "COLUMN_DEFAULT_VALUE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery documents DEFAULT column values in CREATE TABLE, and BigQuery-verified: \
                `ALTER TABLE <real table> ALTER COLUMN c_int64 SET DEFAULT 5` dry-runs clean where \
@@ -573,6 +616,7 @@ language_features! {
         analyzer_gate_errors: &["Column default value is not supported"],
     },
     ColumnListSpec => "COLUMN_LIST_SPEC" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: `SELECT CAST(NULL AS COLUMN_LIST_SPEC)` dry-runs as `Type not \
                found: COLUMN_LIST_SPEC at [1:21]`, which is TYPE_COLUMN_LIST_SPEC's \
@@ -600,6 +644,7 @@ language_features! {
         ],
     },
     ConcatMixedTypes => "CONCAT_MIXED_TYPES" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CONCAT('a', 1)` dry-runs clean. The feature adds a \
                coercion callback to CONCAT's and `||`'s argument options rather than a signature \
@@ -616,6 +661,7 @@ language_features! {
              Argument 1: expected array type but found STRING"],
     },
     CorrelatedWithOnSubquery => "CORRELATED_WITH_ON_SUBQUERY" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT (WITH q AS (SELECT t.c_int64 AS x) SELECT \
                SUM(x) FROM q) FROM <real table> t` dry-runs to `Unrecognized name: t at [1:27]`, \
@@ -628,6 +674,7 @@ language_features! {
                a recording in any case (2026-08-10)",
     },
     Corresponding => "CORRESPONDING" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 1 AS a UNION ALL CORRESPONDING SELECT 2 AS a` dry-runs \
                clean, so `IsBasicCorrespondingEnabled` (resolver_query.cc:10725) is satisfied and \
@@ -636,6 +683,7 @@ language_features! {
         analyzer_gate_errors: &["CORRESPONDING for set operations is not supported"],
     },
     CorrespondingFull => "CORRESPONDING_FULL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified (2026-07-30): `SELECT 1 AS a UNION ALL CORRESPONDING BY (a) \
                SELECT 2 AS a` and `… UNION ALL STRICT CORRESPONDING …` both dry-run clean, which \
@@ -653,6 +701,7 @@ language_features! {
         ],
     },
     CreateFunctionLanguageWithConnection => "CREATE_FUNCTION_LANGUAGE_WITH_CONNECTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: CREATE FUNCTION sq_scratch.f() RETURNS INT64 \
                LANGUAGE js WITH CONNECTION `us.myconn` AS 'return 1;' dry-runs \
@@ -662,6 +711,7 @@ language_features! {
         gate_errors: &["WITH CONNECTION clause is not supported"],
     },
     CreateAggregateFunction => "CREATE_AGGREGATE_FUNCTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE AGGREGATE FUNCTION sq_scratch.sweep_aggf(x INT64) AS \
                (SUM(x))` dry-runs clean, as does the temp JavaScript form `CREATE TEMP \
@@ -678,6 +728,7 @@ language_features! {
         analyzer_gate_errors: &["Aggregate functions are not supported"],
     },
     CreateExternalTableWithConnection => "CREATE_EXTERNAL_TABLE_WITH_CONNECTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE OR REPLACE EXTERNAL TABLE sq_scratch.et WITH \
                CONNECTION sq_scratch.c OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])` \
@@ -688,6 +739,7 @@ language_features! {
         analyzer_gate_errors: &["WITH CONNECTION clause is unsupported for CREATE EXTERNAL TABLE"],
     },
     CreateExternalTableWithPartitionColumns => "CREATE_EXTERNAL_TABLE_WITH_PARTITION_COLUMNS" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `CREATE OR REPLACE EXTERNAL TABLE sq_scratch.et WITH \
                PARTITION COLUMNS (y INT64) OPTIONS(format='CSV', uris=['gs://bucket/y.csv'], \
@@ -704,6 +756,7 @@ language_features! {
         ],
     },
     CreateExternalTableWithTableElementList => "CREATE_EXTERNAL_TABLE_WITH_TABLE_ELEMENT_LIST" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE OR REPLACE EXTERNAL TABLE sq_scratch.et (x INT64) \
                OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])` is accepted outright, so the \
@@ -714,6 +767,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE EXTERNAL TABLE with column definition list is unsupported"],
     },
     CreateIndexPartitionBy => "CREATE_INDEX_PARTITION_BY" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `CREATE SEARCH INDEX i ON <real table>(c_string) PARTITION BY \
                c_date` dry-runs to `PARTITION BY is not supported for CREATE SEARCH INDEX. at \
@@ -728,6 +782,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE INDEX with PARTITION BY is not supported."],
     },
     CreateLiveTable => "CREATE_LIVE_TABLE" {
+        enabled: false,
         in_maximum: false,
         note: "in_development (options.proto:2130), so excluded from MAXIMUM; the grammar \
                is ungated, so CREATE LIVE TABLE parses and the analyzer rejects it \
@@ -735,12 +790,14 @@ language_features! {
         analyzer_gate_errors: &["CREATE LIVE TABLE is not supported"],
     },
     CreateLocalityGroup => "CREATE_LOCALITY_GROUP" {
+        enabled: false,
         in_maximum: false,
         note: "in_development (options.proto:743), so excluded from MAXIMUM; \
                locality groups are a Spanner concept",
         gate_errors: &["CREATE LOCALITY GROUP is not supported"],
     },
     CreateMaterializedViewAsReplicaOf => "CREATE_MATERIALIZED_VIEW_AS_REPLICA_OF" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE MATERIALIZED VIEW sq_scratch.mv AS REPLICA OF \
                sq_scratch.no_such_table_xyz` answers `Not found: Table \
@@ -752,6 +809,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE MATERIALIZED VIEW AS REPLICA OF is not supported"],
     },
     CreateMaterializedViewClusterBy => "CREATE_MATERIALIZED_VIEW_CLUSTER_BY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE MATERIALIZED VIEW sq_scratch.mv CLUSTER BY c_int64 AS \
                SELECT c_date, c_int64 FROM sq_scratch.sweep` dry-runs clean, and clustering \
@@ -762,6 +820,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE MATERIALIZED VIEW with CLUSTER BY is unsupported"],
     },
     CreateMaterializedViewPartitionBy => "CREATE_MATERIALIZED_VIEW_PARTITION_BY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY c_date AS \
                SELECT c_date, c_int64 FROM sq_scratch.sweep` reaches the service's own \
@@ -773,6 +832,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE MATERIALIZED VIEW with PARTITION BY is unsupported"],
     },
     CreateModelWithAliasedQueryList => "CREATE_MODEL_WITH_ALIASED_QUERY_LIST" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE OR REPLACE MODEL sq_scratch.m \
                OPTIONS(model_type='ARIMA_PLUS') AS (training_data AS (SELECT 1 AS x), \
@@ -785,6 +845,7 @@ language_features! {
         analyzer_gate_errors: &["Aliased query list is not supported yet"],
     },
     CreateSnapshotTable => "CREATE_SNAPSHOT_TABLE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE SNAPSHOT TABLE <real dataset>.zz_snap CLONE <real \
                table>` dry-runs clean, so the statement kind resolves; BigQuery documents \
@@ -792,6 +853,7 @@ language_features! {
                in_development nor ideally_enabled=false (2026-08-10)",
     },
     CreateTableAsSelectColumnList => "CREATE_TABLE_AS_SELECT_COLUMN_LIST" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (x FLOAT64) AS SELECT 1.0 AS y` \
                dry-runs clean, so the gate at resolver_stmt.cc:4027/3745 ('… with column \
@@ -799,6 +861,7 @@ language_features! {
                the column list beside AS query_statement. options.proto:252 is a bare declaration",
     },
     CreateTableClone => "CREATE_TABLE_CLONE" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `CREATE TABLE sq_scratch.lcc_t2 CLONE sq_scratch.lcc_src` \
                dry-runs clean, so the gate at resolver_stmt.cc:4044 ('CREATE TABLE CLONE is not \
@@ -813,12 +876,14 @@ language_features! {
         analyzer_gate_errors: &["CREATE TABLE CLONE is not supported"],
     },
     CreateTableClusterBy => "CREATE_TABLE_CLUSTER_BY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (x INT64) CLUSTER BY x` dry-runs \
                clean, so the gate at resolver_stmt.cc:4074 ('… with CLUSTER BY is unsupported') \
                is open; clustered tables are GA. options.proto:219 is a bare declaration",
     },
     CreateTableCopy => "CREATE_TABLE_COPY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE sq_scratch.lcc_t3 COPY sq_scratch.lcc_src` \
                dry-runs clean, so the gate at resolver_stmt.cc:4050 ('CREATE TABLE COPY is not \
@@ -829,6 +894,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE TABLE COPY is not supported"],
     },
     CreateTableFieldAnnotations => "CREATE_TABLE_FIELD_ANNOTATIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (s STRUCT<a INT64 NOT NULL>)` \
                dry-runs clean, so nested annotations resolve — with the feature off \
@@ -836,6 +902,7 @@ language_features! {
                'Nested column attributes are unsupported'. options.proto:246 is a bare declaration",
     },
     CreateTableFunction => "CREATE_TABLE_FUNCTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE FUNCTION sq_scratch.no_such_tf_xyz(a INT64) AS \
                SELECT a AS x` dry-runs clean, as do the no-parameter, `t ANY TABLE`, `t \
@@ -857,6 +924,7 @@ language_features! {
         ],
     },
     CreateTableLike => "CREATE_TABLE_LIKE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE sq_scratch.lcc_t1 LIKE sq_scratch.lcc_src` \
                dry-runs clean, so the gate at resolver_stmt.cc:4038 ('CREATE TABLE LIKE is not \
@@ -869,6 +937,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE TABLE LIKE is not supported"],
     },
     CreateTableNotNull => "CREATE_TABLE_NOT_NULL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (x INT64 NOT NULL)` dry-runs \
                clean, so the gate at resolver_stmt.cc:1429 ('NOT NULL constraint is unsupported') \
@@ -877,6 +946,7 @@ language_features! {
         analyzer_gate_errors: &["NOT NULL constraint is unsupported"],
     },
     CreateTableWithConnection => "CREATE_TABLE_WITH_CONNECTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE OR REPLACE TABLE sq_scratch.ct_conn (x INT64) WITH \
                CONNECTION sq_scratch.c OPTIONS(description='d')` dry-runs past the resolver to \
@@ -887,6 +957,7 @@ language_features! {
         analyzer_gate_errors: &["WITH CONNECTION clause is unsupported for CREATE TABLE"],
     },
     CreateTempGenericDdl => "CREATE_TEMP_GENERIC_DDL" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as closed, measured 2026-09-26 through scripts/bq_oracle.py: \
                `CREATE TEMP RESERVATION myProject.myReservation` and `CREATE TEMPORARY \
@@ -900,6 +971,7 @@ language_features! {
         analyzer_gate_errors: &["CREATE TEMP RESERVATION is not supported"],
     },
     CreateViewWithColumnList => "CREATE_VIEW_WITH_COLUMN_LIST" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE VIEW <real dataset>.v (col) AS SELECT 1 AS a` dry-runs \
                clean, so the gate at resolver_stmt.cc:4712 ('CREATE VIEW with explicit column \
@@ -914,6 +986,7 @@ language_features! {
         ],
     },
     CreateTablePartitionBy => "CREATE_TABLE_PARTITION_BY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (x DATE) PARTITION BY x` \
                dry-runs clean while `(x INT64) PARTITION BY x` answers BigQuery's own \
@@ -921,6 +994,7 @@ language_features! {
                PARTITION BY is unsupported') is open. options.proto:215 is a bare declaration",
     },
     DateArithmetics => "DATE_ARITHMETICS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT DATE \'2020-01-01\' + 1` dry-runs clean. \
                `date_arithmetics_options` (builtin_function_internal_2.cc:1364-1366) is an \
@@ -933,6 +1007,7 @@ language_features! {
                are silent",
     },
     DateTimeConstructors => "DATE_TIME_CONSTRUCTORS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT DATE(DATE \'2020-01-01\')` and \
                `SELECT TIME(TIME \'00:00:00\')` both dry-run clean, and FN_DATE_FROM_DATE / \
@@ -942,6 +1017,7 @@ language_features! {
                ideally_enabled=false, so the annotations are silent",
     },
     DecimalAlias => "DECIMAL_ALIAS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST(1 AS DECIMAL)` and `SELECT CAST(1 AS BIGDECIMAL)` \
                both dry-run clean, so the alias_feature check at simple_type.cc:537-540 is open; \
@@ -958,6 +1034,7 @@ language_features! {
         ],
     },
     DeclarativeTypeFramework => "DECLARATIVE_TYPE_FRAMEWORK" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT CAST(NULL AS VECTOR)` dry-runs to `Type not \
                found: VECTOR at [1:21]`, and VECTOR is the declarative type \
@@ -968,6 +1045,7 @@ language_features! {
                marks it in_development (2026-08-10)",
     },
     DifferentialPrivacy => "DIFFERENTIAL_PRIVACY" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `SELECT WITH DIFFERENTIAL_PRIVACY \
                OPTIONS(epsilon=1.0, delta=1e-5, max_groups_contributed=1, \
@@ -976,6 +1054,7 @@ language_features! {
                enabled; options.proto:315 marks the upstream feature in-development",
     },
     DifferentialPrivacyMaxRowsContributed => "DIFFERENTIAL_PRIVACY_MAX_ROWS_CONTRIBUTED" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT WITH DIFFERENTIAL_PRIVACY \
                OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=c_int64, \
@@ -988,12 +1067,14 @@ language_features! {
         analyzer_gate_errors: &["max_rows_contributed is not supported"],
     },
     DifferentialPrivacyPerAggregationBudget => "DIFFERENTIAL_PRIVACY_PER_AGGREGATION_BUDGET" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: a named `epsilon=>0.5` on DP `COUNT(*)` is rejected as \
                absent from the sole registered signature (dry run, 2026-07-30); \
                options.proto:357 marks the upstream feature in development",
     },
     DifferentialPrivacyPublicGroups => "DIFFERENTIAL_PRIVACY_PUBLIC_GROUPS" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT WITH DIFFERENTIAL_PRIVACY \
                OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=c_int64, \
@@ -1010,6 +1091,7 @@ language_features! {
         ],
     },
     DifferentialPrivacyReportFunctions => "DIFFERENTIAL_PRIVACY_REPORT_FUNCTIONS" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: a named `report_format=>'JSON'` on DP `COUNT(*)` is rejected \
                as absent from its signature, and `WITH REPORT` is independently rejected for \
@@ -1017,6 +1099,7 @@ language_features! {
                development",
     },
     DisableAiIf => "DISABLE_AI_IF" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as off: `SELECT AI.IF(\'x\', connection_id => \'c\')` dry-runs \
                to `Connection name should conform to the pattern: \
@@ -1032,6 +1115,7 @@ language_features! {
                leaves it out too",
     },
     DisableArrayMinAndMax => "DISABLE_ARRAY_MIN_AND_MAX" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified as on, measured 2026-11-07: `SELECT ARRAY_MIN([3.5, 7])` \
                dry-runs to `Function not found: ARRAY_MIN at [1:8]`, `SELECT array_min([3.5, \
@@ -1049,6 +1133,7 @@ language_features! {
         ],
     },
     DisableFloat32 => "DISABLE_FLOAT32" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `SELECT CAST(1 AS FLOAT32)` dry-runs as `Type not found: \
                FLOAT32 at [1:18]`, which is TYPE_FLOAT's disabling_type_feature engaged \
@@ -1057,6 +1142,7 @@ language_features! {
                comment says it expects engines to keep FLOAT32, and BigQuery is not one of them",
     },
     DisableOuterJoinArray => "DISABLE_OUTER_JOIN_ARRAY" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `SELECT 1 FROM UNNEST([1]) a RIGHT JOIN UNNEST([2]) b ON TRUE` \
                dry-runs as `Array scan is not allowed with RIGHT JOIN: UNNEST expression at \
@@ -1066,6 +1152,7 @@ language_features! {
                calling it a fallback engines may want rather than a shape they must reject",
     },
     DmlReturning => "DML_RETURNING" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `DELETE FROM <t> WHERE true THEN RETURN *` dry-runs to `THEN \
                RETURN is not supported at [1:58]`, `… THEN RETURN WITH ACTION *` to the same \
@@ -1080,6 +1167,7 @@ language_features! {
         analyzer_gate_errors: &["THEN RETURN is not supported"],
     },
     DmlUpdateWithJoin => "DML_UPDATE_WITH_JOIN" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: over `va_t (a INT64, b INT64)` and `va_s (a INT64, b INT64)`, \
                `UPDATE <t> AS x SET x.a = 1 FROM <s> AS y WHERE x.a = y.a` dry-runs clean, and \
@@ -1089,6 +1177,7 @@ language_features! {
                …`. options.proto:190 is a bare declaration",
     },
     EnableAlterArrayOptions => "ENABLE_ALTER_ARRAY_OPTIONS" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery says `Expected \"+=\" or \"-=\" or \"=\" but got \")\"` for \
                ALTER TABLE t SET OPTIONS(a), and accepts OPTIONS(a += [1]) — and those \
@@ -1098,6 +1187,7 @@ language_features! {
                annotation is a prior and the service is the evidence",
     },
     EnableEditDistanceBytes => "ENABLE_EDIT_DISTANCE_BYTES" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified: `SELECT EDIT_DISTANCE(b\'ab\', b\'cd\')` dry-runs clean, and only \
                this feature registers that pair — builtin_function_internal_3.cc:471-483 pushes \
@@ -1108,6 +1198,7 @@ language_features! {
                even though the BigQuery service ships it",
     },
     EnableMeasures => "ENABLE_MEASURES" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified, and verified **inhabited** — the second half being the one \
                that decides it, since a feature no statement can produce a value for would be as \
@@ -1160,6 +1251,7 @@ language_features! {
                a GA one cannot (all measured 2026-08-10)",
     },
     Encryption => "ENCRYPTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT KEYS.NEW_KEYSET(\'AEAD_AES_GCM_256\')`, \
                `AEAD.ENCRYPT(...)`, `AEAD.DECRYPT_STRING(...)`, `KEYS.KEYSET_LENGTH(...)`, \
@@ -1174,6 +1266,7 @@ language_features! {
                (2026-08-10)",
     },
     EnforceConditionalEvaluation => "ENFORCE_CONDITIONAL_EVALUATION" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent, measured 2026-10-20 through scripts/bq_oracle.py on \
                bigquerytest-503519. Under it upstream refuses a MATCH_RECOGNIZE inside a \
@@ -1189,6 +1282,7 @@ language_features! {
         analyzer_errors_it_raises: &["Conditional evaluation is not supported with MATCH_RECOGNIZE"],
     },
     EnforceMicrosModeInIntervalType => "ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST(INTERVAL '0:0:0.000000001' HOUR TO SECOND AS \
                STRING)` dry-runs clean, so nanosecond INTERVAL values are constructible and the \
@@ -1197,6 +1291,7 @@ language_features! {
                bare declaration, so the annotations are silent",
     },
     ExperimentalModules => "EXPERIMENTAL_MODULES" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent, off the *wording* of a refusal rather than off the \
                refusal itself. `CREATE PUBLIC VIEW <real dataset>.v AS SELECT 1 AS a` dry-runs to \
@@ -1213,6 +1308,7 @@ language_features! {
         analyzer_gate_errors: &["only supported inside modules"],
     },
     ExtendedDateTimeSignatures => "EXTENDED_DATE_TIME_SIGNATURES" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT FORMAT_DATE(\'%Y\', DATETIME \'2020-01-01 \
                00:00:00\')` dry-runs clean, and format_date\'s DATETIME signature \
@@ -1222,6 +1318,7 @@ language_features! {
                VERSION_1_3 feature with neither in_development nor ideally_enabled=false",
     },
     ExternalSchemaDdl => "EXTERNAL_SCHEMA_DDL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified at both gates. `ALTER EXTERNAL SCHEMA sq_scratch SET \
                OPTIONS(location = \'US\')` dry-runs to `Unknown option: location at [1:46]`, an \
@@ -1236,6 +1333,7 @@ language_features! {
         ],
     },
     FilterFields => "FILTER_FIELDS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT FILTER_FIELDS(c_struct, +x) FROM <real \
                table>` dry-runs to `Function not found: FILTER_FIELDS at [1:8]`, and \
@@ -1247,12 +1345,14 @@ language_features! {
                VERSION_1_3 feature (2026-08-10)",
     },
     ForIn => "FOR_IN" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `FOR record IN (SELECT 1 AS x) DO SELECT record.x; END FOR;` \
                dry-runs clean",
         gate_errors: &["FOR...IN is not supported"],
     },
     ForSystemTimeAsOf => "FOR_SYSTEM_TIME_AS_OF" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified on 2026-09-16 through scripts/bq_oracle.py: \
                SELECT * FROM sq_scratch.lcc_plain FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() \
@@ -1263,6 +1363,7 @@ language_features! {
         analyzer_gate_errors: &["FOR SYSTEM_TIME AS OF is not supported"],
     },
     ForUpdate => "FOR_UPDATE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery documents no locking reads or lock modes on SELECT; FOR UPDATE is a \
                transactional-store construct (Spanner), absent from BigQuery's query syntax. \
@@ -1272,6 +1373,7 @@ language_features! {
         gate_errors: &["FOR UPDATE is not supported"],
     },
     FormatInCast => "FORMAT_IN_CAST" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST('a' AS BYTES FORMAT 'hex')`, \
                `SELECT SAFE_CAST('a' AS BYTES FORMAT 'hex')`, \
@@ -1302,6 +1404,7 @@ language_features! {
         analyzer_gate_errors: &["CAST with FORMAT is not supported"],
     },
     ForeignKeys => "FOREIGN_KEYS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (x INT64, y INT64 REFERENCES \
                <real dataset>.u(k) NOT ENFORCED)` dry-runs all the way to the *referenced table's* \
@@ -1310,6 +1413,7 @@ language_features! {
                GA table constraints. options.proto:400 is a bare declaration",
     },
     FunctionArgumentsWithDefaults => "FUNCTION_ARGUMENTS_WITH_DEFAULTS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `CREATE FUNCTION <real dataset>.f(x INT64 DEFAULT 1) \
                AS (x)` dry-runs to `Function arguments with DEFAULT values are not supported at \
@@ -1322,6 +1426,7 @@ language_features! {
         analyzer_gate_errors: &["Function arguments with DEFAULT values are not supported"],
     },
     Geography => "GEOGRAPHY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST(NULL AS GEOGRAPHY)` dry-runs clean, so \
                TYPE_GEOGRAPHY's type_feature (simple_type.cc:211-212) is open; BigQuery \
@@ -1329,6 +1434,7 @@ language_features! {
                options.proto:393 is a bare declaration",
     },
     GeneralQuantifiedComparisons => "GENERAL_QUANTIFIED_COMPARISONS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 1 = ANY (1, 2)`, `SELECT 1 = ANY (SELECT 1)`, \
                `SELECT 1 = ANY UNNEST([1,2])`, `SELECT 1 < ALL (1, 2)` and \
@@ -1339,6 +1445,7 @@ language_features! {
                options.proto:2141-2144 is a plain VERSION_1_5 feature, so the annotations are silent",
     },
     GeneratedByDefault => "GENERATED_BY_DEFAULT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified, with two independent witnesses that resolver_stmt.cc:1693-1697 \
                (`Generated by default is not supported`) is open. `CREATE TABLE t (x INT64, y \
@@ -1351,6 +1458,7 @@ language_features! {
         analyzer_gate_errors: &["Generated by default is not supported"],
     },
     GeneratedColumns => "GENERATED_COLUMNS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified as an open gate under a narrow product validator, measured \
                2026-08-10. `CREATE TABLE t (x INT64, y INT64 GENERATED ALWAYS AS (SUM(x)))` \
@@ -1369,6 +1477,7 @@ language_features! {
         analyzer_gate_errors: &["Generated columns are not supported"],
     },
     GroupByAll => "GROUP_BY_ALL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT x, COUNT(*) FROM UNNEST([1]) x GROUP BY ALL` \
                dry-runs clean, so the gate in resolver_query.cc's \
@@ -1376,6 +1485,7 @@ language_features! {
                options.proto:1746 is a VERSION_1_4 feature",
     },
     GroupByArray => "GROUP_BY_ARRAY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT a, COUNT(*) FROM (SELECT [1,2] AS a) GROUP BY a` \
                dry-runs clean, so ArrayType::SupportsGroupingImpl (array_type.cc:219) answers \
@@ -1389,6 +1499,7 @@ language_features! {
         ],
     },
     GroupByRollup => "GROUP_BY_ROLLUP" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 1 FROM UNNEST([1]) x GROUP BY ROLLUP(x)` dry-runs \
                clean, so the gate at resolver_query.cc:217 ('GROUP BY ROLLUP is unsupported') is \
@@ -1397,6 +1508,7 @@ language_features! {
         analyzer_gate_errors: &["GROUP BY ROLLUP is unsupported"],
     },
     GroupByStruct => "GROUP_BY_STRUCT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT s, COUNT(*) FROM UNNEST([STRUCT(1 AS a)]) s GROUP BY s` \
                dry-runs clean, so StructType::SupportsGroupingImpl (struct_type.cc:103) answers \
@@ -1413,6 +1525,7 @@ language_features! {
         ],
     },
     GroupingBuiltin => "GROUPING_BUILTIN" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT GROUPING(x) FROM UNNEST([1]) x GROUP BY ROLLUP(x)` \
                dry-runs clean, and `grouping` is registered only behind this feature \
@@ -1421,6 +1534,7 @@ language_features! {
                plain VERSION_1_4 feature",
     },
     GroupingSets => "GROUPING_SETS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 1 FROM UNNEST([1]) x GROUP BY GROUPING SETS (x)` \
                dry-runs clean, so the gates at resolver_query.cc:245 (CUBE), :265 (GROUPING SETS) \
@@ -1432,6 +1546,7 @@ language_features! {
         ],
     },
     HavingInAggregate => "HAVING_IN_AGGREGATE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT ANY_VALUE(x HAVING MAX y) FROM \
                UNNEST([STRUCT(1 AS x, 2 AS y)])` dry-runs clean, so the gate at \
@@ -1441,6 +1556,7 @@ language_features! {
                options.proto:1043 is a VERSION_1_1 feature",
     },
     IdentityColumns => "IDENTITY_COLUMNS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `CREATE TABLE t (x INT64 GENERATED ALWAYS AS \
                IDENTITY (START WITH 1))` dry-runs to `Identity columns are not supported at \
@@ -1452,6 +1568,7 @@ language_features! {
         analyzer_gate_errors: &["Identity columns are not supported"],
     },
     ImplicitCoercionStringLiteralToBytes => "IMPLICIT_COERCION_STRING_LITERAL_TO_BYTES" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT b\'abc\' = \'abc\'` dry-runs to `No matching \
                signature for operator = for argument types: BYTES, STRING. STRING and BYTES are \
@@ -1463,6 +1580,7 @@ language_features! {
                resolve. options.proto:1860 is a plain VERSION_1_4 feature (2026-08-10)",
     },
     InsertOnConflictClause => "INSERT_ON_CONFLICT_CLAUSE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `INSERT INTO <t> VALUES (1, 2) ON CONFLICT DO NOTHING` dry-runs \
                to `ON CONFLICT is not supported at [1:61]` and `INSERT INTO <t> (a, b) VALUES \
@@ -1475,6 +1593,7 @@ language_features! {
         analyzer_gate_errors: &["ON CONFLICT is not supported"],
     },
     InlineLambdaArgument => "INLINE_LAMBDA_ARGUMENT" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent, and isolated from the function catalog: `SELECT \
                CONCAT(\'a\', e -> e)` dry-runs to `Lambda is not supported at [1:20]`, word for \
@@ -1502,6 +1621,7 @@ language_features! {
         ],
     },
     IntervalType => "INTERVAL_TYPE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT INTERVAL 1 DAY` dry-runs clean, so TYPE_INTERVAL's \
                registration (simple_type.cc:209-210) is live and the blanket rejection at \
@@ -1519,12 +1639,14 @@ language_features! {
         ],
     },
     IsDistinct => "IS_DISTINCT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 1 IS DISTINCT FROM 2` and `SELECT 1 IS NOT DISTINCT \
                FROM 2` both dry-run clean",
         gate_errors: &["IS DISTINCT FROM is not supported"],
     },
     JsonArrayFunctions => "JSON_ARRAY_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT JSON_VALUE_ARRAY('[1,2]')` dry-runs clean, and \
                JSON_VALUE_ARRAY / JSON_QUERY_ARRAY / JSON_EXTRACT_STRING_ARRAY are registered \
@@ -1533,6 +1655,7 @@ language_features! {
                declaration",
     },
     JsonArrayValueExtractionFunctions => "JSON_ARRAY_VALUE_EXTRACTION_FUNCTIONS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT INT64_ARRAY(JSON '[1,2]')` dry-runs as `Function not \
                found: INT64_ARRAY at [1:8]`, and BOOL_ARRAY/FLOAT64_ARRAY/INT64_ARRAY/STRING_ARRAY \
@@ -1541,6 +1664,7 @@ language_features! {
                options.proto:1826 is a plain VERSION_1_4 feature",
     },
     JsonConstructorFunctions => "JSON_CONSTRUCTOR_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified, both names in the family asked: `SELECT JSON_ARRAY(1, \'a\')` \
                and `SELECT JSON_OBJECT(\'a\', 1)` dry-run clean, and \
@@ -1549,6 +1673,7 @@ language_features! {
                (2026-08-24)",
     },
     JsonContainsFunction => "JSON_CONTAINS_FUNCTION" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT JSON_CONTAINS(JSON \'{\\\"a\\\":1}\', JSON \
                \'1\')` dry-runs to `Function not found: JSON_CONTAINS; Did you mean \
@@ -1559,6 +1684,7 @@ language_features! {
         names_bigquery_lacks: &["Function not found: JSON_CONTAINS; Did you mean st_contains?"],
     },
     JsonFlattenFunction => "JSON_FLATTEN_FUNCTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT JSON_FLATTEN(JSON \'[1,2]\')` dry-runs clean, and \
                builtin_function_internal_3.cc:2361-2365 registers that one name behind this \
@@ -1566,6 +1692,7 @@ language_features! {
                (2026-08-10)",
     },
     JsonKeysFunction => "JSON_KEYS_FUNCTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT JSON_KEYS(JSON \'{\\\"a\\\":1}\')` dry-runs clean, and \
                builtin_function_internal_3.cc:2343-2358 registers that one name behind this \
@@ -1573,6 +1700,7 @@ language_features! {
                (2026-08-10)",
     },
     JsonMoreValueExtractionFunctions => "JSON_MORE_VALUE_EXTRACTION_FUNCTIONS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT INT32(JSON '1')` dry-runs as `Function not found: \
                INT32; Did you mean int64?`, and the narrower-width accessors (FLOAT32, INT32, \
@@ -1582,6 +1710,7 @@ language_features! {
                options.proto:1854 is a plain VERSION_1_4 feature",
     },
     JsonMutatorFunctions => "JSON_MUTATOR_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified, every name in the family asked: `JSON_SET`, `JSON_REMOVE`, \
                `JSON_STRIP_NULLS`, `JSON_ARRAY_INSERT` and `JSON_ARRAY_APPEND` all dry-run \
@@ -1590,6 +1719,7 @@ language_features! {
                a bare declaration (2026-08-10)",
     },
     JsonSubfieldsWithSet => "JSON_SUBFIELDS_WITH_SET" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: over `va_j (a INT64, j JSON)`, `UPDATE va_j SET j.a = 1 WHERE \
                true` dry-runs to `UPDATE ... SET does not support modifying a JSON field at \
@@ -1610,6 +1740,7 @@ language_features! {
         ],
     },
     JsonType => "JSON_TYPE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT JSON '1'` dry-runs clean, so TYPE_JSON's registration \
                (simple_type.cc:217-218) is live and the literal rejection at \
@@ -1624,6 +1755,7 @@ language_features! {
         ],
     },
     JsonTypeComparison => "JSON_TYPE_COMPARISON" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT j FROM UNNEST([JSON '1']) j ORDER BY j` dry-runs to \
                `ORDER BY does not support expressions of type JSON`, `… GROUP BY j` to `Grouping \
@@ -1634,6 +1766,7 @@ language_features! {
                silent",
     },
     JsonTypeComparisonCoercion => "JSON_TYPE_COMPARISON_COERCION" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT JSON \'1\' = JSON \'1\'` dry-runs to \
                `Equality is not defined for arguments of type JSON at [1:8]` and `SELECT JSON \
@@ -1645,6 +1778,7 @@ language_features! {
                declaration (2026-08-10)",
     },
     JsonValueExtractionFunctions => "JSON_VALUE_EXTRACTION_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT INT64(JSON '1')` dry-runs clean, and the STRING/INT64/ \
                BOOL/DOUBLE/JSON_TYPE accessors are registered only behind this feature \
@@ -1652,6 +1786,7 @@ language_features! {
                documents exactly those. options.proto:498 is a bare declaration",
     },
     KllQuantilesExtractRelativeRank => "KLL_QUANTILES_EXTRACT_RELATIVE_RANK" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT \
                KLL_QUANTILES.EXTRACT_RELATIVE_RANK_INT64(KLL_QUANTILES.INIT_INT64(1), 1)` \
@@ -1662,6 +1797,7 @@ language_features! {
                VERSION_1_4 feature (2026-08-10)",
     },
     LateralColumnReferences => "LATERAL_COLUMN_REFERENCES" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT 1 AS a, a + 1 AS b` dry-runs to \
                `Unrecognized name: a at [1:16]`, and `SELECT c_int64 AS a, a + 1 AS b FROM \
@@ -1671,6 +1807,7 @@ language_features! {
                ideally_enabled=false, so MAXIMUM leaves it out as well (2026-08-10)",
     },
     LateralJoin => "LATERAL_JOIN" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as ABSENT: `SELECT * FROM UNNEST([1,2]) t, LATERAL (SELECT t)` \
                dry-runs to `LATERAL join is not supported at [1:32]`, upstream's own gate \
@@ -1682,6 +1819,7 @@ language_features! {
         analyzer_gate_errors: &["LATERAL join is not supported"],
     },
     LikeAnySomeAll => "LIKE_ANY_SOME_ALL" {
+        enabled: true,
         in_maximum: true,
         note: "not referenced under googlesql/parser/, so the expression-list form parses \
                unconditionally and resolver_expr.cc:4465 is the gate; BigQuery documents the \
@@ -1697,6 +1835,7 @@ language_features! {
         ],
     },
     LikeAnySomeAllArray => "LIKE_ANY_SOME_ALL_ARRAY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 'abc' LIKE ANY UNNEST(['a%'])` dry-runs clean, so the \
                gate at resolver_expr.cc:4399 is open; BigQuery documents the UNNEST form of the \
@@ -1713,6 +1852,7 @@ language_features! {
         ],
     },
     LikeAnySomeAllSubquery => "LIKE_ANY_SOME_ALL_SUBQUERY" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 'abc' LIKE ANY (SELECT 'a%')` dry-runs as `The LIKE \
                ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns \
@@ -1721,6 +1861,7 @@ language_features! {
                options.proto:1677 is a plain VERSION_1_5 feature",
     },
     LimitAll => "LIMIT_ALL" {
+        enabled: false,
         in_maximum: false,
         note: "in_development (options.proto:2063), so excluded from MAXIMUM. BigQuery-verified: \
                `SELECT 1 LIMIT ALL` dry-runs as `LIMIT ALL is not supported`, which is \
@@ -1729,6 +1870,7 @@ language_features! {
         analyzer_gate_errors: &["LIMIT ALL is not supported"],
     },
     LimitInAggregate => "LIMIT_IN_AGGREGATE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT ARRAY_AGG(x LIMIT 1) FROM UNNEST([1,2]) x` dry-runs \
                clean, so the gate at resolver_expr.cc:10393 ('LIMIT in aggregate function \
@@ -1737,6 +1879,7 @@ language_features! {
                not this feature's. options.proto:1039 is a plain VERSION_1_1 feature",
     },
     LimitOffsetExpressions => "LIMIT_OFFSET_EXPRESSIONS" {
+        enabled: false,
         in_maximum: true,
         note: "not referenced under googlesql/parser/ — the grammar takes a general expression \
                and resolver_query.cc:11791 narrows it. The service rejects the general form: \
@@ -1753,6 +1896,7 @@ language_features! {
         ],
     },
     LiteralConcatenation => "LITERAL_CONCATENATION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 'abc' 'def'` dry-runs clean, so the gate at \
                resolver_expr.cc:1519-1524 ('Concatenation of subsequent string literals is not \
@@ -1766,6 +1910,7 @@ language_features! {
         ],
     },
     LoadDataPartitions => "LOAD_DATA_PARTITIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `LOAD DATA INTO sq_scratch.load_probe \
                PARTITIONS(_PARTITIONTIME = TIMESTAMP '2020-01-01') FROM FILES(format = 'CSV')` \
@@ -1775,6 +1920,7 @@ language_features! {
         gate_errors: &["LOAD DATA statement with PARTITIONS is not supported"],
     },
     LoadDataTempTable => "LOAD_DATA_TEMP_TABLE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `LOAD DATA INTO TEMP TABLE load_temp_probe FROM FILES(format \
                = 'CSV', uris = ['gs://bucket/f.csv'])` dry-runs past the parser and is refused \
@@ -1784,6 +1930,7 @@ language_features! {
         gate_errors: &["LOAD DATA statement with TEMP TABLE is not supported"],
     },
     MapType => "MAP_TYPE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent at three separate sites: `CREATE TABLE t (m \
                MAP<STRING, INT64>)` dry-runs to `MAP type is not supported at [1:35]`, word for \
@@ -1818,6 +1965,7 @@ language_features! {
         ],
     },
     MatchRecognize => "MATCH_RECOGNIZE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE \
                (ORDER BY x MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS TRUE)` dry-runs clean \
@@ -1831,6 +1979,7 @@ language_features! {
         analyzer_gate_errors: &["MATCH_RECOGNIZE is not supported"],
     },
     ModelArg => "MODEL_ARG" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT COUNT(MODEL sq_scratch.m)` dry-runs as `Model args \
                are not supported at [1:14]`, word for word the refusal resolver_expr.cc:11077 \
@@ -1845,6 +1994,7 @@ language_features! {
         analyzer_gate_errors: &["Model args are not supported"],
     },
     MultiGroupingSets => "MULTI_GROUPING_SETS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT 1 FROM UNNEST([1]) x GROUP BY x, ROLLUP(x)` dry-runs \
                as `The GROUP BY clause only supports ROLLUP when there are no other grouping \
@@ -1854,6 +2004,7 @@ language_features! {
                VERSION_1_4 feature",
     },
     MultilevelAggregation => "MULTILEVEL_AGGREGATION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT SUM(COUNT(*)) FROM (SELECT 1 AS k)` dry-runs as \
                `Multi-level aggregation requires the enclosing aggregate function to have one or \
@@ -1863,6 +2014,7 @@ language_features! {
         analyzer_gate_errors: &["Multi-level aggregation is not yet supported."],
     },
     MultiwayUnnest => "MULTIWAY_UNNEST" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as ABSENT: `SELECT 1 FROM UNNEST([1],[2])` dry-runs as `The \
                UNNEST operator supports exactly one argument at [1:26]`, `UNNEST([1] AS a)` as \
@@ -1878,6 +2030,7 @@ language_features! {
         ],
     },
     NamedArguments => "NAMED_ARGUMENTS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT FLOAT64(JSON '1', wide_number_mode=>'exact')` dry-runs \
                clean, so the gate at function_resolver.cc:872-875 ('Named arguments are not \
@@ -1892,6 +2045,7 @@ language_features! {
         analyzer_gate_errors: &["Named arguments are not supported"],
     },
     NestedUpdateDeleteWithOffset => "NESTED_UPDATE_DELETE_WITH_OFFSET" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: over `va_n (a INT64, s STRUCT<x INT64>, arr ARRAY<STRUCT<x \
                INT64>>)`, `UPDATE va_n SET (DELETE arr WITH OFFSET off WHERE off = 0) WHERE true` \
@@ -1913,6 +2067,7 @@ language_features! {
         ],
     },
     NonSqlProcedure => "NON_SQL_PROCEDURE" {
+        enabled: true,
         in_maximum: false,
         note: "not referenced under googlesql/parser/; the gate is resolver_stmt.cc:6245/6298. \
                options.proto:655-656 marks it in_development, so MaximumFeatures() \
@@ -1923,6 +2078,7 @@ language_features! {
                :6245 would have preempted with `WITH CONNECTION clause is not supported`",
     },
     NullHandlingModifierInAggregate => "NULL_HANDLING_MODIFIER_IN_AGGREGATE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT ARRAY_AGG(x IGNORE NULLS) FROM UNNEST([1,2]) x` \
                dry-runs clean, so the gate at resolver_expr.cc:10660-10664 ('IGNORE NULLS and \
@@ -1934,6 +2090,7 @@ language_features! {
         ],
     },
     NullHandlingModifierInAnalytic => "NULL_HANDLING_MODIFIER_IN_ANALYTIC" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT FIRST_VALUE(x IGNORE NULLS) OVER (ORDER BY x) FROM \
                UNNEST([1,2]) x` dry-runs clean, so the gate at analytic_function_resolver.cc:485-489 \
@@ -1946,6 +2103,7 @@ language_features! {
         ],
     },
     NullsFirstLastInOrderBy => "NULLS_FIRST_LAST_IN_ORDER_BY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT x FROM UNNEST([1]) x ORDER BY x NULLS FIRST` dry-runs \
                clean, so the gate at resolver_query.cc:7542-7545 ('NULLS FIRST and NULLS LAST are \
@@ -1954,6 +2112,7 @@ language_features! {
         analyzer_gate_errors: &["NULLS FIRST and NULLS LAST are not supported"],
     },
     NumericType => "NUMERIC_TYPE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT NUMERIC '1.5'` dry-runs clean, so TYPE_NUMERIC's \
                registration (simple_type.cc:213-214) is live — that entry is what puts the name \
@@ -1975,6 +2134,7 @@ language_features! {
         ],
     },
     OmitInsertColumnList => "OMIT_INSERT_COLUMN_LIST" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: over `va_t (a INT64, b INT64)`, `INSERT INTO <t> VALUES (1, 2)` \
                dry-runs clean, and that statement is what resolver_dml.cc:697 answers `INSERT \
@@ -1985,6 +2145,7 @@ language_features! {
         analyzer_gate_errors: &["INSERT must specify a column list"],
     },
     OptionsFromStruct => "OPTIONS_FROM_STRUCT" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: `CREATE TABLE sq_scratch.options_from_struct_probe (x INT64) \
                OPTIONS(FROM s)` dry-runs as `Syntax error: OPTIONS (FROM <struct_expression>) \
@@ -1996,6 +2157,7 @@ language_features! {
         analyzer_gate_errors: &["OPTIONS (FROM <struct_expression>) is not supported"],
     },
     OrderByCollate => "ORDER_BY_COLLATE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT c_string FROM <real table> ORDER BY c_string \
                COLLATE \'und:ci\'` dry-runs to `COLLATE is not supported at [1:57]`, word for \
@@ -2008,6 +2170,7 @@ language_features! {
         analyzer_gate_errors: &["COLLATE is not supported"],
     },
     OrderByInAggregate => "ORDER_BY_IN_AGGREGATE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT ARRAY_AGG(x ORDER BY x) FROM UNNEST([1,2]) x` dry-runs \
                clean, so the gate at resolver_expr.cc:10222-10224 ('ORDER BY in aggregate function \
@@ -2020,6 +2183,7 @@ language_features! {
                feature",
     },
     OrderedPrimaryKeys => "ORDERED_PRIMARY_KEYS" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: `CREATE TABLE sq_scratch.ordered_pk_probe (a INT64, b STRING, \
                PRIMARY KEY (a ASC) NOT ENFORCED)` dry-runs as `Ordering for primary keys is not \
@@ -2030,6 +2194,7 @@ language_features! {
         gate_errors: &["Ordering for primary keys is not supported"],
     },
     ParameterizedTypes => "PARAMETERIZED_TYPES" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (x STRING(10))` dry-runs clean, \
                so the gate at resolver_stmt.cc:2092 ('Parameterized types are not supported') is \
@@ -2050,6 +2215,7 @@ language_features! {
         analyzer_gate_errors: &["Parameterized types are not supported"],
     },
     ParametersInGranteeList => "PARAMETERS_IN_GRANTEE_LIST" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE ROW ACCESS POLICY p1 ON sq_scratch.rap_kv GRANT TO \
                (@@project_id) FILTER USING (key = 321)` is accepted outright, where the \
@@ -2065,6 +2231,7 @@ language_features! {
         ],
     },
     ParseTimestampWithPrecisionAndTimezone => "PARSE_TIMESTAMP_WITH_PRECISION_AND_TIMEZONE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT PARSE_TIMESTAMP(\'%Y\',\'2020\', precision => 6)` \
                dry-runs as `No matching signature for function PARSE_TIMESTAMP … Signature: \
@@ -2077,6 +2244,7 @@ language_features! {
                cannot decide it",
     },
     PipeAggregateWithDifferentialPrivacy => "PIPE_AGGREGATE_WITH_DIFFERENTIAL_PRIVACY" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> AGGREGATE WITH \
                DIFFERENTIAL_PRIVACY COUNT(*) AS c GROUP BY x` dry-runs \
@@ -2086,6 +2254,7 @@ language_features! {
         analyzer_gate_errors: &["AGGREGATE WITH DIFFERENTIAL_PRIVACY is not supported"],
     },
     PipeAssert => "PIPE_ASSERT" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> ASSERT x > 0` \
                dry-runs `Pipe ASSERT not supported at [1:30]`, the gate's own sentence \
@@ -2093,6 +2262,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe ASSERT not supported"],
     },
     PipeCallInputTable => "PIPE_CALL_INPUT_TABLE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `FROM <real table> |> CALL APPENDS(INPUT TABLE, \
                NULL, NULL)` dry-runs to `INPUT TABLE arguments are not supported at [1:39]`, \
@@ -2102,6 +2272,7 @@ language_features! {
         analyzer_gate_errors: &["INPUT TABLE arguments are not supported"],
     },
     PipeCreateTable => "PIPE_CREATE_TABLE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> CREATE TABLE \
                sq_scratch.no_such_pipe_ct` dry-runs `Pipe CREATE TABLE not supported at [1:30]`, \
@@ -2109,6 +2280,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe CREATE TABLE not supported"],
     },
     PipeDescribe => "PIPE_DESCRIBE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> DESCRIBE` dry-runs \
                `Pipe DESCRIBE not supported at [1:30]`, the gate's own sentence \
@@ -2116,6 +2288,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe DESCRIBE not supported"],
     },
     PipeExportData => "PIPE_EXPORT_DATA" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> EXPORT DATA \
                OPTIONS(uri='gs://x/y', format='CSV')` dry-runs `Pipe EXPORT DATA not supported \
@@ -2124,6 +2297,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe EXPORT DATA not supported"],
     },
     PipeFinish => "PIPE_FINISH" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> FINISH` dry-runs \
                `Pipe FINISH not supported at [1:30]`, the shared terminal-operator gate's \
@@ -2131,6 +2305,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe FINISH not supported"],
     },
     PipeFork => "PIPE_FORK" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> FORK (|> WHERE x > \
                0)` dry-runs `Pipe FORK not supported at [1:30]`, the shared terminal-operator \
@@ -2139,6 +2314,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe FORK not supported"],
     },
     PipeIf => "PIPE_IF" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> IF x > 0 THEN (|> \
                WHERE true)` dry-runs `Pipe IF not supported at [1:30]`, the gate's own sentence \
@@ -2146,6 +2322,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe IF not supported"],
     },
     PipeInsert => "PIPE_INSERT" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01 against an existing table, because the target's own \
                `Not found: Table …` answers first: `FROM (SELECT 1 AS k, 2 AS x, 3 AS y) |> \
@@ -2154,6 +2331,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe INSERT not supported"],
     },
     PipeLog => "PIPE_LOG" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> LOG` dry-runs \
                `Pipe LOG not supported at [1:30]`, the gate's own sentence \
@@ -2162,6 +2340,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe LOG not supported"],
     },
     PipeNamedWindows => "PIPE_NAMED_WINDOWS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> EXTEND SUM(x) OVER \
                w AS s WINDOW w AS (ORDER BY x)` dry-runs clean, and without this feature the \
@@ -2173,6 +2352,7 @@ language_features! {
         ],
     },
     PipeRecursiveUnion => "PIPE_RECURSIVE_UNION" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x) |> RECURSIVE UNION ALL (|> \
                WHERE x < 5)` dry-runs `Pipe RECURSIVE UNION is not supported at [1:22]`, the \
@@ -2182,6 +2362,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe RECURSIVE UNION is not supported"],
     },
     PipeStaticDescribe => "PIPE_STATIC_DESCRIBE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> STATIC_DESCRIBE` \
                dry-runs `Pipe STATIC_DESCRIBE not supported at [1:30]`, the gate's own sentence \
@@ -2189,6 +2370,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe STATIC_DESCRIBE not supported"],
     },
     PipeTee => "PIPE_TEE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> TEE (|> WHERE x > \
                0)` dry-runs `Pipe TEE not supported at [1:30]`, the shared terminal-operator \
@@ -2196,6 +2378,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe TEE not supported"],
     },
     PipeWith => "PIPE_WITH" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `FROM (SELECT 1 AS x, 2 AS y) |> WITH w AS (SELECT \
                1)` dry-runs clean, where every pipe operator BigQuery lacks answers `Pipe <name> \
@@ -2204,6 +2387,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe WITH not supported"],
     },
     Pipes => "PIPES" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified 2026-08-01: `(SELECT 1 AS x) |> WHERE x > 0` dry-runs clean, so \
                the gate at resolver_query.cc:1211-1214 ('Pipe query syntax not supported') is \
@@ -2216,6 +2400,7 @@ language_features! {
         analyzer_gate_errors: &["Pipe query syntax not supported"],
     },
     Pivot => "PIVOT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified 2026-07-30: `SELECT * FROM (SELECT 1 AS k, 'x' AS v) \
                PIVOT(COUNT(v) FOR k IN (1))` dry-runs clean; the grammar is ungated and \
@@ -2223,6 +2408,7 @@ language_features! {
         analyzer_gate_errors: &["PIVOT is not supported"],
     },
     Qualify => "QUALIFY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT x FROM (SELECT 1 AS x) QUALIFY ROW_NUMBER() OVER \
                (ORDER BY x) = 1` dry-runs clean; BigQuery also reserves the keyword, which \
@@ -2230,6 +2416,7 @@ language_features! {
         gate_errors: &["QUALIFY is not supported"],
     },
     RangeType => "RANGE_TYPE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST(NULL AS RANGE<DATE>)` dry-runs clean, so \
                RangeType::IsSupportedType (range_type.cc:76-82) is open; BigQuery documents \
@@ -2238,6 +2425,7 @@ language_features! {
                is a bare declaration",
     },
     RelaxedWithRecursive => "RELAXED_WITH_RECURSIVE" {
+        enabled: true,
         in_maximum: false,
         note: "BigQuery-verified with three witnesses: `WITH RECURSIVE q AS (SELECT 1 AS n UNION \
                ALL SELECT COUNT(*) FROM q) SELECT * FROM q` dry-runs clean, as do the DISTINCT \
@@ -2266,6 +2454,7 @@ language_features! {
         ],
     },
     Remote => "REMOTE_FUNCTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: CREATE FUNCTION sq_scratch.f() RETURNS INT64 \
                REMOTE WITH CONNECTION `us.myconn` dry-runs past the parser to \
@@ -2275,6 +2464,7 @@ language_features! {
         gate_errors: &["Keyword REMOTE is not supported"],
     },
     RemoteModel => "REMOTE_MODEL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE OR REPLACE MODEL sq_scratch.m REMOTE \
                OPTIONS(endpoint='https://example.com')` dry-runs past the resolver to BQML's \
@@ -2296,11 +2486,13 @@ language_features! {
         ],
     },
     Repeat => "REPEAT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `REPEAT SELECT 1; UNTIL TRUE END REPEAT;` dry-runs clean",
         gate_errors: &["REPEAT is not supported"],
     },
     ReplaceFields => "REPLACE_FIELDS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `select replace_fields(some_proto, 0 as int32_field)` dry-runs to \
                `REPLACE_FIELDS() is not supported at [1:8]`, byte for byte the gate message at \
@@ -2309,6 +2501,7 @@ language_features! {
         analyzer_gate_errors: &["REPLACE_FIELDS() is not supported"],
     },
     RoundWithRoundingMode => "ROUND_WITH_ROUNDING_MODE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified by reading the catalog back: `SELECT ROUND(1.5, 0, \
                \'ROUND_HALF_EVEN\')` dry-runs to a `No matching signature for function ROUND` \
@@ -2319,6 +2512,7 @@ language_features! {
                options.proto:658 is a bare declaration (2026-08-10)",
     },
     RowType => "ROW_TYPE" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT CAST(NULL AS ROW)` dry-runs to `Type not \
                found: `ROW` at [1:21]` and `SELECT ROW(1, 2)` to `Function not found: ROW; Did \
@@ -2340,6 +2534,7 @@ language_features! {
                what takes them out of the denominator",
     },
     RunStatement => "RUN_STATEMENT" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: both spellings of the production — `RUN \
                'gs://bucket/script.sql'` and `RUN sq_scratch.some_run (a = 'b')` — dry-run as \
@@ -2349,6 +2544,7 @@ language_features! {
         gate_errors: &["RUN statement is not supported."],
     },
     SafeFunctionCall => "SAFE_FUNCTION_CALL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT SAFE.SUBSTR('abc', 1)` dry-runs clean, so the gate at \
                resolver_expr.cc:11839-11846 ('Function calls with SAFE are not supported') is \
@@ -2365,6 +2561,7 @@ language_features! {
         ],
     },
     ScriptLabel => "SCRIPT_LABEL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `outer_label: BEGIN SELECT 1; END outer_label;` and \
                `outer_label: LOOP BREAK outer_label; END LOOP;` both dry-run clean, reaching \
@@ -2374,6 +2571,7 @@ language_features! {
         gate_errors: &["Script labels are not supported"],
     },
     SelectStarExceptReplace => "SELECT_STAR_EXCEPT_REPLACE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT * EXCEPT (x) FROM (SELECT 1 AS x, 2 AS y)` and \
                `SELECT * REPLACE (3 AS x) FROM (SELECT 1 AS x, 2 AS y)` both dry-run clean, so \
@@ -2386,6 +2584,7 @@ language_features! {
         ],
     },
     SequenceArg => "SEQUENCE_ARG" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: `SELECT COUNT(SEQUENCE sq_scratch.s)` and `SELECT \
                LOWER(SEQUENCE sq_scratch.s)` both dry-run as `Sequence args are not supported \
@@ -2399,6 +2598,7 @@ language_features! {
         analyzer_gate_errors: &["Sequence args are not supported"],
     },
     SpannerLegacyDdl => "SPANNER_LEGACY_DDL" {
+        enabled: false,
         in_maximum: false,
         note: "options.proto:669-677: 'meant to allow Cloud Spanner Emulator to use GoogleSQL' \
                and 'Spanner-specific syntax is not supported outside of this mode and will \
@@ -2410,6 +2610,7 @@ language_features! {
         ],
     },
     SqlGraph => "SQL_GRAPH" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: over a property graph `pg` (a Person node keyed on gt_person.id, a \
                Knows edge), `SELECT * FROM GRAPH_TABLE(pg MATCH (n:Person) COLUMNS (n.id AS id))` \
@@ -2424,6 +2625,7 @@ language_features! {
         analyzer_gate_errors: &["Graph query is not supported"],
     },
     SqlGraphAdvancedQuery => "SQL_GRAPH_ADVANCED_QUERY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified at both gates. :648 (`Graph query with GQL extension is not \
                supported`): all four of `GRAPH pg MATCH (n) RETURN 1 AS x`, `… LET y = 1 RETURN y AS \
@@ -2442,6 +2644,7 @@ language_features! {
         ],
     },
     SqlGraphBoundedPathQuantification => "SQL_GRAPH_BOUNDED_PATH_QUANTIFICATION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `GRAPH pg MATCH (a)-[e]->{1,3}(b) RETURN 1 AS x` dry-runs clean, \
                so the gate at graph_query_resolver.cc:1995 (`Graph query with quantifiers is not \
@@ -2452,6 +2655,7 @@ language_features! {
         analyzer_gate_errors: &["Graph query with quantifiers is not supported"],
     },
     SqlGraphCall => "SQL_GRAPH_CALL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified by the accepted inline forms `GRAPH pg MATCH (n) CALL (n) { RETURN \
                n AS m } RETURN m AS m` and `GRAPH pg MATCH (n) OPTIONAL CALL (n) { RETURN n AS m } \
@@ -2463,6 +2667,7 @@ language_features! {
         analyzer_gate_errors: &["CALL is not supported"],
     },
     SqlGraphCheapestPath => "SQL_GRAPH_CHEAPEST_PATH" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: over the property graph `pg`, `GRAPH <dataset>.pg MATCH ANY \
                CHEAPEST (a)-[e COST 1.0]->(b) RETURN 1 AS x` dry-runs clean, so both gates this \
@@ -2483,6 +2688,7 @@ language_features! {
         ],
     },
     SqlGraphDefaultLabelAndPropertyDefinitionOptions => "SQL_GRAPH_DEFAULT_LABEL_AND_PROPERTY_DEFINITION_OPTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: in a CREATE PROPERTY GRAPH dry run, `DEFAULT LABEL OPTIONS \
                (synonyms = ['human', 'individual'])` validates, so the gate at \
@@ -2503,6 +2709,7 @@ language_features! {
         ],
     },
     SqlGraphExposeGraphElement => "SQL_GRAPH_EXPOSE_GRAPH_ELEMENT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT TO_JSON(n) AS j FROM GRAPH_TABLE(pg MATCH (n:Person) \
                COLUMNS (n AS n))` dry-runs clean — a GraphElementType crossing out of the graph \
@@ -2516,6 +2723,7 @@ language_features! {
         analyzer_gate_errors: &["Graph query without COLUMNS clause is not supported"],
     },
     SqlGraphMeasureAllowColumns => "SQL_GRAPH_MEASURE_ALLOW_COLUMNS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: in a CREATE PROPERTY GRAPH dry run, `LABEL Person PROPERTIES (id, \
                MEASURE(COUNT(name)) AS n_names)` — `name` a column of the element table but *not* \
@@ -2529,6 +2737,7 @@ language_features! {
         analyzer_gate_errors: &["Columns are not supported in graph measure property expressions"],
     },
     SqlGraphMeasureDdl => "SQL_GRAPH_MEASURE_DDL" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `MEASURE(COUNT(id)) AS cnt` inside a PROPERTIES (…) list validates \
                in a CREATE PROPERTY GRAPH dry run, so the gate at graph_ddl_resolver.cc:942-944 \
@@ -2541,6 +2750,7 @@ language_features! {
         analyzer_gate_errors: &["MEASURE is not supported for property definitions"],
     },
     SqlGraphPathMode => "SQL_GRAPH_PATH_MODE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: over the property graph `pg`, all three path modes dry-run \
                clean — `SELECT * FROM GRAPH_TABLE(<dataset>.pg MATCH TRAIL (a)-[e]->(b) COLUMNS \
@@ -2558,6 +2768,7 @@ language_features! {
         analyzer_gate_errors: &["path mode is not supported"],
     },
     SqlGraphPathSearchPrefixPathCount => "SQL_GRAPH_PATH_SEARCH_PREFIX_PATH_COUNT" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent, and isolated to the *count*: over the property graph \
                `pg`, `GRAPH <dataset>.pg MATCH SHORTEST 2 (a)-[e]->(b) RETURN 1 AS x` dry-runs \
@@ -2569,6 +2780,7 @@ language_features! {
         analyzer_gate_errors: &["Path search prefix with path count is not supported"],
     },
     SqlGraphPathType => "SQL_GRAPH_PATH_TYPE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified, and isolated: `SELECT * FROM GRAPH_TABLE(pg MATCH p = (a)-[e]->(b) \
                COLUMNS (PATH_LENGTH(p) AS n))` dry-runs clean, which needs neither \
@@ -2580,6 +2792,7 @@ language_features! {
                Preview, so this verdict can be withdrawn in a way a GA one cannot",
     },
     SqlGraphReturnExtensions => "SQL_GRAPH_RETURN_EXTENSIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified by `GRAPH pg MATCH (n) WITH n.id AS id RETURN id AS id`, \
                aggregate-only RETURN and RETURN star mixed with another item; the gate at \
@@ -2590,6 +2803,7 @@ language_features! {
         analyzer_gate_errors: &["WITH is not supported"],
     },
     SqlGraphSetOperationPropagationMode => "SQL_GRAPH_SET_OPERATION_PROPAGATION_MODE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified off on 2026-07-30: each of `GRAPH sq_scratch.pg RETURN 1 AS x FULL \
                UNION ALL RETURN 2 AS y`, and the corresponding LEFT and INNER spellings, reaches the \
@@ -2602,6 +2816,7 @@ language_features! {
         analyzer_gate_errors: &["Gql set operation does not support column propagation mode"],
     },
     SqlGraphTerminalInsert => "SQL_GRAPH_TERMINAL_INSERT" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified: `GRAPH pg INSERT (n:Person {id: 1})` dry-runs to `Graph INSERT is \
                not supported at [1:39]`, upstream's own gate with the feature off, against a \
@@ -2615,6 +2830,7 @@ language_features! {
         analyzer_gate_errors: &["Graph INSERT is not supported"],
     },
     SqlGraphUnboundedPathQuantification => "SQL_GRAPH_UNBOUNDED_PATH_QUANTIFICATION" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `GRAPH pg MATCH (a)-[e]->{1,}(b) RETURN 1 AS x` and `GRAPH pg \
                MATCH (a)-[e]->*(b) RETURN 1 AS x` both dry-run to `Unbounded quantifier is not \
@@ -2628,12 +2844,14 @@ language_features! {
         analyzer_gate_errors: &["Unbounded quantifier is not supported"],
     },
     StatementWithPipeOperators => "STATEMENT_WITH_PIPE_OPERATORS" {
+        enabled: false,
         in_maximum: false,
         note: "ideally_enabled=false (options.proto:925), so excluded from MAXIMUM: \
                pipe operators on non-query statements are not shipped language",
         gate_errors: &["Pipe operators are not supported on this statement"],
     },
     StratifiedReservoirTablesample => "STRATIFIED_RESERVOIR_TABLESAMPLE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT * FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM \
                (1 ROWS PARTITION BY x)` reaches the method-specific positioned error `The \
@@ -2644,6 +2862,7 @@ language_features! {
         analyzer_gate_errors: &["TABLESAMPLE does not support the PARTITION BY clause"],
     },
     StructBracedConstructors => "STRUCT_BRACED_CONSTRUCTORS" {
+        enabled: false,
         in_maximum: false,
         note: "declared but unreferenced: no call site anywhere under googlesql/ outside \
                options.proto and the two corpus files named for it (re-checked 2026-08-03), so \
@@ -2653,6 +2872,7 @@ language_features! {
                parser corpus names the feature",
     },
     StructPositionalAccessor => "STRUCT_POSITIONAL_ACCESSOR" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT STRUCT(1 AS a, 2 AS b)[0]` and its `[OFFSET(0)]` / \
                `[ORDINAL(1)]` / `[SAFE_OFFSET(0)]` spellings all dry-run clean, and \
@@ -2664,6 +2884,7 @@ language_features! {
                analyzer-corpus coverage to read a verdict off either",
     },
     TableValuedFunctions => "TABLE_VALUED_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT * FROM APPENDS(TABLE sq_scratch.sweep, NULL, NULL)` \
                dry-runs clean, as do `GAP_FILL(TABLE …, 'c_timestamp', INTERVAL 1 DAY)` and \
@@ -2688,6 +2909,7 @@ language_features! {
         analyzer_gate_errors: &["Table-valued functions are not supported"],
     },
     Tablesample => "TABLESAMPLE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery accepts TABLESAMPLE SYSTEM, so the resolver gate at \
                resolver_query.cc:14799-14800 is open. The grammar is unconditional and \
@@ -2695,6 +2917,7 @@ language_features! {
         analyzer_gate_errors: &["TABLESAMPLE not supported"],
     },
     TablesampleFromTableValuedFunctions => "TABLESAMPLE_FROM_TABLE_VALUED_FUNCTIONS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as ABSENT: `SELECT * FROM APPENDS(TABLE sq_scratch.sweep, \
                NULL, NULL) TABLESAMPLE SYSTEM (10 PERCENT)` dry-runs to `TABLESAMPLE from \
@@ -2708,6 +2931,7 @@ language_features! {
         analyzer_gate_errors: &["TABLESAMPLE from table-valued function calls is not supported"],
     },
     TagDataPolicyDdl => "TAG_DATA_POLICY_DDL" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified, and its refusal is *not* upstream's gate sentence: `CREATE \
                DATA_POLICY sq_scratch.dp_probe WITH CONDITION (TRUE)` dry-runs as `Syntax \
@@ -2728,6 +2952,7 @@ language_features! {
         ],
     },
     TemplateFunctions => "TEMPLATE_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TEMP FUNCTION anyf(x ANY TYPE) AS (x + 1); SELECT \
                anyf(1)`, the two-argument `(x ANY TYPE, y ANY TYPE)` spelling, the persistent \
@@ -2749,6 +2974,7 @@ language_features! {
         analyzer_gate_errors: &["Functions with templated arguments are not supported"],
     },
     TimeBucketFunctions => "TIME_BUCKET_FUNCTIONS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified, every name in the family asked: `DATE_BUCKET(DATE \
                \'2020-01-01\', INTERVAL 1 DAY)`, `TIMESTAMP_BUCKET(...)` and \
@@ -2760,6 +2986,7 @@ language_features! {
                options.proto:643 is a bare declaration (2026-08-10)",
     },
     TimestampNanos => "TIMESTAMP_NANOS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT TIMESTAMP '2020-01-01 00:00:00.1234567'` dry-runs as \
                `Invalid TIMESTAMP literal at [1:8]`, and `DATETIME '2020-01-01 00:00:00.1234567'` \
@@ -2770,6 +2997,7 @@ language_features! {
                bare declaration, so the annotations are silent",
     },
     TimestampPicos => "TIMESTAMP_PICOS" {
+        enabled: false,
         in_maximum: true,
         note: "Implied by TIMESTAMP_NANOS being off — options.proto:161 states \"If enabled, \
                FEATURE_TIMESTAMP_NANOS must also be enabled\", and the same seven-digit dry run \
@@ -2777,6 +3005,7 @@ language_features! {
                declaration, so the annotations are silent",
     },
     TimestampPrecision => "TIMESTAMP_PRECISION" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (t TIMESTAMP(3))` dry-runs as \
                `Timestamp precision type parameter is not supported at [1:40]`, which is this \
@@ -2789,6 +3018,7 @@ language_features! {
         analyzer_gate_errors: &["Timestamp precision type parameter is not supported"],
     },
     TokenizedSearch => "TOKENIZED_SEARCH" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST(NULL AS TOKENLIST)` dry-runs as `Type not found: \
                TOKENLIST at [1:21]`, which is TYPE_TOKENLIST's type_feature closed \
@@ -2797,6 +3027,7 @@ language_features! {
                is a bare declaration, so the annotations do not decide it",
     },
     TopLevelTableStatements => "TOP_LEVEL_TABLE_STATEMENTS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `INSERT INTO <t> TABLE <s>` dry-runs to `TABLE statements are \
                not supported at [1:47]` and `INSERT INTO <t> (a, b) TABLE <s>` to the same \
@@ -2807,6 +3038,7 @@ language_features! {
         analyzer_gate_errors: &["TABLE statements are not supported"],
     },
     TumbleHopTvfs => "TUMBLE_HOP_TVFS" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as UNREACHABLE, which is not the same as undocumented, and the \
                distinction is the whole content of this row. BigQuery *documents* TUMBLE with \
@@ -2843,6 +3075,7 @@ language_features! {
         ],
     },
     Ttl => "TTL" {
+        enabled: false,
         in_maximum: false,
         note: "in_development (options.proto:1417), so excluded from MAXIMUM; \
                ROW DELETION POLICY is a Spanner construct",
@@ -2854,6 +3087,7 @@ language_features! {
         ],
     },
     TypeModifiersInExplicitConstructorsAndUdf => "TYPE_MODIFIERS_IN_EXPLICIT_CONSTRUCTORS_AND_UDF" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT ARRAY<STRING(10)>[\'ab\']` dry-runs to \
                `Parameterized types are not supported in literal value construction at [1:20]` \
@@ -2864,6 +3098,7 @@ language_features! {
                with it off. options.proto:173-178 marks it in_development (2026-08-10)",
     },
     TypeofFunction => "TYPEOF_FUNCTION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT TYPEOF(1) = \'INT64\'` dry-runs clean, and the whole \
                registration is wrapped in the feature check at \
@@ -2873,6 +3108,7 @@ language_features! {
         analyzer_gate_errors: &["Function not found: TYPEOF"],
     },
     UdfLambdaArguments => "UDF_LAMBDA_ARGUMENTS" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `CREATE FUNCTION <real dataset>.f(g \
                FUNCTION<INT64->INT64>) AS (1)` dry-runs to `Function-typed arguments in UDFs \
@@ -2883,6 +3119,7 @@ language_features! {
         analyzer_gate_errors: &["Function-typed arguments in UDFs are not supported"],
     },
     UnenforcedPrimaryKeys => "UNENFORCED_PRIMARY_KEYS" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE TABLE <real dataset>.t (x INT64, PRIMARY KEY (x) NOT \
                ENFORCED)` dry-runs clean, so the gate at resolver_stmt.cc:2351 ('NOT ENFORCED \
@@ -2891,6 +3128,7 @@ language_features! {
                options.proto:460 is a bare declaration",
     },
     UnnestAndFlattenArrays => "UNNEST_AND_FLATTEN_ARRAYS" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified as absent: `SELECT FLATTEN([1,2,3])` dry-runs to `Function not \
                found: FLATTEN at [1:8]`, and builtin_function_array.cc:135 registers that one \
@@ -2914,6 +3152,7 @@ language_features! {
                not a gate sentence this port can answer from the name alone",
     },
     Unpivot => "UNPIVOT" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified 2026-07-30: `SELECT * FROM (SELECT 1 AS a) \
                UNPIVOT(v FOR k IN (a))` dry-runs clean; the grammar is ungated and \
@@ -2921,6 +3160,7 @@ language_features! {
         analyzer_gate_errors: &["UNPIVOT is not supported"],
     },
     UuidType => "UUID_TYPE" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT CAST(NULL AS UUID)` dry-runs as `Type not found: UUID \
                at [1:21]`, which is TYPE_UUID's type_feature closed (simple_type.cc:221-222, \
@@ -2930,6 +3170,7 @@ language_features! {
                annotations cannot decide",
     },
     VectorSearchTvf => "VECTOR_SEARCH_TVF" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified by functions/vector-search-signatures.yml (2026-09-16): \
                batch and single-query forms resolve. The service signature includes \
@@ -2944,6 +3185,7 @@ language_features! {
         ],
     },
     VectorType => "VECTOR_TYPE" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as absent: `SELECT CAST(NULL AS VECTOR)` dry-runs to `Type not \
                found: VECTOR at [1:21]`, so the declarative VECTOR type is not in the catalog \
@@ -2965,6 +3207,7 @@ language_features! {
         ],
     },
     VersionAwareDml => "VERSION_AWARE_DML" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified as accepted-and-discarded, which is not the same as enabled. \
                Accepted: `INSERT INTO <t> AT (5) VALUES (1, 2)`, `DELETE FROM <t> AT (5) WHERE \
@@ -2984,6 +3227,7 @@ language_features! {
                FEATURE_ANNOTATION_FRAMEWORK, so it is outside MAXIMUM as well",
     },
     WeekWithWeekday => "WEEK_WITH_WEEKDAY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT EXTRACT(WEEK(MONDAY) FROM DATE '2020-01-01')` dry-runs \
                clean, which is the gate at resolver_expr.cc:5138-5142 open — with it closed the \
@@ -2995,6 +3239,7 @@ language_features! {
         analyzer_gate_errors: &["Date part arguments are not supported"],
     },
     WithExpression => "WITH_EXPRESSION" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `SELECT WITH(a AS 2, b AS 3 * 4, a + b)` dry-runs clean, so the \
                gate at resolver_expr.cc:12816-12823 ('WITH expressions are not enabled.') is \
@@ -3007,6 +3252,7 @@ language_features! {
         analyzer_gate_errors: &["WITH expressions are not enabled."],
     },
     WithGroupRows => "WITH_GROUP_ROWS" {
+        enabled: false,
         in_maximum: false,
         note: "BigQuery-verified, measured 2026-09-28: `SELECT (WITH f() AS GROUP ROWS SELECT \
                1)` dry-runs as `GROUP ROWS is not supported at [1:14]`, the feature-off refusal \
@@ -3016,6 +3262,7 @@ language_features! {
         analyzer_gate_errors: &["GROUP ROWS is not supported"],
     },
     WithOnSubquery => "WITH_ON_SUBQUERY" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: a dry run of \
                `SELECT * FROM (WITH q AS (SELECT 1 a) SELECT * FROM q)` validates, so the gate is \
@@ -3024,6 +3271,7 @@ language_features! {
         analyzer_gate_errors: &["WITH is not supported on subqueries in this language version"],
     },
     WithRecursive => "WITH_RECURSIVE" {
+        enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM q \
                WHERE a < 3) SELECT * FROM q` dry-runs clean, so the gate at resolver_query.cc:933 \
@@ -3032,6 +3280,7 @@ language_features! {
         analyzer_gate_errors: &["RECURSIVE is not supported in the WITH clause"],
     },
     WithRecursiveDepthModifier => "WITH_RECURSIVE_DEPTH_MODIFIER" {
+        enabled: false,
         in_maximum: true,
         note: "BigQuery-verified: `WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM q \
                WHERE a < 3) WITH DEPTH SELECT * FROM q` dry-runs as `Recursion depth modifier is \
@@ -3056,6 +3305,10 @@ impl LanguageFeature {
         self.info().name
     }
 
+    pub fn enabled(self) -> bool {
+        self.info().enabled
+    }
+
     pub fn from_upstream_name(name: &str) -> Option<Self> {
         let name = name.strip_prefix("FEATURE_").unwrap_or(name);
         FEATURES.iter().find(|f| f.name == name).map(|f| f.feature)
@@ -3071,259 +3324,7 @@ impl LanguageFeature {
 }
 
 pub fn enabled_features() -> impl Iterator<Item = LanguageFeature> {
-    FEATURES.iter().map(|f| f.feature).filter(|&f| f.enabled())
-}
-
-impl LanguageFeature {
-    pub const fn enabled(self) -> bool {
-        match self {
-            Self::AdditionalStringFunctions
-            | Self::AggregationThreshold
-            | Self::AlterColumnDropGenerated
-            | Self::AlterColumnSetDataType
-            | Self::AlterViewsAlterColumnSetOptions
-            | Self::AlterTableRenameColumn
-            | Self::AllowConsecutiveOn
-            | Self::AllowDashesInTableName
-            | Self::AllowMissingPathExpressionInAlterDdl
-            | Self::AllowRegexpExtractOptionals
-            | Self::AnalyticFunctions
-            | Self::AnnotationFramework
-            | Self::BareArrayAccess
-            | Self::BigNumericType
-            | Self::ByName
-            | Self::CaseStmt
-            | Self::CbrtFunctions
-            | Self::ChainedFunctionCalls
-            | Self::CivilTime
-            | Self::DateArithmetics
-            | Self::CollationSupport
-            | Self::ColumnDefaultValue
-            | Self::ConcatMixedTypes
-            | Self::Corresponding
-            | Self::CorrespondingFull
-            | Self::CreateFunctionLanguageWithConnection
-            | Self::CreateAggregateFunction
-            | Self::CreateExternalTableWithConnection
-            | Self::CreateExternalTableWithPartitionColumns
-            | Self::CreateExternalTableWithTableElementList
-            | Self::CreateMaterializedViewAsReplicaOf
-            | Self::CreateMaterializedViewClusterBy
-            | Self::CreateMaterializedViewPartitionBy
-            | Self::CreateModelWithAliasedQueryList
-            | Self::CreateTableAsSelectColumnList
-            | Self::CreateTableClusterBy
-            | Self::CreateTableFieldAnnotations
-            | Self::CreateTableFunction
-            | Self::CreateTableNotNull
-            | Self::CreateTableWithConnection
-            | Self::CreateViewWithColumnList
-            | Self::CreateTablePartitionBy
-            | Self::DateTimeConstructors
-            | Self::DecimalAlias
-            | Self::DifferentialPrivacy
-            | Self::DisableArrayMinAndMax
-            | Self::DisableFloat32
-            | Self::DisableOuterJoinArray
-            | Self::DmlUpdateWithJoin
-            | Self::EnableAlterArrayOptions
-            | Self::EnableEditDistanceBytes
-            | Self::ExtendedDateTimeSignatures
-            | Self::ForIn
-            | Self::ForSystemTimeAsOf
-            | Self::FormatInCast
-            | Self::ForeignKeys
-            | Self::Geography
-            | Self::GroupByAll
-            | Self::GroupByArray
-            | Self::GroupByRollup
-            | Self::GroupByStruct
-            | Self::GroupingBuiltin
-            | Self::GroupingSets
-            | Self::HavingInAggregate
-            | Self::IntervalType
-            | Self::IsDistinct
-            | Self::JsonArrayFunctions
-            | Self::JsonType
-            | Self::JsonValueExtractionFunctions
-            | Self::LikeAnySomeAll
-            | Self::LikeAnySomeAllArray
-            | Self::LimitInAggregate
-            | Self::LiteralConcatenation
-            | Self::LoadDataPartitions
-            | Self::LoadDataTempTable
-            | Self::MatchRecognize
-            | Self::MultilevelAggregation
-            | Self::NamedArguments
-            | Self::NonSqlProcedure
-            | Self::NullHandlingModifierInAggregate
-            | Self::NullHandlingModifierInAnalytic
-            | Self::NullsFirstLastInOrderBy
-            | Self::NumericType
-            | Self::OmitInsertColumnList
-            | Self::OrderByInAggregate
-            | Self::ParameterizedTypes
-            | Self::ParametersInGranteeList
-            | Self::PipeNamedWindows
-            | Self::PipeWith
-            | Self::Pipes
-            | Self::Pivot
-            | Self::Qualify
-            | Self::RangeType
-            | Self::Remote
-            | Self::RemoteModel
-            | Self::Repeat
-            | Self::SafeFunctionCall
-            | Self::ScriptLabel
-            | Self::SelectStarExceptReplace
-            | Self::SqlGraph
-            | Self::SqlGraphAdvancedQuery
-            | Self::SqlGraphBoundedPathQuantification
-            | Self::SqlGraphCall
-            | Self::SqlGraphDefaultLabelAndPropertyDefinitionOptions
-            | Self::SqlGraphExposeGraphElement
-            | Self::SqlGraphMeasureDdl
-            | Self::SqlGraphPathType
-            | Self::SqlGraphReturnExtensions
-            | Self::StratifiedReservoirTablesample
-            | Self::StructPositionalAccessor
-            | Self::TableValuedFunctions
-            | Self::Tablesample
-            | Self::TemplateFunctions
-            | Self::TypeofFunction
-            | Self::UnenforcedPrimaryKeys
-            | Self::Unpivot
-            | Self::VectorSearchTvf
-            | Self::WeekWithWeekday
-            | Self::WithOnSubquery
-            | Self::WithExpression
-            | Self::AggregateFiltering
-            | Self::CreateIndexPartitionBy
-            | Self::CreateSnapshotTable
-            | Self::CreateTableClone
-            | Self::CreateTableCopy
-            | Self::CreateTableLike
-            | Self::EnableMeasures
-            | Self::Encryption
-            | Self::ExternalSchemaDdl
-            | Self::GeneratedByDefault
-            | Self::GeneratedColumns
-            | Self::JsonConstructorFunctions
-            | Self::JsonFlattenFunction
-            | Self::JsonKeysFunction
-            | Self::JsonMutatorFunctions
-            | Self::RelaxedWithRecursive
-            | Self::RoundWithRoundingMode
-            | Self::SqlGraphCheapestPath
-            | Self::SqlGraphPathMode
-            | Self::TimeBucketFunctions
-            | Self::WithRecursive => true,
-            Self::AlterColumnSetGeneratedAsIdentity
-            | Self::AlterMaterializedViewAlterColumnSetOptions
-            | Self::AllowLegacyRowAccessPolicySyntax
-            | Self::AllowSlashPaths
-            | Self::Anonymization
-            | Self::ArrayElementsWithSet
-            | Self::ArrayEquality
-            | Self::ArrayOrdering
-            | Self::BracedProtoConstructors
-            | Self::CastDifferentArrayTypes
-            | Self::CheckConstraint
-            | Self::ColumnListSpec
-            | Self::CreateLiveTable
-            | Self::CreateLocalityGroup
-            | Self::CreateTempGenericDdl
-            | Self::DifferentialPrivacyPerAggregationBudget
-            | Self::DisableAiIf
-            | Self::DifferentialPrivacyReportFunctions
-            | Self::DmlReturning
-            | Self::EnforceConditionalEvaluation
-            | Self::EnforceMicrosModeInIntervalType
-            | Self::ForUpdate
-            | Self::GeneralQuantifiedComparisons
-            | Self::InsertOnConflictClause
-            | Self::JsonArrayValueExtractionFunctions
-            | Self::JsonMoreValueExtractionFunctions
-            | Self::JsonSubfieldsWithSet
-            | Self::JsonTypeComparison
-            | Self::LateralJoin
-            | Self::LikeAnySomeAllSubquery
-            | Self::LimitAll
-            | Self::LimitOffsetExpressions
-            | Self::ModelArg
-            | Self::MultiGroupingSets
-            | Self::MultiwayUnnest
-            | Self::NestedUpdateDeleteWithOffset
-            | Self::OptionsFromStruct
-            | Self::OrderedPrimaryKeys
-            | Self::ParseTimestampWithPrecisionAndTimezone
-            | Self::PipeAggregateWithDifferentialPrivacy
-            | Self::PipeAssert
-            | Self::PipeCreateTable
-            | Self::PipeDescribe
-            | Self::PipeExportData
-            | Self::PipeFinish
-            | Self::PipeFork
-            | Self::PipeIf
-            | Self::PipeInsert
-            | Self::PipeLog
-            | Self::PipeRecursiveUnion
-            | Self::PipeStaticDescribe
-            | Self::PipeTee
-            | Self::ReplaceFields
-            | Self::RowType
-            | Self::RunStatement
-            | Self::SequenceArg
-            | Self::SpannerLegacyDdl
-            | Self::SqlGraphMeasureAllowColumns
-            | Self::SqlGraphSetOperationPropagationMode
-            | Self::SqlGraphTerminalInsert
-            | Self::SqlGraphUnboundedPathQuantification
-            | Self::StatementWithPipeOperators
-            | Self::StructBracedConstructors
-            | Self::TablesampleFromTableValuedFunctions
-            | Self::TagDataPolicyDdl
-            | Self::TimestampNanos
-            | Self::TimestampPicos
-            | Self::TimestampPrecision
-            | Self::TokenizedSearch
-            | Self::TopLevelTableStatements
-            | Self::TumbleHopTvfs
-            | Self::Ttl
-            | Self::UuidType
-            | Self::VersionAwareDml
-            | Self::WithGroupRows
-            | Self::AlignOperator
-            | Self::ArrayAggregationFunctions
-            | Self::ArrayFindFunctions
-            | Self::ArrayOfArray
-            | Self::ArrayZip
-            | Self::CollationInExplicitCast
-            | Self::CorrelatedWithOnSubquery
-            | Self::DeclarativeTypeFramework
-            | Self::DifferentialPrivacyMaxRowsContributed
-            | Self::DifferentialPrivacyPublicGroups
-            | Self::FilterFields
-            | Self::FunctionArgumentsWithDefaults
-            | Self::IdentityColumns
-            | Self::ImplicitCoercionStringLiteralToBytes
-            | Self::InlineLambdaArgument
-            | Self::JsonContainsFunction
-            | Self::JsonTypeComparisonCoercion
-            | Self::KllQuantilesExtractRelativeRank
-            | Self::LateralColumnReferences
-            | Self::MapType
-            | Self::OrderByCollate
-            | Self::PipeCallInputTable
-            | Self::SqlGraphPathSearchPrefixPathCount
-            | Self::TypeModifiersInExplicitConstructorsAndUdf
-            | Self::UdfLambdaArguments
-            | Self::UnnestAndFlattenArrays
-            | Self::VectorType
-            | Self::ExperimentalModules
-            | Self::WithRecursiveDepthModifier => false,
-        }
-    }
+    FEATURES.iter().filter(|f| f.enabled).map(|f| f.feature)
 }
 
 pub fn upstream_feature_spec() -> String {
