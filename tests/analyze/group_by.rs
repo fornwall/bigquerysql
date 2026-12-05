@@ -1,15 +1,8 @@
-use super::{assert_resolves, assert_upstream_replies, err, resolved};
-use bigquerysql::{AnalysisKind, Error};
-
-#[track_caller]
-fn assert_aggregates(sqls: &[&str]) {
-    for sql in sqls {
-        assert!(
-            resolved(sql).contains("AggregateScan"),
-            "{sql} should have resolved"
-        );
-    }
-}
+use super::{
+    assert_analysis_error, assert_messages, assert_product_restrictions, assert_resolves,
+    assert_service_replies, assert_unsupported, assert_upstream_replies, err, reply, resolved,
+};
+use bigquerysql::AnalysisKind;
 
 #[test]
 fn select_distinct_groups_by_the_projected_output() {
@@ -26,7 +19,7 @@ fn select_distinct_groups_by_the_projected_output() {
     assert!(two.contains("$distinct.label#"));
 
     assert_eq!(
-        err("SELECT DISTINCT 1").bigquery_string(),
+        reply("SELECT DISTINCT 1"),
         "Query without FROM clause cannot use SELECT DISTINCT at [1:1]",
     );
 }
@@ -39,7 +32,7 @@ fn grouping_constructs_build_grouping_set_nodes() {
             .contains("AggregateScan")
     );
     assert_eq!(
-        err("SELECT x + RAND() AS z, label, COUNT(*) FROM t GROUP BY ALL").bigquery_string(),
+        reply("SELECT x + RAND() AS z, label, COUNT(*) FROM t GROUP BY ALL"),
         "Column `z`, which is included in the grouping list by GROUP BY ALL, contains a volatile \
          expression which must be explicitly listed as a group by key. To include this expression \
          in GROUP BY, explicitly enumerate group by columns at [1:8]",
@@ -53,31 +46,29 @@ fn grouping_constructs_build_grouping_set_nodes() {
     let grouping = resolved("SELECT x, GROUPING(x) FROM t GROUP BY ROLLUP(x)");
     assert!(grouping.contains("grouping_call:"));
     assert!(grouping.contains("GROUPING($groupby.x"));
-    assert_eq!(
-        err("SELECT GROUPING(label) FROM t GROUP BY ROLLUP(x)").upstream_string(),
-        "ERROR: GROUPING must have an argument that exists within the group-by expression list. \
-         [at 1:8]",
-    );
-
-    for sql in [
+    assert!(resolved("SELECT ANY_VALUE(x HAVING MAX label) FROM t").contains("HAVING MAX"));
+    assert_resolves(&[
         "SELECT ARRAY_AGG(x IGNORE NULLS) FROM t",
         "SELECT ARRAY_AGG(x) FROM t",
         "SELECT STRING_AGG(label) FROM t",
-    ] {
-        assert!(
-            resolved(sql).contains("AggregateScan"),
-            "{sql} should resolve through the aggregate catalog"
-        );
-    }
-    assert!(resolved("SELECT ANY_VALUE(x HAVING MAX label) FROM t").contains("HAVING MAX"));
-    assert_eq!(
-        err("SELECT x FROM t GROUP BY x, ROLLUP(x)").bigquery_string(),
-        "The GROUP BY clause only supports ROLLUP when there are no other grouping elements at [1:29]",
-    );
+    ]);
+    assert_upstream_replies(&[
+        (
+            "SELECT GROUPING(label) FROM t GROUP BY ROLLUP(x)",
+            "ERROR: GROUPING must have an argument that exists within the group-by expression \
+             list. [at 1:8]",
+        ),
+        (
+            "SELECT x FROM t GROUP BY x, ROLLUP(x)",
+            "ERROR: The GROUP BY clause only supports ROLLUP when there are no other grouping \
+             elements [at 1:29]",
+        ),
+    ]);
 }
 
 #[test]
-fn grouping_matches_its_argument_against_how_a_group_by_ordinal_or_alias_was_written() {
+fn grouping_matches_an_argument_however_the_key_was_written() {
+    // BigQuery accepts each
     for sql in [
         "SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY 1 ORDER BY x1",
         "SELECT x+1 AS x1, GROUPING(x+1) FROM t GROUP BY x1 ORDER BY x1",
@@ -89,48 +80,62 @@ fn grouping_matches_its_argument_against_how_a_group_by_ordinal_or_alias_was_wri
     ] {
         assert!(
             resolved(sql).contains("grouping_call: $grouping_call1"),
-            "the service accepts `{sql}` (dry run, 2026-08-04)"
+            "for `{sql}`"
         );
     }
-
-    assert_eq!(
-        err("SELECT x+1 AS x1, GROUPING(x+2) FROM t GROUP BY 1 ORDER BY x1").bigquery_string(),
-        "GROUPING must have an argument that exists within the group-by expression list. at [1:19]",
-        "what the service answers for the same query with `a` for `x` (dry run, 2026-08-04)"
-    );
-    assert_eq!(
-        err("SELECT x+1 AS x1, GROUPING(x1) FROM t GROUP BY 1").bigquery_string(),
-        "Unrecognized name: x1 at [1:28]",
-        "the select list cannot see its own alias, which the service answers the same way",
-    );
+    assert_service_replies(&[
+        (
+            "SELECT x+1 AS x1, GROUPING(x+2) FROM t GROUP BY 1 ORDER BY x1",
+            "GROUPING must have an argument that exists within the group-by expression list. \
+             at [1:19]",
+        ),
+        (
+            "SELECT x+1 AS x1, GROUPING(x1) FROM t GROUP BY 1",
+            "Unrecognized name: x1 at [1:28]",
+        ),
+    ]);
 }
 
 #[test]
-fn grouping_without_a_group_by_key_is_refused_where_the_call_was_written() {
-    const SENTENCE: &str =
-        "GROUPING must have an argument that exists within the group-by expression list.";
-    for (sql, at) in [
-        ("SELECT GROUPING(x) FROM t", "[1:8]"),
-        ("SELECT GROUPING(1) FROM t", "[1:8]"),
-        ("SELECT GROUPING(x) FROM t GROUP BY ()", "[1:8]"),
-        ("SELECT COUNT(*) AS n, GROUPING(x) FROM t", "[1:23]"),
+fn grouping_without_a_key_is_refused_at_the_call() {
+    assert_service_replies(&[
+        (
+            "SELECT GROUPING(x) FROM t",
+            "GROUPING must have an argument that exists within the group-by expression list. \
+             at [1:8]",
+        ),
+        (
+            "SELECT GROUPING(1) FROM t",
+            "GROUPING must have an argument that exists within the group-by expression list. \
+             at [1:8]",
+        ),
+        (
+            "SELECT GROUPING(x) FROM t GROUP BY ()",
+            "GROUPING must have an argument that exists within the group-by expression list. \
+             at [1:8]",
+        ),
+        (
+            "SELECT COUNT(*) AS n, GROUPING(x) FROM t",
+            "GROUPING must have an argument that exists within the group-by expression list. \
+             at [1:23]",
+        ),
         (
             "FROM t |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g",
-            "[1:36]",
+            "GROUPING must have an argument that exists within the group-by expression list. \
+             at [1:36]",
         ),
         (
             "SELECT (SELECT GROUPING(y) FROM UNNEST([1]) AS y) AS c",
-            "[1:16]",
+            "GROUPING must have an argument that exists within the group-by expression list. \
+             at [1:16]",
         ),
-    ] {
-        assert_eq!(
-            err(sql).bigquery_string(),
-            format!("{SENTENCE} at {at}"),
-            "the service answers this sentence, at the call, for the same shape written over \
-             UNNEST (dry run, 2026-09-15); the goldens pin those statements verbatim"
-        );
-    }
-
+        // a PIVOT expression has no group-by list, and its shape rule answers first
+        (
+            "SELECT * FROM (SELECT 1 AS a, 2 AS b) PIVOT(GROUPING(b) FOR a IN (1))",
+            "PIVOT expression must be an aggregate function call at [1:45]",
+        ),
+    ]);
+    // BigQuery fails internally (error 80038528) on these, so only the refusal is pinned
     for sql in [
         "SELECT COUNT(*) AS n FROM t ORDER BY GROUPING(x)",
         "SELECT COUNT(*) AS n FROM t HAVING GROUPING(x) = 0",
@@ -138,19 +143,9 @@ fn grouping_without_a_group_by_key_is_refused_where_the_call_was_written() {
         assert_eq!(
             err(sql).analysis_kind(),
             Some(AnalysisKind::InvalidClauseArgument),
-            "the service refuses this shape too, but answers internal error 80038528 rather \
-             than a sentence (dry run over UNNEST, 2026-09-15), so only the refusal is pinned"
+            "for `{sql}`"
         );
     }
-
-    assert_eq!(
-        err("SELECT * FROM (SELECT 1 AS a, 2 AS b) PIVOT(GROUPING(b) FOR a IN (1))")
-            .bigquery_string(),
-        "PIVOT expression must be an aggregate function call at [1:45]",
-        "a PIVOT expression has no group-by list for GROUPING to name, and the service answers \
-         its PIVOT shape sentence rather than the GROUPING one (dry run, 2026-09-15)"
-    );
-
     assert_resolves(&[
         "SELECT GROUPING(x) FROM t GROUP BY x",
         "SELECT x, GROUPING(x) FROM t GROUP BY ALL",
@@ -159,8 +154,9 @@ fn grouping_without_a_group_by_key_is_refused_where_the_call_was_written() {
 }
 
 #[test]
-fn a_grouping_call_answers_its_own_refusals_before_the_deferred_group_by_one() {
-    for (sql, message) in [
+fn a_grouping_call_refusal_outranks_the_missing_key() {
+    // these fire while the call resolves; the key check waits for the finished aggregation
+    assert_messages(&[
         (
             "SELECT SAFE.GROUPING(x) FROM t",
             "Function `GROUPING` does not support SAFE error mode",
@@ -181,14 +177,7 @@ fn a_grouping_call_answers_its_own_refusals_before_the_deferred_group_by_one() {
             "CREATE AGGREGATE FUNCTION d.f(x INT64) AS (GROUPING(x))",
             "GROUPING function is not supported in SQL function body.",
         ),
-    ] {
-        assert_eq!(
-            err(sql).message(),
-            message,
-            "a rule that fires while the call itself resolves outranks the group-by key check, \
-             which can only be settled once the whole aggregation is finished"
-        );
-    }
+    ]);
 }
 
 #[test]
@@ -220,35 +209,19 @@ fn a_field_path_written_twice_in_group_by_is_one_grouping_key() {
         ),
     ] {
         let dump = resolved(sql);
-        assert!(dump.contains(key), "{sql}\n{dump}");
-        assert_eq!(
-            dump.matches("group_by:").count(),
-            1,
-            "a path written twice is one grouping key whatever the container: {sql}\n{dump}",
-        );
+        assert!(dump.contains(key), "for `{sql}`:\n{dump}");
+        assert_eq!(dump.matches("group_by:").count(), 1, "for `{sql}`:\n{dump}");
     }
 }
 
 #[test]
-fn a_function_argument_is_never_the_same_expression_for_group_by() {
-    let sql = "CREATE TABLE FUNCTION tf(n INT64) AS \
-               SELECT ARRAY_AGG(DISTINCT n ORDER BY n) AS c FROM KeyValue";
-    let e = err(sql);
-    assert!(
-        matches!(
-            &e,
-            Error::Analysis { message, position, .. }
-                if message
-                    == "An aggregate function that has both DISTINCT and ORDER BY arguments \
-                        can only ORDER BY expressions that are arguments to the function"
-                    && position.is_some_and(|p| p.column == 75)
-        ),
-        "two occurrences of one function argument never match for GROUP BY. Real BigQuery \
-         answers `CREATE TABLE FUNCTION sq_scratch.zz_argref_tf(n INT64) AS SELECT \
-         ARRAY_AGG(DISTINCT n ORDER BY n) AS c FROM UNNEST([1,2])` with `An aggregate function \
-         that has both DISTINCT and ORDER BY arguments can only ORDER BY expressions that are \
-         arguments to the function at [1:96]` (dry run, 2026-08-06): {e:?}",
-    );
+fn two_reads_of_one_function_argument_never_match() {
+    assert_service_replies(&[(
+        "CREATE TABLE FUNCTION sq_scratch.zz_argref_tf(n INT64) AS \
+         SELECT ARRAY_AGG(DISTINCT n ORDER BY n) AS c FROM UNNEST([1,2])",
+        "An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY \
+         expressions that are arguments to the function at [1:96]",
+    )]);
 }
 
 #[test]
@@ -311,7 +284,7 @@ fn an_analytic_select_item_cannot_be_a_group_by_key() {
 }
 
 #[test]
-fn a_group_by_modifier_is_reported_at_the_query_level_group_by_item_first() {
+fn a_group_by_modifier_is_refused_at_the_query_group_by_item() {
     assert_upstream_replies(&[
         (
             "SELECT SUM(SUM(x) GROUP BY y) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s",
@@ -454,7 +427,7 @@ fn a_volatile_grouping_key_matches_nothing() {
         "ERROR: SELECT list expression references column k which is neither grouped nor \
          aggregated [at 1:8]",
     )]);
-    assert_aggregates(&[
+    assert_resolves(&[
         "SELECT CAST(k AS STRING) FROM (SELECT 1 k) GROUP BY CAST(k AS STRING)",
         "SELECT k IN (1,2) FROM (SELECT 1 k) GROUP BY k IN (1,2)",
         "SELECT [k] FROM (SELECT 1 k) GROUP BY [k]",
@@ -481,27 +454,24 @@ fn a_struct_group_by_key_is_bigquerys_own_refusal() {
             "ERROR: Struct literals are not supported within group by keys of type STRUCT.",
         ),
     ]);
-    assert_aggregates(&[
+    assert_service_replies(&[
+        (
+            "SELECT STRUCT(1 AS f) AS s FROM (SELECT 1 x) GROUP BY 1",
+            "Struct literals are not supported within group by keys of type STRUCT.",
+        ),
+        (
+            "SELECT STRUCT(1 AS f) AS s, COUNT(*) AS n FROM (SELECT 1 x) GROUP BY 1 \
+             HAVING COUNT(*) > 0",
+            super::ACCEPTED_OUTRIGHT,
+        ),
+    ]);
+    assert_resolves(&[
         "SELECT 1 FROM nested GROUP BY st",
         "SELECT 1 FROM nested GROUP BY st.a",
         "SELECT 1 FROM t GROUP BY [STRUCT(x AS f)]",
         "SELECT 1 FROM t GROUP BY CAST(NULL AS ARRAY<STRUCT<f INT64>>)",
         "SELECT 1 FROM t GROUP BY STRUCT(x AS f).f",
     ]);
-
-    assert_eq!(
-        err("SELECT STRUCT(1 AS f) AS s FROM (SELECT 1 x) GROUP BY 1").upstream_string(),
-        "ERROR: Struct literals are not supported within group by keys of type STRUCT.",
-        "the service's own words for it (dry run, 2026-08-04)"
-    );
-    assert!(
-        resolved(
-            "SELECT STRUCT(1 AS f) AS s, COUNT(*) AS n FROM (SELECT 1 x) GROUP BY 1 \
-             HAVING COUNT(*) > 0"
-        )
-        .contains("AggregateScan"),
-        "the same GROUP BY 1 with a tail clause is accepted outright (dry run, 2026-08-04)"
-    );
 }
 
 #[test]
@@ -523,43 +493,32 @@ fn distinct_needs_a_groupable_argument_in_two_layers() {
              ARRAY containing JSON [at 1:8]",
         ),
         (
-            "SELECT COUNT(DISTINCT arr) FROM nested",
-            "ERROR: Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
-        ),
-        (
-            "SELECT COUNT(DISTINCT st) FROM nested",
-            "ERROR: Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT",
-        ),
-        (
             "SELECT COUNT(DISTINCT json_col) OVER () FROM JSONTable",
             "ERROR: Analytic aggregate functions with DISTINCT cannot be used with arguments of \
              type JSON [at 1:8]",
         ),
+    ]);
+    assert_product_restrictions(&[
+        (
+            "SELECT COUNT(DISTINCT arr) FROM nested",
+            "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
+        ),
+        (
+            "SELECT COUNT(DISTINCT st) FROM nested",
+            "Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT",
+        ),
         (
             "SELECT COUNT(DISTINCT arr) OVER () FROM nested",
-            "ERROR: Analytic aggregate functions with DISTINCT cannot be used with arguments of \
-             type ARRAY",
+            "Analytic aggregate functions with DISTINCT cannot be used with arguments of type \
+             ARRAY",
         ),
     ]);
-    for sql in [
-        "SELECT COUNT(DISTINCT arr) FROM nested",
-        "SELECT COUNT(DISTINCT st) FROM nested",
-        "SELECT COUNT(DISTINCT arr) OVER () FROM nested",
-    ] {
-        let error = err(sql);
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-        assert_eq!(error.span(), None, "for `{sql}`");
-    }
     assert!(
         err("SELECT MIN(DISTINCT st) FROM nested")
             .upstream_string()
             .starts_with("ERROR: MIN is not defined for arguments of type STRUCT<"),
     );
-    assert_aggregates(&[
+    assert_resolves(&[
         "SELECT COUNT(DISTINCT x) FROM t",
         "SELECT COUNT(arr) FROM nested",
         "SELECT COUNT(st) FROM nested",
@@ -611,24 +570,19 @@ fn distinct_is_refused_on_the_binary_stats_family() {
             "ERROR: DISTINCT is not allowed for function CORR [at 1:43]",
         ),
     ]);
-    assert_aggregates(&[
+    assert_resolves(&[
         "SELECT CORR(x, x) FROM UNNEST([1.0, 2.0]) AS x",
         "SELECT COVAR_POP(x, x) FROM UNNEST([1.0, 2.0]) AS x",
         "SELECT STDDEV(DISTINCT x) FROM UNNEST([1.0]) AS x",
         "SELECT ANY_VALUE(DISTINCT x) FROM UNNEST([1.0]) AS x",
         "SELECT COUNT(DISTINCT x) FROM UNNEST([1.0]) AS x",
     ]);
-    assert!(
-        matches!(
-            err("SELECT sq_scratch.corr(DISTINCT 1, 1)"),
-            Error::Analysis { .. }
-        ),
-        "a qualified name must not reach the binary-stats family",
-    );
+    // a qualified name is not the builtin family
+    assert_analysis_error(&["SELECT sq_scratch.corr(DISTINCT 1, 1)"]);
 }
 
 #[test]
-fn distinct_is_refused_where_the_registration_says_it_is_not_supported() {
+fn distinct_is_refused_where_its_registration_forbids_it() {
     assert_upstream_replies(&[
         (
             "SELECT PERCENTILE_CONT(DISTINCT x, 0) OVER () FROM UNNEST([1, 2]) AS x",
@@ -647,36 +601,21 @@ fn distinct_is_refused_where_the_registration_says_it_is_not_supported() {
             "ERROR: DISTINCT function call with no arguments not possible [at 1:8]",
         ),
     ]);
-    for sql in [
+    assert_resolves(&[
         "SELECT PERCENTILE_CONT(x, 0) OVER () FROM UNNEST([1, 2]) AS x",
         "SELECT SUM(DISTINCT x) OVER () FROM UNNEST([1, 2]) AS x",
-    ] {
-        assert!(
-            resolved(sql).contains("AnalyticScan"),
-            "{sql} should have resolved"
-        );
-    }
-    for sql in [
+    ]);
+    // the aggregate spelling is not in the catalog
+    assert_unsupported(&[
         "SELECT PERCENTILE_CONT(DISTINCT x, 0) FROM UNNEST([1, 2]) AS x",
         "SELECT PERCENTILE_DISC(DISTINCT x, 0) FROM UNNEST([1, 2]) AS x",
-    ] {
-        assert!(
-            matches!(err(sql), Error::Unsupported { .. }),
-            "{sql}: the aggregate spelling remains outside the catalog",
-        );
-    }
+    ]);
 }
 
 #[test]
-fn count_and_any_value_take_a_composite_argument() {
-    assert_aggregates(&[
-        "SELECT ANY_VALUE(arr) FROM nested",
-        "SELECT ANY_VALUE(st) FROM nested",
-    ]);
-    assert!(
-        resolved("SELECT ANY_VALUE(st) FROM nested").contains("STRUCT<a INT64, b STRING>"),
-        "ANY_VALUE should carry the struct type through"
-    );
+fn any_value_takes_a_composite_argument() {
+    assert_resolves(&["SELECT ANY_VALUE(arr) FROM nested"]);
+    assert!(resolved("SELECT ANY_VALUE(st) FROM nested").contains("STRUCT<a INT64, b STRING>"));
 }
 
 #[test]
@@ -719,7 +658,7 @@ QueryStmt
         a#1 := Literal(Struct([Struct([Struct([Int64(1)])])])) [STRUCT<b STRUCT<c STRUCT<d INT64>>>]
         SingleRowScan",
     );
-    for (sql, want) in [
+    assert_upstream_replies(&[
         (
             format!("SELECT T.a.b {T} GROUP BY T.a.b.c"),
             "ERROR: SELECT list expression references T.a.b which is neither grouped nor \
@@ -735,9 +674,7 @@ QueryStmt
             "ERROR: SELECT list expression references column a which is neither grouped nor \
              aggregated [at 1:8]",
         ),
-    ] {
-        assert_eq!(err(&sql).upstream_string(), want, "{sql}");
-    }
+    ]);
 }
 
 #[test]
@@ -760,16 +697,16 @@ fn grouping_by_a_select_alias_keeps_the_items_field_path() {
 
 #[test]
 fn a_select_alias_is_visible_inside_a_having_aggregate() {
-    for sql in [
-        "SELECT SUM(k) AS s FROM (SELECT 1 k) HAVING SUM(s) > 5",
-        "SELECT sum(Key) AS Key FROM KeyValue HAVING sum(Key) > 5",
-    ] {
-        assert_eq!(
-            err(sql).upstream_string(),
+    assert_upstream_replies(&[
+        (
+            "SELECT SUM(k) AS s FROM (SELECT 1 k) HAVING SUM(s) > 5",
             "ERROR: Aggregations of aggregations are not allowed [at 1:49]",
-            "{sql}"
-        );
-    }
+        ),
+        (
+            "SELECT sum(Key) AS Key FROM KeyValue HAVING sum(Key) > 5",
+            "ERROR: Aggregations of aggregations are not allowed [at 1:49]",
+        ),
+    ]);
 }
 
 #[test]
