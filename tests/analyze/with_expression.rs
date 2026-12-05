@@ -1,7 +1,7 @@
 use super::{analyzed, resolved};
-use bigquerysql::types::Collation;
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable};
+use bigquerysql::types::Collation;
 
 #[test]
 fn with_bindings_preserve_scalar_and_nested_expression_collations() {
