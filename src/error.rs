@@ -59,7 +59,9 @@ const TAB_WIDTH: u32 = 8;
 /// A one-based line and character column in SQL source, with tabs expanded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
+    /// One-based line; `\n`, `\r` and `\r\n` each end a line.
     pub line: u32,
+    /// One-based column in characters, with tabs advancing to the next eight-column stop.
     pub column: u32,
 }
 
@@ -235,12 +237,12 @@ macro_rules! analysis_kinds {
     (
         $(#[$enum_meta:meta])*
         pub enum AnalysisKind {
-            $($variant:ident => $constructor:ident,)+
+            $($(#[$variant_meta:meta])* $variant:ident => $constructor:ident,)+
         }
     ) => {
         $(#[$enum_meta])*
         pub enum AnalysisKind {
-            $($variant,)+
+            $($(#[$variant_meta])* $variant,)+
         }
 
         impl AnalysisKind {
@@ -263,34 +265,63 @@ analysis_kinds! {
     /// A structured semantic error category, independent of diagnostic wording.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AnalysisKind {
+        /// The catalog has no table at the referenced path.
         TableNotFound => table_not_found,
+        /// The catalog has no table-valued function at the referenced path.
         TableValuedFunctionNotFound => table_valued_function_not_found,
+        /// The catalog has no model at the referenced path.
         ModelNotFound => model_not_found,
+        /// The catalog has no connection at the referenced path.
         ConnectionNotFound => connection_not_found,
+        /// An `EXTERNAL_QUERY` connection argument is missing or invalid.
         ExternalQueryConnection => external_query_connection,
+        /// The catalog has no property graph at the referenced path.
         PropertyGraphNotFound => property_graph_not_found,
+        /// A constraint statement names a table the catalog does not have.
         ConstraintTableNotFound => constraint_table_not_found,
+        /// A catalog lookup failed; see [`Error::catalog_cause`].
         CatalogFailure => catalog_failure,
+        /// A column, alias, field or other name does not resolve in scope.
         NameNotFound => name_not_found,
+        /// A name resolves to more than one column or object.
         NameAmbiguous => name_ambiguous,
+        /// A column is referenced outside `GROUP BY` and outside an aggregate.
         NotGroupedOrAggregated => not_grouped_or_aggregated,
+        /// An aggregate or analytic function in a clause that forbids it.
         AggregateOrAnalyticNotAllowed => aggregate_or_analytic_not_allowed,
+        /// A name declared twice where it must be unique.
         DuplicateName => duplicate_name,
+        /// An expression has a type its context does not accept.
         TypeMismatch => type_mismatch,
+        /// Values that must share a type have no common supertype.
         NoCommonSupertype => no_common_supertype,
+        /// No signature of the called function accepts the argument types.
         NoMatchingSignature => no_matching_signature,
+        /// A `CAST` between types that cannot be converted.
         InvalidCast => invalid_cast,
+        /// A literal whose text is not a valid value of its type.
         InvalidLiteral => invalid_literal,
+        /// A clause not allowed in its position or combination.
         InvalidClause => invalid_clause,
+        /// A clause argument of the wrong form, such as a non-literal `LIMIT`.
         InvalidClauseArgument => invalid_clause_argument,
+        /// Valid GoogleSQL syntax that BigQuery does not accept.
         FeatureNotEnabled => feature_not_enabled,
+        /// A type name that neither the builtin types nor the catalog define.
         TypeNotFound => type_not_found,
+        /// The input exceeds a nesting or size limit.
         ResourceExhausted => resource_exhausted,
+        /// A named query parameter the analysis options do not declare.
         ParameterNotFound => parameter_not_found,
+        /// A query parameter where parameters are not allowed.
         ParameterNotAllowed => parameter_not_allowed,
+        /// A BigQuery-specific restriction on otherwise resolvable SQL.
         ProductRestriction => product_restriction,
+        /// A column default value that does not fit its column.
         InvalidColumnDefault => invalid_column_default,
+        /// An `OPTIONS` value that is invalid for its option.
         InvalidOptionValue => invalid_option_value,
+        /// A rejection BigQuery reports when it runs a script step, not when it analyzes it.
         ScriptStepRestriction => script_step_restriction,
     }
 }
@@ -298,46 +329,79 @@ analysis_kinds! {
 /// The frontend stage or unsupported-feature category of an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorKind {
+    /// [`Error::Lex`].
     Lex,
+    /// [`Error::Parse`].
     Parse,
+    /// [`Error::Analysis`].
     Analysis,
+    /// [`Error::Unsupported`].
     Unsupported,
 }
 
 /// Optional metadata retained by an analysis diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AnalysisContext {
+    /// The catalog path of the object the error is about, as written in the SQL.
     pub object_path: Option<Box<[Box<str>]>>,
+    /// The failure a catalog lookup reported, with its caller-owned cause.
     pub catalog_failure: Option<crate::catalog::CatalogFailure>,
+    /// Whether the message already names the stored view or routine body it arose in.
     pub names_its_stored_body: bool,
+    /// Whether that stored body is a table function's.
     pub names_a_table_function: bool,
 }
 
 /// A lexical, syntactic, semantic, or unsupported-feature diagnostic.
 ///
-/// `Unsupported` identifies a frontend implementation gap, not invalid GoogleSQL.
+/// [`Lex`](Error::Lex) and [`Parse`](Error::Parse) mean the input is not valid SQL.
+/// [`Analysis`](Error::Analysis) means valid syntax that does not resolve, type-check or
+/// satisfy a BigQuery rule. [`Unsupported`](Error::Unsupported) means valid GoogleSQL that this
+/// crate does not implement, not invalid input.
+///
+/// [`Display`](fmt::Display) names the stage and byte span, for debugging. For user-facing text
+/// use [`bigquery_string`](Error::bigquery_string), BigQuery's wording with an `at [line:column]`
+/// suffix, or [`caret_string`](Error::caret_string), which also points into the source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
+    /// The input contains text that is not a token, such as an unterminated string.
     Lex {
+        /// Byte range of the offending input.
         span: Span,
+        /// Line and column of `span.start`.
         position: Position,
+        /// The diagnostic, without the `Syntax error: ` prefix renderings add.
         message: String,
     },
+    /// The tokens do not form a valid statement, expression or type.
     Parse {
+        /// Byte range of the offending input.
         span: Span,
+        /// Line and column of `span.start`.
         position: Position,
+        /// The diagnostic, with any invalid UTF-8 replaced; see `raw_message`.
         message: String,
+        /// The exact diagnostic bytes when it quotes input that is not valid UTF-8.
         raw_message: Option<Vec<u8>>,
+        /// Whether renderings prefix the message with `Syntax error: `.
         prefixed: bool,
     },
+    /// The SQL parsed but does not resolve against the catalog or breaks a BigQuery rule.
     Analysis {
+        /// Byte range of the offending input, when the error has a source location.
         span: Option<Span>,
+        /// Line and column of the error, when it has one.
         position: Option<Position>,
+        /// The diagnostic, in BigQuery's wording.
         message: String,
+        /// The category, stable across wording changes.
         kind: AnalysisKind,
+        /// Metadata about the object the error concerns.
         context: Option<Box<AnalysisContext>>,
     },
+    /// Valid GoogleSQL that this crate does not support.
     Unsupported {
+        /// A description of the unsupported construct.
         feature: String,
     },
 }
@@ -621,21 +685,30 @@ impl Error {
         }
     }
 
+    /// The path of the table a [`TableNotFound`](AnalysisKind::TableNotFound) or
+    /// [`CatalogFailure`](AnalysisKind::CatalogFailure) error could not resolve, as written.
     #[must_use]
     pub fn unresolved_table_path(&self) -> Option<&[Box<str>]> {
         self.object_path_named_by(&[AnalysisKind::TableNotFound, AnalysisKind::CatalogFailure])
     }
 
+    /// The path of the table a [`ConstraintTableNotFound`](AnalysisKind::ConstraintTableNotFound)
+    /// error could not resolve.
     #[must_use]
     pub fn constraint_table_path(&self) -> Option<&[Box<str>]> {
         self.object_path_named_by(&[AnalysisKind::ConstraintTableNotFound])
     }
 
+    /// The path of the property graph a
+    /// [`PropertyGraphNotFound`](AnalysisKind::PropertyGraphNotFound) error could not resolve.
     #[must_use]
     pub fn unresolved_property_graph_path(&self) -> Option<&[Box<str>]> {
         self.object_path_named_by(&[AnalysisKind::PropertyGraphNotFound])
     }
 
+    /// The path of the table whose stored schema a
+    /// [`ProductRestriction`](AnalysisKind::ProductRestriction) error found inconsistent with the
+    /// statement.
     #[must_use]
     pub fn schema_mismatch_table_path(&self) -> Option<&[Box<str>]> {
         self.object_path_named_by(&[AnalysisKind::ProductRestriction])

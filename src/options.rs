@@ -32,7 +32,10 @@ pub enum StoredBodies {
 /// Whether a script or session exists to retain temporary tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TemporaryTableHolder {
+    /// The statement runs in a multi-statement script or a session, so
+    /// `CREATE TEMP TABLE` is allowed.
     ScriptOrSession,
+    /// The statement runs alone, so `CREATE TEMP TABLE` is rejected. This is the default.
     NoneForALoneStatement,
 }
 
@@ -229,7 +232,9 @@ pub trait TimeZoneOffsets: std::fmt::Debug + Send + Sync {
 /// A named-zone lookup result, distinguishing an offset from an unknown zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneOffset {
+    /// The zone's UTC offset in seconds, positive east of Greenwich.
     SecondsEastOfUtc(i32),
+    /// The zone name is unknown.
     NoSuchZone,
 }
 

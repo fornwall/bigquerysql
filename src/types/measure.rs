@@ -14,6 +14,7 @@ pub struct MeasureType {
 }
 
 impl MeasureType {
+    /// A new measure, distinct from every other measure.
     pub fn new(result_type: Type) -> Self {
         Self {
             result_type,
@@ -21,6 +22,7 @@ impl MeasureType {
         }
     }
 
+    /// The type aggregating the measure produces.
     pub(crate) fn result_type(&self) -> &Type {
         &self.result_type
     }

@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 /// Types inferred for undeclared query parameters, keyed by normalized name or positional order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndeclaredParameters {
+    /// Types of `@name` parameters, keyed by lowercase name.
     Named(BTreeMap<String, Type>),
+    /// Types of `?` parameters, in placeholder order.
     Positional(Vec<Type>),
 }
 
@@ -188,7 +190,9 @@ impl DeprecationWarning {
 /// The deprecated construct responsible for a warning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DeprecationKind {
+    /// An ordinal such as `1` in a window's `ORDER BY`.
     OrdinalsInOverClause,
+    /// The pipe `WINDOW` operator, superseded by `EXTEND`.
     PipeWindow,
 }
 

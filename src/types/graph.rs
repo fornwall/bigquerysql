@@ -7,9 +7,12 @@ use crate::product::type_name::ProductMode;
 
 use super::{Type, TypeSpelling, compose_fields};
 
+/// Whether a graph element is a node or an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GraphElementKind {
+    /// A node, typed `GRAPH_NODE`.
     Node,
+    /// An edge, typed `GRAPH_EDGE`.
     Edge,
 }
 
@@ -22,6 +25,7 @@ impl GraphElementKind {
     }
 }
 
+/// A property's name and type within a [`GraphElementType`]; names compare case-insensitively.
 #[derive(Debug, Clone)]
 pub struct GraphPropertyType {
     name: String,
@@ -29,6 +33,9 @@ pub struct GraphPropertyType {
 }
 
 impl GraphPropertyType {
+    /// # Panics
+    ///
+    /// If `name` is empty.
     pub fn new(name: impl Into<String>, ty: Type) -> Self {
         let name = name.into();
         assert!(
@@ -38,10 +45,12 @@ impl GraphPropertyType {
         GraphPropertyType { name, ty }
     }
 
+    /// The property name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// The property's value type.
     pub fn ty(&self) -> &Type {
         &self.ty
     }
@@ -62,6 +71,7 @@ impl Hash for GraphPropertyType {
     }
 }
 
+/// The type of a node or edge of one property graph: its kind and the properties it exposes.
 #[derive(Debug, Clone)]
 pub struct GraphElementType {
     graph_reference: Vec<String>,
@@ -71,6 +81,11 @@ pub struct GraphElementType {
 }
 
 impl GraphElementType {
+    /// An element type without element table names.
+    ///
+    /// # Panics
+    ///
+    /// As [`GraphElementType::new_with_element_tables`].
     pub fn new(
         graph_reference: impl IntoIterator<Item = impl Into<String>>,
         element_kind: GraphElementKind,
@@ -84,6 +99,12 @@ impl GraphElementType {
         )
     }
 
+    /// An element type that also records which element tables its values may come from.
+    ///
+    /// # Panics
+    ///
+    /// If `graph_reference` is empty or has an empty part, an element table name is empty,
+    /// or element table names or property names repeat case-insensitively.
     pub(crate) fn new_with_element_tables(
         graph_reference: impl IntoIterator<Item = impl Into<String>>,
         element_kind: GraphElementKind,
@@ -127,30 +148,37 @@ impl GraphElementType {
         }
     }
 
+    /// The path of the property graph.
     pub fn graph_reference(&self) -> &[String] {
         &self.graph_reference
     }
 
+    /// Whether elements are nodes or edges.
     pub(crate) fn element_kind(&self) -> GraphElementKind {
         self.element_kind
     }
 
+    /// The element tables values may come from, sorted case-insensitively.
     pub fn element_table_names(&self) -> &[String] {
         &self.element_table_names
     }
 
+    /// Whether elements are nodes.
     pub fn is_node(&self) -> bool {
         self.element_kind == GraphElementKind::Node
     }
 
+    /// Whether elements are edges.
     pub fn is_edge(&self) -> bool {
         self.element_kind == GraphElementKind::Edge
     }
 
+    /// The properties, sorted case-insensitively by name.
     pub fn property_types(&self) -> &[GraphPropertyType] {
         &self.property_types
     }
 
+    /// The property named `name`, compared case-insensitively.
     pub(crate) fn find_property_type(&self, name: &str) -> Option<&GraphPropertyType> {
         self.property_types
             .binary_search_by(|property| {
@@ -225,6 +253,7 @@ impl Hash for GraphElementType {
     }
 }
 
+/// The type of a path through one property graph, `GRAPH_PATH`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GraphPathType {
     node_type: Arc<GraphElementType>,
@@ -232,6 +261,10 @@ pub struct GraphPathType {
 }
 
 impl GraphPathType {
+    /// # Panics
+    ///
+    /// If `node_type` is not a node type, `edge_type` is not an edge type, or they belong to
+    /// different graphs.
     pub fn new(node_type: Arc<GraphElementType>, edge_type: Arc<GraphElementType>) -> Self {
         assert!(
             node_type.is_node(),
@@ -251,10 +284,12 @@ impl GraphPathType {
         }
     }
 
+    /// The type of the path's nodes.
     pub fn node_type(&self) -> &Arc<GraphElementType> {
         &self.node_type
     }
 
+    /// The type of the path's edges.
     pub fn edge_type(&self) -> &Arc<GraphElementType> {
         &self.edge_type
     }

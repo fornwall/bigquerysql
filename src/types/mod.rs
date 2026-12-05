@@ -21,14 +21,19 @@ pub use measure::MeasureType;
 /// A written collation name, preserving the distinction between absent and explicitly empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum CollationName {
+    /// No `COLLATE` clause was written.
     #[default]
     Unwritten,
+    /// `COLLATE ''`, which BigQuery treats as no collation.
     Empty,
+    /// `COLLATE 'und:ci'`, BigQuery's case-insensitive collation.
     UndCi,
+    /// Any other written collation string; BigQuery rejects these.
     Other(Arc<str>),
 }
 
 impl CollationName {
+    /// Classifies a collation string as written in SQL.
     pub fn written(spec: &str) -> Self {
         Self::known(spec).unwrap_or_else(|| Self::Other(spec.into()))
     }
@@ -41,6 +46,7 @@ impl CollationName {
         }
     }
 
+    /// The written collation string, or `None` if none was written.
     pub fn spec(&self) -> Option<&str> {
         match self {
             Self::Unwritten => None,
@@ -50,6 +56,7 @@ impl CollationName {
         }
     }
 
+    /// The written string if BigQuery does not support it.
     pub(crate) fn outside_bigquerys_domain(&self) -> Option<&str> {
         match self {
             Self::Unwritten | Self::Empty | Self::UndCi => None,
@@ -57,10 +64,12 @@ impl CollationName {
         }
     }
 
+    /// Whether a `COLLATE` clause was written, even an empty one.
     pub fn is_written(&self) -> bool {
         self != &Self::Unwritten
     }
 
+    /// Whether this collation may annotate a value of `ty`: only `STRING` takes a written one.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         match self {
             Self::Unwritten => true,
@@ -68,6 +77,7 @@ impl CollationName {
         }
     }
 
+    /// The collation analysis applies; an empty one applies none.
     pub fn into_collation(self) -> Collation {
         match self {
             Self::Unwritten | Self::Empty => Collation::Unspecified,
@@ -85,7 +95,9 @@ pub(crate) const BIGNUMERIC_MAX_SCALE: i64 = 38;
 /// A written numeric bound or the `MAX` keyword in a type parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ParameterBound {
+    /// A written integer.
     Written(i64),
+    /// The `MAX` keyword, as in `STRING(MAX)` or `BIGNUMERIC(MAX, 10)`.
     MaxKeyword,
 }
 
@@ -101,11 +113,16 @@ impl ParameterBound {
 /// Length or precision/scale parameters attached to a SQL type.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum TypeParameters {
+    /// No parameters were written.
     #[default]
     Unwritten,
+    /// The maximum length of `STRING(L)` or `BYTES(L)`.
     StringLength(ParameterBound),
+    /// The precision and scale of `NUMERIC(P[, S])` or `BIGNUMERIC(P[, S])`.
     NumericDigits {
+        /// Total number of decimal digits.
         precision: ParameterBound,
+        /// Number of digits after the decimal point; `0` when not written.
         scale: i64,
     },
 }
@@ -113,8 +130,11 @@ pub enum TypeParameters {
 /// A resolved type with its parameter tree and collation annotations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnalyzedType {
+    /// The type.
     pub ty: Type,
+    /// Written length, precision and scale parameters.
     pub type_parameters: TypeParameterTree,
+    /// The collation written with the type.
     pub collation: Collation,
 }
 
@@ -123,11 +143,14 @@ pub struct AnalyzedType {
 /// Nonempty children contain one ARRAY element entry or one entry per STRUCT field.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct TypeParameterTree {
+    /// Parameters of this level of the type.
     pub parameters: TypeParameters,
+    /// Parameters of the element or fields; empty when none are written.
     pub children: Vec<TypeParameterTree>,
 }
 
 impl TypeParameterTree {
+    /// Whether these parameters are valid for `ty` and its nested types.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         if !self.parameters.is_compatible_with(ty) {
             return false;
@@ -154,10 +177,12 @@ fn children_fit<T>(children: &[T], ty: &Type, fits: impl Fn(&T, &Type) -> bool) 
 }
 
 impl TypeParameters {
+    /// Whether any parameters were written.
     pub fn is_written(self) -> bool {
         self != Self::Unwritten
     }
 
+    /// Whether the length or precision is written as `MAX`.
     pub(crate) fn holds_the_max_keyword(self) -> bool {
         matches!(
             self,
@@ -169,6 +194,8 @@ impl TypeParameters {
         )
     }
 
+    /// Whether these parameters are valid for `ty`: lengths for `STRING` and `BYTES`,
+    /// precision and scale within `NUMERIC`'s or `BIGNUMERIC`'s limits.
     pub fn is_compatible_with(self, ty: &Type) -> bool {
         match self {
             Self::Unwritten => true,
@@ -198,6 +225,7 @@ impl TypeParameters {
         }
     }
 
+    /// Renders the parameters as resolved-tree dumps do, such as `(max_length=10)`.
     pub fn debug_string(self) -> Option<String> {
         match self {
             Self::Unwritten => None,
@@ -213,11 +241,14 @@ impl TypeParameters {
 /// Written collation names arranged by ARRAY element or STRUCT field.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CollationNameTree {
+    /// The collation written at this level.
     pub name: CollationName,
+    /// Collations of the element or fields; empty when none are written.
     pub children: Vec<CollationNameTree>,
 }
 
 impl CollationNameTree {
+    /// The collation analysis applies for this tree.
     pub fn collation(&self) -> Collation {
         if self.name.is_written() {
             self.name.clone().into_collation()
@@ -228,6 +259,7 @@ impl CollationNameTree {
         }
     }
 
+    /// The tree that writes `collation`.
     pub fn from_collation(collation: &Collation) -> Self {
         if !collation.is_specified() {
             return Self::default();
@@ -249,6 +281,7 @@ impl CollationNameTree {
         }
     }
 
+    /// Whether each written collation annotates a `STRING` at its position in `ty`.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         if !self.name.is_compatible_with(ty) {
             return false;
@@ -263,18 +296,24 @@ impl CollationNameTree {
 /// Resolved collation metadata for a scalar or nested type.
 #[derive(Debug, Clone, Default)]
 pub enum Collation {
+    /// No collation.
     #[default]
     Unspecified,
+    /// A collation by name; BigQuery supports only `und:ci`.
     Named(Arc<str>),
+    /// `und:ci`, BigQuery's case-insensitive collation.
     UndCi,
+    /// Collations of an `ARRAY` element or of each `STRUCT` field.
     Children(Arc<[Collation]>),
 }
 
 impl Collation {
+    /// The collation a written collation string applies.
     pub fn named(spec: &str) -> Self {
         CollationName::written(spec).into_collation()
     }
 
+    /// The collation's name if BigQuery does not support it.
     pub(crate) fn outside_bigquerys_domain(&self) -> Option<&str> {
         match self {
             Self::Named(spec) => CollationName::known(spec).is_none().then_some(&**spec),
@@ -282,6 +321,7 @@ impl Collation {
         }
     }
 
+    /// The collation's name, unless it is unspecified or nested.
     pub fn scalar_name(&self) -> Option<&str> {
         match self {
             Self::Named(spec) => Some(spec),
@@ -291,6 +331,7 @@ impl Collation {
     }
 
     #[must_use]
+    /// The collation of an `ARRAY` element or the `index`th `STRUCT` field.
     pub fn child(&self, index: usize) -> Self {
         match self {
             Self::Children(children) => children.get(index).cloned().unwrap_or_default(),
@@ -298,6 +339,7 @@ impl Collation {
         }
     }
 
+    /// Whether any collation applies at this level or below.
     pub fn is_specified(&self) -> bool {
         match self {
             Self::Unspecified => false,
@@ -306,6 +348,7 @@ impl Collation {
         }
     }
 
+    /// Whether each collation annotates a `STRING` at its position in `ty`.
     pub fn is_compatible_with(&self, ty: &Type) -> bool {
         if !self.is_specified() {
             return true;
@@ -354,34 +397,63 @@ impl Hash for Collation {
 /// Length, precision, and collation annotations are represented separately.
 #[derive(Debug, Clone)]
 pub enum Type {
+    /// `INT32`, which BigQuery SQL cannot name; values arise from catalogs and protos.
     Int32,
+    /// `INT64`.
     Int64,
+    /// `UINT32`, which BigQuery SQL cannot name; values arise from catalogs and protos.
     Uint32,
+    /// `UINT64`, which BigQuery SQL cannot name; values arise from catalogs and protos.
     Uint64,
+    /// `BOOL`.
     Bool,
+    /// `FLOAT32`.
     Float32,
+    /// `FLOAT64`.
     Float64,
+    /// `STRING`.
     String,
+    /// `BYTES`.
     Bytes,
+    /// `DATE`.
     Date,
+    /// The date part argument of functions like `DATE_TRUNC`, such as `YEAR`.
     DatePart,
+    /// The mode argument of `NORMALIZE`, such as `NFC`.
     NormalizeMode,
+    /// A protocol buffer enum or a builtin enum-valued argument type.
     Enum(Arc<EnumType>),
+    /// `ARRAY<T>`.
     Array(Arc<Type>),
+    /// `STRUCT<...>`, with fields in order.
     Struct(Arc<Vec<StructField>>),
+    /// A protocol buffer message.
     Proto(Arc<ProtoType>),
+    /// `TIMESTAMP`.
     Timestamp,
+    /// `TIME`.
     Time,
+    /// `DATETIME`.
     Datetime,
+    /// `GEOGRAPHY`.
     Geography,
+    /// `NUMERIC`.
     Numeric,
+    /// `BIGNUMERIC`.
     BigNumeric,
+    /// `JSON`.
     Json,
+    /// `INTERVAL`.
     Interval,
+    /// `RANGE<T>`.
     Range(Arc<Type>),
+    /// A property graph node or edge.
     GraphElement(Arc<GraphElementType>),
+    /// `UUID`.
     Uuid,
+    /// A property graph path.
     GraphPath(Arc<GraphPathType>),
+    /// A measure, whose values are only usable through aggregation.
     Measure(Arc<MeasureType>),
 }
 
@@ -399,6 +471,7 @@ impl Hash for Type {
     }
 }
 
+/// An enum type: a protocol buffer enum, or a builtin enum such as `ROUNDING_MODE`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EnumType {
     descriptor_name: String,
@@ -407,10 +480,20 @@ pub struct EnumType {
 }
 
 impl EnumType {
+    /// A protocol buffer enum with its full name and values.
+    ///
+    /// # Panics
+    ///
+    /// If `descriptor_name` is empty.
     pub fn from_proto(descriptor_name: impl Into<String>, values: Vec<EnumValue>) -> Self {
         Self::build(descriptor_name, values, false)
     }
 
+    /// A builtin enum that SQL writes as string literals and that integers do not coerce to.
+    ///
+    /// # Panics
+    ///
+    /// If `sql_name` is empty.
     pub fn opaque(sql_name: impl Into<String>, values: Vec<EnumValue>) -> Self {
         Self::build(sql_name, values, true)
     }
@@ -425,18 +508,22 @@ impl EnumType {
         }
     }
 
+    /// The enum's full name.
     pub(crate) fn descriptor_name(&self) -> &str {
         &self.descriptor_name
     }
 
+    /// The declared values.
     pub fn values(&self) -> &[EnumValue] {
         &self.values
     }
 
+    /// Whether this is a builtin enum rather than a protocol buffer enum.
     pub(crate) fn is_opaque(&self) -> bool {
         self.opaque
     }
 
+    /// The number of the value named exactly `name`.
     pub(crate) fn find_number(&self, name: &str) -> Option<i32> {
         self.values
             .iter()
@@ -444,6 +531,7 @@ impl EnumType {
             .map(|value| value.number)
     }
 
+    /// The name of the first value numbered `number`.
     pub fn find_name(&self, number: i32) -> Option<&str> {
         self.values
             .iter()
@@ -452,13 +540,19 @@ impl EnumType {
     }
 }
 
+/// One named value of an [`EnumType`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EnumValue {
+    /// The value's name.
     pub name: String,
+    /// The value's number.
     pub number: i32,
 }
 
 impl EnumValue {
+    /// # Panics
+    ///
+    /// If `name` is empty.
     pub fn new(name: impl Into<String>, number: i32) -> Self {
         let name = name.into();
         assert!(!name.is_empty(), "an enum value must have a name");
@@ -466,6 +560,7 @@ impl EnumValue {
     }
 }
 
+/// A protocol buffer message type, with the fields and extensions SQL can read.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ProtoType {
     descriptor_name: String,
@@ -473,10 +568,21 @@ pub struct ProtoType {
 }
 
 impl ProtoType {
+    /// A message type without fields.
+    ///
+    /// # Panics
+    ///
+    /// If `descriptor_name` is empty.
     pub fn new(descriptor_name: impl Into<String>) -> Self {
         Self::with_fields(descriptor_name, Vec::new())
     }
 
+    /// A message type with its fields and extensions.
+    ///
+    /// # Panics
+    ///
+    /// If `descriptor_name` is empty, or two fields share a tag number or two non-extension
+    /// fields share a case-insensitive name.
     pub fn with_fields(descriptor_name: impl Into<String>, fields: Vec<ProtoField>) -> Self {
         let descriptor_name = descriptor_name.into();
         assert!(
@@ -503,20 +609,24 @@ impl ProtoType {
         }
     }
 
+    /// The message's full name.
     pub(crate) fn descriptor_name(&self) -> &str {
         &self.descriptor_name
     }
 
+    /// The fields and extensions, in declaration order.
     pub fn fields(&self) -> &[ProtoField] {
         &self.fields
     }
 
+    /// The non-extension field named `name`, compared case-insensitively.
     pub(crate) fn find_field(&self, name: &str) -> Option<&ProtoField> {
         self.fields
             .iter()
             .find(|field| field.extension.is_none() && field.name.eq_ignore_ascii_case(name))
     }
 
+    /// The extension a parenthesized path such as `(pkg.ext)` names.
     pub(crate) fn find_extension(&self, path: &[&str]) -> ExtensionLookup<'_> {
         if let Some(field) = self.fields.iter().find(|field| {
             field
@@ -540,10 +650,15 @@ impl ProtoType {
     }
 }
 
+/// The outcome of [`ProtoType::find_extension`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExtensionLookup<'a> {
+    /// The extension the path names.
     Found(&'a ProtoField),
+    /// The path is one quoted identifier spelling a whole dotted extension name, which BigQuery
+    /// rejects.
     WholeNameAsOneIdentifier,
+    /// No extension matches.
     NotFound,
 }
 
@@ -582,6 +697,7 @@ impl ExtensionName {
     }
 }
 
+/// A field or extension of a [`ProtoType`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ProtoField {
     name: String,
@@ -592,6 +708,12 @@ pub struct ProtoField {
 }
 
 impl ProtoField {
+    /// A regular field.
+    ///
+    /// # Panics
+    ///
+    /// If `name` is empty, `number` is not positive, or `ty` is an `ARRAY` exactly when
+    /// `cardinality` is not [`Repeated`](ProtoFieldCardinality::Repeated).
     pub fn new(
         name: impl Into<String>,
         number: i32,
@@ -601,6 +723,11 @@ impl ProtoField {
         Self::build(name.into(), number, ty, cardinality, None)
     }
 
+    /// An extension declared at file scope in `package`.
+    ///
+    /// # Panics
+    ///
+    /// As [`ProtoField::new`].
     pub fn top_level_extension(
         package: impl IntoIterator<Item = impl Into<String>>,
         name: impl Into<String>,
@@ -611,6 +738,11 @@ impl ProtoField {
         Self::extension(package, name, false, number, ty, cardinality)
     }
 
+    /// An extension declared inside `message`, named by its full path.
+    ///
+    /// # Panics
+    ///
+    /// As [`ProtoField::new`], or if `message` is empty.
     pub fn extension_in_message(
         message: impl IntoIterator<Item = impl Into<String>>,
         name: impl Into<String>,
@@ -674,22 +806,28 @@ impl ProtoField {
         }
     }
 
+    /// The field name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// The tag number.
     pub fn number(&self) -> i32 {
         self.number
     }
 
+    /// The SQL type of the field's value.
     pub fn ty(&self) -> &Type {
         &self.ty
     }
 
+    /// Whether the field is optional, required or repeated.
     pub fn cardinality(&self) -> ProtoFieldCardinality {
         self.cardinality
     }
 
+    /// The extension's qualified name, as its scope's path followed by its name; `None` for a
+    /// regular field.
     pub(crate) fn extension_name_path(&self) -> Option<&[String]> {
         self.extension
             .as_deref()
@@ -697,21 +835,28 @@ impl ProtoField {
     }
 }
 
+/// A protocol buffer field's label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProtoFieldCardinality {
+    /// `optional`.
     Optional,
+    /// `required`.
     Required,
+    /// `repeated`; the field's type is an `ARRAY`.
     Repeated,
 }
 
 /// A STRUCT field with an optional name and a resolved SQL type.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StructField {
+    /// The field name; `None` for an anonymous field such as in `STRUCT<INT64>`.
     pub name: Option<String>,
+    /// The field type.
     pub ty: Type,
 }
 
 impl StructField {
+    /// A named field.
     pub fn named(name: impl Into<String>, ty: Type) -> StructField {
         StructField {
             name: Some(name.into()),
@@ -719,6 +864,7 @@ impl StructField {
         }
     }
 
+    /// An anonymous field.
     pub fn unnamed(ty: Type) -> StructField {
         StructField { name: None, ty }
     }
@@ -733,13 +879,14 @@ macro_rules! date_timestamp_parts {
     ) => {
         $(#[$enum_meta])*
         pub enum DateTimestampPart {
-            $($variant = $number,)+
+            $(#[doc = concat!("`", $name, "`.")] $variant = $number,)+
         }
 
         impl DateTimestampPart {
             pub(crate) const ALL: &'static [DateTimestampPart] =
                 &[$(DateTimestampPart::$variant),+];
 
+            /// The part's SQL keyword, such as `WEEK_MONDAY`.
             pub fn name(self) -> &'static str {
                 match self {
                     $(DateTimestampPart::$variant => $name,)+
@@ -750,6 +897,7 @@ macro_rules! date_timestamp_parts {
 }
 
 date_timestamp_parts! {
+    /// A date or time part argument, as in `EXTRACT(YEAR FROM d)` or `DATE_TRUNC(d, MONTH)`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum DateTimestampPart {
         Year = 1 => "YEAR",
@@ -780,15 +928,21 @@ date_timestamp_parts! {
     }
 }
 
+/// The Unicode normalization form `NORMALIZE` and `NORMALIZE_AND_CASEFOLD` apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NormalizeMode {
+    /// Canonical composition.
     Nfc = 0,
+    /// Compatibility composition.
     Nfkc = 1,
+    /// Canonical decomposition.
     Nfd = 2,
+    /// Compatibility decomposition.
     Nfkd = 3,
 }
 
 impl NormalizeMode {
+    /// The SQL keyword, such as `NFC`.
     pub fn to_sql(self) -> &'static str {
         match self {
             Self::Nfc => "NFC",
@@ -857,6 +1011,7 @@ impl Type {
         structural::find_composite_leaf(self, arrays, predicate)
     }
 
+    /// The element type of an `ARRAY`.
     pub fn array_element(&self) -> Option<&Type> {
         match self {
             Type::Array(element) => Some(element),
@@ -864,6 +1019,7 @@ impl Type {
         }
     }
 
+    /// The fields of a `STRUCT`.
     pub fn struct_fields(&self) -> Option<&[StructField]> {
         match self {
             Type::Struct(fields) => Some(fields),
@@ -999,6 +1155,7 @@ impl Type {
         }
     }
 
+    /// The type name BigQuery error messages use, abbreviating `STRUCT`s after three fields.
     pub fn short_type_name(&self) -> String {
         self.spelled(ProductMode::External, TypeSpelling::AbbreviatedForAMessage)
             .into_owned()
@@ -1009,11 +1166,14 @@ impl Type {
             .into_owned()
     }
 
+    /// The full BigQuery type name, such as `ARRAY<STRUCT<a INT64>>`; also [`Display`](fmt::Display).
     pub fn type_name(&self) -> String {
         self.spelled(ProductMode::External, TypeSpelling::Whole)
             .into_owned()
     }
 
+    /// The full type name in GoogleSQL's internal spelling, which writes `FLOAT64` as `DOUBLE`
+    /// and `FLOAT32` as `FLOAT`.
     pub fn internal_type_name(&self) -> String {
         self.spelled(ProductMode::Internal, TypeSpelling::Whole)
             .into_owned()
@@ -1051,6 +1211,7 @@ impl Type {
         }
     }
 
+    /// The type as resolved-tree dumps print it, in GoogleSQL's internal spelling.
     pub fn debug_string(&self) -> String {
         match self {
             Type::Array(inner) => format!("ARRAY<{}>", inner.debug_string()),
@@ -1090,6 +1251,8 @@ fn descriptor_spelling(descriptor_name: &str, spelling: TypeSpelling) -> String 
     }
 }
 
+/// Spells a `STRUCT` type from field names and already spelled field types, quoting names
+/// that need it.
 pub fn struct_type_name<'a>(fields: impl IntoIterator<Item = (Option<&'a str>, String)>) -> String {
     compose_fields(String::from("STRUCT<"), fields, false)
 }
