@@ -1,0 +1,797 @@
+#!/usr/bin/env python3
+"""What `bq_oracle.py` must not get wrong about the question it is asking.
+
+    python3 -m unittest discover -s scripts -p 'test_*.py'
+
+Run by `scripts/gate.sh`. Nothing here touches the network: every reply is
+canned, and `vq.dry_run` is replaced by a dict lookup, the same seam
+`make_cached_dry_run` uses in production.
+"""
+
+import contextlib
+import email.parser
+import email.policy
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def load_oracle():
+    spec = importlib.util.spec_from_file_location("bq_oracle", HERE / "bq_oracle.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+oracle = load_oracle()
+
+
+class TransportFailuresAreNotEvidence(unittest.TestCase):
+    def http_error(self, status, message, reason=None):
+        error = {"message": message}
+        if reason:
+            error["errors"] = [{"reason": reason, "message": message}]
+        payload = json.dumps({"error": error}).encode()
+        return oracle.urllib.error.HTTPError("https://bigquery.googleapis.com", status, "", {}, io.BytesIO(payload))
+
+    def test_infrastructure_failures_are_neither_semantic_errors_nor_cache_entries(self):
+        for status in (401, 403, 408, 429, 500, 503):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                cache = oracle.Cache(os.path.join(directory, "cache.jsonl"))
+                self.addCleanup(cache.close)
+                error = self.http_error(status, "service unavailable")
+                with mock.patch.object(oracle.urllib.request, "urlopen", side_effect=error):
+                    with self.assertRaisesRegex(RuntimeError, f"HTTP {status}"):
+                        oracle.make_cached_dry_run("token", cache, "")("token", "SELECT 1")
+                self.assertEqual(cache.entries, {})
+
+    def test_query_and_missing_table_errors_remain_available(self):
+        for status, message in ((400, "Syntax error at [1:8]"), (404, "Table not found")):
+            with self.subTest(status=status):
+                error = self.http_error(status, message)
+                with mock.patch.object(oracle.urllib.request, "urlopen", side_effect=error):
+                    self.assertEqual(oracle.post("token", "SELECT 1", True, ""), (message, None, None))
+
+    def test_unreadable_error_response_cannot_become_an_expected_error(self):
+        for payload in (
+            b"gateway error", b"{}", b'{"error":{"message":null}}',
+            b'{"error":{"message":"bad response","errors":["bad"]}}',
+        ):
+            error = oracle.urllib.error.HTTPError("https://bigquery.googleapis.com", 400, "", {}, io.BytesIO(payload))
+            with mock.patch.object(oracle.urllib.request, "urlopen", side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, "HTTP 400 without"):
+                    oracle.post("token", "SELECT 1", True, "")
+
+    def test_http_400_job_infrastructure_errors_are_not_cached_as_semantic_failures(self):
+        for reason in ("jobBackendError", "jobInternalError", "jobRateLimitExceeded", "timeout"):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as directory:
+                cache = oracle.Cache(os.path.join(directory, "cache.jsonl"))
+                self.addCleanup(cache.close)
+                error = self.http_error(400, "request failed", reason)
+                with mock.patch.object(oracle.urllib.request, "urlopen", side_effect=error):
+                    with self.assertRaisesRegex(RuntimeError, reason):
+                        oracle.make_real_verdict(cache, "")("token", "SELECT 1")
+                self.assertEqual(cache.entries, {})
+
+
+class ExecutedResultsMustBeComplete(unittest.TestCase):
+    JOB = {"projectId": "project", "jobId": "job-id", "location": "EU"}
+
+    def test_incomplete_pages_and_error_arrays_never_enter_the_result_cache(self):
+        cases = [
+            ({"jobComplete": False}, "has not completed"),
+            ({}, "has not completed"),
+            ({"jobComplete": True, "pageToken": "next", "rows": [{"f": [{"v": "1"}]}]}, "more result pages"),
+            ({"jobComplete": True, "errors": [{"reason": "backendError", "message": "retry"}]}, "errors or warnings"),
+            ({"jobComplete": True, "errors": [{"reason": "invalidQuery", "message": "warning"}]}, "errors or warnings"),
+        ]
+        for payload, message in cases:
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory:
+                cache = oracle.Cache(os.path.join(directory, "cache.jsonl"))
+                self.addCleanup(cache.close)
+                response = io.BytesIO(json.dumps({**payload, "jobReference": self.JOB}).encode())
+                with mock.patch.object(oracle.urllib.request, "urlopen", return_value=response):
+                    with self.assertRaisesRegex(RuntimeError, message) as raised:
+                        oracle.make_real_verdict(cache, "")("token", "SELECT 1")
+                self.assertIn('"jobId": "job-id"', str(raised.exception))
+                self.assertIn('"location": "EU"', str(raised.exception))
+                self.assertEqual(cache.entries, {})
+
+    def test_completed_rows_empty_results_and_dml_are_preserved(self):
+        for payload, expected in [
+            ({"rows": [{"f": [{"v": "1"}, {"v": None}]}]}, (None, [["1", None]], None)),
+            ({"totalRows": "0"}, (None, [], None)),
+            ({"numDmlAffectedRows": "3"}, (None, [], "3")),
+        ]:
+            with self.subTest(payload=payload):
+                response = io.BytesIO(json.dumps({"jobComplete": True, **payload}).encode())
+                with mock.patch.object(oracle.urllib.request, "urlopen", return_value=response):
+                    self.assertEqual(oracle.post("token", "SELECT 1", False, ""), expected)
+
+
+class CaseFileIsTheStatement(unittest.TestCase):
+    """The bytes on the line are the bytes asked about."""
+
+    def cases(self, text):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "cases.txt")
+            with open(path, "w") as f:
+                f.write(text)
+            return oracle.read_cases(path)
+
+    def test_a_backslash_in_a_string_literal_reaches_the_service_unchanged(self):
+        lines = [
+            r"SELECT NET.IP_FROM_STRING('1.2.3.4\x00zz')",
+            r"SELECT '\n'",
+            r"SELECT '\\'",
+            r"SELECT '\q'",
+            r"SELECT FORMAT('%t', b'\x00')",
+        ]
+        self.assertEqual(self.cases("\n".join(lines) + "\n"), lines)
+
+    def test_comments_and_blank_lines_are_skipped_and_tabs_survive(self):
+        self.assertEqual(
+            self.cases("# a comment\n\n  \nSELECT\t1\n   # indented comment\n"),
+            ["SELECT\t1"],
+        )
+
+    def test_every_line_read_verbatim_round_trips_through_the_output_column(self):
+        lines = [
+            r"SELECT '\n'",
+            r"SELECT '\\n'",
+            r"SELECT '\q'",
+            "SELECT '\\'",
+            "SELECT 1",
+            "SELECT\t1",
+        ]
+        for sql in self.cases("\n".join(lines) + "\n"):
+            column = oracle.vq.escape(sql)
+            self.assertNotIn("\n", column)
+            self.assertNotIn("\t", column)
+            self.assertEqual(oracle.vq.unescape(column), sql)
+
+    def test_the_bytes_posted_and_the_cache_key_are_the_bytes_of_the_line(self):
+        line = r"SELECT NET.IP_FROM_STRING('1.2.3.4\x00zz')"
+        posted = []
+
+        def post(_token, sql, _dry, _scope):
+            posted.append(sql)
+            return "Unrecognized name at [1:8]", None, None
+
+        with tempfile.TemporaryDirectory() as directory:
+            cache = oracle.Cache(os.path.join(directory, "replies.jsonl"))
+            with replaced(oracle, "post", post):
+                (sql,) = self.cases(line + "\n")
+                oracle.make_cached_dry_run("token", cache, "")("token", sql)
+            cache.close()
+        self.assertEqual(posted, [line])
+        self.assertEqual([key[3] for key in cache.entries], [line])
+
+
+@contextlib.contextmanager
+def replaced(module, name, value):
+    original = getattr(module, name)
+    setattr(module, name, value)
+    try:
+        yield
+    finally:
+        setattr(module, name, original)
+
+
+@contextlib.contextmanager
+def replies(answers):
+    """`vq.dry_run` answering from `answers`, and refusing anything else."""
+
+    def dry_run(_token, sql):
+        if sql not in answers:
+            raise AssertionError(f"unexpected request: {sql!r}")
+        return answers[sql]
+
+    with replaced(oracle.vq, "dry_run", dry_run):
+        yield
+
+
+class VerdictAgreesWithItsEvidence(unittest.TestCase):
+    """No row may say the service took a statement it rejected."""
+
+    def verdict(self, sql, answers):
+        with replies(answers):
+            return oracle.dry_verdict("token", sql)
+
+    def probe(self, sql):
+        return sql.rstrip() + " " + oracle.vq.PROBE
+
+    SYNTAX_AT_PROBE = 'Syntax error: Expected end of input but got "@@" at [1:25]'
+
+    def test_a_no_matching_signature_is_not_an_acceptance(self):
+        # Measured 2026-08-13 against bigquerytest-503519.
+        sql = "SELECT TO_JSON(1, TRUE)"
+        reply = (
+            "No matching signature for function TO_JSON\n"
+            "  Argument types: INT64, BOOL\n"
+            "  Signature: TO_JSON(T1, [stringify_wide_numbers => BOOL])\n"
+            "    Positional argument at 2 is invalid because argument "
+            "`stringify_wide_numbers` can only be referred to by name at [1:8]"
+        )
+        answer, evidence = self.verdict(
+            sql, {sql: reply, self.probe(sql): self.SYNTAX_AT_PROBE}
+        )
+        self.assertTrue(answer.startswith("POST_PARSE ERROR: "), answer)
+        self.assertIn("No matching signature for function TO_JSON", answer)
+        self.assertIn("[at 1:8]", answer)
+        self.assertNotIn("ACCEPTS", answer)
+        self.assertIn("No matching signature", evidence)
+
+    def test_every_post_parse_stage_is_labelled_the_same_way(self):
+        for reply in (
+            "Unrecognized name: x at [1:8]",
+            "Not found: Table bigquerytest-503519:sq_scratch.nope was not found at [1:15]",
+            'Invalid value: PropertyGraph "graph1" not found at [1:1]',
+            "Invalid cast from MEASURE<INT64> to INT64 at [1:8]",
+            "ADD ROW DELETION POLICY clause is not supported.",
+            "Syntax error: Unexpected braced constructor at [1:10]",
+        ):
+            sql = "SELECT 1"
+            answer, _ = self.verdict(
+                sql, {sql: reply, self.probe(sql): self.SYNTAX_AT_PROBE}
+            )
+            self.assertTrue(answer.startswith("POST_PARSE ERROR: "), f"{reply}: {answer}")
+
+    def test_an_accepted_statement_is_the_only_thing_called_accepts(self):
+        sql = "SELECT 1"
+        answer, evidence = self.verdict(
+            sql, {sql: None, self.probe(sql): self.SYNTAX_AT_PROBE}
+        )
+        self.assertEqual(answer, "ACCEPTS")
+        self.assertIn("accepted outright", evidence)
+
+    def test_a_parser_rejection_stays_a_bare_error(self):
+        sql = "SELECT FROM"
+        reply = 'Syntax error: Unexpected keyword FROM at [1:8]'
+        answer, _ = self.verdict(sql, {sql: reply, self.probe(sql): reply})
+        self.assertEqual(answer, "ERROR: Syntax error: Unexpected keyword FROM [at 1:8]")
+
+    def test_an_account_reply_is_never_a_language_answer(self):
+        sql = "INSERT INTO sq_scratch.t (a) VALUES (1)"
+        reply = "Billing has not been enabled for this project."
+        for probed in (reply, self.SYNTAX_AT_PROBE):
+            answer, _ = self.verdict(sql, {sql: reply, self.probe(sql): probed})
+            self.assertEqual(answer, "ACCOUNT")
+
+    def test_the_unprobed_mode_spells_acceptance_the_same_way(self):
+        with replies({"SELECT 1": None}):
+            self.assertEqual(oracle.raw_verdict("token", "SELECT 1")[0], "ACCEPTS")
+
+
+class LedgerHeaderNamesEveryVerdictItWrites(unittest.TestCase):
+    def test_no_verdict_is_written_that_the_header_does_not_explain(self):
+        for label in ("ACCEPTS", "ERROR: ", "POST_PARSE ERROR:", "ACCOUNT", "VALUE ", "DML "):
+            self.assertIn(label, oracle.LEDGER_HEADER, label)
+        self.assertNotIn("ACCEPTED", oracle.LEDGER_HEADER)
+
+
+class OutputRowsAreOneLine(unittest.TestCase):
+    def test_a_ledger_row_survives_a_statement_and_a_reply_full_of_separators(self):
+        sql = "SELECT '\\n'\nFROM\tt"
+        evidence = "No matching signature\n  Argument types: INT64\tx"
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "ledger.txt")
+            oracle.write_ledger(path, [(sql, "POST_PARSE ERROR: x", evidence, "2026-08-24")])
+            with open(path) as f:
+                rows = [l for l in f if not l.startswith("#") and l.strip()]
+        self.assertEqual(len(rows), 1)
+        fields = rows[0].rstrip("\n").split("\t")
+        self.assertEqual(len(fields), 4)
+        self.assertEqual(oracle.vq.unescape(fields[0]), sql)
+        self.assertEqual(oracle.vq.unescape(fields[2]), evidence)
+
+
+class TheEscapeCodecIsOneFunction(unittest.TestCase):
+    NASTY = [
+        "",
+        "plain",
+        "\\",
+        "\\\\",
+        "\\n",
+        "a\nb",
+        "a\r\nb",
+        "a\tb",
+        r"SELECT '\q'",
+        "trailing backslash \\",
+    ]
+
+    def test_escape_round_trips_through_unescape(self):
+        for s in self.NASTY:
+            self.assertEqual(oracle.vq.unescape(oracle.vq.escape(s)), s, repr(s))
+
+    def test_diff_signatures_reads_the_same_codec_the_oracle_writes(self):
+        spec = importlib.util.spec_from_file_location(
+            "diff_signatures", HERE / "diff_signatures.py"
+        )
+        diff = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(diff)
+        for s in self.NASTY:
+            self.assertEqual(diff.unescape(oracle.vq.escape(s)), s, repr(s))
+
+
+class AWriteIsFencedBeforeItIsSent(unittest.TestCase):
+    """`rest-write` mutates, so what it may touch is checked and not trusted."""
+
+    TABLES = "projects/bigquerytest-503519/datasets/sq_scratch/tables"
+
+    def test_a_write_inside_the_fence_is_permitted(self):
+        for method, path, body in (
+            ("POST", self.TABLES, {"tableReference": {"tableId": "zz"}}),
+            ("PATCH", f"{self.TABLES}/zz", {"schema": {"fields": []}}),
+            ("DELETE", f"{self.TABLES}/zz", None),
+            ("DELETE", "projects/smallquery-billing/datasets/sq_run_ab12", None),
+            ("POST", "projects/smallquery-billing/datasets", 
+             {"datasetReference": {"datasetId": "sq_run_ab12"}}),
+        ):
+            self.assertIsNone(oracle.write_refusal(method, path, body), (method, path))
+
+    def test_a_project_or_dataset_outside_the_fence_is_refused(self):
+        # In the path, and in the body: a load job names its destination in
+        # `configuration.load`, which the path never mentions.
+        load = {
+            "configuration": {
+                "load": {
+                    "destinationTable": {
+                        "projectId": "bigquerytest-503519",
+                        "datasetId": "production",
+                        "tableId": "t",
+                    }
+                }
+            }
+        }
+        for method, path, body, named in (
+            ("POST", "projects/someone-elses-prod/datasets/sq_scratch/tables", None,
+             "someone-elses-prod"),
+            ("PATCH", "projects/bigquerytest-503519/datasets/production/tables/t", None,
+             "'production'"),
+            ("POST", "projects/bigquerytest-503519/jobs", load, "'production'"),
+            ("POST", self.TABLES,
+             {"tableReference": {"projectId": "someone-elses-prod", "datasetId": "sq_scratch"}},
+             "someone-elses-prod"),
+        ):
+            self.assertIn(named, oracle.write_refusal(method, path, body), (method, path))
+
+    def test_the_shared_scratch_dataset_is_never_deleted(self):
+        refusal = oracle.write_refusal(
+            "DELETE", "projects/bigquerytest-503519/datasets/sq_scratch", None
+        )
+        self.assertIn("no run created it", refusal)
+        self.assertIsNone(oracle.write_refusal("DELETE", f"{self.TABLES}/zz", None))
+        self.assertIsNone(
+            oracle.write_refusal(
+                "DELETE", "projects/bigquerytest-503519/datasets/sq_run_ab12", None
+            )
+        )
+
+    def test_a_path_naming_no_project_is_refused(self):
+        self.assertIn("names no project", oracle.write_refusal("POST", "datasets", None))
+
+    def test_a_get_belongs_to_the_read_only_mode(self):
+        self.assertIn("`rest`", oracle.write_refusal("GET", self.TABLES, None))
+
+
+class AWriteIsAnExplicitAct(unittest.TestCase):
+    """It sends nothing without `--mutate`, and asks each question once."""
+
+    PATH = "projects/%s/datasets/sq_scratch/tables"
+    BODY = '{"tableReference": {"projectId": "%s", "datasetId": "sq_scratch", "tableId": "zz"}}'
+
+    def run_main(self, argv, sent):
+        def rest_write(_token, method, path, body):
+            sent.append((method, path, body))
+            return {"kind": "bigquery#table"}
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            argv = ["bq_oracle.py", *argv, "--cache", os.path.join(directory, "replies.jsonl")]
+            with replaced(sys, "argv", argv), replaced(oracle, "rest_write", rest_write):
+                with replaced(oracle.vq, "access_token", lambda: "token"):
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        try:
+                            oracle.main()
+                        except SystemExit as exit:
+                            return str(exit), stdout.getvalue()
+        return None, stdout.getvalue()
+
+    def test_nothing_is_sent_without_mutate(self):
+        sent = []
+        refusal, _ = self.run_main(
+            ["rest-write", self.PATH, "--method", "POST", "--body", self.BODY], sent
+        )
+        self.assertIn("--mutate", refusal)
+        self.assertEqual(sent, [])
+
+    def test_the_fence_refuses_before_anything_is_sent(self):
+        sent = []
+        refusal, _ = self.run_main(
+            ["rest-write", "projects/%s/datasets/production/tables", "--mutate"], sent
+        )
+        self.assertIn("'production'", refusal)
+        self.assertEqual(sent, [])
+
+    def test_the_project_substitution_reaches_the_path_and_the_body(self):
+        sent = []
+        self.run_main(
+            ["rest-write", self.PATH, "--body", self.BODY, "--mutate"], sent
+        )
+        (method, path, body), = sent
+        self.assertEqual(method, "POST")
+        self.assertEqual(path, self.PATH)  # substituted inside `rest_write`
+        self.assertEqual(body["tableReference"]["projectId"], oracle.DEFAULT_PROJECT)
+
+    def test_the_fence_reads_the_path_with_the_project_substituted_in(self):
+        sent = []
+        refusal, _ = self.run_main(
+            ["rest-write", self.PATH, "--mutate", "--project", "someone-elses-prod"], sent
+        )
+        self.assertIn("someone-elses-prod", refusal)
+        self.assertEqual(sent, [])
+
+    def test_the_mutating_flags_are_refused_outside_the_mode(self):
+        for flag in (
+            ["--method", "POST"], ["--body", "{}"], ["--mutate"], ["--upload-data", "rows.csv"]
+        ):
+            argv = ["bq_oracle.py", "ask", "SELECT 1", *flag]
+            stderr = io.StringIO()
+            with replaced(sys, "argv", argv), contextlib.redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as raised:
+                    oracle.main()
+            self.assertIn("rest-write and nothing else", str(raised.exception))
+
+
+class AWriteIsCachedByMethodPathAndBody(unittest.TestCase):
+    """Three questions, three entries; one question typed twice, one entry."""
+
+    def key(self, method, path, body):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = oracle.Cache(os.path.join(directory, "replies.jsonl"))
+            entry = f"{path}\n{json.dumps(body, sort_keys=True)}"
+            cache.put(f"rest-{method.lower()}", "", entry, {"ok": True})
+            cache.close()
+            return next(iter(cache.entries))
+
+    def test_the_method_the_path_and_the_body_all_separate_two_questions(self):
+        path = "projects/%s/datasets/sq_scratch/tables"
+        body = {"tableReference": {"tableId": "zz"}}
+        base = self.key("POST", path, body)
+        self.assertNotEqual(base, self.key("PATCH", path, body))
+        self.assertNotEqual(base, self.key("POST", path + "/zz", body))
+        self.assertNotEqual(base, self.key("POST", path, {"tableReference": {"tableId": "yy"}}))
+
+    def test_one_body_typed_two_ways_is_one_question(self):
+        path = "projects/%s/datasets/sq_scratch/tables"
+        self.assertEqual(
+            self.key("POST", path, {"a": 1, "b": 2}),
+            self.key("POST", path, {"b": 2, "a": 1}),
+        )
+
+
+class LoadUploadsPreserveTheQuestion(unittest.TestCase):
+    def metadata(self, dataset="sq_scratch"):
+        return {"configuration": {"load": {"destinationTable": {
+            "projectId": oracle.DEFAULT_PROJECT, "datasetId": dataset, "tableId": "upload",
+        }}}}
+
+    def test_multipart_has_exact_metadata_and_binary_payload(self):
+        sent = []
+
+        def send(request, timeout):
+            sent.append(request)
+            return io.BytesIO(b'{"kind":"bigquery#job"}')
+
+        metadata = self.metadata()
+        data = b'"POINT(1 2)"\r\n\x00\xff'
+        with replaced(oracle.urllib.request, "urlopen", send):
+            reply = oracle.upload_load("token", "projects/%s/jobs", metadata, data)
+        self.assertEqual(reply["kind"], "bigquery#job")
+        request, = sent
+        self.assertEqual(request.full_url,
+                         "https://bigquery.googleapis.com/upload/bigquery/v2/projects/"
+                         + oracle.DEFAULT_PROJECT + "/jobs?uploadType=multipart")
+        message = email.parser.BytesParser(policy=email.policy.default).parsebytes(
+            ("Content-Type: " + request.get_header("Content-type") + "\r\n\r\n").encode()
+            + request.data
+        )
+        metadata_part, data_part = message.iter_parts()
+        self.assertEqual(json.loads(metadata_part.get_payload(decode=True)), metadata)
+        self.assertEqual(data_part.get_payload(decode=True), data)
+
+    def test_upload_cache_uses_contents_and_fence_precedes_upload(self):
+        sent = []
+
+        def upload(_token, path, metadata, data):
+            sent.append((path, metadata, data))
+            return {"kind": "bigquery#job"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            data_path = pathlib.Path(directory) / "rows.csv"
+            data_path.write_bytes(b"POINT(1 2)\n")
+
+            def run(metadata, mutate=True):
+                argv = ["bq_oracle.py", "rest-write", "projects/%s/jobs", "--body",
+                        json.dumps(metadata), "--upload-data", str(data_path), "--cache",
+                        str(pathlib.Path(directory) / "cache.jsonl")]
+                if mutate:
+                    argv.append("--mutate")
+                with replaced(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        oracle.main()
+
+            with replaced(oracle, "upload_load", upload):
+                with replaced(oracle.vq, "access_token", lambda: "token"):
+                    with self.assertRaisesRegex(SystemExit, "--mutate"):
+                        run(self.metadata(), mutate=False)
+                    with self.assertRaisesRegex(SystemExit, "production"):
+                        run(self.metadata("production"))
+                    self.assertEqual(sent, [])
+                    run(self.metadata())
+                    # The same load again is a second load, never the first's
+                    # reply: it is refused until asked for with --refresh.
+                    with self.assertRaisesRegex(SystemExit, "--refresh"):
+                        run(self.metadata())
+                    data_path.write_bytes(b"POINT(3 4)\n")
+                    run(self.metadata())
+        self.assertEqual([entry[2] for entry in sent], [b"POINT(1 2)\n", b"POINT(3 4)\n"])
+
+
+class AStateChangeIsNeverReplayed(unittest.TestCase):
+    """A cached answer to a question is served again; a cached record of an
+    executed CREATE, DROP, DML or write is refused, since serving it would
+    report an act that did not happen this time."""
+
+    CREATE = "CREATE TABLE sq_scratch.t (a INT64)"
+    SELECT = "SELECT a FROM sq_scratch.t"
+    TABLES = "projects/%s/datasets/sq_scratch/tables"
+    BODY = '{"tableReference": {"projectId": "%s", "datasetId": "sq_scratch", "tableId": "zz"}}'
+    # What `raw --real` cached for a CREATE TABLE, measured: no statementType,
+    # nothing that says DDL.
+    CREATE_REPLY = {"kind": "bigquery#queryResponse", "jobComplete": True,
+                    "totalBytesProcessed": "0"}
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.cache = pathlib.Path(directory.name) / "replies.jsonl"
+        self.sent = []
+
+    def seed(self, *rows):
+        with open(self.cache, "a") as f:
+            for row in rows:
+                f.write(json.dumps(row) + "\n")
+
+    def main(self, *argv):
+        """`(exit message or None, stdout)`, every transport a recorder."""
+
+        def raw_reply(_token, sql, dry, *_rest):
+            self.sent.append(("raw", sql, dry))
+            return {"kind": "bigquery#queryResponse", "fresh": True}
+
+        def post(_token, sql, dry, _scope):
+            self.sent.append(("post", sql, dry))
+            return None, [["fresh"]], None
+
+        def rest_get(_token, path):
+            self.sent.append(("GET", path))
+            return {"fresh": True}
+
+        def rest_write(_token, method, path, _body):
+            self.sent.append((method, path))
+            return {"fresh": True}
+
+        stdout = io.StringIO()
+        argv = ["bq_oracle.py", *argv, "--cache", str(self.cache)]
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(replaced(sys, "argv", argv))
+            for name, fake in (("raw_reply", raw_reply), ("post", post),
+                               ("rest_get", rest_get), ("rest_write", rest_write)):
+                stack.enter_context(replaced(oracle, name, fake))
+            stack.enter_context(replaced(oracle.vq, "access_token", lambda: "token"))
+            stack.enter_context(replaced(oracle.vq, "dry_run", oracle.vq.dry_run))
+            stack.enter_context(contextlib.redirect_stdout(stdout))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            try:
+                oracle.main()
+            except SystemExit as exit:
+                self.assertTrue(exit.code, "a refusal exits non-zero")
+                return str(exit.code), stdout.getvalue()
+        return None, stdout.getvalue()
+
+    def assert_refused(self, refusal, named):
+        self.assertIsNotNone(refusal)
+        self.assertIn("refusing to replay", refusal)
+        self.assertIn(named, refusal)
+        self.assertIn("--refresh", refusal)
+        self.assertIn("fresh name", refusal)
+        self.assertIn(str(self.cache), refusal)
+        self.assertEqual(self.sent, [])
+
+    def test_a_cached_create_executed_by_raw_is_refused(self):
+        self.seed({"mode": "raw-real", "sql": self.CREATE, "reply": self.CREATE_REPLY,
+                   "fetched": "2026-09-20T10:00:00+00:00"})
+        refusal, stdout = self.main("raw", self.CREATE, "--real")
+        self.assert_refused(refusal, self.CREATE)
+        self.assertIn("fetched 2026-09-20T10:00:00+00:00", refusal)
+        self.assertIn("first keyword is CREATE", refusal)
+        self.assertEqual(stdout, "")
+
+    def test_a_cached_executed_read_only_query_is_served(self):
+        self.seed({"mode": "raw-real", "sql": self.SELECT, "reply": {"cached": True}})
+        refusal, stdout = self.main("raw", self.SELECT, "--real")
+        self.assertIsNone(refusal)
+        self.assertEqual(json.loads(stdout), {"cached": True})
+        self.assertEqual(self.sent, [])
+
+    def test_a_cached_dry_run_of_a_create_is_served(self):
+        self.seed({"mode": "raw-dry", "sql": self.CREATE, "reply": {"cached": True}})
+        refusal, stdout = self.main("raw", self.CREATE)
+        self.assertIsNone(refusal)
+        self.assertEqual(json.loads(stdout), {"cached": True})
+        self.seed({"mode": "dry", "sql": self.CREATE, "reply": None},
+                  {"mode": "dry", "sql": self.CREATE + " " + oracle.vq.PROBE,
+                   "reply": 'Syntax error: Expected end of input but got "@@" at [1:37]'})
+        refusal, stdout = self.main("ask", self.CREATE)
+        self.assertIsNone(refusal)
+        self.assertIn("ACCEPTS", stdout)
+        self.assertEqual(self.sent, [])
+
+    def test_refresh_executes_the_cached_create_and_its_reply_wins(self):
+        self.seed({"mode": "raw-real", "sql": self.CREATE, "reply": self.CREATE_REPLY})
+        refusal, stdout = self.main("raw", self.CREATE, "--real", "--refresh")
+        self.assertIsNone(refusal)
+        self.assertEqual(self.sent, [("raw", self.CREATE, False)])
+        self.assertEqual(json.loads(stdout)["fresh"], True)
+        cache = oracle.Cache(self.cache)
+        cache.close()
+        key = ("raw-real", oracle.DEFAULT_PROJECT, "", self.CREATE)
+        self.assertEqual(cache.entries[key]["fresh"], True)
+        self.assertIsNotNone(cache.fetched[key])
+
+    def test_a_cached_rest_write_is_refused(self):
+        body = json.loads(self.BODY.replace("%s", oracle.DEFAULT_PROJECT))
+        self.seed({"mode": "rest-post", "sql": f"{self.TABLES}\n{json.dumps(body, sort_keys=True)}",
+                   "reply": {"kind": "bigquery#table"}})
+        refusal, _ = self.main("rest-write", self.TABLES, "--body", self.BODY, "--mutate")
+        self.assert_refused(refusal, "rest-post")
+        self.assertIn("fetch time unrecorded", refusal)
+
+    def test_a_cached_rest_get_is_served(self):
+        self.seed({"mode": "rest-get", "sql": f"{self.TABLES}/zz", "reply": {"cached": True}})
+        refusal, stdout = self.main("rest", f"{self.TABLES}/zz")
+        self.assertIsNone(refusal)
+        self.assertEqual(json.loads(stdout), {"cached": True})
+        self.assertEqual(self.sent, [])
+
+    def test_a_real_batch_refuses_before_sending_anything(self):
+        # The new statement comes first and would be sent before the cached
+        # INSERT was reached, were the batch not checked as a whole.
+        insert = "INSERT INTO sq_scratch.t (a) VALUES (1)"
+        self.seed({"mode": "real", "sql": insert, "reply": [None, None, "1"]},
+                  {"mode": "real", "sql": self.SELECT, "reply": [None, [["1"]], None]})
+        cases = self.cache.parent / "cases.txt"
+        cases.write_text(f"SELECT 2\n{self.SELECT}\n{insert}\n")
+        refusal, _ = self.main("batch", str(cases), "--real")
+        self.assert_refused(refusal, insert)
+        self.assertIn("affected 1 row(s) as DML", refusal)
+        self.assertNotIn(self.SELECT, refusal)
+
+    def test_a_state_change_listed_twice_in_a_real_batch_is_refused(self):
+        cases = self.cache.parent / "cases.txt"
+        drop = "DROP TABLE sq_scratch.t"
+        cases.write_text(f"{drop}\n{self.CREATE}\n{drop}\n")
+        refusal, _ = self.main("batch", str(cases), "--real")
+        self.assert_refused(refusal, "listed twice")
+        cases.write_text(f"{self.SELECT}\n{self.SELECT}\n")
+        refusal, _ = self.main("batch", str(cases), "--real")
+        self.assertIsNone(refusal)
+        self.assertEqual(self.sent, [("post", self.SELECT, False)])
+
+    def test_the_date_column_is_when_the_reply_was_fetched(self):
+        self.seed({"mode": "real", "sql": self.SELECT, "reply": [None, [["1"]], None],
+                   "fetched": "2026-09-01T23:59:59+00:00"},
+                  {"mode": "real", "sql": "SELECT 1", "reply": [None, [["1"]], None]})
+        cases = self.cache.parent / "cases.txt"
+        cases.write_text(f"{self.SELECT}\nSELECT 1\n")
+        _, stdout = self.main("batch", str(cases), "--real")
+        dates = [line.split("\t")[3] for line in stdout.splitlines()]
+        self.assertEqual(dates, ["2026-09-01", "undated"])
+        self.assertEqual(self.sent, [])
+
+
+class WhatChangesState(unittest.TestCase):
+    """The reply decides when it says; the statement's text only when not."""
+
+    def test_the_text_decides_when_the_reply_is_silent(self):
+        for sql in (
+            "SELECT 1",
+            "  -- a comment\n/* another; */ select ';' AS s",
+            "WITH x AS (SELECT 1) SELECT * FROM x;",
+            "(SELECT 1) UNION ALL (SELECT 2)",
+            "FROM t |> WHERE a = 'DROP TABLE t; x'",
+            "SELECT \"\"\"a;\nb\"\"\" # DROP\n",
+            "SELECT `a;b` FROM t",
+        ):
+            self.assertIsNone(oracle.query_mutation(sql, {}), sql)
+        for sql in (
+            "CREATE TABLE t (a INT64)",
+            "drop table t",
+            "INSERT INTO t VALUES (1)",
+            "MERGE t USING s ON TRUE WHEN MATCHED THEN DELETE",
+            "SELECT 1; DROP TABLE t",
+            "BEGIN SELECT 1; END",
+            "DECLARE x INT64",
+            "EXPORT DATA OPTIONS() AS SELECT 1",
+            "CALL p()",
+            "",
+        ):
+            self.assertIsNotNone(oracle.query_mutation(sql, {}), sql)
+
+    def test_the_reply_overrides_the_text(self):
+        self.assertIsNone(oracle.query_mutation("DECLARE x INT64", {"statementType": "SELECT"}))
+        self.assertIn(
+            "statementType CREATE_TABLE",
+            oracle.query_mutation(
+                "SELECT 1", {"statistics": {"query": {"statementType": "CREATE_TABLE"}}}
+            ),
+        )
+        self.assertIn(
+            "numDmlAffectedRows", oracle.query_mutation("SELECT 1", {"numDmlAffectedRows": "0"})
+        )
+        self.assertIn("as DML", oracle.query_mutation("SELECT 1", [None, None, "0"]))
+        self.assertIsNone(oracle.query_mutation("SELECT 1", [None, [["1"]], None]))
+
+    def test_only_executed_modes_are_guarded(self):
+        create = "CREATE TABLE t (a INT64)"
+        for mode in ("dry", "raw-dry", "raw-dry+timeout0", "job-dry+paramNAMED", "rest-get"):
+            self.assertIsNone(oracle.replay_hazard(mode, create, {}), mode)
+        for mode in ("real", "raw-real", "raw-real+JOB_CREATION_OPTIONAL"):
+            self.assertIsNotNone(oracle.replay_hazard(mode, create, {}), mode)
+            self.assertIsNone(oracle.replay_hazard(mode, "SELECT 1", {}), mode)
+        for mode in ("rest-post", "rest-put", "rest-patch", "rest-delete", "rest-upload-load",
+                     "some-future-mode"):
+            self.assertIsNotNone(oracle.replay_hazard(mode, "projects/p/x\nnull", {}), mode)
+
+
+class TheLedgerKeepsAKnownDate(unittest.TestCase):
+    def test_an_undated_replay_of_the_same_answer_keeps_the_filed_date(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "ledger.txt")
+            oracle.write_ledger(path, [("SELECT 1", "ACCEPTS", "accepted outright", "2026-08-01")])
+            oracle.write_ledger(path, [("SELECT 1", "ACCEPTS", "accepted outright", "undated")])
+            with open(path) as f:
+                self.assertIn("\t2026-08-01\n", f.read())
+            oracle.write_ledger(path, [("SELECT 1", "ERROR: x", "x", "undated")])
+            with open(path) as f:
+                self.assertIn("\tundated\n", f.read())
+
+
+class AccountReplies(unittest.TestCase):
+    def test_a_marker_matches_whatever_its_capitalization(self):
+        self.assertTrue(oracle.is_account_reply("QUOTA EXCEEDED for quota metric"))
+        self.assertTrue(oracle.is_account_reply("access denied: table t"))
+
+    def test_the_graph_edition_refusal_is_an_account_reply(self):
+        self.assertTrue(oracle.is_account_reply(
+            "BigQuery Graph queries require a reservation with Enterprise or Enterprise Plus "
+            "edition."
+        ))
+
+    def test_a_semantic_reply_and_no_reply_are_not_account_replies(self):
+        self.assertFalse(oracle.is_account_reply("Syntax error at [1:1]"))
+        self.assertFalse(oracle.is_account_reply(None))
+
+
+if __name__ == "__main__":
+    unittest.main()
