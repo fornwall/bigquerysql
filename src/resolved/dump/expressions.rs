@@ -75,16 +75,13 @@ impl Expr {
                 }
                 if !order_by_item_list.is_empty() {
                     out.write_str(" ORDER BY ")?;
-                    for (i, item) in order_by_item_list.iter().enumerate() {
-                        if i > 0 {
-                            out.write_str(", ")?;
-                        }
+                    separated(out, order_by_item_list, ", ", |out, item| {
                         write!(out, "{}", Key(&item.column_ref))?;
                         if item.is_descending {
                             out.write_str(" DESC")?;
                         }
-                        dump_null_order(out, item.null_order)?;
-                    }
+                        dump_null_order(out, item.null_order)
+                    })?;
                 }
                 if let Some(limit) = limit {
                     out.write_str(" LIMIT ")?;
@@ -216,13 +213,10 @@ impl Expr {
             }
             Expr::MakeProto { fields, ty } => {
                 out.write_str("MakeProto(")?;
-                for (index, field) in fields.iter().enumerate() {
-                    if index > 0 {
-                        out.write_str(", ")?;
-                    }
+                separated(out, fields, ", ", |out, field| {
                     write!(out, "{} := ", field.field.name())?;
-                    field.expr.dump(out, depth)?;
-                }
+                    field.expr.dump(out, depth)
+                })?;
                 write!(out, ") [{ty}]")
             }
             Expr::GetStructField {
@@ -357,13 +351,10 @@ fn dump_inline_computed_columns(
     computed_columns: &[ComputedColumn],
 ) -> fmt::Result {
     out.write_char('[')?;
-    for (index, computed) in computed_columns.iter().enumerate() {
-        if index > 0 {
-            out.write_str(", ")?;
-        }
+    separated(out, computed_columns, ", ", |out, computed| {
         write!(out, "{} := ", Col(&computed.column))?;
-        computed.expr.dump(out, depth)?;
-    }
+        computed.expr.dump(out, depth)
+    })?;
     out.write_char(']')
 }
 

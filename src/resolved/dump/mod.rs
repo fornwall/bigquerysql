@@ -58,13 +58,7 @@ struct Keys<'a>(&'a [KeyColumnRef]);
 
 impl fmt::Display for Keys<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, key) in self.0.iter().enumerate() {
-            if i > 0 {
-                f.write_str(", ")?;
-            }
-            write!(f, "{}", Key(key))?;
-        }
-        Ok(())
+        separated(f, self.0, ", ", |f, key| write!(f, "{}", Key(key)))
     }
 }
 
@@ -72,14 +66,23 @@ struct Columns<'a>(&'a [ResolvedColumn]);
 
 impl fmt::Display for Columns<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, c) in self.0.iter().enumerate() {
-            if i > 0 {
-                f.write_str(", ")?;
-            }
-            write!(f, "{}", Col(c))?;
-        }
-        Ok(())
+        separated(f, self.0, ", ", |f, column| write!(f, "{}", Col(column)))
     }
+}
+
+fn separated<T>(
+    out: &mut dyn fmt::Write,
+    items: &[T],
+    separator: &str,
+    mut write_item: impl FnMut(&mut dyn fmt::Write, &T) -> fmt::Result,
+) -> fmt::Result {
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.write_str(separator)?;
+        }
+        write_item(out, item)?;
+    }
+    Ok(())
 }
 
 trait Nested {
@@ -199,12 +202,9 @@ impl fmt::Display for DumpCollation<'_> {
             Collation::UndCi => f.write_str("und:ci"),
             Collation::Children(children) => {
                 f.write_str("[")?;
-                for (index, child) in children.iter().enumerate() {
-                    if index > 0 {
-                        f.write_str(",")?;
-                    }
-                    write!(f, "{}", DumpCollation(child))?;
-                }
+                separated(f, children, ",", |f, child| {
+                    write!(f, "{}", DumpCollation(child))
+                })?;
                 f.write_str("]")
             }
         }
@@ -258,12 +258,9 @@ fn dump_inline_hints(
         return Ok(());
     }
     out.write_str(" hints(")?;
-    for (i, hint) in hints.iter().enumerate() {
-        if i > 0 {
-            out.write_str(", ")?;
-        }
-        dump_hint_assignment(out, depth, hint, " := ")?;
-    }
+    separated(out, hints, ", ", |out, hint| {
+        dump_hint_assignment(out, depth, hint, " := ")
+    })?;
     out.write_char(')')
 }
 
@@ -293,12 +290,7 @@ fn dump_graph_label(out: &mut dyn fmt::Write, label: &GraphLabelExpr) -> fmt::Re
                 GraphLabelLogicalOp::Or => " | ",
             };
             out.write_char('(')?;
-            for (index, operand) in operand_list.iter().enumerate() {
-                if index > 0 {
-                    out.write_str(separator)?;
-                }
-                dump_graph_label(out, operand)?;
-            }
+            separated(out, operand_list, separator, dump_graph_label)?;
             out.write_char(')')
         }
     }

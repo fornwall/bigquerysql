@@ -8,19 +8,13 @@ enum DumpItem<'a> {
 }
 
 fn dump_grouping_columns(out: &mut dyn fmt::Write, columns: &[Expr]) -> fmt::Result {
-    for (i, expr) in columns.iter().enumerate() {
-        if i > 0 {
-            out.write_str(", ")?;
-        }
-        match expr {
-            Expr::ColumnRef {
-                column,
-                is_correlated: false,
-            } => write!(out, "{}", Col(column))?,
-            other => other.dump(out, 0)?,
-        }
-    }
-    Ok(())
+    separated(out, columns, ", ", |out, expr| match expr {
+        Expr::ColumnRef {
+            column,
+            is_correlated: false,
+        } => write!(out, "{}", Col(column)),
+        other => other.dump(out, 0),
+    })
 }
 
 fn dump_aggregate_scan(
@@ -52,14 +46,11 @@ fn dump_aggregate_scan(
             GroupingSet::Cube(items) => ("CUBE (", items),
         };
         out.write_str(keyword)?;
-        for (i, item) in items.iter().enumerate() {
-            if i > 0 {
-                out.write_str(", ")?;
-            }
+        separated(out, items, ", ", |out, item| {
             out.write_char('(')?;
             dump_grouping_columns(out, &item.column_list)?;
-            out.write_char(')')?;
-        }
+            out.write_char(')')
+        })?;
         out.write_str(")\n")?;
     }
     for call in &base.grouping_call_list {
@@ -668,16 +659,12 @@ fn dump_match_pattern(
             op_type,
             operand_list,
         } => {
+            let separator = match op_type {
+                MatchRecognizePatternOperationType::Concat => " ",
+                MatchRecognizePatternOperationType::Alternate => " | ",
+            };
             out.write_char('(')?;
-            for (i, operand) in operand_list.iter().enumerate() {
-                if i > 0 {
-                    out.write_str(match op_type {
-                        MatchRecognizePatternOperationType::Concat => " ",
-                        MatchRecognizePatternOperationType::Alternate => " | ",
-                    })?;
-                }
-                dump_match_pattern(out, operand)?;
-            }
+            separated(out, operand_list, separator, dump_match_pattern)?;
             out.write_char(')')
         }
         MatchRecognizePatternExpr::Quantification {
@@ -709,18 +696,15 @@ fn order_by_items_inline(
     items: &[OrderByItem],
     with_collation: bool,
 ) -> fmt::Result {
-    for (i, item) in items.iter().enumerate() {
-        if i > 0 {
-            out.write_str(", ")?;
-        }
+    separated(out, items, ", ", |out, item| {
         write!(out, "{}", Key(&item.column_ref))?;
         out.write_str(if item.is_descending { " DESC" } else { " ASC" })?;
         dump_null_order(out, item.null_order)?;
         if with_collation && item.collation.is_specified() {
             write!(out, " COLLATE {}", DumpCollation(&item.collation))?;
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 fn dump_graph_element_fields(
