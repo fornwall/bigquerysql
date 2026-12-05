@@ -105,6 +105,34 @@ impl ColumnRange {
     }
 }
 
+/// A MATCH_RECOGNIZE function written as an ordinary call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpecialCall {
+    Prev,
+    Next,
+    MatchNumber,
+    MatchRowNumber,
+    Classifier,
+}
+
+impl SpecialCall {
+    fn of(name: &str) -> Option<Self> {
+        [
+            ("prev", SpecialCall::Prev),
+            ("next", SpecialCall::Next),
+            ("match_number", SpecialCall::MatchNumber),
+            ("match_row_number", SpecialCall::MatchRowNumber),
+            ("classifier", SpecialCall::Classifier),
+        ]
+        .into_iter()
+        .find_map(|(spelling, call)| name.eq_ignore_ascii_case(spelling).then_some(call))
+    }
+
+    fn is_navigation(self) -> bool {
+        matches!(self, SpecialCall::Prev | SpecialCall::Next)
+    }
+}
+
 impl MatchRecognizeContext {
     pub(super) fn enter_subquery(&mut self) -> EnclosingMatchRecognize {
         let state = self.state.take();
@@ -199,6 +227,61 @@ impl MatchRecognizeContext {
             .insert(span, pattern_variable);
     }
 
+    /// The column MATCH_NUMBER, MATCH_ROW_NUMBER or CLASSIFIER reads in MEASURES.
+    fn match_state_column(
+        &mut self,
+        special: SpecialCall,
+        name: &str,
+        span: Span,
+        at: Span,
+    ) -> Result<r::ResolvedColumn> {
+        let state = self
+            .state
+            .as_mut()
+            .expect("only MEASURES, which hold a state, reach match state");
+        if state.post_grouping_depth == Some(state.aggregate_depth) {
+            return Err(Error::invalid_clause(
+                Some(at),
+                format!(
+                    "{} must be called directly from the MEASURES clause, not from a subquery",
+                    name.to_ascii_uppercase()
+                ),
+            ));
+        }
+        let column = match special {
+            SpecialCall::MatchNumber => {
+                state.used_match_number = true;
+                &state.match_number_column
+            }
+            SpecialCall::MatchRowNumber => {
+                if state.aggregate_depth == 0 {
+                    return Err(Error::invalid_clause(
+                        Some(span),
+                        "Function MATCH_ROW_NUMBER must be aggregated",
+                    ));
+                }
+                state.used_match_row_number = true;
+                &state.match_row_number_column
+            }
+            SpecialCall::Classifier => {
+                if state.aggregate_depth == 0 {
+                    return Err(Error::invalid_clause(
+                        Some(span),
+                        "Function CLASSIFIER must be aggregated",
+                    ));
+                }
+                state.used_classifier = true;
+                &state.classifier_column
+            }
+            SpecialCall::Prev | SpecialCall::Next => {
+                unreachable!("PREV and NEXT resolve to analytic calls")
+            }
+        };
+        Ok(column
+            .clone()
+            .expect("state columns are installed before MEASURES"))
+    }
+
     pub(super) fn first_last_order(&mut self, name: &str, span: Span) -> Result<r::ResolvedColumn> {
         let state = self
             .state
@@ -288,14 +371,9 @@ impl Analyzer<'_> {
             }
             _ => return Ok(None),
         };
-        let is_navigation =
-            simple.eq_ignore_ascii_case("prev") || simple.eq_ignore_ascii_case("next");
-        let is_match_state = ["match_number", "match_row_number", "classifier"]
-            .iter()
-            .any(|candidate| simple.eq_ignore_ascii_case(candidate));
-        if !is_navigation && !is_match_state {
+        let Some(special) = SpecialCall::of(simple) else {
             return Ok(None);
-        }
+        };
         if safe {
             return Err(Error::invalid_clause_argument(
                 Some(*span),
@@ -307,7 +385,7 @@ impl Analyzer<'_> {
         }
         let phase = self.match_recognize.state.as_ref().map(|state| state.phase);
         let at = super::expr::call_error_span(chained_base.as_deref(), name, *span);
-        if is_navigation && phase != Some(MatchRecognizePhase::Define) {
+        if special.is_navigation() && phase != Some(MatchRecognizePhase::Define) {
             return Err(Error::invalid_clause(
                 Some(at),
                 format!(
@@ -317,7 +395,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        if is_match_state && phase != Some(MatchRecognizePhase::Measures) {
+        if !special.is_navigation() && phase != Some(MatchRecognizePhase::Measures) {
             return Err(Error::invalid_clause(
                 Some(at),
                 if self
@@ -353,170 +431,140 @@ impl Analyzer<'_> {
                 simple.to_ascii_uppercase()
             )));
         }
+        if special.is_navigation() {
+            return self
+                .resolve_navigation_call(special, simple, args, *span, scope)
+                .map(Some);
+        }
+        if !args.is_empty() {
+            return Err(no_matching_signature_for(simple, *span));
+        }
+        self.match_recognize
+            .match_state_column(special, simple, *span, at)
+            .map(|column| Some(r::Expr::local_column_ref(column)))
+    }
 
+    /// Resolves PREV or NEXT in a DEFINE predicate to a reference to the LAG or
+    /// LEAD call the clause's window computes.
+    fn resolve_navigation_call(
+        &mut self,
+        special: SpecialCall,
+        name: &str,
+        args: &[ast::Expr],
+        span: Span,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
         let state = self
             .match_recognize
             .state
             .as_ref()
-            .expect("the phase gates above answered for every call reaching an empty state");
-        if is_navigation {
-            if state.navigation_depth > 0 {
-                return Err(Error::invalid_clause(
-                    Some(*span),
-                    format!(
-                        "function {} cannot be nested in another PREV() or NEXT() call",
-                        simple.to_ascii_uppercase()
-                    ),
-                ));
-            }
-            if !(1..=2).contains(&args.len()) {
-                return Err(no_matching_signature_for(simple, *span));
-            }
-            let definitions = &state.definitions;
-            if args.iter().any(|arg| {
-                arg.descendants()
-                    .filter_map(Node::as_expr)
-                    .any(|expr| match expr {
-                        ast::Expr::Path(path) if path.names.len() > 1 => {
-                            definitions.contains_key(lower(&path.names[0].name).as_str())
-                        }
-                        _ => false,
-                    })
-            }) {
-                return Err(Error::invalid_clause(
-                    Some(*span),
-                    format!(
-                        "{} cannot reference a pattern variable",
-                        simple.to_ascii_uppercase()
-                    ),
-                ));
-            }
-            self.match_recognize
-                .state
-                .as_mut()
-                .expect("state checked above")
-                .navigation_depth += 1;
-            let resolved = args
-                .iter()
-                .map(|arg| self.resolve_expr(arg, scope))
-                .collect::<Result<Vec<_>>>();
-            self.match_recognize
-                .state
-                .as_mut()
-                .expect("state survives expression resolution")
-                .navigation_depth -= 1;
-            let resolved = resolved?;
-            let replacement = if simple.eq_ignore_ascii_case("next") {
-                crate::BuiltinFunction::Lead
-            } else {
-                crate::BuiltinFunction::Lag
-            };
-            let matched = super::functions::match_analytic_call(
-                super::functions::Call {
-                    function: replacement,
-                    written_name: replacement.name(),
-                    args: resolved,
-                    arg_span: &|index| args.get(index).map(ast::Expr::span),
-                    span: *span,
-                    env: self.fold_env(),
-                    input: super::functions::CallInput::WRITTEN,
-                },
-                false,
-            )?;
-            let mut call = super::functions::finish_analytic_call(
-                matched,
-                false,
-                r::NullHandlingModifier::DefaultNullHandling,
-                None,
-                r::ErrorMode::DefaultErrorMode,
-            );
-            if let r::Expr::AnalyticFunctionCall(analytic) = &mut call {
-                let mut keep = 2usize.saturating_sub(args.len());
-                let kept: Vec<r::SignatureArgument> = analytic
-                    .signature
-                    .arguments(&analytic.args)
-                    .into_iter()
-                    .filter(|argument| {
-                        !argument.supplies_no_argument() || {
-                            let room = keep > 0;
-                            keep = keep.saturating_sub(1);
-                            room
-                        }
-                    })
-                    .collect();
-                analytic.signature = r::CallSignature::of(kept, &analytic.args);
-            }
-            let ordinal = self
-                .match_recognize
-                .state
-                .as_ref()
-                .expect("state survives function matching")
-                .analytic_calls
-                .len()
-                + 1;
-            let column =
-                self.new_column_for_expr(ANALYTIC_PRODUCER, format!("$analytic{ordinal}"), &call);
-            self.match_recognize
-                .state
-                .as_mut()
-                .expect("state survives column allocation")
-                .analytic_calls
-                .push(r::ComputedColumn {
-                    column: column.clone(),
-                    expr: call,
-                });
-            return Ok(Some(r::Expr::local_column_ref(column)));
-        }
-
-        if !args.is_empty() {
-            return Err(no_matching_signature_for(simple, *span));
-        }
-        let state = self
-            .match_recognize
-            .state
-            .as_mut()
-            .expect("state checked above");
-        if state.post_grouping_depth == Some(state.aggregate_depth) {
+            .expect("only DEFINE predicates, which hold a state, reach navigation");
+        if state.navigation_depth > 0 {
             return Err(Error::invalid_clause(
-                Some(at),
+                Some(span),
                 format!(
-                    "{} must be called directly from the MEASURES clause, not from a subquery",
-                    simple.to_ascii_uppercase()
+                    "function {} cannot be nested in another PREV() or NEXT() call",
+                    name.to_ascii_uppercase()
                 ),
             ));
         }
-        let column = if simple.eq_ignore_ascii_case("match_number") {
-            state.used_match_number = true;
-            state
-                .match_number_column
-                .clone()
-                .expect("state columns are installed before MEASURES")
-        } else if simple.eq_ignore_ascii_case("match_row_number") {
-            if state.aggregate_depth == 0 {
-                return Err(Error::invalid_clause(
-                    Some(*span),
-                    "Function MATCH_ROW_NUMBER must be aggregated",
-                ));
-            }
-            state.used_match_row_number = true;
-            state
-                .match_row_number_column
-                .clone()
-                .expect("state columns are installed before MEASURES")
+        if !(1..=2).contains(&args.len()) {
+            return Err(no_matching_signature_for(name, span));
+        }
+        let definitions = &state.definitions;
+        if args.iter().any(|arg| {
+            arg.descendants()
+                .filter_map(Node::as_expr)
+                .any(|expr| match expr {
+                    ast::Expr::Path(path) if path.names.len() > 1 => {
+                        definitions.contains_key(lower(&path.names[0].name).as_str())
+                    }
+                    _ => false,
+                })
+        }) {
+            return Err(Error::invalid_clause(
+                Some(span),
+                format!(
+                    "{} cannot reference a pattern variable",
+                    name.to_ascii_uppercase()
+                ),
+            ));
+        }
+        self.match_recognize
+            .state
+            .as_mut()
+            .expect("state checked above")
+            .navigation_depth += 1;
+        let resolved = args
+            .iter()
+            .map(|arg| self.resolve_expr(arg, scope))
+            .collect::<Result<Vec<_>>>();
+        self.match_recognize
+            .state
+            .as_mut()
+            .expect("state survives expression resolution")
+            .navigation_depth -= 1;
+        let resolved = resolved?;
+        let replacement = if special == SpecialCall::Next {
+            crate::BuiltinFunction::Lead
         } else {
-            if state.aggregate_depth == 0 {
-                return Err(Error::invalid_clause(
-                    Some(*span),
-                    "Function CLASSIFIER must be aggregated",
-                ));
-            }
-            state.used_classifier = true;
-            state
-                .classifier_column
-                .clone()
-                .expect("state columns are installed before MEASURES")
+            crate::BuiltinFunction::Lag
         };
-        Ok(Some(r::Expr::local_column_ref(column)))
+        let matched = super::functions::match_analytic_call(
+            super::functions::Call {
+                function: replacement,
+                written_name: replacement.name(),
+                args: resolved,
+                arg_span: &|index| args.get(index).map(ast::Expr::span),
+                span,
+                env: self.fold_env(),
+                input: super::functions::CallInput::WRITTEN,
+            },
+            false,
+        )?;
+        let mut call = super::functions::finish_analytic_call(
+            matched,
+            false,
+            r::NullHandlingModifier::DefaultNullHandling,
+            None,
+            r::ErrorMode::DefaultErrorMode,
+        );
+        if let r::Expr::AnalyticFunctionCall(analytic) = &mut call {
+            let mut keep = 2usize.saturating_sub(args.len());
+            let kept: Vec<r::SignatureArgument> = analytic
+                .signature
+                .arguments(&analytic.args)
+                .into_iter()
+                .filter(|argument| {
+                    !argument.supplies_no_argument() || {
+                        let room = keep > 0;
+                        keep = keep.saturating_sub(1);
+                        room
+                    }
+                })
+                .collect();
+            analytic.signature = r::CallSignature::of(kept, &analytic.args);
+        }
+        let ordinal = self
+            .match_recognize
+            .state
+            .as_ref()
+            .expect("state survives function matching")
+            .analytic_calls
+            .len()
+            + 1;
+        let column =
+            self.new_column_for_expr(ANALYTIC_PRODUCER, format!("$analytic{ordinal}"), &call);
+        self.match_recognize
+            .state
+            .as_mut()
+            .expect("state survives column allocation")
+            .analytic_calls
+            .push(r::ComputedColumn {
+                column: column.clone(),
+                expr: call,
+            });
+        Ok(r::Expr::local_column_ref(column))
     }
 
     pub(super) fn refuse_enclosing_range_variable(
