@@ -5,7 +5,7 @@ use bigquerysql::Error;
 use bigquerysql::{SimpleCatalog, Type, catalog::UserDefinedFunctionSignature};
 
 #[test]
-fn table_option_constant_expressions_use_bigquerys_post_resolver_refusals() {
+fn a_table_option_value_refuses_calls_it_cannot_evaluate() {
     assert_service_replies(&[
         (
             "CREATE TABLE opt_rand (a INT64) OPTIONS(expiration_timestamp = \
@@ -62,7 +62,7 @@ fn table_option_constant_expressions_use_bigquerys_post_resolver_refusals() {
 }
 
 #[test]
-fn outer_or_left_option_constant_expression_offence_wins_for_every_pair() {
+fn the_outer_or_left_offence_in_an_option_value_answers() {
     const RAND: &str = "Found unsupported function call 'RAND'; failed to evaluate \
                         'partition_expiration_days' in table OPTIONS";
     const ERROR: &str = "Found unsupported function call 'ERROR'; failed to evaluate \
@@ -140,7 +140,7 @@ fn outer_or_left_option_constant_expression_offence_wins_for_every_pair() {
 }
 
 #[test]
-fn labels_offences_name_the_uncollapsed_constructor_with_an_evaluate_suffix() {
+fn a_labels_offence_names_the_array_constructor() {
     const TABLE: &str = "Found unsupported function call 'ARRAY[...]'; failed to evaluate \
                          'labels' in table OPTIONS";
     #[rustfmt::skip]
@@ -190,7 +190,7 @@ fn labels_offences_name_the_uncollapsed_constructor_with_an_evaluate_suffix() {
 }
 
 #[test]
-fn an_all_literal_array_constructor_collapses_out_of_the_offence_walk() {
+fn an_all_literal_array_constructor_is_evaluated() {
     assert_service_replies(&[
         (
             "CREATE TABLE labels_ok (a INT64) OPTIONS(labels = [('k', 'v')])",
@@ -229,7 +229,7 @@ fn an_all_literal_array_constructor_collapses_out_of_the_offence_walk() {
 }
 
 #[test]
-fn ordinary_functions_are_allowed_in_option_constant_expressions() {
+fn ordinary_functions_are_allowed_in_an_option_value() {
     assert_service_replies(&[
         (
             "CREATE TABLE expression_ok (a INT64) OPTIONS(expiration_timestamp = \
@@ -256,7 +256,7 @@ fn ordinary_functions_are_allowed_in_option_constant_expressions() {
 }
 
 #[test]
-fn every_measured_ddl_option_site_uses_the_same_function_disposition_walk() {
+fn every_ddl_option_site_refuses_the_same_calls() {
     assert_service_replies(&[
         (
             "CREATE SCHEMA opt_schema OPTIONS(description = GENERATE_UUID())",
@@ -313,7 +313,7 @@ fn every_measured_ddl_option_site_uses_the_same_function_disposition_walk() {
 }
 
 #[test]
-fn ordinary_functions_remain_accepted_at_every_measured_ddl_option_site() {
+fn every_ddl_option_site_accepts_ordinary_functions() {
     assert_service_replies(&[
         (
             "CREATE SCHEMA opt_schema OPTIONS(description = IFNULL('a', 'b'))",
@@ -342,7 +342,7 @@ fn ordinary_functions_remain_accepted_at_every_measured_ddl_option_site() {
 }
 
 #[test]
-fn each_declared_option_owns_its_constant_evaluator_failure_suffix() {
+fn each_declared_option_words_its_own_failure_suffix() {
     assert_service_replies(&[
         (
             "CREATE TABLE opt_file_format (a INT64) \
@@ -385,7 +385,13 @@ fn each_declared_option_owns_its_constant_evaluator_failure_suffix() {
 }
 
 #[test]
-fn alter_schema_option_names_and_values_keep_their_measured_priority() {
+fn option_lists_read_names_duplicates_and_values_in_order() {
+    const TABLE_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
+                              evaluate 'description' in table OPTIONS";
+    const SCHEMA_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
+                               evaluate 'description' in schema OPTIONS";
+    const FIELD_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
+                              evaluate 'description' in OPTIONS for field a";
     assert_service_replies(&[
         (
             "ALTER SCHEMA opt_schema SET OPTIONS(use_longest_match = (SELECT TRUE))",
@@ -396,18 +402,6 @@ fn alter_schema_option_names_and_values_keep_their_measured_priority() {
              description = 'literal', description = GENERATE_UUID())",
             "'description' is specified more than once in schema OPTIONS",
         ),
-    ]);
-}
-
-#[test]
-fn each_ddl_option_list_orders_names_duplicates_and_values_per_occurrence() {
-    const TABLE_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
-                              evaluate 'description' in table OPTIONS";
-    const SCHEMA_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
-                               evaluate 'description' in schema OPTIONS";
-    const FIELD_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
-                              evaluate 'description' in OPTIONS for field a";
-    assert_service_replies(&[
         (
             "CREATE TABLE opt_dup (a INT64) OPTIONS(\
              description = GENERATE_UUID(), description = 'x')",
@@ -462,7 +456,7 @@ fn each_ddl_option_list_orders_names_duplicates_and_values_per_occurrence() {
 }
 
 #[test]
-fn refused_column_option_names_and_structural_annotations_keep_priority() {
+fn a_column_option_name_or_annotation_outranks_its_value() {
     assert_service_replies(&[
         (
             "CREATE TABLE opt_field (a STRING OPTIONS(friendly_name = GENERATE_UUID()))",
@@ -506,7 +500,7 @@ fn refused_column_option_names_and_structural_annotations_keep_priority() {
 }
 
 #[test]
-fn routine_option_names_duplicates_values_and_language_semantics_are_ordered() {
+fn routine_options_order_names_duplicates_values_and_language() {
     const FUNCTION_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
                                  evaluate 'description' in function OPTIONS";
     const TVF_UUID: &str = "Found unsupported function call 'GENERATE_UUID'; failed to evaluate \
@@ -578,7 +572,7 @@ fn routine_option_names_duplicates_values_and_language_semantics_are_ordered() {
 }
 
 #[test]
-fn user_defined_calls_are_refused_by_outer_identity_regardless_of_volatility() {
+fn a_udf_call_is_refused_by_name_whatever_its_volatility() {
     let udf = |name: &str, volatile| {
         StubFunction::new(
             [name],
@@ -596,8 +590,6 @@ fn user_defined_calls_are_refused_by_outer_identity_regardless_of_volatility() {
     let call = |function: &str| {
         format!("CREATE TABLE opt_udf (a INT64) OPTIONS(description = {function}())")
     };
-    // real BigQuery dry runs on 2026-08-28 refused deterministic and volatile UDFs by their outer
-    // call identity
     assert_replies_against(
         &catalog,
         &[
@@ -643,7 +635,7 @@ fn a_namespace_option_value_is_read_for_constness() {
 }
 
 #[test]
-fn the_option_evaluator_refuses_each_measured_call() {
+fn the_option_evaluator_refuses_calls_by_kind() {
     const BY_NAME: &[(&str, &str)] = &[
         ("AEAD.DECRYPT_BYTES(b'k', b'x', b'y')", "AEAD.DECRYPT_BYTES"),
         (
@@ -965,8 +957,6 @@ fn the_option_evaluator_refuses_each_measured_call() {
         .iter()
         .map(|(sql, reply)| (sql, reply.as_str()))
         .collect();
-    // dry runs 2026-10-21 against bigquerytest-503519 of `CREATE TABLE sq_scratch.zq_ovr_t (c
-    // STRING) OPTIONS(description = IF((<call>) IS NULL, 'a', 'b'))`
     assert_service_replies(&cases);
 }
 
@@ -976,9 +966,8 @@ fn a_collated_call_is_refused_after_every_call_refused_by_name() {
     let sql = |value: String| {
         format!("CREATE TABLE opt_collated (c STRING) OPTIONS(description = {value})")
     };
-    // dry runs 2026-10-21 against bigquerytest-503519 with sq_scratch.zq_ovr_t: a call refused by
-    // name or a subquery anywhere in the value outranks a collated call, the innermost collated
-    // call answers and then the leftmost, and an IF branch that is never taken is still read
+    // A call refused by name or a subquery anywhere in the value outranks a collated call; among
+    // collated calls the innermost answers, then the leftmost, and an untaken IF branch is read.
     assert_service_replies(&[
         (
             sql(format!(
@@ -1056,17 +1045,12 @@ fn no_query_rule_reaches_an_option_value() {
                 .map(move |value| (site.replace("VALUE", value), ACCEPTED_OUTRIGHT))
         })
         .collect();
-    // dry runs 2026-10-21 against bigquerytest-503519, with sq_scratch.chf_base and its column i
-    // for KeyValue and Key, sq_scratch for the altered schema and sq_scratch.zq_ovr_* for each
-    // created object, accept every value at every site; a SELECT of each value is refused with the
-    // query rule's sentence
+    // A query rule refuses each value in a SELECT.
     assert_service_replies(&cases);
 }
 
 #[test]
 fn a_query_rule_still_answers_beside_an_option_value_it_skips() {
-    // dry runs 2026-10-21 against bigquerytest-503519, with sq_scratch.zq_ovr_t for opt_value and
-    // sq_scratch.chf_base for KeyValue
     assert_service_replies(&[
         (
             "CREATE TABLE opt_value OPTIONS(description = \
@@ -1102,7 +1086,6 @@ fn an_added_columns_keyset_answers_in_written_order_against_a_rounding_mode() {
         "'NOPE' is not a valid value; failed to set 'rounding_mode' in OPTIONS for field zq_r";
     const COMPUTED_NOPE: &str =
         "ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('NO', 'PE'))";
-    // dry runs 2026-10-21 against bigquerytest-503519:sq_scratch.chf_base
     assert_service_replies(&[
         (
             format!("ALTER TABLE KeyValue {KEYSET}, {NOPE}"),
@@ -1128,9 +1111,8 @@ fn an_alias_spelling_is_refused_where_a_collated_call_is() {
                    table OPTIONS";
     let greatest = "Collation is not supported for function: greatest; failed to evaluate \
                     'description' in table OPTIONS";
-    // dry runs 2026-10-21 against bigquerytest-503519 with sq_scratch.zq_ovr_t: an alias spelling
-    // answers after every call refused by name or clause, innermost first and then leftmost among
-    // alias spellings and collated calls alike, and the canonical spelling is evaluated
+    // An alias spelling answers after every call refused by name or clause, ranked with collated
+    // calls innermost first, then leftmost; the canonical spelling is evaluated.
     assert_service_replies(&[
         (
             sql("CONCAT(CAST(CEILING(1.5) AS STRING), CAST(RAND() AS STRING))"),
@@ -1169,8 +1151,6 @@ fn an_alias_spelling_is_refused_where_a_collated_call_is() {
 fn every_alter_column_option_is_read_for_constness() {
     let sql =
         |options: &str| format!("ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS({options})");
-    // dry runs 2026-10-21 against bigquerytest-503519:sq_scratch.chf_base, its column i standing
-    // for Key
     assert_service_replies(&[
         (
             sql("rounding_mode = IF(LPAD('a', 1) = 'a', 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN')"),
