@@ -1,5 +1,5 @@
-use super::ddl::{create_modifiers, create_statement_options, identifier_vector};
-use super::{Analyzer, ExprContext, WrittenStatement};
+use super::{create_modifiers, create_statement_options, identifier_vector};
+use crate::analyzer::{Analyzer, ExprContext, WrittenStatement};
 use crate::ast;
 use crate::ast::unparse::expression_sql;
 use crate::error::{Error, Result, Span};
@@ -10,7 +10,7 @@ const LEGACY_SYNTAX_PREDICATE_CLAUSE: &str = "CREATE ROW POLICY statement";
 const BOOL_CLAUSE: &str = "USING clause";
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_row_access_policy(
+    pub(in crate::analyzer) fn resolve_create_row_access_policy(
         &mut self,
         stmt: &ast::CreateRowAccessPolicyStatement,
     ) -> Result<r::Statement> {
@@ -55,7 +55,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(super) fn resolve_drop_row_access_policy(
+    pub(in crate::analyzer) fn resolve_drop_row_access_policy(
         &self,
         stmt: &ast::DropRowAccessPolicyStatement,
     ) -> Result<r::Statement> {
@@ -70,7 +70,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(super) fn resolve_drop_all_row_access_policies(
+    pub(in crate::analyzer) fn resolve_drop_all_row_access_policies(
         &self,
         stmt: &ast::DropAllRowAccessPoliciesStatement,
     ) -> Result<r::Statement> {

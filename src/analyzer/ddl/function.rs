@@ -1,4 +1,7 @@
-use super::{Analyzer, WrittenStatement, types};
+use crate::analyzer::{
+    Analyzer, ExprContext, QUERY_PRODUCER, Scope, WrittenStatement, aggregate, functions,
+    is_internal_alias, name_parts, project_scan, select_as, types,
+};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::Visitable;
@@ -16,15 +19,15 @@ use crate::resolved as r;
 use crate::types::Type;
 
 #[derive(Clone)]
-pub(super) struct FunctionArgument {
-    pub(super) name: String,
-    pub(super) kind: FunctionArgumentKind,
-    pub(super) mode: r::ProcedureArgumentMode,
-    pub(super) argument_kind: r::ArgumentKind,
+pub(in crate::analyzer) struct FunctionArgument {
+    pub(in crate::analyzer) name: String,
+    pub(in crate::analyzer) kind: FunctionArgumentKind,
+    pub(in crate::analyzer) mode: r::ProcedureArgumentMode,
+    pub(in crate::analyzer) argument_kind: r::ArgumentKind,
 }
 
 #[derive(Clone)]
-pub(super) enum FunctionArgumentKind {
+pub(in crate::analyzer) enum FunctionArgumentKind {
     Scalar(Type),
     AnyType,
     AnyTable,
@@ -42,13 +45,13 @@ enum DeclarationKind {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_function(
+    pub(in crate::analyzer) fn resolve_create_function(
         &mut self,
         stmt: &ast::CreateFunctionStatement,
     ) -> Result<r::Statement> {
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
-        let (create_scope, create_mode) = super::ddl::create_statement_options(
-            super::ddl::create_modifiers!(stmt),
+        let (create_scope, create_mode) = super::create_statement_options(
+            super::create_modifiers!(stmt),
             WrittenStatement::CreateFunction.name(),
         )?;
         if stmt.is_remote || stmt.connection.is_some() {
@@ -148,8 +151,8 @@ impl Analyzer<'_> {
         if templated && let Some(sql) = sql_body {
             let mut paths = sql.expression.catalog_table_paths();
             paths.sort_by(|a, b| {
-                crate::catalog::dotted_pieces(super::name_parts(a))
-                    .cmp(crate::catalog::dotted_pieces(super::name_parts(b)))
+                crate::catalog::dotted_pieces(name_parts(a))
+                    .cmp(crate::catalog::dotted_pieces(name_parts(b)))
             });
             for path in paths {
                 self.find_table(path)?;
@@ -179,7 +182,7 @@ impl Analyzer<'_> {
                     Some(sql.span),
                     format!(
                         "Collation {} in return type of user-defined function body is not allowed",
-                        super::functions::collation_debug(&resolved.value_collation()),
+                        functions::collation_debug(&resolved.value_collation()),
                     ),
                 ));
             }
@@ -236,7 +239,7 @@ impl Analyzer<'_> {
         };
         Ok(r::Statement::CreateFunction(r::CreateFunctionStmt {
             hint_list: Vec::new(),
-            name_path: super::ddl::identifier_vector(&stmt.declaration.name),
+            name_path: super::identifier_vector(&stmt.declaration.name),
             create_scope,
             create_mode,
             has_explicit_return_type,
@@ -274,13 +277,13 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(super) fn resolve_create_table_function(
+    pub(in crate::analyzer) fn resolve_create_table_function(
         &mut self,
         stmt: &ast::CreateTableFunctionStatement,
     ) -> Result<r::Statement> {
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
-        let (create_scope, create_mode) = super::ddl::create_statement_options(
-            super::ddl::create_modifiers!(stmt),
+        let (create_scope, create_mode) = super::create_statement_options(
+            super::create_modifiers!(stmt),
             WrittenStatement::CreateTableFunction.name(),
         )?;
         if let Some(connection) = &stmt.with_connection
@@ -382,15 +385,15 @@ impl Analyzer<'_> {
             && !templated
         {
             let (scan, namelist) = self.with_function_arguments(&arguments, |analyzer| {
-                analyzer.resolve_query(query, super::QUERY_PRODUCER)
+                analyzer.resolve_query(query, QUERY_PRODUCER)
             })?;
-            let body_is_value_table = super::select_as::is_value_table(&namelist);
+            let body_is_value_table = select_as::is_value_table(&namelist);
             let returns_value_table = body_is_value_table
                 || declared_schema
                     .as_ref()
                     .is_some_and(|schema| is_value_table_schema(schema));
             for named in &namelist {
-                let name = if returns_value_table && !super::is_internal_alias(&named.name) {
+                let name = if returns_value_table && !is_internal_alias(&named.name) {
                     "$value".into()
                 } else {
                     named.name.clone()
@@ -417,7 +420,7 @@ impl Analyzer<'_> {
                         columns.push(Column::new("", output_column_list[0].column.ty.clone()));
                     } else {
                         for output in &output_column_list {
-                            if super::is_internal_alias(&output.name) {
+                            if is_internal_alias(&output.name) {
                                 return Err(Error::invalid_clause(
                                     Some(query.span),
                                     "Table-valued function SQL body without a RETURNS TABLE \
@@ -446,7 +449,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::CreateTableFunction(
             r::CreateTableFunctionStmt {
                 hint_list: Vec::new(),
-                name_path: super::ddl::identifier_vector(&stmt.declaration.name),
+                name_path: super::identifier_vector(&stmt.declaration.name),
                 create_scope,
                 create_mode,
                 argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
@@ -491,12 +494,12 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(super) fn resolve_create_procedure(
+    pub(in crate::analyzer) fn resolve_create_procedure(
         &mut self,
         stmt: &ast::CreateProcedureStatement,
     ) -> Result<r::Statement> {
-        let (create_scope, create_mode) = super::ddl::create_statement_options(
-            super::ddl::create_modifiers!(stmt),
+        let (create_scope, create_mode) = super::create_statement_options(
+            super::create_modifiers!(stmt),
             WrittenStatement::CreateProcedure.name(),
         )?;
         if create_scope == r::CreateScope::CreateTemp {
@@ -578,7 +581,7 @@ impl Analyzer<'_> {
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
             hint_list: Vec::new(),
-            name_path: super::ddl::identifier_vector(&stmt.name),
+            name_path: super::identifier_vector(&stmt.name),
             create_scope,
             create_mode,
             argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
@@ -731,7 +734,7 @@ impl Analyzer<'_> {
         Ok(arguments)
     }
 
-    pub(super) fn resolve_drop_function(
+    pub(in crate::analyzer) fn resolve_drop_function(
         &mut self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {
@@ -748,12 +751,12 @@ impl Analyzer<'_> {
         Ok(r::Statement::DropFunction(r::DropFunctionStmt {
             hint_list: Vec::new(),
             is_if_exists: stmt.is_if_exists,
-            name_path: super::ddl::identifier_vector(&stmt.name),
+            name_path: super::identifier_vector(&stmt.name),
             argument_types,
         }))
     }
 
-    pub(super) fn resolve_drop_table_function(
+    pub(in crate::analyzer) fn resolve_drop_table_function(
         &mut self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {
@@ -768,7 +771,7 @@ impl Analyzer<'_> {
         Ok(r::Statement::DropTableFunction(r::DropTableFunctionStmt {
             hint_list: Vec::new(),
             is_if_exists: stmt.is_if_exists,
-            name_path: super::ddl::identifier_vector(&stmt.name),
+            name_path: super::identifier_vector(&stmt.name),
         }))
     }
 
@@ -869,15 +872,15 @@ impl Analyzer<'_> {
         out
     }
 
-    pub(super) fn resolve_function_body_expression(
+    pub(in crate::analyzer) fn resolve_function_body_expression(
         &mut self,
         arguments: &[FunctionArgument],
         expr: &ast::Expr,
     ) -> Result<r::Expr> {
         self.with_function_arguments(arguments, |analyzer| {
             analyzer.in_context(
-                super::ExprContext::clause(NON_AGGREGATE_SQL_FUNCTION_BODY),
-                |analyzer| analyzer.resolve_expr(expr, &super::Scope::empty()),
+                ExprContext::clause(NON_AGGREGATE_SQL_FUNCTION_BODY),
+                |analyzer| analyzer.resolve_expr(expr, &Scope::empty()),
             )
         })
     }
@@ -887,7 +890,7 @@ impl Analyzer<'_> {
         arguments: &[FunctionArgument],
         expr: &ast::Expr,
         statement: Span,
-    ) -> Result<super::aggregate::AggregateFunctionBody> {
+    ) -> Result<aggregate::AggregateFunctionBody> {
         let body = self.with_function_arguments(arguments, |analyzer| {
             analyzer.resolve_aggregate_function_body(SQL_FUNCTION_BODY, expr)
         })?;
@@ -979,7 +982,7 @@ impl Analyzer<'_> {
                     format!(
                         "Collation {} on {column_name} is not allowed when an explicit result \
                          schema is present",
-                        super::functions::collation_debug(&output.column.collation),
+                        functions::collation_debug(&output.column.collation),
                     ),
                 ));
             }
@@ -1052,8 +1055,7 @@ impl Analyzer<'_> {
                 });
                 output_column
             };
-            let name = if required_is_value_table && !super::is_internal_alias(&output_column.name)
-            {
+            let name = if required_is_value_table && !is_internal_alias(&output_column.name) {
                 "$value".into()
             } else if !required_is_value_table && provided_is_value_table {
                 required[outputs.len()].name().into()
@@ -1066,7 +1068,7 @@ impl Analyzer<'_> {
             });
         }
         let column_list = outputs.iter().map(|o| o.column.clone()).collect();
-        Ok((super::project_scan(scan, computed, column_list), outputs))
+        Ok((project_scan(scan, computed, column_list), outputs))
     }
 }
 
@@ -1237,7 +1239,7 @@ fn procedure_argument_mode(mode: ast::ProcedureParameterMode) -> r::ProcedureArg
     }
 }
 
-pub(super) fn sql_security(security: ast::SqlSecurity) -> r::SqlSecurity {
+pub(in crate::analyzer) fn sql_security(security: ast::SqlSecurity) -> r::SqlSecurity {
     match security {
         ast::SqlSecurity::Unspecified => r::SqlSecurity::Unspecified,
         ast::SqlSecurity::Definer => r::SqlSecurity::Definer,
@@ -1256,7 +1258,7 @@ fn determinism_level(level: ast::DeterminismLevel) -> r::DeterminismLevel {
     }
 }
 
-pub(super) fn relation_argument<'a>(
+pub(in crate::analyzer) fn relation_argument<'a>(
     arguments: &'a [FunctionArgument],
     name: &str,
 ) -> Option<&'a FunctionArgument> {
@@ -1266,7 +1268,7 @@ pub(super) fn relation_argument<'a>(
     })
 }
 
-pub(super) fn scalar_argument<'a>(
+pub(in crate::analyzer) fn scalar_argument<'a>(
     arguments: &'a [FunctionArgument],
     name: &str,
 ) -> Option<(&'a str, &'a Type, r::ArgumentKind)> {

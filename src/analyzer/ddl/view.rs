@@ -1,9 +1,9 @@
-use super::ddl::{
+use super::{
     ColumnDefinitionList, QueryOutput, QueryProducer, create_modifiers, create_statement_options,
     identifier_vector,
 };
-use super::with::{SubqueryName, references_table_path};
-use super::{Analyzer, WrittenStatement};
+use crate::analyzer::with::{SubqueryName, references_table_path};
+use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED;
@@ -15,7 +15,7 @@ const A_QUERY_PARAMETER_IN_A_VIEW_BODY: &str =
     "Query parameters cannot be used inside SQL view bodies";
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_view(
+    pub(in crate::analyzer) fn resolve_create_view(
         &mut self,
         stmt: &ast::CreateViewStatement,
     ) -> Result<r::Statement> {
@@ -95,7 +95,7 @@ impl Analyzer<'_> {
             has_explicit_columns: stmt.columns.is_some(),
             query: None,
             sql: String::new(),
-            sql_security: super::create_function::sql_security(stmt.sql_security),
+            sql_security: super::function::sql_security(stmt.sql_security),
             is_value_table: false,
             recursive: stmt.recursive,
             column_definition_list: Vec::new(),

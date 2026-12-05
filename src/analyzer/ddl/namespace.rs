@@ -1,8 +1,8 @@
-use super::ddl::{
+use super::{
     create_mode, create_modifiers, create_statement_options, identifier_vector,
     resolve_default_collation,
 };
-use super::{Analyzer, WrittenStatement};
+use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::ddl_option::OptionSite;
@@ -13,7 +13,7 @@ use crate::product::namespace::{
 use crate::resolved as r;
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_schema(
+    pub(in crate::analyzer) fn resolve_create_schema(
         &mut self,
         stmt: &ast::CreateSchemaStatement,
     ) -> Result<r::Statement> {
@@ -43,7 +43,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(super) fn resolve_create_connection(
+    pub(in crate::analyzer) fn resolve_create_connection(
         &mut self,
         stmt: &ast::CreateConnectionStatement,
     ) -> Result<r::Statement> {
@@ -66,7 +66,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(super) fn resolve_create_external_schema(
+    pub(in crate::analyzer) fn resolve_create_external_schema(
         &mut self,
         stmt: &ast::CreateExternalSchemaStatement,
     ) -> Result<r::Statement> {
@@ -99,7 +99,10 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(super) fn resolve_undrop(&mut self, stmt: &ast::UndropStatement) -> Result<r::Statement> {
+    pub(in crate::analyzer) fn resolve_undrop(
+        &mut self,
+        stmt: &ast::UndropStatement,
+    ) -> Result<r::Statement> {
         let name_path = identifier_vector(&stmt.name);
         refuse_unplaceable_dataset_namespace(&name_path)?;
         let for_system_time_expr = stmt
@@ -122,7 +125,9 @@ impl Analyzer<'_> {
     }
 }
 
-pub(super) fn refuse_unplaceable_dataset_namespace(name_path: &[String]) -> Result<()> {
+pub(in crate::analyzer) fn refuse_unplaceable_dataset_namespace(
+    name_path: &[String],
+) -> Result<()> {
     match dataset_namespace_refusal(name_path) {
         Some(sentence) => Err(Error::product_restriction(None, sentence)),
         None => Ok(()),

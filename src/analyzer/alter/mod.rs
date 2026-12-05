@@ -55,7 +55,9 @@ impl Analyzer<'_> {
         }
 
         if object == r::AlterObject::ExternalSchema {
-            super::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(&stmt.name))?;
+            super::ddl::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(
+                &stmt.name,
+            ))?;
         }
 
         let mut alter = AlterObjectActions {

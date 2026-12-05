@@ -1,6 +1,6 @@
-use super::Analyzer;
-use super::ddl::{create_modifiers, create_statement_options, identifier_vector};
-use super::scope::Scope;
+use super::{create_modifiers, create_statement_options, identifier_vector};
+use crate::analyzer::Analyzer;
+use crate::analyzer::scope::Scope;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::DdlVerb;
@@ -67,7 +67,7 @@ fn refuse_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Resu
             format!(
                 "ALTER {} does not support {}",
                 entity.written(),
-                super::alter::written_alter_action(action)
+                crate::analyzer::alter::written_alter_action(action)
             ),
         ),
         AlterActions::ExactlyOneSetOptions if wrote_set_options => return Ok(()),
@@ -79,7 +79,7 @@ fn refuse_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Resu
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_entity(
+    pub(in crate::analyzer) fn resolve_create_entity(
         &mut self,
         stmt: &ast::CreateEntityStatement,
     ) -> Result<r::Statement> {
@@ -129,7 +129,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn resolve_alter_entity(
+    pub(in crate::analyzer) fn resolve_alter_entity(
         &mut self,
         stmt: &ast::AlterEntityStatement,
     ) -> Result<r::Statement> {
@@ -190,13 +190,13 @@ impl Analyzer<'_> {
             ))),
             refused => unreachable!(
                 "`refuse_entity_alter_action` answers {} on ALTER {} before it is resolved",
-                super::alter::written_alter_action(refused),
+                crate::analyzer::alter::written_alter_action(refused),
                 entity.written()
             ),
         }
     }
 
-    pub(super) fn resolve_drop_entity(
+    pub(in crate::analyzer) fn resolve_drop_entity(
         &mut self,
         stmt: &ast::DropEntityStatement,
     ) -> Result<r::Statement> {

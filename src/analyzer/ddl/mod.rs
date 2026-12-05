@@ -2,9 +2,17 @@ mod columns;
 mod create_table;
 mod derived_source;
 mod drop;
+pub(super) mod entity;
+pub(super) mod function;
+mod index;
 mod keys;
+mod model;
+pub(super) mod namespace;
 mod partitioning;
+pub(super) mod property_graph;
 mod query_output;
+mod row_access_policy;
+mod view;
 
 pub(super) use columns::{
     column_annotations_collation, column_attributes, resolve_column_collation,

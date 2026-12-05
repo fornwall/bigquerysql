@@ -1,7 +1,7 @@
-use super::ddl::{create_mode, identifier_vector};
-use super::hint_or_option::refuse_unpositioned_option_names;
-use super::scope::Scope;
-use super::{Analyzer, ExprContext};
+use super::{create_mode, identifier_vector};
+use crate::analyzer::hint_or_option::refuse_unpositioned_option_names;
+use crate::analyzer::scope::Scope;
+use crate::analyzer::{Analyzer, ExprContext};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::DdlVerb;
@@ -40,7 +40,7 @@ fn resolved_kind(kind: IndexKind) -> r::IndexType {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_index(
+    pub(in crate::analyzer) fn resolve_create_index(
         &mut self,
         stmt: &ast::CreateIndexStatement,
     ) -> Result<r::Statement> {
@@ -210,7 +210,7 @@ impl Analyzer<'_> {
         Ok((false, resolved))
     }
 
-    pub(super) fn resolve_alter_index(
+    pub(in crate::analyzer) fn resolve_alter_index(
         &mut self,
         stmt: &ast::AlterIndexStatement,
     ) -> Result<r::Statement> {
@@ -256,7 +256,7 @@ impl Analyzer<'_> {
                         "{} on ALTER {} (the service reaches the indexed table first and then \
                          refuses every ALTER on this account for want of a BACKGROUND \
                          reservation, so no reply to this action has been measured)",
-                        super::alter::written_alter_action(other),
+                        crate::analyzer::alter::written_alter_action(other),
                         kind.written()
                     )));
                 }
@@ -273,7 +273,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(super) fn resolve_drop_index(
+    pub(in crate::analyzer) fn resolve_drop_index(
         &mut self,
         stmt: &ast::DropObjectStatement,
         index_type: ast::IndexType,
@@ -383,6 +383,6 @@ fn refuse_gated_alter_index_action(kind: IndexKind, action: &ast::AlterAction) -
     }
     Err(Error::product_restriction(
         Some(action.span()),
-        kind.alter_action_refusal(&super::alter::written_alter_action(action)),
+        kind.alter_action_refusal(&crate::analyzer::alter::written_alter_action(action)),
     ))
 }

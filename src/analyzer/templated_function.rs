@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::create_function::{FunctionArgument, FunctionArgumentKind};
+use super::ddl::function::{FunctionArgument, FunctionArgumentKind};
 use super::types::{CoercionMode, add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
 use crate::error::{AnalysisKind, Error, Result, Span};

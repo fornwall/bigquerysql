@@ -1,5 +1,5 @@
-use super::ddl::{create_modifiers, create_statement_options, identifier_vector};
-use super::{Analyzer, ExprContext, Scope, WrittenStatement, join};
+use super::{create_modifiers, create_statement_options, identifier_vector};
+use crate::analyzer::{Analyzer, ExprContext, Scope, WrittenStatement, join};
 use crate::ascii::{NameSet, same_names};
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -7,16 +7,16 @@ use crate::resolved as r;
 use crate::resolved::visit::Visitable;
 use crate::types::GraphElementKind;
 
-pub(super) struct GraphMeasureContext {
-    pub(super) properties: Vec<MeasureScalarProperty>,
-    pub(super) measure_names: Vec<String>,
-    pub(super) aggregate_depth: usize,
+pub(in crate::analyzer) struct GraphMeasureContext {
+    pub(in crate::analyzer) properties: Vec<MeasureScalarProperty>,
+    pub(in crate::analyzer) measure_names: Vec<String>,
+    pub(in crate::analyzer) aggregate_depth: usize,
 }
 
-pub(super) struct MeasureScalarProperty {
-    pub(super) name: String,
-    pub(super) ty: crate::Type,
-    pub(super) same_name_column: bool,
+pub(in crate::analyzer) struct MeasureScalarProperty {
+    pub(in crate::analyzer) name: String,
+    pub(in crate::analyzer) ty: crate::Type,
+    pub(in crate::analyzer) same_name_column: bool,
 }
 
 const PROPERTIES_CLAUSE: &str = "PROPERTIES clause";
@@ -58,7 +58,7 @@ struct ElementTable {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_property_graph(
+    pub(in crate::analyzer) fn resolve_create_property_graph(
         &mut self,
         stmt: &ast::CreatePropertyGraphStatement,
     ) -> Result<r::Statement> {

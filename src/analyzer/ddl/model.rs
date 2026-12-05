@@ -1,8 +1,8 @@
-use super::ddl::{
+use super::{
     CREATE_AS_PRODUCER, ColumnDefinitionList, QueryOutput, QueryProducer, create_modifiers,
     create_statement_options, identifier_vector, written_columns,
 };
-use super::{Analyzer, WrittenStatement};
+use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -16,7 +16,7 @@ const THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT: &str =
     "The AS SELECT clause cannot be used with INPUT and OUTPUT";
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_create_model(
+    pub(in crate::analyzer) fn resolve_create_model(
         &mut self,
         stmt: &ast::CreateModelStatement,
     ) -> Result<r::Statement> {
@@ -33,7 +33,7 @@ impl Analyzer<'_> {
                 })?;
             }
             for graph in model::queries_of(stmt).flat_map(model::graphs_read_by) {
-                self.property_graph_named(&super::name_strs(graph), Some(graph.span))?;
+                self.property_graph_named(&crate::analyzer::name_strs(graph), Some(graph.span))?;
             }
             return Err(Error::product_restriction(
                 None,

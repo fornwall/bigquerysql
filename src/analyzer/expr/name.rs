@@ -300,7 +300,7 @@ impl Analyzer<'_> {
 
     fn resolve_function_argument_ref(&self, name: &str, at: crate::Span) -> Option<r::Expr> {
         let (name, ty, argument_kind) =
-            crate::analyzer::create_function::scalar_argument(&self.function_arguments, name)?;
+            crate::analyzer::ddl::function::scalar_argument(&self.function_arguments, name)?;
         Some(r::Expr::ArgumentRef {
             name: name.to_string(),
             ty: ty.clone(),

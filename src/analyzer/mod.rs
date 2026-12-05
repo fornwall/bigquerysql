@@ -19,25 +19,19 @@ mod bucket;
 mod column_default;
 mod connection;
 mod constant_value;
-mod create_function;
-mod create_property_graph;
 mod data_movement;
 mod ddl;
 mod dml;
-mod entity;
 mod expr;
 mod float_images;
 pub(crate) mod functions;
 mod grant;
 mod graph;
 mod hint_or_option;
-mod index;
 mod join;
 pub(crate) mod key_before_analysis;
 mod limit;
 mod match_recognize;
-mod model;
-mod namespace;
 mod order_by;
 mod pipe;
 mod privacy;
@@ -45,7 +39,6 @@ mod procedure_call;
 pub(crate) mod procedure_options;
 mod prune;
 mod query;
-mod row_access_policy;
 mod scope;
 mod select;
 mod select_as;
@@ -67,7 +60,6 @@ mod type_parameters;
 pub(crate) mod types;
 mod undeclared;
 mod value;
-mod view;
 mod with;
 
 pub use aggregate::is_an_unregistered_differential_privacy_function;
@@ -253,7 +245,7 @@ struct Analyzer<'a> {
     collected_rejections: rejection_priority::CollectedRejections,
     correlation: Option<Rc<CorrelationScope>>,
     active_property_graph: Option<std::sync::Arc<dyn crate::catalog::PropertyGraph>>,
-    graph_measure: Option<create_property_graph::GraphMeasureContext>,
+    graph_measure: Option<ddl::property_graph::GraphMeasureContext>,
     graph_anonymous_element_count: usize,
     graph_call_captures: Vec<NamedColumn>,
     group_rows_parent: bool,
@@ -277,7 +269,7 @@ struct Analyzer<'a> {
     analytic: AnalyticState,
     select_findings: Vec<SelectFinding>,
     select_projects: SelectProjects,
-    function_arguments: Vec<create_function::FunctionArgument>,
+    function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_function_path: Vec<Vec<String>>,
     templated_function_project: Option<&'a str>,
     templated_specializations: Vec<templated_function::TemplatedSpecialization>,

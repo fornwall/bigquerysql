@@ -44,9 +44,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         refuse_unsupported_drop_target(stmt.object_kind, stmt.span)?;
         if stmt.object_kind == ast::SchemaObjectKind::ExternalSchema {
-            crate::analyzer::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(
-                &stmt.name,
-            ))?;
+            super::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(&stmt.name))?;
         }
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),

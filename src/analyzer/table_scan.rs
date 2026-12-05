@@ -1,5 +1,5 @@
 use super::{
-    Analyzer, NamedColumn, Scope, TableNames, array, catalog_hit, create_function, join, name_strs,
+    Analyzer, NamedColumn, Scope, TableNames, array, catalog_hit, ddl, join, name_strs,
     range_variable_name,
 };
 use crate::ast;
@@ -37,7 +37,7 @@ impl Analyzer<'_> {
         let names = name_strs(path);
         let named_subquery = self.find_named_subquery(&names);
         let relation_argument = match names.as_slice() {
-            [only] => create_function::relation_argument(&self.function_arguments, only).cloned(),
+            [only] => ddl::function::relation_argument(&self.function_arguments, only).cloned(),
             _ => None,
         };
         let for_system_time_expr = if named_subquery.is_none() && relation_argument.is_none() {
@@ -157,9 +157,9 @@ impl Analyzer<'_> {
 
     fn scan_relation_argument(
         &mut self,
-        argument: &create_function::FunctionArgument,
+        argument: &ddl::function::FunctionArgument,
     ) -> (r::Scan, TableNames) {
-        let create_function::FunctionArgumentKind::Relation {
+        let ddl::function::FunctionArgumentKind::Relation {
             columns,
             is_value_table,
         } = &argument.kind
