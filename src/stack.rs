@@ -47,6 +47,7 @@ impl StackRoom {
     }
 }
 
+#[cold]
 pub(crate) fn out_of_stack_space_parsing() -> Error {
     Error::resource_exhausted(
         None,
@@ -54,6 +55,7 @@ pub(crate) fn out_of_stack_space_parsing() -> Error {
     )
 }
 
+#[cold]
 pub(crate) fn out_of_stack_space_resolving() -> Error {
     Error::resource_exhausted(
         None,

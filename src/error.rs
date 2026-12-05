@@ -251,8 +251,11 @@ macro_rules! analysis_kinds {
                 &[$((AnalysisKind::$variant, stringify!($constructor))),+];
         }
 
+        // The constructors are `#[cold]`: inlined, each of their hundreds of call sites copied
+        // the message allocation and the enum layout into the surrounding code.
         impl Error {
             $(
+                #[cold]
                 pub(crate) fn $constructor(span: Option<Span>, message: impl Into<String>) -> Error {
                     Error::analysis_of(AnalysisKind::$variant, span, message)
                 }
@@ -809,6 +812,7 @@ impl Error {
         caret_render_bytes(prefix.as_bytes(), self.message_bytes(), position, span, src)
     }
 
+    #[cold]
     pub(crate) fn parse(src: &str, span: Span, message: impl Into<String>) -> Error {
         Error::Parse {
             span,
@@ -819,6 +823,7 @@ impl Error {
         }
     }
 
+    #[cold]
     pub(crate) fn parse_bytes(src: &str, span: Span, message: Vec<u8>) -> Error {
         match String::from_utf8(message) {
             Ok(message) => Self::parse(src, span, message),
@@ -835,6 +840,7 @@ impl Error {
         }
     }
 
+    #[cold]
     pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl Into<String>) -> Error {
         Error::Parse {
             span,
@@ -845,6 +851,7 @@ impl Error {
         }
     }
 
+    #[cold]
     pub(crate) fn lex(src: &str, span: Span, message: impl Into<String>) -> Error {
         Error::Lex {
             span,
@@ -853,6 +860,7 @@ impl Error {
         }
     }
 
+    #[cold]
     pub(crate) fn analysis_of(
         kind: AnalysisKind,
         span: Option<Span>,
@@ -897,6 +905,7 @@ impl Error {
         self
     }
 
+    #[cold]
     pub(crate) fn unsupported(feature: impl Into<String>) -> Error {
         Error::Unsupported {
             feature: feature.into(),
