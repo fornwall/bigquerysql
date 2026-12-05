@@ -1,8 +1,9 @@
 use super::{
-    assert_service_replies, assert_unsupported, assert_upstream_replies, catalog, resolved,
+    ACCEPTED_OUTRIGHT, assert_service_replies, assert_unsupported, assert_upstream_replies,
+    catalog, err, resolved,
 };
-use bigquerysql::analyze;
 use bigquerysql::resolved as r;
+use bigquerysql::{AnalysisKind, analyze};
 
 #[test]
 fn a_set_operation_resolves_into_one_scan_with_an_item_per_branch() {
@@ -188,14 +189,57 @@ fn by_name_set_operation_rejections_match_upstream() {
 }
 
 #[test]
+fn except_all_and_intersect_all_are_refused_unpositioned() {
+    assert_service_replies(&[
+        (
+            "SELECT 1 EXCEPT ALL SELECT 2",
+            "EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.",
+        ),
+        (
+            "SELECT 1 INTERSECT ALL SELECT 2",
+            "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.",
+        ),
+        ("SELECT 1 UNION ALL SELECT 2", ACCEPTED_OUTRIGHT),
+        ("SELECT 1 EXCEPT DISTINCT SELECT 2", ACCEPTED_OUTRIGHT),
+        ("SELECT 1 INTERSECT DISTINCT SELECT 2", ACCEPTED_OUTRIGHT),
+    ]);
+    for sql in [
+        "SELECT 1 EXCEPT ALL SELECT 2",
+        "SELECT 1 INTERSECT ALL SELECT 2",
+    ] {
+        assert_eq!(
+            err(sql).analysis_kind(),
+            Some(AnalysisKind::FeatureNotEnabled)
+        );
+    }
+}
+
+#[test]
+fn an_except_all_reports_its_inputs_errors_first() {
+    assert_upstream_replies(&[
+        (
+            "SELECT 1 EXCEPT ALL SELECT 'a'",
+            "ERROR: Column 1 in EXCEPT ALL has incompatible types: INT64, STRING [at 1:21]",
+        ),
+        (
+            "SELECT 1 EXCEPT ALL SELECT 2, 3",
+            "ERROR: Queries in EXCEPT ALL have mismatched column count; query 1 has 1 column, \
+             query 2 has 2 columns [at 1:21]",
+        ),
+        (
+            "SELECT 1 EXCEPT ALL SELECT 2 ORDER BY nonesuch",
+            "ERROR: Unrecognized name: nonesuch [at 1:39]",
+        ),
+    ]);
+}
+
+#[test]
 fn corresponding_unpack_lists_remain_unported() {
     assert_unsupported(&["SELECT 1 AS a UNION ALL CORRESPONDING BY (**a) SELECT 2 AS a"]);
 }
 
 #[test]
 fn select_as_a_type_name_is_refused_where_the_type_is_not_a_struct() {
-    // both sentences are the live service's, dry-run 2026-07-31: `SELECT AS TestStruct 1 AS key`
-    // and `SELECT AS int64 1`
     assert_service_replies(&[
         (
             "SELECT AS MyProto x FROM t",

@@ -41,13 +41,10 @@ fn a_pseudo_column_is_refused_wherever_the_star_list_is_what_is_read() {
     ]);
 }
 
+// A pseudo-column named as a USING key survives on neither side, and the key's own output column
+// is an ordinary one that leads the star list, as `_PARTITIONTIME` does at BigQuery.
 #[test]
 fn a_using_key_hides_the_pseudo_column_it_names_on_both_sides_of_the_join() {
-    let why = "the USING exclusion set is applied to the lhs merge and the rhs merge alike, so \
-               a pseudo-column whose name is a USING key survives on neither side and the key's \
-               own output column is an ordinary one. Real BigQuery agrees on its own \
-               pseudo-columns: `SELECT _PARTITIONTIME FROM t x JOIN t y USING (_PARTITIONTIME)` \
-               is accepted on every join type.";
     assert_eq!(
         resolved(
             "SELECT * FROM PassthroughTableWithPseudoColumn x \
@@ -68,12 +65,8 @@ QueryStmt
         TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn.b#1, PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[0, 1]
       right:
         TableScan(PassthroughTableWithPseudoColumn AS y) [PassthroughTableWithPseudoColumn.b#3, PassthroughTableWithPseudoColumn._PSEUDO#4] column_index_list=[0, 1]",
-        "a pseudo-column is invisible to a star, but the USING key's output column is not one \
-         and leads the star list. `SELECT _PARTITIONTIME FROM (SELECT * FROM t x JOIN t y \
-         USING (_PARTITIONTIME)) s` is accepted where `SELECT _PARTITIONTIME FROM (SELECT * \
-         FROM t x) s` answers `Unrecognized name: _PARTITIONTIME at [1:8]`, dry runs \
-         2026-07-31. {why}"
     );
+    // An array scan resolves its USING separately; the element's range variable must not win.
     assert_eq!(
         resolved(
             "SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x \
@@ -89,35 +82,24 @@ QueryStmt
       element: _PSEUDO#3 := Literal(Array([Int64(1)])) [ARRAY<INT64>]
       join_expr: $equal(ColumnRef(PassthroughTableWithPseudoColumn._PSEUDO#2) [INT64], ColumnRef($array._PSEUDO#3) [INT64]) [BOOL]
       TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]",
-        "the array path resolves its own USING through `resolve_array_using`, a second call \
-         site no other assertion here reaches: without the range-variable exclusion the array \
-         element's range variable `_PSEUDO` wins this lookup, and without the pseudo-column \
-         one the name is ambiguous. The service runs the same shape (`… JOIN \
-         UNNEST([TIMESTAMP '2020-01-01']) AS _PARTITIONTIME USING (_PARTITIONTIME)`, accepted \
-         outright, dry run 2026-07-31). {why}"
     );
-    for (sql, expected, control) in [
+    // Only a listed USING name is excluded; other pseudo-columns still merge.
+    assert_upstream_replies(&[
         (
             "SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x \
              JOIN PassthroughTableWithPseudoColumn y USING (b)",
             "ERROR: Column name _PSEUDO is ambiguous [at 1:8]",
-            "only a listed USING name is excluded; both sides' `_PSEUDO` still merge. The \
-             service answers this sentence for `USING (a)`, dry run 2026-07-31",
         ),
         (
             "SELECT Key, Value FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)",
             "ERROR: Column name Value is ambiguous [at 1:13]",
-            "the excluded key resolves and the position moves to the next pseudo-column",
         ),
         (
             "SELECT RepeatedValue FROM AllPseudoColumnsWithRepeated x \
              JOIN AllPseudoColumnsWithRepeated y USING (Key)",
             "ERROR: Column name RepeatedValue is ambiguous [at 1:8]",
-            "the same on an ARRAY-typed pseudo-column",
         ),
-    ] {
-        assert_eq!(err(sql).upstream_string(), expected, "{control}. {why}");
-    }
+    ]);
 }
 
 #[test]

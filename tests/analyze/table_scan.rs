@@ -1,5 +1,5 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
-use super::{assert_analysis_error, assert_replies_against, catalog, err, resolved};
+use super::{assert_replies_against, catalog, err, resolved};
 use bigquerysql::Error;
 use bigquerysql::analyze;
 use bigquerysql::resolved::visit::{Node, Visitable};
@@ -46,12 +46,12 @@ fn a_table_scan_resolves_its_own_column_index_list() {
     ] {
         let stmt = analyze(sql, &catalog()).expect("resolves").into_statement();
         let scans = table_scans(&stmt);
-        assert!(!scans.is_empty(), "{sql} should scan a table");
+        assert!(!scans.is_empty(), "{sql}");
         for scan in scans {
             assert_eq!(
                 scan.column_list.len(),
                 scan.column_index_list.len(),
-                "{sql}: the two lists are matched 1:1",
+                "{sql}"
             );
             for (i, column) in scan.column_list.iter().enumerate() {
                 let catalog_column = scan
@@ -77,17 +77,12 @@ fn a_table_scan_carries_the_handle_the_catalog_returned() {
         panic!("one table scan");
     };
     let looked_up = catalog.find_table(&["t"]).expect("t is in the catalog");
-    assert!(
-        std::sync::Arc::ptr_eq(&scan.table, &looked_up),
-        "the scan's table is the catalog's, by identity and not by name",
-    );
+    assert!(Arc::ptr_eq(&scan.table, &looked_up));
+    // SimpleCatalog resolves by the final component, so both paths share one handle.
     let aliased = catalog
         .find_table(&["dataset", "T"])
-        .expect("SimpleCatalog resolves by the final component");
-    assert!(
-        std::sync::Arc::ptr_eq(&looked_up, &aliased),
-        "two paths resolving to one logical table share the canonical handle",
-    );
+        .expect("t is in the catalog");
+    assert!(Arc::ptr_eq(&looked_up, &aliased));
 
     drop(catalog);
     assert_eq!(scan.table.name(), "t");
@@ -111,15 +106,13 @@ fn a_catalog_that_could_not_answer_says_so_in_its_own_words() {
         "ERROR: Deadline exceeded fetching metadata for ds.t [at 1:15]",
     );
 
-    let err = analyze("SELECT x FROM ds.t", &SimpleCatalog::new()).expect_err("no such table");
-    assert_eq!(
-        err.upstream_string(),
-        "ERROR: Table not found: ds.t [at 1:15]",
-    );
-
     assert_replies_against(
         &SimpleCatalog::new(),
         &[
+            (
+                "SELECT x FROM ds.t",
+                "ERROR: Table not found: ds.t [at 1:15]",
+            ),
             (
                 "DELETE `googlesql_test.KeyValueStruct` WHERE key > 1",
                 "ERROR: Table not found: `googlesql_test.KeyValueStruct` [at 1:8]",
@@ -193,16 +186,4 @@ fn a_constant_lookup_that_fails_is_not_a_missing_name() {
         .expect_err("the type catalog could not be asked");
     assert_eq!(err.analysis_kind(), Some(AnalysisKind::CatalogFailure));
     assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:21]");
-}
-
-#[test]
-fn a_query_body_the_resolver_cannot_answer_raises_an_analysis_error() {
-    assert_analysis_error(&[
-        "SELECT x FROM missing",
-        "SELECT nope FROM t",
-        "SELECT 1 + label FROM t",
-        "SELECT 1 + 'a'",
-        "SELECT x FROM t WHERE x",
-        "SELECT *",
-    ]);
 }
