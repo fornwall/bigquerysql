@@ -39,6 +39,8 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+# Named for smallquery, where this tool started: the replies already in it were
+# paid for, and smallquery's scripts read the same file.
 DEFAULT_CACHE = pathlib.Path.home() / ".cache/smallquery-bq-oracle/replies.jsonl"
 DEFAULT_PROJECT = "bigquerytest-503519"
 PROJECT = DEFAULT_PROJECT
@@ -440,7 +442,7 @@ def post(token, sql, dry, default_dataset):
                     f"{json.dumps(errors)}. Inspect the job's final status; no result was cached."
                 )
             rows = [
-                [None if cell.get("v") is None else cell["v"] for cell in row.get("f", [])]
+                [cell.get("v") for cell in row.get("f", [])]
                 for row in payload.get("rows", [])
             ]
             return None, rows, payload.get("numDmlAffectedRows")
