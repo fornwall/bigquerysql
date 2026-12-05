@@ -97,7 +97,7 @@ fn every_excused_case_is_accounted_for_by_bucket() {
          against BigQuery evidence before updating OVERRIDE_CENSUS.\n\
          This count check cannot detect cases exchanged between buckets without changing \
          their sizes. Inspect bucket membership with:\n  \
-         PARSER_GOLDEN_BY_BUCKET=<substring of the excuse> cargo run -p smallquery-compliance\n  \
+         PARSER_GOLDEN_BY_BUCKET=<substring of the excuse> cargo run -p bigquerysql-compliance\n  \
          (add PARSER_GOLDEN_BY_BUCKET_LIMIT=0 for a bucket larger than 20.)",
     );
 }
@@ -248,7 +248,7 @@ fn bigquery_verified_ledger_is_evidence() {
             "{blocking} row(s) in {} were left in place: a row whose verdict does not follow from \
              its evidence, or whose verdict is an account-level reply, is not spent — it has to go \
              back to the service. Re-probe it with a bare `<key>\\t<sql>` line through \
-             scripts/verify_with_bigquery.py.\n{}",
+             compliance/scripts/verify_with_bigquery.py.\n{}",
             parser::expectations::VERIFIED_PATH,
             defects.join("\n"),
         );
@@ -258,10 +258,10 @@ fn bigquery_verified_ledger_is_evidence() {
         defects.is_empty(),
         "{} defect(s) in {}:\n{}\n\n\
          Add a row only through the verifier: \
-         PARSER_GOLDEN_VERIFY_SQL=<path> cargo run -p smallquery-compliance, then \
-         scripts/verify_with_bigquery.py <path>, then \
-         cargo run -p smallquery-compliance -- --update.\n\
-         Drop spent rows with PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo test -p smallquery-compliance \
+         PARSER_GOLDEN_VERIFY_SQL=<path> cargo run -p bigquerysql-compliance, then \
+         compliance/scripts/verify_with_bigquery.py <path>, then \
+         cargo run -p bigquerysql-compliance -- --update.\n\
+         Drop spent rows with PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo test -p bigquerysql-compliance \
          --test status bigquery_verified_ledger_is_evidence, and say in the commit message what \
          went and why (it prints every row it drops). A row that is not merely spent it will not \
          drop.",
@@ -277,8 +277,13 @@ fn the_overrides_header_is_the_one_its_generator_writes() {
         parser::expectations::read_overrides_header(),
         parser::expectations::OVERRIDES_HEADER,
         "the committed header of {} differs from OVERRIDES_HEADER. Regenerate with \
-         `cargo run -p smallquery-compliance -- --update`; only the source constant is edited.",
+         `{}`; only the source constant is edited.",
         parser::expectations::OVERRIDES_PATH,
+        parser::TIER.update_command,
+    );
+    assert!(
+        parser::expectations::OVERRIDES_HEADER.contains(parser::TIER.update_command),
+        "OVERRIDES_HEADER must name the command that writes the file",
     );
 }
 
@@ -296,9 +301,9 @@ fn the_tree_ledger_is_evidence() {
             "  the committed `{}` line is not the question being asked now.\n{}    \
              Every row below was recorded under the committed spec, so they are answers about a \
              feature set `src/feature.rs` no longer describes. Re-record them:\n    \
-             PARSER_GOLDEN_TREE_SQL=<path> cargo run -p smallquery-compliance, then \
-             scripts/ask_googlesql_frontend.py <path>, then \
-             cargo run -p smallquery-compliance -- --update.",
+             PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance, then \
+             compliance/scripts/ask_googlesql_frontend.py <path>, then \
+             cargo run -p bigquerysql-compliance -- --update.",
             parser::expectations::REQUEST_HEADER.trim_end(),
             parser::report::spec_difference(&header, &want),
         )),
@@ -360,9 +365,9 @@ fn the_tree_ledger_is_evidence() {
         defects.is_empty(),
         "{} defect(s) in {}:\n{}\n\n\
          Add or re-record rows only through the tool: \
-         PARSER_GOLDEN_TREE_SQL=<path> cargo run -p smallquery-compliance, then \
-         scripts/ask_googlesql_frontend.py <path>, then \
-         cargo run -p smallquery-compliance -- --update. \
+         PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance, then \
+         compliance/scripts/ask_googlesql_frontend.py <path>, then \
+         cargo run -p bigquerysql-compliance -- --update. \
          A spent row is deleted by removing its line — googlesql-frontend is local and free, so \
          nothing is lost that a re-run cannot recreate.",
         defects.len(),

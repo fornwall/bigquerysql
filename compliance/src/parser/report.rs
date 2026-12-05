@@ -138,9 +138,9 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         crate::parser::expectations::TREE_UNASKED,
         "FAIL: BigQuery accepts the input, but no reference tree has been recorded.\n  \
          Record trees with googlesql-frontend on PATH:\n  \
-         PARSER_GOLDEN_TREE_SQL=<path> cargo run -p smallquery-compliance\n  \
-         python3 crates/smallquery-compliance/scripts/ask_googlesql_frontend.py <path> --merge\n  \
-         cargo run -p smallquery-compliance -- --update\n  \
+         PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance\n  \
+         python3 compliance/scripts/ask_googlesql_frontend.py <path> --merge\n  \
+         cargo run -p bigquerysql-compliance -- --update\n  \
          By override reason:",
     );
     self_judged(
@@ -283,9 +283,9 @@ pub fn drift(run: &Run) -> Option<String> {
         ));
         keys(&mut message, &vanished, '-');
     }
-    message.push_str(
-        "\nIf this is the intended change, regenerate the committed files:\n  \
-         cargo run -p smallquery-compliance -- --update\n",
-    );
+    message.push_str(&format!(
+        "\nIf this is the intended change, regenerate the committed files:\n  {}\n",
+        crate::UPDATE_COMMAND,
+    ));
     Some(message)
 }

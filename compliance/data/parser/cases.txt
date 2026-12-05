@@ -10,7 +10,7 @@
 # passing is as much a change to review as one that stops — and so does a
 # new reason under an unchanged status. Regenerate with:
 #
-#   cargo run -p smallquery-compliance -- --update
+#   cargo run -p bigquerysql-compliance -- --update
 #
 # Three reason prefixes mark a row a person wrote:
 #

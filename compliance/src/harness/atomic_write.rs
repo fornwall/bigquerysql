@@ -23,7 +23,7 @@ fn write_before_rename(
         ));
     }
     let mut builder = tempfile::Builder::new();
-    builder.prefix(".smallquery-");
+    builder.prefix(".bigquerysql-compliance-");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
