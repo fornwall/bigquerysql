@@ -234,26 +234,17 @@ pub struct Statement {
     pub span: Span,
 }
 
-macro_rules! statement_kind_field {
-    (boxed $ty:ident) => { Box<$ty> };
-    (inline $ty:ident) => { $ty };
-}
-
-macro_rules! statement_kind_node {
-    (boxed $node:ident) => {
-        Box::new($node)
-    };
-    (inline $node:ident) => {
-        $node
-    };
-}
-
 macro_rules! statement_kinds {
+    (@field boxed $ty:ident) => { Box<$ty> };
+    (@field inline $ty:ident) => { $ty };
+    (@node boxed $node:ident) => { Box::new($node) };
+    (@node inline $node:ident) => { $node };
+
     ($($variant:ident: $mode:ident $ty:ident => $name:literal,)+) => {
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum StatementKind {
             Hinted(Box<HintedStatement>),
-            $($variant(statement_kind_field!($mode $ty)),)+
+            $($variant(statement_kinds!(@field $mode $ty)),)+
         }
 
         impl Dump for Statement {
@@ -288,7 +279,7 @@ macro_rules! statement_kinds {
                 fn from(node: $ty) -> Self {
                     Statement {
                         span: node.span,
-                        kind: StatementKind::$variant(statement_kind_node!($mode node)),
+                        kind: StatementKind::$variant(statement_kinds!(@node $mode node)),
                     }
                 }
             }
