@@ -1,6 +1,7 @@
 use super::alter::if_exists_label;
-use super::dump::{Dump, Dumper, dump_create_node, node};
-use super::{AlterAction, AlterActionList, Expr, Identifier, PathExpression};
+use super::create::create_statement_label;
+use super::dump::{Dump, Dumper, node};
+use super::{AlterAction, AlterActionList, CreateScope, Expr, Identifier, PathExpression};
 use crate::error::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -15,12 +16,23 @@ pub struct CreateRowAccessPolicyStatement {
     pub span: Span,
 }
 
-dump_create_node!(CreateRowAccessPolicyStatement scope: Default {
-    !target,
-    ?grant_to,
-    !filter_using,
-    ?name,
-});
+impl Dump for CreateRowAccessPolicyStatement {
+    fn dump(&self, d: &mut Dumper) {
+        let label = create_statement_label(
+            "CreateRowAccessPolicyStatement",
+            CreateScope::Default,
+            self.is_or_replace,
+            self.is_if_not_exists,
+        );
+        d.line(&label, self.span);
+        d.child(|d| {
+            self.target.dump(d);
+            d.opt(self.grant_to.as_ref());
+            self.filter_using.dump(d);
+            d.opt(self.name.as_ref());
+        });
+    }
+}
 
 node!(AlterRowAccessPolicyStatement
     label: |n| if_exists_label("AlterRowAccessPolicyStatement", n.is_if_exists),

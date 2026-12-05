@@ -22,56 +22,6 @@ fn dump_with(node: &dyn Dump, src: &str, snippets: bool) -> String {
     d.out
 }
 
-macro_rules! dump_node {
-    ($ty:ident as $label:literal { $($slots:tt)* }) => {
-        $crate::ast::dump::dump_node!(@node $ty, $label, $($slots)*);
-    };
-    ($ty:ident { $($slots:tt)* }) => {
-        $crate::ast::dump::dump_node!(@node $ty, stringify!($ty), $($slots)*);
-    };
-    ($ty:ident label: |$node:ident| $label:expr, { $(,)? }) => {
-        impl Dump for $ty {
-            fn dump(&self, d: &mut Dumper) {
-                let $node = self;
-                d.line(&$label, self.span);
-            }
-        }
-    };
-    ($ty:ident label: |$node:ident| $label:expr, { $($mode:tt $field:ident),+ $(,)? }) => {
-        impl Dump for $ty {
-            fn dump(&self, d: &mut Dumper) {
-                let $node = self;
-                d.line(&$label, self.span);
-                d.child(|d| {
-                    $($crate::ast::dump::dump_node!(@slot d, $mode self.$field);)+
-                });
-            }
-        }
-    };
-    (@node $ty:ident, $label:expr,) => {
-        impl Dump for $ty {
-            fn dump(&self, d: &mut Dumper) {
-                d.line($label, self.span);
-            }
-        }
-    };
-    (@node $ty:ident, $label:expr, $($mode:tt $field:ident),+ $(,)?) => {
-        impl Dump for $ty {
-            fn dump(&self, d: &mut Dumper) {
-                d.line($label, self.span);
-                d.child(|d| {
-                    $($crate::ast::dump::dump_node!(@slot d, $mode self.$field);)+
-                });
-            }
-        }
-    };
-    (@slot $d:ident, ! $child:expr) => { $child.dump($d) };
-    (@slot $d:ident, ? $child:expr) => { $d.opt($child.as_ref()) };
-    (@slot $d:ident, .. $children:expr) => { $d.each(&$children) };
-}
-
-pub(crate) use dump_node;
-
 macro_rules! node {
     (enum $ty:ident { $($body:tt)* }) => {
         $crate::ast::dump::node!(@variants $ty [] $($body)* ,);
@@ -199,21 +149,48 @@ macro_rules! node {
         }
     };
 
-    (@dump $ty:ident [] [$($slot:tt)*]) => {
-        $crate::ast::dump::dump_node!($ty { $($slot)* });
+    (@dump $ty:ident [] $slots:tt) => {
+        $crate::ast::dump::node!(@dump_impl $ty |_node| stringify!($ty), $slots);
     };
-    (@dump $ty:ident [as $label:literal] [$($slot:tt)*]) => {
-        $crate::ast::dump::dump_node!($ty as $label { $($slot)* });
+    (@dump $ty:ident [as $label:literal] $slots:tt) => {
+        $crate::ast::dump::node!(@dump_impl $ty |_node| $label, $slots);
     };
-    (@dump $ty:ident [label $n:ident $label:expr] [$($slot:tt)*]) => {
-        $crate::ast::dump::dump_node!($ty label: |$n| $label, { $($slot)* });
+    (@dump $ty:ident [label $n:ident $label:expr] $slots:tt) => {
+        $crate::ast::dump::node!(@dump_impl $ty |$n| $label, $slots);
     };
-    (@dump $ty:ident [create] [$($slot:tt)*]) => {
-        $crate::ast::dump::dump_create_node!($ty { $($slot)* });
+    (@dump $ty:ident [create] $slots:tt) => {
+        $crate::ast::dump::node!(@dump_impl $ty |node| $crate::ast::create::create_statement_label(
+            stringify!($ty), node.scope, node.is_or_replace, node.is_if_not_exists,
+        ), $slots);
     };
-    (@dump $ty:ident [create $scope:ident] [$($slot:tt)*]) => {
-        $crate::ast::dump::dump_create_node!($ty scope: $scope { $($slot)* });
+    (@dump $ty:ident [create $scope:ident] $slots:tt) => {
+        $crate::ast::dump::node!(@dump_impl $ty |node| $crate::ast::create::create_statement_label(
+            stringify!($ty), $crate::ast::CreateScope::$scope, node.is_or_replace,
+            node.is_if_not_exists,
+        ), $slots);
     };
+    (@dump_impl $ty:ident |$n:ident| $label:expr, []) => {
+        impl Dump for $ty {
+            fn dump(&self, d: &mut Dumper) {
+                let $n = self;
+                d.line(&$label, self.span);
+            }
+        }
+    };
+    (@dump_impl $ty:ident |$n:ident| $label:expr, [$($mode:tt $field:ident,)+]) => {
+        impl Dump for $ty {
+            fn dump(&self, d: &mut Dumper) {
+                let $n = self;
+                d.line(&$label, self.span);
+                d.child(|d| {
+                    $($crate::ast::dump::node!(@slot d, $mode self.$field);)+
+                });
+            }
+        }
+    };
+    (@slot $d:ident, ! $child:expr) => { $child.dump($d) };
+    (@slot $d:ident, ? $child:expr) => { $d.opt($child.as_ref()) };
+    (@slot $d:ident, .. $children:expr) => { $d.each(&$children) };
 
     (@visit $ty:ident [$(($kind:ident $f:ident $t:tt))*]) => {
         impl<'a> $crate::ast::visit::Children<'a> for &'a $ty {
@@ -291,35 +268,6 @@ macro_rules! affixed_labels {
 }
 
 pub(crate) use affixed_labels;
-
-macro_rules! dump_create_node {
-    ($ty:ident scope: $scope:ident { $($slots:tt)* }) => {
-        $crate::ast::dump::dump_create_node!(
-            @node $ty, |_: &$ty| $crate::ast::CreateScope::$scope, $($slots)*
-        );
-    };
-    ($ty:ident { $($slots:tt)* }) => {
-        $crate::ast::dump::dump_create_node!(@node $ty, |n: &$ty| n.scope, $($slots)*);
-    };
-    (@node $ty:ident, $scope:expr, $($mode:tt $field:ident),+ $(,)?) => {
-        impl Dump for $ty {
-            fn dump(&self, d: &mut Dumper) {
-                let label = $crate::ast::create::create_statement_label(
-                    stringify!($ty),
-                    ($scope)(self),
-                    self.is_or_replace,
-                    self.is_if_not_exists,
-                );
-                d.line(&label, self.span);
-                d.child(|d| {
-                    $($crate::ast::dump::dump_node!(@slot d, $mode self.$field);)+
-                });
-            }
-        }
-    };
-}
-
-pub(crate) use dump_create_node;
 
 macro_rules! dump_delegating {
     ($ty:ident { $($variant:ident),+ $(,)? }) => {
