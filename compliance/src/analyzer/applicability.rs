@@ -1,4 +1,4 @@
-use crate::analyzer::corpus::{Case, Expected, ProductMode};
+use crate::analyzer::corpus::{Case, Expected, ProductMode, split_position};
 use crate::analyzer::outcome::{Evaluation, Reason};
 use crate::feature::LanguageFeature;
 use crate::harness::word::uses_word;
@@ -83,7 +83,7 @@ pub fn product_mode_bigquery_lacks(case: &Case, evaluation: &Evaluation) -> Opti
 /// Both products fold a unary minus into the literal it negates, so a refusal of a negated
 /// literal is a port regression whatever the recording.
 fn an_integer_literal_only_internal_reads(case: &Case, evaluation: &Evaluation) -> Option<String> {
-    let (ours, position) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, position) = split_position(evaluation.actual.trim_end());
     let position = position?;
     let literal = ours
         .strip_prefix("ERROR: Invalid integer literal: ")
@@ -97,8 +97,8 @@ fn an_integer_literal_only_internal_reads(case: &Case, evaluation: &Evaluation) 
     };
     let above_int64 = value.is_some_and(|value| value > i64::MAX.unsigned_abs());
     (above_int64
-        && recording_refuses_no_earlier_than(evaluation, Some(&position))
-        && !a_unary_minus_may_negate_the_literal_at(case, &position))
+        && recording_refuses_no_earlier_than(evaluation, Some(position))
+        && !a_unary_minus_may_negate_the_literal_at(case, position))
     .then(|| literal.to_string())
 }
 
@@ -161,15 +161,14 @@ pub fn reserved_keyword_bigquery_lacks(case: &Case) -> Option<String> {
 /// The sentence this port answered with, `ERROR: ` stripped, and whether it
 /// carried a position. Which of the two a rule requires is the rule's whole
 /// claim about BigQuery, so it is stated rather than left to a bare `?`.
-fn our_refusal_with_position(evaluation: &Evaluation) -> Option<(String, Option<String>)> {
-    let (sentence, position) =
-        crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
-    Some((sentence.strip_prefix("ERROR: ")?.to_owned(), position))
+fn our_refusal_with_position(evaluation: &Evaluation) -> Option<(&str, Option<&str>)> {
+    let (sentence, position) = split_position(evaluation.actual.trim_end());
+    Some((sentence.strip_prefix("ERROR: ")?, position))
 }
 
-fn our_refusal(evaluation: &Evaluation, want: RefusalPosition) -> Option<String> {
+fn our_refusal(evaluation: &Evaluation, want: RefusalPosition) -> Option<&str> {
     let (ours, position) = our_refusal_with_position(evaluation)?;
-    want.admits(position.as_deref()).then_some(ours)
+    want.admits(position).then_some(ours)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,7 +200,7 @@ impl Recorded {
                     || recorded_error_no_earlier_than(recorded, our_position)
             }
             Recorded::GraphWideDynamicLabelError => {
-                let (sentence, _) = crate::analyzer::corpus::split_position(recorded.trim_end());
+                let (sentence, _) = split_position(recorded.trim_end());
                 sentence.strip_prefix("ERROR: ").is_some_and(|sentence| {
                     GRAPH_WIDE_DYNAMIC_LABEL_ERRORS
                         .iter()
@@ -213,7 +212,7 @@ impl Recorded {
                     || Recorded::ErrorLike(patterns).admits(recorded, our_position)
             }
             Recorded::ErrorLike(patterns) => {
-                let (sentence, _) = crate::analyzer::corpus::split_position(recorded.trim_end());
+                let (sentence, _) = split_position(recorded.trim_end());
                 sentence.strip_prefix("ERROR: ").is_some_and(|sentence| {
                     patterns
                         .iter()
@@ -228,10 +227,10 @@ impl Recorded {
 }
 
 fn recorded_error_no_earlier_than(recorded: &str, our_position: Option<&str>) -> bool {
-    let (sentence, recorded_at) = crate::analyzer::corpus::split_position(recorded.trim_end());
+    let (sentence, recorded_at) = split_position(recorded.trim_end());
     sentence.starts_with("ERROR: ")
         && matches!(
-            (line_and_column(recorded_at.as_deref()), line_and_column(our_position)),
+            (line_and_column(recorded_at), line_and_column(our_position)),
             (Some(theirs), Some(ours)) if theirs >= ours
         )
 }
@@ -744,7 +743,7 @@ pub fn graph_ddl_refusal_precedes_annotation_context(case: &Case, evaluation: &E
         && our_refusal(evaluation, RefusalPosition::Positioned).is_some_and(|ours| {
             GRAPH_DDL_REFUSALS
                 .iter()
-                .any(|parts| matches_pattern(parts, &ours))
+                .any(|parts| matches_pattern(parts, ours))
         })
         && measured_refusal(evaluation).is_some()
 }
@@ -785,14 +784,12 @@ fn matches_pattern(parts: &[&str], sentence: &str) -> bool {
 pub fn measured_refusal(evaluation: &Evaluation) -> Option<String> {
     let (ours, position) = our_refusal_with_position(evaluation)?;
     let refusal = MEASURED_REFUSALS.iter().find(|refusal| {
-        refusal.position.admits(position.as_deref())
-            && refusal
-                .recorded
-                .admits(&evaluation.expected, position.as_deref())
+        refusal.position.admits(position)
+            && refusal.recorded.admits(&evaluation.expected, position)
             && refusal
                 .patterns
                 .iter()
-                .any(|parts| matches_pattern(parts, &ours))
+                .any(|parts| matches_pattern(parts, ours))
     })?;
     Some(format!(
         "we answered with the service's own refusal — {ours} — {}",
@@ -841,10 +838,8 @@ const UNPIVOT_CORRELATION_UPSTREAM_SENTENCE: &str =
     "ERROR: Correlated column references in UNPIVOT IN clause are not allowed";
 
 pub fn unpivot_correlation_wording_bigquery_keeps(evaluation: &Evaluation) -> Option<String> {
-    let (ours, our_position) =
-        crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
-    let (recorded, recorded_position) =
-        crate::analyzer::corpus::split_position(evaluation.expected.trim_end());
+    let (ours, our_position) = split_position(evaluation.actual.trim_end());
+    let (recorded, recorded_position) = split_position(evaluation.expected.trim_end());
     (ours == UNPIVOT_CORRELATION_BIGQUERY_SENTENCE
         && recorded == UNPIVOT_CORRELATION_UPSTREAM_SENTENCE
         && our_position.is_some()
@@ -984,7 +979,7 @@ pub fn recorded_module_context_refusal(case: &Case, evaluation: &Evaluation) -> 
     {
         return None;
     }
-    let (recorded, _) = crate::analyzer::corpus::split_position(&evaluation.expected);
+    let (recorded, _) = split_position(&evaluation.expected);
     let recorded = recorded.strip_prefix("ERROR: ")?;
     let refusal =
         REFUSALS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE
@@ -1033,7 +1028,7 @@ pub fn vector_configuration_bigquery_lacks(case: &Case, evaluation: &Evaluation)
     if feature.enabled() || !case.config.features.contains(&feature) {
         return None;
     }
-    let (sentence, position) = crate::analyzer::corpus::split_position(&evaluation.actual);
+    let (sentence, position) = split_position(&evaluation.actual);
     let refusal = sentence.strip_prefix("ERROR: ")?;
     (position.is_some() && feature.info().is_analyzer_gate_error(refusal))
         .then(|| feature.info().note.to_string())
@@ -1043,14 +1038,14 @@ pub fn gate_error_for_a_feature_bigquery_lacks(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
-    let (ours, position) = crate::analyzer::corpus::split_position(&evaluation.actual);
-    let ours = ours.strip_prefix("ERROR: ")?.to_string();
-    let sentence = ours.strip_prefix("Syntax error: ").unwrap_or(&ours);
+    let (ours, position) = split_position(&evaluation.actual);
+    let ours = ours.strip_prefix("ERROR: ")?;
+    let sentence = ours.strip_prefix("Syntax error: ").unwrap_or(ours);
     let feature = features_bigquery_lacks(case).into_iter().find(|f| {
         let info = f.info();
         info.analyzer_gate_errors
             .iter()
-            .any(|gate| is_the_gate_refusal(gate, &ours, position.is_some()))
+            .any(|gate| is_the_gate_refusal(gate, ours, position.is_some()))
             || info
                 .gate_errors
                 .iter()
@@ -1132,9 +1127,9 @@ fn feature_leaving_out_the_name_we_refuse(
     evaluation: &Evaluation,
     features: Vec<LanguageFeature>,
 ) -> Option<LanguageFeature> {
-    let (ours, position) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, position) = split_position(evaluation.actual.trim_end());
     let ours = ours.strip_prefix("ERROR: ")?;
-    if !recording_refuses_no_earlier_than(evaluation, position.as_deref())
+    if !recording_refuses_no_earlier_than(evaluation, position)
         || bigquery_refuses_the_model_before_its_query(case)
     {
         return None;
@@ -1171,15 +1166,11 @@ fn bigquery_refuses_the_model_before_its_query(case: &Case) -> bool {
 }
 
 fn recording_refuses_no_earlier_than(evaluation: &Evaluation, ours_at: Option<&str>) -> bool {
-    let (recorded, recorded_at) =
-        crate::analyzer::corpus::split_position(evaluation.expected.trim_end());
+    let (recorded, recorded_at) = split_position(evaluation.expected.trim_end());
     if !recorded.starts_with("ERROR: ") {
         return true;
     }
-    match (
-        line_and_column(recorded_at.as_deref()),
-        line_and_column(ours_at),
-    ) {
+    match (line_and_column(recorded_at), line_and_column(ours_at)) {
         (Some(recorded), Some(ours)) => recorded >= ours,
         _ => false,
     }
@@ -1192,7 +1183,7 @@ pub fn recorded_error_of_a_feature_bigquery_lacks(
     if evaluation.actual != crate::analyzer::outcome::RESOLVED_SUCCESSFULLY {
         return None;
     }
-    let (recorded, _) = crate::analyzer::corpus::split_position(&evaluation.expected);
+    let (recorded, _) = split_position(&evaluation.expected);
     let recorded = recorded.strip_prefix("ERROR: ")?;
     let feature = features_bigquery_lacks(case)
         .into_iter()
@@ -1220,7 +1211,7 @@ pub fn lateral_reference_bigquery_lacks(case: &Case, evaluation: &Evaluation) ->
         return None;
     }
     let (ours, position) = our_refusal_with_position(evaluation)?;
-    let (line, column) = line_and_column(position.as_deref())?;
+    let (line, column) = line_and_column(position)?;
     let offset = bigquerysql::Position { line, column }.byte_offset(&case.sql)?;
     let statement = bigquerysql::parse(&case.sql).ok()?;
     let referenced = Node::Statement(&statement)
@@ -1502,7 +1493,7 @@ pub fn multilevel_rewrite_bigquery_refuses(evaluation: &Evaluation) -> Option<St
         return None;
     }
     let ours = our_refusal(evaluation, RefusalPosition::Unpositioned)?;
-    let measured = match ours.as_str() {
+    let measured = match ours {
         "Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior"
         | "Multi-level aggregation not supported in STRING_AGG with ORDER BY"
         | "Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE." => {
@@ -1536,7 +1527,7 @@ pub fn braced_constructor_bigquery_refuses(case: &Case, evaluation: &Evaluation)
     if evaluation.expected.starts_with("ERROR: ") {
         return None;
     }
-    let (ours, position) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, position) = split_position(evaluation.actual.trim_end());
     if ours != "ERROR: Braced constructors are not supported" {
         return None;
     }
@@ -1593,7 +1584,7 @@ pub fn map_expression_type_bigquery_refuses(
     if evaluation.expected.starts_with("ERROR: ") {
         return None;
     }
-    let (ours, position) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, position) = split_position(evaluation.actual.trim_end());
     if ours != "ERROR: MAP datatype is not supported" {
         return None;
     }
@@ -1621,7 +1612,7 @@ pub fn map_expression_type_bigquery_refuses(
 }
 
 pub fn plain_create_index_bigquery_refuses(case: &Case, evaluation: &Evaluation) -> Option<String> {
-    let (ours, position) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, position) = split_position(evaluation.actual.trim_end());
     if ours != "ERROR: CREATE INDEX is not supported" {
         return None;
     }
@@ -1747,7 +1738,7 @@ pub fn quantified_comparison_bigquery_refuses(
 ) -> Option<String> {
     use bigquerysql::ast::{AnySomeAll, BinaryOp, Expr, QuantifiedOp};
 
-    let (ours, position) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, position) = split_position(evaluation.actual.trim_end());
     if !ours.starts_with("ERROR: Quantified comparisons (") {
         return None;
     }
@@ -1798,7 +1789,7 @@ fn like_subquery_refusal_matches(
 ) -> bool {
     use bigquerysql::ast::AnySomeAll;
 
-    let (ours, position) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, position) = split_position(evaluation.actual.trim_end());
     let Some(position) = position else {
         return false;
     };
@@ -1818,7 +1809,7 @@ fn like_subquery_refusal_matches(
 pub fn like_subquery_bigquery_refuses(case: &Case, evaluation: &Evaluation) -> Option<String> {
     use bigquerysql::ast::{Expr, PredicateRhs, QuantifiedOp};
 
-    let (ours, _) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, _) = split_position(evaluation.actual.trim_end());
     if !ours.starts_with("ERROR: The LIKE ANY|SOME|ALL operator does not support subquery") {
         return None;
     }
@@ -2007,7 +1998,7 @@ pub fn like_fixture_refusal_precedes_pruning_context(case: &Case, evaluation: &E
 }
 
 pub fn report_format_bigquery_refuses(evaluation: &Evaluation) -> Option<String> {
-    let (ours, our_at) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, our_at) = split_position(evaluation.actual.trim_end());
     let ours = ours.strip_prefix("ERROR: ")?;
     if our_at.is_none()
         || !bigquerysql::is_a_report_format_refusal(ours)
@@ -2015,8 +2006,7 @@ pub fn report_format_bigquery_refuses(evaluation: &Evaluation) -> Option<String>
     {
         return None;
     }
-    let (recorded, recorded_at) =
-        crate::analyzer::corpus::split_position(evaluation.expected.trim_end());
+    let (recorded, recorded_at) = split_position(evaluation.expected.trim_end());
     if let Some(recorded) = recorded.strip_prefix("ERROR: ")
         && (recorded_at != our_at || recorded.lines().next() != ours.lines().next())
     {
@@ -2033,12 +2023,11 @@ pub fn report_format_bigquery_refuses(evaluation: &Evaluation) -> Option<String>
 }
 
 pub fn differential_privacy_function_bigquery_lacks(evaluation: &Evaluation) -> Option<String> {
-    let (ours, our_at) = crate::analyzer::corpus::split_position(evaluation.actual.trim_end());
+    let (ours, our_at) = split_position(evaluation.actual.trim_end());
     let ours = ours.strip_prefix("ERROR: ")?;
-    let (recorded, recorded_at) =
-        crate::analyzer::corpus::split_position(evaluation.expected.trim_end());
-    let recorded_ahead = recorded.starts_with("ERROR: ")
-        && line_and_column(recorded_at.as_deref()) < line_and_column(our_at.as_deref());
+    let (recorded, recorded_at) = split_position(evaluation.expected.trim_end());
+    let recorded_ahead =
+        recorded.starts_with("ERROR: ") && line_and_column(recorded_at) < line_and_column(our_at);
     (our_at.is_some()
         && !recorded_ahead
         && bigquerysql::is_an_unregistered_differential_privacy_function(ours))
@@ -2173,17 +2162,14 @@ pub fn recorded_gate_error_for_a_feature_bigquery_has(
     {
         return None;
     }
-    let (recorded, _) = crate::analyzer::corpus::split_position(&evaluation.expected);
-    let recorded = recorded.strip_prefix("ERROR: ")?.to_string();
-    let sentence = recorded
-        .strip_prefix("Syntax error: ")
-        .unwrap_or(&recorded)
-        .to_string();
+    let (recorded, _) = split_position(&evaluation.expected);
+    let recorded = recorded.strip_prefix("ERROR: ")?;
+    let sentence = recorded.strip_prefix("Syntax error: ").unwrap_or(recorded);
     let feature = features_bigquery_has_that_the_case_left_off(case)
         .into_iter()
         .find(|f| {
             let info = f.info();
-            info.is_analyzer_gate_error(&recorded)
+            info.is_analyzer_gate_error(recorded)
                 || info
                     .gate_errors
                     .iter()
@@ -2622,7 +2608,12 @@ fn each_measured_refusal_fires_on_its_probes_and_on_none_of_their_near_misses() 
             .or_else(|| connection_name_bigquery_cannot_place(&evaluation));
         assert_eq!(answered.is_some(), sign == '+', "{probe}");
         if sign == '+' {
-            fired.push(our_refusal_with_position(&evaluation).expect("an error").0);
+            fired.push(
+                our_refusal_with_position(&evaluation)
+                    .expect("an error")
+                    .0
+                    .to_owned(),
+            );
         }
     }
     for refusal in MEASURED_REFUSALS {

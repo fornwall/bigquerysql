@@ -30,9 +30,9 @@ pub enum ErrorMismatch {
     Whole,
 }
 
-pub fn classify_error(got: &str, message: &str, position: &Option<String>) -> ErrorMismatch {
+pub fn classify_error(got: &str, message: &str, position: Option<&str>) -> ErrorMismatch {
     let (got_message, got_position) = crate::corpus::format::split_position(got);
-    match (got_message == message, &got_position == position) {
+    match (got_message == message, got_position == position) {
         (true, true) => unreachable!("equal parts imply equal lines"),
         (true, false) => ErrorMismatch::Position,
         (false, true) => ErrorMismatch::Message,

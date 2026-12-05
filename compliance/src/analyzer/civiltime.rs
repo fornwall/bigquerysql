@@ -66,8 +66,8 @@ pub(super) fn recorded_gate_error_answered_with_a_date_part_refusal(
                 && !case.config.features.contains(feature)
                 && feature.info().analyzer_gate_errors.contains(&recorded)
         })?;
-    let ours_at = line_and_column(ours_position.as_deref())?;
-    let gate_at = line_and_column(recorded_position.as_deref())?;
+    let ours_at = line_and_column(ours_position)?;
+    let gate_at = line_and_column(recorded_position)?;
     let refusal = date_part_refusal(ours.strip_prefix("ERROR: ")?)?;
     let statement = bigquerysql::parse(&case.sql).ok()?;
     let at = |offset: usize| {
@@ -465,7 +465,7 @@ pub(super) fn recorded_date_part_error_without_extended_signature(
         return None;
     }
     let ty = actual
-        .strip_prefix(&recorded)?
+        .strip_prefix(recorded)?
         .strip_prefix(" when the argument is ")?
         .strip_suffix(" type")?;
     matches!(ty, "DATE" | "DATETIME" | "TIME" | "TIMESTAMP").then(|| {

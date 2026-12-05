@@ -199,16 +199,16 @@ fn looks_like_position(s: &str) -> bool {
     })
 }
 
-pub fn split_position(message: &str) -> (String, Option<String>) {
+pub fn split_position(message: &str) -> (&str, Option<&str>) {
     if let Some(open) = message.rfind(" [at ") {
         let inside = &message[open + " [at ".len()..];
         if let Some(inside) = inside.strip_suffix(']')
             && looks_like_position(inside)
         {
-            return (message[..open].to_string(), Some(inside.to_string()));
+            return (&message[..open], Some(inside));
         }
     }
-    (message.to_string(), None)
+    (message, None)
 }
 
 /// `split_position`'s twin for the other of the two position notations this
@@ -406,9 +406,9 @@ impl Expected {
         let line = line.into();
         let (message, position) = split_position(&line);
         Self::Error {
+            message: message.to_owned(),
+            position: position.map(str::to_owned),
             line,
-            message,
-            position,
         }
     }
 }

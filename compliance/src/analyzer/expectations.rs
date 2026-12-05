@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use crate::analyzer::corpus::{Case, Expected, Mode, escape_one_line};
+use crate::analyzer::corpus::{Case, Expected, Mode, escape_one_line, split_position};
 use crate::analyzer::outcome::{Evaluation, Reason};
 use crate::harness::ledger::Verified;
 
@@ -20,10 +20,10 @@ pub struct SyntaxVerdicts {
 }
 
 pub fn recording_allows_syntax_evidence(recorded: &str) -> bool {
-    let (message, _) = crate::analyzer::corpus::split_position(recorded);
+    let (message, _) = split_position(recorded);
     recorded.starts_with(SYNTAX_ERROR_PREFIX)
         || matches!(
-            message.as_str(),
+            message,
             "ERROR: DELETE with USING clause is not supported"
                 | "ERROR: Nested DELETE statement does not support USING clause"
         )

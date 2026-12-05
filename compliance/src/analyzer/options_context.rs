@@ -110,12 +110,11 @@ fn duplicate_synthetic_option(case: &Case, evaluation: &Evaluation) -> Option<St
             return false;
         };
         let at = bigquerysql::Position::in_source(&case.sql, second.name.span.start);
-        expected_position.as_deref() == Some(format!("{}:{}", at.line, at.column).as_str())
+        expected_position == Some(format!("{}:{}", at.line, at.column).as_str())
             && options.entries.iter().any(|entry| {
                 let at = bigquerysql::Position::in_source(&case.sql, entry.name.span.start);
                 entry.name.as_str() == unknown
-                    && actual_position.as_deref()
-                        == Some(format!("{}:{}", at.line, at.column).as_str())
+                    && actual_position == Some(format!("{}:{}", at.line, at.column).as_str())
             })
     });
     matches.then(|| {
@@ -178,7 +177,7 @@ fn statement_kind_filter(case: &Case, evaluation: &Evaluation) -> Option<String>
         );
     }
     let kind = sentence.strip_prefix("ERROR: Statement not supported: ")?;
-    if position.as_deref() != Some("1:1")
+    if position != Some("1:1")
         || kind.is_empty()
         || !kind.bytes().all(|byte| byte.is_ascii_alphanumeric())
         || !kind.ends_with("Stmt") && !bigquerysql::analyzes_statement_kind(kind)
@@ -251,7 +250,7 @@ fn synthetic_registry(case: &Case, evaluation: &Evaluation) -> Option<String> {
             };
             let at = bigquerysql::Position::in_source(&case.sql, option.name.span.start);
             option.name.as_str() == name
-                && position.as_deref() == Some(format!("{}:{}", at.line, at.column).as_str())
+                && position == Some(format!("{}:{}", at.line, at.column).as_str())
         });
         return matches_option.then(|| {
             format!(

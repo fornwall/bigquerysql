@@ -190,7 +190,7 @@ pub fn evaluate(case: &Case) -> Evaluation {
         ) => {
             let got = e.upstream_string();
             let reason = (&got != line).then(|| {
-                match crate::harness::outcome::classify_error(&got, message, position) {
+                match crate::harness::outcome::classify_error(&got, message, position.as_deref()) {
                     ErrorMismatch::Position => Reason::WrongErrorPosition,
                     ErrorMismatch::Message => Reason::WrongErrorMessage,
                     ErrorMismatch::Whole => Reason::WrongError,
