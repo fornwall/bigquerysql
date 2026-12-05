@@ -795,3 +795,83 @@ fn the_aggregate_result_types_are_upstreams_registrations() {
         assert!(line.ends_with(&format!("[{want}]")), "{sql}: {line}");
     }
 }
+
+fn grouping_set_refusal(sql: &str) -> Option<String> {
+    let error = bigquerysql::analyze(sql, &super::catalog()).err()?;
+    assert_eq!(error.position(), None, "`{sql}`: {error:?}");
+    Some(error.bigquery_string())
+}
+
+fn grouping_columns(n: usize) -> String {
+    (0..n)
+        .map(|i| format!("c{i}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn counting_over(width: usize) -> String {
+    let list = (0..width)
+        .map(|i| format!("1 AS c{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("SELECT COUNT(*) AS n FROM (SELECT {list})")
+}
+
+#[test]
+fn a_rollup_or_cube_is_counted_expanded_after_the_distinct_column_limit() {
+    let sets = |n| format!("At most 4096 grouping sets are allowed, but {n} were provided");
+    let columns = |n| {
+        format!("At most 50 distinct columns are allowed in grouping sets, but {n} were provided")
+    };
+    let c = grouping_columns;
+    for (width, group_by, refused) in [
+        (51, format!("CUBE({})", c(12)), None),
+        (51, format!("CUBE({})", c(13)), Some(sets(8192))),
+        (51, format!("CUBE({})", c(14)), Some(sets(16384))),
+        (
+            51,
+            format!("CUBE({})", ["c0"; 13].join(",")),
+            Some(sets(8192)),
+        ),
+        (51, "CUBE(c0,c0)".to_owned(), None),
+        (51, format!("ROLLUP({})", c(50)), None),
+        (
+            51,
+            format!("GROUPING SETS(CUBE({}), c12)", c(12)),
+            Some(sets(4097)),
+        ),
+        (
+            51,
+            format!("GROUPING SETS(CUBE({0}), CUBE({0}))", c(12)),
+            Some(sets(8192)),
+        ),
+        (51, format!("GROUPING SETS(ROLLUP({}), c12)", c(12)), None),
+        (70, format!("CUBE({})", c(51)), Some(columns(51))),
+        (70, format!("CUBE({})", c(64)), Some(columns(64))),
+        (70, format!("ROLLUP({})", c(51)), Some(columns(51))),
+        (70, format!("GROUPING SETS({})", c(50)), None),
+        (70, format!("GROUPING SETS({})", c(51)), Some(columns(51))),
+    ] {
+        let sql = format!("{} GROUP BY {group_by}", counting_over(width));
+        assert_eq!(
+            grouping_set_refusal(&sql),
+            refused,
+            "dry runs 2026-08-21: CUBE of n counts 2^n sets even with repeats, ROLLUP of n \
+             counts n+1, and the column limit is read first. `{sql}`"
+        );
+    }
+}
+
+#[test]
+fn a_list_of_plain_grouping_sets_is_counted_as_written() {
+    let sql = |n| {
+        let sets = vec!["c0"; n].join(",");
+        format!("{} GROUP BY GROUPING SETS({sets})", counting_over(1))
+    };
+    assert_eq!(grouping_set_refusal(&sql(4096)), None);
+    assert_eq!(
+        grouping_set_refusal(&sql(4097)).as_deref(),
+        Some("At most 4096 grouping sets are allowed, but 4097 were provided"),
+        "dry runs 2026-08-21: duplicates are not collapsed"
+    );
+}
