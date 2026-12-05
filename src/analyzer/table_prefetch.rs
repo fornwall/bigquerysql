@@ -110,7 +110,7 @@ pub(crate) fn read_snapshot_windows_before_analysis(
     let mut analyzer = Analyzer::new(catalog, src, analyze_options);
     analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
     let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);
-    tables.sort_by(|a, b| dotted_components(a.path).cmp(dotted_components(b.path)));
+    sort_tables_in_path_order(&mut tables);
     for table in tables {
         if let Some(clause) = table.for_system_time {
             analyzer
@@ -220,7 +220,7 @@ impl Analyzer<'_> {
         &mut self,
         mut tables: Vec<crate::ast::catalog_paths::CatalogTablePath<'t>>,
     ) -> Result<Vec<(&'t ast::PathExpression, Arc<dyn Table>)>> {
-        tables.sort_by(|a, b| dotted_components(a.path).cmp(dotted_components(b.path)));
+        sort_tables_in_path_order(&mut tables);
         let mut views = Vec::new();
         for table in tables {
             match self.find_table(table.path) {
@@ -281,11 +281,11 @@ impl Analyzer<'_> {
                 _ => None,
             })
             .collect();
-        calls.sort_by(|(a, _), (b, _)| dotted_components(a).cmp(dotted_components(b)));
+        calls.sort_by(|(a, _), (b, _)| path_order(a, b));
         for (name, in_table_position) in calls {
             answer(self.read_routine(name, in_table_position))?;
         }
-        graphs.sort_by(|a, b| dotted_components(a).cmp(dotted_components(b)));
+        sort_in_path_order(&mut graphs);
         for graph in graphs {
             answer(self.read_graph(graph))?;
         }
@@ -435,6 +435,21 @@ fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression
                 .into_iter()
                 .map(|table| table.path),
         )
+}
+
+pub(super) fn sort_in_path_order(paths: &mut [&ast::PathExpression]) {
+    paths.sort_by(|a, b| path_order(a, b));
+}
+
+fn sort_tables_in_path_order(tables: &mut [CatalogTablePath<'_>]) {
+    tables.sort_by(|a, b| path_order(a.path, b.path));
+}
+
+// Inlined, this iterator comparison is copied into every kernel of each sort that uses it: tens
+// of kilobytes of code for a few short, cold sorts.
+#[inline(never)]
+fn path_order(a: &ast::PathExpression, b: &ast::PathExpression) -> std::cmp::Ordering {
+    dotted_components(a).cmp(dotted_components(b))
 }
 
 fn dotted_components(path: &ast::PathExpression) -> impl Iterator<Item = &str> {

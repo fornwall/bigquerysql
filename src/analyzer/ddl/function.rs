@@ -1,6 +1,6 @@
 use crate::analyzer::{
     Analyzer, ExprContext, QUERY_PRODUCER, Scope, WrittenStatement, aggregate, functions,
-    is_internal_alias, name_parts, project_scan, select::select_as, types,
+    is_internal_alias, project_scan, select::select_as, types,
 };
 use crate::ascii::NameSet;
 use crate::ast;
@@ -171,10 +171,7 @@ impl Analyzer<'_> {
         let templated = is_templated(&arguments);
         if templated && let Some(sql) = sql_body {
             let mut paths = sql.expression.catalog_table_paths();
-            paths.sort_by(|a, b| {
-                crate::catalog::dotted_pieces(name_parts(a))
-                    .cmp(crate::catalog::dotted_pieces(name_parts(b)))
-            });
+            crate::analyzer::table_prefetch::sort_in_path_order(&mut paths);
             for path in paths {
                 self.find_table(path)?;
             }
