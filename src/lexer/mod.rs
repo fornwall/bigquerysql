@@ -366,21 +366,19 @@ impl<'a> Lexer<'a> {
 
     fn scan_word(&mut self, start: usize) {
         self.take_while(ident_continue);
-        let word = keyword::lookup(&self.src[start..self.pos]);
-        match word {
-            Some(kw) if kw.reserved => {
-                self.push(TokenKind::Keyword(kw.id), start, self.pos);
-            }
-            _ => self.push(
-                TokenKind::Identifier {
-                    text: None,
-                    quoted: false,
-                    keyword: word.map(|kw| kw.id),
-                },
-                start,
-                self.pos,
-            ),
+        match keyword::lookup(&self.src[start..self.pos]) {
+            Some(kw) if kw.reserved => self.push(TokenKind::Keyword(kw.id), start, self.pos),
+            word => self.push_unquoted_identifier(start, word.map(|kw| kw.id)),
         }
+    }
+
+    fn push_unquoted_identifier(&mut self, start: usize, keyword: Option<keyword::KeywordId>) {
+        let kind = TokenKind::Identifier {
+            text: None,
+            quoted: false,
+            keyword,
+        };
+        self.push(kind, start, self.pos);
     }
 
     fn scan_dot_identifier(&mut self, start: usize) {
@@ -388,15 +386,7 @@ impl<'a> Lexer<'a> {
         if self.string_prefix().is_none() {
             self.take_while(ident_continue);
         }
-        self.push(
-            TokenKind::Identifier {
-                text: None,
-                quoted: false,
-                keyword: None,
-            },
-            start,
-            self.pos,
-        );
+        self.push_unquoted_identifier(start, None);
     }
 
     fn escape_len(&self) -> Option<usize> {
