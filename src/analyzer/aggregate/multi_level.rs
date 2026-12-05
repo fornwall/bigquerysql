@@ -179,6 +179,25 @@ impl Analyzer<'_> {
         Ok(())
     }
 
+    /// Resolves the HAVING clause after a multi-level aggregate's GROUP BY
+    /// modifier.
+    pub(super) fn resolve_multi_level_having(
+        &mut self,
+        having: &ast::Having,
+        scope: &Scope,
+    ) -> Result<Box<r::Expr>> {
+        let predicate =
+            self.in_aggregate_level(true, |analyzer| analyzer.resolve_expr(&having.expr, scope))?;
+        if self.has_grouping_call() {
+            return Err(Error::invalid_clause_argument(
+                Some(having.expr.span()),
+                "GROUPING function not allowed in HAVING modifier of a multi-level aggregate.",
+            ));
+        }
+        self.coerce_to_bool(predicate, "HAVING modifier", having.expr.span())
+            .map(Box::new)
+    }
+
     pub(super) fn in_aggregate_level<T>(
         &mut self,
         multi_level: bool,

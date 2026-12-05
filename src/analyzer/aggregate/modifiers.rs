@@ -81,6 +81,8 @@ impl Analyzer<'_> {
         }))
     }
 
+    // Inlined, its frame would weigh on every aggregate modifier that recurses.
+    #[inline(never)]
     pub(super) fn resolve_aggregate_order_by(
         &mut self,
         function: ModifiedAggregate<'_>,
