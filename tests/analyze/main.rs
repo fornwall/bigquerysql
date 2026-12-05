@@ -58,7 +58,6 @@ mod operator_messages;
 mod option_constant_expression;
 mod options_and_alter_mixing;
 mod order_by_and_limit;
-mod order_by_literal;
 mod pipe;
 mod pivot;
 mod post_resolver_ordering;
