@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::ddl::function::{FunctionArgument, FunctionArgumentKind};
-use super::types::{CoercionMode, add_cast_or_convert_literal, implicitly_coerces_to};
+use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
@@ -274,19 +274,7 @@ impl Analyzer<'_> {
         let body = match &template.signature.result {
             r::ScalarFunctionSignatureType::AnyType => body,
             r::ScalarFunctionSignatureType::Concrete(ty) => analyzer
-                .coerce_expr_to_type(
-                    body,
-                    ty,
-                    CoercionMode::ImplicitCoercion,
-                    None,
-                    AnalysisKind::TypeMismatch,
-                    &|target, actual| {
-                        format!(
-                            "Function declared to return {target} but the function body \
-                             produces incompatible type {actual}"
-                        )
-                    },
-                )
+                .coerce_to_declared_return_type(body, ty, None)
                 .map_err(|error| {
                     Error::analysis_of(
                         AnalysisKind::TypeMismatch,

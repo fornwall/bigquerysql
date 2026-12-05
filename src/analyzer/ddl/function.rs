@@ -45,6 +45,27 @@ enum DeclarationKind {
 }
 
 impl Analyzer<'_> {
+    pub(in crate::analyzer) fn coerce_to_declared_return_type(
+        &mut self,
+        body: r::Expr,
+        declared: &Type,
+        at: Option<Span>,
+    ) -> Result<r::Expr> {
+        self.coerce_expr_to_type(
+            body,
+            declared,
+            types::CoercionMode::ImplicitCoercion,
+            at,
+            AnalysisKind::TypeMismatch,
+            &|target, actual| {
+                format!(
+                    "Function declared to return {target} but the function body produces \
+                     incompatible type {actual}"
+                )
+            },
+        )
+    }
+
     pub(in crate::analyzer) fn resolve_create_function(
         &mut self,
         stmt: &ast::CreateFunctionStatement,
@@ -192,18 +213,10 @@ impl Analyzer<'_> {
                     function_expression = Some(resolved);
                 }
                 Some(declared) => {
-                    let coerced = self.coerce_expr_to_type(
+                    let coerced = self.coerce_to_declared_return_type(
                         resolved,
                         declared,
-                        types::CoercionMode::ImplicitCoercion,
                         Some(sql.expression.span()),
-                        AnalysisKind::TypeMismatch,
-                        &|target, actual| {
-                            format!(
-                                "Function declared to return {target} but the function body \
-                                 produces incompatible type {actual}"
-                            )
-                        },
                     )?;
                     function_expression = Some(coerced);
                 }
