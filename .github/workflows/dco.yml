@@ -1,0 +1,48 @@
+name: DCO
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  signoff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check Signed-off-by on every PR commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          failed=0
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            author="$(git show -s --format='%an <%ae>' "$sha")"
+            signers="$(git show -s \
+              --format='%(trailers:key=Signed-off-by,valueonly)' "$sha")"
+            # Only humans may author or sign off; check before the bot exemption.
+            case "$author $signers" in
+              *noreply@anthropic.com*|*Copilot@users.noreply.github.com*|*copilot-swe-agent*)
+                echo "::error::Commit $sha has an AI tool as author or DCO" \
+                     "signer ($author). Only humans certify the DCO; credit" \
+                     "AI assistance with a Co-Authored-By trailer instead."
+                failed=1
+                continue;;
+            esac
+            # GitHub Apps cannot certify the DCO.
+            case "$author" in
+              *"[bot]"*) continue;;
+            esac
+            if ! grep -qxF "$author" <<<"$signers"; then
+              echo "::error::Commit $sha lacks 'Signed-off-by: $author'."
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "Sign off with 'git commit -s'; to fix existing commits, run" \
+                 "'git rebase --signoff origin/main' and force-push." \
+                 "See CONTRIBUTING.md."
+            exit 1
+          fi

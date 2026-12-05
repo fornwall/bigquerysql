@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Panic locations need line tables; full debug info only slows the builds.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run actionlint
+        run: |
+          curl -sSfL -o /tmp/actionlint.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint -color
+
+  fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Shellcheck all tracked shell scripts
+        run: git ls-files '*.sh' '*.bash' | xargs --no-run-if-empty shellcheck
+
+  cargo-deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # Private-item docs are included so their links and markup are linted.
+      - name: Rustdoc
+        run: cargo doc --workspace --no-deps --document-private-items
+
+  # Tests the root package only; the compliance tests need the upstream corpora.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test
+
+      - name: Test stack probe outcome classification
+        run: cargo test --example stack_probe
+
+      - name: Test unoptimized stack safety
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "2"
+          CARGO_PROFILE_TEST_DEBUG: "2"
+        run: cargo test --test stack --config profile.dev.package.bigquerysql.opt-level=0
+
+      - name: Test release stack safety
+        run: cargo test --test stack --release
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the oracle and ledger-writer scripts
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+          python3 -m unittest discover -s compliance/scripts -p 'test_*.py'
+
+  # The only job that fetches and scores the upstream corpora.
+  compliance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fetch the pinned upstream GoogleSQL checkout
+        run: scripts/fetch-googlesql.sh
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Run applicability tests as well as the status ledger.
+      - name: Test the corpus tiers
+        run: cargo test -p bigquerysql-compliance
+
+      - name: Score the corpus tiers against their committed statuses
+        run: cargo run -p bigquerysql-compliance
