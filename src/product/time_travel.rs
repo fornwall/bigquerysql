@@ -6,14 +6,20 @@ use crate::resolved::{
 };
 use crate::types::Type;
 
+/// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` that evaluates
+/// to `NULL`.
 pub fn table_snapshot_is_null(path: &str) -> String {
     format!("'FOR SYSTEM_TIME AS OF' expression for table '{path}' is NULL.")
 }
 
+/// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` whose
+/// evaluation fails with `failure`.
 pub fn table_snapshot_failed_to_evaluate(failure: &str, path: &str) -> String {
     format!("{failure}; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table '{path}'")
 }
 
+/// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` whose value
+/// cannot become a `TIMESTAMP`; `failure` says why.
 pub fn table_snapshot_is_not_a_timestamp(failure: &str, path: &str) -> String {
     format!(
         "'FOR SYSTEM_TIME AS OF' expression for table '{path}' cannot be evaluated to a valid \
@@ -21,6 +27,7 @@ pub fn table_snapshot_is_not_a_timestamp(failure: &str, path: &str) -> String {
     )
 }
 
+/// The error for `FOR SYSTEM_TIME AS OF` on a wildcard table.
 pub const TABLE_SNAPSHOT_OF_A_WILDCARD: &str =
     "FOR SYSTEM_TIME AS OF is not supported with table wildcards";
 

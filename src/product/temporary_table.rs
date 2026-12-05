@@ -3,6 +3,9 @@ use std::borrow::Cow;
 
 pub(crate) const SESSION_DATASET: &str = "_SESSION";
 
+/// The error for a `_SESSION`-qualified name where BigQuery does not allow one, such
+/// as a permanent table created in `_SESSION` or a project-qualified
+/// `project._SESSION.table`.
 pub const SESSION_IS_NOT_ALLOWED_HERE: &str = "Use of _SESSION is not allowed here";
 
 pub(crate) const CREATE_TEMPORARY_TABLE_NEEDS_A_SCRIPT_OR_SESSION: &str =
@@ -65,13 +68,20 @@ pub fn written_path_segments<'p, 'a>(path: &'p [&'a str]) -> Cow<'p, [&'a str]> 
     }
 }
 
+/// How a table path relates to the `_SESSION` dataset that holds a session's
+/// temporary tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionReading<'a> {
+    /// The path does not name a table in `_SESSION`.
     NotTheSessionDataset,
+    /// `_SESSION.name`, naming the session's temporary table `name`.
     Table(&'a str),
+    /// `project._SESSION.name`, which BigQuery refuses.
     ProjectQualified,
 }
 
+/// Reads a table path, split into its dotted segments, as a reference into
+/// `_SESSION`; the dataset name is matched case-sensitively.
 pub fn session_reading<'a>(segments: &[&'a str]) -> SessionReading<'a> {
     match segments {
         [dataset, name] if *dataset == SESSION_DATASET => SessionReading::Table(name),
@@ -80,6 +90,8 @@ pub fn session_reading<'a>(segments: &[&'a str]) -> SessionReading<'a> {
     }
 }
 
+/// The temporary table a path could name: a single segment, or the table of
+/// `_SESSION.name`; `None` for any other path.
 pub fn temporary_table_name<'a>(segments: &[&'a str]) -> Option<&'a str> {
     match (segments, session_reading(segments)) {
         ([name], _) => Some(name),

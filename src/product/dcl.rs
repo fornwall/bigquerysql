@@ -15,12 +15,18 @@ impl DclVerb {
     }
 }
 
+/// An object type BigQuery accepts in `GRANT` and `REVOKE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DclObjectKind {
+    /// `TABLE`.
     Table,
+    /// `SCHEMA`.
     Schema,
+    /// `VIEW`.
     View,
+    /// `MATERIALIZED VIEW`.
     MaterializedView,
+    /// `PROJECT`.
     Project,
 }
 
@@ -32,6 +38,8 @@ const OBJECT_KINDS: &[(&[&str], DclObjectKind)] = &[
     (&["project"], DclObjectKind::Project),
 ];
 
+/// The object type a `GRANT` or `REVOKE` statement names, given as its words in any
+/// case; `None` for a type BigQuery does not accept there.
 pub fn dcl_object_kind(object_type: &[impl AsRef<str>]) -> Option<DclObjectKind> {
     OBJECT_KINDS
         .iter()

@@ -3,11 +3,15 @@ use crate::error::plural;
 use crate::product::resource::derived_name_index;
 use crate::types::Type;
 
+/// A table column as [`validate_constraints`] reads it.
 pub trait SchemaColumn {
+    /// The column's name.
     fn column_name(&self) -> &str;
+    /// The column's type.
     fn column_type(&self) -> Type;
 }
 
+/// The error for a clustering specification that lists no fields.
 pub const CLUSTERING_WITHOUT_FIELDS: &str = "Clustering is enabled but no fields were specified.";
 
 const CLUSTERING_FIELD_LIMIT: usize = 4;
@@ -142,7 +146,9 @@ pub fn validate_clustering(
 /// How a query job's clustering failed, which its `errorResult` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryClusteringRefusal {
+    /// A refusal BigQuery reports with the `invalid` error reason.
     Invalid(String),
+    /// A refusal BigQuery reports with the `invalidQuery` error reason.
     InvalidQuery(String),
 }
 
@@ -197,17 +203,25 @@ pub fn validate_query_clustering(
     Ok(fields.to_vec())
 }
 
+/// Where table constraints are being declared, which changes what BigQuery checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConstraintSurface {
+    /// A DDL statement, which also refuses a column named twice in a key and a foreign
+    /// key whose column count differs from the referenced primary key's.
     Ddl,
+    /// A table created through the REST API's `tables.insert`.
     TablesInsert,
 }
 
 pub(crate) type ResolvedKeyColumns = (Option<Vec<String>>, Vec<Vec<String>>);
 
+/// A refusal of a table's primary or foreign keys, holding BigQuery's error message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConstraintError {
+    /// A primary key column of a type keys cannot have, which BigQuery reports with
+    /// the `invalid` error reason.
     PrimaryKeyColumnType(String),
+    /// Any other refusal, which BigQuery reports with the `invalidQuery` error reason.
     Other(String),
 }
 
@@ -221,6 +235,12 @@ impl std::fmt::Display for ConstraintError {
 
 impl std::error::Error for ConstraintError {}
 
+/// Checks a table's primary key and its foreign keys' referencing columns, given as
+/// (referencing, referenced) column name pairs, against its columns.
+///
+/// Returns the primary key and each foreign key's referencing columns spelled as the
+/// table declares them. Referenced columns are checked by
+/// [`validate_foreign_key_target`].
 pub fn validate_constraints<'k, C: SchemaColumn>(
     columns: &[C],
     primary_key: Option<&[String]>,
@@ -356,13 +376,19 @@ fn key_columns<C: SchemaColumn>(
     Ok(resolved)
 }
 
+/// The table a foreign key references, as [`validate_foreign_key_target`] reads it.
 #[derive(Debug, Clone, Copy)]
 pub struct ForeignKeyTarget<'a> {
     /// The referenced table as the refusals name it.
     pub name: &'a str,
+    /// The referenced table's primary key columns; `None` if it has no primary key.
     pub primary_key: Option<&'a [String]>,
 }
 
+/// Checks a foreign key's referenced columns against the referenced table's primary
+/// key, returning them spelled as that key declares them; `target` is `None` when the
+/// table was not found, which passes the columns through unchecked. `Err` holds
+/// BigQuery's error message, naming the constraint by `declared_name` when given.
 pub fn validate_foreign_key_target(
     declared_name: Option<&str>,
     referenced_columns: &[String],
@@ -434,6 +460,8 @@ pub(crate) fn foreign_key_references_a_non_key_column(
     )
 }
 
+/// Names each foreign key in `added` that was declared without a name `fk$N`, numbering
+/// on from the highest such name in `existing` and `added`.
 pub fn allocate_derived_names(existing: &[StoredForeignKey], added: &mut [StoredForeignKey]) {
     let first = 1 + existing
         .iter()
@@ -446,12 +474,13 @@ pub fn allocate_derived_names(existing: &[StoredForeignKey], added: &mut [Stored
     }
 }
 
-/// The refusal of a write to `table`, a table snapshot.
+/// The error BigQuery reports for a write to the table snapshot `table`.
 pub fn snapshot_is_immutable(table: impl std::fmt::Display) -> String {
     format!("Table {table} is a snapshot, and snapshots are immutable.")
 }
 
-/// The refusal of a value of `length` characters or bytes for a `type_name(max)` column.
+/// The error BigQuery reports for a value of `length` characters or bytes written to a
+/// `STRING(max)` or `BYTES(max)` column or variable; `type_name` is `STRING` or `BYTES`.
 pub fn value_over_maximum_length(type_name: &str, max: i64, length: usize) -> String {
     format!("{type_name}({max}) has maximum length {max} but got a value with length {length}")
 }

@@ -1,13 +1,21 @@
 use crate::resolved as r;
 use crate::types::Type;
 
+/// Whether a script dry run can compute an expression's value, as BigQuery's does for
+/// values such as a `DECLARE` default or an option set from a variable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpressionEvaluation {
+    /// The value is computable during the dry run.
     Fold,
+    /// The value is known only when the script runs.
     Deferred,
+    /// The expression uses this feature, which script evaluation does not support.
     Unsupported(&'static str),
 }
 
+/// Classifies a resolved script expression: it folds if every part of it is a literal,
+/// a constant with a known value, a declared parameter, a foldable system variable or
+/// a builtin call that folds.
 pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
     use crate::analyzer::functions::builtins::ScriptEvaluation;
     use crate::resolved::visit::{Node, Visitable};

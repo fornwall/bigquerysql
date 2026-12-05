@@ -1,12 +1,19 @@
 use crate::ast::{self, StatementKind as S};
 
+/// How far BigQuery checks a strict-mode procedure body at creation, which it does
+/// statement by statement until one ends the check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcedureStatementAnalysis {
+    /// The check ends before this statement.
     Skip,
+    /// This statement is checked and the check moves on to the next.
     Continue,
+    /// This statement is checked, then the check ends.
     Stop,
 }
 
+/// How BigQuery's creation-time check of a strict-mode procedure body treats
+/// `statement`.
 pub fn procedure_statement_analysis(statement: &ast::Statement) -> ProcedureStatementAnalysis {
     use ProcedureStatementAnalysis::{Continue, Skip, Stop};
     match &statement.kind {

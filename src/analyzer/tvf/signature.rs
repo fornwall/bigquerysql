@@ -207,6 +207,8 @@ pub(super) fn signature_text(
     format!("{sql_name}({})", arguments.join(", "))
 }
 
+/// Renders a relation schema as it appears in signatures and error messages, for
+/// example `TABLE<a INT64, b STRING>`.
 pub fn relation_schema_text(columns: &[Column]) -> String {
     let listed: Vec<String> = columns
         .iter()

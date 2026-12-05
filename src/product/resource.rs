@@ -1,9 +1,14 @@
 use crate::product::unicode::is_lowercase_or_other_letter;
 
+/// The location a dataset gets when its creation names none.
 pub const DEFAULT_DATASET_LOCATION: &str = "US";
 
+/// The most partitions an integer-range partitioned table may have.
 pub const MAX_RANGE_PARTITIONS: i128 = 10_000;
 
+/// The number of partitions integer-range partitioning from `start` to `end` with step
+/// `interval` creates; `None` if `interval` is not positive or `end` does not exceed
+/// `start`.
 pub fn range_partition_count(start: i64, end: i64, interval: i64) -> Option<i128> {
     if interval <= 0 || end <= start {
         return None;
@@ -12,7 +17,8 @@ pub fn range_partition_count(start: i64, end: i64, interval: i64) -> Option<i128
     Some((end - start + interval - 1) / interval)
 }
 
-/// The refusal of a write whose provided schema does not match the table it targets.
+/// The error BigQuery reports when a load or copy job's schema does not match the
+/// destination table's; `detail` names the difference.
 pub fn provided_schema_mismatch(
     dataset: impl std::fmt::Display,
     table: &str,
@@ -21,6 +27,8 @@ pub fn provided_schema_mismatch(
     format!("Provided Schema does not match Table {dataset}.{table}. {detail}")
 }
 
+/// Checks a primary or foreign key constraint name: at most 300 ASCII letters, digits
+/// and underscores, not starting with a digit. `Err` holds BigQuery's error message.
 pub fn validate_constraint_name(name: &str) -> Result<(), String> {
     let invalid = crate::product::field_name::strictly_invalid_field_name(name);
     if name.len() > 300 || !name.is_ascii() {
@@ -37,10 +45,14 @@ pub fn validate_constraint_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The number `N` in a generated foreign key name `fk$N`; `None` for any other name.
 pub fn derived_name_index(name: &str) -> Option<u64> {
     name.strip_prefix("fk$")?.parse().ok()
 }
 
+/// Checks a resource's labels: at most 64 of them, with unique keys that start with a
+/// lower-case or uncased letter, and keys and values of at most 63 such letters,
+/// digits, `_` and `-`. `Err` holds BigQuery's error message for the first violation.
 pub fn validate_labels<K: AsRef<str>, V: AsRef<str>>(
     pairs: impl IntoIterator<Item = (K, V)>,
 ) -> Result<(), String> {
@@ -73,15 +85,22 @@ pub(crate) fn is_a_label_character(c: char) -> bool {
     c == '_' || c == '-' || c.is_numeric() || is_lowercase_or_other_letter(c)
 }
 
+/// Where a Cloud KMS key name is set, which decides the forms it may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KmsKeyNameScope {
+    /// A table's key, which may name a key version.
     Table,
+    /// A dataset's default key, which must name a key without a version.
     DatasetDefault,
 }
 
 const KMS_CRYPTO_KEY_FORMAT: &str =
     "projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]";
 
+/// Checks that `name` has the form
+/// `projects/[project]/locations/[location]/keyRings/[ring]/cryptoKeys/[key]`, with a
+/// trailing `/cryptoKeyVersions/[version]` allowed for a table; an empty name passes.
+/// `Err` holds BigQuery's error message.
 pub fn validate_kms_key_name(name: &str, scope: KmsKeyNameScope) -> Result<(), String> {
     if name.is_empty() {
         return Ok(());

@@ -6,8 +6,11 @@ use crate::ast::visit::Node;
 pub struct StoredBodyReads<'a> {
     /// The object as BigQuery's refusals call it.
     pub object: &'static str,
+    /// The name of the object the statement creates.
     pub target: &'a ast::PathExpression,
+    /// The catalog tables the body reads; empty for a procedure.
     pub tables: Vec<&'a ast::PathExpression>,
+    /// The functions and table-valued functions the body calls, builtins included.
     pub routines: Vec<&'a ast::PathExpression>,
 }
 

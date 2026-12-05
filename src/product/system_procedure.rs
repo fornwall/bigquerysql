@@ -3,9 +3,12 @@ use crate::resolved::{
     ProcedureArgumentKind, ProcedureArgumentMode, ProcedureSignature, ProcedureSignatureArgument,
 };
 
+/// A BigQuery system procedure a `CALL` statement can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemProcedure {
+    /// `BQ.ABORT_SESSION`, which ends the current or the given session.
     AbortSession,
+    /// `BQ.REFRESH_MATERIALIZED_VIEW`, which refreshes the named materialized view.
     RefreshMaterializedView,
 }
 
@@ -18,6 +21,7 @@ impl SystemProcedure {
             .find(|procedure| crate::ascii::same_names(procedure.name_path(), written()))
     }
 
+    /// The procedure's name, such as `["BQ", "ABORT_SESSION"]`.
     pub fn name_path(self) -> &'static [&'static str] {
         match self {
             Self::AbortSession => &["BQ", "ABORT_SESSION"],
@@ -25,6 +29,7 @@ impl SystemProcedure {
         }
     }
 
+    /// Whether a call may pass `count` arguments.
     pub(crate) fn accepts_arity(self, count: usize) -> bool {
         match self {
             Self::AbortSession => count <= 1,
@@ -32,6 +37,7 @@ impl SystemProcedure {
         }
     }
 
+    /// The argument counts the procedure accepts, as its error message words them.
     pub(crate) fn expected_arity(self) -> &'static str {
         match self {
             Self::AbortSession => "0 or 1",
@@ -39,6 +45,8 @@ impl SystemProcedure {
         }
     }
 
+    /// The signature a call with `count` arguments resolves to; the caller checks
+    /// [`Self::accepts_arity`] first.
     pub fn signature(self, count: usize) -> ProcedureSignature {
         match self {
             Self::RefreshMaterializedView => ProcedureSignature {

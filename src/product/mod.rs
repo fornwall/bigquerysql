@@ -30,12 +30,17 @@ pub(crate) mod with_recursive;
 
 use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
 
+/// Whether BigQuery reserves `lower`, a lower-case keyword that GoogleSQL leaves to
+/// each product to reserve: BigQuery reserves `GRAPH_TABLE`, `MATCH_RECOGNIZE` and
+/// `QUALIFY`.
 pub const fn reserves_keyword(lower: &str) -> bool {
     keyword::str_eq(lower, "graph_table")
         || keyword::str_eq(lower, "match_recognize")
         || keyword::str_eq(lower, "qualify")
 }
 
+/// The lower-case keywords GoogleSQL lets a product choose to reserve; see
+/// [`reserves_keyword`] for BigQuery's choice.
 pub fn reservable_keyword_names() -> &'static [&'static str] {
     RESERVABLE_KEYWORDS
 }
@@ -71,10 +76,15 @@ impl DdlVerb {
     }
 }
 
+/// The object types BigQuery accepts in the generic `CREATE`, `ALTER` and `DROP`
+/// statements, such as `RESERVATION`, as written in SQL.
 pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::Entity::WRITTEN;
 
+/// The nested object types BigQuery accepts in the `ADD`, `ALTER` and `DROP` actions
+/// of an `ALTER` statement on a generic object.
 pub const GENERIC_SUB_ENTITY_TYPES: &[&str] = &["REPLICA"];
 
+/// Whether `name` is one of [`GENERIC_ENTITY_TYPES`], ignoring case.
 pub fn supports_generic_entity_type(name: &str) -> bool {
     entity::Entity::of(name).is_some()
 }
@@ -85,6 +95,8 @@ pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
         .any(|known| name.eq_ignore_ascii_case(known))
 }
 
+/// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
+/// refuses with `Statement not supported`, as BigQuery does.
 pub const STATEMENT_KINDS_THE_ANALYZER_LACKS: &[&str] = &[
     "AbortBatchStatement",
     "AlterAllRowAccessPoliciesStatement",
@@ -116,6 +128,9 @@ pub const STATEMENT_KINDS_THE_ANALYZER_LACKS: &[&str] = &[
     "StartBatchStatement",
 ];
 
+/// Whether the analyzer resolves statements of the GoogleSQL parse node kind
+/// `upstream_node_kind`, such as `QueryStatement`; see
+/// [`STATEMENT_KINDS_THE_ANALYZER_LACKS`].
 pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
     !STATEMENT_KINDS_THE_ANALYZER_LACKS.contains(&upstream_node_kind)
 }
@@ -186,6 +201,8 @@ pub(crate) const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str =
 pub(crate) const ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE: &str =
     "ANY TYPE parameter can only be used with procedure having OPTIONS(strict_mode=false): ";
 
+/// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case
+/// BigQuery does not check the body's statements when the procedure is created.
 pub fn procedure_strict_mode_is_off(options: &[crate::resolved::ResolvedOption]) -> bool {
     options.iter().any(|option| {
         option.name == "strict_mode"

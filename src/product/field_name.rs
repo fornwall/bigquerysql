@@ -77,13 +77,15 @@ impl ReservedFieldPrefixes {
     }
 }
 
-/// The refusal of a field name with a prefix the service reserves, if it has one.
+/// The error BigQuery reports for a column or field named with a reserved prefix,
+/// such as `_PARTITION` or `_CHANGE_TYPE`, compared case-insensitively; `None` for
+/// an allowed name.
 pub fn reserved_field_name_refusal(name: &str) -> Option<String> {
     ReservedFieldPrefixes::reserving(name).map(|family| family.refusal(name))
 }
 
-/// The refusal of the first reserved name among a column named `name` and the struct fields
-/// nested in its type `ty`, if any.
+/// Like [`reserved_field_name_refusal`], but also checks the field names nested in `ty`'s
+/// structs and arrays, reporting the first reserved one.
 pub fn reserved_column_name_refusal(name: &str, ty: &Type) -> Option<String> {
     reserved_field_name_refusal(name).or_else(|| first_reserved_nested_field_name(ty))
 }
@@ -120,6 +122,9 @@ impl PartialEq for UpperCaseless<'_> {
 
 impl Eq for UpperCaseless<'_> {}
 
+/// The field names BigQuery reports in a result schema for struct fields named
+/// `names`: a repeated (case-insensitively), empty, `_field_`-prefixed or otherwise
+/// unpublishable name becomes `_field_N`, where `N` is its 1-based position.
 pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
     let mut earlier = HashSet::with_capacity(names.len());
     names
@@ -140,6 +145,8 @@ pub fn published_field_names<'a>(names: &[&'a str]) -> Vec<Cow<'a, str>> {
         .collect()
 }
 
+/// The name BigQuery reports in a result schema for the column at 0-based position
+/// `at`: a name starting with `_field_` becomes `_field_N`, where `N` is `at + 1`.
 pub fn published_column_name(name: &str, at: usize) -> Cow<'_, str> {
     if name.starts_with(GENERATED_FIELD_PREFIX) {
         Cow::Owned(generated_field_name(at))

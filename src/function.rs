@@ -14,16 +14,22 @@ pub(crate) fn bare_function_name(name: &str) -> &str {
 /// Whether a function is scalar, aggregate, or analytic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FunctionKind {
+    /// Computes one value per row.
     Scalar,
+    /// Computes one value per group, or per window when called with `OVER`.
     Aggregate,
+    /// Callable only with `OVER`, such as `RANK`.
     Analytic,
 }
 
 /// Whether a signature argument is required, optional, or repeated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArgumentCardinality {
+    /// Exactly one argument.
     Required,
+    /// Zero or one argument.
     Optional,
+    /// Zero or more arguments.
     Repeated,
 }
 
@@ -157,17 +163,26 @@ pub(crate) enum SpecialArgumentFamily {
     StringNormalize,
 }
 
+/// Whether a window function's `OVER` clause takes an `ORDER BY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowOrdering {
+    /// `ORDER BY` is refused.
     Unsupported,
+    /// `ORDER BY` is allowed.
     Optional,
+    /// `ORDER BY` is required.
     Required,
 }
 
+/// The `OVER` clause a function accepts when called as a window function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowSupport {
+    /// Whether the window takes an `ORDER BY`.
     pub ordering: WindowOrdering,
+    /// Whether the window takes a frame (`ROWS` or `RANGE`); without one written, such a
+    /// function gets the default frame.
     pub framing: bool,
+    /// Whether the call takes `IGNORE NULLS` or `RESPECT NULLS`.
     pub null_handling: bool,
 }
 
@@ -267,6 +282,7 @@ pub(crate) enum CollationPropagation {
 /// The declared type of a user-defined function argument.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UserDefinedArgumentType {
+    /// A declared SQL type.
     Concrete(Type),
     /// Every argument declared this way unifies to one type, which the call then takes. Only a
     /// plain catalog function declares this: a routine's `ANY TYPE` is a templated SQL body.
@@ -285,16 +301,23 @@ impl UserDefinedArgumentType {
 /// The type, cardinality, and naming metadata for a user-defined function argument.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserDefinedArgumentInfo {
+    /// The argument's declared name; `None` if it has none.
     pub name: Option<String>,
+    /// The argument's declared type.
     pub ty: UserDefinedArgumentType,
+    /// Whether the argument is required, optional or repeated.
     pub cardinality: ArgumentCardinality,
+    /// Whether an aggregate function declares the argument `NOT AGGREGATE`, so a call
+    /// passes it a constant rather than a per-row value.
     pub is_not_aggregate: bool,
 }
 
 /// Argument metadata and result type for one user-defined function overload.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserDefinedFunctionSignature {
+    /// The arguments in declaration order.
     pub arguments: Vec<UserDefinedArgumentInfo>,
+    /// The type a call returns.
     pub result_type: Type,
 }
 
@@ -303,21 +326,28 @@ pub struct UserDefinedFunctionSignature {
 pub struct CatalogFunctionOptions {
     /// `None` refuses an OVER clause.
     pub window: Option<WindowSupport>,
+    /// Whether an aggregate call takes `ORDER BY` and `LIMIT` inside its argument list.
     pub order_by_and_limit: bool,
 }
 
 /// A borrowed resolved function expression and its extracted aggregate expressions.
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedFunctionBody<'a> {
+    /// The body expression.
     pub expr: &'a crate::resolved::Expr,
+    /// The aggregates an aggregate function's body computes, which `expr` refers to by
+    /// column; empty for a scalar function.
     pub aggregate_expression_list: &'a [crate::resolved::ComputedColumn],
 }
 
 /// A SQL template whose parameter and result types are resolved at each call.
 #[derive(Debug, Clone, Copy)]
 pub struct TemplatedFunctionBody<'a> {
+    /// The declared signature, with `ANY TYPE` arguments still unresolved.
     pub signature: &'a crate::resolved::ScalarFunctionSignature,
+    /// The SQL text `expression`'s spans refer to.
     pub source: &'a str,
+    /// The parsed body expression.
     pub expression: &'a crate::ast::Expr,
     /// Owning project for relative routine names in persistent SQL bodies.
     pub default_project: Option<&'a str>,
@@ -384,9 +414,13 @@ pub trait UserDefinedFunction: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Returns `self`, so a caller can downcast to its own function type.
     fn as_any(&self) -> &dyn std::any::Any;
+    /// The function's name, one element per dotted part.
     fn name_path(&self) -> &[String];
+    /// Whether the function is scalar, aggregate or analytic.
     fn kind(&self) -> FunctionKind;
+    /// The overloads a call resolves against.
     fn signatures(&self) -> &[UserDefinedFunctionSignature];
 }
 
@@ -403,8 +437,11 @@ impl dyn UserDefinedFunction + '_ {
 /// Naming policy for diagnostic SQL names, supported signatures, and full diagnostic names.
 #[derive(Debug, Clone, Copy)]
 pub struct UserDefinedFunctionNameOptions<'a> {
+    /// The group prefixed to the full name in diagnostics, as in `group:name`.
     pub group: &'a str,
+    /// Whether diagnostics write the name in upper case.
     pub uses_upper_case_sql_name: bool,
+    /// Whether the name in diagnostics is the full `group:name` form.
     pub sql_name_includes_group: bool,
 }
 
@@ -437,11 +474,14 @@ impl UserDefinedFunctionNameOptions<'_> {
 /// The resolved identity of a builtin or catalog-provided function.
 #[derive(Debug, Clone)]
 pub enum Function {
+    /// A BigQuery builtin function or operator.
     Builtin(BuiltinFunction),
+    /// A function the catalog provides.
     UserDefined(Arc<dyn UserDefinedFunction>),
 }
 
 impl Function {
+    /// The builtin's registered name or the catalog function's dotted path.
     pub fn name(&self) -> Cow<'_, str> {
         match self {
             Function::Builtin(function) => Cow::Borrowed(function.registered_name()),
@@ -449,6 +489,7 @@ impl Function {
         }
     }
 
+    /// Whether the function is scalar, aggregate or analytic.
     pub fn kind(&self) -> FunctionKind {
         match self {
             Function::Builtin(function) => function.kind(),
@@ -456,6 +497,7 @@ impl Function {
         }
     }
 
+    /// Whether calls can return different results for the same arguments.
     pub fn is_volatile(&self) -> bool {
         match self {
             Function::Builtin(function) => function.is_volatile(),

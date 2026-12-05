@@ -532,12 +532,20 @@ macro_rules! builtin_functions {
         $(signatures: $signatures:expr,)?
         $(report_signatures: $report_signatures:expr,)?
     }),+ $(,)?) => {
+        /// A BigQuery builtin function or operator, as the resolved tree names it.
+        ///
+        /// Operators and other syntax that resolves to a function call, such as `+`,
+        /// `CASE` or `IS NULL`, are internal functions whose names start with `$`.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum BuiltinFunction {
-            $($variant),+
+            $(
+                #[doc = concat!("`", $name, "`.")]
+                $variant
+            ),+
         }
 
         impl BuiltinFunction {
+            /// Every builtin function, in registry order.
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
             const BY_NAME: &'static [Self] = &{
@@ -556,12 +564,14 @@ macro_rules! builtin_functions {
                 functions
             };
 
+            /// The lower-case registered name, such as `count`, `net.host` or `$add`.
             pub const fn name(self) -> &'static str {
                 match self {
                     $(Self::$variant => $name),+
                 }
             }
 
+            /// Whether the function is scalar, aggregate or analytic-only.
             pub const fn kind(self) -> FunctionKind {
                 match self {
                     $(Self::$variant => Dispatch::$dispatch.kind()),+
@@ -631,10 +641,14 @@ macro_rules! builtin_functions {
                 }
             }
 
+            /// The upper-case name error messages use, such as `COUNT`; an internal
+            /// function uses its SQL spelling, such as `+` or `CASE`.
             pub fn sql_name(self) -> String {
                 self.sql().sql_name(self.name())
             }
 
+            /// The `OVER` clause the function accepts; `None` if it cannot be called
+            /// as a window function.
             pub const fn window(self) -> Option<WindowSupport> {
                 match self {
                     $($(Self::$variant => Some($window),)?)+
@@ -656,6 +670,8 @@ macro_rules! builtin_functions {
                 }
             }
 
+            /// Whether `DISTINCT` is refused for this aggregate by its name alone,
+            /// before its argument types are checked.
             pub const fn refuses_distinct_by_name(self) -> bool {
                 match self {
                     $($(Self::$variant => $refuses_distinct_by_name,)?)+
@@ -663,6 +679,8 @@ macro_rules! builtin_functions {
                 }
             }
 
+            /// Whether the aggregate, inside `MATCH_RECOGNIZE`, orders its input by
+            /// match row number, as `FIRST` and `LAST` do.
             pub const fn orders_by_match_row_number(self) -> bool {
                 match self {
                     $($(Self::$variant => $match_row_number_order,)?)+
@@ -679,6 +697,8 @@ macro_rules! builtin_functions {
                 }
             }
 
+            /// Whether the aggregate accepts `ORDER BY` and `LIMIT` inside its
+            /// argument list, as `ARRAY_AGG` and `STRING_AGG` do.
             pub const fn supports_order_by_arguments(self) -> bool {
                 match self {
                     $($(Self::$variant => $order_by_arguments,)?)+
@@ -766,6 +786,7 @@ macro_rules! builtin_functions {
                 }
             }
 
+            /// Whether BigQuery accepts the function with a `SAFE.` prefix.
             pub const fn bigquery_allows_safe_prefix(self) -> bool {
                 matches!(self.safe_error_mode(), SafeErrorMode::BigQueryAllows)
             }
@@ -812,6 +833,8 @@ macro_rules! builtin_functions {
                 }
             }
 
+            /// Whether the function can return a different result for the same
+            /// arguments, such as `RAND` or `CURRENT_TIMESTAMP`.
             pub const fn is_volatile(self) -> bool {
                 match self {
                     $($(Self::$variant => $volatile,)?)+
@@ -4502,6 +4525,9 @@ const _: () = {
 };
 
 impl BuiltinFunction {
+    /// Finds the function a call names, ignoring case: a single-part name also matches
+    /// aliases, a multi-part name such as `net.host` must match exactly. Internal
+    /// functions are included.
     pub fn lookup(path: &[&str]) -> Option<Self> {
         if let [single] = path
             && !single.contains('.')
@@ -4539,17 +4565,24 @@ impl BuiltinFunction {
         matches!(self, Self::Agg)
     }
 
+    /// The registered name without its group, such as `host` for `net.host`.
     pub fn bare_name(self) -> &'static str {
         crate::function::bare_function_name(self.name())
     }
 
+    /// The group a dotted name belongs to, such as `net` for `net.host`.
     pub fn name_group(self) -> Option<&'static str> {
         self.name().rsplit_once('.').map(|(group, _)| group)
     }
 
+    /// Whether the function exists only as the resolution of an operator or other
+    /// syntax, and cannot be called by name.
     pub const fn is_internal(self) -> bool {
         matches!(self.name().as_bytes(), [b'$', ..])
     }
+
+    /// Finds the callable function named `name` or an alias of it, ignoring case;
+    /// internal functions are excluded.
     pub fn lookup_by_name_or_alias(name: &str) -> Option<Self> {
         let lowered = ascii::lower(name);
         let lowered = lowered.as_str();
@@ -4562,6 +4595,9 @@ impl BuiltinFunction {
             .filter(|function| function.is_resolvable())
     }
 
+    /// Whether the function has signatures; a call to a function without any is
+    /// reported as `Function not found`, as BigQuery does for a GoogleSQL builtin it
+    /// lacks.
     pub const fn is_resolvable(self) -> bool {
         !self.signatures().is_empty()
     }

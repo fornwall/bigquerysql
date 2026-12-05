@@ -4,10 +4,17 @@ use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
 
+/// Checks the rules BigQuery applies to a script as a whole before running any of it:
+/// block nesting depth, `DECLARE` only at the start of a block and without
+/// redeclaration, `RAISE` without a message only inside an exception handler, no mix of
+/// named and positional parameters, matching labels, and no statement kind BigQuery
+/// does not support.
 pub fn validate(script: ParsedIn<'_, ast::Script>) -> Result<()> {
     validate_session(script, &[])
 }
 
+/// Like [`validate`], for a script run in a session whose earlier scripts declared the
+/// variables `existing_names`, which a plain `DECLARE` may not declare again.
 pub fn validate_session<'a>(
     script: ParsedIn<'a, ast::Script>,
     existing_names: &[&'a str],
@@ -31,12 +38,20 @@ pub fn validate_session<'a>(
         .map_err(|e| e.with_source(script.sql))
 }
 
+/// Whether BigQuery runs a query request as a script or as a single statement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestShape {
+    /// The request runs as a multi-statement script.
     Script,
+    /// The request runs as one statement of this type; `None` if the request does not
+    /// parse or validate, or its statement has no reported type.
     Statement(Option<crate::service::StatementType>),
 }
 
+/// Classifies a query request's SQL as BigQuery does when reporting its statement
+/// type: one statement that is not a script step, or temporary function declarations
+/// followed by such a statement, is a statement; anything else that validates is a
+/// script.
 pub fn request_shape(sql: &str) -> RequestShape {
     let Ok(script) = crate::parse_script(sql) else {
         return RequestShape::Statement(None);
@@ -92,6 +107,9 @@ fn is_a_script_step(kind: &ast::StatementKind) -> bool {
     }
 }
 
+/// The final statement of `statements` when every statement before it, at least one,
+/// declares a temporary function and the final one is neither such a declaration nor a
+/// script step; BigQuery runs such a request as that one statement.
 pub fn query_behind_temporary_functions<'a>(
     statements: &[&'a ast::Statement],
 ) -> Option<&'a ast::Statement> {
@@ -106,6 +124,7 @@ pub fn query_behind_temporary_functions<'a>(
         .then_some(*query)
 }
 
+/// Whether `statement` is `CREATE TEMP FUNCTION`.
 pub fn declares_a_temporary_function(statement: &ast::Statement) -> bool {
     matches!(
         &statement.kind,
@@ -133,6 +152,8 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
     Ok(())
 }
 
+/// The node name BigQuery reports for a statement kind `EXECUTE IMMEDIATE` may not run,
+/// such as `IfStatement`; `None` for a kind it runs.
 #[must_use]
 pub fn statement_kind_refused_by_dynamic_sql(kind: &ast::StatementKind) -> Option<&'static str> {
     match kind {
@@ -255,6 +276,8 @@ fn argument_names(procedure: &ast::CreateProcedureStatement) -> Vec<&ast::Identi
         .collect()
 }
 
+/// Returns the declaration a script found for `variable`, or the `Undeclared variable`
+/// error at its position when `declared` is `None`.
 pub fn declared_variable<T>(
     variable: ParsedIn<'_, ast::Identifier>,
     declared: Option<T>,
@@ -268,6 +291,8 @@ pub fn declared_variable<T>(
     })
 }
 
+/// Refuses a `SET (a, b, ...) = ...` that assigns to a variable more than once,
+/// comparing names case-insensitively; spans refer to `script_sql`.
 pub fn refuse_repeated_assignment_targets(
     targets: &[ast::Identifier],
     script_sql: &str,
@@ -277,6 +302,8 @@ pub fn refuse_repeated_assignment_targets(
     })
 }
 
+/// Refuses an `EXECUTE IMMEDIATE ... INTO` that names a variable more than once,
+/// comparing names case-insensitively; spans refer to `script_sql`.
 pub fn refuse_repeated_into_targets(targets: &[ast::Identifier], script_sql: &str) -> Result<()> {
     refuse_repeated_target(targets, script_sql, |_| {
         "EXECUTE IMMEDIATE with INTO clause cannot assign to the same variable multiple times"
@@ -298,6 +325,9 @@ fn refuse_repeated_target(
     }
 }
 
+/// Refuses an `EXECUTE IMMEDIATE ... USING` list that mixes named and positional
+/// arguments or repeats a name; `statement` locates the error for the first, and spans
+/// refer to `script_sql`.
 pub fn refuse_mixed_using(
     arguments: &[ast::ExecuteUsingArgument],
     statement: Span,
@@ -333,9 +363,12 @@ pub fn refuse_mixed_using(
     Ok(())
 }
 
+/// The query parameters a dynamic statement is run with.
 #[derive(Debug, Clone, Copy)]
 pub enum SuppliedParameters<'a> {
+    /// This many positional parameters.
     Positional(usize),
+    /// Parameters with these names, matched case-insensitively.
     Named(&'a [&'a str]),
 }
 
@@ -357,6 +390,8 @@ impl SuppliedParameters<'_> {
     }
 }
 
+/// Refuses a statement that uses a positional parameter beyond those supplied, or a
+/// named parameter that was not supplied.
 pub fn refuse_unsupplied_placeholders(
     statement: ParsedIn<'_, ast::Statement>,
     supplied: SuppliedParameters<'_>,

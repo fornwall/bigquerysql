@@ -7,10 +7,13 @@ use crate::product::ddl_option::{self, OptionSite};
 use crate::resolved as r;
 use crate::types::Collation;
 
+/// The values the `rounding_mode` option accepts, in upper case.
 pub const ROUNDING_MODES: [&str; 2] = ["ROUND_HALF_AWAY_FROM_ZERO", "ROUND_HALF_EVEN"];
 
 const STORAGE_BILLING_MODELS: [&str; 2] = ["LOGICAL", "PHYSICAL"];
 
+/// The [`ROUNDING_MODES`] entry matching `written`, ignoring case; `None` for any
+/// other value.
 pub fn rounding_mode_named(written: &str) -> Option<&'static str> {
     ROUNDING_MODES
         .into_iter()
@@ -23,12 +26,16 @@ pub(crate) fn names_a_storage_billing_model(written: &str) -> bool {
         .any(|model| model.eq_ignore_ascii_case(written))
 }
 
-/// The option list an option is set in, as a refusal names it.
+/// The `OPTIONS` list an option is set in, as option error messages name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionList<'a> {
+    /// A table's `OPTIONS`.
     Table,
+    /// A schema's `OPTIONS`.
     Schema,
+    /// A procedure's `OPTIONS`.
     Procedure,
+    /// The `OPTIONS` of the column or field at this dotted path.
     Field(&'a str),
 }
 
@@ -43,7 +50,8 @@ impl OptionList<'_> {
     }
 }
 
-/// The refusal of a value written for `option` that the option does not accept.
+/// The error BigQuery reports when option `option` in `list` is set to the
+/// unacceptable value `written`.
 pub fn invalid_option_value(written: &str, option: &str, list: OptionList<'_>) -> String {
     format!(
         "'{written}' is not a valid value; failed to set '{option}' in {}",
@@ -51,11 +59,13 @@ pub fn invalid_option_value(written: &str, option: &str, list: OptionList<'_>) -
     )
 }
 
-/// The refusal of an `option` value whose evaluation failed with `error`.
+/// The error BigQuery reports when evaluating the value of option `option` in `list`
+/// fails with `error`.
 pub fn option_evaluation_failed(error: &str, option: &str, list: OptionList<'_>) -> String {
     format!("{error}; {}", failed_to_evaluate(option, &list.describe()))
 }
 
+/// The error for a table's `partition_expiration_days` option set to zero or less.
 pub const PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE: &str =
     "partition_expiration_days value in table OPTIONS must be positive";
 

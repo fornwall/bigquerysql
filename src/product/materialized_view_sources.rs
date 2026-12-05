@@ -9,6 +9,8 @@ use std::sync::Arc;
 /// The most levels a chain of views and routines reads through, a table it ends in included.
 pub const MOST_NESTED_STORED_BODIES: usize = 16;
 
+/// The error for a chain of views and persistent functions nested deeper than
+/// [`MOST_NESTED_STORED_BODIES`], which also covers a circular reference.
 pub const TOO_MANY_NESTED_STORED_BODIES: &str = "Too many nested views/persistent user-defined functions or possible circular reference of views/persistent user-defined functions referenced in query. Only 16 levels of nested views/persistent user-defined functions are allowed.";
 
 pub(crate) fn read(query: &ast::Query, catalog: &dyn Catalog) -> Result<()> {

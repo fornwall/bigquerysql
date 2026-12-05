@@ -946,6 +946,8 @@ fn unregistered_variant(function: BuiltinFunction) -> String {
     )
 }
 
+/// Whether `sentence` is the error message for an aggregate BigQuery has no
+/// differential privacy form of, such as `VAR_POP` in a `SELECT WITH DIFFERENTIAL_PRIVACY` query.
 pub fn is_an_unregistered_differential_privacy_function(sentence: &str) -> bool {
     BuiltinFunction::ALL.iter().any(|&function| {
         matches!(

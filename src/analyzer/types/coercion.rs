@@ -212,6 +212,9 @@ fn composite_coerces_to<'a>(
     }
 }
 
+/// Whether a value of type `from` can be assigned to a variable, column or parameter
+/// of type `to`: the types are equal, `from` coerces implicitly to `to`, or the
+/// coercion is one only assignment allows, such as `INT64` into `INT32`.
 pub fn type_is_assignable(from: &Type, to: &Type) -> bool {
     let mut comparisons = TypeComparisons::default();
     if comparisons.equals(from, to) {

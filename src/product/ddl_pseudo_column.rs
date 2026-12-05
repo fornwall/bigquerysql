@@ -1,18 +1,24 @@
 use crate::Column;
 use crate::types::Type;
 
+/// A pseudo-column of an ingestion-time partitioned table, which DDL such as
+/// `PARTITION BY` can refer to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DdlPseudoColumn {
+    /// `_PARTITIONDATE`, of type `DATE`.
     PartitionDate,
+    /// `_PARTITIONTIME`, of type `TIMESTAMP`.
     PartitionTime,
 }
 
 impl DdlPseudoColumn {
+    /// Every pseudo-column.
     pub const ALL: [DdlPseudoColumn; 2] = [
         DdlPseudoColumn::PartitionDate,
         DdlPseudoColumn::PartitionTime,
     ];
 
+    /// The upper-case name, such as `_PARTITIONTIME`.
     pub const fn name(self) -> &'static str {
         match self {
             DdlPseudoColumn::PartitionDate => "_PARTITIONDATE",
@@ -20,6 +26,7 @@ impl DdlPseudoColumn {
         }
     }
 
+    /// The pseudo-column's type.
     pub fn ty(self) -> Type {
         match self {
             DdlPseudoColumn::PartitionDate => Type::Date,
@@ -27,6 +34,7 @@ impl DdlPseudoColumn {
         }
     }
 
+    /// The pseudo-column called `name`, ignoring case.
     pub fn named(name: &str) -> Option<DdlPseudoColumn> {
         DdlPseudoColumn::ALL
             .into_iter()

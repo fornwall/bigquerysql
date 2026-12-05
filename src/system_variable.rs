@@ -8,28 +8,37 @@ use crate::product::resource::is_a_label_character;
 use crate::product::unicode::is_lowercase_or_other_letter;
 use crate::types::{StructField, Type};
 
+/// A BigQuery system variable, such as `@@time_zone` or `@@error.message`.
 #[derive(Debug)]
 pub struct SystemVariable {
     path: &'static [&'static str],
     support: SystemVariableSupport,
 }
 
+/// Whether a script can assign a system variable, and the variable's type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SystemVariableSupport {
+    /// `SET @@name = ...` assigns it.
     Writable(Type),
+    /// Assigning it is refused as an assignment to a read-only variable.
     ReadOnly(Type),
+    /// Readable, but assigning it is refused as if the variable did not exist, as for
+    /// `@@current_job_id`.
     ReadOnlyAndAbsentFromTheWriteCatalog(Type),
 }
 
 impl SystemVariable {
+    /// The lower-case name without `@@`, such as `["error", "message"]`.
     pub fn name_path(&self) -> &'static [&'static str] {
         self.path
     }
 
+    /// Whether the variable is assignable, and its type.
     pub fn support(&self) -> &SystemVariableSupport {
         &self.support
     }
 
+    /// The variable's type.
     pub fn ty(&self) -> &Type {
         match &self.support {
             SystemVariableSupport::Writable(ty)
@@ -85,6 +94,8 @@ static SYSTEM_VARIABLES: LazyLock<Vec<SystemVariable>> = LazyLock::new(|| {
     ]
 });
 
+/// The system variable `@@path`, matched case-insensitively; `None` if BigQuery has no
+/// such variable.
 pub fn lookup(path: &[&str]) -> Option<&'static SystemVariable> {
     let variables: &'static [SystemVariable] = &SYSTEM_VARIABLES;
     variables
@@ -113,6 +124,9 @@ fn written_path(variable: &ast::Expr) -> (Vec<&str>, Span) {
     }
 }
 
+/// The system variable a `SET @@name = ...` assigns, or the `System variable not found`
+/// error at the variable. A read-only variable is returned; the caller refuses it with
+/// [`assignment_to_read_only`].
 pub fn assignment_target(variable: ParsedIn<'_, ast::Expr>) -> Result<&'static SystemVariable> {
     let (names, span) = written_path(variable.node);
     match lookup(&names) {
@@ -132,6 +146,8 @@ pub fn assignment_target(variable: ParsedIn<'_, ast::Expr>) -> Result<&'static S
     }
 }
 
+/// Whether `text` is a valid dataset ID: 1 to 1024 ASCII letters, digits and
+/// underscores.
 pub fn dataset_id_is_valid(text: &str) -> bool {
     !text.is_empty()
         && text.chars().count() <= 1024
@@ -147,6 +163,8 @@ fn refused_at_the_value(value: ParsedIn<'_, ast::Expr>, message: impl Into<Strin
     Error::invalid_clause(Some(value.node.unparenthesized().span()), message).with_source(value.sql)
 }
 
+/// The error for assigning the invalid dataset ID `text` to `@@dataset_id`, at the
+/// variable.
 pub fn invalid_dataset_id(variable: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
     refused_at_the_variable(
         variable,
@@ -157,6 +175,7 @@ pub fn invalid_dataset_id(variable: ParsedIn<'_, ast::Expr>, text: &str) -> Erro
     )
 }
 
+/// The error for assigning the unknown time zone `text` to `@@time_zone`, at the value.
 pub fn invalid_time_zone(value: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
     refused_at_the_value(value, format!("Invalid timezone: {text}"))
 }
@@ -210,6 +229,8 @@ const REGION_LOCATIONS: &[&str] = &[
     "us-west4",
 ];
 
+/// The canonical spelling of a BigQuery location, such as `US` or `europe-west1`,
+/// matched case-insensitively; `None` for an unknown location.
 pub fn canonical_location(text: &str) -> Option<&'static str> {
     MULTI_REGION_LOCATIONS
         .iter()
@@ -218,6 +239,8 @@ pub fn canonical_location(text: &str) -> Option<&'static str> {
         .copied()
 }
 
+/// The location a script selects by starting with `SET @@location = '...'` and a known
+/// location; `None` otherwise.
 pub fn initial_script_location(script: ParsedIn<'_, ast::Script>) -> Option<&'static str> {
     let first = script.node.statements.statements.first()?;
     let ast::StatementKind::SystemVariableAssignment(assignment) = &first.kind else {
@@ -237,10 +260,12 @@ pub fn initial_script_location(script: ParsedIn<'_, ast::Script>) -> Option<&'st
     canonical_location(value)
 }
 
+/// The [`canonical_location`] of `text`, or `text` itself if it is not a known location.
 pub fn canonical_or_given_location(text: &str) -> &str {
     canonical_location(text).unwrap_or(text)
 }
 
+/// The error for assigning the unknown location `text` to `@@location`, at the value.
 pub fn invalid_location(value: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
     refused_at_the_value(
         value,
@@ -248,6 +273,7 @@ pub fn invalid_location(value: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
     )
 }
 
+/// The error for assigning `@@location` anything but a string literal, at the value.
 pub fn location_needs_a_string_literal(value: ParsedIn<'_, ast::Expr>) -> Error {
     refused_at_the_value(
         value,
@@ -258,8 +284,9 @@ pub fn location_needs_a_string_literal(value: ParsedIn<'_, ast::Expr>) -> Error 
 const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs \
      and can be separated by a comma. Label keys must start with a letter";
 
-/// Normalizes a `@@query_label` assignment to the `key: value, ...` form the service stores, or
-/// refuses it with the service's unpositioned error.
+/// Normalizes a `@@query_label` value, a comma-separated list of `key:value` pairs, to
+/// the form BigQuery reports (`key: value` pairs joined by `, `), or returns the error
+/// BigQuery reports, without a position, for an invalid list.
 pub fn normalized_query_label_list(text: &str) -> Result<String> {
     query_label_pairs(text).map_err(|why| {
         Error::invalid_clause(None, format!("Invalid query label list '{text}'. {why}"))
@@ -289,6 +316,7 @@ fn query_label_pairs(text: &str) -> std::result::Result<String, String> {
     Ok(pairs.join(", "))
 }
 
+/// The error for assigning a read-only system variable, at the variable.
 pub fn assignment_to_read_only(variable: ParsedIn<'_, ast::Expr>) -> Error {
     let (names, _) = written_path(variable.node);
     refused_at_the_variable(

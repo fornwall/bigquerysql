@@ -5,18 +5,24 @@ use crate::product::entity::Entity;
 
 macro_rules! statement_types {
     ($($variant:ident => $label:literal, $category:ident;)+) => {
+        /// A statement's type as BigQuery reports it in a job's `statementType`.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum StatementType {
-            $($variant,)+
+            $(
+                #[doc = concat!("`", $label, "`.")]
+                $variant,
+            )+
         }
 
         impl StatementType {
+            /// The broad class the statement type belongs to.
             pub fn category(self) -> StatementCategory {
                 match self {
                     $(Self::$variant => StatementCategory::$category,)+
                 }
             }
 
+            /// The name BigQuery reports, such as `CREATE_TABLE_AS_SELECT`.
             pub fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $label,)+
@@ -110,30 +116,49 @@ statement_types! {
     RollbackTransaction => "ROLLBACK_TRANSACTION", Transaction;
 }
 
+/// The broad class of a [`StatementType`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatementCategory {
+    /// A query.
     Query,
+    /// Data manipulation: `INSERT`, `UPDATE`, `DELETE`, `MERGE` and `TRUNCATE TABLE`.
     Dml,
+    /// Data definition: `CREATE`, `ALTER`, `DROP` and `UNDROP`.
     Ddl,
+    /// Access control: `GRANT` and `REVOKE`.
     Dcl,
+    /// `EXPORT DATA` and `EXPORT MODEL`.
     Export,
+    /// `LOAD DATA`.
     LoadData,
+    /// `CALL`.
     Call,
+    /// `ASSERT`.
     Assert,
+    /// `BEGIN`, `COMMIT` and `ROLLBACK`.
     Transaction,
+    /// A multi-statement script.
     Script,
 }
 
+/// The kind of a data manipulation statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DmlKind {
+    /// `INSERT`.
     Insert,
+    /// `UPDATE`.
     Update,
+    /// `DELETE`.
     Delete,
+    /// `MERGE`.
     Merge,
+    /// `TRUNCATE TABLE`.
     Truncate,
 }
 
 impl StatementKind {
+    /// The type BigQuery reports for a statement of this kind; `None` for script control
+    /// statements such as `IF` or `DECLARE`, and for statements BigQuery does not support.
     pub fn statement_type(&self) -> Option<StatementType> {
         match self {
             StatementKind::Hinted(s) => s.statement.kind.statement_type(),
