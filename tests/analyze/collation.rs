@@ -721,6 +721,78 @@ fn set_operations_and_full_using_joins_propagate_collation() {
     assert_eq!(*first_output_collation(&joined), Collation::UndCi);
 }
 
+// The resolved-tree goldens for these statements render types without collation.
+#[test]
+fn coercion_casts_and_by_name_reordering_keep_column_collation() {
+    let und_ci_second_field =
+        Collation::Children(vec![Collation::Unspecified, Collation::UndCi].into());
+    for (sql, expected) in [
+        (
+            "CREATE TABLE t (s STRING COLLATE 'und:ci', n NUMERIC) AS SELECT 'a', 1",
+            vec![Collation::UndCi, Collation::Unspecified],
+        ),
+        (
+            "CREATE TABLE t (s STRING, n NUMERIC) AS SELECT COLLATE('a','und:ci'), 1",
+            vec![Collation::Unspecified, Collation::Unspecified],
+        ),
+        (
+            "CREATE TABLE t (s STRUCT<n FLOAT64, x STRING COLLATE 'und:ci'>) AS \
+             SELECT STRUCT(1, 'a')",
+            vec![und_ci_second_field],
+        ),
+    ] {
+        let r::Statement::CreateTableAsSelect(ctas) = super::analyzed(sql) else {
+            panic!("`{sql}` is a CREATE TABLE AS SELECT");
+        };
+        let output = collations(ctas.output_column_list.iter().map(|c| &c.column.collation));
+        assert_eq!(output, expected, "{sql}");
+    }
+
+    for (sql, expected) in [
+        (
+            "INSERT INTO collated_insert (v,s) SELECT 1, 'abc'",
+            vec![Collation::Unspecified, Collation::UndCi],
+        ),
+        (
+            "INSERT INTO collated_insert (s,arr) SELECT 'abc', []",
+            vec![
+                Collation::UndCi,
+                Collation::Children(vec![Collation::UndCi].into()),
+            ],
+        ),
+    ] {
+        let r::Statement::Insert(insert) = super::analyzed(sql) else {
+            panic!("`{sql}` is an INSERT");
+        };
+        let r::InsertSource::Query {
+            output_column_list, ..
+        } = &insert.source
+        else {
+            panic!("`{sql}` inserts a query");
+        };
+        let output = collations(output_column_list.iter().map(|column| &column.collation));
+        assert_eq!(output, expected, "{sql}");
+    }
+
+    let r::Statement::Query(recursive) = super::analyzed(
+        "WITH RECURSIVE t AS (SELECT 1 AS a, COLLATE('x', 'und:ci') AS b UNION ALL BY NAME \
+         SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t",
+    ) else {
+        panic!("a query");
+    };
+    let output = collations(recursive.output_columns.iter().map(|c| &c.column.collation));
+    assert_eq!(output, [Collation::Unspecified, Collation::UndCi]);
+
+    let struct_cast = analyze_collated(
+        "WITH t AS (SELECT STRUCT(1 AS n, COLLATE('a', 'und:ci') AS s) AS x) \
+         SELECT IF(TRUE, x, STRUCT(2.0 AS n, 'b' AS s)).s = 'A' FROM t",
+    );
+    let r::Expr::FunctionCall { collation_list, .. } = call_named(&struct_cast, "$equal") else {
+        unreachable!("call_named returns a call");
+    };
+    assert_eq!(collation_list.operation(), Some(&Collation::UndCi));
+}
+
 #[test]
 fn a_catalog_collation_conflict_is_an_exact_analysis_error() {
     for (sql, span, message) in [
