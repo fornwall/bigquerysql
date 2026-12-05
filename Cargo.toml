@@ -12,6 +12,8 @@ repository = "https://github.com/fornwall/bigquerysql"
 description = "A dependency-free Rust port of the GoogleSQL front end: parse, name-resolve and type-check BigQuery SQL into a resolved AST."
 keywords = ["sql", "googlesql", "bigquery", "parser"]
 categories = ["parser-implementations", "database"]
+# The tests, benches and tooling need the repository; publish the library alone.
+include = ["/src/", "/examples/hello.rs", "/README.md", "/LICENSE.txt"]
 autobenches = false
 
 [dependencies]
@@ -21,9 +23,6 @@ insta = "1.49.0"
 
 [lints]
 workspace = true
-
-[[example]]
-name = "hello"
 
 [[bench]]
 name = "lexparse"
