@@ -1,25 +1,16 @@
 use super::*;
+use crate::analyzer::expr::call::WrittenCall;
 use crate::analyzer::expr::call::attach_call_hints;
-use crate::analyzer::expr::{WrittenArguments, special_args};
+use crate::analyzer::expr::special_args;
 
 impl Analyzer<'_> {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the parsed aggregate call and its resolution context"
-    )]
     pub(in crate::analyzer) fn resolve_aggregate_call(
         &mut self,
         function: BuiltinFunction,
-        name: &str,
-        args: WrittenArguments<'_>,
-        distinct: bool,
-        span: Span,
-        error_mode: r::ErrorMode,
+        call: WrittenCall<'_>,
         scope: &Scope,
-        modifiers: Option<&ast::CallModifiers>,
-        input: functions::CallInput,
-        hint_list: Vec<r::ResolvedOption>,
     ) -> Result<r::Expr> {
+        let (name, span, modifiers) = (call.name, call.span, call.modifiers);
         if self.expr_context.is_graph_measure {
             let context = self.graph_measure.as_ref().expect("measure context");
             if context.aggregate_depth != 0 {
@@ -41,7 +32,7 @@ impl Analyzer<'_> {
         } else {
             None
         };
-        for arg in args.iter() {
+        for arg in call.args.iter() {
             if let ast::Expr::ExpressionWithAlias { alias, .. } = arg {
                 return Err(Error::invalid_clause_argument(
                     Some(alias.span),
@@ -53,10 +44,7 @@ impl Analyzer<'_> {
             != super::super::HorizontalAggregationContext::Forbidden
         {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
-                analyzer.resolve_aggregate_call_unhoisted(
-                    function, name, args, distinct, span, error_mode, scope, modifiers, input,
-                    hint_list, false, None,
-                )
+                analyzer.resolve_aggregate_call_unhoisted(function, call, scope, false, None)
             });
         }
         let group_by = modifiers.and_then(|modifiers| modifiers.group_by.as_ref());
@@ -116,15 +104,8 @@ impl Analyzer<'_> {
         }
         let result = self.resolve_aggregate_call_unhoisted(
             function,
-            name,
-            args,
-            distinct,
-            span,
-            error_mode,
+            call,
             scope,
-            modifiers,
-            input,
-            hint_list,
             group_by.is_some(),
             match_recognize_order,
         );
@@ -160,29 +141,25 @@ impl Analyzer<'_> {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the written call's own parts (name, arguments, DISTINCT, the SAFE. prefix, \
-                  the modifier tail), the two pieces of context upstream's \
-                  ExprResolutionInfo carries, and the MATCH_RECOGNIZE ordering column the \
-                  caller claims before any argument is read — bundling them would name a shape \
-                  nothing else has"
-    )]
     fn resolve_aggregate_call_unhoisted(
         &mut self,
         function: BuiltinFunction,
-        name: &str,
-        args: WrittenArguments<'_>,
-        distinct: bool,
-        span: Span,
-        error_mode: r::ErrorMode,
+        call: WrittenCall<'_>,
         scope: &Scope,
-        modifiers: Option<&ast::CallModifiers>,
-        input: functions::CallInput,
-        hint_list: Vec<r::ResolvedOption>,
         multi_level: bool,
         match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
+        let WrittenCall {
+            name,
+            args,
+            distinct,
+            span,
+            error_mode,
+            modifiers,
+            hint_list,
+            ..
+        } = call;
+        let input = args.input();
         let privacy_mode = self.privacy_mode();
         let (function, name, args, dp_mode) = if privacy_mode
             == Some(PrivacyMode::DifferentialPrivacy)
@@ -255,15 +232,17 @@ impl Analyzer<'_> {
         .bind(binding, function, name, args, span, input)?;
         let input = input.with_named_opt(&named);
         let mut call = functions::resolve_aggregate_call(
-            function,
-            name,
-            resolved_args,
-            &arg_spans,
+            functions::Call {
+                function,
+                written_name: name,
+                args: resolved_args,
+                arg_span: &|index| arg_spans.get(index).copied().flatten(),
+                span,
+                env: self.fold_env(),
+                input,
+            },
             distinct,
-            span,
             error_mode,
-            self.fold_env(),
-            input,
         )?;
         self.resolves_the_measure_aggregate |= function == BuiltinFunction::Agg;
 
@@ -442,34 +421,21 @@ impl Analyzer<'_> {
         attach_call_hints(call, hint_list)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the written call's own parts, as resolve_aggregate_call takes them; the two \
-                  differ only in that a user-defined call has no builtin to dispatch on"
-    )]
     pub(in crate::analyzer) fn resolve_user_defined_aggregate_call(
         &mut self,
         function: Arc<dyn crate::UserDefinedFunction>,
-        args: WrittenArguments<'_>,
-        distinct: bool,
-        span: Span,
-        error_mode: r::ErrorMode,
+        call: WrittenCall<'_>,
         scope: &Scope,
-        modifiers: Option<&ast::CallModifiers>,
-        hint_list: Vec<r::ResolvedOption>,
     ) -> Result<r::Expr> {
+        let (span, modifiers) = (call.span, call.modifiers);
         if self.expr_context.horizontal_aggregation
             != super::super::HorizontalAggregationContext::Forbidden
         {
             return self.resolve_horizontal_aggregate(span, scope, modifiers, |analyzer| {
-                analyzer.resolve_user_defined_aggregate_call_unhoisted(
-                    function, args, distinct, span, error_mode, scope, modifiers, hint_list,
-                )
+                analyzer.resolve_user_defined_aggregate_call_unhoisted(function, call, scope)
             });
         }
-        let call = self.resolve_user_defined_aggregate_call_unhoisted(
-            function, args, distinct, span, error_mode, scope, modifiers, hint_list,
-        )?;
+        let call = self.resolve_user_defined_aggregate_call_unhoisted(function, call, scope)?;
         if matches!(call, r::Expr::AggregateFunctionCall(_)) {
             self.hoist_aggregate_call(call, span)
         } else {
@@ -477,21 +443,21 @@ impl Analyzer<'_> {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the resolved user-defined aggregate call parts"
-    )]
     fn resolve_user_defined_aggregate_call_unhoisted(
         &mut self,
         function: Arc<dyn crate::UserDefinedFunction>,
-        args: WrittenArguments<'_>,
-        distinct: bool,
-        span: Span,
-        error_mode: r::ErrorMode,
+        call: WrittenCall<'_>,
         scope: &Scope,
-        modifiers: Option<&ast::CallModifiers>,
-        hint_list: Vec<r::ResolvedOption>,
     ) -> Result<r::Expr> {
+        let WrittenCall {
+            args,
+            distinct,
+            span,
+            error_mode,
+            modifiers,
+            hint_list,
+            ..
+        } = call;
         if modifiers.is_some_and(|modifiers| modifiers.group_by.is_some()) {
             return Err(Error::invalid_clause_argument(
                 Some(span),

@@ -1,5 +1,6 @@
 use crate::BuiltinFunction;
 use crate::analyzer::expr::WrittenArguments;
+use crate::analyzer::expr::call::WrittenCall;
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
 use crate::ast;
@@ -146,24 +147,14 @@ pub(in crate::analyzer) fn bind_call_arguments(
 }
 
 impl Analyzer<'_> {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the written call as the argument binder needs to see it: which builtin it \
-                  resolved to, the alias the query spelled (which every message echoes), the \
-                  special-argument family, the arguments, the call's span, the scope their \
-                  values resolve in, and whether the first argument came from a chained call. \
-                  Bundling them would name a shape nothing else has"
-    )]
     pub(super) fn resolve_call_arguments<'a>(
         &mut self,
         builtin: BuiltinFunction,
-        name: &str,
-        family: Option<Family>,
-        args: WrittenArguments<'a>,
-        call_span: Span,
+        call: &WrittenCall<'a>,
         scope: &Scope,
-        input: functions::CallInput<'_>,
     ) -> Result<functions::BoundCall<'a, ArgumentSpans<'a>>> {
+        let (args, call_span) = (call.args, call.span);
+        let family = builtin.special_argument_family();
         let binding = bind_call_arguments(builtin, args);
         let mut out = Vec::with_capacity(args.len() + 1);
         let mut expanded = Vec::new();
@@ -196,7 +187,7 @@ impl Analyzer<'_> {
             spans,
             named: None,
         }
-        .bind(binding?, builtin, name, args, call_span, input)
+        .bind(binding?, builtin, call.name, args, call_span, args.input())
     }
 
     fn resolve_interval_argument(

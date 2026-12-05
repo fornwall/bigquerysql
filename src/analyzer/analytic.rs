@@ -544,14 +544,16 @@ impl Analyzer<'_> {
         )?;
         let input = super::functions::CallInput::WRITTEN.with_named_opt(&named);
         let matched = super::functions::match_analytic_call(
-            builtin,
-            lookup,
-            resolved_args,
-            &arg_spans,
+            super::functions::Call {
+                function: builtin,
+                written_name: lookup,
+                args: resolved_args,
+                arg_span: &|index| arg_spans.get(index).copied().flatten(),
+                span,
+                env: self.fold_env(),
+                input,
+            },
             *distinct,
-            span,
-            self.fold_env(),
-            input,
         )?;
         self.finish_windowed_call(
             WindowedCall {

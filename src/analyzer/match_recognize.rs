@@ -279,16 +279,17 @@ impl Analyzer<'_> {
             } else {
                 crate::BuiltinFunction::Lag
             };
-            let arg_spans = args.iter().map(|arg| Some(arg.span())).collect::<Vec<_>>();
             let matched = super::functions::match_analytic_call(
-                replacement,
-                replacement.name(),
-                resolved,
-                &arg_spans,
+                super::functions::Call {
+                    function: replacement,
+                    written_name: replacement.name(),
+                    args: resolved,
+                    arg_span: &|index| args.get(index).map(ast::Expr::span),
+                    span: *span,
+                    env: self.fold_env(),
+                    input: super::functions::CallInput::WRITTEN,
+                },
                 false,
-                *span,
-                self.fold_env(),
-                super::functions::CallInput::WRITTEN,
             )?;
             let mut call = super::functions::finish_analytic_call(
                 matched,

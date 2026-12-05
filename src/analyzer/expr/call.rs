@@ -52,6 +52,10 @@ impl<'a> WrittenArguments<'a> {
             .chain(self.inside_the_parentheses.iter())
     }
 
+    pub(in crate::analyzer) fn input(self) -> functions::CallInput<'static> {
+        functions::CallInput::of(self.chained_base.is_some())
+    }
+
     pub(in crate::analyzer) fn after(self, dropped: usize) -> Self {
         match self.chained_base {
             Some(_) if dropped == 0 => self,
@@ -211,16 +215,15 @@ enum CallTarget {
     UserScalar(std::sync::Arc<dyn crate::UserDefinedFunction>),
 }
 
-struct PreparedCall<'a> {
-    path: &'a ast::PathExpression,
-    target: CallTarget,
-    name: &'a str,
-    args: WrittenArguments<'a>,
-    distinct: bool,
-    span: Span,
-    error_mode: r::ErrorMode,
-    modifiers: Option<&'a ast::CallModifiers>,
-    hint_list: Vec<r::ResolvedOption>,
+pub(in crate::analyzer) struct WrittenCall<'a> {
+    pub(in crate::analyzer) path: &'a ast::PathExpression,
+    pub(in crate::analyzer) name: &'a str,
+    pub(in crate::analyzer) args: WrittenArguments<'a>,
+    pub(in crate::analyzer) distinct: bool,
+    pub(in crate::analyzer) span: Span,
+    pub(in crate::analyzer) error_mode: r::ErrorMode,
+    pub(in crate::analyzer) modifiers: Option<&'a ast::CallModifiers>,
+    pub(in crate::analyzer) hint_list: Vec<r::ResolvedOption>,
 }
 
 impl Analyzer<'_> {
@@ -236,8 +239,8 @@ impl Analyzer<'_> {
             unreachable!("only a function call reaches this resolver");
         };
         let hint_list = self.resolve_hint(hint.as_deref())?;
-        let prepared = self.prepare_written_call(call, scope, hint_list)?;
-        self.resolve_prepared_call(prepared, scope)
+        let (target, call) = self.prepare_written_call(call, scope, hint_list)?;
+        self.resolve_prepared_call(target, call, scope)
     }
 
     fn prepare_written_call<'a>(
@@ -245,7 +248,7 @@ impl Analyzer<'_> {
         call: &'a ast::Expr,
         scope: &Scope,
         hint_list: Vec<r::ResolvedOption>,
-    ) -> Result<PreparedCall<'a>> {
+    ) -> Result<(CallTarget, WrittenCall<'a>)> {
         let ast::Expr::FunctionCall {
             name,
             chained_base,
@@ -415,17 +418,19 @@ impl Analyzer<'_> {
                      function resolver, whose wording is not ported)",
                 ));
             }
-            return Ok(PreparedCall {
-                path: name,
-                target: CallTarget::Graph(graph_scalar),
-                name: function_name.expect("a graph scalar has a name"),
-                args,
-                distinct,
-                span,
-                error_mode,
-                modifiers,
-                hint_list,
-            });
+            return Ok((
+                CallTarget::Graph(graph_scalar),
+                WrittenCall {
+                    path: name,
+                    name: function_name.expect("a graph scalar has a name"),
+                    args,
+                    distinct,
+                    span,
+                    error_mode,
+                    modifiers,
+                    hint_list,
+                },
+            ));
         }
         if qualified {
             let path_names = path_names
@@ -516,89 +521,98 @@ impl Analyzer<'_> {
                 }
             }
         };
-        Ok(PreparedCall {
-            path: name,
+        Ok((
             target,
-            name: function_name.unwrap_or_default(),
-            args,
-            distinct,
-            span,
-            error_mode,
-            modifiers,
-            hint_list,
-        })
+            WrittenCall {
+                path: name,
+                name: function_name.unwrap_or_default(),
+                args,
+                distinct,
+                span,
+                error_mode,
+                modifiers,
+                hint_list,
+            },
+        ))
     }
 
-    fn resolve_prepared_call(&mut self, call: PreparedCall<'_>, scope: &Scope) -> Result<r::Expr> {
-        let input = functions::CallInput::of(call.args.chained_base.is_some());
-        match &call.target {
+    fn resolve_prepared_call(
+        &mut self,
+        target: CallTarget,
+        call: WrittenCall<'_>,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
+        match target {
             CallTarget::Graph(function) => self.resolve_graph_scalar_function(
-                *function,
+                function,
                 call.name,
                 call.args,
                 call.span,
                 scope,
                 call.modifiers.is_some(),
             ),
-            CallTarget::Aggregate(function) => self.resolve_aggregate_call(
-                *function,
-                call.name,
-                call.args,
-                call.distinct,
-                call.span,
-                call.error_mode,
-                scope,
-                call.modifiers,
-                input,
-                call.hint_list,
-            ),
-            CallTarget::UserAggregate(_) => {
-                let CallTarget::UserAggregate(function) = call.target else {
-                    unreachable!("this arm matched the aggregate user function");
-                };
-                self.resolve_user_defined_aggregate_call(
-                    function,
-                    call.args,
-                    call.distinct,
-                    call.span,
-                    call.error_mode,
-                    scope,
-                    call.modifiers,
-                    call.hint_list,
-                )
+            CallTarget::Aggregate(function) => self.resolve_aggregate_call(function, call, scope),
+            CallTarget::UserAggregate(function) => {
+                self.resolve_user_defined_aggregate_call(function, call, scope)
             }
-            CallTarget::UserAnalytic(_) => self.resolve_prepared_user_analytic(call, scope),
-            CallTarget::UserScalar(_) => self.resolve_prepared_user_scalar(call, scope),
-            CallTarget::Analytic(function) | CallTarget::Scalar(function) => {
-                let resolved_args = self.resolve_call_arguments(
-                    *function,
-                    call.name,
-                    function.special_argument_family(),
-                    call.args,
-                    call.span,
-                    scope,
-                    input,
+            CallTarget::UserAnalytic(function) => {
+                self.resolve_user_analytic_without_over(&function, &call, scope)
+            }
+            CallTarget::UserScalar(function) => {
+                self.resolve_user_defined_scalar_call(function, call, scope)
+            }
+            CallTarget::Analytic(function) => {
+                let resolved_args = self.resolve_call_arguments(function, &call, scope)?;
+                let input = call.args.input().with_named_opt(&resolved_args.named);
+                functions::match_analytic_call(
+                    functions::Call {
+                        function,
+                        written_name: call.name,
+                        args: resolved_args.args,
+                        arg_span: &|index| resolved_args.spans.at(index),
+                        span: call.span,
+                        env: self.fold_env(),
+                        input,
+                    },
+                    call.distinct,
                 )?;
-                self.finish_prepared_builtin(call, resolved_args)
+                Err(functions::analytic_called_without_over(
+                    call.name, call.span,
+                ))
+            }
+            CallTarget::Scalar(function) => {
+                let resolved_args = self.resolve_call_arguments(function, &call, scope)?;
+                let input = call.args.input().with_named_opt(&resolved_args.named);
+                let resolved = functions::resolve_builtin_call(
+                    functions::Call {
+                        function,
+                        written_name: call.name,
+                        args: resolved_args.args,
+                        arg_span: &|index| resolved_args.spans.at(index),
+                        span: call.span,
+                        env: self.fold_env(),
+                        input,
+                    },
+                    call.error_mode,
+                )?;
+                attach_call_hints(resolved, call.hint_list)
             }
         }
     }
 
-    fn resolve_prepared_user_analytic(
+    fn resolve_user_analytic_without_over(
         &mut self,
-        call: PreparedCall<'_>,
+        function: &std::sync::Arc<dyn crate::UserDefinedFunction>,
+        call: &WrittenCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let CallTarget::UserAnalytic(function) = call.target else {
-            unreachable!("only an analytic user function reaches this resolver");
-        };
         let resolved_args = call
             .args
             .iter()
             .map(|arg| self.resolve_expr(special_args::argument_value(arg), scope))
             .collect::<Result<Vec<_>>>()?;
         let written = special_args::written_names(call.args);
-        self.match_user_defined_call(&function, resolved_args, &written, call.span)?;
+        self.match_user_defined_call(function, resolved_args, &written, call.span)?;
         Err(Error::invalid_clause(
             Some(call.span),
             format!(
@@ -608,14 +622,12 @@ impl Analyzer<'_> {
         ))
     }
 
-    fn resolve_prepared_user_scalar(
+    fn resolve_user_defined_scalar_call(
         &mut self,
-        call: PreparedCall<'_>,
+        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        call: WrittenCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let CallTarget::UserScalar(function) = call.target else {
-            unreachable!("only a scalar user function reaches this resolver");
-        };
         let resolved_args = call
             .args
             .iter()
@@ -636,51 +648,6 @@ impl Analyzer<'_> {
             call.span,
         )?;
         attach_call_hints(resolved, call.hint_list)
-    }
-
-    fn finish_prepared_builtin(
-        &self,
-        call: PreparedCall<'_>,
-        resolved_args: functions::BoundCall<'_, special_args::ArgumentSpans<'_>>,
-    ) -> Result<r::Expr> {
-        let input = functions::CallInput::of(call.args.chained_base.is_some())
-            .with_named_opt(&resolved_args.named);
-        match call.target {
-            CallTarget::Analytic(function) => {
-                let arg_spans = (0..resolved_args.args.len())
-                    .map(|index| resolved_args.spans.at(index))
-                    .collect::<Vec<_>>();
-                functions::match_analytic_call(
-                    function,
-                    call.name,
-                    resolved_args.args,
-                    &arg_spans,
-                    call.distinct,
-                    call.span,
-                    self.fold_env(),
-                    input,
-                )?;
-                Err(functions::analytic_called_without_over(
-                    call.name, call.span,
-                ))
-            }
-            CallTarget::Scalar(function) => {
-                let resolved = functions::resolve_builtin_call(
-                    functions::Call {
-                        function,
-                        written_name: call.name,
-                        args: resolved_args.args,
-                        arg_span: &|index| resolved_args.spans.at(index),
-                        span: call.span,
-                        env: self.fold_env(),
-                        input,
-                    },
-                    call.error_mode,
-                )?;
-                attach_call_hints(resolved, call.hint_list)
-            }
-            _ => unreachable!("only a scalar or analytic builtin has these arguments"),
-        }
     }
 
     fn resolve_user_defined_call(

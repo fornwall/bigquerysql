@@ -160,38 +160,17 @@ fn resolve_scalar_shaped_call(call: Call<'_>, error_mode: r::ErrorMode) -> Resul
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "aggregate callers carry argument spans as a slice"
-)]
 pub(super) fn resolve_aggregate_call(
-    b: BuiltinFunction,
-    written_name: &str,
-    args: Vec<r::Expr>,
-    arg_spans: &[Option<Span>],
+    call: Call<'_>,
     distinct: bool,
-    span: Span,
     error_mode: r::ErrorMode,
-    env: FoldEnv<'_>,
-    input: CallInput<'_>,
 ) -> Result<r::Expr> {
     debug_assert!(
-        b.is_aggregate_call(),
+        call.function.is_aggregate_call(),
         "`{}` is not reached through an aggregate call",
-        b.name()
+        call.function.name()
     );
-    let m = resolve_call(
-        Call {
-            function: b,
-            written_name,
-            args,
-            arg_span: &|i| arg_spans.get(i).copied().flatten(),
-            span,
-            env,
-            input,
-        },
-        distinct,
-    )?;
+    let m = resolve_call(call, distinct)?;
     Ok(r::Expr::AggregateFunctionCall(Box::new(r::AggregateCall {
         hint_list: Vec::new(),
         function: m.function,
@@ -296,42 +275,18 @@ impl ResolvedCall {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "analytic callers carry argument spans as a slice"
-)]
-pub(super) fn match_analytic_call(
-    b: BuiltinFunction,
-    written_name: &str,
-    args: Vec<r::Expr>,
-    arg_spans: &[Option<Span>],
-    distinct: bool,
-    span: Span,
-    env: FoldEnv<'_>,
-    input: CallInput<'_>,
-) -> Result<ResolvedCall> {
+pub(super) fn match_analytic_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     debug_assert!(
-        b.is_aggregate_call()
+        call.function.is_aggregate_call()
             || matches!(
-                b.dispatch(),
+                call.function.dispatch(),
                 crate::function::Dispatch::AnalyticOnly
                     | crate::function::Dispatch::AggregateOverOnly
             ),
         "`{}` cannot be called with an OVER clause",
-        b.name()
+        call.function.name()
     );
-    resolve_call(
-        Call {
-            function: b,
-            written_name,
-            args,
-            arg_span: &|i| arg_spans.get(i).copied().flatten(),
-            span,
-            env,
-            input,
-        },
-        distinct,
-    )
+    resolve_call(call, distinct)
 }
 
 pub(in crate::analyzer) fn reject_measure_arguments(
@@ -687,14 +642,16 @@ mod tests {
             let Err(Error::Analysis {
                 span, message: got, ..
             }) = match_analytic_call(
-                BuiltinFunction::Ntile,
-                "ntile",
-                vec![arg],
-                &[Some(at)],
+                Call {
+                    function: BuiltinFunction::Ntile,
+                    written_name: "ntile",
+                    args: vec![arg],
+                    arg_span: &|_| Some(at),
+                    span: Span::new(0, 20),
+                    env: env(&utc),
+                    input: CallInput::WRITTEN,
+                },
                 false,
-                Span::new(0, 20),
-                env(&utc),
-                CallInput::WRITTEN,
             )
             else {
                 panic!("NTILE's constrained argument must be refused with an analysis error")
@@ -738,15 +695,17 @@ mod tests {
             ),
         ] {
             let call = resolve_aggregate_call(
-                function,
-                name,
-                vec![collated_col(1, Collation::UndCi)],
-                &[Some(Span::new(4, 5))],
+                Call {
+                    function,
+                    written_name: name,
+                    args: vec![collated_col(1, Collation::UndCi)],
+                    arg_span: &|_| Some(Span::new(4, 5)),
+                    span: Span::new(0, 6),
+                    env: env(&utc),
+                    input: CallInput::WRITTEN,
+                },
                 distinct,
-                Span::new(0, 6),
                 r::ErrorMode::DefaultErrorMode,
-                env(&utc),
-                CallInput::WRITTEN,
             )
             .unwrap_or_else(|e| panic!("{name} resolves: {e:?}"));
             assert_eq!(call.value_collation(), value_collation, "{name}");
@@ -1316,15 +1275,17 @@ mod tests {
     fn an_aggregate_rejection_names_its_mode() {
         let utc = crate::TimeZone::utc();
         let err = resolve_aggregate_call(
-            BuiltinFunction::Sum,
-            "sum",
-            vec![str_lit("a")],
-            &[Some(Span::new(0, 1))],
+            Call {
+                function: BuiltinFunction::Sum,
+                written_name: "sum",
+                args: vec![str_lit("a")],
+                arg_span: &|_| Some(Span::new(0, 1)),
+                span: Span::new(0, 1),
+                env: env(&utc),
+                input: CallInput::WRITTEN,
+            },
             false,
-            Span::new(0, 1),
             r::ErrorMode::DefaultErrorMode,
-            env(&utc),
-            CallInput::WRITTEN,
         )
         .expect_err("STRING is not summable");
         assert_eq!(
