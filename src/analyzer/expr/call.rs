@@ -561,43 +561,61 @@ impl Analyzer<'_> {
             CallTarget::UserScalar(function) => {
                 self.resolve_user_defined_scalar_call(function, call, scope)
             }
-            CallTarget::Analytic(function) => {
+            CallTarget::Analytic(function) | CallTarget::Scalar(function) => {
                 let resolved_args = self.resolve_call_arguments(function, &call, scope)?;
-                let input = call.args.input().with_named_opt(&resolved_args.named);
-                functions::match_analytic_call(
-                    functions::Call {
-                        function,
-                        written_name: call.name,
-                        args: resolved_args.args,
-                        arg_span: &|index| resolved_args.spans.at(index),
-                        span: call.span,
-                        env: self.fold_env(),
-                        input,
-                    },
-                    call.distinct,
-                )?;
-                Err(functions::analytic_called_without_over(
-                    call.name, call.span,
-                ))
-            }
-            CallTarget::Scalar(function) => {
-                let resolved_args = self.resolve_call_arguments(function, &call, scope)?;
-                let input = call.args.input().with_named_opt(&resolved_args.named);
-                let resolved = functions::resolve_builtin_call(
-                    functions::Call {
-                        function,
-                        written_name: call.name,
-                        args: resolved_args.args,
-                        arg_span: &|index| resolved_args.spans.at(index),
-                        span: call.span,
-                        env: self.fold_env(),
-                        input,
-                    },
-                    call.error_mode,
-                )?;
-                attach_call_hints(resolved, call.hint_list)
+                if matches!(target, CallTarget::Analytic(_)) {
+                    self.analytic_call_without_over(function, &call, resolved_args)
+                } else {
+                    self.finish_scalar_call(function, call, resolved_args)
+                }
             }
         }
+    }
+
+    fn analytic_call_without_over(
+        &self,
+        function: BuiltinFunction,
+        call: &WrittenCall<'_>,
+        resolved_args: functions::BoundCall<'_, special_args::ArgumentSpans<'_>>,
+    ) -> Result<r::Expr> {
+        let input = call.args.input().with_named_opt(&resolved_args.named);
+        functions::match_analytic_call(
+            functions::Call {
+                function,
+                written_name: call.name,
+                args: resolved_args.args,
+                arg_span: &|index| resolved_args.spans.at(index),
+                span: call.span,
+                env: self.fold_env(),
+                input,
+            },
+            call.distinct,
+        )?;
+        Err(functions::analytic_called_without_over(
+            call.name, call.span,
+        ))
+    }
+
+    fn finish_scalar_call(
+        &self,
+        function: BuiltinFunction,
+        call: WrittenCall<'_>,
+        resolved_args: functions::BoundCall<'_, special_args::ArgumentSpans<'_>>,
+    ) -> Result<r::Expr> {
+        let input = call.args.input().with_named_opt(&resolved_args.named);
+        let resolved = functions::resolve_builtin_call(
+            functions::Call {
+                function,
+                written_name: call.name,
+                args: resolved_args.args,
+                arg_span: &|index| resolved_args.spans.at(index),
+                span: call.span,
+                env: self.fold_env(),
+                input,
+            },
+            call.error_mode,
+        )?;
+        attach_call_hints(resolved, call.hint_list)
     }
 
     fn resolve_user_analytic_without_over(
