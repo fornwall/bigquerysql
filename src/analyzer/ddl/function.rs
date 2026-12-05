@@ -100,6 +100,66 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
     Ok(language.name.clone())
 }
 
+/// The language a CREATE TABLE FUNCTION is written in, refusing a body and
+/// LANGUAGE clause that do not agree.
+fn table_function_language(
+    stmt: &ast::CreateTableFunctionStatement,
+    has_query_body: bool,
+) -> Result<String> {
+    let Some(language) = &stmt.language else {
+        if matches!(stmt.body, Some(ast::FunctionBody::Code(_))) {
+            return Err(Error::invalid_clause(
+                Some(stmt.span),
+                "Function cannot specify a literal string body without a LANGUAGE",
+            ));
+        }
+        return Ok(if has_query_body { "SQL" } else { "UNDECLARED" }.to_string());
+    };
+    if language.name.eq_ignore_ascii_case("SQL") {
+        return Err(Error::invalid_clause(
+            Some(language.span),
+            "To write SQL table-valued functions, omit the LANGUAGE clause and write the \
+             function body using 'AS SELECT ...'",
+        ));
+    }
+    if has_query_body {
+        return Err(Error::invalid_clause(
+            Some(stmt.span),
+            "Function cannot specify a LANGUAGE and include a SQL body",
+        ));
+    }
+    if !language.name.eq_ignore_ascii_case("REMOTE") && stmt.returns.is_none() {
+        return Err(Error::invalid_clause(
+            Some(stmt.span),
+            format!(
+                "TVF whose language is {} must specify a return type; only REMOTE TVF and SQL \
+                 TVF can omit return type",
+                language.name
+            ),
+        ));
+    }
+    Ok(language.name.clone())
+}
+
+/// A SQL table function's resolved body.
+struct TableFunctionBody {
+    query: r::Scan,
+    output_column_list: Vec<r::OutputColumn>,
+    schema: Vec<Column>,
+}
+
+fn table_signature_argument(argument: &FunctionArgument) -> TableValuedFunctionArgument {
+    let signature_argument = match &argument.kind {
+        FunctionArgumentKind::Scalar(ty) => TableValuedFunctionArgument::positional(ty.clone()),
+        FunctionArgumentKind::Relation { columns, .. } => {
+            TableValuedFunctionArgument::relation_with_schema(columns.clone(), true)
+        }
+        FunctionArgumentKind::AnyType => TableValuedFunctionArgument::any_scalar(),
+        FunctionArgumentKind::AnyTable => TableValuedFunctionArgument::any_relation(),
+    };
+    signature_argument.with_name(argument.name.clone())
+}
+
 fn scalar_signature_argument(argument: &FunctionArgument) -> r::ScalarFunctionSignatureArgument {
     r::ScalarFunctionSignatureArgument {
         name: argument.name.clone(),
@@ -328,7 +388,6 @@ impl Analyzer<'_> {
             None => None,
         };
 
-        let language = stmt.language.as_ref();
         let (query, code_literal) = match &stmt.body {
             Some(ast::FunctionBody::Query(query)) => (Some(query.as_ref()), None),
             Some(ast::FunctionBody::Code(code)) => (None, Some(code)),
@@ -337,43 +396,7 @@ impl Analyzer<'_> {
                 unreachable!("a table function body is Code or Query")
             }
         };
-
-        let mut language_string = "UNDECLARED".to_string();
-        if let Some(language) = language {
-            language_string.clone_from(&language.name);
-            if language_string.eq_ignore_ascii_case("SQL") {
-                return Err(Error::invalid_clause(
-                    Some(language.span),
-                    "To write SQL table-valued functions, omit the LANGUAGE clause and write the \
-                     function body using 'AS SELECT ...'",
-                ));
-            }
-            if query.is_some() {
-                return Err(Error::invalid_clause(
-                    Some(stmt.span),
-                    "Function cannot specify a LANGUAGE and include a SQL body",
-                ));
-            }
-            if !language_string.eq_ignore_ascii_case("REMOTE") && !has_explicit_return_schema {
-                return Err(Error::invalid_clause(
-                    Some(stmt.span),
-                    format!(
-                        "TVF whose language is {language_string} must specify a return type; \
-                         only REMOTE TVF and SQL TVF can omit return type"
-                    ),
-                ));
-            }
-        } else {
-            if code_literal.is_some() {
-                return Err(Error::invalid_clause(
-                    Some(stmt.span),
-                    "Function cannot specify a literal string body without a LANGUAGE",
-                ));
-            }
-            if query.is_some() {
-                language_string = "SQL".to_string();
-            }
-        }
+        let language_string = table_function_language(stmt, query.is_some())?;
 
         let code = match (query, code_literal) {
             (_, Some(code)) => string_literal_value(code)?,
@@ -388,65 +411,18 @@ impl Analyzer<'_> {
                 &stmt.declaration.name.to_sql(),
             )?;
         }
-        let templated = is_templated(&arguments);
-        let mut resolved_query = None;
-        let mut output_column_list = Vec::new();
-        let mut return_schema = declared_schema.clone();
-        if let Some(query) = query
-            && !templated
-        {
-            let (scan, namelist) = self.with_function_arguments(&arguments, |analyzer| {
-                analyzer.resolve_query(query, QUERY_PRODUCER)
-            })?;
-            let body_is_value_table = select_as::is_value_table(&namelist);
-            let returns_value_table = body_is_value_table
-                || declared_schema
-                    .as_ref()
-                    .is_some_and(|schema| is_value_table_schema(schema));
-            for named in &namelist {
-                let name = if returns_value_table && !is_internal_alias(&named.name) {
-                    "$value".into()
-                } else {
-                    named.name.clone()
-                };
-                output_column_list.push(r::OutputColumn {
-                    name,
-                    column: named.column.clone(),
-                });
+        let (resolved_query, output_column_list, return_schema) = match query {
+            Some(query) if !is_templated(&arguments) => {
+                let body = self.resolve_table_function_body(
+                    stmt.span,
+                    query,
+                    &arguments,
+                    declared_schema,
+                )?;
+                (Some(body.query), body.output_column_list, Some(body.schema))
             }
-            match &declared_schema {
-                Some(schema) => {
-                    let (scan, outputs) = self.coerce_tvf_body_to_return_schema(
-                        stmt.span,
-                        schema,
-                        scan,
-                        output_column_list,
-                    )?;
-                    resolved_query = Some(scan);
-                    output_column_list = outputs;
-                }
-                None => {
-                    let mut columns = Vec::with_capacity(output_column_list.len());
-                    if body_is_value_table {
-                        columns.push(Column::new("", output_column_list[0].column.ty.clone()));
-                    } else {
-                        for output in &output_column_list {
-                            if is_internal_alias(&output.name) {
-                                return Err(Error::invalid_clause(
-                                    Some(query.span),
-                                    "Table-valued function SQL body without a RETURNS TABLE \
-                                     clause is missing one or more explicit output column names",
-                                ));
-                            }
-                            columns
-                                .push(Column::new(output.name.clone(), output.column.ty.clone()));
-                        }
-                    }
-                    return_schema = Some(columns);
-                    resolved_query = Some(scan);
-                }
-            }
-        }
+            _ => (None, Vec::new(), declared_schema),
+        };
 
         let sql_security = sql_security(stmt.sql_security);
         refuse_scoped_sql_security(create_scope, sql_security, stmt.span)?;
@@ -465,29 +441,7 @@ impl Analyzer<'_> {
                 create_mode,
                 argument_name_list: arguments.iter().map(|a| a.name.clone()).collect(),
                 signature: TableValuedFunctionSignature {
-                    arguments: arguments
-                        .iter()
-                        .map(|a| {
-                            let argument = match &a.kind {
-                                FunctionArgumentKind::Scalar(ty) => {
-                                    TableValuedFunctionArgument::positional(ty.clone())
-                                }
-                                FunctionArgumentKind::Relation { columns, .. } => {
-                                    TableValuedFunctionArgument::relation_with_schema(
-                                        columns.clone(),
-                                        true,
-                                    )
-                                }
-                                FunctionArgumentKind::AnyType => {
-                                    TableValuedFunctionArgument::any_scalar()
-                                }
-                                FunctionArgumentKind::AnyTable => {
-                                    TableValuedFunctionArgument::any_relation()
-                                }
-                            };
-                            argument.with_name(a.name.clone())
-                        })
-                        .collect(),
+                    arguments: arguments.iter().map(table_signature_argument).collect(),
                     result: match return_schema {
                         Some(columns) => TableValuedFunctionResult::RelationWithSchema(columns),
                         None => TableValuedFunctionResult::AnyRelation,
@@ -503,6 +457,65 @@ impl Analyzer<'_> {
                 sql_security,
             },
         ))
+    }
+
+    /// Resolves a SQL table function's body, coerced to the declared schema
+    /// when there is one.
+    fn resolve_table_function_body(
+        &mut self,
+        at: Span,
+        query: &ast::Query,
+        arguments: &[FunctionArgument],
+        declared_schema: Option<Vec<Column>>,
+    ) -> Result<TableFunctionBody> {
+        let (scan, namelist) = self.with_function_arguments(arguments, |analyzer| {
+            analyzer.resolve_query(query, QUERY_PRODUCER)
+        })?;
+        let body_is_value_table = select_as::is_value_table(&namelist);
+        let returns_value_table = body_is_value_table
+            || declared_schema
+                .as_ref()
+                .is_some_and(|schema| is_value_table_schema(schema));
+        let output_column_list: Vec<r::OutputColumn> = namelist
+            .iter()
+            .map(|named| r::OutputColumn {
+                name: if returns_value_table && !is_internal_alias(&named.name) {
+                    "$value".into()
+                } else {
+                    named.name.clone()
+                },
+                column: named.column.clone(),
+            })
+            .collect();
+        if let Some(schema) = declared_schema {
+            let (query, output_column_list) =
+                self.coerce_tvf_body_to_return_schema(at, &schema, scan, output_column_list)?;
+            return Ok(TableFunctionBody {
+                query,
+                output_column_list,
+                schema,
+            });
+        }
+        let mut schema = Vec::with_capacity(output_column_list.len());
+        if body_is_value_table {
+            schema.push(Column::new("", output_column_list[0].column.ty.clone()));
+        } else {
+            for output in &output_column_list {
+                if is_internal_alias(&output.name) {
+                    return Err(Error::invalid_clause(
+                        Some(query.span),
+                        "Table-valued function SQL body without a RETURNS TABLE clause is \
+                         missing one or more explicit output column names",
+                    ));
+                }
+                schema.push(Column::new(output.name.clone(), output.column.ty.clone()));
+            }
+        }
+        Ok(TableFunctionBody {
+            query: scan,
+            output_column_list,
+            schema,
+        })
     }
 
     pub(in crate::analyzer) fn resolve_create_procedure(
