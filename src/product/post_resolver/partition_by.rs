@@ -104,6 +104,16 @@ fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> boo
     }
 }
 
+pub(super) fn partitions_by_integer_range(entries: &[r::Expr]) -> bool {
+    matches!(
+        entries,
+        [r::Expr::FunctionCall {
+            function: crate::Function::Builtin(crate::BuiltinFunction::RangeBucket),
+            ..
+        }]
+    )
+}
+
 fn generate_array_of_constant_bounds(expr: &r::Expr) -> bool {
     let r::Expr::FunctionCall { function, args, .. } = expr else {
         return false;

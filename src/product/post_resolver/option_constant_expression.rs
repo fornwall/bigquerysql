@@ -210,7 +210,17 @@ pub(super) fn table_option_values(
         }
     })?;
     match expiration_days {
-        Some(days) if !table.partition_by_list().is_empty() => positive_partition_expiration(&days),
+        Some(days) if !table.partition_by_list().is_empty() => {
+            if days != r::Value::Null
+                && partition_by::partitions_by_integer_range(table.partition_by_list())
+            {
+                return refuse(
+                    "partition_expiration_days in table OPTIONS is only supported for time \
+                     partitioned tables.",
+                );
+            }
+            positive_partition_expiration(&days)
+        }
         Some(_) | None => Ok(()),
     }
 }

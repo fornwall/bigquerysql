@@ -451,21 +451,65 @@ fn a_function_call_is_constant_but_not_a_range_partition_bound() {
 fn unported_partition_refusals_are_accepted() {
     // The materialized view rule turns on whether the base table is partitioned, which
     // `SimpleTable` does not model.
-    assert_diverging_replies(&[
-        (
-            "CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY \
+    assert_diverging_replies(&[(
+        "CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY \
              RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM sq_scratch.gt_person",
-            ACCEPTED_OUTRIGHT,
-            "Partitioned incremental materialized view must be created on top of partitioned \
+        ACCEPTED_OUTRIGHT,
+        "Partitioned incremental materialized view must be created on top of partitioned \
              managed storage base table.",
+    )]);
+}
+
+#[test]
+fn partition_expiration_needs_a_time_partitioned_table() {
+    // Measured 2026-12-05: the refusal follows every table option's evaluation and precedes
+    // the value's sign, the field names and the clustering list.
+    const TIME_PARTITIONED: &str =
+        "partition_expiration_days in table OPTIONS is only supported for time partitioned tables.";
+    const RANGE: &str = "PARTITION BY RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))";
+    assert_product_restrictions(&[
+        (
+            format!("CREATE TABLE t (x INT64) {RANGE} OPTIONS(partition_expiration_days = 1)"),
+            TIME_PARTITIONED,
         ),
         (
-            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
-             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) OPTIONS(partition_expiration_days = 1)",
-            ACCEPTED_OUTRIGHT,
-            "partition_expiration_days in table OPTIONS is only supported for time partitioned \
-             tables.",
+            format!(
+                "CREATE TABLE t {RANGE} OPTIONS(partition_expiration_days = 1) AS SELECT 1 AS x"
+            ),
+            TIME_PARTITIONED,
         ),
+        (
+            format!("CREATE TABLE t (x INT64) {RANGE} OPTIONS(partition_expiration_days = -1)"),
+            TIME_PARTITIONED,
+        ),
+        (
+            format!(
+                "CREATE TABLE t (x INT64, `_PARTITIONTIME` INT64) {RANGE} \
+                 OPTIONS(partition_expiration_days = 1)"
+            ),
+            TIME_PARTITIONED,
+        ),
+        (
+            format!(
+                "CREATE TABLE t (x INT64) {RANGE} CLUSTER BY x, x \
+                 OPTIONS(partition_expiration_days = 1)"
+            ),
+            TIME_PARTITIONED,
+        ),
+        (
+            format!(
+                "CREATE TABLE t (x INT64) {RANGE} \
+                 OPTIONS(partition_expiration_days = 1, rounding_mode = 'X')"
+            ),
+            "'X' is not a valid value; failed to set 'rounding_mode' in table OPTIONS",
+        ),
+    ]);
+    assert_resolves(&[
+        format!("CREATE TABLE t (x INT64) {RANGE} OPTIONS(partition_expiration_days = NULL)"),
+        format!("CREATE TABLE t (x INT64) {RANGE} OPTIONS(require_partition_filter = TRUE)"),
+        "CREATE TABLE t (ts TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(ts, HOUR) \
+         OPTIONS(partition_expiration_days = 0.5)"
+            .to_owned(),
     ]);
 }
 
