@@ -1,12 +1,8 @@
-use super::{assert_service_replies, assert_upstream_replies, catalog, err, resolved};
-use bigquerysql::analyze;
+use super::{assert_resolves, assert_service_replies, assert_upstream_replies, resolved};
 
 #[test]
-fn type_parameters_on_a_column_are_validated_as_upstream_validates_them() {
-    // each row is the live service's own statement and its own reply (dry run 2026-08-01); a value
-    // above INT64 is refused as a bad literal rather than with upstream's `Integer type parameters
-    // must fall in the domain of INT64` — the service does not reach resolver.cc:1904's UINT64
-    // branch
+fn column_type_parameters_are_validated() {
+    // A value above INT64 is a bad literal, not upstream's out-of-domain type parameter.
     assert_upstream_replies(&[
         (
             "CREATE TABLE sq_scratch.tp12 (s STRING(0))",
@@ -163,13 +159,9 @@ fn type_parameters_on_a_column_are_validated_as_upstream_validates_them() {
 }
 
 #[test]
-fn a_cast_targets_type_parameters_meet_the_validator_a_ddl_columns_do() {
-    // each row is the live service's own statement and its own reply (dry run 2026-08-05); the CAST
-    // target runs the same validator a DDL column's type does (`analyzer/type_parameters.rs`), it
-    // runs before the operand resolves — as upstream's ResolveType/ResolveExpr order does at
-    // resolver_expr.cc:7318-7330, which is why an unresolvable name loses to it — and it beats both
-    // the unpositioned `Parameterized types are not allowed in CAST expressions.` and the `COLLATE`
-    // refusal that follows it in ResolveSimpleType
+fn cast_target_type_parameters_are_validated_first() {
+    // The target is validated before the operand resolves, and before both the unpositioned
+    // refusal of a parameterized CAST and the COLLATE refusal.
     assert_service_replies(&[
         (
             "SELECT CAST(NULL AS INT64(10))",
@@ -261,8 +253,10 @@ fn a_cast_targets_type_parameters_meet_the_validator_a_ddl_columns_do() {
 }
 
 #[test]
-fn a_cast_target_type_parameter_the_resolved_tree_never_carries_is_accepted() {
-    for sql in [
+fn cast_type_parameters_absent_from_the_tree_are_accepted() {
+    // An untyped NULL, an untyped empty array cast to an array, and ERROR() emit no Cast, so their
+    // type parameters never reach the tree the refusal reads.
+    assert_resolves(&[
         "SELECT CAST(NULL AS NUMERIC(10, 2)) AS amount",
         "SELECT CAST(NULL AS STRING(10)) AS s",
         "SELECT CAST(NULL AS STRING(MAX))",
@@ -279,20 +273,8 @@ fn a_cast_target_type_parameter_the_resolved_tree_never_carries_is_accepted() {
         "SELECT CAST(NULL AS STRING(10)) FROM UNNEST([1, 2]) AS x",
         "SELECT CAST([] AS ARRAY<STRING(10)>)",
         "SELECT CAST(ERROR('x') AS STRING(10))",
-    ] {
-        assert!(
-            analyze(sql, &catalog()).is_ok(),
-            "the live service accepts each of these (dry run 2026-08-05). Upstream's \
-             ResolveExplicitCast has exactly three short-circuits that emit no ResolvedCast and \
-             so discard the written type modifiers — an untyped NULL literal \
-             (resolver_expr.cc:7351-7358), an untyped empty array with an array target \
-             (:7360-7371) and an ERROR() call (function_resolver.cc:1488-1513) — and the \
-             service's refusal reads the resolved tree, not the syntax. Neither STRING(MAX) nor \
-             BIGNUMERIC(MAX) is refused here: the `Field 'x' has unsupported type parameter \
-             MAX` rule is `post_resolver::column_walk`', it fires only on a declared column, and \
-             a CAST puts no type parameters in the resolved tree for it to read. {sql}"
-        );
-    }
+    ]);
+    // dbt's contract probe resolves to a bare typed NULL literal.
     assert_eq!(
         resolved("SELECT CAST(NULL AS NUMERIC(10, 2)) AS amount"),
         "\
@@ -302,51 +284,42 @@ QueryStmt
   ProjectScan [$query.amount#1]
     amount#1 := Literal(Null, has_explicit_type) [NUMERIC]
     SingleRowScan
-",
-        "dbt's contract probe (`cast(null as numeric(10, 2)) as amount`, \
-         dbt/include/global_project/macros/adapters/columns.sql:63) resolves to a bare typed \
-         NULL literal, which is what lets `smallquery-engine`'s lowering stay untouched"
+"
     );
-    assert_eq!(
-        err("SELECT CAST([] AS STRING(10))").bigquery_string(),
+    // The empty-array short-circuit needs an array target; otherwise the cast itself fails.
+    assert_service_replies(&[(
+        "SELECT CAST([] AS STRING(10))",
         "Invalid cast from ARRAY<INT64> to STRING at [1:13]",
-        "the empty-array short-circuit above is the only one of the three upstream gates on the \
-         target: resolver_expr.cc:7361 takes it when `resolved_cast_type->IsArray()` and \
-         otherwise falls through to CastResolutionError at :7368-7369, so a non-array target \
-         never reaches the type-modifier question at all. The service answers this sentence \
-         and leaves it \
-         unchanged for `SELECT CAST([] AS STRING)` — the type parameters decide nothing here"
-    );
+    )]);
 }
 
 #[test]
-fn a_cast_target_type_parameter_that_reaches_the_resolved_tree_is_refused() {
-    for sql in [
-        "SELECT CAST('x' AS STRING(10))",
-        "SELECT CAST(1 AS NUMERIC(5, 2))",
-        "SELECT CAST(TRUE AS STRING(10))",
-        "SELECT CAST(1+1 AS NUMERIC(10, 2))",
-        "SELECT CAST(CURRENT_TIMESTAMP() AS STRING(10))",
-        "SELECT CAST(x AS STRING(10)) FROM UNNEST(['a']) AS x",
-        "SELECT SAFE_CAST('x' AS STRING(10))",
-        "SELECT CAST(IF(TRUE, NULL, NULL) AS STRING(10))",
-        "SELECT CAST(COALESCE(NULL, NULL) AS STRING(10))",
-        "SELECT CAST(CAST(NULL AS INT64) AS NUMERIC(10, 2))",
-        "SELECT CAST(CAST(NULL AS STRING) AS STRING(10))",
-        "SELECT CAST(CAST(NULL AS STRING(10)) AS STRING(10))",
-        "SELECT CAST(STRUCT('a') AS STRUCT<a STRING(10)>)",
-        "SELECT CAST(STRUCT(NULL) AS STRUCT<a STRING(10)>)",
-    ] {
-        assert_eq!(
-            err(sql).bigquery_string(),
-            "Parameterized types are not allowed in CAST expressions.",
-            "the service refuses every row with this unpositioned product restriction (dry run \
-             2026-08-05), including the ones a fold turns into a NULL literal \
-             (`IF(TRUE, NULL, NULL)`, `COALESCE(NULL, NULL)`) and the typed NULL a nested CAST \
-             builds — so neither `literal`, nor `constant`, nor `folds to NULL` is the \
-             predicate, and an undeclared parameter is deliberately not one of upstream's \
-             short-circuits (function_resolver.cc:1548-1552 returns early only when the type \
-             modifiers are empty). {sql}"
-        );
-    }
+fn cast_type_parameters_that_reach_the_tree_are_refused() {
+    // Expressions that fold to NULL and typed NULLs from a nested CAST still count.
+    let refusal = "Parameterized types are not allowed in CAST expressions.";
+    assert_service_replies(&[
+        ("SELECT CAST('x' AS STRING(10))", refusal),
+        ("SELECT CAST(1 AS NUMERIC(5, 2))", refusal),
+        ("SELECT CAST(TRUE AS STRING(10))", refusal),
+        ("SELECT CAST(1+1 AS NUMERIC(10, 2))", refusal),
+        ("SELECT CAST(CURRENT_TIMESTAMP() AS STRING(10))", refusal),
+        (
+            "SELECT CAST(x AS STRING(10)) FROM UNNEST(['a']) AS x",
+            refusal,
+        ),
+        ("SELECT SAFE_CAST('x' AS STRING(10))", refusal),
+        ("SELECT CAST(IF(TRUE, NULL, NULL) AS STRING(10))", refusal),
+        ("SELECT CAST(COALESCE(NULL, NULL) AS STRING(10))", refusal),
+        (
+            "SELECT CAST(CAST(NULL AS INT64) AS NUMERIC(10, 2))",
+            refusal,
+        ),
+        ("SELECT CAST(CAST(NULL AS STRING) AS STRING(10))", refusal),
+        (
+            "SELECT CAST(CAST(NULL AS STRING(10)) AS STRING(10))",
+            refusal,
+        ),
+        ("SELECT CAST(STRUCT('a') AS STRUCT<a STRING(10)>)", refusal),
+        ("SELECT CAST(STRUCT(NULL) AS STRUCT<a STRING(10)>)", refusal),
+    ]);
 }

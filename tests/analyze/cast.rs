@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_error, assert_resolves, assert_service_replies, assert_upstream_replies, err,
-    resolved,
+    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_diverging_replies, assert_resolves,
+    assert_service_replies, assert_upstream_replies, err, resolved,
 };
 use bigquerysql::{AnalysisKind, Span};
 
@@ -25,42 +25,59 @@ QueryStmt
     f#1 := Literal(Float64(1.0), has_explicit_type) [FLOAT64]
     SingleRowScan",
     );
-    assert!(
-        resolved("SELECT CAST(1 AS INT64) AS n")
-            .contains("n#1 := Literal(Int64(1), has_explicit_type) [INT64]")
-    );
-    assert!(
-        resolved(r#"SELECT CAST("abc" AS INT64) AS n"#)
-            .contains("n#1 := Cast(Literal(String(\"abc\")) [STRING]) [INT64]")
-    );
-    assert!(
-        resolved(r#"SELECT CAST("\t0x10" AS INT64) AS n"#)
-            .contains("n#1 := Cast(Literal(String(\"\\t0x10\")) [STRING]) [INT64]")
-    );
-    assert!(
-        resolved(r#"SELECT CAST("- 0x10" AS INT64) AS n"#)
-            .contains("n#1 := Cast(Literal(String(\"- 0x10\")) [STRING]) [INT64]")
-    );
-    assert!(
-        resolved(r#"SELECT CAST("0x10 " AS INT64) AS n"#)
-            .contains("n#1 := Literal(Int64(16), has_explicit_type) [INT64]")
-    );
-    assert!(
-        resolved(r#"SELECT CAST("12 " AS INT64) AS n"#)
-            .contains("n#1 := Literal(Int64(12), has_explicit_type) [INT64]")
-    );
-    assert!(
-        resolved(r#"SELECT SAFE_CAST("abc" AS INT64) AS n"#)
-            .contains("n#1 := Literal(Null, has_explicit_type) [INT64]")
-    );
-    assert!(
-        resolved(r#"SELECT SAFE_CAST("1" AS INT64) AS n"#)
-            .contains("n#1 := Literal(Int64(1), has_explicit_type) [INT64]")
-    );
-    assert!(
-        resolved("SELECT SAFE_CAST(label AS INT64) AS n FROM t")
-            .contains("SafeCast(ColumnRef(t.label#2) [STRING]) [INT64]")
-    );
+    for (sql, cast) in [
+        (
+            "SELECT CAST(1 AS INT64) AS n",
+            "n#1 := Literal(Int64(1), has_explicit_type) [INT64]",
+        ),
+        (
+            r#"SELECT CAST("abc" AS INT64) AS n"#,
+            "n#1 := Cast(Literal(String(\"abc\")) [STRING]) [INT64]",
+        ),
+        (
+            r#"SELECT CAST("\t0x10" AS INT64) AS n"#,
+            "n#1 := Cast(Literal(String(\"\\t0x10\")) [STRING]) [INT64]",
+        ),
+        (
+            r#"SELECT CAST("- 0x10" AS INT64) AS n"#,
+            "n#1 := Cast(Literal(String(\"- 0x10\")) [STRING]) [INT64]",
+        ),
+        (
+            r#"SELECT CAST("0x10 " AS INT64) AS n"#,
+            "n#1 := Literal(Int64(16), has_explicit_type) [INT64]",
+        ),
+        (
+            r#"SELECT CAST("12 " AS INT64) AS n"#,
+            "n#1 := Literal(Int64(12), has_explicit_type) [INT64]",
+        ),
+        (
+            r#"SELECT SAFE_CAST("abc" AS INT64) AS n"#,
+            "n#1 := Literal(Null, has_explicit_type) [INT64]",
+        ),
+        (
+            r#"SELECT SAFE_CAST("1" AS INT64) AS n"#,
+            "n#1 := Literal(Int64(1), has_explicit_type) [INT64]",
+        ),
+        (
+            "SELECT SAFE_CAST(label AS INT64) AS n FROM t",
+            "SafeCast(ColumnRef(t.label#2) [STRING]) [INT64]",
+        ),
+        (
+            "SELECT CAST(x AS STRING) AS n FROM t",
+            "Cast(ColumnRef(t.x#1)",
+        ),
+        (
+            "SELECT CAST(x AS BOOL) AS b FROM t",
+            "Cast(ColumnRef(t.x#1)",
+        ),
+        (
+            "SELECT CAST(label AS BYTES) AS y FROM t",
+            "Cast(ColumnRef(t.label#2)",
+        ),
+    ] {
+        let dump = resolved(sql);
+        assert!(dump.contains(cast), "for `{sql}`:\n{dump}");
+    }
     assert_eq!(
         resolved("SELECT CAST(x AS INT64) AS n FROM t").trim_end(),
         "\
@@ -81,37 +98,31 @@ QueryStmt
         )
         .contains("Cast")
     );
-    assert!(resolved("SELECT CAST(x AS STRING) AS n FROM t").contains("Cast(ColumnRef(t.x#1)"));
-    assert_analysis_error(&["SELECT CAST(x AS DATE) FROM t"]);
-    assert_analysis_error(&["SELECT CAST(x AS int32) FROM t"]);
-    assert_eq!(
-        err("SELECT CAST(x AS STRING(10)) FROM t").bigquery_string(),
-        "Parameterized types are not allowed in CAST expressions."
-    );
-    assert_eq!(
-        err("SELECT CAST(label AS STRING COLLATE 'und:ci') FROM t").upstream_string(),
-        "ERROR: Type with collation name is not supported in cast [at 1:29]"
-    );
-    assert_eq!(
-        err("SELECT CAST(nosuchname AS STRING COLLATE 'und:ci')").upstream_string(),
-        "ERROR: Type with collation name is not supported in cast [at 1:34]"
-    );
     assert_analysis_error(&[
+        "SELECT CAST(x AS DATE) FROM t",
+        "SELECT CAST(x AS int32) FROM t",
         "SELECT CAST(x AS ARRAY<INT64>) FROM t",
         "SELECT CAST(x AS STRUCT<a INT64>) FROM t",
     ]);
-    assert!(resolved("SELECT CAST(x AS BOOL) AS b FROM t").contains("Cast(ColumnRef(t.x#1)"));
-    assert!(
-        resolved("SELECT CAST(label AS BYTES) AS y FROM t").contains("Cast(ColumnRef(t.label#2)")
-    );
-    assert_eq!(
-        err("SELECT CAST(1.0 AS BOOL)").upstream_string(),
-        "ERROR: Invalid cast from FLOAT64 to BOOL [at 1:13]"
-    );
+    assert_upstream_replies(&[
+        (
+            "SELECT CAST(label AS STRING COLLATE 'und:ci') FROM t",
+            "ERROR: Type with collation name is not supported in cast [at 1:29]",
+        ),
+        (
+            "SELECT CAST(nosuchname AS STRING COLLATE 'und:ci')",
+            "ERROR: Type with collation name is not supported in cast [at 1:34]",
+        ),
+        (
+            "SELECT CAST(1.0 AS BOOL)",
+            "ERROR: Invalid cast from FLOAT64 to BOOL [at 1:13]",
+        ),
+    ]);
 }
 
 #[test]
-fn a_cast_over_a_written_struct_constructor_casts_the_fields_and_over_anything_else_does_not() {
+fn struct_cast_decomposes_only_a_written_constructor() {
+    // Parentheses and a gratuitous CAST still reach the written constructor.
     for written in [
         "STRUCT(1 AS a, x AS b)",
         "(1, x)",
@@ -120,134 +131,102 @@ fn a_cast_over_a_written_struct_constructor_casts_the_fields_and_over_anything_e
         "CAST((1, x) AS STRUCT<a INT64, b INT64>)",
     ] {
         let sql = format!("SELECT CAST({written} AS STRUCT<c STRING, d STRING>) AS s FROM t");
+        let dump = resolved(&sql);
         assert!(
-            resolved(&sql).contains(
+            dump.contains(
                 "MakeStruct(Literal(String(\"1\"), has_explicit_type) [STRING], \
                  Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]"
             ),
-            "`{sql}`: a struct constructor is reached through parentheses and through a \
-             gratuitous CAST, so all five written forms decompose",
+            "for `{sql}`:\n{dump}",
         );
     }
-    assert!(
-        resolved(
-            "SELECT SAFE_CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c STRING, d STRING>) AS s \
-                  FROM t"
-        )
-        .contains("SafeCast(ColumnRef(t.x#1) [INT64]) [STRING]"),
-        "`return_null_on_error` is passed down to every field cast unchanged",
-    );
-
-    for written in ["tt", "(tt)"] {
-        let sql = format!("SELECT CAST({written} AS STRUCT<c STRING, d STRING>) AS s FROM t tt");
-        assert!(
-            resolved(&sql).contains(
-                "Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) \
-                 [STRUCT<x INT64, label STRING>]) [STRUCT<c STRING, d STRING>]"
-            ),
-            "`{sql}`: a range variable resolves to a MakeStruct with no written field \
-             expressions behind it, so the struct Cast is kept rather than decomposed",
-        );
-    }
-    assert!(
-        resolved(
-            "SELECT CAST(STRUCT(tt AS a) AS STRUCT<c STRUCT<p STRING, q STRING>>) AS s FROM t tt"
-        )
-        .contains(
+    let decomposed = [
+        // SAFE_CAST passes its error mode to every field cast.
+        (
+            "SELECT SAFE_CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c STRING, d STRING>) AS s FROM t",
+            "SafeCast(ColumnRef(t.x#1) [INT64]) [STRING]",
+        ),
+        // A range variable has no written fields, so its struct Cast stays.
+        (
+            "SELECT CAST(tt AS STRUCT<c STRING, d STRING>) AS s FROM t tt",
+            "Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) \
+             [STRUCT<x INT64, label STRING>]) [STRUCT<c STRING, d STRING>]",
+        ),
+        (
+            "SELECT CAST((tt) AS STRUCT<c STRING, d STRING>) AS s FROM t tt",
+            "Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) \
+             [STRUCT<x INT64, label STRING>]) [STRUCT<c STRING, d STRING>]",
+        ),
+        // The exception applies per field: the outer constructor still decomposes.
+        (
+            "SELECT CAST(STRUCT(tt AS a) AS STRUCT<c STRUCT<p STRING, q STRING>>) AS s FROM t tt",
             "MakeStruct(Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING]) \
-             [STRUCT<x INT64, label STRING>]) [STRUCT<p STRING, q STRING>])"
+             [STRUCT<x INT64, label STRING>]) [STRUCT<p STRING, q STRING>])",
         ),
-        "the written field expression travels with the field, so the exception applies per \
-         field: the outer constructor decomposes and the inner path expression does not",
-    );
-
-    assert!(
-        resolved("SELECT CAST(('abc', x) AS STRUCT<c DATE, d STRING>) AS s FROM t").contains(
+        // A failing first field leaves every field unconverted.
+        (
+            "SELECT CAST(('abc', x) AS STRUCT<c DATE, d STRING>) AS s FROM t",
             "Cast(MakeStruct(Literal(String(\"abc\")) [STRING], ColumnRef(t.x#1) [INT64]) \
-             [STRUCT<STRING, INT64>]) [STRUCT<c DATE, d STRING>]"
+             [STRUCT<STRING, INT64>]) [STRUCT<c DATE, d STRING>]",
         ),
-        "the field that fails is the first one, so nothing is converted at all — including the \
-         INT64 column after it, which is left un-cast rather than cast to STRING",
-    );
-
-    assert!(
-        resolved(
+        // Upstream and BigQuery fail internally here; fornwall/smallquery#197 tracks this answer.
+        (
             "SELECT CAST(CAST(tt AS STRUCT<x INT64, label STRING>) AS STRUCT<c STRING, \
-                  d STRING>) AS s FROM t tt"
-        )
-        .contains("Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING])"),
-        "upstream answers this one `GOOGLESQL_RET_CHECK failure (function_resolver.cc) \
-         Cannot obtain the AST expressions for field arguments of struct constructor`, and so \
-         does the live service — `An internal error occurred ... Error: 80038528`, measured \
-         2026-08-05 through `scripts/bq_oracle.py` on `SELECT CAST(CAST(t AS STRUCT<a INT64, \
-         b STRING>) AS STRUCT<c STRING, d STRING>) FROM (SELECT 1 AS a, 'x' AS b) t`. This \
-         port decides on what it finds after skipping the inner cast and answers with the \
-         struct Cast. Tracked as fornwall/smallquery#197",
-    );
+             d STRING>) AS s FROM t tt",
+            "Cast(MakeStruct(ColumnRef(t.x#1) [INT64], ColumnRef(t.label#2) [STRING])",
+        ),
+    ];
+    for (sql, cast) in decomposed {
+        let dump = resolved(sql);
+        assert!(dump.contains(cast), "for `{sql}`:\n{dump}");
+    }
 }
 
 #[test]
-fn a_type_whose_feature_is_off_is_type_not_found_rather_than_unsupported() {
+fn types_without_a_bigquery_spelling_are_not_found() {
+    // BigQuery has MEASURE but gives it no written spelling.
     for (sql, span, reply) in [
         (
             "SELECT CAST(NULL AS TOKENLIST)",
-            Span::new(20, 29),
+            Some(Span::new(20, 29)),
             "ERROR: Type not found: TOKENLIST [at 1:21]",
         ),
         (
             "SELECT CAST(NULL AS COLUMN_LIST_SPEC)",
-            Span::new(20, 36),
+            Some(Span::new(20, 36)),
             "ERROR: Type not found: COLUMN_LIST_SPEC [at 1:21]",
+        ),
+        (
+            "SELECT CAST(NULL AS MEASURE)",
+            None,
+            "ERROR: Type not found: MEASURE [at 1:21]",
+        ),
+        (
+            "SELECT CAST(NULL AS `MEASURE`)",
+            None,
+            "ERROR: Type not found: MEASURE [at 1:21]",
+        ),
+        (
+            "CREATE TABLE t (x INT64, m MEASURE)",
+            None,
+            "ERROR: Type not found: MEASURE [at 1:28]",
         ),
     ] {
         let error = err(sql);
         assert_eq!(
             error.analysis_kind(),
             Some(AnalysisKind::TypeNotFound),
-            "{sql}"
+            "for `{sql}`"
         );
-        assert_eq!(error.span(), Some(span), "{sql}");
-        assert_eq!(error.upstream_string(), reply, "{sql}");
+        assert_eq!(error.upstream_string(), reply, "for `{sql}`");
+        if let Some(span) = span {
+            assert_eq!(error.span(), Some(span), "for `{sql}`");
+        }
     }
 }
 
 #[test]
-fn measure_is_type_not_found_because_bigquery_gives_the_type_no_written_name() {
-    const WHY: &str = "BigQuery has the MEASURE type but gives it no written spelling \
-                       whatsoever, so every position where a type name is legal must keep \
-                       answering `Type not found`. Measured on bigquerytest-503519 2026-08-10, \
-                       one dry run each: `SELECT CAST(NULL AS MEASURE)` and `SELECT CAST(NULL \
-                       AS `MEASURE`)` at [1:21], `CREATE TABLE sq_scratch.p (x INT64, m \
-                       MEASURE)` at [1:39], `ALTER TABLE sq_scratch.sweep ADD COLUMN m MEASURE` \
-                       at [1:43] and `CREATE FUNCTION sq_scratch.f() RETURNS MEASURE AS (1)` at \
-                       [1:40]. Casting a graph measure column answers `Invalid cast from \
-                       MEASURE<INT64> to INT64`.";
-    for sql in [
-        "SELECT CAST(NULL AS MEASURE)",
-        "SELECT CAST(NULL AS `MEASURE`)",
-    ] {
-        let error = err(sql);
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::TypeNotFound),
-            "for `{sql}`\n  {WHY}",
-        );
-        assert_eq!(
-            error.upstream_string(),
-            "ERROR: Type not found: MEASURE [at 1:21]",
-            "for `{sql}`\n  {WHY}",
-        );
-    }
-    assert_eq!(
-        err("CREATE TABLE t (x INT64, m MEASURE)").upstream_string(),
-        "ERROR: Type not found: MEASURE [at 1:28]",
-        "a column position answers it too; the shorter table name here is why the offset is not \
-         the service's [1:39]\n  {WHY}",
-    );
-}
-
-#[test]
-fn catalog_type_lookup_distinguishes_misses_from_proto_and_enum_types() {
+fn type_lookup_resolves_proto_and_enum_types() {
     assert_analysis_error(&[
         "SELECT CAST(NULL AS INT8)",
         "SELECT CAST(NULL AS VARCHAR)",
@@ -293,9 +272,7 @@ fn a_struct_to_struct_cast_is_decided_field_by_field() {
         "SELECT CAST(x AS STRUCT<STRING>) FROM UNNEST([STRUCT(-0.0 AS a)]) AS x",
         "SELECT CAST(x AS STRUCT<DATE>) FROM UNNEST([STRUCT('2020-01-01' AS a)]) AS x",
     ]);
-    // the rule is field-wise: a field pair that is already equal is skipped, and one that is not
-    // must be explicitly castable. Every row is the live service's reply to that exact statement
-    // (dry run 2026-08-01)
+    // An equal field pair is skipped; any other must be explicitly castable.
     assert_service_replies(&[
         (
             "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BYTES>)",
@@ -349,7 +326,7 @@ fn a_struct_to_struct_cast_is_decided_field_by_field() {
 }
 
 #[test]
-fn an_untyped_null_in_a_struct_constructor_takes_the_cast_targets_field_type() {
+fn an_untyped_null_struct_field_takes_the_target_field_type() {
     assert_resolves(&[
         "SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b GEOGRAPHY>)",
         "SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b ARRAY<INT64>>)",
@@ -370,12 +347,9 @@ QueryStmt
   ProjectScan [$query.$col1#1]
     $col1#1 := Literal(Struct([Null]), has_explicit_type) [STRUCT<b GEOGRAPHY>]
     SingleRowScan
-",
-        "the NULL is typed from the target field and the cast collapses"
+"
     );
-    // the shaping reaches an *untyped* NULL and nothing else: an explicit CAST(NULL AS INT64) keeps
-    // its type, a struct that has already become a column is past being shaped, and `[]` is not
-    // shaped at all. Every row is the service's reply to that statement (dry run 2026-08-01)
+    // Only an untyped NULL is shaped: not a typed NULL, a struct column, or `[]`.
     assert_service_replies(&[
         (
             "SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a) AS STRUCT<b GEOGRAPHY>)",
@@ -407,206 +381,209 @@ QueryStmt
 }
 
 #[test]
-fn a_json_struct_field_inherits_the_scalar_json_cast_gap() {
-    assert_eq!(
-        err("SELECT CAST(1 AS JSON)").bigquery_string(),
-        "Invalid cast from INT64 to JSON at [1:13]",
-        "the live service accepts `SELECT CAST(1 AS JSON)`; `cast_allowed` has no JSON arm at \
-         all, which is a scalar gap this crate has independently of any struct"
-    );
-    assert_eq!(
-        err("SELECT CAST(STRUCT(1 AS a) AS STRUCT<b JSON>)").bigquery_string(),
-        "Invalid cast from STRUCT<a INT64> to STRUCT<b JSON> at [1:13]",
-        "the service accepts this one too (dry run 2026-08-01); the field-wise rule asks \
-         `cast_allowed` per field, so closing the scalar gap closes this row with it"
-    );
+fn casts_to_json_are_refused_where_bigquery_accepts_them() {
+    // `cast_allowed` has no JSON arm, and the struct rule asks it per field.
+    assert_diverging_replies(&[
+        (
+            "SELECT CAST(1 AS JSON)",
+            "Invalid cast from INT64 to JSON at [1:13]",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b JSON>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b JSON> at [1:13]",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 #[test]
 fn a_constant_struct_cast_folds_one_field_at_a_time() {
-    for (sql, folded, answered) in [
+    // The fold canonicalizes a signed zero, and a struct field folds the double a literal rounded
+    // to rather than its written image.
+    for (sql, folded) in [
         (
             "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRING>) AS s",
             r#"s#1 := Literal(Struct([String("1")]), has_explicit_type) [STRUCT<b STRING>]"#,
-            r#"STRUCT("1")"#,
         ),
         (
             "SELECT CAST(STRUCT(-0.0 AS a) AS STRUCT<b STRING>) AS s",
             r#"s#1 := Literal(Struct([String("0")]), has_explicit_type) [STRUCT<b STRING>]"#,
-            r#"STRUCT("0")"#,
         ),
         (
             "SELECT CAST(STRUCT(STRUCT(-0.0 AS x) AS a) AS STRUCT<b STRUCT<y STRING>>) AS s",
             r#"s#1 := Literal(Struct([Struct([String("0")])]), has_explicit_type) [STRUCT<b STRUCT<y STRING>>]"#,
-            r#"STRUCT(STRUCT("0"))"#,
         ),
         (
             "SELECT CAST(STRUCT(-0.0 AS a, [STRUCT(1 AS x)] AS c) \
              AS STRUCT<b STRING, d ARRAY<STRUCT<y INT64>>>) AS s",
             r#"s#1 := Literal(Struct([String("0"), Array([Struct([Int64(1)])])]), has_explicit_type) [STRUCT<b STRING, d ARRAY<STRUCT<y INT64>>>]"#,
-            r#"STRUCT("0", [STRUCT(1)])"#,
         ),
         (
             "SELECT CAST(STRUCT(CAST('nan' AS FLOAT64) AS a) AS STRUCT<b STRING>) AS s",
             r#"s#1 := Literal(Struct([String("nan")]), has_explicit_type) [STRUCT<b STRING>]"#,
-            r#"STRUCT("nan")"#,
         ),
         (
             "SELECT CAST(STRUCT(1.5 AS a) AS STRUCT<b INT64>) AS s",
             "s#1 := Literal(Struct([Int64(2)]), has_explicit_type) [STRUCT<b INT64>]",
-            "STRUCT(2)",
         ),
         (
             "SELECT CAST(STRUCT(1e20 AS a) AS STRUCT<b STRING>) AS s",
             r#"s#1 := Literal(Struct([String("1e+20")]), has_explicit_type) [STRUCT<b STRING>]"#,
-            r#"STRUCT("1e+20")"#,
         ),
         (
             "SELECT CAST(STRUCT(9007199254740993.0 AS a) AS STRUCT<b NUMERIC>) AS s",
             r#"s#1 := Literal(Struct([Decimal("9007199254740992")]), has_explicit_type) [STRUCT<b NUMERIC>]"#,
-            "STRUCT(9007199254740992)",
         ),
         (
             "SELECT CAST(STRUCT(TIMESTAMP '2020-01-01 00:00:00+00' AS a) AS STRUCT<b STRING>) AS s",
             r#"s#1 := Literal(Struct([String("2020-01-01 00:00:00+00")]), has_explicit_type) [STRUCT<b STRING>]"#,
-            r#"STRUCT("2020-01-01 00:00:00+00")"#,
         ),
         (
             "SELECT CAST(STRUCT(NUMERIC '1.10' AS a) AS STRUCT<b STRING>) AS s",
             r#"s#1 := Literal(Struct([String("1.1")]), has_explicit_type) [STRUCT<b STRING>]"#,
-            r#"STRUCT("1.1")"#,
         ),
     ] {
-        assert!(
-            resolved(sql).contains(folded),
-            "`{sql}` must fold to `{folded}`. The live service answers `{answered}` (real \
-             query, 2026-08-04), which is the folded answer and not the executed one: the fold \
-             canonicalizes a signed zero where execution keeps its sign, so the column-valued \
-             twin of the second row answers `STRUCT(\"-0\")` on the same service. The NUMERIC \
-             row rules out the float literal's written image — a struct field is reached \
-             through `CastValue`, so 9007199254740993.0 folds as the double it rounded \
-             to.\n{}",
-            resolved(sql),
-        );
+        let dump = resolved(sql);
+        assert!(dump.contains(folded), "for `{sql}`:\n{dump}");
     }
 }
 
 #[test]
-fn a_struct_field_whose_fold_fails_nulls_that_field_only_under_safe_cast() {
-    for (sql, folded, answered) in [
+fn a_failing_struct_field_fold_nulls_only_that_field_under_safe_cast() {
+    // The failing field becomes NULL, not the whole STRUCT.
+    for (sql, folded) in [
         (
             "SELECT SAFE_CAST(STRUCT('x' AS a) AS STRUCT<b INT64>) AS s",
             "s#1 := Literal(Struct([Null]), has_explicit_type) [STRUCT<b INT64>]",
-            "STRUCT(NULL)",
         ),
         (
             "SELECT SAFE_CAST(STRUCT(-0.0 AS a, 'x' AS c) AS STRUCT<b STRING, d INT64>) AS s",
             r#"s#1 := Literal(Struct([String("0"), Null]), has_explicit_type) [STRUCT<b STRING, d INT64>]"#,
-            r#"STRUCT("0", NULL)"#,
         ),
     ] {
-        assert!(
-            resolved(sql).contains(folded),
-            "`{sql}` must fold to `{folded}`. The live service answers `{answered}` (real \
-             query, 2026-08-04) — a STRUCT holding a NULL field, not a NULL STRUCT, which the \
-             same query separated by asking `CAST(NULL AS STRUCT<b INT64>)` beside it and \
-             getting a bare `null` where these answer `{{\"f\": [{{\"v\": null}}]}}`.\n{}",
-            resolved(sql),
-        );
+        let dump = resolved(sql);
+        assert!(dump.contains(folded), "for `{sql}`:\n{dump}");
     }
-    assert!(
-        resolved("SELECT CAST(STRUCT('x' AS a) AS STRUCT<b INT64>) AS s").contains(
-            r#"s#1 := Cast(Literal(Struct([String("x")])) [STRUCT<a STRING>]) [STRUCT<b INT64>]"#
+    for (sql, cast) in [
+        // Without SAFE the failing field leaves the cast to fail at execution.
+        (
+            "SELECT CAST(STRUCT('x' AS a) AS STRUCT<b INT64>) AS s",
+            r#"s#1 := Cast(Literal(Struct([String("x")])) [STRUCT<a STRING>]) [STRUCT<b INT64>]"#,
         ),
-        "without SAFE the same failing field leaves the cast standing, to be answered at \
-         execution: the live service accepts this statement on a dry run and answers \
-         `Bad int64 value: x` when it is run (2026-08-04)",
-    );
-    assert!(
-        resolved("SELECT CAST(x AS STRUCT<b STRING>) AS s FROM UNNEST([STRUCT(-0.0 AS a)]) AS x")
-            .contains("s#2 := Cast(ColumnRef($array.x#1) [STRUCT<a FLOAT64>]) [STRUCT<b STRING>]"),
-        "a struct-valued *column* reaches no fold at all, which is why the emulator's \
-         `-0` for this shape is right where the folded spelling's `-0` was wrong: the live \
-         service answers `STRUCT(\"-0\")` here and `STRUCT(\"0\")` for the constant \
-         (one real query, 2026-08-04)",
-    );
+        // A struct-valued column is never folded, so it keeps a signed zero.
+        (
+            "SELECT CAST(x AS STRUCT<b STRING>) AS s FROM UNNEST([STRUCT(-0.0 AS a)]) AS x",
+            "s#2 := Cast(ColumnRef($array.x#1) [STRUCT<a FLOAT64>]) [STRUCT<b STRING>]",
+        ),
+    ] {
+        let dump = resolved(sql);
+        assert!(dump.contains(cast), "for `{sql}`:\n{dump}");
+    }
 }
 
 #[test]
-fn cast_to_a_composite_target_resolves_or_rejects_as_the_service_does() {
-    assert_eq!(
-        err("SELECT CAST(nosuchname AS ARRAY<ARRAY<INT64>>)").upstream_string(),
-        "ERROR: Arrays of arrays are not supported [at 1:27]"
-    );
-    assert_eq!(
-        err("SELECT CAST(nosuchname AS STRING(10))").upstream_string(),
-        "ERROR: Unrecognized name: nosuchname [at 1:13]"
-    );
-    assert_eq!(
-        err("SELECT CAST(1 AS ARRAY<ARRAY<INT64>>)").upstream_string(),
-        "ERROR: Arrays of arrays are not supported [at 1:18]"
-    );
-
-    assert!(
-        resolved("SELECT CAST([1] AS ARRAY<INT64>) AS a")
-            .contains("a#1 := Literal(Array([Int64(1)]), has_explicit_type) [ARRAY<INT64>]")
-    );
-    assert!(
-        resolved("SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x INT64>>) AS a").contains(
-            "a#1 := Literal(Array([Struct([Int64(1)])]), has_explicit_type) [ARRAY<STRUCT<x INT64>>]"
-        )
-    );
-    assert!(
-        resolved("SELECT CAST([] AS ARRAY<STRING>) AS a")
-            .contains("a#1 := Literal(Array([]), has_explicit_type) [ARRAY<STRING>]")
-    );
-    assert!(
-        resolved("SELECT CAST(NULL AS ARRAY<INT64>) AS a")
-            .contains("a#1 := Literal(Null, has_explicit_type) [ARRAY<INT64>]")
-    );
-
-    assert_eq!(
-        err("SELECT CAST([1] AS ARRAY<FLOAT64>)").upstream_string(),
-        "ERROR: Casting between arrays with incompatible element types is not supported: Invalid \
-         cast from ARRAY<INT64> to ARRAY<FLOAT64> [at 1:13]"
-    );
-    for (sql, message) in [
+fn composite_cast_targets_resolve_or_reject() {
+    assert_upstream_replies(&[
+        (
+            "SELECT CAST(nosuchname AS ARRAY<ARRAY<INT64>>)",
+            "ERROR: Arrays of arrays are not supported [at 1:27]",
+        ),
+        (
+            "SELECT CAST(nosuchname AS STRING(10))",
+            "ERROR: Unrecognized name: nosuchname [at 1:13]",
+        ),
+        (
+            "SELECT CAST(1 AS ARRAY<ARRAY<INT64>>)",
+            "ERROR: Arrays of arrays are not supported [at 1:18]",
+        ),
+        (
+            "SELECT CAST([1] AS ARRAY<FLOAT64>)",
+            "ERROR: Casting between arrays with incompatible element types is not supported: \
+             Invalid cast from ARRAY<INT64> to ARRAY<FLOAT64> [at 1:13]",
+        ),
         (
             "SELECT CAST(1 AS ARRAY<INT64>)",
-            "Invalid cast from INT64 to ARRAY<INT64>",
+            "ERROR: Invalid cast from INT64 to ARRAY<INT64> [at 1:13]",
         ),
         (
             "SELECT CAST(1 AS STRUCT<a INT64>)",
-            "Invalid cast from INT64 to STRUCT<a INT64>",
+            "ERROR: Invalid cast from INT64 to STRUCT<a INT64> [at 1:13]",
         ),
         (
             "SELECT CAST([1] AS STRUCT<a INT64>)",
-            "Invalid cast from ARRAY<INT64> to STRUCT<a INT64>",
+            "ERROR: Invalid cast from ARRAY<INT64> to STRUCT<a INT64> [at 1:13]",
         ),
         (
             "SELECT CAST(STRUCT(1) AS STRING)",
-            "Invalid cast from STRUCT<INT64> to STRING",
+            "ERROR: Invalid cast from STRUCT<INT64> to STRING [at 1:13]",
         ),
         (
             "SELECT CAST(STRUCT(1) AS STRUCT<a INT64, b INT64>)",
-            "Invalid cast from STRUCT<INT64> to STRUCT<a INT64, b INT64>",
+            "ERROR: Invalid cast from STRUCT<INT64> to STRUCT<a INT64, b INT64> [at 1:13]",
         ),
         (
             "SELECT CAST([] AS STRING)",
-            "Invalid cast from ARRAY<INT64> to STRING",
+            "ERROR: Invalid cast from ARRAY<INT64> to STRING [at 1:13]",
+        ),
+        (
+            "SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x FLOAT64>>)",
+            "ERROR: Casting between arrays with incompatible element types is not supported: \
+             Invalid cast from ARRAY<STRUCT<INT64>> to ARRAY<STRUCT<x FLOAT64>> [at 1:13]",
+        ),
+        (
+            "SELECT CAST(['a'] AS ARRAY<STRING COLLATE 'und:ci'>)",
+            "ERROR: Type with collation name is not supported in cast [at 1:35]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1) AS STRUCT<a INT64> COLLATE 'und:ci')",
+            "ERROR: Type with collation name is not supported in cast [at 1:42]",
+        ),
+    ]);
+
+    // A valid element type parameter leaves the cast's own error to answer.
+    assert_service_replies(&[(
+        "SELECT CAST([1] AS ARRAY<STRING(10)>)",
+        "Casting between arrays with incompatible element types is not supported: Invalid cast \
+         from ARRAY<INT64> to ARRAY<STRING> at [1:13]",
+    )]);
+
+    for (sql, cast) in [
+        (
+            "SELECT CAST([1] AS ARRAY<INT64>) AS a",
+            "a#1 := Literal(Array([Int64(1)]), has_explicit_type) [ARRAY<INT64>]",
+        ),
+        (
+            "SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x INT64>>) AS a",
+            "a#1 := Literal(Array([Struct([Int64(1)])]), has_explicit_type) \
+             [ARRAY<STRUCT<x INT64>>]",
+        ),
+        (
+            "SELECT CAST([] AS ARRAY<STRING>) AS a",
+            "a#1 := Literal(Array([]), has_explicit_type) [ARRAY<STRING>]",
+        ),
+        (
+            "SELECT CAST(NULL AS ARRAY<INT64>) AS a",
+            "a#1 := Literal(Null, has_explicit_type) [ARRAY<INT64>]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1) AS STRUCT<x INT64>) AS s",
+            "s#1 := Literal(Struct([Int64(1)]), has_explicit_type) [STRUCT<x INT64>]",
+        ),
+        ("SELECT STRUCT(NULL, 1) AS s", "s#1 := MakeStruct("),
+        (
+            "SELECT CAST(STRUCT(NULL, 1) AS STRUCT<x INT64, y INT64>) AS s",
+            "s#1 := Literal(Struct([Null, Int64(1)]), has_explicit_type) \
+             [STRUCT<x INT64, y INT64>]",
+        ),
+        (
+            "SELECT CAST(st AS STRUCT<c INT64, d STRING>) AS s FROM nested",
+            "s#3 := Cast(ColumnRef(nested.st#2)",
         ),
     ] {
-        assert_eq!(
-            err(sql).upstream_string(),
-            format!("ERROR: {message} [at 1:13]"),
-            "{sql}"
-        );
+        let dump = resolved(sql);
+        assert!(dump.contains(cast), "for `{sql}`:\n{dump}");
     }
-
-    assert!(
-        resolved("SELECT CAST(STRUCT(1) AS STRUCT<x INT64>) AS s")
-            .contains("s#1 := Literal(Struct([Int64(1)]), has_explicit_type) [STRUCT<x INT64>]")
-    );
     assert_eq!(
         resolved("SELECT CAST(STRUCT(x) AS STRUCT<c INT64>) AS s FROM t").trim_end(),
         "\
@@ -616,16 +593,6 @@ QueryStmt
   ProjectScan [$query.s#3]
     s#3 := MakeStruct(ColumnRef(t.x#1) [INT64]) [STRUCT<c INT64>]
     TableScan(t) [t.x#1] column_index_list=[0]",
-    );
-    assert!(resolved("SELECT STRUCT(NULL, 1) AS s").contains("s#1 := MakeStruct("));
-    assert!(
-        resolved("SELECT CAST(STRUCT(NULL, 1) AS STRUCT<x INT64, y INT64>) AS s").contains(
-            "s#1 := Literal(Struct([Null, Int64(1)]), has_explicit_type) [STRUCT<x INT64, y INT64>]"
-        )
-    );
-    assert!(
-        resolved("SELECT CAST(st AS STRUCT<c INT64, d STRING>) AS s FROM nested")
-            .contains("s#3 := Cast(ColumnRef(nested.st#2)")
     );
 
     assert_resolves(&[
@@ -647,31 +614,10 @@ QueryStmt
             "Invalid cast from STRUCT<STRUCT<INT64>> to STRUCT<x STRUCT<y DATE>> at [1:13]",
         ),
     ]);
-    assert_eq!(
-        err("SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x FLOAT64>>)").upstream_string(),
-        "ERROR: Casting between arrays with incompatible element types is not supported: Invalid \
-         cast from ARRAY<STRUCT<INT64>> to ARRAY<STRUCT<x FLOAT64>> [at 1:13]"
-    );
-    assert_eq!(
-        err("SELECT CAST([1] AS ARRAY<STRING(10)>)").bigquery_string(),
-        "Casting between arrays with incompatible element types is not supported: Invalid cast \
-         from ARRAY<INT64> to ARRAY<STRING> at [1:13]",
-        "the live service's own reply (dry run 2026-08-05); the element type parameter is valid, \
-         so the cast resolution error is what answers rather than `Parameterized types are not \
-         allowed in CAST expressions.`"
-    );
-    assert_eq!(
-        err("SELECT CAST(['a'] AS ARRAY<STRING COLLATE 'und:ci'>)").upstream_string(),
-        "ERROR: Type with collation name is not supported in cast [at 1:35]"
-    );
-    assert_eq!(
-        err("SELECT CAST(STRUCT(1) AS STRUCT<a INT64> COLLATE 'und:ci')").upstream_string(),
-        "ERROR: Type with collation name is not supported in cast [at 1:42]"
-    );
 }
 
 #[test]
-fn casting_bignumeric_to_numeric_rescales_and_rounds_half_away_from_zero() {
+fn bignumeric_to_numeric_rounds_half_away_from_zero() {
     for (image, want) in [
         ("1.23456789012345", "1.23456789"),
         ("1.0000000005", "1.000000001"),
@@ -764,7 +710,7 @@ fn casting_a_double_to_string_is_its_round_trip_image() {
 }
 
 #[test]
-fn casting_a_double_literal_to_a_decimal_reparses_its_written_image() {
+fn a_double_literal_cast_to_a_decimal_reparses_its_image() {
     let tree = resolved(
         "SELECT CAST(2.0 AS NUMERIC), CAST(-2.0 AS NUMERIC), CAST(1.5e2 AS BIGNUMERIC), \
          CAST(0.00000000049 AS NUMERIC), CAST(0.0000000005 AS NUMERIC), \
@@ -832,12 +778,12 @@ fn casting_a_double_literal_to_a_decimal_reparses_its_written_image() {
         let tree = resolved(sql);
         assert!(
             tree.contains("Cast(Literal(Float64("),
-            "{sql}: the abandoned fold should have left a `Cast`, got:\n{tree}"
+            "for `{sql}`:\n{tree}"
         );
     }
+    // A failed string conversion does fold to NULL under SAFE_CAST.
     assert!(
-        resolved("SELECT SAFE_CAST('abc' AS NUMERIC)").contains("Literal(Null, has_explicit_type)"),
-        "the control: a failed `CastValue` *does* fold to NULL under SAFE_CAST"
+        resolved("SELECT SAFE_CAST('abc' AS NUMERIC)").contains("Literal(Null, has_explicit_type)")
     );
     for (spelling, from_image, from_value) in [
         (
@@ -866,13 +812,13 @@ fn casting_a_double_literal_to_a_decimal_reparses_its_written_image() {
         assert_eq!(
             folded(&format!("SELECT CAST({spelling})")),
             format!("$col1#1 := Literal({from_image}"),
-            "the image branch for `{spelling}`"
+            "for `{spelling}`"
         );
         let inner = spelling.replace(" AS ", " AS FLOAT64) AS ");
         assert_eq!(
             folded(&format!("SELECT CAST(CAST({inner})")),
             format!("$col1#1 := Literal({from_value}"),
-            "the value branch for `{spelling}`"
+            "for the FLOAT64 `{spelling}`"
         );
     }
     assert_eq!(
@@ -993,14 +939,12 @@ fn casting_string_to_a_decimal_uses_from_string_rounding() {
 }
 
 #[test]
-fn a_format_clause_resolves_onto_the_cast_and_stops_the_literal_from_folding() {
+fn a_format_clause_keeps_the_cast_unfolded() {
     assert!(
         resolved("SELECT CAST(1 AS STRING FORMAT '9') AS s").contains(
             "s#1 := Cast(Literal(Int64(1)) [INT64], format=Literal(String(\"9\")) [STRING]) \
              [STRING]"
         ),
-        "a literal is converted only when no format is written, so a written FORMAT keeps \
-         the Cast node that `SELECT CAST(1 AS STRING)` folds away entirely",
     );
     assert!(
         resolved(
@@ -1015,12 +959,11 @@ fn a_format_clause_resolves_onto_the_cast_and_stops_the_literal_from_folding() {
     assert!(
         resolved("SELECT CAST('a' AS BYTES FORMAT NULL) AS b")
             .contains("format=Literal(Null) [STRING]"),
-        "an untyped NULL format coerces to STRING without becoming has_explicit_type",
     );
 }
 
 #[test]
-fn a_format_clause_is_refused_for_the_type_pairs_get_cast_format_map_does_not_hold() {
+fn a_format_clause_is_refused_for_unformattable_pairs() {
     assert_upstream_replies(&[
         (
             "SELECT CAST('a' AS BOOL FORMAT 'hex')",
