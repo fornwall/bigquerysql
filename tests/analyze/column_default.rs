@@ -1,15 +1,12 @@
-use super::{assert_replies_with, assert_upstream_replies, catalog, err};
-use bigquerysql::Error;
-use bigquerysql::analyze;
-use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
+use super::{
+    assert_messages, assert_replies_with, assert_resolves, assert_upstream_replies, catalog,
+};
+use bigquerysql::{AnalyzeOptions, Error, QueryParameters, Type};
 
 #[test]
 fn a_column_default_expression_sees_no_column_and_no_query() {
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
-    // upstream's own sentence at upstream's own position; BigQuery answers the same words for the
-    // `SET DEFAULT` rows (`ALTER TABLE sq_scratch.sweep ALTER COLUMN c_int64 SET DEFAULT (SELECT
-    // 1)` → `A column default expression must not include a subquery at [1:63]`, 2026-08-02)
     assert_replies_with(
         &catalog(),
         &options,
@@ -49,17 +46,17 @@ fn a_column_default_expression_sees_no_column_and_no_query() {
             (
                 "CREATE TABLE t (a INT64 DEFAULT SUM(1) OVER ())",
                 "ERROR: Analytic functions cannot be used inside a column default expression \
-             [at 1:33]",
+                 [at 1:33]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT 'x')",
                 "ERROR: Column default expression has type STRING which cannot be assigned to column \
-             type INT64 [at 1:33]",
+                 type INT64 [at 1:33]",
             ),
             (
                 "ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT DATE '2020-01-01'",
                 "ERROR: Column default expression has type DATE which cannot be assigned to column \
-             type STRING [at 1:53]",
+                 type STRING [at 1:53]",
             ),
             (
                 "ALTER TABLE KeyValue ALTER COLUMN nope SET DEFAULT 'x'",
@@ -71,10 +68,9 @@ fn a_column_default_expression_sees_no_column_and_no_query() {
 }
 
 #[test]
-fn the_column_definition_passes_run_in_upstreams_order() {
-    // the written list is walked once, checking each name against the ones before it and resolving
-    // the plain columns, then the columns carrying a DEFAULT, then the generated ones; each row
-    // would be reported by a different column under a different order
+fn column_definitions_resolve_plain_then_defaulted_then_generated() {
+    // The written list is walked once for repeated names; each row would answer for another
+    // column under another order.
     assert_upstream_replies(&[
         (
             "CREATE TABLE t (a INT64, b UNKNOWNTYPE, a INT64)",
@@ -102,10 +98,9 @@ fn the_column_definition_passes_run_in_upstreams_order() {
 }
 
 #[test]
-fn an_added_columns_default_sees_neither_a_dropped_column_nor_one_re_added_after_the_drop() {
-    // an ADD COLUMN default resolves against the table's own columns plus every column added so
-    // far, minus every column dropped so far — so a name dropped earlier in the same statement is
-    // unknown even where a later ADD COLUMN puts it back
+fn an_added_columns_default_sees_no_column_dropped_earlier() {
+    // A name dropped earlier in the statement stays unknown even where a later ADD COLUMN puts
+    // it back.
     assert_upstream_replies(&[
         (
             "ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN foo STRING DEFAULT Key",
@@ -127,9 +122,15 @@ fn an_added_columns_default_sees_neither_a_dropped_column_nor_one_re_added_after
     ]);
 }
 
+fn unsupported_call(call: &str) -> String {
+    format!(
+        "Invalid default value expression for column a; Found unsupported function call '{call}'"
+    )
+}
+
 #[test]
-fn a_default_value_expression_may_only_call_what_bigquery_names_constant() {
-    for sql in [
+fn a_default_value_may_only_call_an_allowed_function() {
+    assert_resolves(&[
         "CREATE TABLE t (a INT64 DEFAULT 1)",
         "CREATE TABLE t (a INT64 DEFAULT NULL)",
         "CREATE TABLE t (a INT64 DEFAULT -1)",
@@ -162,16 +163,10 @@ fn a_default_value_expression_may_only_call_what_bigquery_names_constant() {
         "CREATE TABLE t (a JSON DEFAULT JSON '{\"a\":1}')",
         "CREATE TABLE t (a JSON DEFAULT JSON '{\"a\":1}'.a)",
         "CREATE TABLE t (a STRING DEFAULT CAST(CURRENT_DATE() AS STRING))",
-    ] {
-        analyze(sql, &catalog()).unwrap_or_else(|error| {
-            panic!(
-                "a column DEFAULT is validated against a name allowlist rather than against \
-                 constant-ness; the service's own replies are pinned in smallquery-spectests' \
-                 testdata/ddl/column_default_expression.yml. `{sql}` answered {error:?}"
-            )
-        });
-    }
-    for (ty, sql, call) in [
+    ]);
+    // The sentence names the resolved call: a SAFE prefix and an alias drop out, an operator
+    // answers with its symbol and a subscript with its bracket form.
+    let refused = [
         ("INT64", "LENGTH('a')", "LENGTH"),
         ("INT64", "length('a')", "LENGTH"),
         ("INT64", "SAFE.LENGTH('a')", "LENGTH"),
@@ -228,53 +223,48 @@ fn a_default_value_expression_may_only_call_what_bigquery_names_constant() {
         ("STRING", "FORMAT('%d', 1)", "FORMAT"),
         ("STRING", "JSON_VALUE(JSON '{}', '$.a')", "JSON_VALUE"),
         ("STRING", "NET.HOST('a')", "NET.HOST"),
-    ] {
-        let create = format!("CREATE TABLE t (a {ty} DEFAULT {sql})");
-        assert_eq!(
-            err(&create).message(),
-            format!(
-                "Invalid default value expression for column a; Found unsupported function call '{call}'"
-            ),
-            "the sentence names the *resolved* call rather than the written one: a SAFE prefix \
-             and an alias drop out, an operator answers with its symbol, and a subscript \
-             answers with its bracket form. For `{create}`",
-        );
-    }
+    ]
+    .map(|(ty, default, call)| {
+        (
+            format!("CREATE TABLE t (a {ty} DEFAULT {default})"),
+            unsupported_call(call),
+        )
+    });
+    assert_messages(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
 }
 
 #[test]
-fn the_call_named_is_the_first_a_pre_order_walk_of_the_default_reaches() {
-    for (sql, call) in [
-        ("LENGTH(UPPER('a'))", "LENGTH"),
-        ("ABS(LENGTH('a'))", "ABS"),
-        ("CAST(CAST(LENGTH('a') AS STRING) AS INT64)", "LENGTH"),
-        ("CAST(UPPER('a') AS INT64) + LENGTH('a')", "+"),
-        ("COALESCE(LENGTH('a'), 1)", "COALESCE"),
-    ] {
-        let create = format!("CREATE TABLE t (a INT64 DEFAULT {sql})");
-        assert_eq!(
-            err(&create).message(),
-            format!(
-                "Invalid default value expression for column a; Found unsupported function call '{call}'"
-            ),
-            "an allowed node is descended into and a refused one answers before its own \
-             arguments do, so the sentence names the outermost refused call rather than the \
-             innermost. For `{create}`",
-        );
-    }
-    for (sql, ty) in [
-        ("[LENGTH('a')]", "ARRAY<INT64>"),
-        ("[STRUCT(LENGTH('a') AS x)]", "ARRAY<STRUCT<x INT64>>"),
-        ("STRUCT([LENGTH('a')] AS x)", "STRUCT<x ARRAY<INT64>>"),
-        ("STRUCT(LENGTH('a') AS x)", "STRUCT<x INT64>"),
-    ] {
-        let create = format!("CREATE TABLE t (a {ty} DEFAULT {sql})");
-        assert_eq!(
-            err(&create).message(),
-            "Invalid default value expression for column a; Found unsupported function call \
-             'LENGTH'",
-            "an array or struct constructor is descended into rather than refused, so the \
-             call under it is what the sentence names. For `{create}`",
-        );
-    }
+fn a_refused_default_names_its_outermost_refused_call() {
+    // An allowed call or constructor is descended into; a refused call answers before its
+    // arguments.
+    let refused = [
+        ("INT64", "LENGTH(UPPER('a'))", "LENGTH"),
+        ("INT64", "ABS(LENGTH('a'))", "ABS"),
+        (
+            "INT64",
+            "CAST(CAST(LENGTH('a') AS STRING) AS INT64)",
+            "LENGTH",
+        ),
+        ("INT64", "CAST(UPPER('a') AS INT64) + LENGTH('a')", "+"),
+        ("INT64", "COALESCE(LENGTH('a'), 1)", "COALESCE"),
+        ("ARRAY<INT64>", "[LENGTH('a')]", "LENGTH"),
+        (
+            "ARRAY<STRUCT<x INT64>>",
+            "[STRUCT(LENGTH('a') AS x)]",
+            "LENGTH",
+        ),
+        (
+            "STRUCT<x ARRAY<INT64>>",
+            "STRUCT([LENGTH('a')] AS x)",
+            "LENGTH",
+        ),
+        ("STRUCT<x INT64>", "STRUCT(LENGTH('a') AS x)", "LENGTH"),
+    ]
+    .map(|(ty, default, call)| {
+        (
+            format!("CREATE TABLE t (a {ty} DEFAULT {default})"),
+            unsupported_call(call),
+        )
+    });
+    assert_messages(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
 }
