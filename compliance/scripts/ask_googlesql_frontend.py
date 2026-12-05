@@ -50,11 +50,14 @@ cannot silently regenerate their own expectations.
 
 import argparse
 import os
+import pathlib
 import signal
 import subprocess
 import sys
 
-import verify_with_bigquery as parser_verifier
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import verify_with_bigquery as parser_verifier  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEDGER = os.path.join(HERE, os.pardir, "data", "parser", "upstream_trees.txt")

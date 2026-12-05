@@ -10,8 +10,12 @@ resolved trees. src/analyzer/expectations.rs defines the export's scope.
 """
 
 import os
+import pathlib
+import sys
 
-import verify_with_bigquery as parser_verifier
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import verify_with_bigquery as parser_verifier  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEDGER = os.path.join(HERE, os.pardir, "data", "analyzer", "bigquery_syntax_verified.txt")
