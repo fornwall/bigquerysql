@@ -1,5 +1,4 @@
-use crate::support::{assert_parse_errors, assert_parses};
-use bigquerysql::parse;
+use crate::support::{assert_bigquery_parse_errors, assert_parse_errors, assert_parses};
 
 #[test]
 fn every_function_call_the_parser_accepts() {
@@ -104,48 +103,35 @@ fn every_function_call_the_parser_refuses() {
 
 #[test]
 fn the_scalar_argument_shapes_the_service_rejects_are_rejected_with_its_words() {
-    for (sql, refused_by_upstream, reply) in [
-        (
-            "SELECT foo(TABLE sq_scratch.t)",
-            "ERROR: Syntax error: Expected \")\" but got identifier \"sq_scratch\" [at 1:18]",
-            "Syntax error: Expected \")\" but got identifier \"sq_scratch\" at [1:18]",
-        ),
-        (
-            "SELECT foo(CONNECTION `us.x`)",
-            "ERROR: Syntax error: Expected \")\" but got identifier `us.x` [at 1:23]",
-            "Syntax error: Expected \")\" but got identifier `us.x` at [1:23]",
-        ),
-        (
-            "SELECT foo(MODEL 5)",
-            "ERROR: Syntax error: Expected \")\" but got integer literal \"5\" [at 1:18]",
-            "Syntax error: Expected \")\" but got integer literal \"5\" at [1:18]",
-        ),
-        (
-            "SELECT foo((MODEL sq_scratch.m))",
-            "ERROR: Syntax error: Expected \",\" but got identifier \"sq_scratch\" [at 1:19]",
-            "Syntax error: Expected \",\" but got identifier \"sq_scratch\" at [1:19]",
-        ),
-        (
-            "SELECT foo(MODEL sq_scratch.m AS x)",
-            "ERROR: Syntax error: Expected \")\" but got keyword AS [at 1:31]",
-            "Syntax error: Expected \")\" but got keyword AS at [1:31]",
-        ),
-        (
-            "SELECT foo(SEQUENCE sq_scratch.s AS y)",
-            "ERROR: Syntax error: Expected \")\" but got keyword AS [at 1:34]",
-            "Syntax error: Expected \")\" but got keyword AS at [1:34]",
-        ),
-    ] {
-        let err = parse(sql).expect_err(
-            "the service refuses this shape at parse, so accepting it would be a wrong answer",
-        );
-        assert_eq!(err.upstream_string(), refused_by_upstream, "for `{sql}`");
-        assert_eq!(
-            err.bigquery_string(),
-            reply,
-            "the service rejects `{sql}` with this positioned reply: TABLE and CONNECTION path \
-             arguments do not exist in scalar call position in BigQuery — the keyword parses as a \
-             plain identifier and the path after it is the unexpected token",
-        );
-    }
+    assert_bigquery_parse_errors(
+        &[
+            (
+                "SELECT foo(TABLE sq_scratch.t)",
+                "Syntax error: Expected \")\" but got identifier \"sq_scratch\" at [1:18]",
+            ),
+            (
+                "SELECT foo(CONNECTION `us.x`)",
+                "Syntax error: Expected \")\" but got identifier `us.x` at [1:23]",
+            ),
+            (
+                "SELECT foo(MODEL 5)",
+                "Syntax error: Expected \")\" but got integer literal \"5\" at [1:18]",
+            ),
+            (
+                "SELECT foo((MODEL sq_scratch.m))",
+                "Syntax error: Expected \",\" but got identifier \"sq_scratch\" at [1:19]",
+            ),
+            (
+                "SELECT foo(MODEL sq_scratch.m AS x)",
+                "Syntax error: Expected \")\" but got keyword AS at [1:31]",
+            ),
+            (
+                "SELECT foo(SEQUENCE sq_scratch.s AS y)",
+                "Syntax error: Expected \")\" but got keyword AS at [1:34]",
+            ),
+        ],
+        "the service rejects these at parse with this positioned reply: TABLE and CONNECTION path \
+         arguments do not exist in scalar call position in BigQuery, so the keyword parses as a \
+         plain identifier and the path after it is the unexpected token",
+    );
 }

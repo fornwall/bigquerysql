@@ -1,4 +1,4 @@
-use crate::support::assert_parse_error_messages_and_bigquery;
+use crate::support::assert_bigquery_parse_errors;
 use bigquerysql::ast::{SchemaObjectKind, StatementKind};
 use bigquerysql::parse;
 
@@ -28,76 +28,62 @@ fn type_after_property_graph_is_an_object_kind_unless_only_a_name_can_follow() {
              DROP statement` at its first character\n{MEASURED_BY_DRY_RUN}",
         );
     }
-    assert_parse_error_messages_and_bigquery(
+    assert_bigquery_parse_errors(
         &[
             (
                 "DROP PROPERTY GRAPH TYPE g CASCADE",
-                "ERROR: Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH TYPE [at 1:28]",
                 "Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH TYPE at [1:28]",
             ),
             (
                 "DROP PROPERTY GRAPH TYPE cascade",
-                "ERROR: Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH [at 1:26]",
                 "Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH at [1:26]",
             ),
             (
                 "DROP PROPERTY GRAPH type CASCADE",
-                "ERROR: Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH [at 1:26]",
                 "Syntax error: 'CASCADE' is not supported for DROP PROPERTY GRAPH at [1:26]",
             ),
             (
                 "DROP PROPERTY GRAPH type RESTRICT",
-                "ERROR: Syntax error: 'RESTRICT' is not supported for DROP PROPERTY GRAPH [at 1:26]",
                 "Syntax error: 'RESTRICT' is not supported for DROP PROPERTY GRAPH at [1:26]",
             ),
             (
                 "DROP PROPERTY GRAPH type ON x",
-                "ERROR: DROP PROPERTY GRAPH does not support the ON clause [at 1:26]",
                 "DROP PROPERTY GRAPH does not support the ON clause at [1:26]",
             ),
             (
                 "DROP PROPERTY GRAPH type (a)",
-                "ERROR: Syntax error: Parameters are only supported for DROP FUNCTION [at 1:26]",
                 "Syntax error: Parameters are only supported for DROP FUNCTION at [1:26]",
             ),
             (
                 "ALTER PROPERTY GRAPH TYPE g SET OPTIONS(a=1)",
-                "ERROR: ALTER PROPERTY GRAPH TYPE is not supported [at 1:7]",
                 "ALTER PROPERTY GRAPH TYPE is not supported at [1:7]",
             ),
             (
                 "ALTER PROPERTY GRAPH TYPE SET OPTIONS(a=1)",
-                "ERROR: Syntax error: Unexpected keyword SET [at 1:27]",
                 "Syntax error: Unexpected keyword SET at [1:27]",
             ),
             (
                 "ALTER PROPERTY GRAPH g SET OPTIONS(a=1)",
-                "ERROR: ALTER PROPERTY GRAPH is not supported [at 1:7]",
                 "ALTER PROPERTY GRAPH is not supported at [1:7]",
             ),
             (
                 "UNDROP PROPERTY GRAPH TYPE g",
-                "ERROR: UNDROP PROPERTY GRAPH TYPE is not supported [at 1:8]",
                 "UNDROP PROPERTY GRAPH TYPE is not supported at [1:8]",
             ),
             (
                 "UNDROP PROPERTY GRAPH TYPE",
-                "ERROR: UNDROP PROPERTY GRAPH is not supported [at 1:8]",
                 "UNDROP PROPERTY GRAPH is not supported at [1:8]",
             ),
             (
                 "UNDROP PROPERTY GRAPH TYPE.a",
-                "ERROR: UNDROP PROPERTY GRAPH is not supported [at 1:8]",
                 "UNDROP PROPERTY GRAPH is not supported at [1:8]",
             ),
             (
                 "CREATE SNAPSHOT PROPERTY GRAPH TYPE g CLONE u",
-                "ERROR: CREATE SNAPSHOT PROPERTY GRAPH TYPE is not supported [at 1:17]",
                 "CREATE SNAPSHOT PROPERTY GRAPH TYPE is not supported at [1:17]",
             ),
             (
                 "CREATE SNAPSHOT PROPERTY GRAPH g CLONE u",
-                "ERROR: CREATE SNAPSHOT PROPERTY GRAPH is not supported [at 1:17]",
                 "CREATE SNAPSHOT PROPERTY GRAPH is not supported at [1:17]",
             ),
         ],

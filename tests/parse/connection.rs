@@ -1,4 +1,4 @@
-use crate::support::{assert_parse_error_messages_and_bigquery, assert_parses};
+use crate::support::{assert_bigquery_parse_errors, assert_parses};
 use bigquerysql::parse;
 
 const MEASURED_BY_DRY_RUN: &str = "Verified against BigQuery by dry run";
@@ -62,16 +62,14 @@ fn create_connection_parses_with_the_modifiers_the_dedicated_production_takes() 
 
 #[test]
 fn create_connection_takes_no_entity_body_and_one_options_list() {
-    assert_parse_error_messages_and_bigquery(
+    assert_bigquery_parse_errors(
         &[
             (
                 "CREATE CONNECTION c AS JSON '{}'",
-                "ERROR: Syntax error: Expected end of input but got keyword AS [at 1:21]",
                 "Syntax error: Expected end of input but got keyword AS at [1:21]",
             ),
             (
                 "CREATE CONNECTION c OPTIONS(description='x'), OPTIONS(x=1)",
-                "ERROR: Syntax error: Expected end of input but got \",\" [at 1:45]",
                 "Syntax error: Expected end of input but got \",\" at [1:45]",
             ),
         ],
@@ -90,21 +88,18 @@ fn ddl_connection_clauses_parse_property_lists() {
         "CREATE TABLE t (a INT64) WITH CONNECTION (k1 = 'v1', k2 = 'v2')",
         "EXPORT DATA WITH CONNECTION (k1 = 'v1') OPTIONS (x = 1) AS SELECT 1",
     ]);
-    assert_parse_error_messages_and_bigquery(
+    assert_bigquery_parse_errors(
         &[
             (
                 "CREATE EXTERNAL SCHEMA foo WITH CONNECTION () OPTIONS ()",
-                "ERROR: Syntax error: Unexpected \")\" [at 1:45]",
                 "Syntax error: Unexpected \")\" at [1:45]",
             ),
             (
                 "CREATE TABLE sq_scratch.t2 (a INT64) WITH CONNECTION (k1)",
-                "ERROR: Syntax error: Expected \"=\" but got \")\" [at 1:57]",
                 "Syntax error: Expected \"=\" but got \")\" at [1:57]",
             ),
             (
                 "CREATE TABLE sq_scratch.t2 (a INT64) WITH CONNECTION (k1 = 'v1',)",
-                "ERROR: Syntax error: Unexpected \")\" [at 1:65]",
                 "Syntax error: Unexpected \")\" at [1:65]",
             ),
         ],

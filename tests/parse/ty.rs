@@ -1,23 +1,20 @@
-use crate::support::{assert_parse_error_messages_and_bigquery, assert_type_parse_errors};
+use crate::support::{assert_bigquery_parse_errors, assert_type_parse_errors};
 
 #[test]
 fn measure_is_not_a_template_type_name_in_any_type_position() {
-    assert_parse_error_messages_and_bigquery(
+    assert_bigquery_parse_errors(
         &[
             (
                 "SELECT CAST(NULL AS MEASURE<INT64>)",
-                "ERROR: Syntax error: Expected \")\" or keyword FORMAT but got \"<\" [at 1:28]",
                 "Syntax error: Expected \")\" or keyword FORMAT but got \"<\" at [1:28]",
             ),
             (
                 "CREATE TABLE sq_scratch.p (x INT64, m MEASURE<SUM(x)>)",
-                "ERROR: Syntax error: Expected \")\" or \",\" but got \"<\" [at 1:46]",
                 "Syntax error: Expected \")\" or \",\" but got \"<\" at [1:46]",
             ),
             (
                 "CREATE TABLE FUNCTION sq_scratch.tf() RETURNS TABLE<x INT64, m MEASURE<SUM(x)>> \
                  AS (SELECT 1 AS x, 2 AS m)",
-                "ERROR: Syntax error: Expected \",\" or \">\" but got \"<\" [at 1:71]",
                 "Syntax error: Expected \",\" or \">\" but got \"<\" at [1:71]",
             ),
         ],

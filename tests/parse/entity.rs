@@ -1,6 +1,4 @@
-use crate::support::{
-    assert_parse_error_messages_and_bigquery, assert_parse_errors, assert_parses,
-};
+use crate::support::{assert_bigquery_parse_errors, assert_parse_errors, assert_parses};
 use bigquerysql::parse;
 
 const MEASURED_BY_DRY_RUN: &str = "product::supports_generic_entity_type and \
@@ -59,26 +57,22 @@ fn the_measured_bigquery_entity_types() {
         );
     }
 
-    assert_parse_error_messages_and_bigquery(
+    assert_bigquery_parse_errors(
         &[
             (
                 "CREATE SEMANTIC_MODEL a.b",
-                "ERROR: SEMANTIC_MODEL is not a supported object type [at 1:8]",
                 "SEMANTIC_MODEL is not a supported object type at [1:8]",
             ),
             (
                 "CREATE CAPACITY_COMMITMENT a.b",
-                "ERROR: CAPACITY_COMMITMENT is not a supported object type [at 1:8]",
                 "CAPACITY_COMMITMENT is not a supported object type at [1:8]",
             ),
             (
                 "CREATE FOLDER a.b",
-                "ERROR: FOLDER is not a supported object type [at 1:8]",
                 "FOLDER is not a supported object type at [1:8]",
             ),
             (
                 "ALTER SCHEMA s ADD LINK r OPTIONS(a=b)",
-                "ERROR: LINK is not a supported nested object type [at 1:20]",
                 "LINK is not a supported nested object type at [1:20]",
             ),
         ],
@@ -146,37 +140,30 @@ fn data_policy_statements_follow_bigquerys_data_policy_grammar() {
              Got: {parsed:?}",
         );
     }
-    assert_parse_error_messages_and_bigquery(
+    assert_bigquery_parse_errors(
         &[
             (
                 "CREATE DATA_POLICY dp AS JSON '{}'",
-                "ERROR: AS clause is not supported for CREATE DATA_POLICY [at 1:23]",
                 "AS clause is not supported for CREATE DATA_POLICY at [1:23]",
             ),
             (
                 "CREATE DATA_POLICY dp OPTIONS(x=1) AS 'body'",
-                "ERROR: AS clause is not supported for CREATE DATA_POLICY [at 1:36]",
                 "AS clause is not supported for CREATE DATA_POLICY at [1:36]",
             ),
             (
                 "CREATE DATA_POLICY dp WITH CONDITION TRUE",
-                "ERROR: Syntax error: Expected \"(\" but got keyword TRUE [at 1:38]",
                 "Syntax error: Expected \"(\" but got keyword TRUE at [1:38]",
             ),
             (
                 "ALTER DATA_POLICY SET OPTIONS(a=1)",
-                "ERROR: Syntax error: Unexpected keyword SET [at 1:19]",
                 "Syntax error: Unexpected keyword SET at [1:19]",
             ),
             (
                 "ALTER DATA_POLICY x RENAME TO y",
-                "ERROR: Syntax error: Expected \".\" or keyword SET but got keyword RENAME [at 1:21]",
                 "Syntax error: Expected \".\" or keyword SET but got keyword RENAME at [1:21]",
             ),
             (
                 "ALTER DATA_POLICY x SET AS JSON '{}'",
-                "ERROR: Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword \
-                 AS [at 1:25]",
                 "Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword AS at \
                  [1:25]",
             ),

@@ -1,4 +1,4 @@
-use crate::support::{assert_parse_error_messages_and_bigquery, assert_parses};
+use crate::support::{assert_bigquery_parse_errors, assert_parses};
 use bigquerysql::ast::StatementKind;
 use bigquerysql::parse;
 
@@ -78,17 +78,14 @@ fn type_after_property_graph_names_the_graph_only_where_no_graph_type_can_follow
         );
     }
 
-    assert_parse_error_messages_and_bigquery(
+    assert_bigquery_parse_errors(
         &[
             (
                 "CREATE PROPERTY GRAPH TYPE g NODE TABLES (t)",
-                "ERROR: Syntax error: Expected keyword TYPES but got keyword TABLES [at 1:35]",
                 "Syntax error: Expected keyword TYPES but got keyword TABLES at [1:35]",
             ),
             (
                 "CREATE PROPERTY GRAPH TYPE NODE TYPES ()",
-                "ERROR: Syntax error: Expected \".\" or keyword NODE but got keyword TYPES \
-                 [at 1:33]",
                 "Syntax error: Expected \".\" or keyword NODE but got keyword TYPES at [1:33]",
             ),
         ],

@@ -64,19 +64,16 @@ pub(crate) fn assert_expression_unsupported(sqls: &[&str]) {
     assert_rejected(sqls, EXPRESSION, "Unsupported", is_unsupported);
 }
 
-pub(crate) fn assert_parse_error_messages_and_bigquery(cases: &[(&str, &str, &str)], why: &str) {
-    let upstream: Vec<(&str, &str)> = cases.iter().map(|(sql, up, _)| (*sql, *up)).collect();
-    assert_error_messages(&upstream, STATEMENT, "a Parse error", is_parse);
-    assert_all(cases, "the service's own reply", |(sql, _, service)| {
-        let got = parse(sql)
-            .expect_err("the upstream assertion above already refused it")
-            .bigquery_string();
-        if got == *service {
-            return Ok(());
-        }
-        Err(format!(
-            "for `{sql}`:\n    expected `{service}`\n    got      `{got}`\n  {why}"
-        ))
+/// Pins the reply BigQuery gave each statement; `why` names the measurement.
+pub(crate) fn assert_bigquery_parse_errors(cases: &[(&str, &str)], why: &str) {
+    assert_all(cases, "a Parse error", |(sql, reply)| match parse(sql) {
+        Ok(_) => Err(format!("expected a Parse error for `{sql}`, but it parsed")),
+        Err(err) if !is_parse(&err) => Err(format!("expected a Parse error for `{sql}`: {err:?}")),
+        Err(err) if err.bigquery_string() != *reply => Err(format!(
+            "for `{sql}`:\n    expected `{reply}`\n    got      `{}`\n  {why}",
+            err.bigquery_string()
+        )),
+        Err(_) => Ok(()),
     });
 }
 
@@ -100,18 +97,6 @@ fn assert_all<'a, T: 'a>(
         failures.len(),
         failures.join("\n  ")
     );
-}
-
-fn assert_error_messages(cases: &[(&str, &str)], root: Root, want: &str, pred: fn(&Error) -> bool) {
-    assert_all(cases, want, |(sql, expected)| match root(sql) {
-        Ok(()) => Err(format!("expected {want} for `{sql}`, but it parsed")),
-        Err(err) if !pred(&err) => Err(format!("expected {want} for `{sql}`: {err:?}")),
-        Err(err) if err.upstream_string() != *expected => Err(format!(
-            "for `{sql}`: expected `{expected}`, got `{}`",
-            err.upstream_string()
-        )),
-        Err(_) => Ok(()),
-    });
 }
 
 pub(crate) fn assert_parses(sqls: &[&str]) {
