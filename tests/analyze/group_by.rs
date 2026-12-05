@@ -225,7 +225,7 @@ fn two_reads_of_one_function_argument_never_match() {
 }
 
 #[test]
-fn the_group_by_column_takes_the_select_alias_and_the_ordinal_resolves_to_it() {
+fn a_group_by_ordinal_resolves_to_the_select_alias() {
     let by_ordinal = resolved("SELECT Key AS k FROM KeyValue GROUP BY 1");
     let by_alias = resolved("SELECT Key AS k FROM KeyValue GROUP BY k");
     assert_eq!(by_ordinal, by_alias);
@@ -619,7 +619,7 @@ fn any_value_takes_a_composite_argument() {
 }
 
 #[test]
-fn order_by_falls_back_to_a_grouped_expression_and_having_does_not() {
+fn only_order_by_falls_back_to_a_grouped_expression() {
     assert_upstream_replies(&[
         (
             "SELECT 1 FROM (SELECT 1 k) GROUP BY k+1 ORDER BY k+2",

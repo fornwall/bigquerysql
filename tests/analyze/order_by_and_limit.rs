@@ -7,7 +7,7 @@ use bigquerysql::analyze_with;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, QueryParameters, Type, resolved as r};
 
 #[test]
-fn order_by_key_boundaries_separate_ordinals_errors_and_ambiguity() {
+fn order_by_keys_separate_ordinals_errors_and_ambiguity() {
     let by_ordinal = "\
 QueryStmt
   output_columns:
@@ -148,7 +148,7 @@ fn a_limit_or_offset_operand_may_be_a_query_parameter() {
 }
 
 #[test]
-fn composed_query_limits_retain_parameter_types_and_output_columns() {
+fn a_composed_query_limit_keeps_parameters_and_columns() {
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
         ("n", Type::Int64),
         ("skip", Type::Int64),

@@ -58,7 +58,7 @@ fn catalog() -> SimpleCatalog {
 }
 
 #[test]
-fn an_aggregate_user_defined_call_is_hoisted_like_any_other_aggregate() {
+fn an_aggregate_routine_call_is_hoisted_like_any_aggregate() {
     assert_eq!(
         analyzed_against(&catalog(), "SELECT f(x) AS r FROM t").debug_string(),
         "\
@@ -142,7 +142,7 @@ fn a_routine_call_refuses_modifiers_and_over_clauses() {
 }
 
 #[test]
-fn a_not_aggregate_argument_takes_a_literal_a_parameter_and_a_folded_cast() {
+fn a_not_aggregate_argument_takes_a_constant_or_parameter() {
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::Named(
         NamedParameters::new([("p", Type::Int64)]),
     ));
@@ -232,7 +232,7 @@ fn a_sql_declaration_refuses_argument_annotations() {
 }
 
 #[test]
-fn a_templated_aggregate_declaration_is_refused_without_a_position() {
+fn a_templated_aggregate_declaration_is_refused_unpositioned() {
     assert_replies_against(
         &catalog(),
         &[
@@ -360,7 +360,7 @@ fn a_catalog_function_takes_what_a_routine_is_refused() {
 }
 
 #[test]
-fn templated_arguments_of_a_catalog_function_unify_to_one_supertype() {
+fn a_catalog_function_unifies_templated_arguments() {
     let resolved = analyzed_against(&catalog_function_catalog(), "SELECT g(x, 2.5) AS r FROM t")
         .debug_string();
     assert!(
@@ -413,7 +413,7 @@ fn a_resolved_analytic_call_on_a_routine_is_malformed() {
 }
 
 #[test]
-fn a_no_matching_signature_refusal_names_an_analytic_function_as_one() {
+fn a_signature_refusal_calls_an_analytic_function_one() {
     assert_replies_against(
         &catalog_function_catalog(),
         &[(

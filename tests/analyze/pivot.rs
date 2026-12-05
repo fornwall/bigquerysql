@@ -4,7 +4,7 @@ use super::{
 };
 
 #[test]
-fn unpivot_resolves_multi_column_groups_integer_labels_and_null_policy() {
+fn unpivot_resolves_column_groups_integer_labels_and_nulls() {
     assert_eq!(
         resolved(
             "SELECT * FROM (SELECT 1 a, 2 b, 3 c, 4 d, 'x' keep) \

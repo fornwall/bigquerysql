@@ -84,7 +84,7 @@ fn an_aggregate_where_modifier_is_a_bool_in_its_own_context() {
 }
 
 #[test]
-fn the_where_modifier_answers_after_with_report_and_before_the_rest() {
+fn the_where_modifier_ranks_after_with_report_before_the_rest() {
     assert_service_replies(&[
         (
             "SELECT SUM(x WHERE 1 WITH REPORT) FROM UNNEST([1]) AS x",
