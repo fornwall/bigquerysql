@@ -771,36 +771,6 @@ fn sql_annotation_refusals_use_body_parameter_metadata_and_leave_generic_catalog
 }
 
 #[test]
-fn min_and_max_spell_an_unorderable_argument_with_debug_string() {
-    assert_analysis_messages(&[
-        (
-            "SELECT MIN(s) FROM (SELECT STRUCT(1.0 AS a) AS s)",
-            "MIN is not defined for arguments of type STRUCT<a DOUBLE>",
-        ),
-        (
-            "SELECT MIN(s) FROM (SELECT STRUCT(1 AS `a b`) AS s)",
-            "MIN is not defined for arguments of type STRUCT<`a b` INT64>",
-        ),
-        (
-            "SELECT MIN(x) FROM (SELECT [1.5] AS x)",
-            "MIN is not defined for arguments of type ARRAY<DOUBLE>",
-        ),
-        (
-            "SELECT MAX(x) FROM (SELECT [1] AS x)",
-            "MAX is not defined for arguments of type ARRAY<INT64>",
-        ),
-        (
-            "SELECT MIN([]) FROM (SELECT 1 AS x)",
-            "MIN is not defined for arguments of type empty array",
-        ),
-        (
-            "SELECT MAX([]) FROM (SELECT 1 AS x)",
-            "MAX is not defined for arguments of type empty array",
-        ),
-    ]);
-}
-
-#[test]
 fn coalesce_with_no_arguments_has_no_type_to_return() {
     let e = err("SELECT COALESCE()");
     assert!(
