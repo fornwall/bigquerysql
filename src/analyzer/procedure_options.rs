@@ -8,8 +8,8 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::product::ddl_option::{self, OptionSite};
 use crate::product::option_setting::{
-    NOT_A_CONSTANT_EXPRESSION, SparkOptionOnASqlProcedure, a_spark_option_on_a_sql_procedure,
-    failed_to_evaluate, failed_to_set, specified_more_than_once,
+    NOT_A_CONSTANT_EXPRESSION, SparkOptionOnASqlProcedure, failed_to_evaluate, failed_to_set,
+    spark_option_on_a_sql_procedure, specified_more_than_once,
 };
 use crate::resolved as r;
 use crate::types::Type;
@@ -227,7 +227,7 @@ fn a_spark_option_refusal(name: &str, value: &r::Expr, statement: Span, runs_sql
         } if runs_sql => Some(written.as_str()),
         _ => None,
     };
-    match a_spark_option_on_a_sql_procedure(name, written) {
+    match spark_option_on_a_sql_procedure(name, written) {
         SparkOptionOnASqlProcedure::Refused(refusal) => {
             Error::script_step_restriction(Some(statement), refusal)
         }

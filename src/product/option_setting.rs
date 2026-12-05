@@ -119,14 +119,11 @@ impl Offence {
 }
 
 pub(crate) fn first_offence(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Offence> {
-    an_offence_read_before_evaluation(value, evaluator)
-        .or_else(|| an_offence_met_in_evaluation(value, evaluator))
+    offence_read_before_evaluation(value, evaluator)
+        .or_else(|| offence_met_in_evaluation(value, evaluator))
 }
 
-fn an_offence_read_before_evaluation(
-    value: &r::Expr,
-    evaluator: OptionEvaluator,
-) -> Option<Offence> {
+fn offence_read_before_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Offence> {
     for node in r::visit::Node::Expr(value).descendants() {
         let Some(expr) = node.as_expr() else {
             continue;
@@ -202,7 +199,7 @@ fn reading(support: OptionConstantExpressionSupport, evaluator: OptionEvaluator)
     }
 }
 
-fn an_offence_met_in_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Offence> {
+fn offence_met_in_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Offence> {
     let mut stack = vec![(r::visit::Node::Expr(value), false)];
     let mut children = Vec::new();
     while let Some((node, leaving)) = stack.pop() {
@@ -259,7 +256,7 @@ pub(crate) enum SparkOptionOnASqlProcedure {
     Unmeasured,
 }
 
-pub(crate) fn a_spark_option_on_a_sql_procedure(
+pub(crate) fn spark_option_on_a_sql_procedure(
     option: &str,
     written: Option<&str>,
 ) -> SparkOptionOnASqlProcedure {

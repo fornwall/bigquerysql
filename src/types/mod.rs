@@ -29,10 +29,10 @@ pub enum CollationName {
 
 impl CollationName {
     pub fn written(spec: &str) -> Self {
-        Self::a_spec_bigquery_has(spec).unwrap_or_else(|| Self::Other(spec.into()))
+        Self::known(spec).unwrap_or_else(|| Self::Other(spec.into()))
     }
 
-    fn a_spec_bigquery_has(spec: &str) -> Option<Self> {
+    fn known(spec: &str) -> Option<Self> {
         match spec {
             "" => Some(Self::Empty),
             "und:ci" => Some(Self::UndCi),
@@ -276,9 +276,7 @@ impl Collation {
 
     pub fn outside_bigquerys_domain(&self) -> Option<&str> {
         match self {
-            Self::Named(spec) => CollationName::a_spec_bigquery_has(spec)
-                .is_none()
-                .then_some(&**spec),
+            Self::Named(spec) => CollationName::known(spec).is_none().then_some(&**spec),
             Self::Unspecified | Self::UndCi | Self::Children(_) => None,
         }
     }

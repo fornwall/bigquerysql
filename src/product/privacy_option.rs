@@ -16,11 +16,11 @@ const DELTA_OUT_OF_RANGE: &str = "Delta must be finite, positive, and no greater
 const KAPPA_OUT_OF_RANGE: &str =
     "Anonymization option kappa must be an integer between 1 and 82000";
 
-pub(crate) fn an_unsupported_option(clause: &str, name: &str) -> String {
+pub(crate) fn unsupported_option(clause: &str, name: &str) -> String {
     format!("Unsupported option for SELECT WITH {clause}: {name}")
 }
 
-pub(crate) fn an_option_a_privacy_policy_refuses(option: &r::ResolvedOption) -> Option<Error> {
+pub(crate) fn refused_differential_privacy_option(option: &r::ResolvedOption) -> Option<Error> {
     let sentence = match option.name.as_str() {
         "privacy_unit_column" => return None,
         "epsilon" => match &option.value {
@@ -36,12 +36,12 @@ pub(crate) fn an_option_a_privacy_policy_refuses(option: &r::ResolvedOption) -> 
             _ => EPSILON_IS_NOT_A_FLOAT64_LITERAL,
         }
         .to_owned(),
-        name => an_unsupported_option("DIFFERENTIAL_PRIVACY", name),
+        name => unsupported_option("DIFFERENTIAL_PRIVACY", name),
     };
     Some(Error::product_restriction(None, sentence))
 }
 
-pub(crate) fn a_value_bigquery_refuses(option: &r::ResolvedOption) -> Option<String> {
+pub(crate) fn refused_value(option: &r::ResolvedOption) -> Option<String> {
     let name = lower(&option.name);
     let name = name.as_str();
     if name == "max_groups_contributed" {
@@ -64,7 +64,7 @@ pub(crate) fn a_value_bigquery_refuses(option: &r::ResolvedOption) -> Option<Str
         ));
     };
     let value = match value {
-        r::Value::Null => return Some(an_unset_option(&name.to_ascii_uppercase())),
+        r::Value::Null => return Some(unset_option(&name.to_ascii_uppercase())),
         r::Value::Float64(value) => *value,
         _ => return None,
     };
@@ -79,11 +79,11 @@ pub(crate) fn a_value_bigquery_refuses(option: &r::ResolvedOption) -> Option<Str
     ))
 }
 
-pub(crate) fn an_unset_option(name: &str) -> String {
+pub(crate) fn unset_option(name: &str) -> String {
     format!("Differential privacy option {name} must be set and non-NULL.")
 }
 
-pub(crate) fn an_unsupported_contribution_option(list: &ast::OptionsList) -> Option<Error> {
+pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option<Error> {
     ["max_rows_contributed", "min_privacy_units_per_group"]
         .into_iter()
         .find_map(|refused| {
@@ -98,7 +98,7 @@ pub(crate) fn an_unsupported_contribution_option(list: &ast::OptionsList) -> Opt
         })
 }
 
-pub(crate) fn an_option_value_bigquery_has_not_enabled(
+pub(crate) fn option_value_not_enabled(
     list: &ast::OptionsList,
     resolved: &[r::ResolvedOption],
     src: &str,

@@ -82,15 +82,15 @@ pub fn a_reserved_field_name(name: &str) -> Option<String> {
 }
 
 pub fn the_first_reserved_field_name(name: &str, ty: &Type) -> Option<String> {
-    a_reserved_field_name(name).or_else(|| the_first_reserved_nested_field_name(ty))
+    a_reserved_field_name(name).or_else(|| first_reserved_nested_field_name(ty))
 }
 
-fn the_first_reserved_nested_field_name(ty: &Type) -> Option<String> {
+fn first_reserved_nested_field_name(ty: &Type) -> Option<String> {
     match ty {
-        Type::Array(element) => the_first_reserved_nested_field_name(element),
+        Type::Array(element) => first_reserved_nested_field_name(element),
         Type::Struct(fields) => fields.iter().find_map(|field| match &field.name {
             Some(name) => the_first_reserved_field_name(name, &field.ty),
-            None => the_first_reserved_nested_field_name(&field.ty),
+            None => first_reserved_nested_field_name(&field.ty),
         }),
         _ => None,
     }
@@ -149,11 +149,11 @@ fn generated_field_name(at: usize) -> String {
     format!("{GENERATED_FIELD_PREFIX}{}", at + 1)
 }
 
-pub(crate) fn an_illegal_declared_field_name(name: &str) -> Option<String> {
+pub(crate) fn illegal_declared_field_name(name: &str) -> Option<String> {
     (!valid_declared_field_name(name)).then(|| format!("Illegal field name: {name}"))
 }
 
-pub(crate) fn an_invalid_query_field_name(name: &str) -> String {
+pub(crate) fn invalid_query_field_name(name: &str) -> String {
     format!(
         "Invalid field name \"{name}\". Fields must contain the allowed characters, and be at \
          most 300 characters long. For allowed characters, please refer to \
@@ -161,19 +161,19 @@ pub(crate) fn an_invalid_query_field_name(name: &str) -> String {
     )
 }
 
-pub(crate) fn a_strictly_invalid_field_name(name: &str) -> String {
+pub(crate) fn strictly_invalid_field_name(name: &str) -> String {
     format!(
         "Invalid field name \"{name}\". Fields must contain only letters, numbers, and \
          underscores, start with a letter or underscore, and be at most 300 characters long."
     )
 }
 
-pub(crate) fn a_refused_renamed_column(new_name: &str) -> Option<String> {
+pub(crate) fn refused_renamed_column(new_name: &str) -> Option<String> {
     if !flexible_field_characters(new_name) {
-        return Some(an_invalid_query_field_name(new_name));
+        return Some(invalid_query_field_name(new_name));
     }
     if new_name.chars().count() > MAX_FIELD_NAME_CHARS {
-        return Some(a_strictly_invalid_field_name(new_name));
+        return Some(strictly_invalid_field_name(new_name));
     }
     a_reserved_field_name(new_name)
 }

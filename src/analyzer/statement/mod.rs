@@ -131,7 +131,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     {
         return Err(refusal);
     }
-    let placement = crate::product::with_recursive::a_with_recursive_refused_before_resolution(
+    let placement = crate::product::with_recursive::with_recursive_refused_before_resolution(
         stmt,
         analyzer.src,
         analyzer.analyze_options.temporary_table_holder(),

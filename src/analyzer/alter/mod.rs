@@ -9,7 +9,7 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::ddl_option::OptionSite;
-use crate::product::field_name::a_refused_renamed_column;
+use crate::product::field_name::refused_renamed_column;
 use crate::resolved as r;
 use std::sync::Arc;
 
@@ -241,7 +241,7 @@ impl Analyzer<'_> {
             } => {
                 alter.refuse_an_action_only_a_table_has(action)?;
                 let renamed = alter.resolve_rename_column(*is_if_exists, name, new_name)?;
-                self.note_a_refused_altered_field_name(a_refused_renamed_column(&new_name.name));
+                self.note_a_refused_altered_field_name(refused_renamed_column(&new_name.name));
                 Ok(renamed)
             }
             ast::AlterAction::RenameTo { name, span } => {

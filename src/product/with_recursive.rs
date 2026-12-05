@@ -9,7 +9,7 @@ pub const NESTED_WITH_RECURSIVE: &str = "WITH RECURSIVE is only allowed at the t
 pub const PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED: &str =
     "WITH RECURSIVE is not supported in pipe syntax.";
 
-pub(crate) fn a_with_recursive_refused_before_resolution(
+pub(crate) fn with_recursive_refused_before_resolution(
     stmt: &ast::Statement,
     src: &str,
     temporary_tables: crate::TemporaryTableHolder,
@@ -23,7 +23,7 @@ pub(crate) fn a_with_recursive_refused_before_resolution(
     }
     let placement = Placement::of(stmt, temporary_tables);
     let top_level = match placement.nesting {
-        Nesting::AtTheTopOf(query) => the_query_and_what_it_parenthesizes(query),
+        Nesting::AtTheTopOf(query) => parenthesized_chain(query),
         Nesting::Nowhere | Nesting::Unchecked => Vec::new(),
     };
     let refusal = Node::Statement(stmt)
@@ -195,7 +195,7 @@ impl<'a> Nesting<'a> {
     }
 }
 
-fn the_query_and_what_it_parenthesizes(mut query: &ast::Query) -> Vec<&ast::Query> {
+fn parenthesized_chain(mut query: &ast::Query) -> Vec<&ast::Query> {
     let mut chain = vec![query];
     while let ast::QueryBody::Primary(ast::QueryPrimary::Parenthesized(inner)) = &query.body {
         query = &inner.query;

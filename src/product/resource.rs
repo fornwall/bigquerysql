@@ -21,7 +21,7 @@ pub fn provided_schema_mismatch(
 }
 
 pub fn validate_constraint_name(name: &str) -> Result<(), String> {
-    let invalid = crate::product::field_name::a_strictly_invalid_field_name(name);
+    let invalid = crate::product::field_name::strictly_invalid_field_name(name);
     if name.len() > 300 || !name.is_ascii() {
         return Err(invalid);
     }

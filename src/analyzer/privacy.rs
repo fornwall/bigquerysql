@@ -187,14 +187,12 @@ impl Analyzer<'_> {
         });
         let list_refusal = match mode {
             PrivacyMode::DifferentialPrivacy => exclusive_bounds
-                .or_else(|| privacy_option::an_unsupported_contribution_option(entries)),
+                .or_else(|| privacy_option::unsupported_contribution_option(entries)),
             PrivacyMode::AggregationThreshold => exclusive_bounds,
         };
         let value_refusal = match mode {
             PrivacyMode::DifferentialPrivacy => {
-                privacy_option::an_option_value_bigquery_has_not_enabled(
-                    entries, &resolved, self.src,
-                )
+                privacy_option::option_value_not_enabled(entries, &resolved, self.src)
             }
             PrivacyMode::AggregationThreshold => None,
         };
@@ -224,7 +222,7 @@ impl Analyzer<'_> {
             options
                 .resolved
                 .iter()
-                .find_map(privacy_option::an_option_a_privacy_policy_refuses)
+                .find_map(privacy_option::refused_differential_privacy_option)
                 .map(|refusal| (RejectionPriority::PrivacyPolicyOption, refusal))
         } else {
             options

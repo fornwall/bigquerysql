@@ -2,9 +2,8 @@ use super::*;
 use std::collections::{HashMap, HashSet};
 
 use crate::product::field_name::{
-    GENERATED_FIELD_PREFIX, UpperCaseless, an_illegal_declared_field_name,
-    an_invalid_query_field_name, published_column_name, published_field_names,
-    the_first_reserved_field_name,
+    GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
+    published_column_name, published_field_names, the_first_reserved_field_name,
 };
 use crate::product::unicode::valid_flexible_field_name;
 
@@ -19,7 +18,7 @@ pub(super) fn ddl_field_names(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn first_refused_field(column: &str, ty: &Type) -> Option<String> {
-    an_illegal_declared_field_name(column).or_else(|| field_refused_below(column, ty))
+    illegal_declared_field_name(column).or_else(|| field_refused_below(column, ty))
 }
 
 fn field_refused_below(path: &str, ty: &Type) -> Option<String> {
@@ -36,7 +35,7 @@ fn field_refused_below(path: &str, ty: &Type) -> Option<String> {
                 at + 1
             ));
         };
-        if let Some(refusal) = an_illegal_declared_field_name(name) {
+        if let Some(refusal) = illegal_declared_field_name(name) {
             return Some(refusal);
         }
         if !earlier.insert(name) {
@@ -125,7 +124,7 @@ pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
     }
     for output in &query.output_columns {
         if !output.name.starts_with('$') && !valid_flexible_field_name(&output.name) {
-            return refuse(an_invalid_query_field_name(&output.name));
+            return refuse(invalid_query_field_name(&output.name));
         }
     }
     Ok(())
@@ -141,7 +140,7 @@ fn value_table_field_names(output_columns: &[r::OutputColumn]) -> Result<()> {
     for field in fields.iter() {
         let name = field_name_of(field);
         if name.is_empty() || !valid_flexible_field_name(name) {
-            return refuse(an_invalid_query_field_name(name));
+            return refuse(invalid_query_field_name(name));
         }
     }
     Ok(())

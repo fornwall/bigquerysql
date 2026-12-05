@@ -1,7 +1,5 @@
 use super::*;
-use crate::product::privacy_option::{
-    a_value_bigquery_refuses, an_unset_option, reads_a_privacy_policy,
-};
+use crate::product::privacy_option::{reads_a_privacy_policy, refused_value, unset_option};
 
 pub(super) fn aggregation_threshold_error(
     scan: &r::AggregationThresholdAggregateScan,
@@ -9,7 +7,7 @@ pub(super) fn aggregation_threshold_error(
 ) -> Option<String> {
     for refused in ["max_groups_contributed", "max_rows_contributed"] {
         if names_it(&scan.option_list, refused) {
-            return Some(crate::product::privacy_option::an_unsupported_option(
+            return Some(crate::product::privacy_option::unsupported_option(
                 "AGGREGATION_THRESHOLD",
                 refused,
             ));
@@ -43,7 +41,7 @@ pub(super) fn refused_differential_privacy_value(
     let refusal = scan
         .option_list
         .iter()
-        .find_map(a_value_bigquery_refuses)
+        .find_map(refused_value)
         .or_else(|| {
             if reads_a_policy {
                 return None;
@@ -51,7 +49,7 @@ pub(super) fn refused_differential_privacy_value(
             ["EPSILON", "DELTA"]
                 .into_iter()
                 .find(|name| !names_it(&scan.option_list, name))
-                .map(an_unset_option)
+                .map(unset_option)
         })?;
     Some(Error::product_restriction(None, refusal))
 }
