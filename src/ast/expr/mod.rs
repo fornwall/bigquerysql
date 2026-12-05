@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 mod braced;
 mod call;
 mod operand;
@@ -28,6 +23,7 @@ use crate::spine::{Spine, SpineNode};
 
 /// An expression. Every variant carries its byte range as `span`, or inside its payload.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum Expr {
     /// An integer literal; `text` is as written, such as `0x1F`.
     IntLiteral { text: String, span: Span },

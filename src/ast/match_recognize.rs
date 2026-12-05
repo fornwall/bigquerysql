@@ -1,14 +1,10 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{Alias, Expr, Identifier, OptionsList, OrderBy, PartitionBy, SelectColumn};
 use crate::error::Span;
 
 /// `MATCH_RECOGNIZE (... MEASURES ... PATTERN (...) DEFINE ...) [AS alias]` after a table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct MatchRecognizeClause {
     pub options: Option<OptionsList>,
     pub partition_by: Option<PartitionBy>,
@@ -77,6 +73,7 @@ impl RowPattern {
 
 /// The shape of a [`RowPattern`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum RowPatternKind {
     /// A pattern variable that `DEFINE` names.
     Variable(Identifier),
@@ -152,6 +149,7 @@ node!(
 
 /// The repetition a [`Quantifier`] allows.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum QuantifierKind {
     /// `?`, `+` or `*`.
     Symbol(QuantifierSymbol),

@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, affixed_labels, dump_delegating, node};
 use super::{
     AddToRestricteeListClause, Collate, ColumnDefinition, ColumnSchema, Expr, FilterUsingClause,
@@ -68,6 +63,7 @@ node!(
 
 /// One action of an `ALTER` statement.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum AlterAction {
     /// `SET OPTIONS (...)`.
     SetOptions { options: OptionsList, span: Span },

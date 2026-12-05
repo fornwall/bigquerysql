@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, affixed_labels, node};
 use super::{
     Collate, ColumnList, Expr, Identifier, OptionsList, PathExpression, TypeParameterList,
@@ -67,6 +62,7 @@ node!(
 
 /// The type shape of a [`ColumnSchema`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum ColumnSchemaKind {
     /// A named type such as `INT64`.
     Simple(PathExpression),
@@ -173,6 +169,7 @@ labelled_enum! {
 /// `IDENTITY [(START WITH ... INCREMENT BY ... MAXVALUE ... MINVALUE ...)]` of a generated
 /// column.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct IdentityColumnInfo {
     pub start_with: Option<IdentityColumnBound>,
     pub increment_by: Option<IdentityColumnBound>,
@@ -211,6 +208,7 @@ node!(
 
 /// One column attribute.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum ColumnAttribute {
     /// `NOT NULL`.
     NotNull(Span),

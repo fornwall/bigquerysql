@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression, Type};
 use crate::labelled_enum::labelled_enum;
@@ -101,6 +96,7 @@ node!(
 
 /// How a [`GraphProperties`] defines its properties.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum GraphPropertiesKind {
     /// `NO PROPERTIES`.
     NoProperties,

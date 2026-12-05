@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::query::dump_set_operation_metadata_list;
 use super::{
@@ -30,6 +25,7 @@ node! {
 
 /// The body of a [`GraphTableQuery`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum GraphTableBody {
     /// `MATCH ... [COLUMNS (...)]`; `shape` holds the `COLUMNS` list.
     Match {
@@ -102,6 +98,7 @@ node! {
 
 /// `LET name = value, ...`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct GqlLet {
     pub defs: Vec<GqlLetVariableDefinition>,
     pub defs_span: Span,
@@ -138,6 +135,7 @@ node! {
 
 /// Graph operator sequences combined with `UNION`, `INTERSECT` or `EXCEPT`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct GqlSetOperation {
     pub metadata: Vec<SetOperationMetadata>,
     pub inputs: Vec<GqlOperatorList>,
@@ -274,6 +272,7 @@ node!(
 
 /// An edge in a path pattern, such as `-[e :label]->`, `<-` or `-`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct GraphEdgePattern {
     pub lhs_hint: Option<Box<Hint>>,
     pub rhs_hint: Option<Box<Hint>>,
@@ -320,6 +319,7 @@ node! {
 
 /// A label expression.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum GraphLabelExpr {
     /// A label name.
     Label(GraphElementLabel),

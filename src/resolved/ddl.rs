@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's resolved AST"
-)]
-
 use super::*;
 use crate::catalog::{Column, Table};
 use crate::labelled_enum::labelled_enum;
@@ -12,6 +7,7 @@ use std::sync::Arc;
 labelled_enum! {
     /// `CREATE`, `CREATE OR REPLACE` or `CREATE ... IF NOT EXISTS`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum CreateMode {
         #[default]
         CreateDefault => "CREATE_DEFAULT",
@@ -24,6 +20,7 @@ labelled_enum! {
 labelled_enum! {
     /// The scope modifier of a `CREATE`, such as `TEMP`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum CreateScope {
         #[default]
         CreateDefaultScope => "CREATE_DEFAULT_SCOPE",
@@ -36,6 +33,7 @@ labelled_enum! {
 
 /// A column a DDL statement declares.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ColumnDefinition {
     pub name: String,
     pub ty: Type,
@@ -48,6 +46,7 @@ pub struct ColumnDefinition {
 
 /// A column's `DEFAULT` expression.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ColumnDefaultValue {
     pub expression: Expr,
     /// The expression's text as written.
@@ -57,6 +56,7 @@ pub struct ColumnDefaultValue {
 /// Annotations of a column or, through `child_list`, of its nested fields
 /// and array elements.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ColumnAnnotations {
     pub collation_name: CollationName,
     pub not_null: bool,
@@ -67,6 +67,7 @@ pub struct ColumnAnnotations {
 
 /// A `PRIMARY KEY` constraint.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct PrimaryKey {
     /// The key columns, as indexes into the table's columns; `column_name_list`
     /// names them as written.
@@ -83,6 +84,7 @@ pub struct PrimaryKey {
 ///
 /// Equality compares the referenced table by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ForeignKey {
     pub constraint_name: String,
     /// The referencing columns, as indexes into the constrained table's columns.
@@ -145,6 +147,7 @@ impl PartialEq for ForeignKey {
 labelled_enum! {
     /// The `MATCH` mode of a foreign key.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ForeignKeyMatchMode {
         #[default]
         Simple => "SIMPLE",
@@ -157,6 +160,7 @@ labelled_enum! {
 labelled_enum! {
     /// A foreign key's `ON UPDATE` or `ON DELETE` action.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ForeignKeyActionOperation {
         #[default]
         NoAction => "NO_ACTION",
@@ -169,6 +173,7 @@ labelled_enum! {
 
 /// What every table-creating statement declares about the new table.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateTableBase {
     pub name_path: Vec<String>,
     pub create_scope: CreateScope,
@@ -191,6 +196,7 @@ pub struct CreateTableBase {
 ///
 /// Equality compares the table by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct LikeTable {
     pub table: Arc<dyn crate::catalog::Table>,
     /// The table's path as written, rendered as SQL.
@@ -207,6 +213,7 @@ impl PartialEq for LikeTable {
 ///
 /// Equality compares the connection by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct Connection {
     pub connection: Arc<dyn crate::catalog::Connection>,
 }
@@ -219,12 +226,14 @@ impl PartialEq for Connection {
 
 /// The `WITH PARTITION COLUMNS` clause of `CREATE EXTERNAL TABLE`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WithPartitionColumns {
     pub column_definition_list: Vec<ColumnDefinition>,
 }
 
 /// A `CREATE TABLE` statement without `AS SELECT`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateTableStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub base: CreateTableBase,
@@ -238,6 +247,7 @@ pub struct CreateTableStmt {
 
 /// A `CREATE TABLE ... AS SELECT` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateTableAsSelectStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub base: CreateTableBase,
@@ -250,6 +260,7 @@ pub struct CreateTableAsSelectStmt {
 
 /// A `CREATE EXTERNAL TABLE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateExternalTableStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub base: CreateTableBase,
@@ -258,6 +269,7 @@ pub struct CreateExternalTableStmt {
 
 /// A `CREATE MODEL` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateModelStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -280,6 +292,7 @@ pub struct CreateModelStmt {
 
 /// One named training query of a `CREATE MODEL`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateModelAliasedQuery {
     pub alias: String,
     pub query: Scan,
@@ -288,6 +301,7 @@ pub struct CreateModelAliasedQuery {
 
 /// What `CREATE VIEW` and `CREATE MATERIALIZED VIEW` declare about the view.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateViewBase {
     pub name_path: Vec<String>,
     pub create_scope: CreateScope,
@@ -308,6 +322,7 @@ pub struct CreateViewBase {
 
 /// A `CREATE VIEW` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateViewStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub base: CreateViewBase,
@@ -315,6 +330,7 @@ pub struct CreateViewStmt {
 
 /// A `CREATE MATERIALIZED VIEW` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateMaterializedViewStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub base: CreateViewBase,
@@ -327,6 +343,7 @@ pub struct CreateMaterializedViewStmt {
 labelled_enum! {
     /// A routine's or view's `SQL SECURITY`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum SqlSecurity {
         #[default]
         Unspecified => "SQL_SECURITY_UNSPECIFIED",
@@ -338,6 +355,7 @@ labelled_enum! {
 
 /// A `CREATE SNAPSHOT TABLE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateSnapshotTableStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -350,6 +368,7 @@ pub struct CreateSnapshotTableStmt {
 
 /// A `CREATE SCHEMA` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateSchemaStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -362,6 +381,7 @@ pub struct CreateSchemaStmt {
 
 /// The signature a `CREATE FUNCTION` declares.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ScalarFunctionSignature {
     pub arguments: Vec<ScalarFunctionSignatureArgument>,
     pub result: ScalarFunctionSignatureType,
@@ -369,6 +389,7 @@ pub struct ScalarFunctionSignature {
 
 /// One parameter of a `CREATE FUNCTION`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ScalarFunctionSignatureArgument {
     pub name: String,
     pub ty: ScalarFunctionSignatureType,
@@ -378,6 +399,7 @@ pub struct ScalarFunctionSignatureArgument {
 
 /// A parameter or result type of a `CREATE FUNCTION`: concrete or `ANY TYPE`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum ScalarFunctionSignatureType {
     Concrete(Type),
     AnyType,
@@ -387,6 +409,7 @@ labelled_enum! {
     /// How a routine's body may use an argument: per row (`SCALAR`), aggregated
     /// across rows (`AGGREGATE`), or constant across a group (`NOT_AGGREGATE`).
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ArgumentKind {
         #[default]
         Scalar => "SCALAR",
@@ -399,6 +422,7 @@ labelled_enum! {
 labelled_enum! {
     /// A function's declared determinism, such as `DETERMINISTIC`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum DeterminismLevel {
         #[default]
         Unspecified => "DETERMINISM_UNSPECIFIED",
@@ -413,6 +437,7 @@ labelled_enum! {
 
 /// A `CREATE FUNCTION` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateFunctionStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -440,6 +465,7 @@ pub struct CreateFunctionStmt {
 
 /// A `CREATE TABLE FUNCTION` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateTableFunctionStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -465,6 +491,7 @@ pub struct CreateTableFunctionStmt {
 labelled_enum! {
     /// A procedure parameter's `IN`, `OUT` or `INOUT`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ProcedureArgumentMode {
         /// No mode was written, which means `IN`.
         #[default]
@@ -478,6 +505,7 @@ labelled_enum! {
 
 /// The type of a procedure parameter.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum ProcedureArgumentKind {
     Scalar(Type),
     /// `ANY TYPE`.
@@ -490,6 +518,7 @@ pub enum ProcedureArgumentKind {
 
 /// One parameter of a procedure signature.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ProcedureSignatureArgument {
     pub name: String,
     pub mode: ProcedureArgumentMode,
@@ -498,12 +527,14 @@ pub struct ProcedureSignatureArgument {
 
 /// The parameters of a procedure.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ProcedureSignature {
     pub arguments: Vec<ProcedureSignatureArgument>,
 }
 
 /// A `CREATE PROCEDURE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateProcedureStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -523,6 +554,7 @@ pub struct CreateProcedureStmt {
 
 /// A `CREATE ROW ACCESS POLICY` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateRowAccessPolicyStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub create_mode: CreateMode,
@@ -540,6 +572,7 @@ pub struct CreateRowAccessPolicyStmt {
 
 /// A `DROP ROW ACCESS POLICY` or `DROP ALL ROW ACCESS POLICIES` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DropRowAccessPolicyStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub is_drop_all: bool,
@@ -551,6 +584,7 @@ pub struct DropRowAccessPolicyStmt {
 /// A `DROP` of a table, view, schema, model, connection or other object
 /// without a dedicated drop statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DropStmt {
     pub hint_list: Vec<ResolvedOption>,
     /// The object kind, such as `TABLE` or `SCHEMA`.
@@ -562,6 +596,7 @@ pub struct DropStmt {
 
 /// A `DROP FUNCTION` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DropFunctionStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub is_if_exists: bool,
@@ -572,6 +607,7 @@ pub struct DropFunctionStmt {
 
 /// A `DROP TABLE FUNCTION` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DropTableFunctionStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub is_if_exists: bool,
@@ -580,6 +616,7 @@ pub struct DropTableFunctionStmt {
 
 /// A `DROP MATERIALIZED VIEW` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DropMaterializedViewStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub is_if_exists: bool,
@@ -588,6 +625,7 @@ pub struct DropMaterializedViewStmt {
 
 /// A `DROP SNAPSHOT TABLE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DropSnapshotTableStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub is_if_exists: bool,
@@ -597,6 +635,7 @@ pub struct DropSnapshotTableStmt {
 labelled_enum! {
     /// A `DROP`'s `RESTRICT` or `CASCADE`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum DropMode {
         #[default]
         Unspecified => "DROP_MODE_UNSPECIFIED",
@@ -609,6 +648,7 @@ labelled_enum! {
 /// A `CREATE` of an object kind without a dedicated statement, such as a
 /// reservation.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateEntityStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -625,6 +665,7 @@ pub struct CreateEntityStmt {
 
 /// An `ALTER` of an object kind without a dedicated statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AlterEntityStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -636,6 +677,7 @@ pub struct AlterEntityStmt {
 
 /// A `CREATE SEARCH INDEX` or `CREATE VECTOR INDEX` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateIndexStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -653,12 +695,14 @@ pub struct CreateIndexStmt {
 
 /// One indexed column of a [`CreateIndexStmt`].
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct IndexItem {
     pub column_ref: Expr,
 }
 
 /// An `ALTER SEARCH INDEX` or `ALTER VECTOR INDEX` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AlterIndexStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -671,6 +715,7 @@ pub struct AlterIndexStmt {
 
 /// A `DROP SEARCH INDEX` or `DROP VECTOR INDEX` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DropIndexStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub is_if_exists: bool,
@@ -682,6 +727,7 @@ pub struct DropIndexStmt {
 labelled_enum! {
     /// The kind of an index statement.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum IndexType {
         Search => "SEARCH",
         Vector => "VECTOR",
@@ -691,6 +737,7 @@ labelled_enum! {
 
 /// A `CREATE CONNECTION` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateConnectionStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -700,6 +747,7 @@ pub struct CreateConnectionStmt {
 
 /// A `CREATE EXTERNAL SCHEMA` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CreateExternalSchemaStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -711,6 +759,7 @@ pub struct CreateExternalSchemaStmt {
 
 /// An `UNDROP SCHEMA` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct UndropStmt {
     pub hint_list: Vec<ResolvedOption>,
     /// The object kind as written, such as `SCHEMA`.
@@ -724,6 +773,7 @@ pub struct UndropStmt {
 /// An `ALTER` of a table, view, materialized view, schema, external schema,
 /// connection or model.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AlterObjectStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub object: AlterObject,
@@ -734,6 +784,7 @@ pub struct AlterObjectStmt {
 
 /// The object kind an [`AlterObjectStmt`] alters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum AlterObject {
     Table,
     View,
@@ -801,6 +852,7 @@ impl AlterObject {
 
 /// An `ALTER TABLE` whose only action is `SET OPTIONS`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AlterTableSetOptionsStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub name_path: Vec<String>,
@@ -810,6 +862,7 @@ pub struct AlterTableSetOptionsStmt {
 
 /// One action of an `ALTER` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum AlterAction {
     SetOptions {
         option_list: Vec<ResolvedOption>,
@@ -887,6 +940,7 @@ impl AlterAction {
 
 /// `ADD COLUMN`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AddColumnAction {
     pub is_if_not_exists: bool,
     pub column_definition: ColumnDefinition,
@@ -894,6 +948,7 @@ pub struct AddColumnAction {
 
 /// `ALTER COLUMN ... SET DEFAULT`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AlterColumnSetDefaultAction {
     pub is_if_exists: bool,
     pub column: String,
@@ -902,6 +957,7 @@ pub struct AlterColumnSetDefaultAction {
 
 /// `ALTER COLUMN ... SET DATA TYPE`, with the column's current and new type.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AlterColumnSetDataTypeAction {
     pub is_if_exists: bool,
     pub column: String,
@@ -918,6 +974,7 @@ pub struct AlterColumnSetDataTypeAction {
 
 /// `ADD PRIMARY KEY` or `ADD CONSTRAINT ... FOREIGN KEY`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AddConstraintAction {
     pub is_if_not_exists: bool,
     pub constraint: Constraint,
@@ -927,6 +984,7 @@ pub struct AddConstraintAction {
 
 /// A table constraint.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum Constraint {
     PrimaryKey(PrimaryKey),
     ForeignKey(ForeignKey),

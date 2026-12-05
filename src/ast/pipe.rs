@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, affixed_labels, node};
 use super::{
     Alias, CreateTableStatement, ExportDataStatement, Expr, Hint, Identifier, IdentifierOrUnpack,
@@ -18,6 +13,7 @@ node!(
 
 /// The operator a [`PipeOperator`] applies.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum PipeOperatorKind {
     /// `|> WHERE condition`.
     Where(WhereClause),

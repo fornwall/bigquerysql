@@ -1,14 +1,10 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::super::dump::{Dump, Dumper, node};
 use super::super::{Expr, GroupBy, Having, LimitOffset, OptionsList, OrderBy, WhereClause};
 
 /// The clauses a function call may carry inside its parentheses after the arguments, such as
 /// `IGNORE NULLS`, `ORDER BY` and `LIMIT`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct CallModifiers {
     pub null_handling: Option<NullHandling>,
     pub where_clause: Option<WhereClause>,

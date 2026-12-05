@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{
     Alias, Expr, FromClause, Hint, Identifier, PathExpression, Query, SelectColumn, Statement,
@@ -149,6 +144,7 @@ node!(
 
 /// `THEN RETURN [WITH ACTION [AS alias]] select_list` of a DML statement.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct ReturningClause {
     pub columns: Vec<SelectColumn>,
     pub select_list_span: Span,

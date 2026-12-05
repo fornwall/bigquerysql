@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::alter::if_exists_label;
 use super::create::create_statement_label;
 use super::dump::{Dump, Dumper, node};
@@ -12,6 +7,7 @@ use crate::error::Span;
 /// `CREATE [OR REPLACE] ROW ACCESS POLICY [IF NOT EXISTS] [name] ON target
 /// [GRANT TO (grantee, ...)] FILTER USING (predicate)`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct CreateRowAccessPolicyStatement {
     pub name: Option<PathExpression>,
     pub target: PathExpression,

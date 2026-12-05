@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, affixed_labels, node};
 use super::{Expr, Identifier, PathExpression};
 use crate::error::Span;
@@ -17,6 +12,7 @@ node!(
 
 /// The shape of a written [`Type`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum TypeKind {
     /// A named type such as `INT64` or `my.proto.Message`.
     Simple(PathExpression),

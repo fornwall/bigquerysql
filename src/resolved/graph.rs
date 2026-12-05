@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's resolved AST"
-)]
-
 use std::sync::Arc;
 
 use crate::catalog::{
@@ -16,6 +11,7 @@ use super::{ComputedColumn, Expr, KeyColumnRef, ResolvedColumn, ResolvedOption, 
 
 /// A graph element pattern's label expression, such as `IS Person|Company`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum GraphLabelExpr {
     Label(GraphLabel),
     /// `%`, which matches any label.
@@ -46,6 +42,7 @@ impl GraphLabelExpr {
 ///
 /// Equality compares the label by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphLabel {
     pub label: Option<Arc<InstalledGraphElementLabel>>,
     pub label_name: Option<Expr>,
@@ -62,6 +59,7 @@ impl PartialEq for GraphLabel {
 
 /// The operator of a [`GraphLabelExpr::Nary`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum GraphLabelLogicalOp {
     Not,
     And,
@@ -70,6 +68,7 @@ pub enum GraphLabelLogicalOp {
 
 /// The direction an edge pattern is written in: `-[]-`, `<-[]-` or `-[]->`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum GraphEdgeOrientation {
     Any,
     Left,
@@ -81,6 +80,7 @@ pub enum GraphEdgeOrientation {
 ///
 /// Equality compares the element tables by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphNodeScan {
     pub filter_expr: Option<Expr>,
     pub hint_list: Vec<ResolvedOption>,
@@ -106,6 +106,7 @@ impl PartialEq for GraphNodeScan {
 ///
 /// Equality compares the element tables by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphEdgeScan {
     pub filter_expr: Option<Expr>,
     pub hint_list: Vec<ResolvedOption>,
@@ -139,6 +140,7 @@ impl PartialEq for GraphEdgeScan {
 /// The bounds of a quantified path pattern, such as `{1, 3}`; `upper_bound`
 /// is `None` when unbounded.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphPathPatternQuantifier {
     pub lower_bound: Expr,
     pub upper_bound: Option<Expr>,
@@ -146,6 +148,7 @@ pub struct GraphPathPatternQuantifier {
 
 /// The kind of a path search prefix: `ANY`, `ANY SHORTEST` or `ANY CHEAPEST`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum GraphPathSearchPrefixType {
     Any,
     Shortest,
@@ -154,6 +157,7 @@ pub enum GraphPathSearchPrefixType {
 
 /// A path search prefix, which keeps only some of the matching paths.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphPathSearchPrefix {
     pub prefix_type: GraphPathSearchPrefixType,
     /// How many paths to keep per pair of endpoints.
@@ -163,6 +167,7 @@ pub struct GraphPathSearchPrefix {
 /// A group variable of a quantified path: the array of the values `element`
 /// takes across the repetitions.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphMakeArrayVariable {
     pub element: ResolvedColumn,
     pub array: ResolvedColumn,
@@ -171,6 +176,7 @@ pub struct GraphMakeArrayVariable {
 /// The path mode, restricting repeated nodes or edges: `WALK`, `TRAIL`,
 /// `SIMPLE` or `ACYCLIC`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum GraphPathMode {
     Walk,
     Trail,
@@ -180,12 +186,14 @@ pub enum GraphPathMode {
 
 /// The common type of the edge costs of a cheapest-path search.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphPathCost {
     pub cost_supertype: Type,
 }
 
 /// A path pattern: node and edge scans, or nested paths, matched in sequence.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphPathScan {
     pub input_scan_list: Vec<Scan>,
     pub filter_expr: Option<Expr>,
@@ -207,6 +215,7 @@ pub struct GraphPathScan {
 /// A graph `MATCH`: its comma-separated paths, joined on shared variables
 /// and filtered by `WHERE`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphPatternScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input_scan_list: Vec<Scan>,
@@ -237,6 +246,7 @@ fn arc_lists_eq<T>(left: &[Arc<T>], right: &[Arc<T>]) -> bool {
 ///
 /// Equality compares the property declaration by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphGetElementProperty {
     pub expr: Box<Expr>,
     pub property: Arc<InstalledGraphPropertyDeclaration>,
@@ -253,6 +263,7 @@ impl PartialEq for GraphGetElementProperty {
 
 /// A read of the rows the previous operator of a graph query produced.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphRefScan {
     pub column_list: Vec<ResolvedColumn>,
 }
@@ -260,6 +271,7 @@ pub struct GraphRefScan {
 /// A linear graph query: operators such as `MATCH`, `FILTER` and `RETURN`,
 /// each reading the rows of the one before.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphLinearScan {
     pub scan_list: Vec<Scan>,
     pub column_list: Vec<ResolvedColumn>,
@@ -270,6 +282,7 @@ pub struct GraphLinearScan {
 ///
 /// Equality compares the property graph by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphTableScan {
     pub property_graph: Arc<dyn PropertyGraph>,
     pub input_scan: Box<Scan>,
@@ -288,6 +301,7 @@ impl PartialEq for GraphTableScan {
 
 /// A graph `CALL` of a subquery or table-valued function, run once per input row.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphCallScan {
     /// Whether the call was written `OPTIONAL CALL`.
     pub optional: bool,

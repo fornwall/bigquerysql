@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{Expr, Hint, Identifier, OptionsList, PathExpression};
 use crate::error::Span;
@@ -126,6 +121,7 @@ node!(
 
 /// The `(key = value, ...)` of an inline connection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct ConnectionKeyValuePairList {
     pub pairs: Vec<ConnectionKeyValuePair>,
     pub span: Span,

@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::super::dump::{Dump, Dumper, node};
 use super::super::{Alias, BinaryOp, Expr, Query};
 use crate::error::Span;
@@ -47,6 +42,7 @@ node! {
 
 /// The operator of a quantified comparison, as in `x = ANY (...)` or `x LIKE ALL (...)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum QuantifiedOp {
     /// A comparison operator.
     Compare(BinaryOp),
@@ -124,6 +120,7 @@ labelled_enum! {
 
 /// One quoted piece of a string or bytes literal; adjacent pieces, as in `'a' 'b'`, concatenate.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct LiteralComponent {
     pub span: Span,
 }

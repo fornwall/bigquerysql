@@ -97,7 +97,10 @@ macro_rules! node {
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         $(#[$attr])*
         pub enum $ty {
-            $($v($($field)*),)*
+            $(
+                #[allow(missing_docs, reason = "variants are named after GoogleSQL's parse tree")]
+                $v($($field)*),
+            )*
         }
 
         impl Dump for $ty {
@@ -127,11 +130,14 @@ macro_rules! node {
         $crate::ast::dump::node!(@variants $ty $attrs [$($acc)* $v [$t] $t] $($rest)*);
     };
 
-    (@struct $ty:ident [$(#[$attr:meta])*] [$($decl:tt)*]) => {
+    (@struct $ty:ident [$(#[$attr:meta])*] [$(pub $f:ident : $t:ty,)*]) => {
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         $(#[$attr])*
         pub struct $ty {
-            $($decl)*
+            $(
+                #[allow(missing_docs, reason = "fields are named after GoogleSQL's parse tree")]
+                pub $f: $t,
+            )*
             /// The byte range of this node in the original SQL.
             pub span: $crate::error::Span,
         }

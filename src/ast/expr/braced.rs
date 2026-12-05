@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::super::dump::{Dump, Dumper, node};
 use super::super::{Identifier, PathExpression};
 use super::Expr;

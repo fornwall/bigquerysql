@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{
     AliasedQuery, CreateScope, OptionsList, PathExpression, Query, SelectColumn, TableElementList,
@@ -28,6 +23,7 @@ node!(
 
 /// `TRANSFORM (select_list)` of a model.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct TransformClause {
     pub select_list: Vec<SelectColumn>,
     pub select_list_span: Span,

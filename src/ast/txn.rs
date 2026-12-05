@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::Identifier;
 use super::dump::{Dump, Dumper, node};
 use crate::error::Span;
@@ -22,6 +17,7 @@ node! {
 
 /// One transaction mode.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum TransactionMode {
     /// `READ ONLY` or `READ WRITE`.
     ReadWrite { mode: ReadWriteMode, span: Span },

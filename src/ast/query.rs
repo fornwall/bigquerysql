@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, dump_delegating, node};
 use super::{
     Alias, Collate, Expr, FromClause, GqlGraphPatternQuery, GqlLinearOpsQuery, GqlQuery, Hint,
@@ -41,6 +36,7 @@ impl Query {
 
 /// `WITH [RECURSIVE] entry, ...`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct WithClause {
     pub recursive: bool,
     pub entries: Vec<WithClauseEntry>,
@@ -147,6 +143,7 @@ dump_delegating!(QueryPrimary { Select, Parenthesized, Aliased } else |d| {
 
 /// `(query)` as a query operand.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct ParenthesizedQuery {
     pub query: Box<Query>,
     pub span: Span,
@@ -166,6 +163,7 @@ node!(
 /// Two or more queries combined with `UNION`, `INTERSECT` or `EXCEPT`; `metadata` holds the
 /// operator between each pair of adjacent `inputs`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct SetOperation {
     pub metadata: Vec<SetOperationMetadata>,
     pub inputs: Vec<QueryPrimary>,
@@ -203,6 +201,7 @@ pub(super) fn dump_set_operation_metadata_list(
 
 /// One set operator, such as `UNION ALL` or `FULL UNION ALL BY NAME`, with its modifiers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct SetOperationMetadata {
     pub op: SetOpType,
     pub op_span: Span,

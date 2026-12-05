@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's resolved AST"
-)]
-
 use super::*;
 use crate::Span;
 use crate::function::ArgumentCardinality;
@@ -37,6 +32,7 @@ impl Eq for FloatLiteralId {}
 
 /// One parameter of the signature a call matched.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct SignatureArgument {
     /// The parameter's concrete type; `None` when the call left it untyped.
     pub ty: Option<Type>,
@@ -197,6 +193,7 @@ impl CallSignature {
 
 /// An ordering key's `NULLS FIRST` or `NULLS LAST`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum NullOrderMode {
     /// Neither was written.
     Unspecified,
@@ -274,6 +271,7 @@ impl OperationCollation {
 
 /// A resolved scalar expression; [`ty`](Expr::ty) gives its type.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum Expr {
     /// A constant; `has_explicit_type` marks a type that coercion must keep, as
     /// for `DATE '2024-01-01'` or a folded cast, unlike a bare literal such as `1`.
@@ -377,6 +375,7 @@ pub enum Expr {
 /// The `WITH(name AS value, ..., result)` expression: computed columns visible
 /// to later assignments and to the result.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WithExpr {
     pub assignment_list: Vec<ComputedColumn>,
     pub expr: Expr,
@@ -385,6 +384,7 @@ pub struct WithExpr {
 
 /// An aggregate function call.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AggregateCall {
     pub hint_list: Vec<ResolvedOption>,
     pub function: crate::Function,
@@ -407,6 +407,7 @@ pub struct AggregateCall {
 
 /// The grouping inside a multi-level aggregate call.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AggregateGrouping {
     pub group_by_list: Vec<ComputedColumn>,
     pub hint_list: Vec<ResolvedOption>,
@@ -416,6 +417,7 @@ pub struct AggregateGrouping {
 
 /// A window function call; [`AnalyticScan`] computes it.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AnalyticCall {
     pub hint_list: Vec<ResolvedOption>,
     pub function: crate::Function,
@@ -458,6 +460,7 @@ impl WrittenAlias {
 
 /// One field value of a [`Expr::MakeProto`].
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct MakeProtoField {
     pub field: crate::types::ProtoField,
     pub expr: Expr,
@@ -465,6 +468,7 @@ pub struct MakeProtoField {
 
 /// The `FORMAT` clause of a `CAST`, with its optional `AT TIME ZONE`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CastFormat {
     pub format: Expr,
     pub time_zone: Option<Expr>,
@@ -473,6 +477,7 @@ pub struct CastFormat {
 /// An aggregate's `HAVING MAX expr` or `HAVING MIN expr`: only rows where
 /// `expr` reaches its maximum or minimum are aggregated.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AggregateHavingModifier {
     pub kind: AggregateHavingModifierKind,
     pub expr: Expr,
@@ -480,6 +485,7 @@ pub struct AggregateHavingModifier {
 
 /// `MAX` or `MIN` of an [`AggregateHavingModifier`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum AggregateHavingModifierKind {
     Max,
     Min,
@@ -488,6 +494,7 @@ pub enum AggregateHavingModifierKind {
 /// An aggregate applied to the elements of one array value, such as a
 /// horizontal aggregation like `SUM(array_column.field)`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ArrayAggregate {
     pub array: Expr,
     /// The column holding the current element inside `aggregate`.
@@ -499,6 +506,7 @@ pub struct ArrayAggregate {
 
 /// A subquery used as an expression.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct SubqueryExpr {
     pub hint_list: Vec<ResolvedOption>,
     pub subquery_type: SubqueryType,
@@ -747,6 +755,7 @@ impl Expr {
 /// The variant does not determine the SQL type; the expression's
 /// [`Type`] does.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum Value {
     /// Any integer type.
     Int64(i64),

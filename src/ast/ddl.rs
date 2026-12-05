@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{
     ClusterBy, Collate, CreateScope, ForVersionClause, IndexType, OptionsList, PartitionBy,
@@ -11,6 +6,7 @@ use super::{
 
 /// The kind of object a `DROP` statement, or `ALTER` or `CREATE SNAPSHOT`, names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum SchemaObjectKind {
     Table,
     SnapshotTable,

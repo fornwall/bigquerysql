@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{
     Alias, Expr, OptionsList, OrderingExpression, PartitionBy, PathExpression, UnnestExpression,
@@ -53,6 +48,7 @@ labelled_enum! {
 
 /// The parenthesized items an index covers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct IndexItemList {
     pub items: IndexItems,
     pub span: Span,

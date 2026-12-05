@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{Alias, ColumnList, Expr, InsertValuesRow, PathExpression, TableExpr, UpdateItemList};
 use crate::labelled_enum::labelled_enum;
@@ -48,6 +43,7 @@ node!(
 
 /// What a [`MergeAction`] does.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum MergeActionKind {
     /// `INSERT [(column, ...)] VALUES (...)`, or `INSERT ROW` with no values in `row`.
     Insert {

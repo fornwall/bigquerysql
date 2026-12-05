@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{
     Alias, Expr, FromClause, GroupBy, GroupingItemOrder, Hint, Identifier, IdentifierOrUnpack,
@@ -12,6 +7,7 @@ use crate::error::Span;
 
 /// One `SELECT` block: `SELECT [DISTINCT] ... [FROM ...] [WHERE ...] [GROUP BY ...] ...`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct Select {
     pub hint: Option<Hint>,
     pub distinct: bool,
@@ -121,6 +117,7 @@ node! {
 
 /// One item of a select list.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum SelectColumn {
     /// `expression [[AS] alias]`; `order` is set only in pipe aggregate lists.
     Expr {
@@ -178,6 +175,7 @@ node!(
 
 /// `EXCEPT (column, ...)` after `*`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct StarExceptList {
     pub columns: Vec<IdentifierOrUnpack>,
     pub list_span: Span,

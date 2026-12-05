@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's resolved AST"
-)]
-
 use std::sync::Arc;
 
 use crate::catalog::{
@@ -19,6 +14,7 @@ use crate::labelled_enum::labelled_enum;
 ///
 /// Equality compares a catalog function by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum TableValuedFunctionIdentity {
     Builtin(super::BuiltinTableValuedFunction),
     /// `GRAPH_EXPAND`, with the expansion it resolved to.
@@ -51,6 +47,7 @@ pub struct GraphExpandCall {
 /// Which way an expansion walks an edge: a reversed edge is entered at its
 /// destination node table and left at its source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum GraphEdgeDirection {
     Forward,
     Reverse,
@@ -76,6 +73,7 @@ impl GraphEdgeDirection {
 
 /// One equality of a join: a value of a node table against a value of the edge.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphExpandJoinKey {
     pub node: GraphPropertyValue,
     pub edge: GraphPropertyValue,
@@ -255,6 +253,7 @@ impl PartialEq for GraphExpandJoin {
 
 /// One argument of a table-valued function call, as its concrete signature records it.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum ConcreteTvfArgument {
     /// An optional argument the call left out.
     Omitted,
@@ -286,6 +285,7 @@ impl ConcreteTvfArgument {
 /// The concrete signature of a table-valued function call: its argument
 /// kinds and its result columns.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ConcreteTvfSignature {
     pub arguments: Vec<ConcreteTvfArgument>,
     pub result_schema: Vec<Column>,
@@ -293,6 +293,7 @@ pub struct ConcreteTvfSignature {
 
 /// A table argument of a table-valued function call.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct RelationArgument {
     pub scan: ScanSpine,
     /// The columns of `scan` passed to the function, in argument order.
@@ -301,6 +302,7 @@ pub struct RelationArgument {
 
 /// A `DESCRIPTOR(...)` argument of a table-valued function call.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DescriptorArgument {
     /// The columns the names resolve to, when the signature resolves them
     /// against a table argument.
@@ -312,6 +314,7 @@ pub struct DescriptorArgument {
 ///
 /// Equality compares models and connections by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum TvfArgument {
     /// An optional argument the call left out.
     Omitted,
@@ -361,6 +364,7 @@ impl TvfArgument {
 
 /// A call of a table-valued function in `FROM`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct TvfScan {
     pub hint_list: Vec<ResolvedOption>,
     pub tvf: TableValuedFunctionIdentity,
@@ -380,6 +384,7 @@ pub struct TvfScan {
 /// What an `APPENDS` or `CHANGES` call reads change history from, and when
 /// its start and end timestamps are evaluated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct HistoryBounds {
     pub input: HistoryInput,
     pub evaluation: HistoryBoundsEvaluation,

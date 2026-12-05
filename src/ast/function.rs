@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{
     Alias, CreateScope, Expr, Identifier, OptionsList, PathExpression, Query, Script, SqlSecurity,
@@ -119,6 +114,7 @@ node! {
 /// `[IN | OUT | INOUT] [name] type [AS alias] [DEFAULT value] [NOT AGGREGATE]`; `name` is
 /// `None` when only a type is written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct FunctionParameter {
     pub name: Option<Identifier>,
     pub ty: FunctionParameterType,

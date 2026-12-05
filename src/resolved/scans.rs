@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's resolved AST"
-)]
-
 use super::visit::NodeMut;
 use super::*;
 use crate::Span;
@@ -14,6 +9,7 @@ use std::sync::Arc;
 /// A read of a table-valued function's relation argument, by name, inside the
 /// function's SQL body.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct RelationArgumentScan {
     pub hint_list: Vec<ResolvedOption>,
     pub name: String,
@@ -24,6 +20,7 @@ pub struct RelationArgumentScan {
 /// A relational operator in a resolved query; each produces the columns its
 /// [`column_list`](Scan::column_list) names.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum Scan {
     /// One row with no columns, the input of a `SELECT` without `FROM`.
     SingleRow,
@@ -93,6 +90,7 @@ fn detach_scans<'a, 'b>(
 labelled_enum! {
     /// The unit of a `TABLESAMPLE` size.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum SampleUnit {
         Rows => "ROWS",
         Percent => "PERCENT",
@@ -102,6 +100,7 @@ labelled_enum! {
 
 /// `UNNEST` of one or more arrays, optionally joined to the rows of an input scan.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ArrayScan {
     pub hint_list: Vec<ResolvedOption>,
     /// The scan each row of which is joined with its unnested arrays; `None`
@@ -121,6 +120,7 @@ pub struct ArrayScan {
 
 /// `TABLESAMPLE` over an input scan.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct SampleScan {
     pub input_scan: ScanSpine,
     /// The sampling method as written, such as `SYSTEM`.
@@ -138,6 +138,7 @@ pub struct SampleScan {
 /// The rows of an input scan for which a predicate is true: `WHERE`, `HAVING`
 /// and `QUALIFY`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct FilterScan {
     pub input: ScanSpine,
     pub predicate: Expr,
@@ -148,6 +149,7 @@ pub struct FilterScan {
 ///
 /// Equality compares the table by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct TableScan {
     pub hint_list: Vec<ResolvedOption>,
     pub table: Arc<dyn Table>,
@@ -205,6 +207,7 @@ impl PartialEq for TableScan {
 
 /// A join of two scans; a comma or `CROSS JOIN` is an inner join without a condition.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct JoinScan {
     pub hint_list: Vec<ResolvedOption>,
     pub left: ScanSpine,
@@ -226,6 +229,7 @@ impl Drop for JoinScan {
 labelled_enum! {
     /// The kind of a [`JoinScan`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum JoinType {
         Inner => "INNER",
         Left => "LEFT",
@@ -238,6 +242,7 @@ labelled_enum! {
 /// Computes new columns from each input row; `column_list` selects which input
 /// and computed columns it outputs.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ProjectScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: ScanSpine,
@@ -262,6 +267,7 @@ labelled_enum! {
 
 /// A column defined by an expression.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ComputedColumn {
     pub column: ResolvedColumn,
     pub expr: Expr,
@@ -269,6 +275,7 @@ pub struct ComputedColumn {
 
 /// The grouping and aggregation shared by the aggregate scans.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AggregateBase {
     pub group_by_list: Vec<ComputedColumn>,
     pub aggregate_list: Vec<ComputedColumn>,
@@ -300,6 +307,7 @@ fn collations_unless_all_unspecified<T>(
 
 /// Aggregation for `GROUP BY`, or for aggregate functions without one.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AggregateScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: ScanSpine,
@@ -308,6 +316,7 @@ pub struct AggregateScan {
 
 /// Aggregation under `SELECT WITH DIFFERENTIAL_PRIVACY`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DifferentialPrivacyAggregateScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: Box<Scan>,
@@ -318,6 +327,7 @@ pub struct DifferentialPrivacyAggregateScan {
 
 /// Aggregation under `SELECT WITH AGGREGATION_THRESHOLD`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AggregationThresholdAggregateScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: Box<Scan>,
@@ -328,6 +338,7 @@ pub struct AggregationThresholdAggregateScan {
 
 /// `PIVOT`: one output column per pair of pivot expression and `IN` value.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct PivotScan {
     pub input: ScanSpine,
     /// The input columns not referenced by the pivot, which group the output rows.
@@ -341,6 +352,7 @@ pub struct PivotScan {
 
 /// An aggregate expression of a `PIVOT` clause.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct PivotExpr {
     pub expr: Expr,
     pub parse_location: Span,
@@ -348,6 +360,7 @@ pub struct PivotExpr {
 
 /// The `FOR` expression of a `PIVOT` clause, compared with each `IN` value.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct PivotForExpr {
     pub expr: Expr,
     pub parse_location: Span,
@@ -355,6 +368,7 @@ pub struct PivotForExpr {
 
 /// A value of a `PIVOT` clause's `IN` list.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct PivotValueExpr {
     pub expr: Expr,
     /// Whether the value is an unaliased literal, whose text names its output columns.
@@ -363,6 +377,7 @@ pub struct PivotValueExpr {
 
 /// An output column of a [`PivotScan`].
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct PivotColumn {
     pub column: ResolvedColumn,
     /// The index of its expression in `pivot_expr_list`.
@@ -373,6 +388,7 @@ pub struct PivotColumn {
 
 /// `UNPIVOT`: one output row per input row and column group.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct UnpivotScan {
     pub input: ScanSpine,
     /// The columns holding each unpivoted group's values.
@@ -391,12 +407,14 @@ pub struct UnpivotScan {
 
 /// One column group of an `UNPIVOT` clause's `IN` list.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct UnpivotArg {
     pub column_list: Vec<Expr>,
 }
 
 /// A `GROUPING(...)` call over a grouping key.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GroupingCall {
     pub group_by_column: ResolvedColumn,
     pub output_column: ResolvedColumn,
@@ -404,6 +422,7 @@ pub struct GroupingCall {
 
 /// One item of `GROUPING SETS`, or a `ROLLUP` or `CUBE` that expands into several.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum GroupingSet {
     /// One grouping set, given by references to grouping key columns.
     Set(Vec<Expr>),
@@ -413,12 +432,14 @@ pub enum GroupingSet {
 
 /// An item of `ROLLUP` or `CUBE`: one key column or a parenthesized group of them.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GroupingSetMultiColumn {
     pub column_list: Vec<Expr>,
 }
 
 /// Computes window function calls over its input rows.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AnalyticScan {
     pub input: ScanSpine,
     pub function_group_list: Vec<AnalyticFunctionGroup>,
@@ -427,6 +448,7 @@ pub struct AnalyticScan {
 
 /// Window function calls that share a partitioning and ordering.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AnalyticFunctionGroup {
     pub partition_by: Option<WindowPartitioning>,
     pub order_by: Option<WindowOrdering>,
@@ -435,6 +457,7 @@ pub struct AnalyticFunctionGroup {
 
 /// `MATCH_RECOGNIZE`: row pattern matching over an input scan.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct MatchRecognizeScan {
     pub input: ScanSpine,
     pub option_list: Vec<ResolvedOption>,
@@ -451,6 +474,7 @@ pub struct MatchRecognizeScan {
 
 /// A `DEFINE` entry of `MATCH_RECOGNIZE`: a pattern variable and its predicate.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct MatchRecognizeVariableDefinition {
     pub name: String,
     pub predicate: Expr,
@@ -459,6 +483,7 @@ pub struct MatchRecognizeVariableDefinition {
 /// `MATCH_RECOGNIZE` measures aggregated over the rows of one pattern variable,
 /// or over the whole match when `pattern_variable_ref` is `None`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct MeasureGroup {
     pub pattern_variable_ref: Option<String>,
     pub aggregate_list: Vec<ComputedColumn>,
@@ -466,6 +491,7 @@ pub struct MeasureGroup {
 
 /// A `MATCH_RECOGNIZE` row pattern.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum MatchRecognizePatternExpr {
     /// The empty pattern `()`.
     Empty,
@@ -489,6 +515,7 @@ pub enum MatchRecognizePatternExpr {
 
 /// The `^` (start) and `$` (end) anchors of a row pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum MatchRecognizePatternAnchor {
     Start,
     End,
@@ -496,6 +523,7 @@ pub enum MatchRecognizePatternAnchor {
 
 /// How a row pattern combines operands: in sequence or as alternatives (`|`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum MatchRecognizePatternOperationType {
     Concat,
     Alternate,
@@ -513,6 +541,7 @@ pub enum AfterMatchSkipMode {
 /// A reference to a column used as a key: a partitioning or ordering column,
 /// or a subquery parameter.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct KeyColumnRef {
     pub column: ResolvedColumn,
     /// Whether the column comes from an enclosing query.
@@ -530,6 +559,7 @@ impl KeyColumnRef {
 
 /// The `PARTITION BY` of a window.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WindowPartitioning {
     pub hint_list: Vec<ResolvedOption>,
     pub partition_by_list: Vec<KeyColumnRef>,
@@ -544,6 +574,7 @@ impl WindowPartitioning {
 
 /// The `ORDER BY` of a window.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WindowOrdering {
     pub hint_list: Vec<ResolvedOption>,
     pub order_by_item_list: Vec<OrderByItem>,
@@ -551,6 +582,7 @@ pub struct WindowOrdering {
 
 /// A window frame: `ROWS` or `RANGE` between two boundaries.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WindowFrame {
     pub unit: FrameUnit,
     pub start: WindowFrameExpr,
@@ -560,6 +592,7 @@ pub struct WindowFrame {
 labelled_enum! {
     /// Whether a window frame counts rows or ranges of ordering-key values.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum FrameUnit {
         Rows => "ROWS",
         Range => "RANGE",
@@ -569,6 +602,7 @@ labelled_enum! {
 
 /// One boundary of a [`WindowFrame`].
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum WindowFrameExpr {
     UnboundedPreceding,
     OffsetPreceding(Expr),
@@ -605,6 +639,7 @@ impl WindowFrameExpr {
 labelled_enum! {
     /// The kind of a window frame boundary.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum BoundaryType {
         UnboundedPreceding => "UNBOUNDED PRECEDING",
         OffsetPreceding => "OFFSET PRECEDING",
@@ -618,6 +653,7 @@ labelled_enum! {
 labelled_enum! {
     /// An aggregate or window call's `IGNORE NULLS` or `RESPECT NULLS`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum NullHandlingModifier {
         /// Neither was written.
         #[default]
@@ -630,6 +666,7 @@ labelled_enum! {
 
 /// `ORDER BY` of a query.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct OrderByScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: ScanSpine,
@@ -640,6 +677,7 @@ pub struct OrderByScan {
 
 /// One key of an `ORDER BY`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct OrderByItem {
     pub column_ref: KeyColumnRef,
     pub collation: Collation,
@@ -649,6 +687,7 @@ pub struct OrderByItem {
 
 /// `LIMIT` and `OFFSET` of a query.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct LimitOffsetScan {
     pub input: ScanSpine,
     pub limit: Expr,
@@ -659,6 +698,7 @@ pub struct LimitOffsetScan {
 
 /// `UNION`, `INTERSECT` or `EXCEPT` over two or more inputs.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct SetOperationScan {
     pub hint_list: Vec<ResolvedOption>,
     pub op_type: SetOperationType,
@@ -670,6 +710,7 @@ pub struct SetOperationScan {
 
 /// How a set operation matches the columns of its inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum SetOperationColumnMatchMode {
     ByPosition,
     /// `CORRESPONDING`: by name.
@@ -682,6 +723,7 @@ pub enum SetOperationColumnMatchMode {
 /// input to have the same names; `INNER`, `LEFT` and `FULL` keep the common,
 /// first input's or all names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum SetOperationColumnPropagationMode {
     Strict,
     Inner,
@@ -691,6 +733,7 @@ pub enum SetOperationColumnPropagationMode {
 
 /// One input of a set operation or recursive query.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct SetOperationItem {
     pub scan: ScanSpine,
     /// The input's columns, in the order the operation combines them.
@@ -700,6 +743,7 @@ pub struct SetOperationItem {
 labelled_enum! {
     /// The operator and quantifier of a [`SetOperationScan`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum SetOperationType {
         UnionAll => "UNION_ALL",
         UnionDistinct => "UNION_DISTINCT",
@@ -714,6 +758,7 @@ labelled_enum! {
 /// The body of a recursive `WITH` entry or recursive view: a `UNION` whose
 /// recursive term reads the rows the previous iteration produced.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct RecursiveScan {
     pub hint_list: Vec<ResolvedOption>,
     pub op_type: RecursiveSetOperationType,
@@ -725,6 +770,7 @@ pub struct RecursiveScan {
 labelled_enum! {
     /// The `UNION` quantifier of a [`RecursiveScan`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum RecursiveSetOperationType {
         UnionAll => "UNION_ALL",
         UnionDistinct => "UNION_DISTINCT",
@@ -734,6 +780,7 @@ labelled_enum! {
 
 /// A recursive term's read of the rows the previous iteration produced.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct RecursiveRefScan {
     pub hint_list: Vec<ResolvedOption>,
     pub column_list: Vec<ResolvedColumn>,
@@ -742,6 +789,7 @@ pub struct RecursiveRefScan {
 
 /// A query with a `WITH` clause.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WithScan {
     pub entries: Vec<WithEntry>,
     pub query: Box<Scan>,
@@ -753,6 +801,7 @@ pub struct WithScan {
 
 /// A named subquery of a `WITH` clause.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WithEntry {
     pub name: String,
     pub subquery: Scan,
@@ -760,6 +809,7 @@ pub struct WithEntry {
 
 /// A read of a `WITH` entry by name; each read has its own columns.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct WithRefScan {
     pub hint_list: Vec<ResolvedOption>,
     pub with_query_name: String,

@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use crate::labelled_enum::labelled_enum;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -263,6 +258,7 @@ node! {
 /// `left [NATURAL] [join_type] [HASH | LOOKUP] JOIN right [ON ... | USING (...)]`, or
 /// `left, right`; `op_loc` spans the join keywords or comma.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct Join {
     pub join_type: JoinType,
     pub natural: bool,
@@ -365,6 +361,7 @@ labelled_enum! {
 
 /// The condition of a [`Join`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub enum JoinCondition {
     /// `ON condition`.
     On { expr: Expr, span: Span },

@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's parse tree"
-)]
-
 use super::dump::{Dump, Dumper, node};
 use super::{Alias, Expr, Identifier, MatchRecognizeClause, PartitionBy, PathExpression};
 use crate::error::Span;
@@ -17,6 +12,7 @@ node!(
 
 /// `PIVOT (aggregate [AS alias], ... FOR expression IN (value [AS alias], ...)) [AS alias]`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct PivotClause {
     pub exprs: Vec<PivotExpression>,
     pub exprs_span: Span,
@@ -49,6 +45,7 @@ node! {
 /// `UNPIVOT [{INCLUDE | EXCLUDE} NULLS] (values FOR name IN (columns [AS label], ...))
 /// [AS alias]`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[allow(missing_docs, reason = "named after GoogleSQL's parse tree")]
 pub struct UnpivotClause {
     pub null_filter: UnpivotNullFilter,
     pub value_columns: UnpivotColumnList,

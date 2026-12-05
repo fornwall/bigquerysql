@@ -1,8 +1,3 @@
-#![allow(
-    missing_docs,
-    reason = "fields and variants are named after GoogleSQL's resolved AST"
-)]
-
 use super::*;
 use crate::labelled_enum::labelled_enum;
 use crate::types::Type;
@@ -16,6 +11,7 @@ macro_rules! statements_carrying_a_hint_list {
         }
     ) => {
         $(#[$meta])*
+        #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
         pub enum Statement {
             $($variant($stmt),)+
         }
@@ -102,6 +98,7 @@ statements_carrying_a_hint_list! {
 
 /// A query statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct QueryStmt {
     pub hint_list: Vec<ResolvedOption>,
     /// The result columns, in order, with their output names.
@@ -114,6 +111,7 @@ pub struct QueryStmt {
 
 /// A named result column of a statement or query body.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct OutputColumn {
     /// The output name; anonymous columns get an internal name starting with `$`.
     pub name: Arc<str>,
@@ -123,6 +121,7 @@ pub struct OutputColumn {
 labelled_enum! {
     /// How a DML statement uses one column of its target table.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum ObjectAccess {
         None => "NONE",
         Read => "READ",
@@ -151,12 +150,14 @@ impl ObjectAccess {
 
 /// The `ASSERT_ROWS_MODIFIED` clause of a DML statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AssertRowsModified {
     pub rows: Expr,
 }
 
 /// A value a DML statement writes to a column.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum DmlValue {
     Value(Expr),
     /// The `DEFAULT` keyword, for a column of this type.
@@ -165,6 +166,7 @@ pub enum DmlValue {
 
 /// One row of an `INSERT ... VALUES` list.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct InsertRow {
     pub value_list: Vec<DmlValue>,
 }
@@ -172,6 +174,7 @@ pub struct InsertRow {
 labelled_enum! {
     /// An `INSERT OR ...` conflict mode.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum InsertMode {
         OrError => "OR ERROR",
         OrIgnore => "OR IGNORE",
@@ -183,6 +186,7 @@ labelled_enum! {
 
 /// An `INSERT` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct InsertStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub table_scan: TableScan,
@@ -197,6 +201,7 @@ pub struct InsertStmt {
 
 /// Where an `INSERT` gets its rows.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum InsertSource {
     /// A query; `output_column_list` lists its columns in `insert_column_list` order.
     Query {
@@ -237,6 +242,7 @@ impl InsertSource {
 
 /// A `DELETE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct DeleteStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub table_scan: TableScan,
@@ -248,6 +254,7 @@ pub struct DeleteStmt {
 
 /// An `UPDATE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct UpdateStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub table_scan: TableScan,
@@ -262,6 +269,7 @@ pub struct UpdateStmt {
 
 /// A `TRUNCATE TABLE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct TruncateStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub table_scan: TableScan,
@@ -269,6 +277,7 @@ pub struct TruncateStmt {
 
 /// A `MERGE` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct MergeStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub table_scan: TableScan,
@@ -283,6 +292,7 @@ pub struct MergeStmt {
 
 /// A `WHEN ... THEN` clause of a `MERGE`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct MergeWhen {
     pub match_type: MergeMatchType,
     /// The clause's `AND` condition.
@@ -296,6 +306,7 @@ pub struct MergeWhen {
 labelled_enum! {
     /// Which rows a `MERGE` `WHEN` clause applies to.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum MergeMatchType {
         Matched => "MATCHED",
         NotMatchedBySource => "NOT_MATCHED_BY_SOURCE",
@@ -307,6 +318,7 @@ labelled_enum! {
 labelled_enum! {
     /// The action of a `MERGE` `WHEN` clause.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum MergeActionType {
         Insert => "INSERT",
         Update => "UPDATE",
@@ -317,6 +329,7 @@ labelled_enum! {
 
 /// One `SET target = value` of an `UPDATE` or `MERGE`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct UpdateItem {
     /// The column, or a field path within it, being set.
     pub target: Expr,
@@ -325,6 +338,7 @@ pub struct UpdateItem {
 
 /// How an option is assigned: `=`, `+=` or `-=`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum AssignmentOp {
     DefaultAssign,
     AddAssign,
@@ -344,6 +358,7 @@ impl AssignmentOp {
 
 /// One entry of an `OPTIONS(...)` list or a hint.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ResolvedOption {
     /// The hint qualifier, as `q` in `@{q.name = value}`.
     pub qualifier: Option<String>,
@@ -366,6 +381,7 @@ impl ResolvedOption {
 
 /// One argument of a `CALL`.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CallArgument {
     pub expr: Expr,
     pub mode: ProcedureArgumentMode,
@@ -376,6 +392,7 @@ pub struct CallArgument {
 
 /// A `CALL` of a stored or system procedure.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CallStmt {
     pub hint_list: Vec<ResolvedOption>,
     /// The system procedure called, such as `BQ.ABORT_SESSION`; `None` for a
@@ -390,6 +407,7 @@ macro_rules! dcl_statement_structs {
     ($($(#[$meta:meta])* $stmt:ident),+ $(,)?) => {$(
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq)]
+        #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
         pub struct $stmt {
             pub hint_list: Vec<ResolvedOption>,
             pub privilege_list: Vec<Privilege>,
@@ -411,6 +429,7 @@ dcl_statement_structs!(
 
 /// A role or privilege a `GRANT` or `REVOKE` names.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct Privilege {
     pub action_type: String,
     pub unit_list: Vec<ObjectUnit>,
@@ -418,12 +437,14 @@ pub struct Privilege {
 
 /// A column or field path a privilege is restricted to.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ObjectUnit {
     pub name_path: Vec<String>,
 }
 
 /// An `EXPORT DATA` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ExportDataStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub option_list: Vec<ResolvedOption>,
@@ -434,6 +455,7 @@ pub struct ExportDataStmt {
 
 /// An `EXPORT MODEL` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct ExportModelStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub model_name_path: Vec<String>,
@@ -442,6 +464,7 @@ pub struct ExportModelStmt {
 
 /// A `LOAD DATA` statement; `base` describes the target table.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct LoadDataStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub insertion_mode: LoadInsertionMode,
@@ -455,6 +478,7 @@ pub struct LoadDataStmt {
 labelled_enum! {
     /// `LOAD DATA INTO` (append) or `LOAD DATA OVERWRITE`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum LoadInsertionMode {
         Into => "INTO",
         Overwrite => "OVERWRITE",
@@ -464,6 +488,7 @@ labelled_enum! {
 
 /// An `ASSERT` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AssertStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub expression: Expr,
@@ -474,6 +499,7 @@ pub struct AssertStmt {
 labelled_enum! {
     /// The read/write mode of a `BEGIN TRANSACTION`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
     pub enum TransactionReadWriteMode {
         #[default]
         ModeUnspecified => "MODE_UNSPECIFIED",
@@ -485,6 +511,7 @@ labelled_enum! {
 
 /// A `BEGIN [TRANSACTION]` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct BeginStmt {
     pub hint_list: Vec<ResolvedOption>,
     pub read_write_mode: TransactionReadWriteMode,
@@ -493,12 +520,14 @@ pub struct BeginStmt {
 
 /// A `COMMIT [TRANSACTION]` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct CommitStmt {
     pub hint_list: Vec<ResolvedOption>,
 }
 
 /// A `ROLLBACK [TRANSACTION]` statement.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct RollbackStmt {
     pub hint_list: Vec<ResolvedOption>,
 }
