@@ -1,6 +1,5 @@
 use super::{Analyzer, ExprContext, Scope};
 use crate::ast;
-use crate::catalog::argument_is_written_back;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -108,7 +107,11 @@ impl Analyzer<'_> {
             unreachable!("CALL argument kinds were checked before expression resolution");
         };
         let variable = written_variable_name(expr);
-        if argument_is_written_back(parameter.mode) && variable.is_none() {
+        let written_back = matches!(
+            parameter.mode,
+            r::ProcedureArgumentMode::Out | r::ProcedureArgumentMode::InOut
+        );
+        if written_back && variable.is_none() {
             return Err(Error::invalid_clause(
                 Some(written.span),
                 "Procedure OUT/INOUT argument must be a variable",

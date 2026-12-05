@@ -1,5 +1,5 @@
 use crate::UserDefinedFunction;
-use crate::resolved::Value;
+use crate::resolved::{ProcedureSignature, Value};
 use crate::types::{Collation, StructField, Type, TypeParameterTree, TypeParameters};
 use std::collections::HashMap;
 use std::fmt;
@@ -76,7 +76,6 @@ named_catalog_object!(Model, SimpleModel, "model");
 named_catalog_object!(Connection, SimpleConnection, "connection");
 
 mod graph;
-mod procedure;
 mod tvf;
 
 pub use graph::{
@@ -85,8 +84,6 @@ pub use graph::{
     InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, PropertyGraph,
     SimplePropertyGraph,
 };
-pub use procedure::Procedure;
-pub(crate) use procedure::argument_is_written_back;
 pub use tvf::{
     SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,
     TableValuedFunctionArgumentKind, TableValuedFunctionOutput, TableValuedFunctionResult,
@@ -443,6 +440,12 @@ pub trait Constant: fmt::Debug + Send + Sync {
     fn is_script_variable(&self) -> bool;
 
     catalog_object_naming!("constant");
+}
+
+pub trait Procedure: fmt::Debug + Send + Sync {
+    fn as_any(&self) -> &dyn std::any::Any;
+    fn name_path(&self) -> &[String];
+    fn signature(&self) -> &ProcedureSignature;
 }
 
 catalog_object_identity!(Constant);
