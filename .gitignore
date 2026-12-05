@@ -1,6 +1,9 @@
 /target
 
-# Local cargo-fuzz run logs
+# cargo-fuzz builds, crash artifacts and run logs
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/coverage/
 /fuzz-*.txt
 
 # Python bytecode.
