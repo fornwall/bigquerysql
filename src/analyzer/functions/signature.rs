@@ -748,6 +748,7 @@ pub(super) enum NoMatch {
     Inline,
     FirstAgainstTheRest(Option<&'static str>),
     InlineOverAnArray(Option<&'static str>),
+    Subscript,
 }
 
 impl Sql {

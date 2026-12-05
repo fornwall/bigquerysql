@@ -23235,6 +23235,12 @@ ERROR: Cannot construct array with element type ARRAY<INT64> because nested arra
 == analyze::subscript_array_struct::a_forced_dominant_field_argument_constrains_its_own_field_set :: SELECT [STRUCT(NULL AS q), STRUCT('x' AS b)]
 ERROR: Array elements of types {STRUCT<q INT64>, STRUCT<b STRING>} do not have a common supertype [at 1:8]
 
+== analyze::subscript_array_struct::an_unsupported_subscript_names_both_types :: SELECT 'abc'[0]
+ERROR: Subscript access using [INT64] is not supported on values of type STRING [at 1:8]
+
+== analyze::subscript_array_struct::a_null_subscript_position_is_named_null :: SELECT 'abc'[NULL]
+ERROR: Subscript access using [NULL] is not supported on values of type STRING [at 1:8]
+
 == analyze::table_name_and_sample::a_dashed_table_name_resolves_as_the_qualified_path_it_spells :: SELECT t.x FROM my-project.ds.t
 QueryStmt
   output_columns:

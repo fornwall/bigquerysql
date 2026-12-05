@@ -4399,7 +4399,7 @@ builtin_functions! {
     InternalSubscript => "$subscript" = Operator {
         constant_expression: NoOptionRefusal,
         safe: Unreachable, script_evaluation: Fold,
-        sql: Sql { operator: true, hide_signatures: true, ..CALL },
+        sql: Sql { operator: true, no_match: NoMatch::Subscript, hide_signatures: true, ..CALL },
         signatures: &[
             sig!([req!(Json), req!(Int64)] -> Json),
             sig!([req!(Json), req!(String)] -> Json),

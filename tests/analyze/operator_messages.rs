@@ -421,18 +421,6 @@ fn the_timestamp_from_unix_family_is_refused_at_its_name() {
 }
 
 #[test]
-fn a_bare_subscript_on_a_scalar_lists_its_argument_types() {
-    assert_eq!(
-        reject("SELECT 'abc'[0]"),
-        (
-            "No matching signature for operator SUBSCRIPT\n  Argument types: STRING, INT64"
-                .to_string(),
-            "[at 1:8]".to_string()
-        )
-    );
-}
-
-#[test]
 fn the_subscript_rejections_keep_upstreams_order_names_and_positions() {
     let cases = [
         (

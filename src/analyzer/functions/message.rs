@@ -339,6 +339,7 @@ pub(super) fn no_matching_signature(
         NoMatch::FirstAgainstTheRest(headline) => {
             first_against_rest(qualifier, headline.unwrap_or(&sql_name), args)
         }
+        NoMatch::Subscript => unsupported_subscript(args),
         NoMatch::InlineOverAnArray(headline) => {
             let name = headline.unwrap_or(&sql_name);
             let mut message =
@@ -415,6 +416,19 @@ fn interval_call(qualifier: &str, sql_name: &str, args: &[r::Expr], interval_at:
         "No matching signature for {qualifier} {sql_name} for argument types: {}",
         texts.join(", ")
     )
+}
+
+fn unsupported_subscript(args: &[r::Expr]) -> String {
+    let position = args.get(1).map(argument_user_facing_name);
+    let mut message = format!(
+        "Subscript access using [{}] is not supported",
+        position.unwrap_or_default()
+    );
+    if let Some(base) = args.first() {
+        message.push_str(" on values of type ");
+        message.push_str(&argument_user_facing_name(base));
+    }
+    message
 }
 
 fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
