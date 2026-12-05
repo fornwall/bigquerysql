@@ -1,9 +1,13 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_service_replies, assert_well_formed, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_product_restrictions, assert_replies_against, assert_replies_with,
+    assert_service_replies, catalog, err, resolved,
 };
-use bigquerysql::Error;
-use bigquerysql::analyze;
-use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
+use bigquerysql::{
+    AnalysisKind, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
+};
+
+const NO_THRESHOLD_SOURCE: &str = "SELECT WITH AGGREGATION_THRESHOLD must query at least one \
+    table with privacy policy or specify threshold and privacy_unit_column options.";
 
 #[test]
 fn differential_privacy_select_builds_its_dedicated_scan() {
@@ -112,7 +116,7 @@ fn aggregation_threshold_select_builds_its_dedicated_ordinary_aggregate_scan() {
 }
 
 #[test]
-fn aggregation_threshold_option_and_query_errors_match_bigquery() {
+fn aggregation_threshold_option_and_query_refusals() {
     assert_service_replies(&[
         (
             "SELECT WITH AGGREGATION_THRESHOLD \
@@ -168,34 +172,24 @@ fn aggregation_threshold_option_and_query_errors_match_bigquery() {
         ),
     ]);
 
-    for (sql, want) in [
+    assert_product_restrictions(&[
         (
             "SELECT WITH AGGREGATION_THRESHOLD \
              OPTIONS(max_groups_contributed=2, threshold=1, privacy_unit_column=uid) \
              COUNT(*) FROM (SELECT 1 AS uid)",
-            "Unsupported option for SELECT WITH AGGREGATION_THRESHOLD: \
-             max_groups_contributed",
+            "Unsupported option for SELECT WITH AGGREGATION_THRESHOLD: max_groups_contributed",
         ),
         (
             "SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (SELECT 1 AS uid)",
-            "SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy \
-             or specify threshold and privacy_unit_column options.",
+            NO_THRESHOLD_SOURCE,
         ),
         (
             "SELECT WITH AGGREGATION_THRESHOLD \
              OPTIONS(max_groups_contributed=2, threshold=1, privacy_unit_column=uid) \
              SAFE.SUM(x) FROM (SELECT 1 uid, 2 x)",
-            "Unsupported option for SELECT WITH AGGREGATION_THRESHOLD: \
-             max_groups_contributed",
+            "Unsupported option for SELECT WITH AGGREGATION_THRESHOLD: max_groups_contributed",
         ),
-    ] {
-        let error = err(sql);
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction)
-        );
-        assert_eq!(error.bigquery_string(), want, "{sql}");
-    }
+    ]);
 }
 
 #[test]
@@ -210,45 +204,51 @@ fn aggregation_threshold_may_take_privacy_configuration_from_table_metadata() {
         )
         .with_anonymization_user_id_column("uid"),
     );
-    for sql in [
-        "SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM private",
-        "WITH q AS (SELECT uid FROM private) \
-         SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM q",
-        "WITH q AS (SELECT uid FROM private), r AS (SELECT uid FROM q) \
-         SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM r",
-        "SELECT WITH AGGREGATION_THRESHOLD COUNT(*) \
-         FROM (WITH q AS (SELECT uid FROM private) SELECT uid FROM q)",
-    ] {
-        let stmt = analyze(sql, &private)
-            .expect("table privacy metadata supplies the omitted options")
-            .into_statement();
-        assert_well_formed(sql, &stmt);
-    }
-
-    for sql in [
-        "WITH q AS (SELECT uid FROM private) \
-         SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (SELECT 1 AS uid)",
-        "SELECT WITH AGGREGATION_THRESHOLD COUNT(*) \
-         FROM (WITH q AS (SELECT uid FROM private), r AS (SELECT 1 AS uid) SELECT uid FROM r)",
-    ] {
-        assert_eq!(
-            analyze(sql, &private)
-                .expect_err("an unreferenced WITH entry is not a read of the table")
-                .bigquery_string(),
-            "SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy \
-             policy or specify threshold and privacy_unit_column options.",
-            "{sql}",
-        );
-    }
+    assert_replies_against(
+        &private,
+        &[
+            (
+                "SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM private",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "WITH q AS (SELECT uid FROM private) \
+                 SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM q",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "WITH q AS (SELECT uid FROM private), r AS (SELECT uid FROM q) \
+                 SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM r",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "SELECT WITH AGGREGATION_THRESHOLD COUNT(*) \
+                 FROM (WITH q AS (SELECT uid FROM private) SELECT uid FROM q)",
+                ACCEPTED_OUTRIGHT,
+            ),
+            // An unreferenced WITH entry is not a read of the table.
+            (
+                "WITH q AS (SELECT uid FROM private) \
+                 SELECT WITH AGGREGATION_THRESHOLD COUNT(*) FROM (SELECT 1 AS uid)",
+                NO_THRESHOLD_SOURCE,
+            ),
+            (
+                "SELECT WITH AGGREGATION_THRESHOLD COUNT(*) \
+                 FROM (WITH q AS (SELECT uid FROM private), r AS (SELECT 1 AS uid) SELECT uid FROM r)",
+                NO_THRESHOLD_SOURCE,
+            ),
+        ],
+        Error::bigquery_string,
+    );
 }
 
 #[test]
 fn select_with_privacy_kinds_and_shape_are_checked() {
-    assert_eq!(
-        err("SELECT WITH anonymization x FROM t").bigquery_string(),
+    assert_service_replies(&[(
+        "SELECT WITH anonymization x FROM t",
         "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
          AGGREGATION_THRESHOLD but got: anonymization at [1:13]",
-    );
+    )]);
     assert_eq!(
         err("SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) x FROM t").analysis_kind(),
         Some(AnalysisKind::InvalidClause),
@@ -280,33 +280,30 @@ fn differential_privacy_enum_options_resolve() {
 
 #[test]
 fn dp_no_matching_signature_calls_every_aggregate_an_operator() {
-    assert_eq!(
-        err("SELECT WITH DIFFERENTIAL_PRIVACY PERCENTILE_CONT(label, 0.5) FROM t")
-            .bigquery_string(),
-        "No matching signature for aggregate operator PERCENTILE_CONT in \
-         DIFFERENTIAL_PRIVACY context for argument types: STRING, FLOAT64\n  \
-         Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => \
-         STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64\n    \
-         Argument 1: Unable to coerce type STRING to expected type FLOAT64 at [1:34]",
-        "the service's wording (dry run, 2026-07-31): every DP aggregate is an \
-         `aggregate operator` there, not only COUNT(*)",
-    );
-    assert_eq!(
-        err("SELECT WITH DIFFERENTIAL_PRIVACY SUM('x') FROM t").bigquery_string(),
-        "No matching signature for aggregate operator SUM in DIFFERENTIAL_PRIVACY \
-         context for argument types: STRING\n  \
-         Signature: SUM(INT64, [contribution_bounds_per_group => \
-         STRUCT<INT64, INT64>]) -> INT64\n    \
-         Argument 1: Unable to coerce type STRING to expected type INT64\n  \
-         Signature: SUM(FLOAT64, [contribution_bounds_per_group => \
-         STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64\n    \
-         Argument 1: Unable to coerce type STRING to expected type FLOAT64\n  \
-         Signature: SUM(NUMERIC, [contribution_bounds_per_group => \
-         STRUCT<NUMERIC, NUMERIC>]) -> NUMERIC\n    \
-         Argument 1: Unable to coerce type STRING to expected type NUMERIC at [1:34]",
-        "the service's listing (dry run, 2026-07-31) also proves no UINT64 overload \
-         is exposed",
-    );
+    assert_service_replies(&[
+        (
+            "SELECT WITH DIFFERENTIAL_PRIVACY PERCENTILE_CONT(label, 0.5) FROM t",
+            "No matching signature for aggregate operator PERCENTILE_CONT in \
+             DIFFERENTIAL_PRIVACY context for argument types: STRING, FLOAT64\n  \
+             Signature: PERCENTILE_CONT(FLOAT64, FLOAT64, [contribution_bounds_per_row => \
+             STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64\n    \
+             Argument 1: Unable to coerce type STRING to expected type FLOAT64 at [1:34]",
+        ),
+        (
+            "SELECT WITH DIFFERENTIAL_PRIVACY SUM('x') FROM t",
+            "No matching signature for aggregate operator SUM in DIFFERENTIAL_PRIVACY \
+             context for argument types: STRING\n  \
+             Signature: SUM(INT64, [contribution_bounds_per_group => \
+             STRUCT<INT64, INT64>]) -> INT64\n    \
+             Argument 1: Unable to coerce type STRING to expected type INT64\n  \
+             Signature: SUM(FLOAT64, [contribution_bounds_per_group => \
+             STRUCT<FLOAT64, FLOAT64>]) -> FLOAT64\n    \
+             Argument 1: Unable to coerce type STRING to expected type FLOAT64\n  \
+             Signature: SUM(NUMERIC, [contribution_bounds_per_group => \
+             STRUCT<NUMERIC, NUMERIC>]) -> NUMERIC\n    \
+             Argument 1: Unable to coerce type STRING to expected type NUMERIC at [1:34]",
+        ),
+    ]);
 }
 
 const DP_OPTIONS: &str = "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, \
@@ -320,7 +317,6 @@ fn assert_dp_calls_reply(cases: &[(&str, &str)]) {
         .iter()
         .map(|(call, reply)| (format!("{DP_OPTIONS} {call} {DP_INPUT}"), *reply))
         .collect();
-    // real_bigquery dry runs, 2026-10-14
     assert_service_replies(&cases);
 }
 
@@ -395,7 +391,7 @@ fn dp_aggregates_bind_named_arguments_through_the_shared_binder() {
 }
 
 #[test]
-fn dp_count_sum_and_avg_bind_names_against_bigquerys_report_signatures_too() {
+fn dp_aggregates_bind_names_against_report_signatures() {
     assert_dp_calls_reply(&[
         (
             "COUNT(uid, report_format => 'JSON', report_format => 'JSON')",
@@ -428,7 +424,7 @@ fn dp_count_sum_and_avg_bind_names_against_bigquerys_report_signatures_too() {
              Named argument `report_format` does not exist in signature at [1:118]",
         ),
     ]);
-    // real_bigquery dry runs: a report signature binds names but never resolves a call
+    // A report signature binds names but never resolves a call.
     assert_service_replies(&[
         (
             "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, \
@@ -454,7 +450,7 @@ fn dp_count_sum_and_avg_bind_names_against_bigquerys_report_signatures_too() {
 }
 
 #[test]
-fn only_a_listing_that_refuses_report_format_on_every_signature_is_the_report_format_refusal() {
+fn a_report_format_refusal_needs_every_signature_to_refuse() {
     for (call, is_the_refusal) in [
         ("COUNT(*, report_format => 'JSON')", true),
         ("COUNT(uid, report_format => 'PROTO')", true),
@@ -541,7 +537,7 @@ fn dp_count_lists_its_argument_as_the_second_template() {
 }
 
 #[test]
-fn dp_contribution_bounds_must_be_a_literal_or_query_parameter_once_a_signature_matches() {
+fn a_dp_contribution_bound_must_be_a_literal_or_parameter() {
     assert_dp_calls_reply(&[
         (
             "COUNT(uid, contribution_bounds_per_group => (0, uid))",
@@ -567,7 +563,7 @@ fn dp_contribution_bounds_must_be_a_literal_or_query_parameter_once_a_signature_
 }
 
 #[test]
-fn dp_contribution_bounds_coerce_field_by_field_to_the_signatures_struct() {
+fn dp_contribution_bounds_coerce_field_by_field() {
     let avg_bound_is_not_a_literal = "Argument 'contribution_bounds_per_group' to AVG must be \
                                       a literal or query parameter at [1:125]";
     assert_dp_calls_reply(&[
@@ -608,7 +604,7 @@ fn dp_contribution_bounds_coerce_field_by_field_to_the_signatures_struct() {
 }
 
 #[test]
-fn a_coerced_dp_bound_becomes_a_float64_pair_literal_and_the_call_returns_float64() {
+fn a_coerced_dp_bound_is_a_float64_pair_literal() {
     for (call, coerced_call) in [
         (
             "AVG(uid, contribution_bounds_per_group => (0,100))",
@@ -631,12 +627,7 @@ fn a_coerced_dp_bound_becomes_a_float64_pair_literal_and_the_call_returns_float6
         ),
     ] {
         let dump = resolved(&format!("{DP_OPTIONS} {call} {DP_INPUT}"));
-        assert!(
-            dump.contains(coerced_call),
-            "real_bigquery's dry-run schema (2026-10-14) types `{call}` FLOAT, so the FLOAT64 \
-             signature matched and the bound must be converted to its STRUCT<FLOAT64, \
-             FLOAT64>:\n{dump}",
-        );
+        assert!(dump.contains(coerced_call), "for `{call}`:\n{dump}",);
     }
 }
 
@@ -664,9 +655,8 @@ fn a_dp_aggregate_refuses_argument_modifiers_as_an_aggregate_operator() {
             "Aggregate operator SUM does not support HAVING in arguments at [1:126]",
         ),
     ]);
-    // real_bigquery dry runs: every DP aggregate is a `$differential_privacy_*` operator, so its
-    // modifier refusals say `Aggregate operator` where an ordinary aggregate says `Aggregate
-    // function`
+    // Every DP aggregate is a `$differential_privacy_*` operator, so its modifier refusals say
+    // `Aggregate operator` where an ordinary aggregate says `Aggregate function`.
     assert_service_replies(&[
         (
             format!("{DP_OPTIONS} COUNT(DISTINCT uid) FROM UNNEST([STRUCT(1 AS uid)])"),
@@ -711,7 +701,7 @@ fn dp_argument_values_resolve_before_their_names_are_bound() {
 }
 
 #[test]
-fn bigquery_hides_upstreams_dp_var_pop_stddev_pop_approx_quantiles_and_approx_count_distinct() {
+fn dp_var_pop_stddev_pop_and_approx_aggregates_are_not_found() {
     for (call, dp_name) in [
         ("VAR_POP(x)", "$differential_privacy_var_pop"),
         ("STDDEV_POP(x)", "$differential_privacy_stddev_pop"),
@@ -728,8 +718,7 @@ fn bigquery_hides_upstreams_dp_var_pop_stddev_pop_approx_quantiles_and_approx_co
         assert_eq!(
             error.bigquery_string(),
             format!("Function not found: `{dp_name}` at [1:34]"),
-            "the live service maps {call} to {dp_name} under WITH DIFFERENTIAL_PRIVACY and then \
-             fails the catalog lookup (dry runs, 2026-07-31)",
+            "for `{call}`",
         );
         assert_eq!(error.analysis_kind(), Some(AnalysisKind::NameNotFound));
         assert!(
@@ -748,14 +737,14 @@ fn bigquery_hides_upstreams_dp_var_pop_stddev_pop_approx_quantiles_and_approx_co
 }
 
 #[test]
-fn a_privacy_option_value_coerces_or_is_rejected_like_bigquery() {
-    let dp = |option: &str| {
+fn a_privacy_option_value_coerces_to_the_option_type() {
+    let dp = |options: &str| {
         format!(
-            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS({option}) COUNT(x) \
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS({options}) COUNT(x) \
              FROM (SELECT 1 AS id, 2 AS x)"
         )
     };
-    for (options, want) in [
+    let cases: Vec<_> = [
         (
             "epsilon=CONCAT('a','b'), delta=1e-5, privacy_unit_column=id",
             "Differential privacy option epsilon value has type STRING which cannot be coerced \
@@ -795,76 +784,67 @@ fn a_privacy_option_value_coerces_or_is_rejected_like_bigquery() {
              cannot be coerced to expected type \
              DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:116]",
         ),
-    ] {
-        let sql = dp(options);
-        assert_eq!(err(&sql).bigquery_string(), want, "{sql}");
-    }
-
-    let at = "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=CONCAT('a','b'), \
-              privacy_unit_column=id) COUNT(x) FROM (SELECT 1 AS id, 2 AS x)";
-    assert_eq!(
-        err(at).bigquery_string(),
-        "Aggregation threshold option threshold value has type STRING which cannot be coerced to \
-         expected type INT64 at [1:53]",
-    );
-
-    for options in [
-        "epsilon=1, delta=1e-5, privacy_unit_column=id",
-        "epsilon=NUMERIC '1', delta=1e-5, privacy_unit_column=id",
-        "epsilon=CAST(1 AS NUMERIC), delta=1e-5, privacy_unit_column=id",
-        "epsilon=1.0, delta=1e-5, privacy_unit_column=id, \
-         group_selection_strategy=LAPLACE_THRESHOLD",
-        "epsilon=1.0, delta=1e-5, privacy_unit_column=id, \
-         group_selection_strategy='LAPLACE_THRESHOLD'",
-    ] {
-        let sql = dp(options);
-        assert!(
-            resolved(&sql).contains("DifferentialPrivacyAggregateScan"),
-            "the service accepts this outright: {sql}",
-        );
-    }
-    assert!(
-        resolved(
+        ("epsilon=1, delta=1e-5, privacy_unit_column=id", ACCEPTED_OUTRIGHT),
+        (
+            "epsilon=NUMERIC '1', delta=1e-5, privacy_unit_column=id",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "epsilon=CAST(1 AS NUMERIC), delta=1e-5, privacy_unit_column=id",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "epsilon=1.0, delta=1e-5, privacy_unit_column=id, \
+             group_selection_strategy=LAPLACE_THRESHOLD",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "epsilon=1.0, delta=1e-5, privacy_unit_column=id, \
+             group_selection_strategy='LAPLACE_THRESHOLD'",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]
+    .into_iter()
+    .map(|(options, reply)| (dp(options), reply))
+    .collect();
+    assert_service_replies(&cases);
+    assert_service_replies(&[
+        (
+            "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=CONCAT('a','b'), \
+             privacy_unit_column=id) COUNT(x) FROM (SELECT 1 AS id, 2 AS x)",
+            "Aggregation threshold option threshold value has type STRING which cannot be \
+             coerced to expected type INT64 at [1:53]",
+        ),
+        (
             "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=10, privacy_unit_column=id) \
-             COUNT(x) FROM (SELECT 1 AS id, 2 AS x)"
-        )
-        .contains("AggregationThresholdAggregateScan"),
-    );
+             COUNT(x) FROM (SELECT 1 AS id, 2 AS x)",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 #[test]
 fn a_privacy_option_accepts_the_compound_assignment_operators() {
-    assert!(
-        resolved(
+    assert_service_replies(&[
+        (
             "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold += 10, privacy_unit_column = id) \
-             COUNT(*) AS c FROM (SELECT 1 AS id, 2 AS x)"
-        )
-        .contains("AggregationThresholdAggregateScan"),
-        "the live service accepts `+=` here outright — `SELECT WITH AGGREGATION_THRESHOLD \
-         OPTIONS(threshold += 10, privacy_unit_column = id) COUNT(*) AS c FROM sq_scratch.pk_t`, \
-         dry run 2026-07-31 against bigquerytest-503519, answered with no error at all.",
-    );
-
-    assert!(
-        resolved(
-            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon += 1, delta = 1e-5, \
-             privacy_unit_column = id) COUNT(*) AS c FROM (SELECT 1 AS id, 2 AS x)"
-        )
-        .contains("epsilon+= Literal(Float64(1.0)) [FLOAT64]"),
-        "`+=` must get past option resolution on the differential-privacy list too, and the value \
-         must still be the coerced FLOAT64",
-    );
-    assert_eq!(
-        err(
+             COUNT(*) AS c FROM (SELECT 1 AS id, 2 AS x)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
             "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon += 1) COUNT(*) AS c \
-             FROM (SELECT 1 AS id, 2 AS x)"
-        )
-        .bigquery_string(),
-        "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy unit \
-         column at [1:1]",
-        "the service answered `SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon += 1) COUNT(*) AS \
-         c FROM sq_scratch.pk_t` with this sentence (dry run 2026-07-31): option resolution \
-         accepted `+=` and the missing privacy unit column is refused after it",
+             FROM (SELECT 1 AS id, 2 AS x)",
+            "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy \
+             unit column at [1:1]",
+        ),
+    ]);
+    let tree = resolved(
+        "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon += 1, delta = 1e-5, \
+         privacy_unit_column = id) COUNT(*) AS c FROM (SELECT 1 AS id, 2 AS x)",
+    );
+    assert!(
+        tree.contains("epsilon+= Literal(Float64(1.0)) [FLOAT64]"),
+        "{tree}"
     );
 }
 
@@ -872,35 +852,25 @@ fn a_privacy_option_accepts_the_compound_assignment_operators() {
 fn the_default_assignment_operator_keeps_printing_its_own_spelling() {
     assert!(
         resolved("ALTER TABLE t SET OPTIONS(description = 'x')")
-            .contains("description := Literal(String(\"x\")) [STRING]"),
-        "the default operator must keep printing `:=` and must never grow a spelling of its own, \
-         which is why `compound_label` returns `Option` rather than a total `&str`",
+            .contains("description := Literal(String(\"x\")) [STRING]")
     );
 }
 
 #[test]
-fn bigquery_refuses_the_differential_privacy_options_it_has_not_enabled() {
+fn only_the_enabled_dp_options_are_accepted() {
     let dp = |option: &str| {
         format!(
             "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, \
              privacy_unit_column=event_id{option}) COUNT(x) FROM (SELECT 1 AS event_id, 2 AS x)"
         )
     };
-    for accepted in [
-        "",
-        ", max_groups_contributed=3",
-        ", group_selection_strategy=LAPLACE_THRESHOLD",
-    ] {
-        let sql = dp(accepted);
-        assert!(
-            bigquerysql::analyze(&sql, &super::catalog()).is_ok(),
-            "the options BigQuery has enabled: epsilon, delta, privacy_unit_column, \
-             max_groups_contributed, and group_selection_strategy=LAPLACE_THRESHOLD. Dry runs \
-             against bigquerytest-503519, 2026-08-21, over `sq_scratch.x02_events_2023`; the \
-             option list here is that statement's byte for byte.\n{sql}",
-        );
-    }
-    for (option, want) in [
+    let cases: Vec<_> = [
+        ("", ACCEPTED_OUTRIGHT),
+        (", max_groups_contributed=3", ACCEPTED_OUTRIGHT),
+        (
+            ", group_selection_strategy=LAPLACE_THRESHOLD",
+            ACCEPTED_OUTRIGHT,
+        ),
         (
             ", max_rows_contributed=3",
             "max_rows_contributed is not supported at [1:41]",
@@ -922,165 +892,131 @@ fn bigquery_refuses_the_differential_privacy_options_it_has_not_enabled() {
             ", kappa=3",
             "Unknown differential privacy option: kappa at [1:97]",
         ),
-    ] {
-        assert_eq!(
-            err(&dp(option)).bigquery_string(),
-            want,
-            "measured on the same 2026-08-21 sweep, each option re-asked first in the list to \
-             establish which position its rule reports: [1:41] and [1:1] did not move, so they \
-             are the option list and the statement, while the last two followed the option's \
-             own name (97 became 42).\n{option}",
-        );
-    }
+    ]
+    .into_iter()
+    .map(|(option, reply)| (dp(option), reply))
+    .collect();
+    assert_service_replies(&cases);
 }
 
 #[test]
-fn a_privacy_option_value_must_be_a_literal_where_bigquery_ranks_that_rule() {
-    const FROM: &str = "FROM (SELECT 1 AS i)";
-    for (sql, answered) in [
+fn a_privacy_option_value_must_be_a_literal() {
+    assert_service_replies(&[
         (
-            format!(
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = \
-                 1e-5, privacy_unit_column = i) COUNT(*) {FROM}"
-            ),
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = 1e-5, \
+             privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
             "Differential privacy option epsilon must be a literal.",
         ),
         (
-            format!(
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1 + 1, delta = 1e-5, \
-                 privacy_unit_column = i) COUNT(*) {FROM}"
-            ),
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1 + 1, delta = 1e-5, \
+             privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
             "Differential privacy option epsilon must be a literal.",
         ),
         (
-            format!(
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = IF(TRUE, 1e-5, 1e-6), epsilon = \
-                 IF(TRUE, 1.0, 2.0), privacy_unit_column = i) COUNT(*) {FROM}"
-            ),
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(delta = IF(TRUE, 1e-5, 1e-6), epsilon = \
+             IF(TRUE, 1.0, 2.0), privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
             "Differential privacy option delta must be a literal.",
         ),
         (
-            format!(
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = \
-                 1e-5, privacy_unit_column = i) COUNT(*), SAFE.SUM(i) {FROM}"
-            ),
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = 1e-5, \
+             privacy_unit_column = i) COUNT(*), SAFE.SUM(i) FROM (SELECT 1 AS i)",
             "Differential privacy option epsilon must be a literal.",
         ),
         (
-            format!(
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = \
-                 1e-5) COUNT(*) {FROM}"
-            ),
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = IF(TRUE, 1.0, 2.0), delta = 1e-5) \
+             COUNT(*) FROM (SELECT 1 AS i)",
             "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy \
              unit column at [1:1]",
         ),
         (
-            format!(
-                "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3), \
-                 privacy_unit_column = i) COUNT(*) {FROM}"
-            ),
+            "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3), \
+             privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
             "Aggregation threshold option must be an INT64 literal.",
         ),
         (
-            format!(
-                "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3)) COUNT(*) \
-                 {FROM}"
-            ),
+            "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3)) COUNT(*) \
+             FROM (SELECT 1 AS i)",
             "Aggregation threshold option must be an INT64 literal.",
         ),
         (
-            format!(
-                "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3), \
-                 max_groups_contributed = 1, privacy_unit_column = i) COUNT(*) {FROM}"
-            ),
+            "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = IF(TRUE, 2, 3), \
+             max_groups_contributed = 1, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
             "Aggregation threshold option must be an INT64 literal.",
         ),
         (
-            format!(
-                "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 2, max_groups_contributed = \
-                 IF(TRUE, 1, 2), privacy_unit_column = i) COUNT(*) {FROM}"
-            ),
+            "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = 2, max_groups_contributed = \
+             IF(TRUE, 1, 2), privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
             "Unsupported option for SELECT WITH AGGREGATION_THRESHOLD: max_groups_contributed",
         ),
         (
-            format!(
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1.0, delta = 1e-5, \
-                 max_groups_contributed = IF(TRUE, 1, 2), privacy_unit_column = i) COUNT(*) \
-                 {FROM}"
-            ),
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1.0, delta = 1e-5, \
+             max_groups_contributed = IF(TRUE, 1, 2), privacy_unit_column = i) COUNT(*) \
+             FROM (SELECT 1 AS i)",
             "Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647 at \
              [1:71]",
         ),
-    ] {
-        assert_eq!(
-            err(&sql).bigquery_string(),
-            answered,
-            "dry run 2026-10-21 against bigquerytest-503519 with sq_scratch.chf_base for the \
-             source: `{sql}`",
-        );
-    }
-    for sql in [
-        format!(
+        (
             "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST('1' AS FLOAT64), delta = \
-             1e-5, privacy_unit_column = i) COUNT(*) {FROM}"
+             1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
+            ACCEPTED_OUTRIGHT,
         ),
-        format!(
+        (
             "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = (1.0), delta = CAST(CAST(1e-5 \
-             AS FLOAT64) AS FLOAT64), privacy_unit_column = i) COUNT(*) {FROM}"
+             AS FLOAT64) AS FLOAT64), privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
+            ACCEPTED_OUTRIGHT,
         ),
-        format!(
+        (
             "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1, delta = 1e-5, \
              privacy_unit_column = i, group_selection_strategy = LAPLACE_THRESHOLD) COUNT(*) \
-             {FROM}"
+             FROM (SELECT 1 AS i)",
+            ACCEPTED_OUTRIGHT,
         ),
-        format!(
+        (
             "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = CAST('2' AS INT64), \
-             privacy_unit_column = i) COUNT(*) {FROM}"
+             privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
+            ACCEPTED_OUTRIGHT,
         ),
-        format!(
+        (
             "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = (2), privacy_unit_column = i) \
-             COUNT(*) {FROM}"
+             COUNT(*) FROM (SELECT 1 AS i)",
+            ACCEPTED_OUTRIGHT,
         ),
-    ] {
-        analyzed(&sql);
-    }
+    ]);
 }
 
 #[test]
 fn a_query_parameter_is_not_a_literal_privacy_option_value() {
-    let options = bigquerysql::AnalyzeOptions::default().with_query_parameters(
-        bigquerysql::QueryParameters::named([("eps", Type::Float64), ("n", Type::Int64)]),
+    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
+        ("eps", Type::Float64),
+        ("n", Type::Int64),
+    ]));
+    assert_replies_with(
+        &catalog(),
+        &options,
+        &[
+            (
+                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = @eps, delta = 1e-5, \
+                 privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
+                "Differential privacy option epsilon must be a literal.",
+            ),
+            (
+                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST(@eps AS FLOAT64), delta = \
+                 1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
+                "Differential privacy option epsilon must be a literal.",
+            ),
+            (
+                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1.0, delta = @eps, \
+                 privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
+                "Differential privacy option delta must be a literal.",
+            ),
+            (
+                "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = @n, privacy_unit_column = i) \
+                 COUNT(*) FROM (SELECT 1 AS i)",
+                "Aggregation threshold option must be an INT64 literal.",
+            ),
+        ],
+        Error::bigquery_string,
     );
-    for (sql, answered) in [
-        (
-            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = @eps, delta = 1e-5, \
-             privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
-            "Differential privacy option epsilon must be a literal.",
-        ),
-        (
-            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = CAST(@eps AS FLOAT64), delta = \
-             1e-5, privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
-            "Differential privacy option epsilon must be a literal.",
-        ),
-        (
-            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1.0, delta = @eps, \
-             privacy_unit_column = i) COUNT(*) FROM (SELECT 1 AS i)",
-            "Differential privacy option delta must be a literal.",
-        ),
-        (
-            "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold = @n, privacy_unit_column = i) \
-             COUNT(*) FROM (SELECT 1 AS i)",
-            "Aggregation threshold option must be an INT64 literal.",
-        ),
-    ] {
-        let error = bigquerysql::analyze_with(sql, &super::catalog(), &options).expect_err(sql);
-        assert_eq!(
-            error.bigquery_string(),
-            answered,
-            "dry run 2026-10-21 against bigquerytest-503519 with sq_scratch.chf_base for the \
-             source and a FLOAT64 @eps = 1.0 or INT64 @n = 2 declared: `{sql}`",
-        );
-    }
 }
 
 fn a_catalog_with_a_privacy_policy_view() -> SimpleCatalog {
@@ -1096,12 +1032,8 @@ fn a_catalog_with_a_privacy_policy_view() -> SimpleCatalog {
         .with_table(SimpleTable::new("t", columns()))
 }
 
-// dry run 2026-10-21 against bigquerytest-503519, over sq_run_dp_policy_opts.dp_v (SELECT 1 AS uid,
-// 2 AS int64, 'a' AS string, with a differential_privacy_policy whose privacy_unit_column is uid)
-// and the plain table sq_run_dp_policy_opts.t, named here without their dataset
-
 #[test]
-fn a_privacy_policy_refuses_every_differential_privacy_option_but_epsilon_and_its_unit_column() {
+fn a_privacy_policy_admits_only_epsilon_and_the_unit_column() {
     let dp = |options: &str| {
         format!("SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS({options}) COUNT(*) AS c FROM dp_v")
     };
@@ -1242,7 +1174,7 @@ fn a_privacy_policy_refuses_every_differential_privacy_option_but_epsilon_and_it
 }
 
 #[test]
-fn a_privacy_policy_refuses_options_after_the_resolver_and_before_the_clauses_aggregate_rules() {
+fn a_policy_option_refusal_follows_resolution() {
     let dp = |rest: &str| format!("SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS({rest} FROM dp_v");
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
@@ -1317,12 +1249,8 @@ fn a_privacy_policy_refuses_options_after_the_resolver_and_before_the_clauses_ag
     );
 }
 
-// dry run 2026-10-21 against bigquerytest-503519 with defaultDataset sq_run_dp_followups, whose t
-// and dp_v have this catalog's columns, dp_v being a view with a differential_privacy_policy whose
-// privacy_unit_column is uid
-
 #[test]
-fn the_option_list_and_option_value_refusals_answer_after_resolution_in_bigquerys_order() {
+fn dp_option_refusals_follow_resolution_in_a_fixed_order() {
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
@@ -1524,7 +1452,7 @@ fn the_option_list_and_option_value_refusals_answer_after_resolution_in_bigquery
 }
 
 #[test]
-fn the_option_refusals_rank_after_with_recursive_nesting_and_ahead_of_sampling_and_view_columns() {
+fn dp_option_refusals_rank_against_nesting_and_sampling() {
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
@@ -1625,7 +1553,7 @@ fn the_option_refusals_rank_after_with_recursive_nesting_and_ahead_of_sampling_a
 }
 
 #[test]
-fn a_stored_view_or_function_body_defers_the_differential_privacy_literal_rule() {
+fn a_stored_body_defers_the_dp_literal_rule() {
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
@@ -1680,7 +1608,7 @@ fn a_stored_view_or_function_body_defers_the_differential_privacy_literal_rule()
 }
 
 #[test]
-fn epsilon_delta_and_the_contribution_bound_are_checked_in_written_order_after_the_clause() {
+fn epsilon_delta_and_bound_are_checked_in_written_order() {
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
@@ -2038,12 +1966,8 @@ fn epsilon_delta_and_the_contribution_bound_are_checked_in_written_order_after_t
     );
 }
 
-// dry run 2026-10-21 against bigquerytest-503519 with defaultDataset sq_run_dp_followups2, whose t
-// and dp_v have this catalog's columns, dp_v being a view with a differential_privacy_policy whose
-// privacy_unit_column is uid
-
 #[test]
-fn the_option_list_refusals_answer_once_the_clauses_own_select_block_resolves() {
+fn dp_option_list_refusals_follow_the_select_block() {
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
@@ -2161,7 +2085,7 @@ fn the_option_list_refusals_answer_once_the_clauses_own_select_block_resolves() 
 }
 
 #[test]
-fn the_policy_then_the_value_refusals_answer_ahead_of_every_post_resolver_rule() {
+fn policy_then_value_refusals_precede_post_resolver_rules() {
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
@@ -2313,7 +2237,7 @@ fn the_policy_then_the_value_refusals_answer_ahead_of_every_post_resolver_rule()
 }
 
 #[test]
-fn a_cast_that_does_not_fold_is_not_a_literal_privacy_option_value() {
+fn an_unfoldable_cast_is_not_a_literal_privacy_option() {
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
@@ -2338,7 +2262,7 @@ fn a_cast_that_does_not_fold_is_not_a_literal_privacy_option_value() {
 }
 
 #[test]
-fn an_outer_privacy_clause_over_a_nested_privacy_aggregate_reads_plain_data() {
+fn a_nested_privacy_aggregate_is_plain_data_to_the_outer_clause() {
     let over = |input: &str| {
         format!(
             "(SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon = 1{input}) COUNT(*) AS uid FROM "
@@ -2351,9 +2275,6 @@ fn an_outer_privacy_clause_over_a_nested_privacy_aggregate_reads_plain_data() {
     );
     let unit_column = "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified \
                        privacy unit column at [1:1]";
-    // dry run 2026-10-21 against bigquerytest-503519: over a nested clause reading
-    // sq_run_rvw_dpopt.pv, a view of dp_v's shape and policy named here without its dataset, and
-    // over a nested clause reading no table
     super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
