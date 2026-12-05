@@ -1,7 +1,8 @@
-use super::analyzed;
+use super::{analyzed, assert_resolves};
 use bigquerysql::Type;
 use bigquerysql::resolved::{
     self as r,
+    validate::ViolationKind,
     visit::{Node, NodeMut, Visitable, VisitableMut},
 };
 use std::sync::{
@@ -9,15 +10,50 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+/// Rewrites the one multi-level aggregate call `sql` resolves to and expects `expected` from the
+/// validator.
+#[track_caller]
+fn assert_mutation_violates(
+    sql: &str,
+    expected: ViolationKind,
+    mutate: impl Fn(&mut r::AggregateCall),
+) {
+    let mut statement = analyzed(sql);
+    let mut changed = 0;
+    statement.for_each_node_mut(|node| {
+        if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
+            && call.multi_level.is_some()
+        {
+            mutate(call);
+            changed += 1;
+        }
+    });
+    assert_eq!(changed, 1, "for `{sql}`");
+    let violations = r::validate::validate(&statement);
+    assert!(
+        violations
+            .iter()
+            .any(|violation| violation.kind == expected),
+        "for `{sql}`: {violations:?}"
+    );
+}
+
+fn grouping(call: &mut r::AggregateCall) -> &mut r::AggregateGrouping {
+    call.multi_level
+        .as_deref_mut()
+        .expect("a multi-level aggregate")
+}
+
 #[test]
 fn multi_level_aggregate_arguments_see_only_grouped_outputs() {
-    let mut statement = analyzed("SELECT SUM(SUM(x) GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x");
-    let input = statement
+    let sql = "SELECT SUM(SUM(x) GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x";
+    let input = analyzed(sql)
         .descendants()
         .find_map(|node| match node {
-            Node::Expr(r::Expr::AggregateFunctionCall(call)) if call.multi_level.is_some() => {
-                let grouping = call.multi_level.as_ref().unwrap();
-                let r::Expr::AggregateFunctionCall(inner) = &grouping.aggregate_list[0].expr else {
+            Node::Expr(r::Expr::AggregateFunctionCall(call)) => {
+                let r::Expr::AggregateFunctionCall(inner) =
+                    &call.multi_level.as_ref()?.aggregate_list[0].expr
+                else {
                     unreachable!()
                 };
                 Some(inner.args[0].clone())
@@ -25,189 +61,116 @@ fn multi_level_aggregate_arguments_see_only_grouped_outputs() {
             _ => None,
         })
         .unwrap();
-    let mut changed = 0;
-    statement.for_each_node_mut(|node| {
-        if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
-            && call.multi_level.is_some()
-        {
-            call.args[0] = input.clone();
-            changed += 1;
-        }
+    assert_mutation_violates(sql, ViolationKind::ColumnNotVisible, |call| {
+        call.args[0] = input.clone();
     });
-    assert_eq!(changed, 1);
-    let violations = r::validate::validate(&statement);
-    assert!(
-        violations
-            .iter()
-            .any(|violation| violation.kind == r::validate::ViolationKind::ColumnNotVisible),
-        "{violations:?}"
+}
+
+#[test]
+fn a_having_multi_level_aggregate_reads_select_aliases() {
+    assert_resolves(
+        &["SELECT x FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) GROUP BY x \
+         HAVING SUM(y + x + AVG(x) GROUP BY y) > 10"],
     );
 }
 
 #[test]
-fn multi_level_aggregate_in_having_rewrites_select_aliases_to_local_group_outputs() {
-    analyzed(
-        "SELECT x FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) GROUP BY x HAVING SUM(y + x + AVG(x) GROUP BY y) > 10",
-    );
-}
-
-#[test]
-fn multi_level_aggregate_grouping_keys_cannot_read_nested_aggregate_outputs() {
-    let mut statement = analyzed("SELECT SUM(SUM(x) GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x");
-    let mut changed = 0;
-    statement.for_each_node_mut(|node| {
-        if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
-            && let Some(grouping) = &mut call.multi_level
-        {
+fn multi_level_grouping_keys_cannot_read_aggregate_outputs() {
+    assert_mutation_violates(
+        "SELECT SUM(SUM(x) GROUP BY MOD(x,2)) FROM UNNEST([1,2]) x",
+        ViolationKind::ColumnNotVisible,
+        |call| {
+            let grouping = grouping(call);
             grouping.group_by_list[0].expr = r::Expr::ColumnRef {
                 column: grouping.aggregate_list[0].column.clone(),
                 is_correlated: false,
             };
-            changed += 1;
-        }
-    });
-    assert_eq!(changed, 1);
-    let violations = r::validate::validate(&statement);
-    assert!(
-        violations
-            .iter()
-            .any(|violation| violation.kind == r::validate::ViolationKind::ColumnNotVisible),
-        "{violations:?}"
+        },
     );
 }
 
 #[test]
-fn multi_level_aggregate_having_requires_boolean_grouped_expressions() {
-    let sql =
-        "CREATE VIEW v AS SELECT SUM(SUM(x) GROUP BY x HAVING SUM(x)>0) AS y FROM UNNEST([1,2]) x";
+fn multi_level_having_must_be_a_grouped_bool() {
     for (ty, expected) in [
-        (Type::Int64, r::validate::ViolationKind::TypeMismatch),
-        (Type::Bool, r::validate::ViolationKind::ColumnNotVisible),
+        (Type::Int64, ViolationKind::TypeMismatch),
+        (Type::Bool, ViolationKind::ColumnNotVisible),
     ] {
-        let mut statement = analyzed(sql);
-        let mut changed = 0;
-        statement.for_each_node_mut(|node| {
-            if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
-                && let Some(grouping) = &mut call.multi_level
-            {
-                grouping.having_expr = Some(Box::new(r::Expr::ColumnRef {
+        assert_mutation_violates(
+            "CREATE VIEW v AS SELECT SUM(SUM(x) GROUP BY x HAVING SUM(x)>0) AS y \
+             FROM UNNEST([1,2]) x",
+            expected,
+            |call| {
+                grouping(call).having_expr = Some(Box::new(r::Expr::ColumnRef {
                     column: r::ResolvedColumn::new(1000, "missing", "predicate", ty.clone()),
                     is_correlated: false,
                 }));
-                changed += 1;
-            }
-        });
-        assert_eq!(changed, 1);
-        let violations = r::validate::validate(&statement);
-        assert!(
-            violations
-                .iter()
-                .any(|violation| violation.kind == expected),
-            "{violations:?}"
+            },
         );
     }
 }
 
 #[test]
-fn multi_level_aggregate_requires_grouping_keys_and_excludes_having_max_min() {
-    for clear_keys in [true, false] {
-        let mut statement = analyzed("SELECT SUM(SUM(x) GROUP BY x) FROM UNNEST([1,2]) x");
-        let mut changed = 0;
-        statement.for_each_node_mut(|node| {
-            if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
-                && let Some(grouping) = &mut call.multi_level
-            {
-                if clear_keys {
-                    grouping.group_by_list.clear();
-                } else {
-                    call.having_modifier = Some(Box::new(r::AggregateHavingModifier {
-                        kind: r::AggregateHavingModifierKind::Max,
-                        expr: r::Expr::ColumnRef {
-                            column: grouping.group_by_list[0].column.clone(),
-                            is_correlated: false,
-                        },
-                    }));
-                }
-                changed += 1;
-            }
-        });
-        assert_eq!(changed, 1);
-        let violations = r::validate::validate(&statement);
-        assert!(
-            violations.iter().any(|violation| violation.kind
-                == r::validate::ViolationKind::ContradictoryStatementModifiers),
-            "{violations:?}"
-        );
-    }
+fn a_multi_level_aggregate_needs_keys_and_no_having_max() {
+    const SQL: &str = "SELECT SUM(SUM(x) GROUP BY x) FROM UNNEST([1,2]) x";
+    assert_mutation_violates(
+        SQL,
+        ViolationKind::ContradictoryStatementModifiers,
+        |call| {
+            grouping(call).group_by_list.clear();
+        },
+    );
+    assert_mutation_violates(
+        SQL,
+        ViolationKind::ContradictoryStatementModifiers,
+        |call| {
+            let key = grouping(call).group_by_list[0].column.clone();
+            call.having_modifier = Some(Box::new(r::AggregateHavingModifier {
+                kind: r::AggregateHavingModifierKind::Max,
+                expr: r::Expr::ColumnRef {
+                    column: key,
+                    is_correlated: false,
+                },
+            }));
+        },
+    );
 }
 
 #[test]
-fn multi_level_aggregate_inner_computations_must_be_aggregate_calls() {
-    let mut statement = analyzed("SELECT SUM(SUM(x) GROUP BY x) FROM UNNEST([1,2]) x");
-    let mut changed = 0;
-    statement.for_each_node_mut(|node| {
-        if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
-            && let Some(grouping) = &mut call.multi_level
-        {
-            let nested = &mut grouping.aggregate_list[0];
+fn multi_level_inner_computations_must_be_aggregates() {
+    assert_mutation_violates(
+        "SELECT SUM(SUM(x) GROUP BY x) FROM UNNEST([1,2]) x",
+        ViolationKind::MisplacedAggregate,
+        |call| {
+            let nested = &mut grouping(call).aggregate_list[0];
             let r::Expr::AggregateFunctionCall(inner) = &nested.expr else {
                 unreachable!()
             };
             nested.expr = inner.args[0].clone();
-            changed += 1;
-        }
-    });
-    assert_eq!(changed, 1);
-    let violations = r::validate::validate(&statement);
-    assert!(
-        violations
-            .iter()
-            .any(|violation| violation.kind == r::validate::ViolationKind::MisplacedAggregate),
-        "{violations:?}"
+        },
     );
 }
 
 #[test]
 fn multi_level_aggregate_hints_cannot_read_columns() {
-    let mut statement = analyzed("SELECT SUM(SUM(x) GROUP @{abc=1} BY x) FROM UNNEST([1,2]) x");
-    let mut changed = 0;
-    statement.for_each_node_mut(|node| {
-        if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
-            && let Some(grouping) = &mut call.multi_level
-        {
+    assert_mutation_violates(
+        "SELECT SUM(SUM(x) GROUP @{abc=1} BY x) FROM UNNEST([1,2]) x",
+        ViolationKind::InvalidOption,
+        |call| {
+            let grouping = grouping(call);
             grouping.hint_list[0].value = grouping.group_by_list[0].expr.clone();
-            changed += 1;
-        }
-    });
-    assert_eq!(changed, 1);
-    let violations = r::validate::validate(&statement);
-    assert!(
-        violations
-            .iter()
-            .any(|violation| violation.kind == r::validate::ViolationKind::InvalidOption),
-        "{violations:?}"
+        },
     );
 }
 
 #[test]
-fn multi_level_aggregate_grouping_keys_cannot_contain_aggregate_calls() {
-    let mut statement = analyzed("SELECT SUM(SUM(x) GROUP BY x) FROM UNNEST([1,2]) x");
-    let mut changed = 0;
-    statement.for_each_node_mut(|node| {
-        if let NodeMut::Expr(r::Expr::AggregateFunctionCall(call)) = node
-            && let Some(grouping) = &mut call.multi_level
-        {
+fn multi_level_grouping_keys_cannot_hold_aggregates() {
+    assert_mutation_violates(
+        "SELECT SUM(SUM(x) GROUP BY x) FROM UNNEST([1,2]) x",
+        ViolationKind::MisplacedAggregate,
+        |call| {
+            let grouping = grouping(call);
             grouping.group_by_list[0].expr = grouping.aggregate_list[0].expr.clone();
-            changed += 1;
-        }
-    });
-    assert_eq!(changed, 1);
-    let violations = r::validate::validate(&statement);
-    assert!(
-        violations
-            .iter()
-            .any(|violation| violation.kind == r::validate::ViolationKind::MisplacedAggregate),
-        "{violations:?}"
+        },
     );
 }
 
@@ -283,7 +246,7 @@ fn body_call(function: Arc<BodyFunction>) -> r::Expr {
 }
 
 #[test]
-fn called_function_body_traversals_visit_shared_dependencies_once_per_pass() {
+fn body_traversal_visits_a_shared_dependency_once_per_pass() {
     let leaf = BodyFunction::new("leaf");
     let wrapper = BodyFunction::new("wrapper");
     wrapper
@@ -304,7 +267,7 @@ fn called_function_body_traversals_visit_shared_dependencies_once_per_pass() {
 }
 
 #[test]
-fn called_function_body_traversal_terminates_on_a_cycle() {
+fn body_traversal_terminates_on_a_cycle() {
     let acyclic = BodyFunction::new("acyclic");
     let function = BodyFunction::new("cycle");
     function
@@ -322,7 +285,7 @@ fn called_function_body_traversal_terminates_on_a_cycle() {
 }
 
 #[test]
-fn called_function_body_traversal_checks_nested_aggregate_definitions() {
+fn body_traversal_checks_nested_aggregate_definitions() {
     let definition = analyzed("CREATE AGGREGATE FUNCTION f(x INT64) AS (SUM(x GROUP BY x))");
     let r::Statement::CreateFunction(definition) = definition else {
         unreachable!()
@@ -354,7 +317,7 @@ fn called_function_body_traversal_checks_nested_aggregate_definitions() {
 }
 
 #[test]
-fn called_function_body_traversal_reads_collations_through_scalar_and_aggregate_calls() {
+fn body_traversal_reads_collations_through_called_functions() {
     let definition =
         analyzed("CREATE FUNCTION g() AS (ARRAY_IS_DISTINCT([COLLATE('a', 'und:ci')]))");
     let r::Statement::CreateFunction(definition) = definition else {
@@ -375,8 +338,7 @@ fn called_function_body_traversal_reads_collations_through_scalar_and_aggregate_
         assert_eq!(
             error.message(),
             "Collation is not supported by ARRAY_IS_DISTINCT function.",
-            "`{sql}`: the collation rule reads the body of a called SQL function, aggregate \
-             or not, as BigQuery does in script-dry-run-array-is-distinct.yml"
+            "for `{sql}`"
         );
     }
 }
