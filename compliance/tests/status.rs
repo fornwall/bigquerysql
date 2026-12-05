@@ -28,13 +28,14 @@ fn every_argued_failure_is_counted_in_its_tier() {
     for (tier, divergences) in [(parser::TIER, 0), (analyzer::TIER, 68)] {
         let pinned = status::read(tier).unwrap_or_else(|why| panic!("{why}"));
         let counts = status::counts(&pinned);
-        assert_eq!(counts.divergences, divergences, "{tier}: {counts:?}");
+        assert_eq!(counts.divergences, divergences, "{}: {counts:?}", tier.name);
         for (key, row) in &pinned {
             if row.reason.starts_with(status::DIVERGENCE) {
                 assert!(
                     row.reason.contains(status::MEASURED),
-                    "{tier}: {key} argues a divergence without recording the failure it \
+                    "{}: {key} argues a divergence without recording the failure it \
                      answers, so the argument cannot go stale visibly",
+                    tier.name,
                 );
             }
         }

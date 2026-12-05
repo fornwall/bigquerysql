@@ -64,10 +64,10 @@ fn run() -> Result<ExitCode, String> {
             (analyzer::TIER, &analyzer_view, &analyzer_diff),
         ] {
             status::write(tier, rewritten)
-                .map_err(|e| format!("could not write {}: {e}", status::path(tier).display()))?;
+                .map_err(|e| format!("could not write {}: {e}", tier.path().display()))?;
             println!(
                 "\n{} rewritten\n{}",
-                status::path(tier).display(),
+                tier.path().display(),
                 diff.regeneration_summary(tier),
             );
         }

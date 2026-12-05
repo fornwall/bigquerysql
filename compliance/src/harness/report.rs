@@ -276,13 +276,18 @@ fn a_long_list_is_truncated_and_says_how_many_it_dropped() {
     assert_eq!(out, "  - 0\n  - 1\n");
 }
 
-/// Fails when a committed file is not byte for byte the one `--update` writes,
-/// naming the first line where they part.
-pub fn not_regenerated(path: &str, committed: &str, written: &str) -> Option<String> {
+/// Fails when a committed file is not byte for byte the one `update_command`
+/// writes, naming the first line where they part.
+pub fn not_regenerated(
+    path: &str,
+    committed: &str,
+    written: &str,
+    update_command: &str,
+) -> Option<String> {
     let difference = first_difference(committed, written)?;
     Some(format!(
         "{path} is not the file `--update` writes from this run: {difference}\n\
-         Regenerate it and review the diff:\n  cargo run -p smallquery-compliance -- --update\n",
+         Regenerate it and review the diff:\n  {update_command}\n",
     ))
 }
 
@@ -321,8 +326,9 @@ fn first_difference(committed: &str, written: &str) -> Option<String> {
 
 #[test]
 fn a_regenerated_file_names_its_first_differing_line_and_its_line_endings() {
+    const UPDATE: &str = "cargo run -p a-scoring-crate -- --update";
     let written = "# header\na\tpassing\t\nb\tfailing\tboom\n";
-    assert_eq!(not_regenerated("f", written, written), None);
+    assert_eq!(not_regenerated("f", written, written, UPDATE), None);
     for (committed, want) in [
         (
             written.replace('\n', "\r\n"),
@@ -353,7 +359,7 @@ fn a_regenerated_file_names_its_first_differing_line_and_its_line_endings() {
         ),
         (written.replace("# header", "# Header"), "line 1 differs"),
     ] {
-        let failure = not_regenerated("data/engine/cases.txt", &committed, written)
+        let failure = not_regenerated("data/engine/cases.txt", &committed, written, UPDATE)
             .unwrap_or_else(|| panic!("{committed:?} must fail"));
         assert!(
             failure.starts_with(
@@ -362,6 +368,9 @@ fn a_regenerated_file_names_its_first_differing_line_and_its_line_endings() {
             "{failure}"
         );
         assert!(failure.contains(want), "want {want:?} in:\n{failure}");
-        assert!(failure.contains("-- --update\n"), "{failure}");
+        assert!(
+            failure.ends_with("\n  cargo run -p a-scoring-crate -- --update\n"),
+            "{failure}"
+        );
     }
 }

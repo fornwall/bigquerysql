@@ -554,7 +554,8 @@ fn read_committed(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| {
         panic!(
             "cannot read {path}: {e}\n\
-             Generate it with: cargo run -p smallquery-compliance -- --update",
+             Generate it with: {}",
+            crate::UPDATE_COMMAND,
         )
     })
 }
@@ -596,7 +597,8 @@ pub fn read_overrides() -> BTreeMap<String, Override> {
             )
             .is_none(),
             "duplicate key in {OVERRIDES_PATH}: {key}\n\
-             Regenerate with: cargo run -p smallquery-compliance -- --update",
+             Regenerate with: {}",
+            crate::UPDATE_COMMAND,
         );
     }
     out
@@ -681,6 +683,7 @@ pub fn overrides_unwritten(overrides: &BTreeMap<String, Override>) -> Option<Str
         OVERRIDES_PATH,
         &read_committed(OVERRIDES_PATH),
         &render_overrides(overrides),
+        crate::UPDATE_COMMAND,
     )
 }
 

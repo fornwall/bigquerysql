@@ -20,7 +20,11 @@ mod value_table_targets;
 use corpus::{Case, Expected};
 use outcome::{Evaluation, Reach, Reason};
 
-pub const TIER: &str = "analyzer";
+pub const TIER: status::Tier = status::Tier {
+    name: "analyzer",
+    data_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/data/analyzer"),
+    update_command: crate::UPDATE_COMMAND,
+};
 
 pub const TESTDATA: &str = "googlesql/analyzer/testdata";
 

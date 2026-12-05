@@ -13,7 +13,11 @@ use corpus::{Case, Expected};
 use expectations::Override;
 use outcome::{Evaluation, Reach, Reason};
 
-pub const TIER: &str = "parser";
+pub const TIER: status::Tier = status::Tier {
+    name: "parser",
+    data_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/data/parser"),
+    update_command: crate::UPDATE_COMMAND,
+};
 
 pub const TESTDATA: &str = "googlesql/parser/testdata";
 

@@ -8,3 +8,6 @@ pub mod feature;
 pub mod harness;
 pub mod parser;
 pub mod reference;
+
+/// What regenerates this crate's ledgers, as their headers and failures name it.
+const UPDATE_COMMAND: &str = "cargo run -p smallquery-compliance -- --update";

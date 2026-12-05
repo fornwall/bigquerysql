@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::harness::{atomic_write, report};
 
@@ -121,44 +121,57 @@ pub fn truncated(text: &str, max: usize) -> String {
     }
 }
 
-pub fn path(tier: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("data")
-        .join(tier)
-        .join("cases.txt")
+/// A scored tier and where its pinned statuses live. Each crate that scores a
+/// tier names its own, so the ledger stays beside the code that measures it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tier {
+    /// The name the tier's file and failure messages call it by.
+    pub name: &'static str,
+    /// The directory holding the tier's `cases.txt`.
+    pub data_dir: &'static str,
+    /// The command that regenerates the file, which every failure names.
+    pub update_command: &'static str,
+}
+
+impl Tier {
+    pub fn path(self) -> PathBuf {
+        Path::new(self.data_dir).join("cases.txt")
+    }
 }
 
 /// A tier's committed file, as its bytes and as the rows they parse into.
+#[derive(Debug)]
 pub struct Committed {
     pub text: String,
     pub rows: Rows,
 }
 
-pub fn read_committed(tier: &str) -> Result<Committed, String> {
-    let path = path(tier);
+pub fn read_committed(tier: Tier) -> Result<Committed, String> {
+    let path = tier.path();
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {} ({e})", path.display()))?;
     let rows = parse(&text, &path.display().to_string())?;
     Ok(Committed { text, rows })
 }
 
-pub fn read(tier: &str) -> Result<Rows, String> {
+pub fn read(tier: Tier) -> Result<Rows, String> {
     read_committed(tier).map(|committed| committed.rows)
 }
 
 /// Fails when `committed`, a tier file's bytes, is not the file `--update`
 /// writes for `rows`. `parse` reads past a carriage return, blank and comment
 /// lines, and row order, all of which `render` rewrites.
-pub fn unwritten(tier: &str, committed: &str, rows: &Rows) -> Option<String> {
+pub fn unwritten(tier: Tier, committed: &str, rows: &Rows) -> Option<String> {
     report::not_regenerated(
-        &path(tier).display().to_string(),
+        &tier.path().display().to_string(),
         committed,
         &render(tier, rows),
+        tier.update_command,
     )
 }
 
-pub fn write(tier: &str, rows: &Rows) -> std::io::Result<()> {
-    let path = path(tier);
+pub fn write(tier: Tier, rows: &Rows) -> std::io::Result<()> {
+    let path = tier.path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -231,9 +244,14 @@ pub fn parse(text: &str, origin: &str) -> Result<Rows, String> {
     Ok(rows)
 }
 
-pub fn render(tier: &str, rows: &Rows) -> String {
+pub fn render(tier: Tier, rows: &Rows) -> String {
+    let Tier {
+        name,
+        update_command,
+        ..
+    } = tier;
     let mut out = format!(
-        "# The pinned status of every upstream case in the `{tier}` tier, sorted by key.\n\
+        "# The pinned status of every upstream case in the `{name}` tier, sorted by key.\n\
          #\n\
          #   <case key>\\t<status>\\t<reason>\n\
          #\n\
@@ -245,7 +263,7 @@ pub fn render(tier: &str, rows: &Rows) -> String {
          # passing is as much a change to review as one that stops — and so does a\n\
          # new reason under an unchanged status. Regenerate with:\n\
          #\n\
-         #   cargo run -p smallquery-compliance -- --update\n\
+         #   {update_command}\n\
          #\n\
          # Three reason prefixes mark a row a person wrote:\n\
          #\n\
@@ -476,14 +494,15 @@ impl Diff {
             && self.argued_elsewhere.is_empty()
     }
 
-    pub fn failure(&self, tier: &str) -> Option<String> {
+    pub fn failure(&self, tier: Tier) -> Option<String> {
         if self.is_empty() {
             return None;
         }
         let mut out = format!(
-            "the committed rows of the `{tier}` tier do not match this run \
+            "the committed rows of the `{}` tier do not match this run \
              ({})\n",
-            path(tier).display(),
+            tier.name,
+            tier.path().display(),
         );
         if !self.changed.is_empty() {
             out.push_str(&format!(
@@ -553,19 +572,21 @@ impl Diff {
                 ));
             });
         }
-        out.push_str(
+        out.push_str(&format!(
             "\nIf every line above is intended, regenerate the pin and review the \
-             diff it prints:\n  cargo run -p smallquery-compliance -- --update\n",
-        );
+             diff it prints:\n  {}\n",
+            tier.update_command,
+        ));
         Some(out)
     }
 
-    pub fn regeneration_summary(&self, tier: &str) -> String {
+    pub fn regeneration_summary(&self, tier: Tier) -> String {
+        let name = tier.name;
         if self.is_empty() {
-            return format!("{tier}: no change.");
+            return format!("{name}: no change.");
         }
         let mut out = format!(
-            "{tier}: {} changed, {} with a new reason, {} added, {} removed, {} argued \
+            "{name}: {} changed, {} with a new reason, {} added, {} removed, {} argued \
              elsewhere\n",
             self.changed.len(),
             self.reason_changed.len(),
@@ -605,6 +626,12 @@ impl Diff {
 mod tests {
     use super::*;
 
+    const TIER: Tier = Tier {
+        name: "engine",
+        data_dir: "data/engine",
+        update_command: "cargo run -p a-scoring-crate -- --update",
+    };
+
     fn rows(pairs: &[(&str, Row)]) -> Rows {
         pairs
             .iter()
@@ -623,8 +650,15 @@ mod tests {
                 Row::ignored("unsupported: correlated ARRAY subquery"),
             ),
         ]);
-        let text = render("engine", &original);
-        assert!(text.starts_with('#'));
+        let text = render(TIER, &original);
+        assert!(
+            text.starts_with("# The pinned status of every upstream case in the `engine` tier"),
+            "{text}"
+        );
+        assert!(
+            text.contains("#   cargo run -p a-scoring-crate -- --update\n"),
+            "{text}"
+        );
         assert!(text.contains("a :: two\tpassing(override)\t\n"), "{text}");
         assert_eq!(parse(&text, "test").expect("parses"), original);
     }
@@ -678,7 +712,7 @@ mod tests {
         assert_eq!(whole.changed.len(), 4);
         assert_eq!(whole.added.len(), 1);
         assert_eq!(whole.removed.len(), 1);
-        let failure = whole.failure("engine").expect("a change must fail");
+        let failure = whole.failure(TIER).expect("a change must fail");
         assert!(
             failure.contains("f :: won\n    failing -> passing"),
             "{failure}"
@@ -697,12 +731,12 @@ mod tests {
         );
         assert!(failure.contains("+ f :: new"), "{failure}");
         assert!(failure.contains("- f :: gone"), "{failure}");
-        assert!(failure.contains("-- --update"), "{failure}");
+        assert!(failure.contains(TIER.update_command), "{failure}");
 
         assert!(diff(&committed, &committed, Scope::Whole).is_empty());
         assert!(
             diff(&committed, &committed, Scope::Whole)
-                .failure("engine")
+                .failure(TIER)
                 .is_none()
         );
     }
@@ -733,7 +767,7 @@ mod tests {
         ]);
 
         let failure = diff(&committed, &measured, Scope::Whole)
-            .failure("engine")
+            .failure(TIER)
             .expect("a row whose reason moved must fail the run, as a status change does");
         assert!(
             failure.contains(
@@ -752,7 +786,7 @@ mod tests {
             "{failure}"
         );
         assert!(!failure.contains("f :: unmoved"), "{failure}");
-        assert!(failure.contains("-- --update"), "{failure}");
+        assert!(failure.contains(TIER.update_command), "{failure}");
     }
 
     /// Pinned rows, and measurements regeneration writes each of them back
@@ -821,7 +855,7 @@ mod tests {
         let (committed, measured) = unchanged_by_regeneration();
         let unchanged = diff(&committed, &measured, Scope::Whole);
         assert!(unchanged.is_empty(), "{unchanged:?}");
-        assert_eq!(unchanged.failure("engine"), None);
+        assert_eq!(unchanged.failure(TIER), None);
         assert_eq!(regenerate(&committed, &measured, Scope::Whole), committed);
     }
 
@@ -840,7 +874,7 @@ mod tests {
         // for a reason the measurement does not give.
         let (pinned, measurement) = authoritative_but_measured();
         let failure = diff(&pinned, &measurement, Scope::Whole)
-            .failure("analyzer")
+            .failure(TIER)
             .expect("a measured row must not keep an authoritative prefix");
         for (key, row) in &pinned {
             assert!(
@@ -1020,7 +1054,7 @@ mod tests {
             "an argued row is reported once, with its argument: {diff:?}"
         );
         let failure = diff
-            .failure("engine")
+            .failure(TIER)
             .expect("an argued row failing for another reason must fail the gate");
         assert!(
             failure.contains("argued: divergence: the service answers 3"),
@@ -1094,7 +1128,7 @@ mod tests {
         )]);
         let measured = rows(&[("f :: argued", Row::failing(format!("{shared}9")))]);
         let failure = diff(&committed, &measured, Scope::Whole)
-            .failure("engine")
+            .failure(TIER)
             .expect("an argued row failing for another reason must fail");
         assert!(
             failure.contains(&format!("    was:    {shared}2\n    now:    {shared}9\n")),
@@ -1119,7 +1153,7 @@ mod tests {
             ("f :: argued", Row::failing("result mismatch: 1 vs 9")),
             ("f :: kept", Row::ignored("requires a language feature")),
         ]);
-        let summary = diff(&committed, &measured, Scope::Whole).regeneration_summary("engine");
+        let summary = diff(&committed, &measured, Scope::Whole).regeneration_summary(TIER);
         assert_eq!(
             summary,
             "engine: 1 changed, 1 with a new reason, 1 added, 1 removed, 1 argued elsewhere\n  \
@@ -1130,7 +1164,7 @@ mod tests {
              ? f :: argued  argued about another failure\n",
         );
         assert_eq!(
-            diff(&measured, &measured, Scope::Whole).regeneration_summary("engine"),
+            diff(&measured, &measured, Scope::Whole).regeneration_summary(TIER),
             "engine: no change."
         );
     }
@@ -1144,8 +1178,8 @@ mod tests {
             ("b :: two", Row::failing("result mismatch: 1 vs 2")),
             ("c :: three", Row::ignored("requires a language feature")),
         ]);
-        let written = render("engine", &committed);
-        assert_eq!(unwritten("engine", &written, &committed), None);
+        let written = render(TIER, &committed);
+        assert_eq!(unwritten(TIER, &written, &committed), None);
         let swapped = written
             .replace("a :: one\tpassing\t\nb :: two", "b :: two")
             .replace("c :: three", "a :: one\tpassing\t\nc :: three");
@@ -1168,7 +1202,7 @@ mod tests {
                 committed,
                 "{name}: the rows must match for this to test the bytes",
             );
-            let failure = unwritten("engine", &text, &committed)
+            let failure = unwritten(TIER, &text, &committed)
                 .unwrap_or_else(|| panic!("{name}: a file --update rewrites must fail"));
             assert!(
                 failure.contains("is not the file `--update` writes"),
