@@ -138,7 +138,7 @@ impl SignatureArgument {
     }
 
     /// Whether the parameter has a concrete type.
-    pub fn has_a_concrete_type(&self) -> bool {
+    pub fn has_concrete_type(&self) -> bool {
         self.ty.is_some()
     }
 

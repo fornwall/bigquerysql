@@ -16,8 +16,8 @@ pub use crate::analyzer::stored_body_reads::{StoredBodyReads, stored_body_reads}
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::options::StoredBodies;
 pub use crate::product::materialized_view_sources::MOST_NESTED_STORED_BODIES;
-pub use crate::product::statement_type::{DmlKind, StatementCategory, StatementType};
-pub use crate::script::{RequestShape, defines_a_procedure, request_shape};
+pub use crate::product::statement_type::{StatementCategory, StatementType};
+pub use crate::script::{RequestShape, defines_procedure, request_shape};
 
 /// Analyzes a parsed statement as the service does a request: with request-level evaluation
 /// and validation on top of [`crate::analyze_parsed`].
@@ -146,7 +146,7 @@ pub mod script {
     pub use crate::product::procedure_strict_mode_is_off;
     pub use crate::product::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::script::{
-        SuppliedParameters, declared_variable, declares_a_temporary_function,
+        SuppliedParameters, declared_variable, declares_temporary_function,
         query_behind_temporary_functions, refuse_mixed_using, refuse_repeated_assignment_targets,
         refuse_repeated_into_targets, refuse_unsupplied_placeholders,
         statement_kind_refused_by_dynamic_sql, validate, validate_session,
@@ -209,7 +209,7 @@ pub mod location {
     pub use crate::product::resource::DEFAULT_DATASET_LOCATION;
     pub use crate::system_variable::{
         canonical_location, canonical_or_given_location, initial_script_location, invalid_location,
-        location_needs_a_string_literal,
+        location_needs_string_literal,
     };
 }
 
@@ -223,7 +223,6 @@ pub mod resource {
         published_column_name, published_field_names, reserved_column_name_refusal,
         reserved_field_name_refusal,
     };
-    pub use crate::product::option_setting::{ROUNDING_MODES, rounding_mode_named};
     pub use crate::product::resource::{
         KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, range_partition_count,
         validate_constraint_name, validate_kms_key_name, validate_labels,
@@ -250,7 +249,7 @@ pub mod message {
     };
     pub use crate::product::temporary_table::SESSION_IS_NOT_ALLOWED_HERE;
     pub use crate::product::time_travel::{
-        TABLE_SNAPSHOT_OF_A_WILDCARD, table_snapshot_failed_to_evaluate,
-        table_snapshot_is_not_a_timestamp, table_snapshot_is_null,
+        TABLE_SNAPSHOT_OF_WILDCARD, table_snapshot_failed_to_evaluate,
+        table_snapshot_invalid_timestamp, table_snapshot_is_null,
     };
 }

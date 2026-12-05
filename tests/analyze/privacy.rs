@@ -465,7 +465,7 @@ fn a_report_format_refusal_needs_every_signature_to_refuse() {
     ] {
         let sentence = err(&format!("{DP_OPTIONS} {call} {DP_INPUT}")).sentence();
         assert_eq!(
-            bigquerysql::dialect::is_a_report_format_refusal(&sentence),
+            bigquerysql::dialect::is_report_format_refusal(&sentence),
             is_the_refusal,
             "{sentence}",
         );
@@ -722,14 +722,12 @@ fn dp_var_pop_stddev_pop_and_approx_aggregates_are_not_found() {
         );
         assert_eq!(error.analysis_kind(), Some(AnalysisKind::NameNotFound));
         assert!(
-            bigquerysql::dialect::is_an_unregistered_differential_privacy_function(
-                &error.sentence()
-            )
+            bigquerysql::dialect::is_unregistered_differential_privacy_function(&error.sentence())
         );
     }
     for registered_or_absent in ["sum", "count_star", "percentile_cont", "max"] {
         assert!(
-            !bigquerysql::dialect::is_an_unregistered_differential_privacy_function(&format!(
+            !bigquerysql::dialect::is_unregistered_differential_privacy_function(&format!(
                 "Function not found: `$differential_privacy_{registered_or_absent}`"
             ))
         );

@@ -141,21 +141,6 @@ pub enum StatementCategory {
     Script,
 }
 
-/// The kind of a data manipulation statement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DmlKind {
-    /// `INSERT`.
-    Insert,
-    /// `UPDATE`.
-    Update,
-    /// `DELETE`.
-    Delete,
-    /// `MERGE`.
-    Merge,
-    /// `TRUNCATE TABLE`.
-    Truncate,
-}
-
 impl StatementKind {
     /// The type BigQuery reports for a statement of this kind; `None` for script control
     /// statements such as `IF` or `DECLARE`, and for statements BigQuery does not support.

@@ -1,7 +1,7 @@
 use super::{
     assert_analysis_error, assert_service_replies, assert_unsupported, err, reply, resolved,
 };
-use bigquerysql::{AnalysisKind, dialect::STATEMENT_KINDS_THE_ANALYZER_LACKS};
+use bigquerysql::{AnalysisKind, dialect::UNANALYZED_STATEMENT_KINDS};
 
 /// Statements of a kind BigQuery's analyzer lacks, with BigQuery's reply.
 const LACKED_KINDS: &[(&str, &str)] = &[
@@ -225,7 +225,7 @@ fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
         .map(|(_, reply)| reply.to_string())
         .chain(measured_elsewhere.map(reply))
         .collect();
-    for kind in STATEMENT_KINDS_THE_ANALYZER_LACKS {
+    for kind in UNANALYZED_STATEMENT_KINDS {
         let sentence = format!("Statement not supported: {kind} at ");
         assert!(
             replies.iter().any(|reply| reply.starts_with(&sentence)),

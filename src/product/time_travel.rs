@@ -20,7 +20,7 @@ pub fn table_snapshot_failed_to_evaluate(failure: &str, path: &str) -> String {
 
 /// The error for a `FOR SYSTEM_TIME AS OF` expression on table `path` whose value
 /// cannot become a `TIMESTAMP`; `failure` says why.
-pub fn table_snapshot_is_not_a_timestamp(failure: &str, path: &str) -> String {
+pub fn table_snapshot_invalid_timestamp(failure: &str, path: &str) -> String {
     format!(
         "'FOR SYSTEM_TIME AS OF' expression for table '{path}' cannot be evaluated to a valid \
          TIMESTAMP value: {failure}"
@@ -28,13 +28,13 @@ pub fn table_snapshot_is_not_a_timestamp(failure: &str, path: &str) -> String {
 }
 
 /// The error for `FOR SYSTEM_TIME AS OF` on a wildcard table.
-pub const TABLE_SNAPSHOT_OF_A_WILDCARD: &str =
+pub const TABLE_SNAPSHOT_OF_WILDCARD: &str =
     "FOR SYSTEM_TIME AS OF is not supported with table wildcards";
 
 pub(crate) fn invalid_snapshot_cast(path: &str, from: &Type) -> Error {
     Error::product_restriction(
         None,
-        table_snapshot_is_not_a_timestamp(
+        table_snapshot_invalid_timestamp(
             &format!(
                 "Unsupported cast from {} to TIMESTAMP",
                 from.short_type_name()

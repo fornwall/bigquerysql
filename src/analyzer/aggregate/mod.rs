@@ -29,7 +29,7 @@ mod post_grouping;
 
 use super::bucket::Bucket;
 pub(super) use call::differential_privacy_variant;
-pub use call::is_an_unregistered_differential_privacy_function;
+pub use call::is_unregistered_differential_privacy_function;
 use group_by::SelectAliases;
 pub(crate) use group_by::reject_struct_group_by_key;
 pub(super) use group_key::same_expression_for_group_by;

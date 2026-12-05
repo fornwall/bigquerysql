@@ -7,18 +7,7 @@ use crate::product::ddl_option::{self, OptionSite};
 use crate::resolved as r;
 use crate::types::Collation;
 
-/// The values the `rounding_mode` option accepts, in upper case.
-pub const ROUNDING_MODES: [&str; 2] = ["ROUND_HALF_AWAY_FROM_ZERO", "ROUND_HALF_EVEN"];
-
 const STORAGE_BILLING_MODELS: [&str; 2] = ["LOGICAL", "PHYSICAL"];
-
-/// The [`ROUNDING_MODES`] entry matching `written`, ignoring case; `None` for any
-/// other value.
-pub fn rounding_mode_named(written: &str) -> Option<&'static str> {
-    ROUNDING_MODES
-        .into_iter()
-        .find(|mode| mode.eq_ignore_ascii_case(written))
-}
 
 pub(crate) fn names_a_storage_billing_model(written: &str) -> bool {
     STORAGE_BILLING_MODELS
@@ -297,24 +286,4 @@ pub(crate) fn spark_option_on_a_sql_procedure(
         );
     }
     SparkOptionOnASqlProcedure::Unmeasured
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_rounding_mode_is_named_in_any_case_and_answers_its_canonical_spelling() {
-        assert_eq!(
-            rounding_mode_named("round_half_even"),
-            Some("ROUND_HALF_EVEN")
-        );
-        assert_eq!(
-            rounding_mode_named("Round_Half_Away_From_Zero"),
-            Some("ROUND_HALF_AWAY_FROM_ZERO")
-        );
-        for refused in ["", " ROUND_HALF_EVEN", "ROUNDING_MODE_UNSPECIFIED"] {
-            assert_eq!(rounding_mode_named(refused), None, "{refused:?}");
-        }
-    }
 }

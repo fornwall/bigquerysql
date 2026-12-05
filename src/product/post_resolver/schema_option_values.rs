@@ -1,7 +1,7 @@
 use super::option_constant_expression::literal_of;
 use super::*;
 use crate::product::option_setting::{
-    OptionList, invalid_option_value, names_a_storage_billing_model, rounding_mode_named,
+    OptionList, invalid_option_value, names_a_storage_billing_model,
 };
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
@@ -17,7 +17,9 @@ const EXPIRATIONS: [&str; 2] = [
 
 pub(super) fn refused_setting(option: &r::ResolvedOption) -> Result<()> {
     let names_a_value: fn(&str) -> bool = match crate::ascii::lower(&option.name).as_str() {
-        "default_rounding_mode" => |written| rounding_mode_named(written).is_some(),
+        "default_rounding_mode" => {
+            |written| crate::column_schema::RoundingMode::from_name(written).is_some()
+        }
         "storage_billing_model" => names_a_storage_billing_model,
         _ => return Ok(()),
     };

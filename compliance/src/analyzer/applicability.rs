@@ -2016,7 +2016,7 @@ pub fn report_format_bigquery_refuses(evaluation: &Evaluation) -> Option<String>
     let (ours, our_at) = split_position(evaluation.actual.trim_end());
     let ours = ours.strip_prefix("ERROR: ")?;
     if our_at.is_none()
-        || !bigquerysql::dialect::is_a_report_format_refusal(ours)
+        || !bigquerysql::dialect::is_report_format_refusal(ours)
         || a_kind_external_has_no_signatures_over(&evaluation.actual).is_some()
     {
         return None;
@@ -2045,7 +2045,7 @@ pub fn differential_privacy_function_bigquery_lacks(evaluation: &Evaluation) -> 
         recorded.starts_with("ERROR: ") && line_and_column(recorded_at) < line_and_column(our_at);
     (our_at.is_some()
         && !recorded_ahead
-        && bigquerysql::dialect::is_an_unregistered_differential_privacy_function(ours))
+        && bigquerysql::dialect::is_unregistered_differential_privacy_function(ours))
     .then(|| {
         format!(
             "we answered with the service's own refusal — {ours} — measured as dry runs against \
@@ -3424,7 +3424,7 @@ fn the_statement_kind_witness_reads_our_own_answer_and_needs_a_listed_kind() {
     let fires =
         |actual: &str| statement_kind_bigquery_does_not_analyze(&evaluation_of(&tree, actual));
 
-    for kind in bigquerysql::dialect::STATEMENT_KINDS_THE_ANALYZER_LACKS {
+    for kind in bigquerysql::dialect::UNANALYZED_STATEMENT_KINDS {
         let ours = format!("ERROR: Statement not supported: {kind} [at 1:1]");
         assert!(fires(&ours).is_some(), "{ours}");
         assert!(fires(&format!("{ours}\n")).is_some(), "{ours}");

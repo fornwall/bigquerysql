@@ -70,10 +70,10 @@ opaque_enum_type!(
 
 pub(crate) fn rounding_mode_type() -> Type {
     static TYPE: LazyLock<Type> = LazyLock::new(|| {
-        let values = crate::product::option_setting::ROUNDING_MODES
+        let values = crate::column_schema::RoundingMode::ALL
             .into_iter()
             .zip(1..)
-            .map(|(name, number)| EnumValue::new(name, number))
+            .map(|(mode, number)| EnumValue::new(mode.as_str(), number))
             .collect();
         Type::Enum(EnumType::opaque("ROUNDING_MODE", values).into())
     });

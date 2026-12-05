@@ -519,7 +519,7 @@ impl Error {
     /// Whether a script step reading the stored body this refusal names answers it at no position
     /// at all: a table function's always, and a view's past the first line of its body.
     #[must_use]
-    pub fn answers_unpositioned_in_a_script(&self) -> bool {
+    pub fn answers_unpositioned_in_script(&self) -> bool {
         let Self::Analysis {
             position: Some(position),
             context: Some(context),
@@ -534,7 +534,7 @@ impl Error {
     /// A position in a stored body's text, as a script answers it: counted on from the start of
     /// the statement at `start`.
     #[must_use]
-    pub fn read_by_a_script_statement_at(mut self, start: Position) -> Self {
+    pub fn read_by_script_statement_at(mut self, start: Position) -> Self {
         if self.names_its_stored_body()
             && let Self::Analysis {
                 position: Some(position),

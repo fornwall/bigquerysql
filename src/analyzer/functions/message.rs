@@ -270,7 +270,7 @@ const IN_DIFFERENTIAL_PRIVACY_CONTEXT: &str = " in DIFFERENTIAL_PRIVACY context"
 /// Whether `sentence` is a "No matching signature" error for a differential privacy
 /// aggregate whose every listed signature was refused for its `report_format` argument,
 /// which no BigQuery differential privacy aggregate accepts.
-pub fn is_a_report_format_refusal(sentence: &str) -> bool {
+pub fn is_report_format_refusal(sentence: &str) -> bool {
     let refused = super::does_not_exist_in_signature("report_format");
     sentence
         .split_once(SIGNATURE_LISTING)

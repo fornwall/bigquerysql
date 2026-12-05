@@ -475,12 +475,24 @@ pub enum RoundingMode {
 }
 
 impl RoundingMode {
+    /// Every mode, in the order of the `ROUNDING_MODE` enum's numbers.
+    pub const ALL: [Self; 2] = [Self::HalfAwayFromZero, Self::HalfEven];
+
     /// The REST and `INFORMATION_SCHEMA` spelling.
-    pub fn as_str(self) -> &'static str {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::HalfAwayFromZero => "ROUND_HALF_AWAY_FROM_ZERO",
             Self::HalfEven => "ROUND_HALF_EVEN",
         }
+    }
+
+    /// The mode an option value names, in any case.
+    #[must_use]
+    pub fn from_name(written: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.as_str().eq_ignore_ascii_case(written))
     }
 }
 
@@ -616,6 +628,26 @@ impl From<DatasetRef<'_>> for DatasetId {
         DatasetId {
             project: id.project.to_owned(),
             dataset: id.dataset.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RoundingMode;
+
+    #[test]
+    fn rounding_mode_is_named_in_any_case_and_answers_its_canonical_spelling() {
+        assert_eq!(
+            RoundingMode::from_name("round_half_even"),
+            Some(RoundingMode::HalfEven)
+        );
+        assert_eq!(
+            RoundingMode::from_name("Round_Half_Away_From_Zero").map(RoundingMode::as_str),
+            Some("ROUND_HALF_AWAY_FROM_ZERO")
+        );
+        for refused in ["", " ROUND_HALF_EVEN", "ROUNDING_MODE_UNSPECIFIED"] {
+            assert_eq!(RoundingMode::from_name(refused), None, "{refused:?}");
         }
     }
 }

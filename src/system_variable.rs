@@ -274,7 +274,7 @@ pub fn invalid_location(value: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
 }
 
 /// The error for assigning `@@location` anything but a string literal, at the value.
-pub fn location_needs_a_string_literal(value: ParsedIn<'_, ast::Expr>) -> Error {
+pub fn location_needs_string_literal(value: ParsedIn<'_, ast::Expr>) -> Error {
     refused_at_the_value(
         value,
         "System variable @@location can only be set using a string literal",

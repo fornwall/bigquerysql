@@ -97,7 +97,7 @@ pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
 
 /// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
 /// refuses with `Statement not supported`, as BigQuery does.
-pub const STATEMENT_KINDS_THE_ANALYZER_LACKS: &[&str] = &[
+pub const UNANALYZED_STATEMENT_KINDS: &[&str] = &[
     "AbortBatchStatement",
     "AlterAllRowAccessPoliciesStatement",
     "AlterApproxViewStatement",
@@ -130,12 +130,12 @@ pub const STATEMENT_KINDS_THE_ANALYZER_LACKS: &[&str] = &[
 
 /// Whether the analyzer resolves statements of the GoogleSQL parse node kind
 /// `upstream_node_kind`, such as `QueryStatement`; see
-/// [`STATEMENT_KINDS_THE_ANALYZER_LACKS`].
+/// [`UNANALYZED_STATEMENT_KINDS`].
 pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
-    !STATEMENT_KINDS_THE_ANALYZER_LACKS.contains(&upstream_node_kind)
+    !UNANALYZED_STATEMENT_KINDS.contains(&upstream_node_kind)
 }
 
-pub(crate) fn statement_kind_the_analyzer_lacks(
+pub(crate) fn unanalyzed_statement_refusal(
     kind: &crate::ast::StatementKind,
     span: crate::error::Span,
 ) -> Option<crate::error::Error> {

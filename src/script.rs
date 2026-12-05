@@ -73,7 +73,7 @@ pub fn request_shape(sql: &str) -> RequestShape {
 
 /// Whether `sql` is one `CREATE PROCEDURE`, which reports as a script and runs
 /// none of its body.
-pub fn defines_a_procedure(sql: &str) -> bool {
+pub fn defines_procedure(sql: &str) -> bool {
     crate::parse_script(sql).is_ok_and(|script| {
         matches!(
             script.statements.statements.as_slice(),
@@ -119,13 +119,13 @@ pub fn query_behind_temporary_functions<'a>(
     let all_declarations = !declarations.is_empty()
         && declarations
             .iter()
-            .all(|statement| declares_a_temporary_function(statement));
-    (all_declarations && !declares_a_temporary_function(query) && !is_a_script_step(&query.kind))
+            .all(|statement| declares_temporary_function(statement));
+    (all_declarations && !declares_temporary_function(query) && !is_a_script_step(&query.kind))
         .then_some(*query)
 }
 
 /// Whether `statement` is `CREATE TEMP FUNCTION`.
-pub fn declares_a_temporary_function(statement: &ast::Statement) -> bool {
+pub fn declares_temporary_function(statement: &ast::Statement) -> bool {
     matches!(
         &statement.kind,
         ast::StatementKind::CreateFunction(function)
@@ -559,7 +559,7 @@ fn check_statement_kind(statement: &ast::Statement) -> Result<()> {
         return check_statement_kind(&hinted.statement);
     }
     if let Some(refusal) =
-        crate::product::statement_kind_the_analyzer_lacks(&statement.kind, statement.span)
+        crate::product::unanalyzed_statement_refusal(&statement.kind, statement.span)
     {
         return Err(refusal);
     }

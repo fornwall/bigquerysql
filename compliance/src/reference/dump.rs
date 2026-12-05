@@ -2536,7 +2536,7 @@ fn signature_string(signature: &[r::SignatureArgument]) -> String {
                 ArgumentCardinality::Optional => "optional",
                 ArgumentCardinality::Repeated => "repeated",
             };
-            let occurrences = match (word, argument.has_a_concrete_type()) {
+            let occurrences = match (word, argument.has_concrete_type()) {
                 ("", _) => String::new(),
                 (_, true) => format!("({})", argument.occurrences),
                 (_, false) => String::new(),
