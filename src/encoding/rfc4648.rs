@@ -1,6 +1,11 @@
+//! Base64 and base32 with the standard RFC 4648 alphabets, as `TO_BASE64`,
+//! `FROM_BASE64`, `TO_BASE32` and `FROM_BASE32` use them.
+
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
+/// Appends the padded base64 encoding of `input` to `out`, or its base32
+/// encoding when `base32`.
 pub fn to_rfc4648(out: &mut String, input: &[u8], base32: bool) {
     let (alphabet, bits_per_symbol, group): (&[u8], u32, usize) = if base32 {
         (BASE32, 5, 8)
@@ -28,6 +33,15 @@ pub fn to_rfc4648(out: &mut String, input: &[u8], base32: bool) {
     out.extend(std::iter::repeat_n('=', padded - symbols));
 }
 
+/// Replaces `out` with the bytes that base64 `input`, or base32 when
+/// `base32`, encodes.
+///
+/// Padding may be omitted but must be complete when present. Base64 input may
+/// contain ASCII whitespace; base32 input may use lowercase letters.
+///
+/// # Errors
+///
+/// BigQuery's message for invalid input; `out` then holds a partial result.
 pub fn from_rfc4648(out: &mut Vec<u8>, input: &str, base32: bool) -> Result<(), String> {
     if decode_base(out, input, base32) {
         Ok(())

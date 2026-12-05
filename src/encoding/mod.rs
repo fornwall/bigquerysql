@@ -1,3 +1,11 @@
+//! BigQuery's text and binary encodings of SQL values.
+//!
+//! Analysis uses these to parse and print literals and to fold constant casts;
+//! an execution engine can reuse them so the values it parses and prints match
+//! BigQuery byte for byte. Each submodule covers one family of values. Every
+//! function is pure: none reads a clock, a time zone database or the
+//! environment.
+
 pub mod civil;
 pub mod decimal;
 pub mod double;

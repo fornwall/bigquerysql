@@ -1,5 +1,17 @@
+//! `FLOAT64` text: BigQuery's printed forms and its parser.
+
 const DOUBLE_PRECISION_CHECK_MAX: f64 = f64::MAX / 1.000000000000001;
 
+/// The shortest of C's `%.15g` and `%.17g` forms of `d` that reads back as
+/// `d`; non-finite values print as `inf`, `-inf` and `nan`.
+///
+/// ```
+/// use bigquerysql::encoding::double::render;
+///
+/// assert_eq!(render(0.1), "0.1");
+/// assert_eq!(render(1.0 / 3.0), "0.33333333333333331");
+/// assert_eq!(render(1e15), "1e+15");
+/// ```
 pub fn render(d: f64) -> String {
     let mut out = String::with_capacity(24);
     if d.abs() <= DOUBLE_PRECISION_CHECK_MAX {
@@ -13,6 +25,8 @@ pub fn render(d: f64) -> String {
     out
 }
 
+/// `NaN`, `Infinity` or `-Infinity` for a non-finite `d`, as BigQuery's JSON
+/// output spells them; otherwise what `finite` returns.
 pub fn render_non_finite_or(d: f64, finite: impl FnOnce() -> String) -> String {
     if d.is_nan() {
         "NaN".to_owned()
@@ -25,10 +39,14 @@ pub fn render_non_finite_or(d: f64, finite: impl FnOnce() -> String) -> String {
     }
 }
 
+/// C's `%g` form of `x` (six significant digits), as BigQuery's error
+/// messages print doubles.
 pub fn six_digits(x: f64) -> String {
     format_g(x, 6, false, false)
 }
 
+/// C's `%.{precision}g` form of `x`: `keep_trailing_zeros` adds the `#` flag
+/// and `upper_case` selects `%G`.
 pub fn format_g(x: f64, precision: usize, keep_trailing_zeros: bool, upper_case: bool) -> String {
     let mut out = String::new();
     write_g(&mut out, x, precision, keep_trailing_zeros, upper_case);
@@ -92,6 +110,13 @@ fn finish_fraction(out: &mut String, start: usize, keep_trailing_zeros: bool) {
     }
 }
 
+/// Parses `s` as `CAST(s AS FLOAT64)` does.
+///
+/// Accepts ASCII whitespace around an optional sign and a decimal number with
+/// an optional exponent, a `0x` hexadecimal number with an optional fraction
+/// and `p` exponent, `inf`, `infinity`, `nan` or `nan(...)` in any case.
+/// Magnitudes past the range round to infinity or zero. `None` means `s` is
+/// none of these.
 pub fn parse(s: &str) -> Option<f64> {
     let text = super::trim_ascii_space(s);
     if text.is_empty() {

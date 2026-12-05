@@ -1,36 +1,62 @@
+//! `INTERVAL` values: their parts, ranges, text forms and constructors.
+//!
+//! An interval keeps months, days and nanoseconds as three independently
+//! signed parts, each within BigQuery's range of 10,000 years. Errors are
+//! BigQuery's messages.
+
 use super::int64::simple_atoi;
 use crate::ascii::is_space;
 
 use crate::types::DateTimestampPart;
 
+/// An `INTERVAL` value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Interval {
+    /// The year and month part, in months, within `±`[`MAX_MONTHS`].
     pub months: i64,
+    /// The day part, within `±`[`MAX_DAYS`].
     pub days: i64,
+    /// The time part, in nanoseconds, within `±`[`MAX_NANOS`].
     pub nanos: i128,
 }
 
+/// Months in a year.
 pub const MONTHS_IN_YEAR: i64 = 12;
 const MONTHS_IN_QUARTER: i64 = 3;
 const DAYS_IN_WEEK: i64 = 7;
+/// Microseconds in a millisecond.
 pub const MICROS_IN_MILLI: i64 = 1000;
+/// Microseconds in a second.
 pub const MICROS_IN_SECOND: i64 = 1_000_000;
 const MICROS_IN_MINUTE: i64 = 60 * MICROS_IN_SECOND;
+/// Microseconds in an hour.
 pub const MICROS_IN_HOUR: i64 = 60 * MICROS_IN_MINUTE;
+/// Nanoseconds in a second.
 pub const NANOS_IN_SECOND: i128 = 1_000_000_000;
+/// Nanoseconds in a minute.
 pub const NANOS_IN_MINUTE: i128 = 60 * NANOS_IN_SECOND;
+/// Nanoseconds in an hour.
 pub const NANOS_IN_HOUR: i128 = 60 * NANOS_IN_MINUTE;
 
 const MAX_YEARS: i64 = 10000;
+/// The largest magnitude of the month part: 10,000 years.
 pub const MAX_MONTHS: i64 = 12 * MAX_YEARS;
+/// The largest magnitude of the day part: 10,000 years of 366 days.
 pub const MAX_DAYS: i64 = 366 * MAX_YEARS;
+/// The largest magnitude of the time part in microseconds: [`MAX_DAYS`] days.
 pub(crate) const MAX_MICROS: i64 = 86_400 * MICROS_IN_SECOND * MAX_DAYS;
+/// The largest magnitude of the time part in nanoseconds: [`MAX_DAYS`] days.
 pub const MAX_NANOS: i128 = 1000 * MAX_MICROS as i128;
 
 fn parsing_error(input: &str) -> String {
     format!("Invalid INTERVAL value '{input}'")
 }
 
+/// Checks that the interval part `field` lies within `min..=max`.
+///
+/// # Errors
+///
+/// BigQuery's out-of-range message naming `field` and the bounds.
 pub fn validate<T: PartialOrd + std::fmt::Display>(
     value: T,
     min: T,
@@ -83,6 +109,16 @@ fn add(a: i64, b: i64) -> Result<i64, String> {
         .ok_or_else(|| format!("int64 overflow: {a} + {b}"))
 }
 
+/// BigQuery's canonical text of an interval, `Y-M D H:M:S[.F]`.
+///
+/// The month and time parts carry their own sign. The fraction has 3, 6 or 9
+/// digits, as many as its nonzero digits need.
+///
+/// ```
+/// use bigquerysql::encoding::interval::render;
+///
+/// assert_eq!(render(-14, 3, 4_500_000_000), "-1-2 3 0:0:4.500");
+/// ```
 pub fn render(months: i64, days: i64, nanos: i128) -> String {
     use std::fmt::Write as _;
 
@@ -135,6 +171,15 @@ fn nanos_from_fraction_digits(input: &str, digits: &str) -> Result<i128, String>
     Ok(i128::from(nano_fractions) * 10i128.pow(widen as u32))
 }
 
+/// Reads the text of a single-part interval literal, `INTERVAL 'text' part`.
+///
+/// The text is an optionally signed integer, or for `SECOND` a decimal with
+/// at most 9 fractional digits, without surrounding whitespace.
+///
+/// # Errors
+///
+/// When the text is malformed, `part` is not an interval part, or the result
+/// is out of range.
 pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<Interval, String> {
     use DateTimestampPart::{
         Day, Hour, Microsecond, Millisecond, Minute, Month, Quarter, Second, Week, Year,
@@ -186,6 +231,11 @@ pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<
     }
 }
 
+/// The interval `INTERVAL value part` denotes for an integer `value`.
+///
+/// # Errors
+///
+/// When `part` is not an interval part or the result is out of range.
 pub fn from_integer(value: i64, part: DateTimestampPart) -> Result<Interval, String> {
     use DateTimestampPart::{
         Day, Hour, Microsecond, Millisecond, Minute, Month, Quarter, Second, Week, Year,
@@ -205,6 +255,12 @@ pub fn from_integer(value: i64, part: DateTimestampPart) -> Result<Interval, Str
     }
 }
 
+/// The interval `MAKE_INTERVAL(years, months, days, hours, minutes, seconds)`
+/// returns.
+///
+/// # Errors
+///
+/// When a part overflows or is out of range.
 pub fn from_ymdhms(
     years: i64,
     months: i64,
@@ -220,6 +276,13 @@ pub fn from_ymdhms(
     from_months_days_nanos(months, days, nanos)
 }
 
+/// Reads the text of a ranged interval literal, `INTERVAL 'text' from TO to`,
+/// such as `INTERVAL '1-2 3' YEAR TO DAY`.
+///
+/// # Errors
+///
+/// When `from TO to` is not a supported pair, the text does not match it, or
+/// the result is out of range.
 pub fn parse_range_from_string(
     input: &str,
     from: DateTimestampPart,
@@ -285,6 +348,14 @@ fn time_to(to: DateTimestampPart) -> TimeTo {
     }
 }
 
+/// Parses `input` as `CAST(input AS INTERVAL)` does: an ISO 8601 duration
+/// starting with `P`, or the form that [`render`] produces, possibly with
+/// leading or trailing parts omitted (`1-2 3 4:5:6`, `1-2 3`, `3 4:5`,
+/// `4:5:6`), the shape read off its punctuation.
+///
+/// # Errors
+///
+/// When `input` is neither form or the result is out of range.
 pub fn parse(input: &str) -> Result<Interval, String> {
     if input.starts_with('P') {
         return Iso8601Parser::default().parse(input);

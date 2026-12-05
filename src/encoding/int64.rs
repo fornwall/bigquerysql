@@ -1,3 +1,12 @@
+//! `INT64` values from text, as `CAST(... AS INT64)` reads them.
+
+/// Parses `value` as `CAST(value AS INT64)` does: an optional sign, then
+/// decimal digits or `0x`-prefixed hexadecimal digits, with ASCII whitespace
+/// allowed around them.
+///
+/// # Errors
+///
+/// `value` without its leading spaces when it is not an integer in range.
 pub fn parse(value: &str) -> Result<i64, &str> {
     let trimmed = value.trim_start_matches(' ');
     let base = if is_hex(trimmed.as_bytes()) { 16 } else { 10 };

@@ -1,3 +1,6 @@
+//! `STRING` and `BYTES` functions whose results are pure text: case mapping
+//! (at Unicode 17, as BigQuery's), trimming and `TRANSLATE`.
+
 /// Whether BigQuery, following Unicode 17, maps `c` to itself where `char`'s
 /// newer data may not: a scalar Unicode 17 left unassigned, or one of four
 /// lowercase letters that Unicode 18 paired with new capitals.
@@ -17,6 +20,8 @@ fn unicode_17_stand_in(c: char) -> char {
     }
 }
 
+/// `UPPER(s)` when `upper`, else `LOWER(s)`: full Unicode case mapping,
+/// including a final capital sigma's context-dependent lowercase.
 pub fn case_map_str(s: &str, upper: bool) -> String {
     if !s.chars().any(uncased_in_unicode_17) {
         return if upper {
@@ -64,8 +69,8 @@ pub fn case_map_str(s: &str, upper: bool) -> String {
     out
 }
 
-/// INITCAP's per-scalar mapping: the full uppercase where it is one scalar,
-/// else the simple mapping BigQuery was surveyed to apply.
+/// `INITCAP`'s mapping for a capitalized scalar: its full uppercase when that
+/// is one scalar, else the single scalar BigQuery uses.
 pub fn simple_uppercase(c: char) -> char {
     if uncased_in_unicode_17(c) {
         return c;
@@ -86,6 +91,8 @@ pub fn simple_uppercase(c: char) -> char {
     }
 }
 
+/// `INITCAP`'s mapping for the other scalars: the full lowercase when that is
+/// one scalar, `i` for `İ`, else `c` itself.
 pub fn simple_lowercase(c: char) -> char {
     if uncased_in_unicode_17(c) {
         return c;
@@ -101,6 +108,8 @@ pub fn simple_lowercase(c: char) -> char {
     }
 }
 
+/// `UPPER(bytes)` when `upper`, else `LOWER(bytes)`: only ASCII letters
+/// change.
 pub fn case_map_bytes(bytes: &[u8], upper: bool) -> Vec<u8> {
     if upper {
         bytes.to_ascii_uppercase()
@@ -109,6 +118,7 @@ pub fn case_map_bytes(bytes: &[u8], upper: bool) -> Vec<u8> {
     }
 }
 
+/// A membership table of `bytes`, for [`trim_bytes`].
 pub fn byte_set(bytes: &[u8]) -> [bool; 256] {
     let mut in_set = [false; 256];
     for &byte in bytes {
@@ -117,6 +127,8 @@ pub fn byte_set(bytes: &[u8]) -> [bool; 256] {
     in_set
 }
 
+/// `b` without its leading (when `left`) and trailing (when `right`) bytes in
+/// `in_set`, as `TRIM`, `LTRIM` and `RTRIM` on `BYTES` do.
 pub fn trim_bytes<'a>(b: &'a [u8], in_set: &[bool; 256], left: bool, right: bool) -> &'a [u8] {
     let mut lo = 0;
     let mut hi = b.len();
@@ -133,6 +145,9 @@ pub fn trim_bytes<'a>(b: &'a [u8], in_set: &[bool; 256], left: bool, right: bool
     &b[lo..hi]
 }
 
+/// `s` without its leading (when `left`) and trailing (when `right`)
+/// characters in `set`, or Unicode whitespace when `set` is `None`, as
+/// `TRIM`, `LTRIM` and `RTRIM` do.
 pub fn trim_str<'a>(s: &'a str, set: Option<&str>, left: bool, right: bool) -> &'a str {
     let in_set = |c: char| match set {
         Some(set) => set.contains(c),
@@ -148,14 +163,25 @@ pub fn trim_str<'a>(s: &'a str, set: Option<&str>, left: bool, right: bool) -> &
     out
 }
 
+/// A `STRING` `TRANSLATE` mapping: each source character's replacement, or
+/// `None` to delete it; other characters are kept.
 pub type CharTable = std::collections::HashMap<char, Option<char>>;
 
+/// A `BYTES` `TRANSLATE` mapping, indexed by byte: its replacement, or `None`
+/// to delete it.
 pub type ByteTable = [Option<u8>; 256];
 
 const TRANSLATE_MAX_OUTPUT_BYTES: usize = 1 << 20;
 
 const TRANSLATE_TOO_LONG: &str = "Output of TRANSLATE exceeds max allowed output size of 1MB";
 
+/// The [`CharTable`] of `TRANSLATE(..., source, target)`: the `i`th source
+/// character maps to the `i`th target character, or is deleted when `target`
+/// is shorter.
+///
+/// # Errors
+///
+/// BigQuery's message when `source` repeats a character.
 pub fn char_table(source: &str, target: &str) -> Result<CharTable, String> {
     let mut map = CharTable::new();
     let mut targets = target.chars();
@@ -171,6 +197,11 @@ pub fn char_table(source: &str, target: &str) -> Result<CharTable, String> {
     Ok(map)
 }
 
+/// Replaces `out` with `s` translated through `table`.
+///
+/// # Errors
+///
+/// BigQuery's message when the result exceeds 1 MiB.
 pub fn translate_str(out: &mut String, table: &CharTable, s: &str) -> Result<(), &'static str> {
     out.clear();
     for c in s.chars() {
@@ -185,6 +216,12 @@ pub fn translate_str(out: &mut String, table: &CharTable, s: &str) -> Result<(),
     Ok(())
 }
 
+/// The [`ByteTable`] of `TRANSLATE(..., source, target)` on `BYTES`, built
+/// as [`char_table`] builds its table.
+///
+/// # Errors
+///
+/// BigQuery's message when `source` repeats a byte.
 pub fn byte_table(source: &[u8], target: &[u8]) -> Result<ByteTable, String> {
     let mut map: ByteTable = std::array::from_fn(|i| Some(i as u8));
     let mut assigned = [false; 256];
@@ -200,6 +237,11 @@ pub fn byte_table(source: &[u8], target: &[u8]) -> Result<ByteTable, String> {
     Ok(map)
 }
 
+/// Replaces `out` with `s` translated through `table`.
+///
+/// # Errors
+///
+/// BigQuery's message when the result exceeds 1 MiB.
 pub fn translate_bytes(out: &mut Vec<u8>, table: &ByteTable, s: &[u8]) -> Result<(), &'static str> {
     out.clear();
     for &b in s {

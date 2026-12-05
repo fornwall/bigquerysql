@@ -1,15 +1,22 @@
+//! `RANGE` values: their endpoints, text and JSON forms, and parser.
+
 use super::temporal;
 use std::cmp::Ordering;
 use std::fmt;
 
+/// The element type of a `RANGE`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RangeElement {
+    /// `RANGE<DATE>`.
     Date,
+    /// `RANGE<DATETIME>`.
     Datetime,
+    /// `RANGE<TIMESTAMP>`.
     Timestamp,
 }
 
 impl RangeElement {
+    /// The element type's SQL name, such as `DATE`.
     pub fn name(self) -> &'static str {
         match self {
             RangeElement::Date => "DATE",
@@ -27,18 +34,30 @@ impl RangeElement {
     }
 }
 
+/// A `RANGE` value, the half-open interval `[start, end)`.
+///
+/// Endpoints count days since 1970-01-01 for `DATE`, nanoseconds since
+/// 1970-01-01T00:00:00 for `DATETIME`, and picoseconds since the Unix epoch
+/// for `TIMESTAMP`. `None` is an unbounded endpoint.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RangeValue {
+    /// The element type, which sets the endpoints' unit.
     pub element: RangeElement,
+    /// The inclusive start, or `None` when unbounded.
     pub start: Option<i128>,
+    /// The exclusive end, or `None` when unbounded.
     pub end: Option<i128>,
 }
 
+/// How range text spells an unbounded endpoint.
 pub const UNBOUNDED: &str = "UNBOUNDED";
 
+/// BigQuery's message for a range whose start is not before its end.
 pub const UNORDERED: &str = "Range start element must be smaller than range end element";
 
 impl RangeValue {
+    /// Whether the start is before the end; always true when either is
+    /// unbounded.
     pub fn is_ordered(&self) -> bool {
         match (self.start, self.end) {
             (Some(start), Some(end)) => start < end,
@@ -46,6 +65,9 @@ impl RangeValue {
         }
     }
 
+    /// The text `CAST(range AS STRING)` returns, `[start, end)`, with
+    /// `UNBOUNDED` for open endpoints and `TIMESTAMP` endpoints printed at the
+    /// UTC offsets given in seconds.
     pub fn sql_text(&self, start_offset_seconds: i32, end_offset_seconds: i32) -> String {
         format!(
             "[{}, {})",
@@ -54,6 +76,8 @@ impl RangeValue {
         )
     }
 
+    /// The text `FORMAT('%T', range)` returns, such as
+    /// `RANGE<DATE> "[2024-01-01, UNBOUNDED)"`.
     pub fn format_t(&self, start_offset_seconds: i32, end_offset_seconds: i32) -> String {
         format!(
             "RANGE<{}> \"{}\"",
@@ -62,6 +86,9 @@ impl RangeValue {
         )
     }
 
+    /// The range as `TO_JSON_STRING` writes it: `{"start":...,"end":...}` with
+    /// ISO 8601 endpoint strings (UTC with `Z` for `TIMESTAMP`) and `null`
+    /// for unbounded ones.
     pub fn json_object(&self) -> String {
         format!(
             "{{\"start\":{},\"end\":{}}}",
@@ -70,6 +97,8 @@ impl RangeValue {
         )
     }
 
+    /// [`json_object`](Self::json_object) with its members in key order, as a
+    /// stored `JSON` value keeps them.
     pub fn json_object_sorted(&self) -> String {
         format!(
             "{{\"end\":{},\"start\":{}}}",
@@ -124,6 +153,10 @@ fn stored_unit(element: RangeElement) -> i128 {
     }
 }
 
+/// The endpoints in microseconds for `DATETIME` and `TIMESTAMP` (days for
+/// `DATE`), the precision BigQuery stores.
+///
+/// `None` when an endpoint has a finer fraction or does not fit an `i64`.
 pub fn stored_endpoints(value: &RangeValue) -> Option<(Option<i64>, Option<i64>)> {
     let unit = stored_unit(value.element);
     let narrow = |endpoint: Option<i128>| match endpoint {
@@ -134,6 +167,8 @@ pub fn stored_endpoints(value: &RangeValue) -> Option<(Option<i64>, Option<i64>)
     Some((narrow(value.start)?, narrow(value.end)?))
 }
 
+/// The range whose endpoints [`stored_endpoints`] returns as `start` and
+/// `end`.
 pub fn from_stored_endpoints(
     element: RangeElement,
     start: Option<i64>,
@@ -173,20 +208,42 @@ impl fmt::Debug for RangeValue {
     }
 }
 
+/// What the caller's decoder made of a `TIMESTAMP` endpoint's text.
 #[derive(Debug)]
 pub enum Decoded {
+    /// Picoseconds since the Unix epoch.
     To(i128),
+    /// The text is not a timestamp.
     Invalid,
+    /// The timestamp is outside `TIMESTAMP`'s range.
     OutOfRange,
+    /// The text names this time zone, and the decoder cannot resolve it.
     Undecidable(String),
 }
 
+/// Why [`parse`] produced no range.
 #[derive(Debug)]
 pub enum ParseFailure {
+    /// The text is invalid; the message is BigQuery's.
     Refused(String),
+    /// A `TIMESTAMP` endpoint names this time zone, which the decoder could
+    /// not resolve.
     Undecidable(String),
 }
 
+/// Parses `body` as `CAST(body AS RANGE<element>)` does.
+///
+/// `body` is `[START, END)` with exactly one space after the comma; each
+/// endpoint is `UNBOUNDED`, `NULL` or a value of the element type.
+/// `decode_timestamp` decodes `TIMESTAMP` endpoints, so the caller decides how
+/// to resolve time zone names; `DATE` and `DATETIME` endpoints are decoded
+/// here.
+///
+/// # Errors
+///
+/// [`ParseFailure::Refused`] for malformed or unordered ranges, and
+/// [`ParseFailure::Undecidable`] when `decode_timestamp` cannot resolve a
+/// zone.
 pub fn parse(
     body: &str,
     element: RangeElement,

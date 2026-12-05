@@ -1,12 +1,28 @@
+//! `NUMERIC` and `BIGNUMERIC` values.
+//!
+//! An *image* is a value's canonical text: an optional `-`, the integer
+//! digits without leading zeros, then `.` and the fractional digits only if
+//! any is nonzero, without trailing zeros (`0`, `-1.5`, `0.001`). A
+//! *coefficient* is the value times 10 to the power of its type's scale: an
+//! `i128` for `NUMERIC` (scale 9) and [`BIGNUMERIC_COEFFICIENT_BYTES`]
+//! big-endian two's complement bytes for `BIGNUMERIC` (scale 38). Conversions
+//! that drop digits round half away from zero, as BigQuery does.
+
+/// One of BigQuery's two decimal types.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DecimalKind {
+    /// `NUMERIC`: 38 digits, 9 of them after the point.
     Numeric,
+    /// `BIGNUMERIC`: a 256-bit coefficient with 38 digits after the point.
     BigNumeric,
 }
 
+/// Why a `FLOAT64` has no `NUMERIC` counterpart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NumericFromDoubleError {
+    /// The double is NaN or infinite.
     NonFinite,
+    /// The double's magnitude exceeds `NUMERIC`'s range.
     OutOfRange,
 }
 
@@ -69,10 +85,21 @@ pub(crate) fn compare_image_to_integer(image: &str, bound: i64) -> std::cmp::Ord
     if negative { order.reverse() } else { order }
 }
 
+/// The image of a `NUMERIC` or `BIGNUMERIC` literal's text, refusing digits
+/// past the type's scale unless they are zeros.
+///
+/// Accepts what [`from_string`] accepts. `None` means the text is not a
+/// number, is out of range, or has nonzero digits past the scale.
 pub fn from_string_strict(text: &str, kind: DecimalKind) -> Option<String> {
     from_string_with_mode(text, kind, DigitTrimMode::Error)
 }
 
+/// The image of `CAST(text AS NUMERIC)` or `CAST(text AS BIGNUMERIC)`,
+/// rounding digits past the scale half away from zero.
+///
+/// Accepts ASCII whitespace around an optional sign, digits with an optional
+/// `.`, and an optional `e` or `E` exponent (`" -1.5e3 "`). `None` means the
+/// text is not such a number or its rounded value is out of range.
 pub fn from_string(text: &str, kind: DecimalKind) -> Option<String> {
     match kind {
         DecimalKind::Numeric => Some(numeric_coefficient_image(numeric_coefficient_from_string(
@@ -177,6 +204,10 @@ fn decimal_image_from_double(value: f64, kind: DecimalKind) -> Option<String> {
     Some(render(negative, &digits, scale))
 }
 
+/// The image of `CAST(value AS NUMERIC)` or `CAST(value AS BIGNUMERIC)`:
+/// the double's exact binary value rounded half away from zero to the scale.
+///
+/// `None` means `value` is NaN, infinite or out of range.
 pub fn from_double(value: f64, kind: DecimalKind) -> Option<String> {
     match kind {
         DecimalKind::Numeric => Some(numeric_coefficient_image(
@@ -186,6 +217,8 @@ pub fn from_double(value: f64, kind: DecimalKind) -> Option<String> {
     }
 }
 
+/// The width of a packed `BIGNUMERIC` coefficient: the value times 10^38 as a
+/// big-endian two's complement 256-bit integer.
 pub const BIGNUMERIC_COEFFICIENT_BYTES: usize = 32;
 
 const COEFFICIENT_LIMBS: usize = BIGNUMERIC_COEFFICIENT_BYTES / 8;
@@ -271,6 +304,11 @@ fn coefficient_of(
     Some(bytes)
 }
 
+/// The packed coefficient of a `BIGNUMERIC` decimal string: an optional `-`,
+/// digits, and at most 38 digits after an optional `.`.
+///
+/// Leading and trailing zeros are allowed. `None` means the text is malformed
+/// or out of range.
 pub fn image_to_bignumeric_coefficient(image: &str) -> Option<[u8; BIGNUMERIC_COEFFICIENT_BYTES]> {
     let (negative, digits) = image_digits(image, DecimalKind::BigNumeric.scale())?;
     let mut magnitude = [0_u64; COEFFICIENT_LIMBS];
@@ -315,6 +353,7 @@ fn descaled_magnitude(
     (negative, magnitude)
 }
 
+/// The image of a packed `BIGNUMERIC` coefficient.
 pub fn bignumeric_coefficient_image(coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES]) -> String {
     let (negative, mut magnitude) = magnitude_of(coefficient);
     let mut buffer = [0; BIGNUMERIC_DIGIT_CAPACITY];
@@ -347,6 +386,8 @@ fn prepend_chunk(buffer: &mut [u8], at: &mut usize, mut chunk: u64, zero_padded:
     }
 }
 
+/// A packed `BIGNUMERIC` coefficient rounded half away from zero to an
+/// integer; `None` when that is outside `INT64`.
 pub fn bignumeric_coefficient_to_int64(
     coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
 ) -> Option<i64> {
@@ -358,6 +399,8 @@ pub fn bignumeric_coefficient_to_int64(
     i64::try_from(if negative { -absolute } else { absolute }).ok()
 }
 
+/// A packed `BIGNUMERIC` coefficient rescaled to a `NUMERIC` coefficient,
+/// rounding half away from zero; `None` when that is outside `NUMERIC`.
 pub fn bignumeric_coefficient_to_numeric_coefficient(
     coefficient: &[u8; BIGNUMERIC_COEFFICIENT_BYTES],
 ) -> Option<i128> {
@@ -377,17 +420,31 @@ fn signed_numeric_coefficient(negative: bool, magnitude: u128) -> Option<i128> {
     Some(if negative { -magnitude } else { magnitude })
 }
 
+/// The image of `CAST(x AS NUMERIC)` for the `BIGNUMERIC` decimal string
+/// `image`; `None` when `image` is malformed or the result is out of range.
 pub fn bignumeric_image_to_numeric(image: &str) -> Option<String> {
     let coefficient =
         bignumeric_coefficient_to_numeric_coefficient(&image_to_bignumeric_coefficient(image)?)?;
     Some(numeric_coefficient_image(coefficient))
 }
 
+/// The `NUMERIC` coefficient of a decimal string: an optional `-`, digits,
+/// and at most 9 digits after an optional `.`.
+///
+/// `None` means the text is malformed or out of range.
 pub fn image_to_numeric_coefficient(image: &str) -> Option<i128> {
     let (negative, digits) = image_digits(image, DecimalKind::Numeric.scale())?;
     signed_numeric_coefficient(negative, u128_from_digits(digits)?)
 }
 
+/// The image of a `NUMERIC` coefficient, for any `i128` including those past
+/// `NUMERIC`'s range.
+///
+/// ```
+/// use bigquerysql::encoding::decimal::numeric_coefficient_image;
+///
+/// assert_eq!(numeric_coefficient_image(-1_500_000_000), "-1.5");
+/// ```
 pub fn numeric_coefficient_image(coefficient: i128) -> String {
     let magnitude = coefficient.unsigned_abs();
     let high = (magnitude / u128::from(TEN_POW_19)) as u64;
@@ -399,6 +456,8 @@ pub fn numeric_coefficient_image(coefficient: i128) -> String {
     render(coefficient < 0, &buffer[at..], DecimalKind::Numeric.scale())
 }
 
+/// The coefficient of `CAST(text AS NUMERIC)`, accepting and rounding as
+/// [`from_string`] does.
 pub fn numeric_coefficient_from_string(text: &str) -> Option<i128> {
     let parts = split_e_notation_parts(text)?;
     let exp = parse_exponent(parts.exp_part, DecimalKind::Numeric.scale() as i64)?;
@@ -478,6 +537,12 @@ fn u128_from_digits(digits: impl IntoIterator<Item = u8>) -> Option<u128> {
     })
 }
 
+/// The coefficient of `CAST(value AS NUMERIC)`: the double's exact binary
+/// value rounded half away from zero to 9 decimal places.
+///
+/// # Errors
+///
+/// When `value` is NaN, infinite, or out of `NUMERIC`'s range.
 pub fn numeric_coefficient_from_double(value: f64) -> Result<i128, NumericFromDoubleError> {
     if !value.is_finite() {
         return Err(NumericFromDoubleError::NonFinite);
@@ -508,6 +573,7 @@ pub fn numeric_coefficient_from_double(value: f64) -> Result<i128, NumericFromDo
     signed_numeric_coefficient(negative, magnitude).ok_or(NumericFromDoubleError::OutOfRange)
 }
 
+/// The `FLOAT64` nearest to a `NUMERIC` coefficient's value.
 pub fn numeric_coefficient_to_double(coefficient: i128) -> f64 {
     if coefficient == 0 {
         return 0.0;
@@ -533,6 +599,8 @@ pub fn numeric_coefficient_to_double(coefficient: i128) -> f64 {
     if coefficient >= 0 { result } else { -result }
 }
 
+/// The `FLOAT64` nearest to the value of `image`, a decimal string of `kind`;
+/// `None` when it cannot be read.
 pub(crate) fn image_to_double(image: &str, kind: DecimalKind) -> Option<f64> {
     match kind {
         DecimalKind::Numeric => Some(numeric_coefficient_to_double(image_to_numeric_coefficient(
@@ -542,6 +610,8 @@ pub(crate) fn image_to_double(image: &str, kind: DecimalKind) -> Option<f64> {
     }
 }
 
+/// A `NUMERIC` coefficient rounded half away from zero to an integer; `None`
+/// when that is outside `INT64`.
 pub fn numeric_coefficient_to_int64(coefficient: i128) -> Option<i64> {
     let magnitude = coefficient.unsigned_abs();
     let rounded = magnitude.checked_add(NUMERIC_SCALING_FACTOR / 2)? / NUMERIC_SCALING_FACTOR;
@@ -549,6 +619,8 @@ pub fn numeric_coefficient_to_int64(coefficient: i128) -> Option<i64> {
     i64::try_from(if coefficient < 0 { -rounded } else { rounded }).ok()
 }
 
+/// `image`, a decimal string of `kind`, rounded half away from zero to an
+/// integer; `None` when it cannot be read or the result is outside `INT64`.
 pub fn image_to_int64(image: &str, kind: DecimalKind) -> Option<i64> {
     match kind {
         DecimalKind::Numeric => numeric_coefficient_to_int64(image_to_numeric_coefficient(image)?),
@@ -558,6 +630,8 @@ pub fn image_to_int64(image: &str, kind: DecimalKind) -> Option<i64> {
     }
 }
 
+/// Adds one to a big-endian string of ASCII decimal digits, prepending `1`
+/// when every digit carries (`999` becomes `1000`).
 pub fn increment_digits(digits: &mut Vec<u8>) {
     for digit in digits.iter_mut().rev() {
         if *digit == b'9' {

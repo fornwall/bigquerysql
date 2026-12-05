@@ -1,17 +1,33 @@
+//! `GEOGRAPHY` values in the shapes this crate represents, with BigQuery's
+//! WKT text form.
+//!
+//! Coordinates are `[longitude, latitude]` pairs in degrees on the sphere.
+
 use super::double::format_g;
 
 mod polygon;
 
+/// A `GEOGRAPHY` value: the empty set, a point, a line, a point with a line,
+/// or a polygon.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Geography {
+    /// The empty geography, `GEOMETRYCOLLECTION EMPTY`.
     Empty,
+    /// One point; the longitude is normalized to `[-180, 180]`.
     Point {
+        /// Degrees east.
         longitude: f64,
+        /// Degrees north, in `[-90, 90]`.
         latitude: f64,
     },
+    /// A line through at least two distinct vertices, without repeated
+    /// consecutive vertices.
     LineString(Vec<[f64; 2]>),
+    /// A collection of a line and one point that is not on it.
     PointAndLine {
+        /// The point.
         point: [f64; 2],
+        /// The line's vertices, as in [`Geography::LineString`].
         line: Vec<[f64; 2]>,
     },
     /// The exterior ring followed by holes, without repeated closing vertices.
@@ -19,9 +35,13 @@ pub enum Geography {
     Polygon(Vec<Vec<[f64; 2]>>),
 }
 
+/// Why text or coordinates give no [`Geography`].
 #[derive(Debug)]
 pub enum Error {
+    /// BigQuery rejects the input; the message is BigQuery's.
     Invalid(String),
+    /// The input may be valid, but its shape is outside what [`Geography`]
+    /// represents, such as multi-polygons or several lines.
     Unsupported,
 }
 
@@ -38,6 +58,12 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The point `ST_GEOGPOINT(longitude, latitude)` returns.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] when a coordinate is not finite or the latitude is
+/// outside `[-90, 90]`.
 pub fn point(longitude: f64, latitude: f64) -> Result<Geography, Error> {
     checked_point(longitude, latitude, "ST_GeogPoint", true)
 }
@@ -75,16 +101,25 @@ fn checked_point(
     })
 }
 
-/// Parse WKT using left-hand polygon interiors when `oriented`, otherwise the
-/// smaller region enclosed by each exterior ring.
+// SHORTCUT: polygon boundaries must lie inside a common hemisphere with a cosine
+// margin of 0.01 to avoid ill-conditioned near-antipodal area calculations.
+// Boundaries must be separated and nondegenerate. Replace the gnomonic projection
+// guard with robust spherical topology, area, and vertex snapping before accepting
+// other polygons or polygon collections. Oriented single-ring complements are
+// supported; oriented holes require the exterior's smaller region to contain them.
+// The projection maps great-circle edges to straight lines.
+/// Parses WKT: `POINT`, `LINESTRING`, `POLYGON`, `GEOMETRYCOLLECTION`, or any
+/// of them `EMPTY`, with keywords in any case.
 ///
-/// SHORTCUT: polygon boundaries must lie inside a common hemisphere with a cosine
-/// margin of 0.01 to avoid ill-conditioned near-antipodal area calculations.
-/// Boundaries must be separated and nondegenerate. Replace the gnomonic projection
-/// guard with robust spherical topology, area, and vertex snapping before accepting
-/// other polygons or polygon collections. Oriented single-ring complements are
-/// supported; oriented holes require the exterior's smaller region to contain them.
-/// The projection maps great-circle edges to straight lines.
+/// A polygon's interior is on the left of its rings when `oriented`, as
+/// `ST_GEOGFROMTEXT(text, oriented => TRUE)` reads it; otherwise it is the
+/// smaller region each exterior ring encloses.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] with BigQuery's message for invalid input, and
+/// [`Error::Unsupported`] for input whose shape [`Geography`] cannot
+/// represent.
 pub fn from_text(text: &str, oriented: bool) -> Result<Geography, Error> {
     from_text_at_depth(text, oriented, 0)
 }
@@ -301,6 +336,8 @@ fn validate_line(vertices: &[[f64; 2]]) -> Result<(), Error> {
 }
 
 impl Geography {
+    /// The WKT that `ST_ASTEXT` prints, with coordinates in C's `%.15g` form
+    /// and polygon rings closed by repeating their first vertex.
     pub fn to_text(self) -> String {
         match self {
             Self::Empty => "GEOMETRYCOLLECTION EMPTY".to_owned(),

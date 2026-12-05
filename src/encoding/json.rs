@@ -1,3 +1,6 @@
+//! `JSON` values: validating and normalizing JSON text as BigQuery stores it,
+//! and writing JSON strings and numbers as BigQuery prints them.
+
 use std::collections::BTreeMap;
 
 enum Json {
@@ -12,12 +15,34 @@ enum Json {
 const EMPTY_INPUT: &str = "attempting to parse an empty input; check that your input string or \
                            stream contains the expected JSON";
 
+/// What to do with a number that a `FLOAT64` cannot hold exactly, as
+/// `PARSE_JSON`'s `wide_number_mode` argument selects.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum WideNumberMode {
+    /// Store the nearest double.
     Round,
+    /// Refuse the document.
     Exact,
 }
 
+/// Validates the JSON document `text` and returns the compact form BigQuery
+/// stores for it.
+///
+/// The result has no insignificant whitespace and object members sorted by
+/// key, keeping the first of duplicate keys. Integers that fit `INT64` or
+/// `UINT64` keep their digits; other numbers become the nearest double.
+///
+/// # Errors
+///
+/// BigQuery's message for malformed JSON or, under
+/// [`WideNumberMode::Exact`], for a number a double cannot hold.
+///
+/// ```
+/// use bigquerysql::encoding::json::{WideNumberMode, normalize};
+///
+/// let text = normalize(r#"{ "b": 1.50, "a": [true, null] }"#, WideNumberMode::Round);
+/// assert_eq!(text.as_deref(), Ok(r#"{"a":[true,null],"b":1.5}"#));
+/// ```
 pub fn normalize(text: &str, wide_numbers: WideNumberMode) -> Result<String, String> {
     let value = document(text, wide_numbers, true)?;
     let mut out = String::with_capacity(text.len());
@@ -142,12 +167,18 @@ impl Drop for Json {
     }
 }
 
+/// How a JSON string writes U+2028 LINE SEPARATOR and U+2029 PARAGRAPH
+/// SEPARATOR.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum LineSeparators {
+    /// As themselves, as in a stored `JSON` value.
     Literal,
+    /// As `\u2028` and `\u2029`, as `TO_JSON_STRING` writes them.
     Escaped,
 }
 
+/// Appends `value` to `out` as a quoted JSON string, escaping `"`, `\` and
+/// control characters (`\b`, `\t`, `\n`, `\f`, `\r`, otherwise `\u00XX`).
 pub fn write_string(value: &str, line_separators: LineSeparators, out: &mut String) {
     out.push('"');
     for c in value.chars() {
@@ -171,6 +202,8 @@ pub fn write_string(value: &str, line_separators: LineSeparators, out: &mut Stri
     out.push('"');
 }
 
+/// [`write_string`] for bytes that need not be valid UTF-8; other bytes are
+/// copied unchanged.
 pub fn write_string_bytes(value: &[u8], line_separators: LineSeparators, out: &mut Vec<u8>) {
     out.push(b'"');
     let mut i = 0;
@@ -677,6 +710,13 @@ fn escape_at(bytes: &[u8], at: &mut usize, out: &mut String) -> Result<(), &'sta
     Ok(())
 }
 
+/// Decodes the JSON escapes in `text`, the contents of a JSON string without
+/// its quotes, joining `\u` surrogate pairs; other characters are copied
+/// unchanged.
+///
+/// # Errors
+///
+/// BigQuery's message for a malformed escape or an unpaired surrogate.
 pub fn unescape_string(text: &str) -> Result<String, &'static str> {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -804,6 +844,9 @@ fn parse_double(image: &str) -> Result<f64, String> {
         .ok_or_else(|| format!("number overflow parsing '{image}'"))
 }
 
+/// Appends a finite double as a JSON number, as BigQuery prints a `JSON`
+/// value's doubles: up to 17 significant digits, a `.0` on integral values,
+/// and exponent form outside `1e-4` to `1e15`.
 pub fn write_double(value: f64, out: &mut String) {
     if value.is_sign_negative() {
         out.push('-');

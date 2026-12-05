@@ -1,3 +1,12 @@
+//! The stored schema of a table, as a catalog or storage layer keeps it.
+//!
+//! A [`StoredColumn`] has a [`ColumnType`] built from [`ScalarType`]s, a mode,
+//! and written [`StoredTypeParameters`]; [`FieldMetadata`] keeps what the type
+//! does not, such as descriptions and collation. [`Partitioning`] and
+//! [`StoredForeignKey`] describe the table. These types hold data only;
+//! [`ColumnType::to_frontend`] and [`StoredTypeParameters::to_frontend`]
+//! produce the [`Type`] and [`TypeParameterTree`] a catalog hands to analysis.
+
 use std::sync::Arc;
 
 use crate::encoding::range::RangeElement;
@@ -11,24 +20,43 @@ use crate::types::{
 /// 64-bit counterpart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScalarType {
+    /// `BOOL`.
     Bool,
+    /// A 32-bit integer carrier for `INT64`.
     Int32,
+    /// `INT64`.
     Int64,
+    /// An unsigned 32-bit integer carrier for `INT64`.
     Uint32,
+    /// An unsigned 64-bit integer carrier for `INT64`.
     Uint64,
+    /// A 32-bit float carrier for `FLOAT64`.
     Float32,
+    /// `FLOAT64`.
     Float64,
+    /// `NUMERIC`.
     Numeric,
+    /// `BIGNUMERIC`.
     BigNumeric,
+    /// `STRING`.
     String,
+    /// `BYTES`.
     Bytes,
+    /// `DATE`.
     Date,
+    /// `DATETIME`.
     Datetime,
+    /// `TIME`.
     Time,
+    /// `TIMESTAMP`.
     Timestamp,
+    /// `JSON`.
     Json,
+    /// `INTERVAL`.
     Interval,
+    /// `GEOGRAPHY`.
     Geography,
+    /// `RANGE` of the given element type.
     Range(RangeElement),
 }
 
@@ -55,6 +83,7 @@ impl ScalarType {
         }
     }
 
+    /// The analysis [`Type`] of this scalar; a carrier keeps its own width.
     pub fn to_frontend(self) -> Type {
         match self {
             Self::Bool => Type::Bool,
@@ -146,10 +175,14 @@ pub fn range_endpoint_type(element: RangeElement) -> ScalarType {
     }
 }
 
+/// A stored column's type.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ColumnType {
+    /// A scalar.
     Scalar(ScalarType),
+    /// An `ARRAY` of the element type, a `REPEATED` field in REST schemas.
     Array(Box<ColumnType>),
+    /// A `STRUCT`, a `RECORD` in REST schemas.
     Struct(Vec<StoredField>),
 }
 
@@ -245,8 +278,11 @@ impl From<ScalarType> for ColumnType {
 /// A field of a STRUCT column type. An anonymous field has an empty `name`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StoredField {
+    /// The field's name, empty when anonymous.
     pub name: String,
+    /// The field's type.
     pub ty: ColumnType,
+    /// Whether the field has mode `REQUIRED`, so it cannot be `NULL`.
     pub required: bool,
 }
 
@@ -254,11 +290,20 @@ pub struct StoredField {
 /// `NUMERIC(P, S)`/`BIGNUMERIC(P, S)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeParams {
+    /// The `L` of `STRING(L)` or `BYTES(L)`.
     MaxLength(i64),
-    Numeric { precision: i64, scale: i64 },
+    /// The `P, S` of `NUMERIC(P, S)` or `BIGNUMERIC(P, S)`; a written
+    /// `NUMERIC(P)` has scale 0.
+    Numeric {
+        /// The total number of digits.
+        precision: i64,
+        /// The number of digits after the point.
+        scale: i64,
+    },
 }
 
 impl TypeParams {
+    /// The analysis form of these parameters.
     fn to_frontend(self) -> TypeParameters {
         match self {
             Self::MaxLength(length) => {
@@ -271,8 +316,8 @@ impl TypeParams {
         }
     }
 
-    /// The parameters as a schema-change refusal spells them after the type
-    /// name: `(L)`, `(P)` or `(P, S)`.
+    /// The parameters as written after the type name: `(L)`, `(P)` when the
+    /// scale is 0, or `(P, S)`.
     pub fn suffix(self) -> String {
         match self {
             Self::MaxLength(length) => format!("({length})"),
@@ -342,11 +387,14 @@ fn inapplicable_parameters(ty: &Type) -> String {
 /// missing child is unparameterized.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StoredTypeParameters {
+    /// The parameters of the type at this node, if any.
     pub parameters: Option<TypeParams>,
+    /// The parameters of an `ARRAY`'s element or a `STRUCT`'s fields.
     pub children: Vec<StoredTypeParameters>,
 }
 
 impl StoredTypeParameters {
+    /// The parameters of child `index`, unparameterized when it is missing.
     pub fn child(&self, index: usize) -> &Self {
         static UNPARAMETERIZED: StoredTypeParameters = StoredTypeParameters {
             parameters: None,
@@ -379,11 +427,16 @@ impl StoredTypeParameters {
     }
 }
 
+/// A top-level column of a stored table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredColumn {
+    /// The column's name.
     pub name: Arc<str>,
+    /// The column's type.
     pub ty: ColumnType,
+    /// Whether the column has mode `REQUIRED`, so it cannot be `NULL`.
     pub required: bool,
+    /// The type parameters written for the column and its nested fields.
     pub type_params: StoredTypeParameters,
 }
 
@@ -393,21 +446,31 @@ pub struct StoredColumn {
 /// from one written empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldMetadata {
+    /// The field's name.
     pub name: String,
+    /// Whether the schema spelled mode `NULLABLE` rather than leaving it out.
     pub explicit_nullable: bool,
+    /// The field's description, if set.
     pub description: Option<String>,
+    /// The `rangeElementType.type` the schema wrote for the field, if any.
     pub range_element_type: Option<String>,
+    /// The field's collation, which records whether one was written.
     pub collation_name: CollationName,
     /// Nested numeric fields inherit this once, when their table or column is
     /// created; a table stores its top-level columns' modes beside its columns.
     pub rounding_mode: Option<RoundingMode>,
+    /// The metadata of a `STRUCT` field's own fields.
     pub fields: Vec<FieldMetadata>,
 }
 
+/// How a `NUMERIC` or `BIGNUMERIC` column rounds values written to it, its
+/// `rounding_mode` option.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RoundingMode {
+    /// `ROUND_HALF_AWAY_FROM_ZERO`, the default.
     #[default]
     HalfAwayFromZero,
+    /// `ROUND_HALF_EVEN`.
     HalfEven,
 }
 
@@ -421,12 +484,17 @@ impl RoundingMode {
     }
 }
 
-/// Declared from finest to coarsest, which is the order `Ord` compares.
+/// The unit of time partitioning, declared from finest to coarsest, which is
+/// the order `Ord` compares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TimeGranularity {
+    /// One partition per hour.
     Hour,
+    /// One partition per day.
     Day,
+    /// One partition per month.
     Month,
+    /// One partition per year.
     Year,
 }
 
@@ -442,27 +510,43 @@ impl TimeGranularity {
     }
 }
 
+/// How a table's rows are assigned to partitions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PartitionKind {
+    /// By a `DATE`, `DATETIME` or `TIMESTAMP` column's value.
     TimeColumn {
+        /// The partitioning column.
         column: String,
+        /// The partition width.
         granularity: TimeGranularity,
     },
+    /// By the time each row was loaded, the `_PARTITIONTIME` pseudo-column.
     IngestionTime {
+        /// The partition width.
         granularity: TimeGranularity,
     },
+    /// By an `INT64` column, in buckets of `interval` from `start` up to
+    /// `end`, as `RANGE_BUCKET` assigns them.
     IntegerRange {
+        /// The partitioning column.
         column: String,
+        /// The first bucket's inclusive start.
         start: i64,
+        /// The exclusive end of the last bucket.
         end: i64,
+        /// Each bucket's width.
         interval: i64,
     },
 }
 
+/// A table's partitioning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Partitioning {
+    /// How rows are assigned to partitions.
     pub kind: PartitionKind,
+    /// Whether queries must filter on the partitioning column.
     pub require_partition_filter: bool,
+    /// How long a partition is kept, in milliseconds; `None` keeps it.
     pub expiration_ms: Option<i64>,
 }
 
@@ -470,32 +554,39 @@ pub struct Partitioning {
 /// name the request wrote from a derived `fk$N` one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredForeignKey {
+    /// The constraint's name.
     pub name: String,
+    /// Whether the request wrote [`name`](Self::name).
     pub declared: bool,
+    /// The constrained columns, in order.
     pub columns: Vec<String>,
     /// `None` names a table in the constrained table's own dataset.
     pub referenced_dataset: Option<DatasetId>,
+    /// The referenced table's name within its dataset.
     pub referenced_table: String,
+    /// The referenced columns, matching [`columns`](Self::columns) by position.
     pub referenced_columns: Vec<String>,
 }
 
 /// A dataset named by its owning project, borrowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DatasetRef<'a> {
+    /// The project ID.
     pub project: &'a str,
+    /// The dataset ID.
     pub dataset: &'a str,
 }
 
 impl<'a> DatasetRef<'a> {
+    /// Names `dataset` in `project`.
     pub fn new(project: &'a str, dataset: &'a str) -> Self {
         DatasetRef { project, dataset }
     }
 }
 
 impl std::fmt::Display for DatasetRef<'_> {
-    /// `project:dataset`, as BigQuery's messages spell it. The GoogleSQL
-    /// compliance corpus's flat catalog has no project, so its datasets are
-    /// spelled bare.
+    /// `project:dataset`, as BigQuery's messages spell it, or just `dataset`
+    /// when the project is empty.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.project.is_empty() {
             return f.write_str(self.dataset);
@@ -507,11 +598,14 @@ impl std::fmt::Display for DatasetRef<'_> {
 /// A dataset named by its owning project, owned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatasetId {
+    /// The project ID.
     pub project: String,
+    /// The dataset ID.
     pub dataset: String,
 }
 
 impl DatasetId {
+    /// Borrows this ID as a [`DatasetRef`].
     pub fn as_ref(&self) -> DatasetRef<'_> {
         DatasetRef::new(&self.project, &self.dataset)
     }

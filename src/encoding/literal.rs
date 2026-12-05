@@ -1,3 +1,9 @@
+//! SQL string and bytes literals and identifiers that read back as the given value.
+//!
+//! Strings escape `\n`, `\r`, `\t`, `\\` and the enclosing quote with a
+//! backslash, write other ASCII control characters as `\xHH`, and keep
+//! characters outside ASCII as themselves.
+
 pub use crate::lexer::keyword::{to_always_quoted_identifier_literal, to_identifier_literal};
 
 fn push_hex_escape(out: &mut String, b: u8) {
@@ -57,6 +63,15 @@ fn quoted(s: &str, quote: u8) -> String {
     out
 }
 
+/// `s` as a quoted string literal: in double quotes, or in single quotes when
+/// `s` contains a `"` but no `'`.
+///
+/// ```
+/// use bigquerysql::encoding::literal::to_string_literal;
+///
+/// assert_eq!(to_string_literal("it's\n"), r#""it's\n""#);
+/// assert_eq!(to_string_literal(r#"say "hi""#), r#"'say "hi"'"#);
+/// ```
 pub fn to_string_literal(s: &str) -> String {
     quoted(s, preferred_quote(s.as_bytes()))
 }
@@ -65,10 +80,16 @@ pub(crate) fn to_single_quoted_string_literal(s: &str) -> String {
     quoted(s, b'\'')
 }
 
+/// `s` as a string literal in double quotes.
 pub fn to_double_quoted_string_literal(s: &str) -> String {
     quoted(s, b'"')
 }
 
+/// Appends `bytes` escaped for the body of a bytes literal enclosed in
+/// `quote`, or with all of `'`, `"` and `` ` `` escaped when `quote` is
+/// `None`.
+///
+/// Every byte outside printable ASCII, newlines included, becomes `\xHH`.
 pub fn escape_bytes(out: &mut String, bytes: &[u8], quote: Option<u8>) {
     out.reserve(bytes.len());
     for &c in bytes {
@@ -89,6 +110,8 @@ pub fn escape_bytes(out: &mut String, bytes: &[u8], quote: Option<u8>) {
     }
 }
 
+/// `bytes` as a `b"..."` bytes literal, choosing the quote as
+/// [`to_string_literal`] does.
 pub fn to_bytes_literal(bytes: &[u8]) -> String {
     let quote = preferred_quote(bytes);
     let mut out = String::with_capacity(bytes.len() + 3);

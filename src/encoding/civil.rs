@@ -1,3 +1,7 @@
+//! Proleptic Gregorian calendar arithmetic on days since 1970-01-01.
+
+/// The `(year, month, day)` of `days` days after 1970-01-01, counting
+/// backwards for negative `days`; years before 1 are astronomical (0 is 1 BC).
 pub fn civil_from_days(days: i64) -> (i32, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -20,6 +24,11 @@ pub fn civil_from_days(days: i64) -> (i32, u32, u32) {
     )
 }
 
+/// The number of days from 1970-01-01 to `year-month-day`, the inverse of
+/// [`civil_from_days`].
+///
+/// The date is not validated: an out-of-range `month` or `day` gives a
+/// meaningless count.
 pub fn days_from_civil(year: i32, month: u32, day: u32) -> i32 {
     let shifted_year = i64::from(year) - i64::from(month <= 2);
     let era = if shifted_year >= 0 {
@@ -34,6 +43,7 @@ pub fn days_from_civil(year: i32, month: u32, day: u32) -> i32 {
     (era * 146_097 + day_of_era - 719_468) as i32
 }
 
+/// The number of days in `month` (1 to 12) of `year`, or 0 for any other month.
 pub fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,

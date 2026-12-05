@@ -1,5 +1,15 @@
+//! The input normalization of `PARSE_NUMERIC` and `PARSE_BIGNUMERIC`.
+
 use crate::ascii::is_space;
 
+/// Rewrites `PARSE_NUMERIC` input into the plain form that
+/// [`decimal::from_string`](super::decimal::from_string) reads: drops
+/// whitespace and the commas in the integer part, and moves a trailing sign to
+/// the front.
+///
+/// Returns `None` when `input` has characters `PARSE_NUMERIC` refuses
+/// whatever their position. The result may still not be a number (`"."`
+/// becomes `" ."`); the decimal parser decides that.
 pub fn filter(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 1);
