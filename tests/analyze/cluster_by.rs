@@ -71,13 +71,8 @@ fn cluster_by_refuses_unclusterable_types() {
         "TIMESTAMP",
         "GEOGRAPHY",
     ]
-    .map(|ty| {
-        (
-            format!("CREATE TABLE sq_scratch.b_cl_probe (x {ty}) CLUSTER BY x"),
-            ACCEPTED_OUTRIGHT,
-        )
-    });
-    assert_messages(&clusterable);
+    .map(|ty| format!("CREATE TABLE sq_scratch.b_cl_probe (x {ty}) CLUSTER BY x"));
+    assert_resolves(&clusterable);
     assert_service_replies(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>, y FLOAT64) CLUSTER BY x, y",
