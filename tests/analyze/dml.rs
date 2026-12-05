@@ -637,19 +637,33 @@ fn an_untyped_literal_output_column_escapes_the_assignment_rule() {
         assert!(resolved(sql).contains("$create_as_cast"), "for `{sql}`");
     }
     // Only a literal written as the output column itself escapes the rule.
-    for sql in [
-        "CREATE TABLE tt (a STRING) AS SELECT NULL AS a LIMIT 1",
-        "CREATE TABLE tt (a STRING) AS SELECT a FROM (SELECT NULL AS a)",
-        "CREATE TABLE tt (a STRING) AS WITH q AS (SELECT NULL AS a) SELECT a FROM q",
-        "CREATE TABLE tt (a STRING) AS SELECT CAST(NULL AS INT64) AS a",
-        "CREATE TABLE tt (a STRING) AS SELECT ARRAY<INT64>[] AS a",
-    ] {
-        let reply = err(sql).upstream_string();
-        assert!(
-            reply.starts_with("ERROR: Column 'a' has type STRING which cannot be coerced"),
-            "for `{sql}`: {reply}"
-        );
-    }
+    assert_upstream_replies(&[
+        (
+            "CREATE TABLE tt (a STRING) AS SELECT NULL AS a LIMIT 1",
+            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 [at 1:18]",
+        ),
+        (
+            "CREATE TABLE tt (a STRING) AS SELECT a FROM (SELECT NULL AS a)",
+            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 [at 1:18]",
+        ),
+        (
+            "CREATE TABLE tt (a STRING) AS WITH q AS (SELECT NULL AS a) SELECT a FROM q",
+            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 [at 1:18]",
+        ),
+        (
+            "CREATE TABLE tt (a STRING) AS SELECT CAST(NULL AS INT64) AS a",
+            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 [at 1:18]",
+        ),
+        (
+            "CREATE TABLE tt (a STRING) AS SELECT ARRAY<INT64>[] AS a",
+            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
+             ARRAY<INT64> [at 1:18]",
+        ),
+    ]);
 }
 
 #[test]
