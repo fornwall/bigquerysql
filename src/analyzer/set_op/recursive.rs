@@ -51,10 +51,12 @@ impl Analyzer<'_> {
         if first.op != ast::SetOpType::Union {
             return Err(recursive_query_format_error(query.span));
         }
-        self.named_subqueries.push(NamedSubquery::unavailable(
-            name.clone(),
-            unique_alias.clone(),
-        ));
+        self.with_clauses
+            .subqueries
+            .push(NamedSubquery::unavailable(
+                name.clone(),
+                unique_alias.clone(),
+            ));
         let op_type = operation_type(first);
         let producer = op_type.producer();
         let (pipe_seed, written_seeds) = match &written.branches {
@@ -150,7 +152,8 @@ impl Analyzer<'_> {
 
         {
             let active = self
-                .named_subqueries
+                .with_clauses
+                .subqueries
                 .last_mut()
                 .expect("the recursive placeholder was just inserted");
             active.column_list.clone_from(&column_list);
@@ -165,7 +168,7 @@ impl Analyzer<'_> {
             WrittenBranches::ThePipeInputAndThen(..) => 1,
         };
         let recursive_alias = format!("{producer}{recursive_query_number}");
-        let ref_info_start = self.recursive_ref_info.len();
+        let ref_info_start = self.with_clauses.recursive_refs.len();
         let (recursive_scan, recursive_namelist) = match &written.branches {
             WrittenBranches::EveryOneWritten(inputs) => self.resolve_input(
                 inputs.last().expect("UNION has a final input"),
@@ -175,14 +178,15 @@ impl Analyzer<'_> {
                 self.resolve_pipe_set_input(&inputs[0], &recursive_alias)?
             }
         };
-        self.named_subqueries
+        self.with_clauses
+            .subqueries
             .last_mut()
             .expect("the active recursive entry remains registered")
             .recursive = false;
 
         validate_recursive_term(
             &recursive_scan,
-            &self.recursive_ref_info[ref_info_start..],
+            &self.with_clauses.recursive_refs[ref_info_start..],
             &unique_alias,
         )?;
         let recursive_branch = Branch {

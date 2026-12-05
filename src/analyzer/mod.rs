@@ -81,7 +81,7 @@ use select::{
     deferred_select_item_findings, output_name,
 };
 pub(crate) use statement::{analyze, analyze_request};
-use with::{NamedSubqueries, RecursiveRefInfo, UniqueWithAliases};
+use with::WithClauses;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PartitioningClause {
@@ -193,9 +193,7 @@ struct Analyzer<'a> {
     next_subquery_id: usize,
     next_unnest_id: usize,
     recorded_column_access: prune::ColumnIdSet,
-    named_subqueries: NamedSubqueries,
-    recursive_ref_info: Vec<RecursiveRefInfo>,
-    unique_with_aliases: UniqueWithAliases,
+    with_clauses: WithClauses,
     recursion: Recursion,
     expr_context: ExprContext,
     with_expression_columns: Vec<WithExpressionColumn>,
@@ -270,9 +268,7 @@ impl<'a> Analyzer<'a> {
             next_subquery_id: 1,
             next_unnest_id: 1,
             recorded_column_access: prune::ColumnIdSet::default(),
-            named_subqueries: NamedSubqueries::default(),
-            unique_with_aliases: UniqueWithAliases::default(),
-            recursive_ref_info: Vec::new(),
+            with_clauses: WithClauses::default(),
             recursion: Recursion {
                 expr_depth: 0,
                 stack: crate::stack::StackRoom::of_this_thread(),

@@ -58,6 +58,15 @@ impl NamedSubquery {
     }
 }
 
+/// The WITH entries in scope and what resolving them recorded.
+#[derive(Default)]
+pub(super) struct WithClauses {
+    pub(super) subqueries: NamedSubqueries,
+    /// Every recursive reference resolved so far, in resolution order.
+    pub(super) recursive_refs: Vec<RecursiveRefInfo>,
+    unique_aliases: UniqueWithAliases,
+}
+
 #[derive(Default)]
 pub(super) struct NamedSubqueries {
     entries: Vec<NamedSubquery>,
@@ -137,7 +146,7 @@ impl NamedSubqueries {
 }
 
 #[derive(Default)]
-pub(super) struct UniqueWithAliases(HashSet<String>);
+struct UniqueWithAliases(HashSet<String>);
 
 impl UniqueWithAliases {
     fn claim(&mut self, alias: &str) -> String {
@@ -198,7 +207,7 @@ impl Analyzer<'_> {
                     "Recursion depth modifier is not supported",
                 ));
             }
-            let unique_alias = self.unique_with_aliases.claim(&entry.name.name);
+            let unique_alias = self.with_clauses.unique_aliases.claim(&entry.name.name);
             let (scan, namelist) = if sorted.self_recursive {
                 let inner_entries =
                     self.resolve_with_clause(entry.query.with_clause.as_deref(), false)?;
@@ -211,11 +220,12 @@ impl Analyzer<'_> {
                     scan
                 } else {
                     let recursive_entry = self
-                        .named_subqueries
+                        .with_clauses
+                        .subqueries
                         .pop()
                         .expect("recursive resolution leaves its entry registered");
                     self.pop_named_subqueries(inner_entries.len());
-                    self.named_subqueries.push(recursive_entry);
+                    self.with_clauses.subqueries.push(recursive_entry);
                     let recursive = entry
                         .query
                         .with_clause
@@ -232,7 +242,8 @@ impl Analyzer<'_> {
                 .extend(column_list.iter().map(|c| c.id));
             if sorted.self_recursive {
                 let active = self
-                    .named_subqueries
+                    .with_clauses
+                    .subqueries
                     .last_mut()
                     .expect("recursive resolution leaves its entry registered");
                 debug_assert!(active.name.written.eq_ignore_ascii_case(&entry.name.name));
@@ -241,7 +252,7 @@ impl Analyzer<'_> {
                 active.recursive = false;
                 active.unavailable = false;
             } else {
-                self.named_subqueries.push(NamedSubquery {
+                self.with_clauses.subqueries.push(NamedSubquery {
                     name: SubqueryName::single(&entry.name.name),
                     unique_alias: unique_alias.clone(),
                     column_list,
@@ -262,15 +273,15 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn pop_named_subqueries(&mut self, count: usize) {
-        self.named_subqueries.pop_count(count);
+        self.with_clauses.subqueries.pop_count(count);
     }
 
     pub(super) fn named_subquery_count(&self) -> usize {
-        self.named_subqueries.entries.len()
+        self.with_clauses.subqueries.entries.len()
     }
 
     pub(super) fn find_named_subquery(&self, names: &[&str]) -> Option<usize> {
-        self.named_subqueries.find(names)
+        self.with_clauses.subqueries.find(names)
     }
 
     pub(super) fn resolve_recursive_view_query(
@@ -278,7 +289,7 @@ impl Analyzer<'_> {
         name: &SubqueryName,
         query: &ast::Query,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let unique_alias = self.unique_with_aliases.claim("$view");
+        let unique_alias = self.with_clauses.unique_aliases.claim("$view");
         let registered = self.named_subquery_count();
         let resolved = self.resolve_recursive_query(name, query, unique_alias);
         self.pop_named_subqueries(self.named_subquery_count() - registered);
@@ -296,7 +307,7 @@ impl Analyzer<'_> {
         span: crate::Span,
     ) -> Result<(r::Scan, Scope)> {
         let ids = &mut self.column_ids;
-        let subquery = &self.named_subqueries.entries[index];
+        let subquery = &self.with_clauses.subqueries.entries[index];
         if subquery.unavailable {
             return Err(Error::invalid_clause(
                 Some(span),
@@ -355,7 +366,7 @@ impl Analyzer<'_> {
                 .first()
                 .expect("a recursive query has at least one output column")
                 .id;
-            self.recursive_ref_info.push(RecursiveRefInfo {
+            self.with_clauses.recursive_refs.push(RecursiveRefInfo {
                 first_column_id,
                 span,
                 recursive_query_name: subquery.unique_alias.clone(),
@@ -691,10 +702,13 @@ mod tests {
             let catalog = SimpleCatalog::new();
             let options = AnalyzeOptions::default();
             let mut analyzer = Analyzer::new(&catalog, sql, &options);
-            analyzer.named_subqueries.push(NamedSubquery::unavailable(
-                SubqueryName::single("q"),
-                "outer".to_string(),
-            ));
+            analyzer
+                .with_clauses
+                .subqueries
+                .push(NamedSubquery::unavailable(
+                    SubqueryName::single("q"),
+                    "outer".to_string(),
+                ));
 
             let Err(error) = analyzer.resolve_query(&statement.query, "$query") else {
                 panic!("the malformed query resolved: {sql}")
