@@ -42,10 +42,9 @@ impl<'a> NamedLabels<'a> {
             return Ok(Self::default());
         };
         let label = super::element::resolve_label_expr(graph, filler.label.as_ref(), kind)?;
-        Ok(Self(BTreeMap::from([(
-            CaseInsensitiveName(&name.name),
-            label,
-        )])))
+        let mut labels = BTreeMap::new();
+        labels.insert(CaseInsensitiveName(&name.name), label);
+        Ok(Self(labels))
     }
 
     fn merge(maps: impl Iterator<Item = Result<Self>>) -> Result<Self> {
@@ -55,23 +54,22 @@ impl<'a> NamedLabels<'a> {
                 labels.entry(name).or_default().push(label);
             }
         }
-        Ok(Self(
-            labels
-                .into_iter()
-                .map(|(name, mut operands)| {
-                    let label = if operands.len() == 1 {
-                        operands.pop().expect("one label expression")
-                    } else {
-                        r::GraphLabelExpr::Nary {
-                            op: r::GraphLabelLogicalOp::And,
-                            operand_list: operands,
-                            parse_location: None,
-                        }
-                    };
-                    (name, label)
-                })
-                .collect(),
-        ))
+        // Inserted one by one: collecting re-sorts the already ordered names, and each
+        // `FromIterator` instantiation links its own stable sort.
+        let mut merged = BTreeMap::new();
+        for (name, mut operands) in labels {
+            let label = if operands.len() == 1 {
+                operands.pop().expect("one label expression")
+            } else {
+                r::GraphLabelExpr::Nary {
+                    op: r::GraphLabelLogicalOp::And,
+                    operand_list: operands,
+                    parse_location: None,
+                }
+            };
+            merged.insert(name, label);
+        }
+        Ok(Self(merged))
     }
 
     pub(super) fn resolve(

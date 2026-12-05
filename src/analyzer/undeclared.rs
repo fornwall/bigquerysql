@@ -61,16 +61,15 @@ impl UndeclaredParameterLog {
                 Ok(Some(UndeclaredParameters::Named(fold_named(inferred)?)))
             }
             QueryParameters::UndeclaredPositional => {
-                let by_position: BTreeMap<_, _> = inferred
-                    .map(|(binding, _, ty)| {
-                        let r::ParameterBinding::Position(position) = binding else {
-                            unreachable!(
-                                "positional parameter mode resolves every parameter to a position"
-                            );
-                        };
-                        (position, ty)
-                    })
-                    .collect();
+                let mut by_position = BTreeMap::new();
+                for (binding, _, ty) in inferred {
+                    let r::ParameterBinding::Position(position) = binding else {
+                        unreachable!(
+                            "positional parameter mode resolves every parameter to a position"
+                        );
+                    };
+                    by_position.insert(position, ty);
+                }
                 Ok(Some(UndeclaredParameters::Positional(
                     by_position.into_values().collect(),
                 )))
@@ -112,10 +111,11 @@ fn fold_named(
             }
         }
     }
-    byname
-        .into_iter()
-        .map(|(name, ty)| ty.map(|ty| (name, ty)))
-        .collect()
+    let mut named = BTreeMap::new();
+    for (name, ty) in byname {
+        named.insert(name, ty?);
+    }
+    Ok(named)
 }
 
 #[cfg(test)]
