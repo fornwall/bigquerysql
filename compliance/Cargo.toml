@@ -4,7 +4,7 @@ description = "Scores bigquerysql's parser and analyzer against the GoogleSQL co
 publish = false
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 license = "Apache-2.0"
 repository = "https://github.com/fornwall/bigquerysql"
 
