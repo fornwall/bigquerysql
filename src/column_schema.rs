@@ -259,8 +259,6 @@ pub enum TypeParams {
 }
 
 impl TypeParams {
-    /// The parameters as a schema-change refusal spells them after the type
-    /// name: `(L)`, `(P)` or `(P, S)`.
     fn to_frontend(self) -> TypeParameters {
         match self {
             Self::MaxLength(length) => {
@@ -273,6 +271,8 @@ impl TypeParams {
         }
     }
 
+    /// The parameters as a schema-change refusal spells them after the type
+    /// name: `(L)`, `(P)` or `(P, S)`.
     pub fn suffix(self) -> String {
         match self {
             Self::MaxLength(length) => format!("({length})"),
