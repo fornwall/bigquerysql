@@ -77,30 +77,27 @@ impl Validator<'_> {
                     array.array.ty().array_element() != Some(&array.element_column.ty),
                     ViolationKind::InconsistentColumnType,
                     "ArrayAggregate",
-                    || "element_column must have the input array's element type".to_owned(),
+                    || "element_column must have the input array's element type",
                 );
                 self.report_if(
                     !matches!(array.aggregate, Expr::AggregateFunctionCall(_)),
                     ViolationKind::MisplacedAggregate,
                     "ArrayAggregate",
-                    || "aggregate must be an AggregateFunctionCall".to_owned(),
+                    || "aggregate must be an AggregateFunctionCall",
                 );
                 self.report_if(
                     matches!(&array.aggregate, Expr::AggregateFunctionCall(call)
                         if call.where_expr.is_some() || call.multi_level.is_some()),
                     ViolationKind::ContradictoryStatementModifiers,
                     "ArrayAggregate",
-                    || {
-                        "horizontal aggregates cannot filter rows or group multiple levels"
-                            .to_owned()
-                    },
+                    || "horizontal aggregates cannot filter rows or group multiple levels",
                 );
                 let element_collation = array.array.value_collation().child(0);
                 self.report_if(
                     array.element_column.collation != element_collation,
                     ViolationKind::InconsistentColumnType,
                     "ArrayAggregate",
-                    || "element_column must have the input array's element collation".to_owned(),
+                    || "element_column must have the input array's element collation",
                 );
             }
             Expr::AggregateFunctionCall(call) => {
@@ -125,7 +122,7 @@ impl Validator<'_> {
                             computed.expr.as_aggregate_call().is_none(),
                             ViolationKind::MisplacedAggregate,
                             "AggregateGrouping",
-                            || "aggregate_list entry is not an AggregateFunctionCall".to_owned(),
+                            || "aggregate_list entry is not an AggregateFunctionCall",
                         );
                     }
                 }
@@ -161,7 +158,6 @@ impl Validator<'_> {
                     || {
                         "multi-level aggregate fields require grouping keys and exclude HAVING \
                          MAX/MIN"
-                            .to_owned()
                     },
                 );
                 for item in order_by_item_list {

@@ -87,7 +87,7 @@ impl Validator<'_> {
                 held,
                 ViolationKind::ContradictoryStatementModifiers,
                 NODE,
-                || message.to_owned(),
+                || message,
             );
         }
         for source in [c.clone_from.as_ref(), c.copy_from.as_ref()]
@@ -104,9 +104,12 @@ impl Validator<'_> {
             Scan::Filter(f) => matches!(&*f.input, Scan::Table(_)),
             _ => false,
         };
-        self.report_if(!shaped, ViolationKind::MalformedCloneSource, node, || {
-            "a CLONE or COPY source is a table scan, or a filter over one".to_owned()
-        });
+        self.report_if(
+            !shaped,
+            ViolationKind::MalformedCloneSource,
+            node,
+            || "a CLONE or COPY source is a table scan, or a filter over one",
+        );
     }
 
     pub(super) fn check_create_table_base(&mut self, node: &'static str, base: &CreateTableBase) {

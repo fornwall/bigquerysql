@@ -71,22 +71,14 @@ impl Validator<'_> {
                         "CallStmt",
                         || "system procedure identity, signature and arguments disagree",
                     );
+                    let field = match procedure {
+                        crate::resolved::SystemProcedure::AbortSession => "session_id",
+                        crate::resolved::SystemProcedure::RefreshMaterializedView => {
+                            "materialized_view_name"
+                        }
+                    };
                     for argument in &call.argument_list {
-                        match procedure {
-                            crate::resolved::SystemProcedure::AbortSession => self.check_expr_type(
-                                "CallStmt",
-                                "session_id",
-                                &argument.expr,
-                                &Type::String,
-                            ),
-                            crate::resolved::SystemProcedure::RefreshMaterializedView => self
-                                .check_expr_type(
-                                    "CallStmt",
-                                    "materialized_view_name",
-                                    &argument.expr,
-                                    &Type::String,
-                                ),
-                        };
+                        self.check_expr_type("CallStmt", field, &argument.expr, &Type::String);
                     }
                 }
                 None
@@ -167,20 +159,12 @@ impl Validator<'_> {
             }
             Node::AlterEntityStmt(alter) => {
                 self.check_entity_type("AlterEntityStmt", &alter.entity_type);
-                self.report_if(
-                    alter.alter_action_list.is_empty(),
-                    ViolationKind::MalformedAlterAction,
+                self.check_alter_actions(
                     "AlterEntityStmt",
-                    || "an alter action list with no actions",
+                    &alter.alter_action_list,
+                    "a generic entity",
+                    |action| matches!(action, AlterAction::SetOptions { .. }),
                 );
-                for action in &alter.alter_action_list {
-                    self.report_if(
-                        !matches!(action, AlterAction::SetOptions { .. }),
-                        ViolationKind::MalformedAlterAction,
-                        "AlterEntityStmt",
-                        || format!("the action {} on a generic entity", action.written()),
-                    );
-                }
                 None
             }
             Node::CreateIndexStmt(create) => {
@@ -231,12 +215,7 @@ impl Validator<'_> {
                 Some(Rc::new(produced))
             }
             Node::ExportModelStmt(export) => {
-                self.report_if(
-                    export.model_name_path.is_empty(),
-                    ViolationKind::MalformedFieldPath,
-                    "ExportModelStmt",
-                    || "a model name path with no parts",
-                );
+                self.check_name_path("ExportModelStmt", &export.model_name_path, "a model");
                 None
             }
             Node::LoadDataStmt(load) => {
@@ -264,20 +243,14 @@ impl Validator<'_> {
                 Some(Rc::new(IdSet::of(base_column_ids(&load.base))))
             }
             Node::CreateConnectionStmt(create) => {
-                self.report_if(
-                    create.name_path.is_empty(),
-                    ViolationKind::MalformedFieldPath,
-                    "CreateConnectionStmt",
-                    || "a connection name path with no parts",
-                );
+                self.check_name_path("CreateConnectionStmt", &create.name_path, "a connection");
                 None
             }
             Node::CreateExternalSchemaStmt(create) => {
-                self.report_if(
-                    create.name_path.is_empty(),
-                    ViolationKind::MalformedFieldPath,
+                self.check_name_path(
                     "CreateExternalSchemaStmt",
-                    || "an external schema name path with no parts",
+                    &create.name_path,
+                    "an external schema",
                 );
                 self.report_if(
                     create.create_mode == CreateMode::CreateOrReplace,
@@ -288,55 +261,36 @@ impl Validator<'_> {
                 None
             }
             Node::UndropStmt(undrop) => {
-                self.report_if(
-                    undrop.name_path.is_empty(),
-                    ViolationKind::MalformedFieldPath,
-                    "UndropStmt",
-                    || "an undropped name path with no parts",
-                );
+                self.check_name_path("UndropStmt", &undrop.name_path, "an undropped");
                 self.report_if(
                     undrop.schema_object_kind != "SCHEMA",
                     ViolationKind::UnknownEntityType,
                     "UndropStmt",
                     || format!("UNDROP over {}", undrop.schema_object_kind),
                 );
-                self.report_if(
-                    undrop
-                        .for_system_time_expr
-                        .as_ref()
-                        .is_some_and(|expr| *expr.ty() != Type::Timestamp),
-                    ViolationKind::TypeMismatch,
-                    "UndropStmt",
-                    || "a FOR SYSTEM_TIME AS OF expression that is not a TIMESTAMP",
-                );
-                self.report_if(
-                    undrop.for_system_time_expr.as_ref().is_some_and(|expr| {
-                        crate::product::time_travel::snapshot_expression_offence(expr).is_some()
-                    }),
-                    ViolationKind::NonConstantSnapshot,
-                    "UndropStmt",
-                    || "a FOR SYSTEM_TIME AS OF expression the service cannot evaluate",
-                );
+                if let Some(expr) = &undrop.for_system_time_expr {
+                    self.report_if(
+                        *expr.ty() != Type::Timestamp,
+                        ViolationKind::TypeMismatch,
+                        "UndropStmt",
+                        || "a FOR SYSTEM_TIME AS OF expression that is not a TIMESTAMP",
+                    );
+                    self.check_snapshot_is_evaluable("UndropStmt", expr);
+                }
                 None
             }
             Node::AlterIndexStmt(alter) => {
-                self.report_if(
-                    alter.alter_action_list.is_empty(),
-                    ViolationKind::MalformedAlterAction,
+                self.check_alter_actions(
                     "AlterIndexStmt",
-                    || "an alter action list with no actions",
-                );
-                for action in &alter.alter_action_list {
-                    self.report_if(
-                        !matches!(
+                    &alter.alter_action_list,
+                    "an index",
+                    |action| {
+                        matches!(
                             action,
                             AlterAction::SetOptions { .. } | AlterAction::Rebuild
-                        ),
-                        ViolationKind::MalformedAlterAction,
-                        "AlterIndexStmt",
-                        || format!("the action {} on an index", action.written()),
-                    );
-                }
+                        )
+                    },
+                );
                 None
             }
             Node::CreateSnapshotTableStmt(c) => {
@@ -525,6 +479,38 @@ impl Validator<'_> {
                 self.check_expr(expr, ctx);
                 Some(Rc::clone(&ctx.visible))
             }
+        }
+    }
+
+    fn check_name_path(&mut self, node: &'static str, path: &[String], what: &str) {
+        self.report_if(
+            path.is_empty(),
+            ViolationKind::MalformedFieldPath,
+            node,
+            || format!("{what} name path with no parts"),
+        );
+    }
+
+    fn check_alter_actions(
+        &mut self,
+        node: &'static str,
+        actions: &[AlterAction],
+        target: &str,
+        admits: impl Fn(&AlterAction) -> bool,
+    ) {
+        self.report_if(
+            actions.is_empty(),
+            ViolationKind::MalformedAlterAction,
+            node,
+            || "an alter action list with no actions",
+        );
+        for action in actions {
+            self.report_if(
+                !admits(action),
+                ViolationKind::MalformedAlterAction,
+                node,
+                || format!("the action {} on {target}", action.written()),
+            );
         }
     }
 

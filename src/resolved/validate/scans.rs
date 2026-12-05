@@ -136,6 +136,15 @@ impl Validator<'_> {
         }
     }
 
+    pub(super) fn check_snapshot_is_evaluable(&mut self, node: &'static str, expr: &Expr) {
+        self.report_if(
+            crate::product::time_travel::snapshot_expression_offence(expr).is_some(),
+            ViolationKind::NonConstantSnapshot,
+            node,
+            || "a FOR SYSTEM_TIME AS OF expression the service cannot evaluate",
+        );
+    }
+
     pub(super) fn check_table_scan(&mut self, t: &TableScan) {
         if let Some(expr) = &t.for_system_time_expr {
             self.report_if(
@@ -149,12 +158,7 @@ impl Validator<'_> {
                     )
                 },
             );
-            self.report_if(
-                crate::product::time_travel::snapshot_expression_offence(expr).is_some(),
-                ViolationKind::NonConstantSnapshot,
-                "TableScan",
-                || "a FOR SYSTEM_TIME AS OF expression the service cannot evaluate",
-            );
+            self.check_snapshot_is_evaluable("TableScan", expr);
         }
         self.check_len(
             "TableScan",
@@ -424,8 +428,7 @@ impl Validator<'_> {
                     ViolationKind::ColumnNotVisible,
                     "TvfScan",
                     "a descriptor argument names a resolved column that no relation argument of \
-                     the same call projects"
-                        .to_owned(),
+                     the same call projects",
                 );
             }
         }
