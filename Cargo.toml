@@ -13,7 +13,7 @@ description = "A dependency-free Rust port of the GoogleSQL front end: parse, na
 keywords = ["sql", "googlesql", "bigquery", "parser"]
 categories = ["parser-implementations", "database"]
 # The tests, benches and tooling need the repository; publish the library alone.
-include = ["/src/", "/examples/hello.rs", "/README.md", "/LICENSE.txt"]
+include = ["/src/", "/examples/hello.rs", "/examples/referenced_columns.rs", "/README.md", "/LICENSE.txt"]
 autobenches = false
 
 [dependencies]

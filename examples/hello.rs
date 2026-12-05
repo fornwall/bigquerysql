@@ -1,8 +1,18 @@
+//! Prints the parse tree and the resolved tree of each query, or the error that rejects it.
+//!
+//! ```sh
+//! cargo run --example hello
+//! cargo run --example hello -- "SELECT x, label FROM t WHERE x > 0"
+//! ```
+//!
+//! The catalog holds one table, `t(x INT64, label STRING)`.
+
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{Column, REQUIRED_STACK_SIZE, SimpleCatalog, SimpleTable, Type};
 use bigquerysql::{analyze, parse};
 
 fn main() {
+    // Parsing and analysis recurse, so they run on a thread with the stack they need.
     std::thread::Builder::new()
         .stack_size(REQUIRED_STACK_SIZE)
         .spawn(run)
@@ -37,8 +47,8 @@ fn run() {
             Ok(stmt) => {
                 println!("-- parse tree --\n{}", stmt.debug_string(&sql));
             }
-            Err(e) => {
-                println!("parse error: {e}");
+            Err(error) => {
+                println!("{}", error.caret_string(&sql));
                 continue;
             }
         }
@@ -49,7 +59,7 @@ fn run() {
                     println!("-- deprecation warning --\n{}", warning.caret_string(&sql));
                 }
             }
-            Err(e) => println!("analyze: {e}"),
+            Err(error) => println!("{}", error.caret_string(&sql)),
         }
         println!();
     }
