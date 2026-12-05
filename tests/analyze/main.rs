@@ -42,6 +42,7 @@ mod index_ddl;
 mod interval_and_datetime;
 mod join;
 mod keys_and_constraints;
+mod labels;
 mod literal;
 mod match_recognize;
 mod multi_level_aggregation;

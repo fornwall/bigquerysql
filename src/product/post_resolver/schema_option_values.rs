@@ -94,20 +94,33 @@ pub(super) fn schema_expirations_are_positive(
     unevaluated_option.map_or(Ok(()), |name| Err(unevaluated(name)))
 }
 
-pub(super) fn schema_table_expiration_then_time_travel(stmt: &r::Statement) -> Result<()> {
-    let Some(options) = schema_options(stmt) else {
+/// A created schema's too short table expiration answers before its labels, an altered
+/// schema's after them; both answer before the time travel window.
+pub(super) fn schema_table_expiration_labels_then_time_travel(
+    stmt: &r::Statement,
+    values: &mut option_constant_expression::OptionValueJudge<'_>,
+) -> Result<()> {
+    let Some((site, options)) = schema_options(stmt) else {
         return Ok(());
     };
+    let labels = |values: &mut option_constant_expression::OptionValueJudge<'_>| {
+        super::labels::label_values(options.iter().copied(), &site, values)
+    };
+    if matches!(site, ListSite::AlterSchema) {
+        labels(values)?;
+    }
     if let Some(days) = option_named(&options, EXPIRATIONS[0])
         && let Some(r::Value::Float64(days)) = literal_of(&days.value)
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
         return refuse("Table expiration is less than 3600000ms");
     }
+    if matches!(site, ListSite::Schema) {
+        labels(values)?;
+    }
     let Some(hours) = option_named(&options, "max_time_travel_hours") else {
         return Ok(());
     };
-    labels(&options)?;
     match literal_of(&hours.value) {
         Some(r::Value::Null) => Ok(()),
         Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => refuse(format!(
@@ -133,17 +146,20 @@ fn unevaluated(name: &str) -> Error {
     ))
 }
 
-fn schema_options(stmt: &r::Statement) -> Option<Vec<&r::ResolvedOption>> {
+fn schema_options(stmt: &r::Statement) -> Option<(ListSite<'static>, Vec<&r::ResolvedOption>)> {
     match stmt {
-        r::Statement::CreateSchema(schema) => Some(schema.option_list.iter().collect()),
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => Some(
+        r::Statement::CreateSchema(schema) => {
+            Some((ListSite::Schema, schema.option_list.iter().collect()))
+        }
+        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => Some((
+            ListSite::AlterSchema,
             alter
                 .alter_action_list
                 .iter()
                 .filter_map(set_options_list)
                 .flatten()
                 .collect(),
-        ),
+        )),
         _ => None,
     }
 }
@@ -156,31 +172,4 @@ fn option_named<'a>(
         .iter()
         .find(|option| option.name.eq_ignore_ascii_case(name))
         .copied()
-}
-
-fn labels(options: &[&r::ResolvedOption]) -> Result<()> {
-    let Some(labels) = option_named(options, "labels") else {
-        return Ok(());
-    };
-    let pairs = match literal_of(&labels.value) {
-        Some(r::Value::Null) => return Ok(()),
-        Some(r::Value::Array(pairs)) => pairs
-            .iter()
-            .map(|pair| match pair {
-                r::Value::Struct(fields) => match &fields[..] {
-                    [r::Value::String(key), r::Value::String(value)] => {
-                        Some((key.as_str(), value.as_str()))
-                    }
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>(),
-        _ => None,
-    };
-    match pairs.map(crate::service::resource::validate_labels) {
-        Some(Ok(())) => Ok(()),
-        Some(Err(message)) => refuse(message),
-        None => Err(unevaluated(&labels.name)),
-    }
 }

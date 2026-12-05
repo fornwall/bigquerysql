@@ -19,6 +19,7 @@ mod grouping_sets;
 mod hints;
 mod iceberg_options;
 mod join_predicate;
+mod labels;
 mod liveness;
 mod materialized_view;
 mod measure_rewriter;
@@ -63,10 +64,16 @@ pub(crate) struct StatementReads<'a> {
     pub(crate) resolves_measure_aggregate: bool,
 }
 
-/// The clustering rules a table schema answers to; a materialized view's
-/// definition rules and field names come first.
-fn clustering(stmt: &r::Statement, checking: Checking) -> Result<()> {
+/// The labels, then the clustering rules a table schema answers to; a materialized view's
+/// definition rules and field names come first. A table whose foreign key the catalog leaves
+/// unanswered reaches neither before its key's refusal.
+fn labels_then_clustering(
+    stmt: &r::Statement,
+    checking: Checking,
+    values: &mut option_constant_expression::OptionValueJudge<'_>,
+) -> Result<()> {
     if checking != Checking::UnansweredForeignKey {
+        labels::labels(stmt, values)?;
         cluster_by::cluster_by_field_count(stmt)?;
         cluster_by::a_schema_clustering_repeat(stmt)?;
         cluster_by::cluster_by_collation(stmt)?;
@@ -175,7 +182,7 @@ fn rules_from_table_option_values(
     let creates_a_materialized_view = matches!(stmt, r::Statement::CreateMaterializedView(_));
     alter::alter_column_set_data_type_compatibility(stmt)?;
     collation::collation_name_of_a_schema_or_a_view_column(stmt)?;
-    schema_option_values::schema_table_expiration_then_time_travel(stmt)?;
+    schema_option_values::schema_table_expiration_labels_then_time_travel(stmt, values)?;
     option_constant_expression::materialized_view_option_values(stmt)?;
     materialized_view::evaluate_options(stmt, request_catalog)?;
     let following = if checking.defers_body() {
@@ -247,7 +254,7 @@ fn rules_from_table_option_values(
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
     if !creates_a_materialized_view {
-        clustering(stmt, checking)?;
+        labels_then_clustering(stmt, checking, values)?;
     }
     if checking != Checking::UnansweredForeignKey {
         primary_key::primary_key_shape(stmt)?;
@@ -256,7 +263,7 @@ fn rules_from_table_option_values(
     materialized_view::materialized_view_operations(stmt, Some(catalog))?;
     if creates_a_materialized_view {
         fields::reserved_field_name_then_column_default(stmt)?;
-        clustering(stmt, checking)?;
+        labels_then_clustering(stmt, checking, values)?;
     }
     if request_catalog.is_none() {
         materialized_view::non_incremental_definition_without_max_staleness(stmt)?;

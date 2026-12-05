@@ -134,7 +134,7 @@ fn positive_partition_expiration(days: &r::Value) -> Result<()> {
     }
 }
 
-fn incompatible_value() -> Error {
+pub(super) fn incompatible_value() -> Error {
     Error::catalog_failure(
         None,
         "The DDL option evaluator returned a value with an incompatible type",
