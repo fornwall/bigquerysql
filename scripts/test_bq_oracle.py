@@ -501,6 +501,48 @@ class AWriteIsCachedByMethodPathAndBody(unittest.TestCase):
         )
 
 
+class AReplyIsKeyedByWhereItWasAsked(unittest.TestCase):
+    """The project and the default dataset decide what a statement names, so
+    an answer from one is never served for another, in this run or the next."""
+
+    def test_the_default_dataset_separates_two_dry_runs(self):
+        sent = []
+
+        def post(_token, sql, _dry, scope):
+            sent.append(scope)
+            return f"answered in {scope}", None, None
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "replies.jsonl")
+            with oracle.Cache(path) as cache, replaced(oracle, "post", post):
+                for scope in ("p.a", "p.b", "p.a"):
+                    dry_run = oracle.make_cached_dry_run("token", cache, scope)
+                    self.assertEqual(dry_run("SELECT * FROM t"), f"answered in {scope}")
+            with oracle.Cache(path) as reloaded:
+                pass
+        self.assertEqual(sent, ["p.a", "p.b"])
+        self.assertEqual(reloaded.entries, {
+            ("dry", oracle.DEFAULT_PROJECT, scope, "SELECT * FROM t"): f"answered in {scope}"
+            for scope in ("p.a", "p.b")
+        })
+
+    def test_a_reply_reloads_under_the_project_that_answered_it(self):
+        self.addCleanup(oracle.use_project, oracle.PROJECT)
+        sql = "DELETE sq_scratch.t WHERE TRUE"
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "replies.jsonl")
+            oracle.use_project("smallquery-billing")
+            with oracle.Cache(path) as cache:
+                cache.put("dry", "", sql, "answered in smallquery-billing")
+            oracle.use_project(oracle.DEFAULT_PROJECT)
+            with oracle.Cache(path) as reloaded:
+                self.assertFalse(reloaded.holds("dry", "", sql))
+                oracle.use_project("smallquery-billing")
+                self.assertEqual(
+                    reloaded.get("dry", "", sql), ("answered in smallquery-billing", True)
+                )
+
+
 class WholeRepliesAreTheServiceBodies(unittest.TestCase):
     """`raw`, `job`, `rest` and `rest-write` print what the service sent."""
 
@@ -740,6 +782,46 @@ class CachedRepliesStayHits(RecordedRun):
     def test_rest_key(self):
         self.assert_served({"mode": "rest-get", "sql": "projects/%s/jobs/j"},
                            "rest", "projects/%s/jobs/j")
+
+    SCOPE = {"project": "smallquery-billing", "default_dataset": "smallquery-billing.sq_scratch"}
+    SCOPE_FLAGS = ("--project", "smallquery-billing", "--default-dataset", "sq_scratch")
+
+    def assert_rows(self, argv, expected):
+        """`ask` and `batch` print TSV: `(verdict, date)` per row is compared."""
+        refusal, stdout = self.main(*argv)
+        self.assertIsNone(refusal)
+        self.assertEqual([tuple(line.split("\t")[1::2]) for line in stdout.splitlines()], expected)
+        self.assertEqual(self.sent, [])
+
+    def test_dry_keys(self):
+        fetched = "2026-09-01T12:00:00+00:00"
+        self.seed(
+            {"mode": "dry", "sql": "SELECT 1", "reply": None, "fetched": fetched},
+            {"mode": "dry", "sql": "SELECT 1 @@@@", "fetched": fetched,
+             "reply": 'Syntax error: Expected end of input but got "@@" at [1:10]'},
+            {"mode": "dry", "sql": "SELECT x", "reply": "Unrecognized name: x at [1:8]",
+             **self.SCOPE},
+            {"mode": "dry", "sql": "SELECT x @@@@", **self.SCOPE,
+             "reply": 'Syntax error: Expected end of input but got "@@" at [1:10]'},
+        )
+        self.assert_rows(["ask", "SELECT 1"], [("ACCEPTS", "2026-09-01")])
+        self.assert_rows(["ask", "SELECT 1", "--no-parse-probe"], [("ACCEPTS", "2026-09-01")])
+        self.assert_rows(["ask", "SELECT x", *self.SCOPE_FLAGS],
+                         [("POST_PARSE ERROR: Unrecognized name: x [at 1:8]", "undated")])
+
+    def test_real_keys(self):
+        self.seed(
+            {"mode": "real", "sql": "SELECT 1", "reply": [None, [["1"]], None]},
+            {"mode": "real", "sql": "SELECT 2", "reply": [None, [["2"]], None], **self.SCOPE},
+            # A pair predates the affected-row count.
+            {"mode": "real", "sql": "SELECT 3", "reply": [None, [["3"]]]},
+        )
+        cases = self.cache.parent / "cases.txt"
+        cases.write_text("SELECT 1\nSELECT 3\n")
+        self.assert_rows(["batch", str(cases), "--real"],
+                         [('VALUE [["1"]]', "undated"), ('VALUE [["3"]]', "undated")])
+        self.assert_rows(["ask", "SELECT 2", "--real", *self.SCOPE_FLAGS],
+                         [('VALUE [["2"]]', "undated")])
 
 
 class QueryFlagsBindOnlyTheModesThatSendThem(RecordedRun):
