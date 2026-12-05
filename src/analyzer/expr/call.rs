@@ -215,6 +215,131 @@ enum CallTarget {
     UserScalar(std::sync::Arc<dyn crate::UserDefinedFunction>),
 }
 
+impl CallTarget {
+    fn user_defined(
+        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        call: &WrittenCall<'_>,
+    ) -> Result<Self> {
+        Ok(match function.kind() {
+            crate::FunctionKind::Aggregate => CallTarget::UserAggregate(function),
+            crate::FunctionKind::Analytic => CallTarget::UserAnalytic(function),
+            crate::FunctionKind::Scalar => {
+                if call.error_mode == r::ErrorMode::SafeErrorMode {
+                    return Err(Error::unsupported(
+                        "`SAFE.` on a user-defined function (BigQuery does not support it)",
+                    ));
+                }
+                if call.distinct || call.modifiers.is_some() {
+                    return Err(Error::unsupported(
+                        "aggregate modifiers on a user-defined function",
+                    ));
+                }
+                CallTarget::UserScalar(function)
+            }
+        })
+    }
+
+    fn builtin(
+        function: Option<BuiltinFunction>,
+        call: &WrittenCall<'_>,
+        path: &ast::PathExpression,
+        dp_aggregate: bool,
+    ) -> Result<Self> {
+        let not_ported = || {
+            Error::unsupported(format!(
+                "function call `{path}` (builtin signature resolution not ported)"
+            ))
+        };
+        let Some(function) = function else {
+            return Err(not_ported());
+        };
+        if dp_aggregate {
+            return Ok(CallTarget::Aggregate(function));
+        }
+        match function.dispatch() {
+            Dispatch::Aggregate => Ok(CallTarget::Aggregate(function)),
+            Dispatch::AnalyticOnly => Ok(CallTarget::Analytic(function)),
+            Dispatch::Scalar => {
+                if call.distinct {
+                    return Err(functions::distinct_on_non_aggregate(call.name, call.span));
+                }
+                if let Some(modifiers) = call.modifiers
+                    && let Some(err) = argument_modifier_on_scalar_call(modifiers)
+                {
+                    return Err(err);
+                }
+                Ok(CallTarget::Scalar(function))
+            }
+            Dispatch::AggregateOverOnly | Dispatch::Operator => Err(not_ported()),
+        }
+    }
+}
+
+/// The functions a call's name, stripped of `SAFE.`, finds.
+struct CalledName<'p> {
+    /// The name, when written as one part.
+    single: Option<&'p str>,
+    /// The name's parts, when it has several or its one part holds a dot.
+    qualified: Option<Vec<&'p str>>,
+    builtin: Option<BuiltinFunction>,
+    user_defined: Option<std::sync::Arc<dyn crate::UserDefinedFunction>>,
+}
+
+/// Refuses `WITH REPORT`, `CLAMPED BETWEEN`, `SAFE.` and null handling on a
+/// call that does not take them.
+fn reject_refused_modifiers(
+    found: &CalledName<'_>,
+    call: &WrittenCall<'_>,
+    dp_aggregate: bool,
+) -> Result<()> {
+    let count_star = found
+        .single
+        .is_some_and(|n| special_args::is_count_star(n, call.args));
+    if let Some(modifiers) = call.modifiers
+        && (modifiers.with_report.is_some() || modifiers.clamped_between.is_some())
+        && (found.builtin.is_some_and(BuiltinFunction::is_resolvable)
+            || found.user_defined.is_some())
+    {
+        if count_star && !dp_aggregate {
+            special_args::count_star_rewrite("count", call.args, call.distinct, call.span)?;
+        }
+        let name = call.path.names[0].name.to_ascii_uppercase();
+        let message = if modifiers.with_report.is_some() {
+            format!("WITH REPORT is not allowed for function {name}")
+        } else {
+            format!(
+                "The CLAMPED BETWEEN clause is not allowed in the function call arguments \
+                 for function {name}"
+            )
+        };
+        return Err(Error::invalid_clause_argument(Some(call.span), message));
+    }
+    let builtin = found.builtin;
+    let is_aggregate = builtin.is_some_and(BuiltinFunction::is_aggregate_call)
+        || found
+            .user_defined
+            .as_ref()
+            .is_some_and(|f| f.kind() == crate::FunctionKind::Aggregate);
+    if call.error_mode == r::ErrorMode::SafeErrorMode
+        && (is_aggregate
+            || count_star
+            || builtin.is_some_and(BuiltinFunction::is_scalar_call)
+            || builtin.is_some_and(BuiltinFunction::is_graph_scalar))
+        && builtin.is_some_and(functions::resolver_refuses_safe_error_mode)
+    {
+        return Err(functions::safe_error_mode_not_supported(
+            call.name, call.span,
+        ));
+    }
+    if call.modifiers.is_some_and(|m| m.null_handling.is_some()) && !(is_aggregate || count_star) {
+        return Err(Error::unsupported(
+            "`IGNORE NULLS` / `RESPECT NULLS` on a call this catalog does not hold as \
+            an aggregate",
+        ));
+    }
+    Ok(())
+}
+
 pub(in crate::analyzer) struct WrittenCall<'a> {
     pub(in crate::analyzer) path: &'a ast::PathExpression,
     pub(in crate::analyzer) name: &'a str,
@@ -262,21 +387,79 @@ impl Analyzer<'_> {
             unreachable!("only `resolve_function_call` calls this");
         };
         let modifiers = modifiers.as_deref();
-        let distinct = *distinct;
         let base = chained_base.as_deref();
         let span = call_error_span(base, name, *span);
         if base.is_some() {
             reject_unchainable_modifiers(modifiers, span)?;
         }
-        let args = WrittenArguments::of(base, args);
-        special_args::reject_distinct_on_binary_stats(name, distinct, span)?;
+        special_args::reject_distinct_on_binary_stats(name, *distinct, span)?;
         if name.names.len() == 1
             && let Some(err) = wrapper_is_not_function(&name.names[0].name, span)
         {
             return Err(err);
         }
-        let safe_qualifier = Self::safe_qualifier(name);
         let (path, error_mode) = Self::strip_safe_prefix(name);
+        let found = self.look_up_called_name(&path, error_mode, span)?;
+        let call = WrittenCall {
+            path: name,
+            name: match found.single {
+                Some(_) => {
+                    let last = name.names.last().expect("a call name has a component");
+                    last.name.as_str()
+                }
+                None => found.builtin.map_or("", BuiltinFunction::name),
+            },
+            args: WrittenArguments::of(base, args),
+            distinct: *distinct,
+            span,
+            error_mode,
+            modifiers,
+            hint_list,
+        };
+        self.reject_unusable_name(&found, &call, &path, scope)?;
+        let dp_aggregate = self.privacy_mode()
+            == Some(crate::analyzer::aggregate::PrivacyMode::DifferentialPrivacy)
+            && found.builtin.is_some_and(|function| {
+                crate::analyzer::aggregate::differential_privacy_variant(function).is_some()
+            });
+        reject_refused_modifiers(&found, &call, dp_aggregate)?;
+        if found.single.is_some()
+            && let Some(graph_scalar) = found.builtin.filter(|f| f.is_graph_scalar())
+        {
+            if call.distinct {
+                return Err(Error::unsupported(
+                    "`DISTINCT` on a scalar function call (upstream rejects it in the \
+                     function resolver, whose wording is not ported)",
+                ));
+            }
+            return Ok((CallTarget::Graph(graph_scalar), call));
+        }
+        if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
+            let not_found = functions::unresolvable_builtin_not_found(unported, span);
+            let last = &path.names[path.names.len() - 1].name;
+            return Err(self.answer_refused_chained_name(base, last, scope, not_found));
+        }
+        if let Some(path_names) = &found.qualified
+            && found.builtin.is_none()
+            && found.user_defined.is_none()
+        {
+            return Err(self.qualified_name_not_found(&call, &path, path_names, scope));
+        }
+        let target = match found.user_defined {
+            Some(function) => CallTarget::user_defined(function, &call)?,
+            None => CallTarget::builtin(found.builtin, &call, &path, dp_aggregate)?,
+        };
+        Ok((target, call))
+    }
+
+    /// Looks up a call's name, stripped of `SAFE.`, among the builtins and the
+    /// catalog's functions.
+    fn look_up_called_name<'p>(
+        &mut self,
+        path: &'p ast::PathExpression,
+        error_mode: r::ErrorMode,
+        span: Span,
+    ) -> Result<CalledName<'p>> {
         let single = (path.names.len() == 1).then(|| path.names[0].name.as_str());
         if self.expr_context.is_graph_measure
             && single.is_some_and(|name| name.eq_ignore_ascii_case("AGG"))
@@ -285,19 +468,17 @@ impl Analyzer<'_> {
                 "derived graph measures referencing other measures",
             ));
         }
-        let qualified = single.is_none_or(|name| name.contains('.'));
-        let path_names = qualified.then(|| {
+        let qualified = single.is_none_or(|name| name.contains('.')).then(|| {
             path.names
                 .iter()
                 .map(|part| part.name.as_str())
                 .collect::<Vec<_>>()
         });
-        let one_part = single.filter(|_| !qualified).map(|name| [name]);
-        let function = single
+        let builtin = single
             .and_then(BuiltinFunction::lookup_by_name_or_alias)
-            .or_else(|| path_names.as_deref().and_then(BuiltinFunction::lookup));
+            .or_else(|| qualified.as_deref().and_then(BuiltinFunction::lookup));
         if self.resolving_request_option
-            && let Some(function) = function
+            && let Some(function) = builtin
             && function.option_constant_expression_support()
                 == crate::function::OptionConstantExpressionSupport::Unavailable
         {
@@ -309,26 +490,15 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let function_name = single
-            .map(|_| {
-                name.names
-                    .last()
-                    .expect("a call name has a component")
-                    .name
-                    .as_str()
-            })
-            .or_else(|| function.map(BuiltinFunction::name));
-        let user_defined = if function.is_some()
-            || qualified && error_mode == r::ErrorMode::SafeErrorMode
+        let user_defined = if builtin.is_some()
+            || qualified.is_some() && error_mode == r::ErrorMode::SafeErrorMode
         {
             None
         } else {
-            let written_names: &[&str] = match (path_names.as_deref(), one_part.as_ref()) {
+            let written_names: &[&str] = match (&qualified, &single) {
                 (Some(names), _) => names,
-                (None, Some(name)) => name,
-                (None, None) => unreachable!(
-                    "`qualified` is false only for a one-part name, which `single` then holds"
-                ),
+                (None, Some(name)) => std::slice::from_ref(name),
+                (None, None) => unreachable!("an unqualified name has exactly one part"),
             };
             let names = crate::catalog::written_path_segments(written_names);
             match (self.templated_functions.default_project, names.as_ref()) {
@@ -345,195 +515,83 @@ impl Analyzer<'_> {
             self.catalog
                 .read_stored_body(crate::catalog::StoredBodyRead::CalledFunction(&**function))?;
         }
-        if let Some(n) = single
+        Ok(CalledName {
+            single,
+            qualified,
+            builtin,
+            user_defined,
+        })
+    }
+
+    /// Refuses a one-part name that finds no function, a builtin refused by
+    /// name, and a chained `GROUPING`.
+    fn reject_unusable_name(
+        &mut self,
+        found: &CalledName<'_>,
+        call: &WrittenCall<'_>,
+        path: &ast::PathExpression,
+        scope: &Scope,
+    ) -> Result<()> {
+        let base = call.args.chained_base;
+        if let Some(n) = found.single
             && !n.contains('.')
-            && function.is_none()
-            && user_defined.is_none()
+            && found.builtin.is_none()
+            && found.user_defined.is_none()
             && !functions::is_table_valued_routine(n)
         {
-            let not_found = functions::function_not_found(n, &path.to_sql(), safe_qualifier, span);
+            let not_found = functions::function_not_found(
+                n,
+                &path.to_sql(),
+                Self::safe_qualifier(call.path),
+                call.span,
+            );
             return Err(self.answer_refused_chained_name(base, n, scope, not_found));
         }
-        if let Some(refusal) =
-            function.and_then(crate::product::unimplemented_function::refused_at_the_function_name)
+        if let Some(refusal) = found
+            .builtin
+            .and_then(crate::product::unimplemented_function::refused_at_the_function_name)
         {
             if !self.script_expression {
                 return Err(refusal);
             }
             self.script_function_refusal.get_or_insert(refusal);
         }
-        if let Some(n) = single {
-            self.reject_chained_grouping(base, n, scope, span)?;
+        if let Some(n) = found.single {
+            self.reject_chained_grouping(base, n, scope, call.span)?;
         }
-        let count_star = single.is_some_and(|n| special_args::is_count_star(n, args));
-        let dp_aggregate = self.privacy_mode()
-            == Some(crate::analyzer::aggregate::PrivacyMode::DifferentialPrivacy)
-            && function.is_some_and(|function| {
-                crate::analyzer::aggregate::differential_privacy_variant(function).is_some()
-            });
-        if let Some(modifiers) = modifiers
-            && (modifiers.with_report.is_some() || modifiers.clamped_between.is_some())
-            && (function.is_some_and(BuiltinFunction::is_resolvable) || user_defined.is_some())
-        {
-            if count_star && !dp_aggregate {
-                special_args::count_star_rewrite("count", args, distinct, span)?;
-            }
-            let name = name.names[0].name.to_ascii_uppercase();
-            let message = if modifiers.with_report.is_some() {
-                format!("WITH REPORT is not allowed for function {name}")
-            } else {
+        Ok(())
+    }
+
+    fn qualified_name_not_found(
+        &mut self,
+        call: &WrittenCall<'_>,
+        path: &ast::PathExpression,
+        path_names: &[&str],
+        scope: &Scope,
+    ) -> Error {
+        let base = call.args.chained_base;
+        let unstripped = crate::analyzer::name_strs(call.path);
+        if base.is_none() && self.catalog.find_table_valued_function(&unstripped).is_ok() {
+            return Error::invalid_clause_argument(
+                Some(call.span),
                 format!(
-                    "The CLAMPED BETWEEN clause is not allowed in the function call arguments \
-                     for function {name}"
-                )
-            };
-            return Err(Error::invalid_clause_argument(Some(span), message));
+                    "Table-valued function is not expected here: {}",
+                    path.to_sql()
+                ),
+            );
         }
-        let is_aggregate = function.is_some_and(BuiltinFunction::is_aggregate_call)
-            || user_defined
-                .as_ref()
-                .is_some_and(|f| f.kind() == crate::FunctionKind::Aggregate);
-        if error_mode == r::ErrorMode::SafeErrorMode
-            && let Some(n) = function_name
-            && (is_aggregate
-                || count_star
-                || function.is_some_and(BuiltinFunction::is_scalar_call)
-                || function.is_some_and(BuiltinFunction::is_graph_scalar))
-            && function.is_some_and(functions::resolver_refuses_safe_error_mode)
-        {
-            return Err(functions::safe_error_mode_not_supported(n, span));
-        }
-        if modifiers.is_some_and(|m| m.null_handling.is_some()) && !(is_aggregate || count_star) {
-            return Err(Error::unsupported(
-                "`IGNORE NULLS` / `RESPECT NULLS` on a call this catalog does not hold as \
-                an aggregate",
-            ));
-        }
-        if single.is_some()
-            && let Some(graph_scalar) = function.filter(|f| f.is_graph_scalar())
-        {
-            if distinct {
-                return Err(Error::unsupported(
-                    "`DISTINCT` on a scalar function call (upstream rejects it in the \
-                     function resolver, whose wording is not ported)",
-                ));
-            }
-            return Ok((
-                CallTarget::Graph(graph_scalar),
-                WrittenCall {
-                    path: name,
-                    name: function_name.expect("a graph scalar has a name"),
-                    args,
-                    distinct,
-                    span,
-                    error_mode,
-                    modifiers,
-                    hint_list,
-                },
-            ));
-        }
-        if qualified {
-            let path_names = path_names
-                .as_deref()
-                .expect("a qualified call constructed its lookup path");
-            if let Some(unported) = function.filter(|function| !function.is_resolvable()) {
-                let not_found = functions::unresolvable_builtin_not_found(unported, span);
-                let last = &path.names[path.names.len() - 1].name;
-                return Err(self.answer_refused_chained_name(base, last, scope, not_found));
-            }
-            if function.is_none() && user_defined.is_none() {
-                let unstripped = crate::analyzer::name_strs(name);
-                if base.is_none() && self.catalog.find_table_valued_function(&unstripped).is_ok() {
-                    return Err(Error::invalid_clause_argument(
-                        Some(span),
-                        format!(
-                            "Table-valued function is not expected here: {}",
-                            path.to_sql()
-                        ),
-                    ));
-                }
-                let not_found = functions::function_not_found(
-                    &path_names.join("."),
-                    &path.to_sql(),
-                    safe_qualifier,
-                    span,
-                );
-                let last = path.names[path.names.len() - 1].name.clone();
-                return Err(if base.is_some() {
-                    self.answer_refused_chained_name(base, &last, scope, not_found)
-                } else {
-                    self.suggest_parentheses_on_input_path(&unstripped, not_found)
-                });
-            }
-        }
-        let target = if let Some(function) = user_defined {
-            match function.kind() {
-                crate::FunctionKind::Aggregate => CallTarget::UserAggregate(function),
-                crate::FunctionKind::Analytic => CallTarget::UserAnalytic(function),
-                crate::FunctionKind::Scalar => {
-                    if error_mode == r::ErrorMode::SafeErrorMode {
-                        return Err(Error::unsupported(
-                            "`SAFE.` on a user-defined function (BigQuery does not support it)",
-                        ));
-                    }
-                    if distinct || modifiers.is_some() {
-                        return Err(Error::unsupported(
-                            "aggregate modifiers on a user-defined function",
-                        ));
-                    }
-                    CallTarget::UserScalar(function)
-                }
-            }
+        let not_found = functions::function_not_found(
+            &path_names.join("."),
+            &path.to_sql(),
+            Self::safe_qualifier(call.path),
+            call.span,
+        );
+        if base.is_some() {
+            let last = &path.names[path.names.len() - 1].name;
+            self.answer_refused_chained_name(base, last, scope, not_found)
         } else {
-            let not_ported = || {
-                Error::unsupported(format!(
-                    "function call `{path}` (builtin signature resolution not ported)"
-                ))
-            };
-            let Some(n) = function_name else {
-                return Err(not_ported());
-            };
-            if let Some(unported) = function.filter(|function| !function.is_resolvable()) {
-                let not_found = functions::unresolvable_builtin_not_found(unported, span);
-                return Err(self.answer_refused_chained_name(base, n, scope, not_found));
-            }
-            let Some(function) = function else {
-                return Err(not_ported());
-            };
-            if dp_aggregate {
-                CallTarget::Aggregate(function)
-            } else {
-                match function.dispatch() {
-                    Dispatch::Aggregate => CallTarget::Aggregate(function),
-                    Dispatch::AnalyticOnly => CallTarget::Analytic(function),
-                    Dispatch::Scalar => {
-                        if distinct {
-                            return Err(functions::distinct_on_non_aggregate(n, span));
-                        }
-                        if let Some(modifiers) = modifiers
-                            && let Some(err) = argument_modifier_on_scalar_call(modifiers)
-                        {
-                            return Err(err);
-                        }
-                        CallTarget::Scalar(function)
-                    }
-                    Dispatch::AggregateOverOnly | Dispatch::Operator => return Err(not_ported()),
-                }
-            }
-        };
-        Ok((
-            target,
-            WrittenCall {
-                path: name,
-                name: function_name.unwrap_or_default(),
-                args,
-                distinct,
-                span,
-                error_mode,
-                modifiers,
-                hint_list,
-            },
-        ))
+            self.suggest_parentheses_on_input_path(&unstripped, not_found)
+        }
     }
 
     fn resolve_prepared_call(
