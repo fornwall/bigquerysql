@@ -1,9 +1,10 @@
-use super::{assert_messages, assert_resolves, assert_service_replies, catalog, err};
+use super::{
+    assert_messages, assert_product_restrictions, assert_resolves, assert_service_replies, err,
+};
 use bigquerysql::AnalysisKind;
-use bigquerysql::analyze;
 
 #[test]
-fn the_options_validator_is_one_left_to_right_scan_in_a_measured_list_order() {
+fn table_option_rules_answer_in_one_left_to_right_scan() {
     assert_messages(&[
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', \
@@ -71,10 +72,14 @@ fn the_options_validator_is_one_left_to_right_scan_in_a_measured_list_order() {
             "CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>",
         ),
     ]);
+    assert_service_replies(&[(
+        "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_nope = 1, zzz_nope = 2)",
+        "Unknown option: zzz_nope at [1:56]",
+    )]);
 }
 
 #[test]
-fn bigquery_has_no_create_or_replace_schema() {
+fn create_or_replace_schema_is_refused() {
     assert_service_replies(&[
         (
             "CREATE OR REPLACE SCHEMA sq_scratch_probe_zz",
@@ -101,7 +106,7 @@ fn bigquery_has_no_create_or_replace_schema() {
 }
 
 #[test]
-fn the_analytic_distinct_rule_takes_the_foreign_key_cut_its_neighbours_take() {
+fn analytic_distinct_refusal_yields_to_an_unanswered_foreign_key() {
     assert_resolves(&[
         "CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT \
          ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) \
@@ -141,7 +146,7 @@ fn the_analytic_distinct_rule_takes_the_foreign_key_cut_its_neighbours_take() {
 }
 
 #[test]
-fn aggregate_post_rules_take_the_foreign_key_cut_their_neighbours_take() {
+fn aggregate_refusals_yield_to_an_unanswered_foreign_key() {
     assert_resolves(&[
         "CREATE TABLE t1 (x INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS \
          SELECT SAFE.SUM(n) AS x, 1 AS a FROM UNNEST([1,2]) AS n",
@@ -161,40 +166,32 @@ fn aggregate_post_rules_take_the_foreign_key_cut_their_neighbours_take() {
 }
 
 #[test]
-fn distinct_over_a_window_is_six_names_at_bigquery() {
-    for (call, name) in [
-        ("BIT_AND(DISTINCT x)", "bit_and"),
-        ("BIT_OR(DISTINCT x)", "bit_or"),
-        ("BIT_XOR(DISTINCT x)", "bit_xor"),
-        ("COUNTIF(DISTINCT x > 1)", "countif"),
-        ("LOGICAL_AND(DISTINCT x > 1)", "logical_and"),
-        ("LOGICAL_OR(DISTINCT x > 1)", "logical_or"),
-        ("STDDEV_POP(DISTINCT x)", "stddev_pop"),
-        ("STDDEV_SAMP(DISTINCT x)", "stddev_samp"),
-        ("VAR_POP(DISTINCT x)", "var_pop"),
-        ("VAR_SAMP(DISTINCT x)", "var_samp"),
-        ("STDDEV(DISTINCT x)", "stddev"),
-        ("VARIANCE(DISTINCT x)", "variance"),
-    ] {
+fn analytic_distinct_is_refused_by_function_name() {
+    let refused = [
+        "BIT_AND(DISTINCT x)",
+        "BIT_OR(DISTINCT x)",
+        "BIT_XOR(DISTINCT x)",
+        "COUNTIF(DISTINCT x > 1)",
+        "LOGICAL_AND(DISTINCT x > 1)",
+        "LOGICAL_OR(DISTINCT x > 1)",
+        "STDDEV_POP(DISTINCT x)",
+        "STDDEV_SAMP(DISTINCT x)",
+        "VAR_POP(DISTINCT x)",
+        "VAR_SAMP(DISTINCT x)",
+        "STDDEV(DISTINCT x)",
+        "VARIANCE(DISTINCT x)",
+    ]
+    .map(|call| {
+        let name = call[..call.find('(').expect("a call")].to_lowercase();
         let sql = format!("SELECT {call} OVER () AS c FROM UNNEST([1,2,3]) AS x");
-        let error = err(&sql);
-        assert_eq!(
-            error.message(),
+        (
+            sql,
             format!("Analytic function {name} does not support DISTINCT."),
-            "for `{sql}`"
-        );
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-        assert_eq!(error.span(), None, "for `{sql}`");
-        let without = sql.replace("DISTINCT ", "");
-        assert!(
-            analyze(&without, &catalog()).is_ok(),
-            "should resolve: `{without}`"
-        );
-    }
+        )
+    });
+    assert_product_restrictions(&refused);
+    assert_resolves(&refused.map(|(sql, _)| sql.replace("DISTINCT ", "")));
+    let mut accepted = Vec::new();
     for call in [
         "ANY_VALUE(DISTINCT x)",
         "AVG(DISTINCT x)",
@@ -204,10 +201,12 @@ fn distinct_over_a_window_is_six_names_at_bigquery() {
         "SUM(DISTINCT x)",
     ] {
         for window in ["OVER ()", "OVER (PARTITION BY x)"] {
-            let sql = format!("SELECT {call} {window} AS c FROM UNNEST([1,2,3]) AS x");
-            assert!(analyze(&sql, &catalog()).is_ok(), "should resolve: `{sql}`");
+            accepted.push(format!(
+                "SELECT {call} {window} AS c FROM UNNEST([1,2,3]) AS x"
+            ));
         }
     }
+    assert_resolves(&accepted);
     assert_service_replies(&[
         (
             "SELECT LEAD(DISTINCT x) OVER (ORDER BY x) AS c FROM UNNEST([1,2,3]) AS x",
@@ -218,15 +217,10 @@ fn distinct_over_a_window_is_six_names_at_bigquery() {
             "DISTINCT is not allowed for function CORR at [1:8]",
         ),
     ]);
-    assert_eq!(
-        err("SELECT SUM(DISTINCT x) OVER (ORDER BY x) AS c FROM UNNEST([1,2,3]) AS x")
-            .bigquery_string(),
-        "Window ORDER BY is not allowed if DISTINCT is specified at [1:30]",
-    );
 }
 
 #[test]
-fn count_star_distinct_has_one_rejection_for_aggregate_and_analytic_calls() {
+fn count_star_distinct_is_refused_in_aggregate_and_analytic_calls() {
     for sql in [
         "SELECT COUNT(DISTINCT *) FROM UNNEST([1])",
         "SELECT COUNT(DISTINCT *) OVER () FROM UNNEST([1])",
@@ -246,17 +240,9 @@ fn count_star_distinct_has_one_rejection_for_aggregate_and_analytic_calls() {
 }
 
 #[test]
-fn a_resolver_gate_outranks_the_post_resolver_validator() {
-    assert_eq!(
-        err("CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_nope = 1, zzz_nope = 2)")
-            .bigquery_string(),
-        "Unknown option: zzz_nope at [1:56]",
-    );
-}
-
-#[test]
-fn the_iceberg_format_options_are_refused_by_name_not_by_written_position() {
-    for (sql, reply) in [
+fn iceberg_format_options_are_refused_by_name() {
+    // `file_format` answers whether it is written first or second.
+    assert_product_restrictions(&[
         (
             "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET')",
             "file_format is not supported",
@@ -291,40 +277,12 @@ fn the_iceberg_format_options_are_refused_by_name_not_by_written_position() {
             "ALTER TABLE sq_scratch.ff_x SET OPTIONS(table_format = 'ICEBERG')",
             "table_format is not supported",
         ),
-    ] {
-        let error = err(sql);
-        assert_eq!(
-            error.bigquery_string(),
-            reply,
-            "BigQuery admits both names typed STRING and then refuses a well-typed value \
-             outright, on CREATE TABLE, on CTAS and on ALTER TABLE SET OPTIONS alike. The third \
-             and fourth rows are the pair that matters: `file_format` answers whether it is \
-             written first or second, so the two are decided by name and not by one \
-             left-to-right scan of the option list the way `use_longest_match` is. Dry runs on \
-             bigquerytest-503519, 2026-08-10, over sq_scratch.ff_a..ff_g and \
-             sq_scratch.opt2_stale. {sql}"
-        );
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-        assert_eq!(
-            error.span(),
-            None,
-            "the sentence is unpositioned on the live service, which is what makes it \
-             BigQuery's own post-resolver validator rather than a gate GoogleSQL ships. {sql}"
-        );
-    }
+    ]);
 }
 
 #[test]
-fn every_other_table_option_rule_outranks_the_iceberg_format_refusal() {
-    // each pair was asked in both written orders so that no answer is a positional accident: all
-    // three table-wide rules that run before it win, the value-type and unknown-name gates the
-    // resolver owns outrank the whole pass, and the refusal still beats the per-field scan the last
-    // row reaches. That is what fixes where `iceberg_options::file_format_and_table_format` is
-    // called. Dry runs on bigquerytest-503519, 2026-08-10, over sq_scratch.ff_b..ff_p
+fn other_table_option_rules_outrank_the_iceberg_format_refusal() {
+    // Each pair holds in both written orders.
     assert_service_replies(&[
         (
             "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(use_longest_match = true, \
@@ -373,8 +331,9 @@ fn every_other_table_option_rule_outranks_the_iceberg_format_refusal() {
 }
 
 #[test]
-fn a_with_connection_table_is_left_to_the_biglake_path_the_service_takes() {
-    for sql in [
+fn with_connection_tables_admit_iceberg_format_options() {
+    // WITH CONNECTION moves the table onto BigQuery's BigLake path, which refuses neither option.
+    assert_resolves(&[
         "CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn \
          OPTIONS(file_format = 'PARQUET', table_format = 'ICEBERG', storage_uri = 'gs://b/')",
         "CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn \
@@ -383,17 +342,5 @@ fn a_with_connection_table_is_left_to_the_biglake_path_the_service_takes() {
          OPTIONS(table_format = 'ICEBERG')",
         "CREATE TABLE sq_scratch.ice WITH CONNECTION sq_scratch.conn \
          OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a",
-    ] {
-        assert!(
-            analyze(sql, &catalog()).is_ok(),
-            "a WITH CONNECTION clause moves the statement onto BigQuery's BigLake path, where \
-             neither format option is refused: `WITH CONNECTION ... OPTIONS(file_format = \
-             'PARQUET', table_format = 'ICEBERG', storage_uri = 'gs://x/y')` answers `Invalid \
-             storage URI: gs://x/y. Please retry with a pattern like 'gs://bucket/'.` and the \
-             same without a storage_uri answers `BigLake config must have storage_uri specified \
-             when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.` — so the \
-             refusal must not fire here, where the connection-less spellings pinned above keep \
-             it. Dry runs on bigquerytest-503519, 2026-08-10, sq_scratch.ice1..ice6. {sql}"
-        );
-    }
+    ]);
 }

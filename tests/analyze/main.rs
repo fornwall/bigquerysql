@@ -166,9 +166,9 @@ fn message(error: &Error) -> String {
 }
 
 #[track_caller]
-fn assert_resolves(sqls: &[&str]) {
+fn assert_resolves<S: AsRef<str>>(sqls: &[S]) {
     for sql in sqls {
-        analyzed(sql);
+        analyzed(sql.as_ref());
     }
 }
 
@@ -236,10 +236,11 @@ fn assert_diverging_replies(cases: &[(&str, &str, &str)]) {
 }
 
 #[track_caller]
-fn assert_product_restrictions(cases: &[(&str, &str)]) {
+fn assert_product_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
     for (sql, message) in cases {
+        let sql = sql.as_ref();
         let error = err(sql);
-        assert_eq!(error.message(), *message, "for `{sql}`");
+        assert_eq!(error.message(), message.as_ref(), "for `{sql}`");
         assert_eq!(
             error.analysis_kind(),
             Some(AnalysisKind::ProductRestriction),
