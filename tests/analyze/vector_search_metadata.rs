@@ -1,5 +1,5 @@
-use super::analyzed_against;
-use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze, types::StructField};
+use super::{ACCEPTED_OUTRIGHT, assert_replies_against};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
 
 fn embedding_result() -> Type {
     Type::Struct(
@@ -12,7 +12,7 @@ fn embedding_result() -> Type {
 }
 
 #[test]
-fn catalog_generation_mapping_resolves_documented_text_and_vector_query_shapes() {
+fn vector_search_resolves_generated_embedding_query_shapes() {
     let catalog = SimpleCatalog::new().with_table(
         SimpleTable::new(
             "documents",
@@ -23,14 +23,28 @@ fn catalog_generation_mapping_resolves_documented_text_and_vector_query_shapes()
         )
         .with_vector_search_embedding("text", "embedding"),
     );
-    for sql in [
-        "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')",
-        "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => [1.0])",
-        "SELECT query.text, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS text))",
-        "SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS prompt), query_column_to_search => 'prompt')",
-    ] {
-        analyzed_against(&catalog, sql);
-    }
+    assert_replies_against(
+        &catalog,
+        &[
+            (
+                "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => [1.0])",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "SELECT query.text, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS text))",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS prompt), query_column_to_search => 'prompt')",
+                ACCEPTED_OUTRIGHT,
+            ),
+        ],
+        super::message,
+    );
 }
 
 #[test]
@@ -45,8 +59,14 @@ fn external_object_metadata_resolves_the_original_schema_and_signed_url() {
         )
         .external_object_table(),
     );
-    let sql = "SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])";
-    analyzed_against(&catalog, sql);
+    assert_replies_against(
+        &catalog,
+        &[(
+            "SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])",
+            ACCEPTED_OUTRIGHT,
+        )],
+        super::message,
+    );
 }
 
 #[derive(Debug)]
@@ -103,7 +123,7 @@ impl super::catalog_stub::CatalogAnswers for InconsistentCatalog {
 }
 
 #[test]
-fn generated_embedding_metadata_must_name_a_real_embedding_result_column() {
+fn embedding_metadata_must_name_an_embedding_result_column() {
     for target in ["missing", "text"] {
         let table = InconsistentGeneration {
             columns: vec![Column::new("text", Type::String)],
@@ -111,12 +131,17 @@ fn generated_embedding_metadata_must_name_a_real_embedding_result_column() {
         };
         let catalog =
             super::catalog_stub::StubCatalog(InconsistentCatalog(std::sync::Arc::new(table)));
-        let sql = "SELECT * FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')";
-        let error = analyze(sql, &catalog).unwrap_err();
-        assert!(
-            error.message().contains(
-                "catalog generation metadata names an absent or invalid embedding column"
-            )
+        assert_replies_against(
+            &catalog,
+            &[(
+                "SELECT * FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')",
+                format!(
+                    "VECTOR_SEARCH catalog generation metadata names an absent or invalid \
+                     embedding column: {target}"
+                )
+                .as_str(),
+            )],
+            super::message,
         );
     }
 }
