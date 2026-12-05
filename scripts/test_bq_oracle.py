@@ -530,7 +530,7 @@ class WholeRepliesAreTheServiceBodies(unittest.TestCase):
             with patch:
                 self.assertEqual(oracle.rest_get("token", "projects/%s/jobs/j"), reply)
 
-    def test_an_empty_success_body_is_named(self):
+    def test_an_empty_success_body_is_named_for_a_write(self):
         response = io.BytesIO(b"")
         response.status = 204
         with replaced(oracle.urllib.request, "urlopen", lambda request, timeout: response):
@@ -538,6 +538,27 @@ class WholeRepliesAreTheServiceBodies(unittest.TestCase):
                 oracle.rest_write("token", "DELETE", "projects/%s/datasets/sq_run_x", None),
                 {"httpStatus": 204, "body": ""},
             )
+
+    def test_an_empty_success_body_is_never_cached_as_a_replayable_reply(self):
+        # These modes serve a cached reply again, so a stand-in for the missing
+        # body would later be printed as what the service said.
+        for argv in (["rest", "projects/%s/jobs/j"], ["raw", "SELECT 1"], ["job", "SELECT 1"]):
+            with self.subTest(mode=argv[0]), tempfile.TemporaryDirectory() as directory:
+                cache = pathlib.Path(directory) / "replies.jsonl"
+                response = io.BytesIO(b"")
+                response.status = 200
+                stdout = io.StringIO()
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(invoked(["bq_oracle.py", *argv, "--cache", str(cache)]))
+                    stack.enter_context(
+                        replaced(oracle.urllib.request, "urlopen", lambda request, timeout: response)
+                    )
+                    stack.enter_context(replaced(oracle, "access_token", lambda: "token"))
+                    stack.enter_context(contextlib.redirect_stdout(stdout))
+                    with self.assertRaisesRegex(RuntimeError, "HTTP 200 and an empty body"):
+                        oracle.main()
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertEqual(cache.read_text(), "")
 
 
 class LoadUploadsPreserveTheQuestion(unittest.TestCase):

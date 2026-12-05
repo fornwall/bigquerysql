@@ -404,13 +404,28 @@ def send(token, method, url, body=None, content_type="application/json"):
     return urllib.request.urlopen(request, timeout=180)
 
 
-def whole_reply(token, method, url, body=None, content_type="application/json"):
+def whole_reply(
+    token, method, url, body=None, content_type="application/json", empty_success=False
+):
     """The reply to one request as the service sent it, an error's included;
-    nothing is read out of it here."""
+    nothing is read out of it here.
+
+    `rest_write` alone passes `empty_success`, for the 204 a DELETE answers
+    with: it gets the status named in place of a body, which is safe because a
+    write's reply is never served again. Elsewhere an empty body raises, since
+    a stand-in would be cached and replayed as something the service said.
+    """
     try:
         with send(token, method, url, body, content_type) as response:
             text = response.read()
-            return json.loads(text) if text else {"httpStatus": response.status, "body": ""}
+            if text:
+                return json.loads(text)
+            if empty_success:
+                return {"httpStatus": response.status, "body": ""}
+            raise RuntimeError(
+                f"BigQuery answered {method} {url} with HTTP {response.status} and an empty "
+                "body; no reply was cached"
+            )
     except urllib.error.HTTPError as e:
         try:
             return json.load(e)
@@ -624,7 +639,7 @@ def write_refusal(method, path, body):
 
 def rest_write(token, method, path, body):
     """One mutating request on the v2 REST API, and the reply verbatim."""
-    return whole_reply(token, method, api(path), body)
+    return whole_reply(token, method, api(path), body, empty_success=True)
 
 
 def upload_load(token, path, metadata, data):
