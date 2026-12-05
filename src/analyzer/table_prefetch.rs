@@ -4,7 +4,7 @@ use crate::ast;
 use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
 use crate::ast::visit::Node;
 use crate::catalog::{Catalog, StoredBodyRead, Table, TableKind};
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::options::AnalyzeOptions;
 use crate::product::tables_before_analysis::{
     ReadingStatement, TablesLookedUpFirst, string_literal_table_answers_first,
@@ -12,6 +12,18 @@ use crate::product::tables_before_analysis::{
 };
 use crate::resolved as r;
 use std::sync::Arc;
+
+/// What the table prefetch read ahead of analysis, so a table it missed can be
+/// refused.
+#[derive(Default)]
+pub(super) struct Prefetch<'a> {
+    /// The statement or expression this analyzer resolves.
+    pub(super) root: Option<Node<'a>>,
+    /// The roots of the calls that reached this analyzer's templated function body.
+    pub(super) callers: Vec<Node<'a>>,
+    /// Clauses the prefetch skips.
+    clauses_left_out: Vec<Span>,
+}
 
 pub(crate) fn look_up_tables_before_analysis(
     stmt: &ast::Statement,
@@ -349,10 +361,10 @@ impl Analyzer<'_> {
     #[inline(never)]
     pub(super) fn leave_out_of_prefetch(&mut self, select: &ast::Select) {
         if let Some(qualify) = &select.qualify {
-            self.clauses_left_out_of_prefetch.push(qualify.span);
+            self.prefetch.clauses_left_out.push(qualify.span);
         }
         if let Some(window_clause) = &select.window_clause {
-            self.clauses_left_out_of_prefetch.push(window_clause.span);
+            self.prefetch.clauses_left_out.push(window_clause.span);
         }
     }
 
@@ -361,14 +373,16 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
     ) -> Result<()> {
         let written_in_a_clause_left_out = self
-            .clauses_left_out_of_prefetch
+            .prefetch
+            .clauses_left_out
             .iter()
             .any(|clause| clause.start <= path.span.start && path.span.end <= clause.end);
         if !written_in_a_clause_left_out
             || self
-                .prefetch_root
+                .prefetch
+                .root
                 .iter()
-                .chain(&self.prefetch_callers)
+                .chain(&self.prefetch.callers)
                 .any(|&root| {
                     prefetched_paths(root)
                         .any(|prefetched| dotted_components(prefetched).eq(dotted_components(path)))
@@ -377,7 +391,8 @@ impl Analyzer<'_> {
             return Ok(());
         }
         if self
-            .prefetch_root
+            .prefetch
+            .root
             .is_some_and(policy_predicate_names_unqualified_table)
         {
             return Err(Error::unsupported(

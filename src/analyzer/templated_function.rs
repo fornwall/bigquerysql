@@ -220,10 +220,11 @@ impl Analyzer<'_> {
         analyzer.defers_body = true;
         analyzer.templated_functions.default_project = template.default_project;
         if template.default_project.is_none() {
-            analyzer.prefetch_callers.clone_from(&self.prefetch_callers);
-            analyzer.prefetch_callers.extend(self.prefetch_root);
+            let callers = &mut analyzer.prefetch.callers;
+            callers.clone_from(&self.prefetch.callers);
+            callers.extend(self.prefetch.root);
         }
-        analyzer.prefetch_root = Some(crate::ast::visit::Node::Expr(template.expression));
+        analyzer.prefetch.root = Some(crate::ast::visit::Node::Expr(template.expression));
         analyzer.stack = self.stack.clone();
         analyzer.expr_depth = self.expr_depth;
         analyzer.column_ids.0 = self.column_ids.0;

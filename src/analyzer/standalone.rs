@@ -17,7 +17,7 @@ pub(crate) fn analyze_expression(
     fold: impl FnOnce(&r::Expr) -> bool,
 ) -> Result<ExpressionAnalysis> {
     let mut analyzer = super::Analyzer::new(catalog, src, options);
-    analyzer.prefetch_root = Some(ast::visit::Node::Expr(expr));
+    analyzer.prefetch.root = Some(ast::visit::Node::Expr(expr));
     analyzer.script_expression = context == ExpressionContext::Script;
     analyzer.expr_context = super::ExprContext::clause(match context {
         ExpressionContext::Standalone => "standalone expression",

@@ -22,7 +22,7 @@ pub(crate) fn analyze(
     analyze_options: &AnalyzeOptions,
 ) -> Result<Analysis> {
     let mut analyzer = Analyzer::new(catalog, src, analyze_options);
-    analyzer.prefetch_root = Some(Node::Statement(stmt));
+    analyzer.prefetch.root = Some(Node::Statement(stmt));
     let resolved = resolve(&mut analyzer, stmt)
         .map_err(|e| string_literal_table_answers_first(stmt, src, e.with_source(src)))?;
     finish_analysis(analyzer, resolved, src, false, None)
@@ -68,7 +68,7 @@ fn analyze_request_in_service_order(
         key_before_analysis::validate_kms_keys(&keys)?;
     }
     let mut analyzer = Analyzer::new(catalog, src, analyze_options);
-    analyzer.prefetch_root = Some(Node::Statement(stmt));
+    analyzer.prefetch.root = Some(Node::Statement(stmt));
     let mut resolved = resolve(&mut analyzer, stmt).map_err(|e| e.with_source(src))?;
     if !keys.is_empty() {
         let options = match &mut resolved {
