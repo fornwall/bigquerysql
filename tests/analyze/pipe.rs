@@ -1,18 +1,17 @@
 use super::{
-    assert_service_replies, assert_unsupported, assert_upstream_replies, assert_well_formed,
-    catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, analyzed, assert_replies_against, assert_service_replies,
+    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
 };
 use crate::sink::Sink;
-use bigquerysql::AnalysisKind;
-use bigquerysql::analyze;
+use bigquerysql::{AnalysisKind, Error, analyze};
 
 #[test]
-fn a_pipe_where_filters_the_input_table_whatever_the_query_body_is() {
+fn a_standalone_subpipeline_is_unsupported() {
     assert_unsupported(&["|> WHERE true"]);
 }
 
 #[test]
-fn pipe_call_inserts_the_input_as_a_relation_argument_and_replaces_its_scope() {
+fn pipe_call_passes_the_input_as_a_relation_argument() {
     assert_eq!(
         resolved("FROM t |> CALL pipe_relation() AS result |> SELECT result.found").trim_end(),
         "\
@@ -25,10 +24,10 @@ QueryStmt
         TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]",
     );
 
-    assert_eq!(
-        err("FROM t |> CALL pipe_relation(INPUT TABLE)").bigquery_string(),
-        "INPUT TABLE arguments are not supported at [1:30]",
-    );
+    assert_upstream_replies(&[(
+        "FROM t |> CALL pipe_relation(INPUT TABLE)",
+        "ERROR: INPUT TABLE arguments are not supported [at 1:30]",
+    )]);
 }
 
 #[test]
@@ -54,8 +53,14 @@ fn pipe_call_written_arguments_cannot_resolve_input_columns() {
             }],
             TableValuedFunctionOutput::Fixed(out()),
         ));
-    let error = analyze("FROM t |> CALL relation_and_scalar(x)", &catalog).unwrap_err();
-    assert_eq!(error.bigquery_string(), "Unrecognized name: x at [1:36]");
+    assert_replies_against(
+        &catalog,
+        &[(
+            "FROM t |> CALL relation_and_scalar(x)",
+            "ERROR: Unrecognized name: x [at 1:36]",
+        )],
+        Error::upstream_string,
+    );
 }
 
 #[test]
@@ -68,14 +73,14 @@ fn pipe_window_appends_analytic_columns_to_the_input_table() {
 }
 
 #[test]
-fn pipe_window_raises_the_deprecation_warning_upstream_records_at_the_operator() {
+fn pipe_window_warns_once_of_its_deprecation_at_the_operator() {
     let sql = "select 1 x\n|> window sum(x) OVER (), count(*) OVER () AS c\n";
     let raised = analyze(sql, &catalog())
         .unwrap_or_else(|e| panic!("`{sql}` should resolve: {e}"))
         .deprecation_warnings()
         .to_vec();
     let [warning] = raised.as_slice() else {
-        panic!("exactly one warning, once per pipe WINDOW operator: {raised:?}");
+        panic!("one warning per pipe WINDOW operator: {raised:?}");
     };
     assert_eq!(warning.kind(), bigquerysql::DeprecationKind::PipeWindow);
     assert_eq!(
@@ -85,13 +90,11 @@ fn pipe_window_raises_the_deprecation_warning_upstream_records_at_the_operator()
             "|> window sum(x) OVER (), count(*) OVER () AS c\n",
             "^",
         ),
-        "googlesql/analyzer/testdata/pipe_window.test records this block under the tree",
     );
 }
 
 #[test]
-fn pipe_window_requires_a_window_function_in_every_item_and_forbids_aggregates() {
-    // googlesql/analyzer/testdata/pipe_window.test records this sentence
+fn pipe_window_items_need_a_window_function_and_no_aggregate() {
     assert_upstream_replies(&[
         (
             "FROM t |> WINDOW x",
@@ -128,8 +131,7 @@ fn pipe_window_requires_a_window_function_in_every_item_and_forbids_aggregates()
 }
 
 #[test]
-fn pipe_aggregate_outputs_the_grouping_items_first_and_needs_no_wrapping_project() {
-    // BigQuery returns this sentence for the same shape
+fn pipe_aggregate_rejections_match_upstream() {
     assert_upstream_replies(&[
         (
             "FROM t |> AGGREGATE x GROUP BY label",
@@ -213,7 +215,7 @@ QueryStmt
 }
 
 #[test]
-fn a_deep_pipe_chain_clones_compares_renders_and_drops_on_a_small_stack() {
+fn a_deep_pipe_chain_survives_a_small_stack() {
     const CYCLE: &str =
         " |> WHERE true |> SELECT COUNT(*) OVER () AS x |> ORDER BY 1 |> LIMIT 9 |> DISTINCT";
     const CYCLES: usize = 2_000;
@@ -243,16 +245,12 @@ fn a_deep_pipe_chain_clones_compares_renders_and_drops_on_a_small_stack() {
         })
         .expect("spawn")
         .join()
-        .expect(
-            "cloning, comparing, rendering or dropping a deep pipe chain overflowed the stack: \
-             every single-input scan position a pipe chain stacks must be a `ScanSpine` rather \
-             than a `Box<Scan>`",
-        );
+        .expect("each single-input scan in a pipe chain must be a spine, not a box");
 }
 
+// BigQuery leaves each feature disabled, so the upstream gate error answers.
 #[test]
-fn the_pipe_operators_bigquery_lacks_are_refused_in_upstreams_own_words() {
-    // BigQuery leaves each feature disabled; keep the upstream gate error
+fn pipe_operators_bigquery_lacks_are_refused() {
     assert_upstream_replies(&[
         (
             "FROM t |> ASSERT x > 0",
@@ -306,22 +304,22 @@ fn the_pipe_operators_bigquery_lacks_are_refused_in_upstreams_own_words() {
     ]);
 }
 
+// No feature enables a modifier other than DIFFERENTIAL_PRIVACY.
 #[test]
-fn a_pipe_aggregate_modifier_that_is_not_differential_privacy_is_refused_by_no_feature_at_all() {
-    let error = err("FROM t |> AGGREGATE WITH ANONYMIZATION COUNT(*)");
-    assert_eq!(
-        error.upstream_string(),
+fn pipe_aggregate_with_anonymization_is_always_refused() {
+    let sql = "FROM t |> AGGREGATE WITH ANONYMIZATION COUNT(*)";
+    assert_upstream_replies(&[(
+        sql,
         "ERROR: AGGREGATE WITH ANONYMIZATION is not supported [at 1:21]",
-        "a modifier spelled anything but DIFFERENTIAL_PRIVACY is refused whether or not the \
-         feature is on, so enabling PipeAggregateWithDifferentialPrivacy leaves this answer \
-         alone",
+    )]);
+    assert_eq!(
+        err(sql).analysis_kind(),
+        Some(AnalysisKind::FeatureNotEnabled)
     );
-    assert_eq!(error.analysis_kind(), Some(AnalysisKind::FeatureNotEnabled));
 }
 
 #[test]
 fn pipe_drop_rename_and_set_refuse_the_names_upstream_refuses() {
-    // BigQuery returns this sentence for the same shape
     assert_upstream_replies(&[
         (
             "FROM t |> DROP nope",
@@ -392,19 +390,17 @@ fn a_pipe_set_column_must_name_one_column_of_the_input_table() {
 
 #[test]
 fn an_ungrouped_reference_under_pipe_aggregate_is_spelled_not_aggregated() {
-    // `not aggregated` replaces the default wording under a pipe AGGREGATE and nowhere else; the
-    // table-alias row live-dry-runs with this sentence (2026-08-08)
+    // `not aggregated` replaces the default wording under a pipe AGGREGATE and nowhere else.
+    assert_service_replies(&[(
+        "FROM UNNEST([STRUCT(1 AS x, 'a' AS label)]) AS t \
+         |> AGGREGATE IF(SUM(x) > 0, t, t) GROUP BY label",
+        "AGGREGATE list expression references table alias t which is not aggregated at [1:78]",
+    )]);
     assert_upstream_replies(&[
         (
             "SELECT 1 x, 2 y, 3 z |> AGGREGATE sum(x)+y GROUP BY z",
             "ERROR: AGGREGATE list expression references column y which is not aggregated \
                  [at 1:42]",
-        ),
-        (
-            "FROM UNNEST([STRUCT(1 AS x, 'a' AS label)]) AS t \
-                 |> AGGREGATE IF(SUM(x) > 0, t, t) GROUP BY label",
-            "ERROR: AGGREGATE list expression references table alias t which is not aggregated \
-                 [at 1:78]",
         ),
         (
             "SELECT x, label FROM t GROUP BY x",
@@ -415,9 +411,7 @@ fn an_ungrouped_reference_under_pipe_aggregate_is_spelled_not_aggregated() {
 }
 
 #[test]
-fn a_pipe_target_that_is_not_a_column_is_named_the_way_the_resolver_names_it() {
-    // a range-variable target is spelled `a table alias`, and a column-but-not-an-input-column one
-    // `present but is not a column on the pipe input table`
+fn a_pipe_target_naming_a_table_alias_is_refused() {
     assert_upstream_replies(&[
         (
             "FROM t AS kv |> DROP kv",
@@ -436,34 +430,28 @@ fn a_pipe_target_that_is_not_a_column_is_named_the_way_the_resolver_names_it() {
 }
 
 #[test]
-fn a_deep_pipe_set_operation_chain_clones_compares_renders_and_drops_on_a_small_stack() {
+fn a_deep_pipe_set_operation_chain_survives_a_small_stack() {
     let depth = 2_000;
     let mut sql = String::from("SELECT 1");
     for _ in 0..depth {
         sql.push_str(" |> UNION ALL (SELECT 1)");
     }
-    let statement = analyze(&sql, &catalog())
-        .expect("a flat pipe set-operation chain analyzes")
-        .into_statement();
-    assert_well_formed(&sql, &statement);
+    let statement = analyzed(&sql);
+    // Each pipe operator resolves to one nested set-operation scan.
     assert_eq!(
         statement.debug_string().matches("SetOperationScan").count(),
         depth,
-        "each pipe operator resolves to one nested set-operation scan"
     );
 
     std::thread::Builder::new()
         .stack_size(128 * 1024)
         .spawn(move || {
             let copy = statement.clone();
-            assert!(
-                statement == copy,
-                "a clone of a deep pipe set-operation statement differs from it"
-            );
+            assert!(statement == copy, "the clone differs");
             let rendering = format!("{statement:?}");
             assert!(
                 rendering.len() > depth * 50,
-                "the pipe set-operation rendering is truncated: {} bytes for {depth} levels",
+                "truncated: {} bytes for {depth} levels",
                 rendering.len()
             );
             drop(copy);
@@ -474,10 +462,10 @@ fn a_deep_pipe_set_operation_chain_clones_compares_renders_and_drops_on_a_small_
         .expect("a deep pipe set-operation statement overflowed the stack");
 }
 
+// The pipe form names branch 0 `pipe input table` and branch n `pipe argument query n`, and
+// accepts every column-match and propagation modifier the standard form has.
 #[test]
-fn a_pipe_set_operation_names_the_pipe_input_and_its_arguments_the_way_the_service_does() {
-    // every reply here is the live service's, dry-run 2026-08-07 — the pipe form spells branch 0
-    // `pipe input table` and branch n `pipe argument query n`
+fn a_pipe_set_operation_names_its_input_and_arguments() {
     assert_service_replies(&[
         (
             "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL (SELECT 1)",
@@ -505,25 +493,40 @@ fn a_pipe_set_operation_names_the_pipe_input_and_its_arguments_the_way_the_servi
             "FROM (SELECT 1 AS x) |> UNION ALL TABLE sq_scratch.sweep",
             "TABLE statements are not supported at [1:35]",
         ),
+        (
+            "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING (SELECT 1 AS x, 2 AS y)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING BY (x) \
+             (SELECT 1 AS x, 2 AS y)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "FROM (SELECT 1 AS x, 2 AS y) |> FULL UNION ALL BY NAME (SELECT 1 AS x, 3 AS z)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "FROM (SELECT 1 AS x, 2 AS y) |> LEFT UNION ALL BY NAME (SELECT 1 AS x, 3 AS z)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "FROM (SELECT 1 AS x) |> UNION DISTINCT BY NAME ON (x) (SELECT 1 AS x)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "FROM (SELECT 1 AS x) |> UNION ALL (SELECT 1 AS x), (SELECT 2 AS y)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "FROM (SELECT AS STRUCT 1 a, 2 b) |> UNION ALL (SELECT AS STRUCT 3 c, 4 d)",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "FROM (SELECT 1 AS x) |> UNION ALL (SELECT 2 AS y) |> UNION ALL (SELECT 3 AS z)",
+            ACCEPTED_OUTRIGHT,
+        ),
     ]);
-
-    for sql in [
-        "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING (SELECT 1 AS x, 2 AS y)",
-        "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING BY (x) (SELECT 1 AS x, 2 AS y)",
-        "FROM (SELECT 1 AS x, 2 AS y) |> FULL UNION ALL BY NAME (SELECT 1 AS x, 3 AS z)",
-        "FROM (SELECT 1 AS x, 2 AS y) |> LEFT UNION ALL BY NAME (SELECT 1 AS x, 3 AS z)",
-        "FROM (SELECT 1 AS x) |> UNION DISTINCT BY NAME ON (x) (SELECT 1 AS x)",
-        "FROM (SELECT 1 AS x) |> UNION ALL (SELECT 1 AS x), (SELECT 2 AS y)",
-        "FROM (SELECT AS STRUCT 1 a, 2 b) |> UNION ALL (SELECT AS STRUCT 3 c, 4 d)",
-        "FROM (SELECT 1 AS x) |> UNION ALL (SELECT 2 AS y) |> UNION ALL (SELECT 3 AS z)",
-    ] {
-        assert!(
-            analyze(sql, &catalog()).is_ok(),
-            "the service accepted this outright on a 2026-08-07 dry run, so every column-match \
-             and column-propagation modifier the standard form has reaches the pipe form too: \
-             {sql}",
-        );
-    }
 }
 
 #[test]
@@ -535,9 +538,10 @@ fn pipe_with_registers_ctes_for_the_suffix_without_exposing_its_input() {
     assert!(dump.contains("WithScan"), "{dump}");
     assert!(dump.contains("WithRefScan"), "{dump}");
     assert!(dump.contains("JoinScan(INNER)"), "{dump}");
+    // The WITH wraps the complete pipe suffix.
     assert!(
         dump.find("WithScan") < dump.find("JoinScan(INNER)"),
-        "the WITH wraps the complete pipe suffix: {dump}"
+        "{dump}"
     );
 
     let nested = resolved(
@@ -548,25 +552,25 @@ fn pipe_with_registers_ctes_for_the_suffix_without_exposing_its_input() {
     assert!(nested.contains("WithRefScan(t1)"), "{nested}");
     assert!(nested.contains("WithRefScan(t2)"), "{nested}");
 
-    let error = err("SELECT 1 AS x |> WITH t AS (SELECT x) |> SELECT x").bigquery_string();
-    assert!(error.contains("Unrecognized name: x"), "{error}");
+    assert_upstream_replies(&[(
+        "SELECT 1 AS x |> WITH t AS (SELECT x) |> SELECT x",
+        "ERROR: Unrecognized name: x [at 1:36]",
+    )]);
 }
 
 #[test]
-fn a_recursive_query_whose_last_pipe_operator_is_not_a_union_is_the_format_error() {
-    let sql = "WITH RECURSIVE t AS (SELECT 1 AS n |> INTERSECT ALL \
-               (SELECT n + 1 FROM t WHERE n < 3)) SELECT * FROM t";
-    assert_eq!(
-        err(sql).bigquery_string(),
+fn a_recursive_pipe_query_must_end_in_a_union() {
+    assert_service_replies(&[(
+        "WITH RECURSIVE t AS (SELECT 1 AS n |> INTERSECT ALL \
+         (SELECT n + 1 FROM t WHERE n < 3)) SELECT * FROM t",
         "Recursive query does not have the form <non-recursive-term> UNION [ALL|DISTINCT] \
          <recursive-term> or the pipe form <non-recursive-term> |> UNION [ALL|DISTINCT] \
          <recursive-term> at [1:21]",
-        "the live service's reply, dry-run 2026-08-07",
-    );
+    )]);
 }
 
 #[test]
-fn recursive_pipe_union_resolves_its_seed_before_registering_recursive_columns() {
+fn a_recursive_pipe_union_resolves_its_seed_first() {
     use bigquerysql::resolved::{Scan, visit::Node};
 
     for sql in [
@@ -575,10 +579,7 @@ fn recursive_pipe_union_resolves_its_seed_before_registering_recursive_columns()
         "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT 2 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t",
         "WITH RECURSIVE t AS (SELECT 1 AS n |> ORDER BY n |> LIMIT 1 |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t",
     ] {
-        let stmt = analyze(sql, &catalog())
-            .expect("live dry-run 2026-09-16 accepts")
-            .into_statement();
-        assert_well_formed(sql, &stmt);
+        let stmt = analyzed(sql);
         let recursive = Node::Statement(&stmt)
             .descendants()
             .find_map(|node| match node.as_scan() {
@@ -594,17 +595,14 @@ fn recursive_pipe_union_resolves_its_seed_before_registering_recursive_columns()
 }
 
 #[test]
-fn recursive_pipe_name_matching_reorders_the_resolved_term_to_the_seed_schema() {
+fn recursive_pipe_name_matching_reorders_to_the_seed_schema() {
     use bigquerysql::resolved::{NodeSource, Scan, visit::Node};
 
     for modifier in ["BY NAME", "STRICT CORRESPONDING"] {
         let sql = format!(
             "WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL {modifier} (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n"
         );
-        let stmt = analyze(&sql, &catalog())
-            .expect("live execution 2026-09-16 accepts")
-            .into_statement();
-        assert_well_formed(&sql, &stmt);
+        let stmt = analyzed(&sql);
         let recursive = Node::Statement(&stmt)
             .descendants()
             .find_map(|node| match node.as_scan() {
@@ -638,20 +636,18 @@ fn recursive_pipe_name_matching_reorders_the_resolved_term_to_the_seed_schema() 
     }
 }
 
+// The resolver's refusal precedes BigQuery's nested WITH restriction.
 #[test]
 fn recursive_pipe_seed_with_names_expire_before_the_recursive_term() {
-    // BigQuery dry-run 2026-09-16: the resolver rejection precedes the service's nested WITH
-    // restriction
     assert_service_replies(&[(
         "WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT t.n + seed.n AS n FROM t, seed WHERE t.n < 3)) SELECT * FROM t",
         "Table not found: seed at [1:123]",
     )]);
 }
 
+// TOP_LEVEL_TABLE_STATEMENTS is off for BigQuery, so this is a positioned refusal.
 #[test]
-fn a_table_clause_written_as_a_query_is_the_gate_bigquery_fails_rather_than_an_unsupported() {
-    // TOP_LEVEL_TABLE_STATEMENTS is off for BigQuery, and the service repeats this positioned
-    // sentence verbatim — measured 2026-08-07
+fn a_table_statement_is_refused_at_its_position() {
     assert_service_replies(&[
         (
             "TABLE sq_scratch.sweep",
