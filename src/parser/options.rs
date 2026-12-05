@@ -8,10 +8,7 @@ use crate::parser::path::path_of;
 
 impl Parser<'_> {
     pub(super) fn parse_optional_options_list(&mut self) -> Result<Option<OptionsList>> {
-        if !self.eat_unreserved(kw!("options")) {
-            return Ok(None);
-        }
-        Ok(Some(self.parse_options_list()?))
+        self.parse_after_unreserved(kw!("options"), Self::parse_options_list)
     }
 
     pub(super) fn parse_options_list(&mut self) -> Result<OptionsList> {

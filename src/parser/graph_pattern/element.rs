@@ -145,8 +145,7 @@ impl Parser<'_> {
         let (name, label, properties) = self.parse_graph_element_filler_prefix()?;
         let where_clause = self.parse_at_reserved(kw!("where"), Self::parse_where_clause)?;
         let cost_start = self.span();
-        let is_costed = self.eat_unreserved(kw!("cost"));
-        let cost = self.parse_if(is_costed, |p| p.parse_expr(0))?;
+        let cost = self.parse_after_unreserved(kw!("cost"), |p| p.parse_expr(0))?;
         if let Some(w) = where_clause.as_ref()
             && properties.is_some()
         {

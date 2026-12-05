@@ -49,8 +49,8 @@ impl Parser<'_> {
                 is_optional,
             ));
         }
-        let is_per = self.eat_unreserved(kw!("per"));
-        let per = self.parse_if(is_per, Self::parse_parenthesized_identifier_list)?;
+        let per =
+            self.parse_after_unreserved(kw!("per"), Self::parse_parenthesized_identifier_list)?;
         if self.at_token(&TokenKind::LBrace) {
             let subquery = self.parse_braced_graph_subquery()?;
             let partitioning = per.is_some();

@@ -326,8 +326,8 @@ impl Parser<'_> {
                 || (self.at_unreserved(kw!("constraint")) && self.peek_identifier(1))
             {
                 let start = self.span();
-                let is_named = self.eat_unreserved(kw!("constraint"));
-                let constraint_name = self.parse_if(is_named, Self::parse_identifier)?;
+                let constraint_name =
+                    self.parse_after_unreserved(kw!("constraint"), Self::parse_identifier)?;
                 let reference = self.parse_foreign_key_reference()?;
                 attributes.push(ColumnAttribute::ForeignKey {
                     span: start.to(reference.span),

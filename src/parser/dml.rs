@@ -451,10 +451,7 @@ impl Parser<'_> {
     }
 
     fn parse_where_expression(&mut self) -> Result<Option<Expr>> {
-        if !self.eat_reserved(kw!("where")) {
-            return Ok(None);
-        }
-        Ok(Some(self.parse_expr(0)?))
+        self.parse_after_reserved(kw!("where"), |p| p.parse_expr(0))
     }
 
     fn parse_version_aware_clause(

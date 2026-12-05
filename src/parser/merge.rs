@@ -55,11 +55,7 @@ impl Parser<'_> {
     fn parse_merge_when_clause(&mut self) -> Result<MergeWhenClause> {
         let start = self.expect_reserved(kw!("when"))?;
         let match_type = self.parse_merge_match_type()?;
-        let condition = if self.eat_reserved(kw!("and")) {
-            Some(self.parse_expr(0)?)
-        } else {
-            None
-        };
+        let condition = self.parse_after_reserved(kw!("and"), |p| p.parse_expr(0))?;
 
         self.expect_reserved(kw!("then"))?;
         let action = self.parse_merge_action()?;

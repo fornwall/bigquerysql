@@ -36,11 +36,7 @@ impl Parser<'_> {
         let target = self.parse_show_target()?;
         let from = self.parse_from_path_expression()?;
 
-        let like = if self.eat_reserved(kw!("like")) {
-            Some(self.expect_string_literal()?)
-        } else {
-            None
-        };
+        let like = self.parse_after_reserved(kw!("like"), Self::expect_string_literal)?;
 
         let span = start.to(self.prev_span());
         let stmt = ShowStatement {
@@ -66,9 +62,6 @@ impl Parser<'_> {
     }
 
     fn parse_from_path_expression(&mut self) -> Result<Option<PathExpression>> {
-        if !self.eat_reserved(kw!("from")) {
-            return Ok(None);
-        }
-        Ok(Some(self.parse_maybe_dashed_path_expression()?))
+        self.parse_after_reserved(kw!("from"), Self::parse_maybe_dashed_path_expression)
     }
 }

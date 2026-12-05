@@ -207,8 +207,7 @@ impl Parser<'_> {
     fn parse_graph_element_table(&mut self) -> Result<GraphElementTable> {
         let name = self.parse_path_expression()?;
         let alias = self.parse_optional_alias_with_required_as()?;
-        let is_keyed = self.eat_unreserved(kw!("key"));
-        let key = self.parse_if(is_keyed, Self::parse_column_list)?;
+        let key = self.parse_after_unreserved(kw!("key"), Self::parse_column_list)?;
         let source =
             self.parse_graph_node_table_reference(kw!("source"), GraphNodeReferenceKind::Source)?;
         let destination = self.parse_graph_node_table_reference(
@@ -364,8 +363,7 @@ impl Parser<'_> {
             ]));
         }
         self.expect_unreserved(kw!("columns"))?;
-        let is_excepting = self.eat_reserved(kw!("except"));
-        let except = self.parse_if(is_excepting, Self::parse_column_list)?;
+        let except = self.parse_after_reserved(kw!("except"), Self::parse_column_list)?;
         Ok(GraphProperties {
             kind: GraphPropertiesKind::AllColumns { except },
             span: start.to(self.prev_span()),

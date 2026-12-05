@@ -245,6 +245,24 @@ impl Parser<'_> {
         self.parse_if(self.at_unreserved(name), parse)
     }
 
+    pub(super) fn parse_after_reserved<T>(
+        &mut self,
+        kw: KeywordId,
+        parse: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let present = self.eat_reserved(kw);
+        self.parse_if(present, parse)
+    }
+
+    pub(super) fn parse_after_unreserved<T>(
+        &mut self,
+        name: KeywordId,
+        parse: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let present = self.eat_unreserved(name);
+        self.parse_if(present, parse)
+    }
+
     pub(super) fn expect_token(&mut self, want: &TokenKind) -> Result<Span> {
         if self.at_token(want) {
             Ok(self.bump())
@@ -311,9 +329,9 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     #[rustfmt::skip]
-    const RESERVED_ONLY_ACCESSORS: [&str; 5] = ["at_reserved", "eat_reserved", "eat_reserved_span", "expect_reserved", "peek_reserved"];
+    const RESERVED_ONLY_ACCESSORS: [&str; 7] = ["at_reserved", "eat_reserved", "eat_reserved_span", "expect_reserved", "peek_reserved", "parse_at_reserved", "parse_after_reserved"];
     #[rustfmt::skip]
-    const UNRESERVED_ONLY_ACCESSORS: [&str; 5] = ["at_unreserved", "eat_unreserved", "eat_unreserved_span", "expect_unreserved", "peek_unreserved"];
+    const UNRESERVED_ONLY_ACCESSORS: [&str; 7] = ["at_unreserved", "eat_unreserved", "eat_unreserved_span", "expect_unreserved", "peek_unreserved", "parse_at_unreserved", "parse_after_unreserved"];
 
     fn accessors() -> impl Iterator<Item = &'static &'static str> {
         RESERVED_ONLY_ACCESSORS

@@ -142,11 +142,7 @@ impl Parser<'_> {
         if let Some(language) = self.eat_unreserved_span(kw!("language")) {
             let mut name = self.parse_identifier()?;
             name.span = language.to(name.span);
-            let code = if self.eat_reserved(kw!("as")) {
-                Some(self.expect_string_literal()?)
-            } else {
-                None
-            };
+            let code = self.parse_after_reserved(kw!("as"), Self::expect_string_literal)?;
             return Ok((None, Some(name), code));
         }
         Err(self.unexpected())

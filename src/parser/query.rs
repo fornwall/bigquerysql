@@ -432,8 +432,7 @@ impl Parser<'_> {
             }
         };
 
-        let is_offset = self.eat_unreserved(kw!("offset"));
-        let offset = self.parse_if(is_offset, |p| p.parse_expr(0))?;
+        let offset = self.parse_after_unreserved(kw!("offset"), |p| p.parse_expr(0))?;
 
         let span = start.to(limit.span).to_opt(offset.as_ref().map(Expr::span));
         Ok(LimitOffset {

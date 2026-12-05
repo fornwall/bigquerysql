@@ -85,8 +85,7 @@ impl Parser<'_> {
         let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by()?;
         let with_connection = self.parse_optional_with_connection_clause()?;
         let options = self.parse_optional_options_list()?;
-        let has_query = self.eat_reserved(kw!("as"));
-        let query = self.parse_if(has_query, Self::parse_query_after_as)?;
+        let query = self.parse_after_reserved(kw!("as"), Self::parse_query_after_as)?;
 
         if let Some(scope_span) = scope_span {
             return Err(self.error(
@@ -302,10 +301,7 @@ impl Parser<'_> {
     }
 
     fn parse_like_path_expression(&mut self) -> Result<Option<PathExpression>> {
-        if !self.eat_reserved(kw!("like")) {
-            return Ok(None);
-        }
-        Ok(Some(self.parse_maybe_dashed_path_expression()?))
+        self.parse_after_reserved(kw!("like"), Self::parse_maybe_dashed_path_expression)
     }
 
     pub(super) fn parse_with_partition_columns_clause(
