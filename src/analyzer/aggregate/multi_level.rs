@@ -187,7 +187,7 @@ impl Analyzer<'_> {
         if !multi_level {
             return self.in_aggregate_arguments(f);
         }
-        let match_recognize_post_grouping = self.enter_match_recognize_post_grouping();
+        let match_recognize_post_grouping = self.match_recognize.enter_post_grouping();
         let resolved = self.in_context(
             ExprContext {
                 clause: "multi-level aggregate",
@@ -199,7 +199,8 @@ impl Analyzer<'_> {
             },
             f,
         );
-        self.leave_match_recognize_post_grouping(match_recognize_post_grouping);
+        self.match_recognize
+            .leave_post_grouping(match_recognize_post_grouping);
         resolved
     }
 

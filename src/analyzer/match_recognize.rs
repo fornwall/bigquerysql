@@ -21,6 +21,17 @@ pub(super) enum MatchRecognizePhase {
     Measures,
 }
 
+/// The MATCH_RECOGNIZE clauses enclosing the expression being resolved.
+#[derive(Default)]
+pub(super) struct MatchRecognizeContext {
+    /// The clause whose DEFINE or MEASURES list is resolving directly.
+    state: Option<Box<MatchRecognizeState>>,
+    /// The clause an expression subquery being resolved sits in.
+    subquery: Option<MatchRecognizeSubquery>,
+    /// Enclosing clauses whose input columns subqueries must not read.
+    refusals: Vec<CorrelatedAccessRefusal>,
+}
+
 pub(super) struct EnclosingMatchRecognize {
     state: Option<Box<MatchRecognizeState>>,
     subquery: Option<MatchRecognizeSubquery>,
@@ -28,12 +39,12 @@ pub(super) struct EnclosingMatchRecognize {
 }
 
 #[derive(Clone)]
-pub(super) struct MatchRecognizeSubquery {
+struct MatchRecognizeSubquery {
     phase: MatchRecognizePhase,
     refuses_correlated_access: bool,
 }
 
-pub(super) struct CorrelatedAccessRefusal {
+struct CorrelatedAccessRefusal {
     phase: MatchRecognizePhase,
     input_column_ids: Rc<HashSet<usize>>,
 }
@@ -51,7 +62,7 @@ fn correlated_access(phase: MatchRecognizePhase, at: Span) -> Error {
     )
 }
 
-pub(super) struct MatchRecognizeState {
+struct MatchRecognizeState {
     phase: MatchRecognizePhase,
     match_number_column: Option<r::ResolvedColumn>,
     match_row_number_column: Option<r::ResolvedColumn>,
@@ -94,6 +105,122 @@ impl ColumnRange {
     }
 }
 
+impl MatchRecognizeContext {
+    pub(super) fn enter_subquery(&mut self) -> EnclosingMatchRecognize {
+        let state = self.state.take();
+        let subquery = self.subquery.clone();
+        let mut pushed_a_refusal = false;
+        if let Some(state) = &state {
+            let refuses_correlated_access =
+                state.phase == MatchRecognizePhase::Define || state.aggregate_depth > 0;
+            self.subquery = Some(MatchRecognizeSubquery {
+                phase: state.phase,
+                refuses_correlated_access,
+            });
+            if refuses_correlated_access {
+                self.refusals.push(CorrelatedAccessRefusal {
+                    phase: state.phase,
+                    input_column_ids: Rc::clone(&state.input_column_ids),
+                });
+                pushed_a_refusal = true;
+            }
+        }
+        EnclosingMatchRecognize {
+            state,
+            subquery,
+            pushed_a_refusal,
+        }
+    }
+
+    fn enter_clause(&mut self) -> EnclosingMatchRecognize {
+        EnclosingMatchRecognize {
+            state: self.state.take(),
+            subquery: self.subquery.take(),
+            pushed_a_refusal: false,
+        }
+    }
+
+    pub(super) fn leave(&mut self, enclosing: EnclosingMatchRecognize) {
+        self.state = enclosing.state;
+        self.subquery = enclosing.subquery;
+        if enclosing.pushed_a_refusal {
+            self.refusals.pop();
+        }
+    }
+
+    pub(super) fn begin_aggregate_call(&mut self) {
+        if let Some(state) = self.state.as_mut()
+            && state.aggregate_depth == 0
+        {
+            state.aggregate_range = None;
+        }
+    }
+
+    pub(super) fn enter_aggregate_arguments(&mut self) -> Option<usize> {
+        self.state.as_mut().map(|state| {
+            state.aggregate_depth += 1;
+            state.aggregate_depth - 1
+        })
+    }
+
+    pub(super) fn leave_aggregate_arguments(&mut self, previous: Option<usize>) {
+        if let (Some(state), Some(previous)) = (&mut self.state, previous) {
+            state.aggregate_depth = previous;
+        }
+    }
+
+    pub(super) fn enter_post_grouping(&mut self) -> Option<Option<usize>> {
+        self.state
+            .as_mut()
+            .map(|state| state.post_grouping_depth.replace(state.aggregate_depth))
+    }
+
+    pub(super) fn leave_post_grouping(&mut self, previous: Option<Option<usize>>) {
+        if let (Some(state), Some(previous)) = (&mut self.state, previous) {
+            state.post_grouping_depth = previous;
+        }
+    }
+
+    pub(super) fn note_hoisted_aggregate(&mut self, span: Span) {
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        if state.phase != MatchRecognizePhase::Measures || state.aggregate_depth != 0 {
+            return;
+        }
+        let pattern_variable = match &state.aggregate_range {
+            Some(ColumnRange::PatternVariable(name)) => {
+                state.definitions.get(lower(name).as_str()).cloned()
+            }
+            Some(ColumnRange::AllInputRows) | None => None,
+        };
+        state
+            .pattern_variable_by_aggregate
+            .insert(span, pattern_variable);
+    }
+
+    pub(super) fn first_last_order(&mut self, name: &str, span: Span) -> Result<r::ResolvedColumn> {
+        let state = self
+            .state
+            .as_mut()
+            .filter(|state| state.phase == MatchRecognizePhase::Measures)
+            .ok_or_else(|| {
+                Error::invalid_clause(
+                    Some(span),
+                    format!(
+                        "aggregate function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
+                        name.to_ascii_uppercase()
+                    ),
+                )
+            })?;
+        state.used_match_row_number = true;
+        Ok(state
+            .match_row_number_column
+            .clone()
+            .expect("state columns are installed before MEASURES"))
+    }
+}
+
 impl Analyzer<'_> {
     pub(super) fn note_measures_column_access(
         &mut self,
@@ -102,13 +229,14 @@ impl Analyzer<'_> {
         at: Span,
     ) -> Result<()> {
         if let Some(refusal) = self
-            .match_recognize_refusals
+            .match_recognize
+            .refusals
             .iter()
             .find(|refusal| refusal.input_column_ids.contains(&column.id))
         {
             return Err(correlated_access(refusal.phase, at));
         }
-        let Some(state) = self.match_recognize.as_mut() else {
+        let Some(state) = self.match_recognize.state.as_mut() else {
             return Ok(());
         };
         if state.phase != MatchRecognizePhase::Measures || state.aggregate_depth == 0 {
@@ -177,7 +305,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let phase = self.match_recognize.as_ref().map(|state| state.phase);
+        let phase = self.match_recognize.state.as_ref().map(|state| state.phase);
         let at = super::expr::call_error_span(chained_base.as_deref(), name, *span);
         if is_navigation && phase != Some(MatchRecognizePhase::Define) {
             return Err(Error::invalid_clause(
@@ -193,7 +321,8 @@ impl Analyzer<'_> {
             return Err(Error::invalid_clause(
                 Some(at),
                 if self
-                    .match_recognize_subquery
+                    .match_recognize
+                    .subquery
                     .as_ref()
                     .is_some_and(|subquery| subquery.phase == MatchRecognizePhase::Measures)
                 {
@@ -227,6 +356,7 @@ impl Analyzer<'_> {
 
         let state = self
             .match_recognize
+            .state
             .as_ref()
             .expect("the phase gates above answered for every call reaching an empty state");
         if is_navigation {
@@ -262,6 +392,7 @@ impl Analyzer<'_> {
                 ));
             }
             self.match_recognize
+                .state
                 .as_mut()
                 .expect("state checked above")
                 .navigation_depth += 1;
@@ -270,6 +401,7 @@ impl Analyzer<'_> {
                 .map(|arg| self.resolve_expr(arg, scope))
                 .collect::<Result<Vec<_>>>();
             self.match_recognize
+                .state
                 .as_mut()
                 .expect("state survives expression resolution")
                 .navigation_depth -= 1;
@@ -316,6 +448,7 @@ impl Analyzer<'_> {
             }
             let ordinal = self
                 .match_recognize
+                .state
                 .as_ref()
                 .expect("state survives function matching")
                 .analytic_calls
@@ -324,6 +457,7 @@ impl Analyzer<'_> {
             let column =
                 self.new_column_for_expr(ANALYTIC_PRODUCER, format!("$analytic{ordinal}"), &call);
             self.match_recognize
+                .state
                 .as_mut()
                 .expect("state survives column allocation")
                 .analytic_calls
@@ -337,7 +471,11 @@ impl Analyzer<'_> {
         if !args.is_empty() {
             return Err(no_matching_signature_for(simple, *span));
         }
-        let state = self.match_recognize.as_mut().expect("state checked above");
+        let state = self
+            .match_recognize
+            .state
+            .as_mut()
+            .expect("state checked above");
         if state.post_grouping_depth == Some(state.aggregate_depth) {
             return Err(Error::invalid_clause(
                 Some(at),
@@ -386,7 +524,7 @@ impl Analyzer<'_> {
         range_var: &RangeVariable,
         at: Span,
     ) -> Result<()> {
-        match self.match_recognize_refusals.iter().find(|refusal| {
+        match self.match_recognize.refusals.iter().find(|refusal| {
             range_var
                 .columns
                 .iter()
@@ -399,14 +537,14 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn pattern_variable_columns_are_reachable(&self) -> bool {
-        self.match_recognize.as_ref().is_some_and(|state| {
+        self.match_recognize.state.as_ref().is_some_and(|state| {
             state.phase == MatchRecognizePhase::Measures && state.aggregate_depth > 0
         })
     }
 
     pub(super) fn unreachable_pattern_variable(&self, at: Span) -> Error {
-        match &self.match_recognize_subquery {
-            Some(subquery) if self.match_recognize.is_none() => {
+        match &self.match_recognize.subquery {
+            Some(subquery) if self.match_recognize.state.is_none() => {
                 if subquery.refuses_correlated_access {
                     return correlated_access(subquery.phase, at);
                 }
@@ -420,116 +558,6 @@ impl Analyzer<'_> {
                 Error::invalid_clause(Some(at), "Cannot access columns through pattern variables.")
             }
         }
-    }
-
-    pub(super) fn leave_match_recognize_for_subquery(&mut self) -> EnclosingMatchRecognize {
-        let state = self.match_recognize.take();
-        let subquery = self.match_recognize_subquery.clone();
-        let mut pushed_a_refusal = false;
-        if let Some(state) = &state {
-            let refuses_correlated_access =
-                state.phase == MatchRecognizePhase::Define || state.aggregate_depth > 0;
-            self.match_recognize_subquery = Some(MatchRecognizeSubquery {
-                phase: state.phase,
-                refuses_correlated_access,
-            });
-            if refuses_correlated_access {
-                self.match_recognize_refusals.push(CorrelatedAccessRefusal {
-                    phase: state.phase,
-                    input_column_ids: Rc::clone(&state.input_column_ids),
-                });
-                pushed_a_refusal = true;
-            }
-        }
-        EnclosingMatchRecognize {
-            state,
-            subquery,
-            pushed_a_refusal,
-        }
-    }
-
-    pub(super) fn reenter_match_recognize(&mut self, enclosing: EnclosingMatchRecognize) {
-        self.match_recognize = enclosing.state;
-        self.match_recognize_subquery = enclosing.subquery;
-        if enclosing.pushed_a_refusal {
-            self.match_recognize_refusals.pop();
-        }
-    }
-
-    pub(super) fn begin_match_recognize_aggregate_call(&mut self) {
-        if let Some(state) = self.match_recognize.as_mut()
-            && state.aggregate_depth == 0
-        {
-            state.aggregate_range = None;
-        }
-    }
-
-    pub(super) fn enter_match_recognize_aggregate_arguments(&mut self) -> Option<usize> {
-        self.match_recognize.as_mut().map(|state| {
-            state.aggregate_depth += 1;
-            state.aggregate_depth - 1
-        })
-    }
-
-    pub(super) fn leave_match_recognize_aggregate_arguments(&mut self, previous: Option<usize>) {
-        if let (Some(state), Some(previous)) = (&mut self.match_recognize, previous) {
-            state.aggregate_depth = previous;
-        }
-    }
-
-    pub(super) fn enter_match_recognize_post_grouping(&mut self) -> Option<Option<usize>> {
-        self.match_recognize
-            .as_mut()
-            .map(|state| state.post_grouping_depth.replace(state.aggregate_depth))
-    }
-
-    pub(super) fn leave_match_recognize_post_grouping(&mut self, previous: Option<Option<usize>>) {
-        if let (Some(state), Some(previous)) = (&mut self.match_recognize, previous) {
-            state.post_grouping_depth = previous;
-        }
-    }
-
-    pub(super) fn note_hoisted_match_recognize_aggregate(&mut self, span: Span) {
-        let Some(state) = self.match_recognize.as_mut() else {
-            return;
-        };
-        if state.phase != MatchRecognizePhase::Measures || state.aggregate_depth != 0 {
-            return;
-        }
-        let pattern_variable = match &state.aggregate_range {
-            Some(ColumnRange::PatternVariable(name)) => {
-                state.definitions.get(lower(name).as_str()).cloned()
-            }
-            Some(ColumnRange::AllInputRows) | None => None,
-        };
-        state
-            .pattern_variable_by_aggregate
-            .insert(span, pattern_variable);
-    }
-
-    pub(super) fn match_recognize_first_last_order(
-        &mut self,
-        name: &str,
-        span: Span,
-    ) -> Result<r::ResolvedColumn> {
-        let state = self
-            .match_recognize
-            .as_mut()
-            .filter(|state| state.phase == MatchRecognizePhase::Measures)
-            .ok_or_else(|| {
-                Error::invalid_clause(
-                    Some(span),
-                    format!(
-                        "aggregate function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
-                        name.to_ascii_uppercase()
-                    ),
-                )
-            })?;
-        state.used_match_row_number = true;
-        Ok(state
-            .match_row_number_column
-            .clone()
-            .expect("state columns are installed before MEASURES"))
     }
 
     fn resolve_match_recognize_options(
@@ -680,13 +708,9 @@ impl Analyzer<'_> {
         input_scope: Scope,
         clause: &ast::MatchRecognizeClause,
     ) -> Result<(r::Scan, Scope)> {
-        let enclosing = EnclosingMatchRecognize {
-            state: self.match_recognize.take(),
-            subquery: self.match_recognize_subquery.take(),
-            pushed_a_refusal: false,
-        };
+        let enclosing = self.match_recognize.enter_clause();
         let resolved = self.resolve_match_recognize_in_own_state(input, input_scope, clause);
-        self.reenter_match_recognize(enclosing);
+        self.match_recognize.leave(enclosing);
         resolved
     }
 
@@ -767,7 +791,7 @@ impl Analyzer<'_> {
         let pattern_scope = with_pattern_variables(&input_scope);
         let measures_scope = with_pattern_variables(&input_names);
 
-        self.match_recognize =
+        self.match_recognize.state =
             Some(Box::new(MatchRecognizeState {
                 phase: MatchRecognizePhase::Define,
                 match_number_column: None,
@@ -835,6 +859,7 @@ impl Analyzer<'_> {
         {
             let state = self
                 .match_recognize
+                .state
                 .as_mut()
                 .expect("MATCH_RECOGNIZE state is installed");
             state.phase = MatchRecognizePhase::Measures;
@@ -915,6 +940,7 @@ impl Analyzer<'_> {
         let pattern_variable_by_aggregate = std::mem::take(
             &mut self
                 .match_recognize
+                .state
                 .as_mut()
                 .expect("MATCH_RECOGNIZE state is installed")
                 .pattern_variable_by_aggregate,
@@ -949,6 +975,7 @@ impl Analyzer<'_> {
 
         let mut state = self
             .match_recognize
+            .state
             .take()
             .expect("MATCH_RECOGNIZE state is installed");
         window_group
@@ -1189,7 +1216,7 @@ mod tests {
         let error = resolve(&mut analyzer, &stmt).expect_err("the statement is refused");
         (
             error.message().to_string(),
-            analyzer.match_recognize.is_some(),
+            analyzer.match_recognize.state.is_some(),
         )
     }
 

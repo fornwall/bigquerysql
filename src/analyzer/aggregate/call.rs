@@ -26,9 +26,9 @@ impl Analyzer<'_> {
         if let Some(hoisted) = self.already_hoisted_call(span) {
             return Ok(hoisted);
         }
-        self.begin_match_recognize_aggregate_call();
+        self.match_recognize.begin_aggregate_call();
         let match_recognize_order = if function.orders_by_match_row_number() {
-            Some(self.match_recognize_first_last_order(name, span)?)
+            Some(self.match_recognize.first_last_order(name, span)?)
         } else {
             None
         };
@@ -52,7 +52,7 @@ impl Analyzer<'_> {
         let mut match_recognize_depth = None;
         if let Some(group_by) = group_by {
             self.validate_aggregate_group_by(group_by, modifiers, function, span)?;
-            match_recognize_depth = self.enter_match_recognize_aggregate_arguments();
+            match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
             let pre_scope = self
                 .aggregation
                 .as_ref()
@@ -98,7 +98,8 @@ impl Analyzer<'_> {
             let resolution = self.resolve_aggregate_group_by(group_by, &pre_scope);
             if let Err(error) = resolution {
                 self.aggregation = saved;
-                self.leave_match_recognize_aggregate_arguments(match_recognize_depth);
+                self.match_recognize
+                    .leave_aggregate_arguments(match_recognize_depth);
                 return Err(error);
             }
         }
@@ -109,7 +110,8 @@ impl Analyzer<'_> {
             group_by.is_some(),
             match_recognize_order,
         );
-        self.leave_match_recognize_aggregate_arguments(match_recognize_depth);
+        self.match_recognize
+            .leave_aggregate_arguments(match_recognize_depth);
         let call = if group_by.is_some() {
             let local = self
                 .aggregation
@@ -468,7 +470,7 @@ impl Analyzer<'_> {
         if let Some(hoisted) = self.already_hoisted_call(span) {
             return Ok(hoisted);
         }
-        self.begin_match_recognize_aggregate_call();
+        self.match_recognize.begin_aggregate_call();
         let no_modifiers = ast::CallModifiers::default();
         let modifiers = modifiers.unwrap_or(&no_modifiers);
         self.reject_threshold_aggregate_modifiers(modifiers, span)?;
@@ -736,7 +738,7 @@ impl Analyzer<'_> {
             alias,
             &call,
         );
-        self.note_hoisted_match_recognize_aggregate(span);
+        self.match_recognize.note_hoisted_aggregate(span);
         let agg = self
             .aggregation
             .as_mut()
@@ -847,7 +849,7 @@ impl Analyzer<'_> {
             with_expression_columns_forbidden_below: self.with_expression_columns.len(),
             ..ExprContext::default()
         };
-        let match_recognize_depth = self.enter_match_recognize_aggregate_arguments();
+        let match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
         if self.expr_context.is_graph_measure {
             self.graph_measure
                 .as_mut()
@@ -861,7 +863,8 @@ impl Analyzer<'_> {
                 .expect("measure context")
                 .aggregate_depth -= 1;
         }
-        self.leave_match_recognize_aggregate_arguments(match_recognize_depth);
+        self.match_recognize
+            .leave_aggregate_arguments(match_recognize_depth);
         resolved
     }
 

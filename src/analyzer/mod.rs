@@ -69,7 +69,7 @@ pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
 use aggregate::{Aggregation, EnclosingQuery, PrivacyMode};
 use analytic::AnalyticState;
 use limit::LimitOperandClause;
-use match_recognize::MatchRecognizeState;
+use match_recognize::MatchRecognizeContext;
 use order_by::{
     ORDER_BY_PRODUCER, SortKey, classify_sort_key, null_order_mode, order_by_item,
     reject_order_by_collate, wrap_in_order_by,
@@ -207,9 +207,7 @@ struct Analyzer<'a> {
     aggregation: Option<Aggregation>,
     horizontal_aggregate_input: Option<aggregate::HorizontalAggregateInput>,
     enclosing_queries: Vec<EnclosingQuery>,
-    match_recognize: Option<Box<MatchRecognizeState>>,
-    match_recognize_subquery: Option<match_recognize::MatchRecognizeSubquery>,
-    match_recognize_refusals: Vec<match_recognize::CorrelatedAccessRefusal>,
+    match_recognize: MatchRecognizeContext,
     collected_rejections: rejection_priority::CollectedRejections,
     correlation: Option<Rc<CorrelationScope>>,
     active_property_graph: Option<std::sync::Arc<dyn crate::catalog::PropertyGraph>>,
@@ -293,9 +291,7 @@ impl<'a> Analyzer<'a> {
             aggregation: None,
             horizontal_aggregate_input: None,
             enclosing_queries: Vec::new(),
-            match_recognize: None,
-            match_recognize_subquery: None,
-            match_recognize_refusals: Vec::new(),
+            match_recognize: MatchRecognizeContext::default(),
             collected_rejections: rejection_priority::CollectedRejections::default(),
             correlation: None,
             active_property_graph: None,
