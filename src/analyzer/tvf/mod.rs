@@ -200,7 +200,7 @@ impl Analyzer<'_> {
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<(Arc<dyn crate::catalog::TableValuedFunction>, BoundArguments)> {
         let segments = crate::catalog::written_path_segments(path);
-        let owned = match (self.templated_function_project, segments.as_ref()) {
+        let owned = match (self.templated_functions.default_project, segments.as_ref()) {
             (Some(project), [dataset, function]) => Some([project, *dataset, *function]),
             _ => None,
         };

@@ -10,7 +10,18 @@ use crate::{
     function::ArgumentCardinality,
 };
 
-pub(super) struct TemplatedSpecialization {
+/// The SQL function templates an analyzer resolves through.
+#[derive(Default)]
+pub(super) struct TemplatedFunctions<'a> {
+    /// Name paths of the templates whose bodies are being resolved, outermost first.
+    resolving: Vec<Vec<String>>,
+    /// The default project of the template body this analyzer resolves.
+    pub(super) default_project: Option<&'a str>,
+    /// The bodies specialized so far, one per template and argument types.
+    specializations: Vec<TemplatedSpecialization>,
+}
+
+struct TemplatedSpecialization {
     template: Arc<dyn crate::UserDefinedFunction>,
     signature: UserDefinedFunctionSignature,
     function: Arc<dyn crate::UserDefinedFunction>,
@@ -136,7 +147,7 @@ impl Analyzer<'_> {
                 written[at].map_or(argument_spans[at], |name| name.span),
             )?;
         }
-        if self.templated_function_path.iter().any(|path| {
+        if self.templated_functions.resolving.iter().any(|path| {
             path.len() == function.name_path().len()
                 && path
                     .iter()
@@ -150,7 +161,8 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        let known = self.templated_specializations.iter().position(|known| {
+        let specializations = &self.templated_functions.specializations;
+        let known = specializations.iter().position(|known| {
             Arc::ptr_eq(&known.template, &function)
                 && known.signature.arguments == signature_arguments
         });
@@ -164,11 +176,12 @@ impl Analyzer<'_> {
                     &body_arguments,
                     signature_arguments,
                 )?;
-                self.templated_specializations.push(specialization);
-                self.templated_specializations.len() - 1
+                let specializations = &mut self.templated_functions.specializations;
+                specializations.push(specialization);
+                specializations.len() - 1
             }
         };
-        let known = &self.templated_specializations[known];
+        let known = &self.templated_functions.specializations[known];
         let signature = r::CallSignature::of(
             coerced
                 .iter()
@@ -205,7 +218,7 @@ impl Analyzer<'_> {
             .expect("the caller selected a SQL template");
         let mut analyzer = Analyzer::new(self.catalog, template.source, self.analyze_options);
         analyzer.defers_body = true;
-        analyzer.templated_function_project = template.default_project;
+        analyzer.templated_functions.default_project = template.default_project;
         if template.default_project.is_none() {
             analyzer.prefetch_callers.clone_from(&self.prefetch_callers);
             analyzer.prefetch_callers.extend(self.prefetch_root);
@@ -214,12 +227,9 @@ impl Analyzer<'_> {
         analyzer.stack = self.stack.clone();
         analyzer.expr_depth = self.expr_depth;
         analyzer.column_ids.0 = self.column_ids.0;
-        analyzer
-            .templated_function_path
-            .clone_from(&self.templated_function_path);
-        analyzer
-            .templated_function_path
-            .push(function.name_path().to_vec());
+        let resolving = &mut analyzer.templated_functions.resolving;
+        resolving.clone_from(&self.templated_functions.resolving);
+        resolving.push(function.name_path().to_vec());
         let body = analyzer
             .resolve_function_body_expression(body_arguments, template.expression)
             .map_err(|error| {

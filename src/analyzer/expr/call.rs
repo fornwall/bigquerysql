@@ -331,7 +331,7 @@ impl Analyzer<'_> {
                 ),
             };
             let names = crate::catalog::written_path_segments(written_names);
-            match (self.templated_function_project, names.as_ref()) {
+            match (self.templated_functions.default_project, names.as_ref()) {
                 (Some(_), [_]) => None,
                 (Some(project), [dataset, name]) => crate::analyzer::catalog_hit(
                     self.catalog.find_function(&[project, dataset, name]),
