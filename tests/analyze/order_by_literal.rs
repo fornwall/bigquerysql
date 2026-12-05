@@ -1,45 +1,36 @@
-use super::{assert_service_replies, err, resolved, resolved_with};
-use bigquerysql::{AnalyzeOptions, Error, QueryParameters, Type};
+use super::{assert_messages, assert_resolves, assert_service_replies, resolved_with};
+use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
 #[test]
 fn ordering_by_a_composite_value_follows_its_orderability() {
-    let e = err("SELECT st FROM nested ORDER BY st");
-    assert!(
-        matches!(&e, Error::Analysis { message, .. }
-            if message == "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING>"),
-        "{e:?}"
-    );
-    let e = err("SELECT arr FROM nested ORDER BY arr");
-    assert!(
-        matches!(&e, Error::Analysis { message, .. }
-            if message == "ORDER BY does not support expressions of type ARRAY<INT64>"),
-        "{e:?}"
-    );
-    let e = err("SELECT st FROM nested ORDER BY 1");
-    assert!(
-        matches!(&e, Error::Analysis { message, .. }
-            if message == "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING>"),
-        "{e:?}"
-    );
-    for sql in [
-        "SELECT x FROM t ORDER BY [1, 2]",
-        "SELECT x FROM t ORDER BY (1, 2)",
-    ] {
-        let e = err(sql);
-        assert!(
-            matches!(&e, Error::Analysis { message, .. }
-                if message == "Cannot ORDER BY literal values"),
-            "{sql}: {e:?}"
-        );
-    }
+    assert_messages(&[
+        (
+            "SELECT st FROM nested ORDER BY st",
+            "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING>",
+        ),
+        (
+            "SELECT arr FROM nested ORDER BY arr",
+            "ORDER BY does not support expressions of type ARRAY<INT64>",
+        ),
+        (
+            "SELECT st FROM nested ORDER BY 1",
+            "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING>",
+        ),
+        (
+            "SELECT x FROM t ORDER BY [1, 2]",
+            "Cannot ORDER BY literal values",
+        ),
+        (
+            "SELECT x FROM t ORDER BY (1, 2)",
+            "Cannot ORDER BY literal values",
+        ),
+    ]);
 }
 
 #[test]
-fn an_aggregates_order_by_literal_is_refused_where_a_query_levels_is() {
-    // an aggregate's ORDER BY reaches the same classification a query-level ORDER BY does —
-    // upstream `ResolveOrderingExprs` — so an untyped literal that is not a positive INT64 is
-    // refused at the ordering expression, whatever aggregate, modifier or enclosing query block it
-    // is written in (dry runs 2026-08-01)
+fn an_aggregate_order_by_refuses_a_literal() {
+    // the classification a query-level ORDER BY uses: an untyped literal that is not a positive
+    // INT64 is refused at the ordering expression
     assert_service_replies(&[
         (
             "SELECT ARRAY_AGG(x ORDER BY 'abc') FROM UNNEST([1,2]) AS x",
@@ -173,10 +164,9 @@ fn an_aggregates_order_by_literal_is_refused_where_a_query_levels_is() {
 }
 
 #[test]
-fn an_aggregates_order_by_ordinal_is_range_checked_before_it_is_refused_as_an_index() {
-    // the range check belongs to the shared classification and names the ordering expression; the
-    // index refusal is a second pass over every classified item and names the whole ORDER BY (dry
-    // runs 2026-08-01)
+fn an_aggregate_order_by_range_checks_an_ordinal_first() {
+    // the range check names the ordering expression; the later index refusal names the call's
+    // ORDER BY
     assert_service_replies(&[
         (
             "SELECT ARRAY_AGG(x ORDER BY 1) FROM UNNEST([1,2]) AS x",
@@ -242,10 +232,9 @@ fn an_aggregates_order_by_ordinal_is_range_checked_before_it_is_refused_as_an_in
 }
 
 #[test]
-fn an_aggregates_order_by_literal_answers_before_distinct_collate_and_orderability() {
-    // upstream resolves an aggregate ORDER BY in passes — classify every item, then refuse an
-    // index, then DISTINCT, then COLLATE and orderability per item — and the whole-clause rules
-    // answer before any of them (dry runs 2026-08-01)
+fn an_aggregate_order_by_answers_pass_by_pass() {
+    // whole-clause rules, then literals and ranges, then an index, then DISTINCT, then COLLATE and
+    // orderability per item
     assert_service_replies(&[
         (
             "SELECT SUM(x ORDER BY 'abc') FROM UNNEST([1,2]) AS x",
@@ -335,10 +324,7 @@ fn an_aggregates_order_by_literal_answers_before_distinct_collate_and_orderabili
 }
 
 #[test]
-fn a_query_level_order_by_literal_keeps_the_positions_the_service_reports() {
-    // the query-level slot reaches the same classification through every clause that owns an ORDER
-    // BY — plain, grouped, DISTINCT, a set operation tail, a subquery and a CTE (dry runs
-    // 2026-08-01)
+fn a_query_order_by_refuses_a_literal_in_every_shape() {
     assert_service_replies(&[
         (
             "SELECT x FROM UNNEST([1,2]) AS x ORDER BY NULL",
@@ -388,8 +374,9 @@ fn a_query_level_order_by_literal_keeps_the_positions_the_service_reports() {
 }
 
 #[test]
-fn the_ordering_slots_a_literal_stays_legal_in_keep_resolving() {
-    for sql in [
+fn a_typed_literal_ordinal_or_window_ordering_is_legal() {
+    // a window ORDER BY or PARTITION BY has no literal rule at all
+    assert_resolves(&[
         "SELECT ARRAY_AGG(x ORDER BY x) FROM UNNEST([1,2]) AS x",
         "SELECT ARRAY_AGG(x ORDER BY DATE '2020-01-01') FROM UNNEST([1,2]) AS x",
         "SELECT ARRAY_AGG(x ORDER BY DATETIME '2020-01-01') FROM UNNEST([1,2]) AS x",
@@ -417,15 +404,7 @@ fn the_ordering_slots_a_literal_stays_legal_in_keep_resolving() {
         "SELECT x FROM UNNEST([1,2]) AS x ORDER BY 1",
         "SELECT DISTINCT x FROM UNNEST([1,2]) AS x ORDER BY 1",
         "SELECT 1 AS x UNION ALL SELECT 2 ORDER BY 1",
-    ] {
-        assert!(
-            !resolved(sql).is_empty(),
-            "the service resolves this (dry runs 2026-08-01): an explicitly typed \
-             literal, an unfolded expression and an ordinal are not what the rule \
-             catches, and a window ORDER BY or PARTITION BY has no such rule at all, \
-             so reaching any of them would be a wrong rejection: {sql}"
-        );
-    }
+    ]);
     let string_p = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::String)]));
     for sql in [
@@ -434,8 +413,7 @@ fn the_ordering_slots_a_literal_stays_legal_in_keep_resolving() {
     ] {
         assert!(
             resolved_with(sql, &string_p).contains("Parameter(@p)"),
-            "a query parameter is not a literal in either ordering slot, and the \
-             service resolves both (dry runs 2026-08-01): {sql}"
+            "for `{sql}`"
         );
     }
 }

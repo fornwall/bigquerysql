@@ -1,5 +1,6 @@
 use super::{
-    assert_analysis_error, assert_analysis_messages, assert_service_replies, catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_messages, assert_replies_with,
+    assert_service_replies, assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::analyze_with;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, QueryParameters, Type, resolved as r};
@@ -21,40 +22,36 @@ QueryStmt
         resolved("SELECT x FROM t ORDER BY (1)").trim_end(),
         by_ordinal
     );
-    assert_analysis_error(&["SELECT Key AS k, Key AS k FROM KeyValue ORDER BY k"]);
-    assert_analysis_error(&["SELECT x FROM t ORDER BY nonesuch"]);
     assert_analysis_error(&[
+        "SELECT Key AS k, Key AS k FROM KeyValue ORDER BY k",
+        "SELECT x FROM t ORDER BY nonesuch",
         "SELECT x FROM t ORDER BY 1.0",
         "SELECT x FROM t ORDER BY 'foo'",
         "SELECT x FROM t ORDER BY NULL",
+        "SELECT x, x FROM t ORDER BY x",
+        "SELECT * FROM t ORDER BY 3",
     ]);
-    for sql in ["SELECT x FROM t ORDER BY 0", "SELECT x FROM t ORDER BY -1"] {
-        let e = err(sql);
-        assert!(
-            matches!(&e, Error::Analysis { message, .. }
-                if message.starts_with("ORDER BY column number item is out of range.")),
-            "{sql}: {e:?}"
-        );
-    }
+    assert_messages(&[
+        (
+            "SELECT x FROM t ORDER BY 0",
+            "ORDER BY column number item is out of range. Column numbers must be greater than or \
+             equal to one. Found : 0",
+        ),
+        (
+            "SELECT x FROM t ORDER BY -1",
+            "ORDER BY column number item is out of range. Column numbers must be greater than or \
+             equal to one. Found : -1",
+        ),
+    ]);
     assert!(
         resolved("SELECT x FROM t ORDER BY CAST(NULL AS INT64)")
             .contains("$orderbycol1#3 := Literal(Null, has_explicit_type) [INT64]")
     );
-    assert_analysis_error(&["SELECT x, x FROM t ORDER BY x"]);
-}
-
-#[test]
-fn an_ordinal_past_the_select_list_is_rejected_rather_than_called_unported() {
-    assert_analysis_error(&["SELECT * FROM t ORDER BY 3"]);
 }
 
 #[test]
 fn a_name_carried_by_two_from_columns_is_ambiguous() {
-    let e = err("SELECT c FROM dup");
-    assert!(
-        matches!(&e, Error::Analysis { message, .. } if message == "Column name c is ambiguous"),
-        "{e:?}"
-    );
+    assert_messages(&[("SELECT c FROM dup", "Column name c is ambiguous")]);
     assert!(
         resolved("SELECT * FROM dup")
             .contains("TableScan(dup) [dup.c#1, dup.c#2] column_index_list=[0, 1]")
@@ -63,11 +60,16 @@ fn a_name_carried_by_two_from_columns_is_ambiguous() {
 
 #[test]
 fn a_limit_count_must_be_a_non_negative_integer_constant() {
-    assert_analysis_error(&["SELECT 1 LIMIT 1.5"]);
-    assert_analysis_error(&["SELECT 1 LIMIT 1 OFFSET 1.5"]);
-    assert_analysis_error(&["SELECT x FROM t LIMIT x"]);
-
-    assert_analysis_messages(&[
+    assert_analysis_error(&[
+        "SELECT 1 LIMIT 1.5",
+        "SELECT 1 LIMIT 1 OFFSET 1.5",
+        "SELECT x FROM t LIMIT x",
+        "SELECT 1 LIMIT CAST(-1 AS INT64)",
+        "SELECT 1 LIMIT CAST(LENGTH('a') AS INT64)",
+        "SELECT 1 LIMIT CAST(1 AS STRING)",
+        "SELECT 1 LIMIT CAST(1 AS FLOAT64)",
+    ]);
+    assert_messages(&[
         (
             "SELECT 1 LIMIT CAST(NULL AS STRING)",
             "LIMIT expects an integer literal or parameter",
@@ -83,67 +85,44 @@ fn a_limit_count_must_be_a_non_negative_integer_constant() {
             "OFFSET must not be null",
         ),
     ]);
-
-    for sql in [
-        "SELECT 1 LIMIT CAST(1 AS INT64)",
-        "SELECT 1 LIMIT 1 OFFSET CAST(2 AS INT64)",
-        "SELECT 1 LIMIT CAST(CAST(1 AS INT64) AS INT64)",
-    ] {
-        assert!(
-            resolved(sql).contains("has_explicit_type"),
-            "{sql}: the cast should have folded into an explicitly typed literal"
-        );
-    }
+    assert_upstream_replies(&[
+        (
+            "SELECT 1 LIMIT CAST(CAST(1e15 AS STRING) AS INT64)",
+            "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+        ),
+        (
+            "SELECT 1 LIMIT CAST('abc' AS INT64)",
+            "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+        ),
+        (
+            "SELECT 1 LIMIT CAST(CAST(DATE '2020-01-01' AS STRING) AS INT64)",
+            "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+        ),
+    ]);
+    // ASSERT_ROWS_MODIFIED shares LIMIT's operand check but not FEATURE_LIMIT_OFFSET_EXPRESSIONS
     let error = err("INSERT INTO t (x) VALUES (1) ASSERT_ROWS_MODIFIED CAST(1 AS STRING)");
     assert_eq!(
         error.upstream_string(),
         "ERROR: ASSERT_ROWS_MODIFIED expects an integer literal or parameter [at 1:51]",
-        "one resolve_limit_operand serves all three clauses, but only LIMIT and OFFSET are \
-         gated on FEATURE_LIMIT_OFFSET_EXPRESSIONS, so enabling it must leave this answer alone",
     );
     assert_eq!(
         error.analysis_kind(),
         Some(AnalysisKind::InvalidClauseArgument)
     );
 
-    assert_analysis_error(&["SELECT 1 LIMIT CAST(-1 AS INT64)"]);
-    assert_analysis_error(&[
-        "SELECT 1 LIMIT CAST(LENGTH('a') AS INT64)",
-        "SELECT 1 LIMIT CAST(1 AS STRING)",
-        "SELECT 1 LIMIT CAST(1 AS FLOAT64)",
-    ]);
-
-    assert!(
-        resolved("SELECT 1 LIMIT CAST(NUMERIC '2' AS INT64)").contains("has_explicit_type"),
-        "the decimal cast should have folded into an explicitly typed literal"
-    );
-
-    assert!(
-        resolved("SELECT 1 LIMIT CAST(CAST(2.0 AS STRING) AS INT64)").contains("has_explicit_type"),
-        "the double cast should have folded into an explicitly typed literal"
-    );
     for sql in [
-        "SELECT 1 LIMIT CAST(CAST(1e15 AS STRING) AS INT64)",
-        "SELECT 1 LIMIT CAST('abc' AS INT64)",
-        "SELECT 1 LIMIT CAST(CAST(DATE '2020-01-01' AS STRING) AS INT64)",
+        "SELECT 1 LIMIT CAST(1 AS INT64)",
+        "SELECT 1 LIMIT 1 OFFSET CAST(2 AS INT64)",
+        "SELECT 1 LIMIT CAST(CAST(1 AS INT64) AS INT64)",
+        "SELECT 1 LIMIT CAST(NUMERIC '2' AS INT64)",
+        "SELECT 1 LIMIT CAST(CAST(2.0 AS STRING) AS INT64)",
+        "SELECT 1 LIMIT CAST(CAST(2.0 AS NUMERIC) AS INT64)",
     ] {
-        assert_eq!(
-            err(sql).upstream_string(),
-            "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
-            "for `{sql}`"
-        );
+        assert!(resolved(sql).contains("has_explicit_type"), "for `{sql}`");
     }
-
-    assert!(
-        resolved("SELECT 1 LIMIT CAST(CAST(2.0 AS NUMERIC) AS INT64)")
-            .contains("has_explicit_type"),
-        "the decimal cast over a float literal should have folded into an \
-         explicitly typed literal"
-    );
     assert!(
         resolved("SELECT 1 LIMIT CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)")
-            .contains("Literal(Int64(2), has_explicit_type)"),
-        "the double should have folded through NUMERIC to an INT64 literal"
+            .contains("Literal(Int64(2), has_explicit_type)")
     );
 }
 
@@ -153,21 +132,19 @@ fn a_limit_or_offset_operand_may_be_a_query_parameter() {
         ("n", Type::Int64),
         ("s", Type::String),
     ]));
-    let analyze = |sql: &str| analyze_with(sql, &catalog(), &options);
-
-    assert!(
-        analyze("SELECT 1 LIMIT @n").is_ok(),
-        "`LIMIT expects an integer literal or parameter` names the parameter itself as \
-         accepted, and BigQuery runs `LIMIT @n` (the compliance corpus's `param_limit_*` cases)",
-    );
-    assert!(analyze("SELECT 1 LIMIT 1 OFFSET @n").is_ok(), "OFFSET too");
-    assert!(analyze("SELECT 1 LIMIT @n OFFSET @n").is_ok(), "and both");
-
-    assert_eq!(
-        analyze("SELECT 1 LIMIT @s")
-            .expect_err("a parameter of the wrong type is still refused")
-            .upstream_string(),
-        "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+    assert_replies_with(
+        &catalog(),
+        &options,
+        &[
+            ("SELECT 1 LIMIT @n", ACCEPTED_OUTRIGHT),
+            ("SELECT 1 LIMIT 1 OFFSET @n", ACCEPTED_OUTRIGHT),
+            ("SELECT 1 LIMIT @n OFFSET @n", ACCEPTED_OUTRIGHT),
+            (
+                "SELECT 1 LIMIT @s",
+                "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+            ),
+        ],
+        Error::upstream_string,
     );
 }
 
@@ -207,7 +184,7 @@ fn composed_query_limits_retain_parameter_types_and_output_columns() {
 }
 
 #[test]
-fn a_placement_refusal_names_its_clause_outside_where_and_the_select_list() {
+fn a_placement_refusal_names_its_clause() {
     assert_service_replies(&[
         (
             "SELECT 1 LIMIT SUM(1)",
@@ -242,7 +219,7 @@ fn a_placement_refusal_names_its_clause_outside_where_and_the_select_list() {
 }
 
 #[test]
-fn a_limit_operands_own_validation_still_names_limit_or_offset() {
+fn a_limit_operand_refusal_names_limit_or_offset() {
     assert_service_replies(&[
         (
             "SELECT 1 LIMIT 'a'",
@@ -264,14 +241,11 @@ fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
     let declared = |ty: Type| {
         AnalyzeOptions::default().with_query_parameters(QueryParameters::named([("p", ty)]))
     };
-    super::assert_replies_with(
+    assert_replies_with(
         &catalog(),
         &declared(Type::Int64),
         &[
-            (
-                "SELECT 1 AS x LIMIT CAST(@p AS INT64)",
-                super::ACCEPTED_OUTRIGHT,
-            ),
+            ("SELECT 1 AS x LIMIT CAST(@p AS INT64)", ACCEPTED_OUTRIGHT),
             (
                 "SELECT * FROM (SELECT 1 AS x) TABLESAMPLE RESERVOIR (CAST(@p AS INT64) ROWS)",
                 "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
@@ -284,7 +258,7 @@ fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
         ],
         Error::bigquery_string,
     );
-    super::assert_replies_with(
+    assert_replies_with(
         &catalog(),
         &declared(Type::String),
         &[
