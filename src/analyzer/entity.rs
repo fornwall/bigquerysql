@@ -125,10 +125,7 @@ impl Analyzer<'_> {
                 value: r::Value::String(text),
                 ..
             } => Ok((None, Some(text))),
-            _ => unreachable!(
-                "`parser::entity::parse_generic_entity_body` accepts a JSON literal or a string \
-                 literal and nothing else"
-            ),
+            _ => unreachable!("an entity body is a JSON or string literal"),
         }
     }
 

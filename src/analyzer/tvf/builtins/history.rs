@@ -240,8 +240,7 @@ fn written_timestamp(tvf: &ast::Tvf, slot: usize, implicit_index: Option<usize>)
     match tvf.args.get(written_at).map(|argument| &argument.value) {
         Some(ast::TvfArgumentValue::Expr(expr)) => expr,
         written => unreachable!(
-            "a history timestamp slot resolved to a subquery-bearing expression, so its \
-             positional argument was written as an expression, not {written:?}"
+            "a subquery-bearing history timestamp is written as an expression, not {written:?}"
         ),
     }
 }

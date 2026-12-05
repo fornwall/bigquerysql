@@ -251,9 +251,7 @@ fn reorder<'a>(
     }
     assert!(
         written_slots.iter().all(|slot| *slot != usize::MAX),
-        "`{}`'s binder dropped a written argument: an argument that is neither consumed by the \
-         positional prefix nor bound by name is a trailing positional or an unknown name, both \
-         answered before the mapping runs",
+        "`{}`'s binder dropped a written argument",
         builtin.name(),
     );
     Binding::Bound {

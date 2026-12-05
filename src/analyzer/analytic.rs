@@ -976,10 +976,8 @@ impl Analyzer<'_> {
                 (ast::BoundaryType::OffsetFollowing, Some(offset)) => {
                     (offset, r::WindowFrameExpr::OffsetFollowing as _)
                 }
-                (boundary_type, offset) => unreachable!(
-                    "the grammar reads an offset expression for exactly OFFSET PRECEDING and \
-                     OFFSET FOLLOWING, but {boundary_type:?} {} one",
-                    if offset.is_some() { "carries" } else { "lacks" }
+                (boundary_type, _) => unreachable!(
+                    "only OFFSET PRECEDING and OFFSET FOLLOWING carry an offset: {boundary_type:?}"
                 ),
             };
         let at = Some(boundary.span);

@@ -568,9 +568,7 @@ impl Analyzer<'_> {
         debug_assert_eq!(
             digits.text(self.src),
             text,
-            "the image upstream caches for a float literal is the very source text the lexer \
-             sliced, so a span recovers it and nothing has to copy the digits into the resolved \
-             tree"
+            "a float literal's image is its source text"
         );
         self.float_images.record(digits, negated)
     }

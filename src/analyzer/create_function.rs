@@ -256,8 +256,7 @@ impl Analyzer<'_> {
                             }
                             FunctionArgumentKind::AnyTable
                             | FunctionArgumentKind::Relation { .. } => unreachable!(
-                                "a relation argument is refused before a scalar signature is \
-                                 built, by the port of ResolveRelationalFunctionParameter"
+                                "a relation argument is refused before a scalar signature is built"
                             ),
                         },
                     })
@@ -320,10 +319,9 @@ impl Analyzer<'_> {
             Some(ast::FunctionBody::Query(query)) => (Some(query.as_ref()), None),
             Some(ast::FunctionBody::Code(code)) => (None, Some(code)),
             None => (None, None),
-            Some(ast::FunctionBody::Sql(_)) => unreachable!(
-                "parse_optional_function_body yields Code or Query for a table function, never \
-                 the parenthesized scalar body"
-            ),
+            Some(ast::FunctionBody::Sql(_)) => {
+                unreachable!("a table function body is Code or Query")
+            }
         };
 
         let mut language_string = "UNDECLARED".to_string();
@@ -814,10 +812,9 @@ impl Analyzer<'_> {
             ast::FunctionParameterType::Table(_) => {
                 Err(Error::unsupported(DROP_FUNCTION_TABLE_ARGUMENT))
             }
-            ast::FunctionParameterType::Templated(_) => unreachable!(
-                "a templated parameter returned from the block above, which handles every \
-                 templated kind and never falls through"
-            ),
+            ast::FunctionParameterType::Templated(_) => {
+                unreachable!("the block above returns for every templated parameter")
+            }
         }
     }
 

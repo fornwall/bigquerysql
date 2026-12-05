@@ -130,8 +130,7 @@ impl Analyzer<'_> {
     ) -> Result<Vec<r::ColumnDefinition>> {
         assert!(
             !list.has_constraints(),
-            "`parse_input_output_clause` refuses a constraint in either list, so upstream's \
-             check that every element is a column definition cannot fail here",
+            "the parser refuses constraints in INPUT and OUTPUT",
         );
         self.resolve_column_definitions(
             &written_columns(&list.elements),

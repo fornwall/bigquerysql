@@ -23,10 +23,7 @@ pub(in crate::analyzer) fn coerces_implicitly(from: &Type, to: &Type) -> bool {
 pub(in crate::analyzer) fn array_coerces_implicitly(from: &Type, to: &Type) -> bool {
     debug_assert!(
         matches!(from, Type::Array(_)) && matches!(to, Type::Array(_)),
-        "upstream's Coercer::ArrayCoercesTo is reached only from an ARRAY argument to an ARRAY \
-         parameter, and with FEATURE_CAST_DIFFERENT_ARRAY_TYPES off — which is BigQuery — it is \
-         exactly ArrayType::Equivalent, so a caller passing a non-array would be asking a \
-         question upstream never asks: {from} to {to}"
+        "array coercion compares two arrays: {from} to {to}"
     );
     from.equivalent(to)
 }

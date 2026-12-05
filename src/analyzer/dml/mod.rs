@@ -494,8 +494,7 @@ impl Analyzer<'_> {
                 Err(element_update_error(base.ty(), position.span()))
             }
             other => unreachable!(
-                "an UPDATE item's target is a pure generalized path expression, and \
-                 `continue_generalized_path_expression` builds only the four variants above: {:?}",
+                "an UPDATE target is one of the path variants above: {:?}",
                 other.span()
             ),
         }
@@ -980,8 +979,7 @@ impl AccessList {
         prune::referenced_column_ids(expr.as_node(), &mut ids);
         #[expect(
             clippy::iter_over_hash_type,
-            reason = "recording each id as a read is order-independent, so the set's own \
-                      order reaches nothing the caller can observe"
+            reason = "recording reads is order-independent"
         )]
         for id in ids {
             self.record(id, r::ObjectAccess::Read);
@@ -1243,12 +1241,7 @@ fn table_scan_catalog_column<'a>(
         .column_list
         .iter()
         .position(|scanned| scanned.id == column.id)
-        .expect(
-            "an INSERT column list names a column the target scan produced, so it is in that \
-             scan's column_list -- upstream reaches its catalog column through the same \
-             one-to-one map and RET_CHECKs when it is absent \
-             (resolver_dml.cc's resolved_columns_from_table_scans_)",
-        );
+        .expect("an INSERT column is in the target scan's column_list");
     &table_scan.table.columns()[table_scan.column_index_list[position]]
 }
 

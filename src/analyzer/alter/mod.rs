@@ -287,9 +287,7 @@ impl Analyzer<'_> {
             | ast::AlterAction::RestrictTo(_)
             | ast::AlterAction::AddToRestricteeList(_)
             | ast::AlterAction::RemoveFromRestricteeList(_) => unreachable!(
-                "only `parser/policy.rs` builds these six, from the action lists of ALTER ROW \
-                 ACCESS POLICY and ALTER PRIVILEGE RESTRICTION; `parse_alter_action`, which is \
-                 what an ALTER TABLE action list is read by, has no branch that reaches one"
+                "only ALTER ROW ACCESS POLICY and ALTER PRIVILEGE RESTRICTION parse these actions"
             ),
         }
     }
@@ -318,10 +316,8 @@ impl Analyzer<'_> {
                 ))
             }
             ast::TableConstraint::ForeignKey(fk) => {
-                let table = table.expect(
-                    "only ALTER TABLE resolves an added foreign key, and it refuses IF EXISTS \
-                     beside a constraint change, so its table was found",
-                );
+                let table =
+                    table.expect("ALTER TABLE refuses IF EXISTS beside a constraint change");
                 let index = ColumnIndex::of_table(table);
                 Ok(r::Constraint::ForeignKey(
                     self.resolve_foreign_key_table_constraint(fk, &index)?,
@@ -408,8 +404,7 @@ fn resolved_object(kind: ast::AlterKind) -> r::AlterObject {
         ast::AlterKind::Model => r::AlterObject::Model,
         ast::AlterKind::ApproxView | ast::AlterKind::Database | ast::AlterKind::Sequence => {
             unreachable!(
-                "`resolve` answers these three with `Statement not supported: {}`, the sentence \
-                 the service itself raises, before ever reaching the resolver",
+                "`resolve` refuses `{}` before it reaches the resolver",
                 kind.node_name(),
             )
         }

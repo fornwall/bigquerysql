@@ -127,8 +127,7 @@ pub(super) fn find_signature(
         let second = best_signature(b, args, input, Explain::Yes, &mut reasons)?;
         debug_assert!(
             second.is_none(),
-            "the matcher is a pure function of (builtin, args), so the explaining \
-             pass must reject exactly what the quiet one did"
+            "the explaining pass rejects exactly what the quiet pass did"
         );
         return Ok(Err(reasons));
     };
@@ -777,10 +776,7 @@ pub(super) fn result_type(
         SlotKind::Templated(kind) => matched.templated.concrete(kind),
         SlotKind::TopStruct(field) => {
             let [value, second, ..] = coerced else {
-                unreachable!(
-                    "every signature with a top-struct result takes the aggregated value and \
-                     the count or weight ahead of anything else"
-                );
+                unreachable!("a top-struct signature leads with the value and its count or weight");
             };
             Type::Array(Arc::new(Type::Struct(
                 vec![

@@ -533,11 +533,7 @@ fn decimal_kind(ty: &Type) -> decimal::DecimalKind {
     match ty {
         Type::Numeric => decimal::DecimalKind::Numeric,
         Type::BigNumeric => decimal::DecimalKind::BigNumeric,
-        _ => panic!(
-            "a decimal fold names its width by a NUMERIC or BIGNUMERIC type -- the target it \
-             converts to, or, when the value is already a decimal, the source type deciding which \
-             coefficient the image spells -- never {ty}"
-        ),
+        _ => panic!("a decimal fold converts to or from NUMERIC or BIGNUMERIC, not {ty}"),
     }
 }
 

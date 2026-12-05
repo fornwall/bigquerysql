@@ -905,9 +905,7 @@ impl Analyzer<'_> {
                 debug_assert!(grouping_set_list.is_empty());
                 debug_assert!(
                     grouping_call_list.is_empty(),
-                    "MEASURES has no GROUP BY clause, so GROUPING is never rewritten into a \
-                     grouping call here; `finish_aggregation` above refuses the written call \
-                     instead"
+                    "MEASURES has no GROUP BY to rewrite GROUPING against"
                 );
                 (input, aggregate_list)
             }

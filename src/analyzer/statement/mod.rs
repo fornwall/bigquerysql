@@ -194,10 +194,9 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         | ast::StatementKind::DefineTable(_)
         | ast::StatementKind::Analyze(_)
         | ast::StatementKind::Explain(_)
-        | ast::StatementKind::CloneData(_) => unreachable!(
-            "product::statement_kind_the_analyzer_lacks names every one of these kinds, so \
-             the check above this match answered first"
-        ),
+        | ast::StatementKind::CloneData(_) => {
+            unreachable!("product::statement_kind_the_analyzer_lacks refuses these kinds first")
+        }
         ast::StatementKind::CreateFunction(c) => {
             analyzer.defer_body();
             Ok(analyzer.resolve_create_function(c)?)

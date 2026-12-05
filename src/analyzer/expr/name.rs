@@ -102,8 +102,7 @@ impl Analyzer<'_> {
                     (self.column_ref(&col), 2 + extra)
                 }
                 Lookup::AccessError(_) | Lookup::FieldOf(_) => unreachable!(
-                    "a range variable's own namelist holds neither an alias error nor a value \
-                     table: only Scope::lookup_from_column consults either"
+                    "a range variable's namelist holds neither an alias error nor a value table"
                 ),
                 Lookup::Ambiguous => {
                     return Err(Error::name_ambiguous(

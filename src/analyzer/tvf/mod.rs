@@ -143,10 +143,7 @@ impl Analyzer<'_> {
                 self.resolve_graph_expand(tvf, scope, implicit_relation.is_some())?;
             let TableValuedFunctionResult::RelationWithSchema(columns) = &bound.signature.result
             else {
-                unreachable!(
-                    "resolve_graph_expand finishes every GRAPH_EXPAND signature with the \
-                     fixed schema it read off the catalog graph"
-                )
+                unreachable!("resolve_graph_expand gives GRAPH_EXPAND a fixed schema")
             };
             let columns = columns.clone();
             (
@@ -608,8 +605,7 @@ fn pipe_input_slot(
 ) -> Result<usize> {
     debug_assert!(
         !(path.len() == 1 && path[0].eq_ignore_ascii_case("GRAPH_EXPAND")),
-        "GRAPH_EXPAND answers a pipe CALL off the signature its property graph reference \
-         resolves to, never off a rendered `Supported signature:` line"
+        "GRAPH_EXPAND resolves a pipe CALL from its property graph"
     );
     let [signature] = signatures else {
         return slot_signature

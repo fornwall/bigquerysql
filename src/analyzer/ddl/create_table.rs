@@ -178,8 +178,7 @@ impl Analyzer<'_> {
         )?;
         assert!(
             query.is_none() && partition_by_list.is_empty() && cluster_by_list.is_empty(),
-            "the grammar has no AS query, PARTITION BY or CLUSTER BY after CREATE EXTERNAL \
-             TABLE, so nothing can have resolved into one",
+            "CREATE EXTERNAL TABLE has no AS query, PARTITION BY or CLUSTER BY",
         );
         Ok(r::Statement::CreateExternalTable(
             r::CreateExternalTableStmt {
@@ -341,9 +340,7 @@ impl Analyzer<'_> {
             Some(clause) => {
                 assert!(
                     written.allows_external_source(),
-                    "upstream gates WITH PARTITION COLUMNS on AllowsExternalSource as well as on \
-                     the feature, because it shares these base properties with AUX LOAD DATA; \
-                     here the clause reaches this function from CREATE EXTERNAL TABLE alone",
+                    "only CREATE EXTERNAL TABLE reaches WITH PARTITION COLUMNS here",
                 );
                 Some(self.resolve_with_partition_columns(
                     clause,

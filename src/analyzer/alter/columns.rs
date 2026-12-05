@@ -190,10 +190,7 @@ impl Analyzer<'_> {
                 })
             }
             ast::AlterColumnKind::SetGenerated(_) => {
-                unreachable!(
-                    "`refuse_unsupported_table_column_action` answered it outright above, \
-                     citing the feature row that says BigQuery lacks it"
-                )
+                unreachable!("`refuse_unsupported_table_column_action` refused it above")
             }
         }
     }
@@ -263,8 +260,7 @@ impl Analyzer<'_> {
 
         assert!(
             schema.info.is_none(),
-            "SET DATA TYPE is parsed by `parse_field_schema`, which fills neither a DEFAULT value \
-             nor a generated expression, so the type and annotations are the whole schema here",
+            "SET DATA TYPE parses neither a DEFAULT value nor a generated expression",
         );
         let (mut updated_type, updated_annotations) =
             self.resolve_column_type_and_annotations(schema, OptionSite::Column)?;

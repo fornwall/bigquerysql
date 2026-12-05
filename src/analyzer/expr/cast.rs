@@ -285,10 +285,9 @@ impl Analyzer<'_> {
         let mut fields = fields.into_iter();
         let mut cast: Vec<r::Expr> = Vec::with_capacity(target_fields.len());
         for (target_field, written) in target_fields.iter().zip(field_written) {
-            let field = fields.next().expect(
-                "a MakeStruct has one field per written field expression, and a target with a \
-                 different field count was already refused by `explicit_cast_allowed`",
-            );
+            let field = fields
+                .next()
+                .expect("explicit_cast_allowed refuses a struct target with another field count");
             match self.cast_resolved_operand(
                 explicit_where_type_agrees(field, &target_field.ty),
                 written,

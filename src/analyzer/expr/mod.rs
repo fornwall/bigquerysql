@@ -193,10 +193,7 @@ impl Analyzer<'_> {
             } => {
                 debug_assert!(
                     hint.is_none() || matches!(rhs, ast::PredicateRhs::Subquery(_)),
-                    "the parser refuses a hint on a value-list or an UNNEST quantified operand, \
-                     so only a subquery right-hand side can carry one — and `resolve_quantified` \
-                     refuses every quantified subquery under BigQuery's feature set before a \
-                     hint could reach a node",
+                    "only a quantified subquery carries a hint",
                 );
                 self.resolve_quantified(left, *op, *op_loc, *quantifier, rhs, scope)
             }
