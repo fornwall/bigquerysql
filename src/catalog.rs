@@ -32,26 +32,6 @@ macro_rules! catalog_object_identity {
     };
 }
 
-macro_rules! catalog_builder {
-    ($with:ident, $field:ident, impl $bound:path) => {
-        #[must_use]
-        pub fn $with<T>(mut self, value: T) -> Self
-        where
-            T: $bound + 'static,
-        {
-            self.$field.push(Arc::new(value));
-            self
-        }
-    };
-    ($with:ident, $field:ident, $ty:ty) => {
-        #[must_use]
-        pub fn $with(mut self, value: $ty) -> Self {
-            self.$field.push(Arc::new(value));
-            self
-        }
-    };
-}
-
 macro_rules! named_catalog_object {
     ($object:ident, $simple:ident, $noun:literal) => {
         pub trait $object: fmt::Debug + Send + Sync {
@@ -686,13 +666,26 @@ impl SimpleCatalog {
         self.functions.push(function);
     }
 
-    catalog_builder!(
-        with_table_valued_function,
-        table_valued_functions,
-        impl TableValuedFunction
-    );
-    catalog_builder!(with_model, models, impl Model);
-    catalog_builder!(with_connection, connections, impl Connection);
+    #[must_use]
+    pub fn with_table_valued_function<F: TableValuedFunction + 'static>(
+        mut self,
+        function: F,
+    ) -> Self {
+        self.table_valued_functions.push(Arc::new(function));
+        self
+    }
+
+    #[must_use]
+    pub fn with_model<M: Model + 'static>(mut self, model: M) -> Self {
+        self.models.push(Arc::new(model));
+        self
+    }
+
+    #[must_use]
+    pub fn with_connection<C: Connection + 'static>(mut self, connection: C) -> Self {
+        self.connections.push(Arc::new(connection));
+        self
+    }
 
     pub fn tables(&self) -> impl Iterator<Item = &SimpleTable> {
         self.tables.iter().map(Arc::as_ref)
@@ -710,8 +703,17 @@ impl SimpleCatalog {
         self
     }
 
-    catalog_builder!(with_property_graph, property_graphs, SimplePropertyGraph);
-    catalog_builder!(with_constant, constants, SimpleConstant);
+    #[must_use]
+    pub fn with_property_graph(mut self, graph: SimplePropertyGraph) -> Self {
+        self.property_graphs.push(Arc::new(graph));
+        self
+    }
+
+    #[must_use]
+    pub fn with_constant(mut self, constant: SimpleConstant) -> Self {
+        self.constants.push(Arc::new(constant));
+        self
+    }
 }
 
 impl Extend<SimpleTable> for SimpleCatalog {
