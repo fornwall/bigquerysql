@@ -7,8 +7,9 @@ use bigquerysql::{
     analyze, analyze_expression, analyze_parsed, analyze_with, parse, parse_script_statements,
 };
 
+// Pruning is unconditional, where upstream leaves it to `prune_unused_columns`.
 #[test]
-fn an_unreferenced_table_column_is_pruned_from_the_scan_it_would_have_listed() {
+fn an_unreferenced_table_column_is_pruned_from_its_scan() {
     let catalog = catalog();
     let sql = "SELECT 1 AS c FROM t";
     let stmt = parse(sql).expect("parses");
@@ -30,10 +31,7 @@ QueryStmt
     c := $query.c#3 [INT64]
   ProjectScan [$query.c#3]
     c#3 := Literal(Int64(1)) [INT64]
-    TableScan(t) [] column_index_list=[]",
-        "pruning is unconditional: upstream GoogleSQL leaves it to \
-         `AnalyzerOptions::prune_unused_columns`, whose off default would list `t.x#1, \
-         t.label#2` here, and this front end does not take the option",
+    TableScan(t) [] column_index_list=[]"
     );
 
     assert_eq!(
@@ -67,7 +65,7 @@ fn the_three_analyze_entry_points_agree_on_the_defaults() {
 }
 
 #[test]
-fn analyze_statement_refuses_an_empty_path_expression() {
+fn analyze_parsed_refuses_an_empty_path_expression() {
     let sql = "SELECT x";
     let mut stmt = parse(sql).expect("parses");
     let ast::StatementKind::Query(query) = &mut stmt.kind else {
@@ -100,7 +98,7 @@ fn analyze_statement_refuses_an_empty_path_expression() {
 }
 
 #[test]
-fn analyze_statement_locates_errors_in_the_text_it_is_given() {
+fn analyze_parsed_locates_errors_in_the_text_it_is_given() {
     let sql = "SELECT nope FROM t";
     let stmt = parse(sql).expect("parses");
 
@@ -154,8 +152,7 @@ fn analyze_expression_locates_errors_in_the_request() {
         )
         .unwrap_err()
         .upstream_string(),
-        "ERROR: Unrecognized name: nope [at 2:9]",
-        "expression analysis uses the parsed node and its original request spans",
+        "ERROR: Unrecognized name: nope [at 2:9]"
     );
 }
 
@@ -220,9 +217,7 @@ QueryStmt
     $col1 := $query.$col1#1 [INT64]
   ProjectScan [$query.$col1#1]
     $col1#1 := $add(Literal(Int64(1)) [INT64], Literal(Int64(2)) [INT64]) [INT64]
-    SingleRowScan",
-        "one column, unaliased and over no table — the shape a caller evaluating a script \
-         value reads its single cell out of",
+    SingleRowScan"
     );
 }
 
@@ -358,7 +353,7 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
 }
 
 #[test]
-fn a_variable_type_refusal_found_inside_the_type_is_positioned_at_the_whole_type() {
+fn a_variable_type_refusal_inside_the_type_is_positioned_at_the_whole_type() {
     for (sql, message) in [
         (
             "STRUCT<x STRING(0)>",
@@ -378,81 +373,58 @@ fn a_variable_type_refusal_found_inside_the_type_is_positioned_at_the_whole_type
         assert_eq!(
             error.bigquery_string(),
             format!("{message} at [1:1]"),
-            "smallquery-spectests' parameterized-variables.yml pins `DECLARE s {sql}` answering \
-             at [1:11], the first column of the written type, not of the field type inside it"
+            "for `{sql}`"
         );
     }
 }
 
 #[test]
 fn script_folding_distinguishes_evaluable_calls_from_deferred_expressions() {
+    use bigquerysql::service::script::ExpressionEvaluation::{Deferred, Fold};
     for (sql, expected) in [
-        ("RAND()", true),
-        ("GENERATE_UUID()", true),
-        ("REGEXP_EXTRACT_ALL('abc', '.')", true),
-        ("REGEXP_EXTRACT_ALL('abc', '[')", true),
-        ("IF(FALSE, LPAD('x', 2, 'x'), 'xx')", false),
-        ("IF(FALSE, (SELECT 'x'), 'xx')", false),
-        ("TYPEOF(LPAD('x', 2, 'x'))", false),
-        ("ARRAY<INTERVAL>[]", true),
-        ("[CAST(NULL AS INTERVAL)]", true),
-        ("[SAFE_CAST('bad' AS INTERVAL)]", true),
-        ("[SAFE_CAST(REVERSE('dab') AS INTERVAL)]", false),
+        ("RAND()", Fold),
+        ("GENERATE_UUID()", Fold),
+        ("REGEXP_EXTRACT_ALL('abc', '.')", Fold),
+        ("REGEXP_EXTRACT_ALL('abc', '[')", Fold),
+        ("IF(FALSE, LPAD('x', 2, 'x'), 'xx')", Deferred),
+        ("IF(FALSE, (SELECT 'x'), 'xx')", Deferred),
+        ("TYPEOF(LPAD('x', 2, 'x'))", Deferred),
+        ("ST_AREA(ST_GEOGPOINT(1, 2))", Deferred),
+        ("ARRAY<INTERVAL>[]", Fold),
+        ("[CAST(NULL AS INTERVAL)]", Fold),
+        ("[SAFE_CAST('bad' AS INTERVAL)]", Fold),
+        ("[SAFE_CAST(REVERSE('dab') AS INTERVAL)]", Deferred),
+        ("[SAFE_CAST((SELECT 'bad') AS INTERVAL)]", Deferred),
         (
             "[IF(TRUE,CAST(NULL AS INTERVAL),CAST(NULL AS INTERVAL))]",
-            false,
+            Deferred,
         ),
-        ("[STRUCT(CAST(NULL AS INTERVAL) AS x)]", true),
+        ("[STRUCT(CAST(NULL AS INTERVAL) AS x)]", Fold),
         (
             "[STRUCT(SAFE_CAST(REVERSE('dab') AS INTERVAL) AS x)]",
-            false,
+            Deferred,
         ),
-        ("[SAFE_CAST('bad' AS RANGE<DATE>)]", true),
-        ("[INTERVAL 1 DAY]", false),
-        ("[COLLATE('x', 'und:ci')]", false),
+        ("[SAFE_CAST('bad' AS RANGE<DATE>)]", Fold),
+        ("[INTERVAL 1 DAY]", Deferred),
+        ("[COLLATE('x', 'und:ci')]", Deferred),
     ] {
         let expr = bigquerysql::parse_expression(sql).unwrap();
-        let mut eligibility = None;
+        let mut evaluation = None;
         bigquerysql::service::script::analyze_expression(
             ParsedIn::new(&expr, sql),
             &catalog(),
             &AnalyzeOptions::default(),
             None,
             |expression| {
-                eligibility = Some(matches!(
-                    bigquerysql::service::script::expression_evaluation(expression),
-                    bigquerysql::service::script::ExpressionEvaluation::Fold
+                evaluation = Some(bigquerysql::service::script::expression_evaluation(
+                    expression,
                 ));
                 false
             },
         )
         .unwrap();
-        assert_eq!(eligibility, Some(expected), "{sql}");
+        assert_eq!(evaluation, Some(expected), "for `{sql}`");
     }
-}
-
-#[test]
-fn script_folding_defers_measured_calls_without_needing_runtime_support() {
-    let sql = "ST_AREA(ST_GEOGPOINT(1, 2))";
-    let expr = bigquerysql::parse_expression(sql).unwrap();
-    let mut eligibility = None;
-    bigquerysql::service::script::analyze_expression(
-        ParsedIn::new(&expr, sql),
-        &catalog(),
-        &AnalyzeOptions::default(),
-        None,
-        |expression| {
-            eligibility = Some(bigquerysql::service::script::expression_evaluation(
-                expression,
-            ));
-            false
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        eligibility,
-        Some(bigquerysql::service::script::ExpressionEvaluation::Deferred)
-    );
 }
 
 #[test]
@@ -467,33 +439,13 @@ fn successful_script_evaluation_retires_runtime_call_refusals() {
                 None,
                 |_| folded,
             );
-            assert_eq!(result.is_ok(), folded, "{sql}");
+            assert_eq!(result.is_ok(), folded, "for `{sql}`");
         }
     }
 }
 
 #[test]
-fn deferred_array_expressions_do_not_request_constant_evaluation() {
-    let sql = "[SAFE_CAST((SELECT 'bad') AS INTERVAL)]";
-    let expr = bigquerysql::parse_expression(sql).unwrap();
-    bigquerysql::service::script::analyze_expression(
-        ParsedIn::new(&expr, sql),
-        &catalog(),
-        &AnalyzeOptions::default(),
-        None,
-        |expression| {
-            assert_eq!(
-                bigquerysql::service::script::expression_evaluation(expression),
-                bigquerysql::service::script::ExpressionEvaluation::Deferred
-            );
-            false
-        },
-    )
-    .unwrap();
-}
-
-#[test]
-fn the_tables_looked_up_before_analysis_are_a_reading_statements_catalog_paths() {
+fn tables_looked_up_before_analysis_are_a_reading_statements_paths() {
     let looked_up = |sql: &str| {
         let stmt = parse(sql).expect("parses");
         let mut paths = bigquerysql::service::tables_looked_up_before_analysis(&stmt)
@@ -524,6 +476,6 @@ fn the_tables_looked_up_before_analysis_are_a_reading_statements_catalog_paths()
         "CREATE TABLE FUNCTION ds.f() AS (SELECT * FROM ds.t)",
         "SELECT 1",
     ] {
-        assert!(looked_up(sql).is_empty(), "{sql}");
+        assert!(looked_up(sql).is_empty(), "for `{sql}`");
     }
 }
