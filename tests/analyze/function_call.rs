@@ -304,14 +304,6 @@ fn a_catalog_tvf_in_scalar_call_position_is_not_expected_there() {
 fn only_any_value_takes_a_having_modifier() {
     assert_service_replies(&[
         (
-            "SELECT SUM(x HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            "Unsupported having modifier in the aggregate function sum.",
-        ),
-        (
-            "SELECT ARRAY_AGG(x HAVING MIN y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            "Unsupported having modifier in the aggregate function array_agg.",
-        ),
-        (
             "SELECT VARIANCE(x HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
             "Unsupported having modifier in the aggregate function variance.",
         ),

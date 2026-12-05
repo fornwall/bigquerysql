@@ -1,11 +1,18 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_well_formed, catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_product_restrictions,
+    assert_service_replies, resolved,
 };
-use bigquerysql::analyze;
-use bigquerysql::{AnalysisKind, Error};
+
+#[track_caller]
+fn assert_safe_error_mode(sqls: &[&str]) {
+    for sql in sqls {
+        let tree = resolved(sql);
+        assert!(tree.contains("{SAFE_ERROR_MODE}"), "for `{sql}`:\n{tree}");
+    }
+}
 
 #[test]
-fn a_safe_qualified_analytic_call_is_refused_in_the_services_own_words() {
+fn a_safe_analytic_call_is_refused() {
     assert_service_replies(&[
         (
             "SELECT SAFE.SUM(x) OVER () FROM UNNEST([1.0]) x",
@@ -91,7 +98,7 @@ fn a_safe_qualified_analytic_call_is_refused_in_the_services_own_words() {
 }
 
 #[test]
-fn the_safe_analytic_rule_stands_behind_every_rule_that_answers_before_it() {
+fn earlier_rules_answer_before_the_safe_analytic_rule() {
     assert_service_replies(&[
         (
             "SELECT SAFE.LENGTH('a') OVER () FROM UNNEST([1]) x",
@@ -135,32 +142,28 @@ fn the_safe_analytic_rule_stands_behind_every_rule_that_answers_before_it() {
             "A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING window \
              frame boundary requires an ORDER BY at [1:26]",
         ),
+        (
+            "SELECT SAFE.ROW_NUMBER(1) OVER () FROM UNNEST([1]) x",
+            "No matching signature for analytic function ROW_NUMBER\n  \
+             Argument types: INT64\n  \
+             Signature: ROW_NUMBER()\n    \
+             Signature accepts at most 0 arguments, found 1 argument at [1:8]",
+        ),
+        // Of two SAFE calls, the inner one is named, in either nesting.
+        (
+            "SELECT SAFE.SUM(x) OVER () FROM (SELECT SAFE.MAX(y) AS x FROM UNNEST([1]) y)",
+            "SAFE is unsupported with aggregate function max",
+        ),
+        (
+            "SELECT SAFE.MAX(x) FROM (SELECT SAFE.SUM(y) OVER () AS x FROM UNNEST([1]) y)",
+            "SAFE is unsupported with analytic function sum",
+        ),
     ]);
-    assert!(
-        err("SELECT SAFE.ROW_NUMBER(1) OVER () FROM UNNEST([1]) x")
-            .bigquery_string()
-            .starts_with("No matching signature for analytic function ROW_NUMBER"),
-        "the service answers `No matching signature for analytic function ROW_NUMBER\\n  \
-         Argument types: INT64\\n  Signature: ROW_NUMBER()\\n    Signature accepts at most 0 \
-         arguments, found 1 argument at [1:8]`"
-    );
-    assert_eq!(
-        err("SELECT SAFE.SUM(x) OVER () FROM (SELECT SAFE.MAX(y) AS x FROM UNNEST([1]) y)")
-            .bigquery_string(),
-        "SAFE is unsupported with aggregate function max",
-    );
-    assert_eq!(
-        err("SELECT SAFE.MAX(x) FROM (SELECT SAFE.SUM(y) OVER () AS x FROM UNNEST([1]) y)")
-            .bigquery_string(),
-        "SAFE is unsupported with analytic function sum",
-        "the service names the inner call in both directions (dry run 2026-08-01)"
-    );
 }
 
 #[test]
-fn the_safe_error_mode_gate_answers_before_the_over_clause_one_and_spells_the_name_as_a_literal() {
-    // a reserved name comes back backquoted and every other name bare, which is how the service
-    // answers each of these (dry runs 2026-08-04)
+fn the_safe_error_mode_gate_answers_before_the_over_clause_one() {
+    // A reserved name comes back backquoted and every other name bare.
     assert_service_replies(&[
         (
             "SELECT SAFE.GROUPING(x) OVER () FROM UNNEST([1.0]) x GROUP BY x",
@@ -194,21 +197,17 @@ fn the_safe_error_mode_gate_answers_before_the_over_clause_one_and_spells_the_na
             "SELECT SAFE.LAST(u) FROM UNNEST([1, 2]) AS u",
             "Function LAST does not support SAFE error mode at [1:8]",
         ),
-    ]);
-    assert_eq!(
-        err(
+        (
             "SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES \
-             SAFE.MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)"
-        )
-        .bigquery_string(),
-        "Function MATCH_NUMBER does not support SAFE error mode at [1:68]",
-        "MATCH_RECOGNIZE spells the name bare — measured for MATCH_NUMBER, FIRST and PREV, \
-         2026-08-04"
-    );
+             SAFE.MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)",
+            "Function MATCH_NUMBER does not support SAFE error mode at [1:68]",
+        ),
+    ]);
 }
 
 #[test]
-fn bigquerys_own_safe_refusal_lower_cases_the_name_and_never_quotes_it() {
+fn the_unpositioned_safe_refusal_lower_cases_the_name_unquoted() {
+    // Unlike the positioned sentence, this one leaves even a reserved keyword unquoted.
     assert_service_replies(&[
         (
             "SELECT SAFE.IF(TRUE, 1, 2)",
@@ -231,17 +230,10 @@ fn bigquerys_own_safe_refusal_lower_cases_the_name_and_never_quotes_it() {
             "SAFE with function error is not supported.",
         ),
     ]);
-    assert_eq!(
-        err("SELECT SAFE.IF(TRUE, 1, 2)").bigquery_string(),
-        "SAFE with function if is not supported.",
-        "this unpositioned sentence lower-cases the name and leaves it bare even where the name \
-         is a reserved keyword: none of the 89 names seen in it on 2026-08-04 came back quoted, \
-         where the positioned sentence above backquotes `SAFE.GROUPING`"
-    );
 }
 
 #[test]
-fn bigquerys_safe_refusal_on_ascii_names_the_bytes_overload_alone() {
+fn safe_ascii_is_refused_for_the_bytes_overload_alone() {
     #[rustfmt::skip]
     assert_service_replies(&[
         ("SELECT SAFE.ASCII(b'a')", "SAFE with function ascii is not supported."),
@@ -261,22 +253,16 @@ fn bigquerys_safe_refusal_on_ascii_names_the_bytes_overload_alone() {
             "SAFE with function ascii is not supported.",
         ),
     ]);
-    let e = err("SELECT SAFE.ASCII(b'a')");
-    assert!(
-        matches!(&e, Error::Analysis { kind, position, .. }
-            if *kind == AnalysisKind::ProductRestriction && position.is_none()),
-        "the refusal turns on the *overload* the arguments matched, so it is unpositioned and \
-         product-keyed rather than name-keyed. Got: {e:?}"
-    );
-    assert!(
-        resolved("SELECT SAFE.ASCII('a')").contains("{SAFE_ERROR_MODE}"),
-        "the STRING overload keeps the prefix through resolution \
-         (SELECT SAFE.ASCII('é') executed to NULL on the live service, 2026-08-08)"
-    );
+    // The refusal turns on the matched overload, so it is unpositioned.
+    assert_product_restrictions(&[(
+        "SELECT SAFE.ASCII(b'a')",
+        "SAFE with function ascii is not supported.",
+    )]);
+    assert_safe_error_mode(&["SELECT SAFE.ASCII('a')"]);
 }
 
 #[test]
-fn a_qualified_analytic_name_that_is_not_safe_reaches_the_name_lookup() {
+fn a_qualified_analytic_call_reaches_the_name_lookup() {
     assert_service_replies(&[
         (
             "SELECT SAFE.NOSUCHFN(x) OVER () FROM UNNEST([1]) x",
@@ -306,7 +292,7 @@ fn a_qualified_analytic_name_that_is_not_safe_reaches_the_name_lookup() {
 }
 
 #[test]
-fn a_two_part_builtin_carries_an_over_clause_when_its_signatures_are_ported() {
+fn a_two_part_builtin_aggregate_takes_an_over_clause() {
     #[rustfmt::skip]
     assert_service_replies(&[
         ("SELECT HLL_COUNT.INIT(x) OVER () FROM UNNEST([1]) x", ACCEPTED_OUTRIGHT),
@@ -334,7 +320,7 @@ fn a_two_part_builtin_carries_an_over_clause_when_its_signatures_are_ported() {
 }
 
 #[test]
-fn a_created_view_exempts_the_four_aggregate_call_restrictions_a_query_is_refused_by() {
+fn a_created_view_exempts_aggregate_call_restrictions() {
     assert_service_replies(&[
         (
             "SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)",
@@ -447,7 +433,7 @@ fn a_created_view_exempts_the_four_aggregate_call_restrictions_a_query_is_refuse
 }
 
 #[test]
-fn a_created_view_exempts_every_analytic_distinct_refusal_a_query_is_refused_by() {
+fn a_created_view_exempts_analytic_distinct_refusals() {
     #[rustfmt::skip]
     assert_service_replies(&[
         (
@@ -567,7 +553,7 @@ fn a_created_view_exempts_every_analytic_distinct_refusal_a_query_is_refused_by(
 }
 
 #[test]
-fn a_created_view_keeps_the_aggregation_threshold_arm_and_both_positioned_gates() {
+fn a_created_view_keeps_the_aggregation_threshold_and_positioned_gates() {
     assert_service_replies(&[
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
@@ -603,33 +589,51 @@ fn a_created_view_keeps_the_aggregation_threshold_arm_and_both_positioned_gates(
 
 #[test]
 fn a_temporary_view_makes_the_whole_product_pass_stand_down() {
-    for sql in [
-        "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c",
-        "CREATE TEMPORARY VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c",
-        "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)",
-        "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS \
-         SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
-        "CREATE TEMP VIEW sq_scratch.zz_x22_tv OPTIONS(use_longest_match = true) \
-         AS SELECT 1 AS x",
-        "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT COLLATE('a','binary') AS x",
-        "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS `bad!name`",
-    ] {
-        let stmt = analyze(sql, &catalog())
-            .unwrap_or_else(|e| {
-                panic!(
-                    "`{sql}` must reach no rule of this pass: the service answers \
-                     `CREATE TEMP VIEW is unsupported` to all seven (dry runs 2026-07-31), \
-                     regardless of the body. It answered {e}"
-                )
-            })
-            .into_statement();
-        assert_well_formed(sql, &stmt);
-    }
+    const UNSUPPORTED: &str = "CREATE TEMP VIEW is unsupported";
+    assert_diverging_replies(&[
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c",
+            ACCEPTED_OUTRIGHT,
+            UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMPORARY VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS c",
+            ACCEPTED_OUTRIGHT,
+            UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)",
+            ACCEPTED_OUTRIGHT,
+            UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS \
+             SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
+            ACCEPTED_OUTRIGHT,
+            UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_tv OPTIONS(use_longest_match = true) \
+             AS SELECT 1 AS x",
+            ACCEPTED_OUTRIGHT,
+            UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT COLLATE('a','binary') AS x",
+            ACCEPTED_OUTRIGHT,
+            UNSUPPORTED,
+        ),
+        (
+            "CREATE TEMP VIEW sq_scratch.zz_x22_tv AS SELECT 1 AS `bad!name`",
+            ACCEPTED_OUTRIGHT,
+            UNSUPPORTED,
+        ),
+    ]);
 }
 
 #[test]
-fn bigquery_restricts_the_safe_prefix_far_beyond_the_upstream_flag() {
-    for (sql, want) in [
+fn safe_is_refused_on_builtins_the_upstream_flag_allows() {
+    assert_product_restrictions(&[
         (
             "SELECT SAFE.LENGTH(label) FROM t",
             "SAFE with function length is not supported.",
@@ -678,17 +682,8 @@ fn bigquery_restricts_the_safe_prefix_far_beyond_the_upstream_flag() {
             "SELECT SAFE.COUNT(*) FROM t",
             "SAFE is unsupported with aggregate function $count_star",
         ),
-    ] {
-        let e = err(sql);
-        assert!(
-            matches!(&e, Error::Analysis { kind, message, position, .. }
-                if *kind == AnalysisKind::ProductRestriction
-                    && message == want
-                    && position.is_none()),
-            "{sql}: {e:?}"
-        );
-    }
-    for sql in [
+    ]);
+    assert_safe_error_mode(&[
         "SELECT SAFE.ABS(x) FROM t",
         "SELECT SAFE.SUBSTR(label, 1) FROM t",
         "SELECT SAFE.SUBSTRING(label, 1) FROM t",
@@ -701,7 +696,5 @@ fn bigquery_restricts_the_safe_prefix_far_beyond_the_upstream_flag() {
         "SELECT SAFE.FROM_BASE64('YQ==')",
         "SELECT SAFE.FROM_BASE32('MFRGG===')",
         "SELECT SAFE.PARSE_DATE('%Y-%m-%d', label) FROM t",
-    ] {
-        assert!(resolved(sql).contains("{SAFE_ERROR_MODE}"), "{sql}");
-    }
+    ]);
 }
