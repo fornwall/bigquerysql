@@ -1,7 +1,7 @@
 use super::{assert_upstream_replies, err, resolved};
 
 #[test]
-fn a_drop_function_resolves_its_name_and_its_optional_argument_types() {
+fn drop_function_resolves_its_name_and_argument_types() {
     // An empty parameter list is a written signature, distinct from writing none.
     assert_eq!(
         resolved("DROP FUNCTION ds.f()"),

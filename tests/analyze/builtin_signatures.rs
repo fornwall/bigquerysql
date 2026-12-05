@@ -253,7 +253,7 @@ fn the_code_point_conversions_take_a_concrete_int64_array() {
 }
 
 #[test]
-fn the_regexp_family_carries_bigquerys_optionals_and_its_alias() {
+fn the_regexp_family_has_optionals_and_an_alias() {
     assert_call_shapes(&[
         (
             "SELECT REGEXP_CONTAINS(s, 'a') FROM t",
@@ -391,7 +391,7 @@ fn the_numeric_additions_keep_their_own_overload_sets() {
 }
 
 #[test]
-fn the_array_family_binds_its_element_type_through_the_pairing_rule() {
+fn the_array_family_binds_its_element_type() {
     assert_call_shapes(&[
         (
             "SELECT ARRAY_LENGTH(SPLIT(s)) FROM t",
@@ -575,7 +575,7 @@ fn format_keeps_every_argument_and_positions_its_errors() {
 }
 
 #[test]
-fn a_format_pattern_is_checked_whole_before_the_arity_and_the_arguments() {
+fn a_format_pattern_is_checked_before_arity_and_arguments() {
     assert_replies_against(
         &catalog(),
         &[
@@ -817,7 +817,7 @@ fn array_concat_spells_an_explicitly_typed_argument_without_literal() {
 }
 
 #[test]
-fn array_concat_and_array_is_distinct_require_an_array_before_matching() {
+fn array_concat_and_array_is_distinct_require_an_array() {
     assert_call_shapes(&[
         (
             "SELECT ARRAY_CONCAT([1], [2])",
@@ -1338,7 +1338,7 @@ fn the_justify_family_takes_one_interval_row_each() {
 }
 
 #[test]
-fn json_extract_string_array_carries_the_string_row_and_the_json_one() {
+fn json_extract_string_array_has_string_and_json_rows() {
     assert_call_shapes(&[
         (
             "SELECT JSON_EXTRACT_STRING_ARRAY('[\"a\"]')",
@@ -1696,7 +1696,7 @@ fn array_and_string_aggregate_signatures_are_exact() {
 }
 
 #[test]
-fn the_approx_top_family_computes_its_struct_result_from_both_arguments() {
+fn the_approx_family_result_types_follow_their_arguments() {
     assert_call_shapes(&[
         (
             "SELECT APPROX_QUANTILES(i, 2) FROM t",
@@ -1743,7 +1743,7 @@ fn the_approx_top_family_computes_its_struct_result_from_both_arguments() {
 }
 
 #[test]
-fn the_approx_top_family_keeps_bigquerys_count_argument_gates() {
+fn the_approx_family_gates_its_count_argument() {
     // Signature inference refuses an array of arrays ahead of the ordering constraint, and the
     // runtime cap of 100000 quantiles is no analysis check.
     assert_replies_against(
@@ -1923,7 +1923,7 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
 }
 
 #[test]
-fn max_by_and_min_by_pair_an_unconstrained_value_with_an_orderable_key() {
+fn max_by_and_min_by_take_any_value_and_an_orderable_key() {
     assert_call_shapes(&[
         (
             "SELECT MAX_BY(s, i) FROM t",
@@ -2205,7 +2205,7 @@ fn geography_functions_return_their_registered_types() {
 }
 
 #[test]
-fn st_nearest_neighbors_carries_its_first_argument_type_into_its_result() {
+fn st_nearest_neighbors_result_carries_its_first_argument_type() {
     for (neighbor, expected) in [
         ("1", "ARRAY<STRUCT<neighbor INT64, distance FLOAT64>>"),
         (
@@ -2239,7 +2239,7 @@ fn named_geography_arguments_are_stored_in_signature_order() {
 }
 
 #[test]
-fn geography_defaults_are_materialized_only_for_the_selected_signature() {
+fn geography_defaults_fill_only_the_selected_signature() {
     use BuiltinFunction as B;
     use r::Value::{Bool, Float64, Int64};
     let round_both = || {

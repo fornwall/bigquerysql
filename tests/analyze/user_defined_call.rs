@@ -504,7 +504,7 @@ fn a_udf_call_refuses_unknown_names_before_arity() {
 }
 
 #[test]
-fn a_sql_udf_argument_refuses_annotations_by_its_body_parameter_name() {
+fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
     #[derive(Debug)]
     struct SqlBody {
         function: StubFunction,

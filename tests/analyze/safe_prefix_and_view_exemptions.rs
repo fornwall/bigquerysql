@@ -553,7 +553,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
 }
 
 #[test]
-fn a_created_view_keeps_the_aggregation_threshold_and_positioned_gates() {
+fn a_created_view_keeps_threshold_and_positioned_gates() {
     assert_service_replies(&[
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \

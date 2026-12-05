@@ -215,7 +215,7 @@ fn aggregate_call_modifiers_resolve() {
 }
 
 #[test]
-fn an_aggregate_modifier_on_a_scalar_call_is_refused_at_the_modifier() {
+fn a_scalar_call_refuses_aggregate_modifiers_at_the_modifier() {
     assert_upstream_replies(&[
         (
             "SELECT CONCAT('a' HAVING MAX 'a')",

@@ -135,7 +135,7 @@ fn a_remote_function_declaration_is_unsupported() {
 }
 
 #[test]
-fn a_default_value_is_refused_on_a_templated_function_parameter_too() {
+fn a_function_parameter_default_is_refused() {
     assert_upstream_replies(&[
         (
             "CREATE FUNCTION f(x INT64 DEFAULT 1) AS (x)",
@@ -166,7 +166,7 @@ fn a_with_connection_procedure_is_unsupported() {
 }
 
 #[test]
-fn an_aggregate_argument_read_outside_an_aggregate_is_refused_at_the_reference() {
+fn an_aggregate_argument_outside_an_aggregate_is_refused() {
     // The check runs over the resolved body, so a resolution failure answers first.
     assert_upstream_replies(&[
         (
@@ -362,7 +362,7 @@ fn a_python_or_remote_function_is_unsupported() {
 }
 
 #[test]
-fn a_null_library_sets_no_library_and_a_sql_function_takes_only_an_empty_one() {
+fn a_sql_function_takes_only_a_null_or_empty_library() {
     assert_service_replies(&[
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL) AS ('x')",
