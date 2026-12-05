@@ -5,6 +5,7 @@ pub enum Reach {
     Never,
 }
 
+#[derive(Debug)]
 pub struct Evaluation<R> {
     pub reason: Option<R>,
     pub expected: String,

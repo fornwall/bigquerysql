@@ -1,3 +1,4 @@
+#[derive(Debug)]
 pub struct FeatureInfo {
     pub feature: LanguageFeature,
     pub name: &'static str,

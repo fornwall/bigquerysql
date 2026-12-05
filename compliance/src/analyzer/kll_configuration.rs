@@ -3,7 +3,7 @@ use bigquerysql::ast::{Expr, visit::Node};
 use crate::analyzer::corpus::{Case, Mode, split_position};
 use crate::analyzer::outcome::Evaluation;
 
-pub fn unavailable_builtin(case: &Case, evaluation: &Evaluation) -> Option<String> {
+pub(super) fn unavailable_builtin(case: &Case, evaluation: &Evaluation) -> Option<String> {
     if case.mode != Mode::Statement {
         return None;
     }

@@ -39,7 +39,7 @@ pub fn score() -> Run {
     Run::scan(&testdata_dir())
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Run {
     pub cases: Vec<Case>,
     pub files: usize,

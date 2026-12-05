@@ -5,7 +5,7 @@ use crate::analyzer::corpus::{Case, Mode, split_position};
 use crate::analyzer::outcome::{Evaluation, RESOLVED_SUCCESSFULLY};
 use crate::feature::LanguageFeature;
 
-pub fn recorded_missing_builtin_with_disabled_feature(
+pub(super) fn recorded_missing_builtin_with_disabled_feature(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -23,7 +23,7 @@ pub fn recorded_missing_builtin_with_disabled_feature(
     ))
 }
 
-pub fn recorded_missing_builtin_answered_with_its_date_part_refusal(
+pub(super) fn recorded_missing_builtin_answered_with_its_date_part_refusal(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -52,7 +52,7 @@ pub fn recorded_missing_builtin_answered_with_its_date_part_refusal(
     })
 }
 
-pub fn recorded_gate_error_answered_with_a_date_part_refusal(
+pub(super) fn recorded_gate_error_answered_with_a_date_part_refusal(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -429,7 +429,7 @@ fn recorded_missing_builtin_call(
     Some((name.to_string(), *feature, written_part))
 }
 
-pub fn recorded_date_part_error_without_extended_signature(
+pub(super) fn recorded_date_part_error_without_extended_signature(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {

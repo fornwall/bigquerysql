@@ -43,16 +43,19 @@ impl ParseRoot {
     }
 }
 
+#[derive(Debug)]
 pub enum Answer {
     Dump(String),
     Rejected(String),
 }
 
+#[derive(Debug)]
 pub struct QueryParameter {
     pub name: String,
     pub type_proto_json: String,
 }
 
+#[derive(Debug)]
 pub struct Client {
     child: Child,
     stdin: ChildStdin,

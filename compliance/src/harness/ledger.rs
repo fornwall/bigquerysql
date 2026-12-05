@@ -7,6 +7,7 @@ pub enum Verified {
     Rejects(String),
 }
 
+#[derive(Debug)]
 pub struct Row {
     pub key: String,
     pub verdict: String,

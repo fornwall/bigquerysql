@@ -326,6 +326,7 @@ fn build_input<S: CaseSettings>(text: &str, defaults: &S) -> (S, S, String) {
     (effective, file_defaults, sql)
 }
 
+#[derive(Debug)]
 pub struct RawCase<S> {
     pub settings: S,
     pub sql: String,

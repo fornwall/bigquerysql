@@ -781,6 +781,7 @@ pub const IS_A_CATALOG_GAP: [Reason; 7] = [
     Reason::ConnectionGap,
 ];
 
+#[derive(Debug)]
 pub struct MissingObject<'a> {
     pub reason: Reason,
     pub written: &'a str,
@@ -822,6 +823,7 @@ impl MissingObject<'_> {
     }
 }
 
+#[derive(Debug)]
 pub struct NotFound {
     pub prefix: &'static str,
     /// `None` where the sentence also reports names that are no catalog object, such as a

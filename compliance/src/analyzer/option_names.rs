@@ -139,7 +139,7 @@ fn recording_admits_an_unknown_option(recorded: &str, name: &str) -> bool {
 /// We refused the statement's first option name as real_bigquery does, measured on a
 /// fixture-qualified form of each shape `measured_target` admits, while upstream resolves
 /// any option name and records a tree carrying the option or a measured later error.
-pub fn unknown_option_bigquery_raises_first(
+pub(super) fn unknown_option_bigquery_raises_first(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -171,7 +171,7 @@ pub fn unknown_option_bigquery_raises_first(
 
 /// We refused an EXPORT DATA that writes no `uri` option as real_bigquery does before it
 /// reads any other option or the query, while upstream resolves the statement.
-pub fn missing_export_uri_bigquery_raises_first(
+pub(super) fn missing_export_uri_bigquery_raises_first(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -203,7 +203,7 @@ pub fn missing_export_uri_bigquery_raises_first(
 /// one with `Use of CREATE TEMPORARY MODEL requires a script or session`, a rule bigquerysql
 /// does not model; so does a name no catalog can hold (`Invalid dataset ID ...`) and a body
 /// reading a property graph, whose lookup comes first and whose found case went unmeasured.
-pub fn missing_training_options_bigquery_raises_first(
+pub(super) fn missing_training_options_bigquery_raises_first(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -290,7 +290,7 @@ fn repeats_an_aliased_query_name(create: &CreateModelStatement) -> bool {
 /// refuses cannot change the service's answer, which names that option before any
 /// repetition: `alter table sq_scratch.sweep set options (x = NULL, x = 2)` answers
 /// `Unknown option: x`.
-pub fn unknown_option_precedes_duplicate_option_context(
+pub(super) fn unknown_option_precedes_duplicate_option_context(
     case: &Case,
     evaluation: &Evaluation,
 ) -> bool {

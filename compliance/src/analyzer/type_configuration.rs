@@ -2,7 +2,7 @@ use crate::analyzer::corpus::{Case, Expected, Mode};
 use crate::feature::LanguageFeature;
 use bigquerysql::ast::{TypeKind, visit::Node};
 
-pub fn recorded_type_gate_bigquery_does_not_expose(case: &Case) -> Option<String> {
+pub(super) fn recorded_type_gate_bigquery_does_not_expose(case: &Case) -> Option<String> {
     if case.mode != Mode::Type {
         return None;
     }

@@ -13,7 +13,7 @@ pub const SYNTAX_ERROR_PREFIX: &str = "ERROR: Syntax error:";
 
 pub const SYNTAX_VERIFIED_PATH: &str = "data/analyzer/bigquery_syntax_verified.txt";
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct SyntaxVerdicts {
     pub in_force: BTreeMap<String, String>,
     pub accepted_by_bigquery: BTreeSet<String>,

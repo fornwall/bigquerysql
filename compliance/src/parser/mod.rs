@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::harness::status;
@@ -81,10 +81,10 @@ pub const OUT_OF_REACH: &[OutOfReach] = &[
     OutOfReach { key: "literals_structurally_invalid.test", cases: 6, why: "input is not valid UTF-8" },
 ];
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Run {
     pub cases: Vec<Case>,
-    pub evaluations: HashMap<String, Evaluation>,
+    pub evaluations: BTreeMap<String, Evaluation>,
     pub rows: status::Rows,
     pub breakdown: BTreeMap<Reason, usize>,
     pub overrides: BTreeMap<String, Override>,

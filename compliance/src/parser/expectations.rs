@@ -34,6 +34,7 @@ pub const TREE_DIVERGES: &str = "DIVERGES(googlesql-frontend:";
 
 pub const SIBLING_DIVERGES: &str = "DIVERGES(upstream:";
 
+#[derive(Debug)]
 pub struct Override {
     pub output: String,
     pub why: String,
@@ -83,10 +84,12 @@ impl Override {
     }
 }
 
+#[derive(Debug)]
 pub struct SiblingRecordings<'a> {
     by_family: BTreeMap<String, Vec<Recording<'a>>>,
 }
 
+#[derive(Debug)]
 struct Recording<'a> {
     identity: (&'a str, usize),
     tree: &'a str,
@@ -249,6 +252,7 @@ pub fn bigquery_output(
     })
 }
 
+#[derive(Debug)]
 pub struct Judgement {
     pub output: String,
     pub tree_ledger_read: bool,
@@ -304,6 +308,7 @@ fn against_googlesql_frontend(case: &Case, dump: &str, recorded: RecordedTree<'_
     }
 }
 
+#[derive(Debug)]
 pub struct TreeRow {
     pub key: String,
     pub tree: String,
