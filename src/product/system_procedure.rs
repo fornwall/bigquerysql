@@ -10,26 +10,12 @@ pub enum SystemProcedure {
 }
 
 impl SystemProcedure {
+    /// Matches `BQ.NAME` written as one identifier or as two, ignoring case.
     pub fn from_path(path: &[&str]) -> Option<Self> {
-        match path {
-            [name] if name.eq_ignore_ascii_case("BQ.REFRESH_MATERIALIZED_VIEW") => {
-                Some(Self::RefreshMaterializedView)
-            }
-            [namespace, name]
-                if namespace.eq_ignore_ascii_case("BQ")
-                    && name.eq_ignore_ascii_case("REFRESH_MATERIALIZED_VIEW") =>
-            {
-                Some(Self::RefreshMaterializedView)
-            }
-            [name] if name.eq_ignore_ascii_case("BQ.ABORT_SESSION") => Some(Self::AbortSession),
-            [namespace, name]
-                if namespace.eq_ignore_ascii_case("BQ")
-                    && name.eq_ignore_ascii_case("ABORT_SESSION") =>
-            {
-                Some(Self::AbortSession)
-            }
-            _ => None,
-        }
+        let written = || path.iter().flat_map(|part| part.split('.'));
+        [Self::AbortSession, Self::RefreshMaterializedView]
+            .into_iter()
+            .find(|procedure| crate::ascii::same_names(procedure.name_path(), written()))
     }
 
     pub fn name_path(self) -> &'static [&'static str] {
