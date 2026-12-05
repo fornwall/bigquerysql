@@ -312,31 +312,11 @@ fn rejection(sql: &str, catalog: &dyn Catalog) -> (String, String) {
 }
 
 #[track_caller]
-fn assert_resolved_contains(cases: &[(&str, &str)]) {
-    for (sql, want) in cases {
-        let dump = resolved(sql);
-        assert!(
-            dump.contains(want),
-            "`{sql}` should contain `{want}`:\n{dump}"
-        );
-    }
-}
-
-#[track_caller]
 fn assert_analysis_messages(cases: &[(&str, &str)]) {
     for (sql, message) in cases {
         match err(sql) {
             Error::Analysis { message: got, .. } => assert_eq!(got, *message, "for `{sql}`"),
             other => panic!("expected an analysis error for `{sql}`, got {other:?}"),
         }
-    }
-}
-
-#[track_caller]
-fn assert_unpositioned_messages(cases: &[(&str, &str)]) {
-    for (sql, message) in cases {
-        let error = err(sql);
-        assert_eq!(error.message(), *message, "for `{sql}`");
-        assert_eq!(error.span(), None, "for `{sql}`");
     }
 }
