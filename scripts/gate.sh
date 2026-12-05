@@ -1,6 +1,6 @@
 #!/bin/sh
 # Local gate; `--commit` adds shellcheck, actionlint, cargo-deny, rustdoc,
-# nextest, doctests and the compliance scoreboard.
+# nextest, doctests, the stack checks and the compliance scoreboard.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -73,7 +73,14 @@ export INSTA_UPDATE
 
 run cargo nextest run --workspace
 run cargo test --doc --workspace
+
+# Stack budgets are measured unoptimized; the dev profile builds at opt-level 1.
+run cargo test --example stack_probe
+run env CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_TEST_DEBUG=2 \
+    cargo test --test stack --config profile.dev.package.bigquerysql.opt-level=0
+run cargo test --test stack --release
+
 run cargo run -p bigquerysql-compliance
 
 printf '\ngate: commit tier passed (clippy, fmt, python, shellcheck, actionlint,'
-printf ' cargo-deny, doc, nextest, doctests, compliance)\n'
+printf ' cargo-deny, doc, nextest, doctests, stack, compliance)\n'

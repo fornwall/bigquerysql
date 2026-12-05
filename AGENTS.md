@@ -121,16 +121,8 @@ scripts/fuzz.sh [seconds]
 - Use iterative spines for unbounded AST/resolved chains, exhaustive spine
   classification, and byte scanning for indexed strings.
 - Measure at `opt-level = 0`; preserve deterministic nesting tests. The dev
-  profile builds this crate at `opt-level = 1`, so run CI's stack checks after
-  touching recursion:
-
-  ```sh
-  CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_TEST_DEBUG=2 cargo test --test stack \
-    --config profile.dev.package.bigquerysql.opt-level=0
-  cargo test --test stack --release
-  cargo test --example stack_probe
-  ```
-
+  profile builds this crate at `opt-level = 1`; `scripts/gate.sh --commit` runs
+  the unoptimized and release stack checks CI runs.
 - Fuzz with nightly `cargo-fuzz` through `scripts/fuzz.sh`; gates omit it. Add
   parser/analyzer crashers to `fuzz/corpus/` under descriptive names.
 
