@@ -426,9 +426,9 @@ pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
 /// when it applies an offset to a timestamp.
 ///
 /// ```
-/// use bigquerysql::encoding::temporal::{PICOS_PER_SECOND, render_timestamp};
+/// use bigquerysql::encoding::temporal::render_timestamp;
 ///
-/// let noon = 43_200 * PICOS_PER_SECOND;
+/// let noon = 43_200 * 1_000_000_000_000;
 /// assert_eq!(render_timestamp(noon, 0), "1970-01-01 12:00:00+00");
 /// assert_eq!(render_timestamp(noon, 19_800), "1970-01-01 17:30:00+05:30");
 /// ```
