@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::harness::outcome::{Evaluation, Reach};
 
 const TIER_LABEL: usize = 9;
@@ -86,20 +88,17 @@ pub fn percent(numerator: usize, denominator: usize) -> f64 {
 }
 
 pub fn group_counts<K: Copy, G: Ord>(
-    counts: &std::collections::BTreeMap<K, usize>,
+    counts: &BTreeMap<K, usize>,
     group: impl Fn(K) -> G,
-) -> std::collections::BTreeMap<G, Vec<(K, usize)>> {
-    let mut groups: std::collections::BTreeMap<G, Vec<(K, usize)>> = Default::default();
+) -> BTreeMap<G, Vec<(K, usize)>> {
+    let mut groups: BTreeMap<G, Vec<(K, usize)>> = Default::default();
     for (&item, &count) in counts {
         groups.entry(group(item)).or_default().push((item, count));
     }
     groups
 }
 
-pub fn group_total<K, G: Ord>(
-    groups: &std::collections::BTreeMap<G, Vec<(K, usize)>>,
-    group: &G,
-) -> usize {
+pub fn group_total<K, G: Ord>(groups: &BTreeMap<G, Vec<(K, usize)>>, group: &G) -> usize {
     groups
         .get(group)
         .map_or(0, |rows| rows.iter().map(|(_, count)| count).sum())
@@ -115,7 +114,7 @@ pub fn count_rows<K: std::fmt::Display>(
     }
 }
 
-pub fn ranked_counts<K: Ord>(counts: &std::collections::BTreeMap<K, usize>) -> Vec<(&K, usize)> {
+pub fn ranked_counts<K: Ord>(counts: &BTreeMap<K, usize>) -> Vec<(&K, usize)> {
     let mut rows: Vec<_> = counts.iter().map(|(name, count)| (name, *count)).collect();
     rows.sort_by(|(name_a, count_a), (name_b, count_b)| {
         count_b.cmp(count_a).then_with(|| name_a.cmp(name_b))
@@ -125,7 +124,7 @@ pub fn ranked_counts<K: Ord>(counts: &std::collections::BTreeMap<K, usize>) -> V
 
 pub fn fail_by_reason<R: Copy>(
     out: &mut String,
-    groups: &std::collections::BTreeMap<Reach, Vec<(R, usize)>>,
+    groups: &BTreeMap<Reach, Vec<(R, usize)>>,
     label: impl Fn(R) -> &'static str,
     out_of_reach: &str,
 ) {

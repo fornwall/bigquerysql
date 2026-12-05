@@ -2324,10 +2324,7 @@ fn case_for(sql: &str, expected: Expected, mode: ProductMode) -> Case {
 fn evaluation_of(expected: &Expected, actual: &str) -> Evaluation {
     Evaluation {
         reason: Some(Reason::NoTree),
-        expected: match expected {
-            Expected::Tree(tree) => tree.clone(),
-            Expected::Error { line, .. } => line.clone(),
-        },
+        expected: expected.text().to_owned(),
         actual: actual.to_string(),
     }
 }

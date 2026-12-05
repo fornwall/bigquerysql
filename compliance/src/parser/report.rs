@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::harness::report::{
     count_rows, detail_limit, fail_by_reason, golden_detail, group_counts, group_total, keys,
     percent, ranked_counts, some_of,
@@ -8,7 +10,7 @@ use crate::parser::outcome::{Reach, Reason};
 
 pub fn spec_difference(committed: &str, derived: &str) -> String {
     const FLAG: &str = "enabledLanguageFeatures=";
-    let names = |line: &str| -> Option<std::collections::BTreeSet<String>> {
+    let names = |line: &str| -> Option<BTreeSet<String>> {
         Some(
             line.split_once(FLAG)?
                 .1
@@ -51,12 +53,7 @@ fn a_changed_feature_set_is_reported_feature_by_feature() {
     );
 }
 
-fn self_judged(
-    report: &mut String,
-    cases: &std::collections::BTreeMap<String, String>,
-    marker: &str,
-    why: &str,
-) {
+fn self_judged(report: &mut String, cases: &BTreeMap<String, String>, marker: &str, why: &str) {
     if cases.is_empty() {
         return;
     }
@@ -66,7 +63,7 @@ fn self_judged(
          {why}\n",
         cases.len(),
     ));
-    let mut buckets: std::collections::BTreeMap<&str, usize> = Default::default();
+    let mut buckets: BTreeMap<&str, usize> = Default::default();
     for bucket in cases.values() {
         *buckets.entry(bucket.as_str()).or_insert(0) += 1;
     }
@@ -169,7 +166,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     }
 
     if let Ok(filter) = std::env::var("PARSER_GOLDEN_BY_FILE") {
-        let mut per_file: std::collections::BTreeMap<&str, usize> = Default::default();
+        let mut per_file: BTreeMap<&str, usize> = Default::default();
         for case in run.cases_with_reason(&filter) {
             *per_file.entry(case.file.as_str()).or_insert(0) += 1;
         }
@@ -178,7 +175,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     }
     if let Ok(filter) = std::env::var("PARSER_GOLDEN_BY_BUCKET") {
         let limit = detail_limit("PARSER_GOLDEN_BY_BUCKET_LIMIT");
-        let mut by_bucket: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+        let mut by_bucket: BTreeMap<&str, Vec<&str>> = Default::default();
         for (key, entry) in &run.overrides {
             if entry.why.contains(&filter) {
                 by_bucket

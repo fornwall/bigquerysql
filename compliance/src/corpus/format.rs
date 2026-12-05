@@ -140,10 +140,7 @@ pub fn joined_sections(parts: &[&Expected]) -> Option<Expected> {
         [only] => Some((*only).clone()),
         many => Some(Expected::Tree(
             many.iter()
-                .map(|e| match e {
-                    Expected::Tree(tree) => tree.as_str(),
-                    Expected::Error { line, .. } => line.as_str(),
-                })
+                .map(|e| e.text())
                 .collect::<Vec<&str>>()
                 .join(SECTION_SEPARATOR),
         )),
@@ -405,6 +402,14 @@ impl Expected {
             message: message.to_owned(),
             position: position.map(str::to_owned),
             line,
+        }
+    }
+
+    /// The recorded section: the tree, or the whole error line.
+    pub fn text(&self) -> &str {
+        match self {
+            Expected::Tree(tree) => tree,
+            Expected::Error { line, .. } => line,
         }
     }
 }

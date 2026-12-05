@@ -162,10 +162,7 @@ pub fn evaluate(case: &Case) -> Evaluation {
             actual: String::new(),
         };
     };
-    let expected_text = match expected {
-        Expected::Tree(tree) => tree.clone(),
-        Expected::Error { line, .. } => line.clone(),
-    };
+    let expected_text = expected.text().to_owned();
     let (reason, actual) = match (parse_case(case, case.show_location_text), expected) {
         (Ok(dump), Expected::Tree(want)) => {
             let got = dump.trim_end_matches('\n').to_string();

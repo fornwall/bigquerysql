@@ -669,10 +669,7 @@ fn evaluate_against_recording(
             &overridden
         }
     };
-    let expected_text = match expected {
-        Expected::Tree(tree) => tree.clone(),
-        Expected::Error { line, .. } => line.clone(),
-    };
+    let expected_text = expected.text().to_owned();
 
     if case.config.use_database != "SampleCatalog" || case.config.prepares_database {
         return fail(

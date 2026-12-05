@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::analyzer::Run;
 use crate::analyzer::outcome::{Reach, Reason};
 use crate::harness::report::{
@@ -6,7 +8,7 @@ use crate::harness::report::{
 
 const RANKED_ROWS: usize = 15;
 
-fn ranked(out: &mut String, heading: &str, counts: &std::collections::BTreeMap<String, usize>) {
+fn ranked(out: &mut String, heading: &str, counts: &BTreeMap<String, usize>) {
     out.push_str(heading);
     let rows = ranked_counts(counts);
     count_rows(out, rows.iter().take(RANKED_ROWS).copied());
@@ -117,7 +119,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     );
 
     if let Ok(filter) = std::env::var("ANALYZER_GOLDEN_BY_MESSAGE") {
-        let mut per_msg: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut per_msg: BTreeMap<String, usize> = Default::default();
         for case in run.cases_with_reason(&filter) {
             let msg = run.evaluations[&case.key()].actual.clone();
             *per_msg.entry(msg).or_insert(0) += 1;
@@ -126,7 +128,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         count_rows(&mut report, ranked_counts(&per_msg).into_iter().take(120));
     }
     if let Ok(filter) = std::env::var("ANALYZER_GOLDEN_BY_FILE") {
-        let mut per_file: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut per_file: BTreeMap<String, usize> = Default::default();
         for case in run.cases_with_reason(&filter) {
             *per_file.entry(case.file.clone()).or_insert(0) += 1;
         }
@@ -152,7 +154,7 @@ fn a_pass_rate_with_nothing_to_divide_by_is_zero_not_nan() {
 
 #[test]
 fn a_ranked_worklist_is_most_first_and_truncated() {
-    let counts: std::collections::BTreeMap<String, usize> = (0..RANKED_ROWS + 3)
+    let counts: BTreeMap<String, usize> = (0..RANKED_ROWS + 3)
         .map(|i| (format!("table{i}"), i))
         .collect();
     let mut out = String::new();
