@@ -470,9 +470,11 @@ impl Analyzer<'_> {
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let enclosing_projects = std::mem::take(&mut self.select_projects);
+        let mut projects = std::mem::take(&mut self.select_projects);
         let result = f(self);
-        self.select_projects = enclosing_projects;
+        // Swapping back, unlike assigning, adds no temporary copy to this recursive
+        // frame in unoptimized builds.
+        std::mem::swap(&mut self.select_projects, &mut projects);
         result
     }
 
@@ -780,19 +782,20 @@ impl Analyzer<'_> {
             &mut self.select_projects.subqueries,
             super::expr::subquery::SelectSubqueries::recording(select_may_aggregate(select, form)),
         );
-        let result = (|| {
-            let items = self.resolve_select_list_first_pass(select, scope, form)?;
-            self.select_projects.subqueries.pause();
-            self.resolve_select_list_after_first_pass(
-                select,
-                scope,
-                form,
-                has_tail,
-                query_alias,
-                force_output_columns,
-                items,
-            )
-        })();
+        let result = self
+            .resolve_select_list_first_pass(select, scope, form)
+            .and_then(|items| {
+                self.select_projects.subqueries.pause();
+                self.resolve_select_list_after_first_pass(
+                    select,
+                    scope,
+                    form,
+                    has_tail,
+                    query_alias,
+                    force_output_columns,
+                    items,
+                )
+            });
         self.select_projects.subqueries = enclosing;
         result
     }
@@ -808,10 +811,10 @@ impl Analyzer<'_> {
             let before = items.len();
             match col {
                 ast::SelectColumn::Expr { .. } => {
-                    items.push(self.resolve_select_expression_column(select, col, i, scope, form)?);
+                    self.resolve_select_expression_column(select, col, i, scope, form, &mut items)
                 }
-                _ => self.resolve_select_star_column(col, scope, form, &mut items)?,
-            }
+                _ => self.resolve_select_star_column(col, scope, form, &mut items),
+            }?;
             self.reject_items_missing_the_call_the_form_requires(form, &items[before..])?;
             if form.is_pipe_aggregate {
                 self.select_projects
@@ -872,7 +875,8 @@ impl Analyzer<'_> {
         index: usize,
         scope: &Scope,
         form: SelectForm,
-    ) -> Result<SelectItem<'a>> {
+        items: &mut Vec<SelectItem<'a>>,
+    ) -> Result<()> {
         let ast::SelectColumn::Expr { expr, alias, .. } = column else {
             unreachable!("only an expression column reaches this resolver");
         };
@@ -893,14 +897,15 @@ impl Analyzer<'_> {
                 a.resolve_expr(expr, scope)
             })?
         };
-        Ok(SelectItem::Expr {
+        items.push(SelectItem::Expr {
             ast: expr,
             name,
             resolved,
             contains_group_by_modifiers,
             has_outer_analytic,
             is_dot_star_replacement: false,
-        })
+        });
+        Ok(())
     }
 
     #[expect(
