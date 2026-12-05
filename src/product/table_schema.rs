@@ -446,11 +446,13 @@ pub fn allocate_derived_names(existing: &[StoredForeignKey], added: &mut [Stored
     }
 }
 
-pub fn a_snapshot_is_immutable(table: impl std::fmt::Display) -> String {
+/// The refusal of a write to `table`, a table snapshot.
+pub fn snapshot_is_immutable(table: impl std::fmt::Display) -> String {
     format!("Table {table} is a snapshot, and snapshots are immutable.")
 }
 
-pub fn a_value_over_its_maximum_length(type_name: &str, max: i64, length: usize) -> String {
+/// The refusal of a value of `length` characters or bytes for a `type_name(max)` column.
+pub fn value_over_maximum_length(type_name: &str, max: i64, length: usize) -> String {
     format!("{type_name}({max}) has maximum length {max} but got a value with length {length}")
 }
 

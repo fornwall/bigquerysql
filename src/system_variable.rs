@@ -258,7 +258,15 @@ pub fn location_needs_a_string_literal(value: ParsedIn<'_, ast::Expr>) -> Error 
 const QUERY_LABEL_LIST_RULE: &str = "Query labels must be lowercase alphanumeric (plus underscores and dashes) key:value pairs \
      and can be separated by a comma. Label keys must start with a letter";
 
-pub fn normalized_query_label_list(text: &str) -> std::result::Result<String, String> {
+/// Normalizes a `@@query_label` assignment to the `key: value, ...` form the service stores, or
+/// refuses it with the service's unpositioned error.
+pub fn normalized_query_label_list(text: &str) -> Result<String> {
+    query_label_pairs(text).map_err(|why| {
+        Error::invalid_clause(None, format!("Invalid query label list '{text}'. {why}"))
+    })
+}
+
+fn query_label_pairs(text: &str) -> std::result::Result<String, String> {
     let mut keys: Vec<&str> = Vec::new();
     let mut pairs: Vec<String> = Vec::new();
     for pair in text.split(',') {
@@ -279,10 +287,6 @@ pub fn normalized_query_label_list(text: &str) -> std::result::Result<String, St
         pairs.push(format!("{key}: {value}"));
     }
     Ok(pairs.join(", "))
-}
-
-pub fn invalid_query_label_list_unpositioned(text: &str, why: &str) -> Error {
-    Error::invalid_clause(None, format!("Invalid query label list '{text}'. {why}"))
 }
 
 pub fn assignment_to_read_only(variable: ParsedIn<'_, ast::Expr>) -> Error {
@@ -318,8 +322,10 @@ mod tests {
             ("k:x\u{1c5}", Err(QUERY_LABEL_LIST_RULE)),
         ] {
             assert_eq!(
-                normalized_query_label_list(written),
-                verdict.map(str::to_owned).map_err(str::to_owned),
+                normalized_query_label_list(written).map_err(|error| error.bigquery_string()),
+                verdict
+                    .map(str::to_owned)
+                    .map_err(|why| format!("Invalid query label list '{written}'. {why}")),
                 "real_bigquery executions 2026-10-14 of `SET @@query_label = '{written}'; SELECT \
                  1` against bigquerytest-503519, and the measured ASCII cases of \
                  system-variables.yml",

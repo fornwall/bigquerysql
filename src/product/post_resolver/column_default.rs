@@ -64,7 +64,7 @@ fn overlong(
         .is_ok_and(|length| length > max)
         .then(|| {
             let violation =
-                crate::service::resource::a_value_over_its_maximum_length(type_name, max, length);
+                crate::service::message::value_over_maximum_length(type_name, max, length);
             format!("Field {path}: {violation}")
         })
 }

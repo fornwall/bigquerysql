@@ -1,7 +1,7 @@
 use super::option_constant_expression::literal_of;
 use super::*;
 use crate::product::option_setting::{
-    OptionList, names_a_storage_billing_model, not_a_valid_value, rounding_mode_named,
+    OptionList, invalid_option_value, names_a_storage_billing_model, rounding_mode_named,
 };
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
@@ -24,9 +24,11 @@ pub(super) fn refused_setting(option: &r::ResolvedOption) -> Result<()> {
     match literal_of(&option.value) {
         Some(r::Value::Null) => Ok(()),
         Some(r::Value::String(written)) if names_a_value(written) => Ok(()),
-        Some(r::Value::String(written)) => {
-            refuse(not_a_valid_value(written, &option.name, OptionList::Schema))
-        }
+        Some(r::Value::String(written)) => refuse(invalid_option_value(
+            written,
+            &option.name,
+            OptionList::Schema,
+        )),
         _ => Err(unevaluated(&option.name)),
     }
 }

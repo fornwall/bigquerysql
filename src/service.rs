@@ -6,8 +6,8 @@
 //! how a request is read before it is routed and analyzed, how stored views, routines and
 //! property graphs are analyzed again when read, which statement type a job reports, and how
 //! [scripts](script), [sessions](session), [system variables](system_variable),
-//! [locations](location) and [resources](resource) behave. None of it is needed to parse or
-//! analyze SQL.
+//! [locations](location) and [resources](resource) behave, and the [messages](message) of the
+//! errors an executor raises itself. None of it is needed to parse or analyze SQL.
 
 use crate::{Analysis, AnalyzeOptions, Catalog, Error, ParsedIn, Result, analyzer, ast};
 
@@ -15,14 +15,8 @@ pub use crate::analyzer::alter::alter_table_if_exists_refusal;
 pub use crate::analyzer::stored_body_reads::{StoredBodyReads, stored_body_reads};
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::options::StoredBodies;
-pub use crate::product::materialized_view_sources::{
-    MOST_NESTED_STORED_BODIES, TOO_MANY_NESTED_STORED_BODIES,
-};
+pub use crate::product::materialized_view_sources::MOST_NESTED_STORED_BODIES;
 pub use crate::product::statement_type::{DmlKind, StatementCategory, StatementType};
-pub use crate::product::time_travel::{
-    TABLE_SNAPSHOT_OF_A_WILDCARD, table_snapshot_failed_to_evaluate,
-    table_snapshot_is_not_a_timestamp, table_snapshot_is_null,
-};
 pub use crate::script::{RequestShape, defines_a_procedure, request_shape};
 
 /// Analyzes a parsed statement as the service does a request: with request-level evaluation
@@ -195,7 +189,7 @@ pub mod script {
 pub mod session {
     pub use crate::options::TemporaryTableHolder;
     pub use crate::product::temporary_table::{
-        SESSION_IS_NOT_ALLOWED_HERE, SessionReading, session_reading, temporary_table_name,
+        SessionReading, session_reading, temporary_table_name,
     };
 }
 
@@ -204,8 +198,8 @@ pub mod session {
 pub mod system_variable {
     pub use crate::system_variable::{
         SystemVariable, SystemVariableSupport, assignment_target, assignment_to_read_only,
-        dataset_id_is_valid, invalid_dataset_id, invalid_query_label_list_unpositioned,
-        invalid_time_zone, lookup, normalized_query_label_list,
+        dataset_id_is_valid, invalid_dataset_id, invalid_time_zone, lookup,
+        normalized_query_label_list,
     };
 }
 
@@ -226,22 +220,37 @@ pub mod resource {
     pub use crate::product::dcl::{DclObjectKind, dcl_object_kind};
     pub use crate::product::ddl_pseudo_column::DdlPseudoColumn;
     pub use crate::product::field_name::{
-        a_reserved_field_name, published_column_name, published_field_names,
-        the_first_reserved_field_name,
+        published_column_name, published_field_names, reserved_column_name_refusal,
+        reserved_field_name_refusal,
     };
-    pub use crate::product::option_setting::{
-        OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, ROUNDING_MODES,
-        an_evaluation_error, not_a_valid_value, rounding_mode_named,
-    };
+    pub use crate::product::option_setting::{ROUNDING_MODES, rounding_mode_named};
     pub use crate::product::resource::{
-        KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, provided_schema_mismatch,
-        range_partition_count, validate_constraint_name, validate_kms_key_name, validate_labels,
+        KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, range_partition_count,
+        validate_constraint_name, validate_kms_key_name, validate_labels,
     };
     pub use crate::product::table_schema::{
-        CLUSTERING_WITHOUT_FIELDS, ConstraintError, ConstraintSurface, ForeignKeyTarget,
-        QueryClusteringRefusal, SchemaColumn, a_snapshot_is_immutable,
-        a_value_over_its_maximum_length, allocate_derived_names, repeated_clustering_field,
-        too_many_clustering_fields, validate_clustering, validate_constraints,
-        validate_foreign_key_target, validate_query_clustering,
+        ConstraintError, ConstraintSurface, ForeignKeyTarget, QueryClusteringRefusal, SchemaColumn,
+        allocate_derived_names, repeated_clustering_field, too_many_clustering_fields,
+        validate_clustering, validate_constraints, validate_foreign_key_target,
+        validate_query_clustering,
+    };
+}
+
+/// The exact texts of errors the service returns for conditions an executor detects itself,
+/// such as writing to a table snapshot or a value longer than its column allows.
+pub mod message {
+    pub use crate::product::materialized_view_sources::TOO_MANY_NESTED_STORED_BODIES;
+    pub use crate::product::option_setting::{
+        OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, invalid_option_value,
+        option_evaluation_failed,
+    };
+    pub use crate::product::resource::provided_schema_mismatch;
+    pub use crate::product::table_schema::{
+        CLUSTERING_WITHOUT_FIELDS, snapshot_is_immutable, value_over_maximum_length,
+    };
+    pub use crate::product::temporary_table::SESSION_IS_NOT_ALLOWED_HERE;
+    pub use crate::product::time_travel::{
+        TABLE_SNAPSHOT_OF_A_WILDCARD, table_snapshot_failed_to_evaluate,
+        table_snapshot_is_not_a_timestamp, table_snapshot_is_null,
     };
 }

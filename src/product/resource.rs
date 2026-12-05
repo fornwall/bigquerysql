@@ -12,6 +12,7 @@ pub fn range_partition_count(start: i64, end: i64, interval: i64) -> Option<i128
     Some((end - start + interval - 1) / interval)
 }
 
+/// The refusal of a write whose provided schema does not match the table it targets.
 pub fn provided_schema_mismatch(
     dataset: impl std::fmt::Display,
     table: &str,

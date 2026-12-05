@@ -23,6 +23,7 @@ pub(crate) fn names_a_storage_billing_model(written: &str) -> bool {
         .any(|model| model.eq_ignore_ascii_case(written))
 }
 
+/// The option list an option is set in, as a refusal names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionList<'a> {
     Table,
@@ -42,14 +43,16 @@ impl OptionList<'_> {
     }
 }
 
-pub fn not_a_valid_value(written: &str, option: &str, list: OptionList<'_>) -> String {
+/// The refusal of a value written for `option` that the option does not accept.
+pub fn invalid_option_value(written: &str, option: &str, list: OptionList<'_>) -> String {
     format!(
         "'{written}' is not a valid value; failed to set '{option}' in {}",
         list.describe()
     )
 }
 
-pub fn an_evaluation_error(error: &str, option: &str, list: OptionList<'_>) -> String {
+/// The refusal of an `option` value whose evaluation failed with `error`.
+pub fn option_evaluation_failed(error: &str, option: &str, list: OptionList<'_>) -> String {
     format!("{error}; {}", failed_to_evaluate(option, &list.describe()))
 }
 
@@ -271,7 +274,7 @@ pub(crate) fn spark_option_on_a_sql_procedure(
                 "Invalid engine option for language SQL".to_string(),
             ),
             other if other.eq_ignore_ascii_case("SPARK") => SparkOptionOnASqlProcedure::Unmeasured,
-            other => SparkOptionOnASqlProcedure::Refused(not_a_valid_value(
+            other => SparkOptionOnASqlProcedure::Refused(invalid_option_value(
                 other,
                 "engine",
                 OptionList::Procedure,

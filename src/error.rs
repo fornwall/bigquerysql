@@ -511,7 +511,7 @@ impl Error {
         Self::Analysis {
             span: None,
             position: None,
-            message: crate::service::TOO_MANY_NESTED_STORED_BODIES.to_owned(),
+            message: crate::service::message::TOO_MANY_NESTED_STORED_BODIES.to_owned(),
             kind: AnalysisKind::ProductRestriction,
             context: Some(Box::new(AnalysisContext {
                 names_its_stored_body: true,

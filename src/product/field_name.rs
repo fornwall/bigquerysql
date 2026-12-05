@@ -77,19 +77,22 @@ impl ReservedFieldPrefixes {
     }
 }
 
-pub fn a_reserved_field_name(name: &str) -> Option<String> {
+/// The refusal of a field name with a prefix the service reserves, if it has one.
+pub fn reserved_field_name_refusal(name: &str) -> Option<String> {
     ReservedFieldPrefixes::reserving(name).map(|family| family.refusal(name))
 }
 
-pub fn the_first_reserved_field_name(name: &str, ty: &Type) -> Option<String> {
-    a_reserved_field_name(name).or_else(|| first_reserved_nested_field_name(ty))
+/// The refusal of the first reserved name among a column named `name` and the struct fields
+/// nested in its type `ty`, if any.
+pub fn reserved_column_name_refusal(name: &str, ty: &Type) -> Option<String> {
+    reserved_field_name_refusal(name).or_else(|| first_reserved_nested_field_name(ty))
 }
 
 fn first_reserved_nested_field_name(ty: &Type) -> Option<String> {
     match ty {
         Type::Array(element) => first_reserved_nested_field_name(element),
         Type::Struct(fields) => fields.iter().find_map(|field| match &field.name {
-            Some(name) => the_first_reserved_field_name(name, &field.ty),
+            Some(name) => reserved_column_name_refusal(name, &field.ty),
             None => first_reserved_nested_field_name(&field.ty),
         }),
         _ => None,
@@ -175,7 +178,7 @@ pub(crate) fn refused_renamed_column(new_name: &str) -> Option<String> {
     if new_name.chars().count() > MAX_FIELD_NAME_CHARS {
         return Some(strictly_invalid_field_name(new_name));
     }
-    a_reserved_field_name(new_name)
+    reserved_field_name_refusal(new_name)
 }
 
 #[cfg(test)]

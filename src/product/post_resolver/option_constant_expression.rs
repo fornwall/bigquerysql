@@ -13,7 +13,7 @@ use crate::product::entity::Entity;
 use crate::product::namespace::Namespace;
 use crate::product::option_setting::{
     OptionEvaluator, OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate,
-    failed_to_set, first_offence, not_a_valid_value, rounding_mode_named,
+    failed_to_set, first_offence, invalid_option_value, rounding_mode_named,
     specified_more_than_once as specified_more_than_once_in,
 };
 
@@ -85,7 +85,7 @@ pub(super) fn rounding_mode_value(
         r::Value::Null => Ok(()),
         r::Value::String(written) => match rounding_mode_named(written) {
             Some(_) => Ok(()),
-            None => refuse(not_a_valid_value(written, option, list)),
+            None => refuse(invalid_option_value(written, option, list)),
         },
         r::Value::Int64(_)
         | r::Value::Float64(_)
