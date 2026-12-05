@@ -21,36 +21,8 @@ impl Analyzer<'_> {
         query: &ast::Query,
         unique_alias: String,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        if let Some(order_by) = &query.order_by {
-            return Err(Error::invalid_clause(
-                Some(order_by.span),
-                "A recursive query may not use ORDER BY",
-            ));
-        }
-        if let Some(limit) = &query.limit_offset {
-            return Err(Error::invalid_clause(
-                Some(limit.span),
-                "A recursive query may not use LIMIT",
-            ));
-        }
-        let written = match query.pipe_operators.last() {
-            Some(last) => {
-                let ast::PipeOperatorKind::SetOperation { metadata, inputs } = &last.kind else {
-                    return Err(recursive_query_format_error(query.span));
-                };
-                WrittenSetOperation::pipe(metadata, inputs, last.span)
-            }
-            None => {
-                let ast::QueryBody::SetOperation(op) = &query.body else {
-                    return Err(recursive_query_format_error(query.span));
-                };
-                WrittenSetOperation::standard(op)
-            }
-        };
+        let written = recursive_union(query)?;
         let first = written.first();
-        if first.op != ast::SetOpType::Union {
-            return Err(recursive_query_format_error(query.span));
-        }
         self.with_clauses
             .subqueries
             .push(NamedSubquery::unavailable(
@@ -124,30 +96,7 @@ impl Analyzer<'_> {
         let non_recursive_term = if seed_items.len() == 1 {
             seed_items.pop().expect("one seed item")
         } else {
-            let inner_columns: Vec<r::ResolvedColumn> = column_list
-                .iter()
-                .map(|column| {
-                    self.new_column_with_collation(
-                        producer,
-                        column.name.clone(),
-                        column.ty.clone(),
-                        column.collation.clone(),
-                    )
-                })
-                .collect();
-            self.recorded_column_access
-                .extend(inner_columns.iter().map(|column| column.id));
-            r::SetOperationItem {
-                scan: r::ScanSpine::new(r::Scan::SetOperation(r::SetOperationScan {
-                    hint_list: Vec::new(),
-                    op_type,
-                    column_match_mode: resolved_column_match_mode(first),
-                    column_propagation_mode: propagation_mode(first),
-                    input_item_list: seed_items,
-                    column_list: inner_columns.clone(),
-                })),
-                output_column_list: inner_columns,
-            }
+            self.union_of_seeds(seed_items, &column_list, first, op_type)
         };
 
         {
@@ -213,41 +162,15 @@ impl Analyzer<'_> {
                 (seed_count, &format_column_count(&recursive_branch.namelist)),
             ));
         }
-        let seed_names = first
-            .column_match
-            .is_some()
-            .then(|| BranchNames::new(&namelist));
-        let recursive_arguments = recursive_branch.producing_exprs();
-        for (index, column) in recursive_branch.namelist.iter().enumerate() {
-            let target = match &seed_names {
-                Some(seed_names) => {
-                    &column_list[seed_names
-                        .position(&column.name)
-                        .expect("strict name matching established every recursive column")]
-                }
-                None => &column_list[index],
-            };
-            let argument = recursive_arguments.argument_of(&column.column);
-            if !implicitly_coerces_to(&argument, &target.ty)? {
-                let (source_name, target_name) = if first.column_match.is_some() {
-                    (
-                        crate::lexer::keyword::to_identifier_literal(&column.name),
-                        crate::lexer::keyword::to_identifier_literal(&target.name),
-                    )
-                } else {
-                    ((index + 1).to_string(), (index + 1).to_string())
-                };
-                return Err(Error::type_mismatch(
-                    Some(recursive_span),
-                    format!(
-                        "Cannot coerce type ({}) of column {source_name} in the recursive term to type ({}) \
-                         of column {target_name} in non-recursive term",
-                        argument.ty(),
-                        target.ty,
-                    ),
-                ));
-            }
-        }
+        reject_uncoercible_recursive_columns(
+            &recursive_branch,
+            &column_list,
+            first
+                .column_match
+                .is_some()
+                .then(|| BranchNames::new(&namelist)),
+            recursive_span,
+        )?;
         self.recorded_column_access
             .extend(recursive_branch.namelist.iter().map(|c| c.column.id));
         let recursive_term = if first.column_match.is_some() {
@@ -278,6 +201,119 @@ impl Analyzer<'_> {
 
         Ok((recursive, namelist))
     }
+}
+
+impl Analyzer<'_> {
+    /// The UNION of a recursive query's non-recursive terms.
+    fn union_of_seeds(
+        &mut self,
+        seed_items: Vec<r::SetOperationItem>,
+        column_list: &[r::ResolvedColumn],
+        first: &ast::SetOperationMetadata,
+        op_type: r::SetOperationType,
+    ) -> r::SetOperationItem {
+        let producer = op_type.producer();
+        let inner_columns: Vec<r::ResolvedColumn> = column_list
+            .iter()
+            .map(|column| {
+                self.new_column_with_collation(
+                    producer,
+                    column.name.clone(),
+                    column.ty.clone(),
+                    column.collation.clone(),
+                )
+            })
+            .collect();
+        self.recorded_column_access
+            .extend(inner_columns.iter().map(|column| column.id));
+        r::SetOperationItem {
+            scan: r::ScanSpine::new(r::Scan::SetOperation(r::SetOperationScan {
+                hint_list: Vec::new(),
+                op_type,
+                column_match_mode: resolved_column_match_mode(first),
+                column_propagation_mode: propagation_mode(first),
+                input_item_list: seed_items,
+                column_list: inner_columns.clone(),
+            })),
+            output_column_list: inner_columns,
+        }
+    }
+}
+
+/// The UNION a recursive query is written as, refusing every other shape.
+fn recursive_union(query: &ast::Query) -> Result<WrittenSetOperation<'_>> {
+    if let Some(order_by) = &query.order_by {
+        return Err(Error::invalid_clause(
+            Some(order_by.span),
+            "A recursive query may not use ORDER BY",
+        ));
+    }
+    if let Some(limit) = &query.limit_offset {
+        return Err(Error::invalid_clause(
+            Some(limit.span),
+            "A recursive query may not use LIMIT",
+        ));
+    }
+    let written = match query.pipe_operators.last() {
+        Some(last) => {
+            let ast::PipeOperatorKind::SetOperation { metadata, inputs } = &last.kind else {
+                return Err(recursive_query_format_error(query.span));
+            };
+            WrittenSetOperation::pipe(metadata, inputs, last.span)
+        }
+        None => {
+            let ast::QueryBody::SetOperation(op) = &query.body else {
+                return Err(recursive_query_format_error(query.span));
+            };
+            WrittenSetOperation::standard(op)
+        }
+    };
+    if written.first().op != ast::SetOpType::Union {
+        return Err(recursive_query_format_error(query.span));
+    }
+    Ok(written)
+}
+
+/// Refuses a recursive-term column that does not coerce to its non-recursive
+/// column, matched by name when `seed_names` is given and by position otherwise.
+fn reject_uncoercible_recursive_columns(
+    recursive_branch: &Branch,
+    column_list: &[r::ResolvedColumn],
+    seed_names: Option<BranchNames<'_>>,
+    recursive_span: Span,
+) -> Result<()> {
+    let recursive_arguments = recursive_branch.producing_exprs();
+    for (index, column) in recursive_branch.namelist.iter().enumerate() {
+        let target = match &seed_names {
+            Some(seed_names) => {
+                &column_list[seed_names
+                    .position(&column.name)
+                    .expect("strict name matching established every recursive column")]
+            }
+            None => &column_list[index],
+        };
+        let argument = recursive_arguments.argument_of(&column.column);
+        if !implicitly_coerces_to(&argument, &target.ty)? {
+            let (source_name, target_name) = if seed_names.is_some() {
+                (
+                    crate::lexer::keyword::to_identifier_literal(&column.name),
+                    crate::lexer::keyword::to_identifier_literal(&target.name),
+                )
+            } else {
+                ((index + 1).to_string(), (index + 1).to_string())
+            };
+            return Err(Error::type_mismatch(
+                Some(recursive_span),
+                format!(
+                    "Cannot coerce type ({}) of column {source_name} in the recursive term to type ({}) \
+                     of column {target_name} in non-recursive term",
+                    argument.ty(),
+                    target.ty,
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check_recursive_scan_collations(
