@@ -42,10 +42,10 @@ pub const OVERRIDE_CENSUS: &[Excuse] = &[
     Excuse { cases: 1, why: "gate error for REPEAT (BigQuery has it)" },
     Excuse { cases: 2, why: "+ALLOW_SLASH_PATHS (BigQuery lacks)" },
     Excuse { cases: 2, why: "+STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)" },
-    Excuse { cases: 2, why: "PARTITION BY inside a TABLE argument (newer than the service's parser)" },
     Excuse { cases: 2, why: "gate error for CREATE_FUNCTION_LANGUAGE_WITH_CONNECTION (BigQuery has it)" },
     Excuse { cases: 2, why: "gate error for IS_DISTINCT (BigQuery has it)" },
     Excuse { cases: 3, why: "GRAPH_TABLE reserved differently" },
+    Excuse { cases: 3, why: "PARTITION BY inside a TABLE argument (newer than the service's parser)" },
     Excuse { cases: 3, why: "an UPDATE without its SET clause (measured BigQuery diagnostic)" },
     Excuse { cases: 3, why: "gate error for ALLOW_CONSECUTIVE_ON (BigQuery has it)" },
     Excuse { cases: 3, why: "gate error for QUALIFY (BigQuery has it)" },
@@ -64,7 +64,7 @@ pub const OVERRIDE_CENSUS: &[Excuse] = &[
     Excuse { cases: 35, why: "gate error for PIPES (BigQuery has it)" },
     Excuse { cases: 37, why: "+FOR_UPDATE (BigQuery lacks)" },
     Excuse { cases: 42, why: "macro expansion" },
-    Excuse { cases: 55, why: "+ALLOW_SLASH_PATHS, +FOR_UPDATE (BigQuery lacks)" },
+    Excuse { cases: 77, why: "+ALLOW_SLASH_PATHS, +FOR_UPDATE (BigQuery lacks)" },
     Excuse { cases: 77, why: "ALIGN reserved differently" },
 ];
 

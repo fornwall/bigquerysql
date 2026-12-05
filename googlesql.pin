@@ -9,4 +9,4 @@
 # comparison is documented in `compliance/README.md`.
 # Old cached worktrees remain available to checkouts using earlier pins.
 
-commit d48c569aebd63870ff6acecf08b6611015ef1d9d
+commit 7a2dc7f58effd544ad61527605dbbe96685835e4

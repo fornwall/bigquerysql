@@ -951,6 +951,7 @@ break_continue.test :: WHILE TRUE DO\n  LEAVE;\nEND WHILE;\n :: {{LEAVE}}	passin
 call.test :: CALL fn(?)\n :: {{?}}	passing	
 call.test :: CALL fn(@x)\n :: {{@x}}	passing	
 call.test :: CALL fn(x NOT AGGREGATE)\n	passing	
+call.test :: CALL proc(x -> x + 1, FUNCTION p, f => FUNCTION q)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got "->" [at 1:13] (want CallStatement [0-50] ⏎   PathExpression [5-9] ⏎     Identifier(proc) [5-9] ⏎   TVFArgument [10-20] ⏎     L…
 call.test :: call myprocedure()\n	passing	
 call.test :: call myprocedure(1 + 2, "a", cast(NULL as string))\n	passing	
 call.test :: call myprocedure(@@sysvar)\n	passing	
@@ -1053,8 +1054,11 @@ clamped_between.test :: select x FROM TVF(x clamped between a and b);\n	passing
 clamped_between.test :: select x clamped between a and b;\n	passing	
 clone_data.test :: CLONE DATA INTO `a.b-c`\nFROM `foo-bar`;\n	passing	
 clone_data.test :: CLONE DATA INTO a.b\nFROM ds.x UNION ALL ds.y UNION ALL ds.z\n	passing	
-clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n	passing	
+clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR SYSTEM TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{SYSTEM TIME}}	passing	
+clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{SYSTEM_TIME}}	passing	
 clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)\n    where location = 'US'\nUNION ALL baz FOR SYSTEM_TIME AS OF NOW() where type = 'premium'\nUNION ALL `zoo$1234`;\n	passing	
+clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR TIMESTAMP AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{TIMESTAMP}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 2:18] (want CloneDataStatement [0-104] [CLONE DATA...INTERVAL 1 HOUR)] ⏎   Path…
+clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar FOR VERSION AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR);\n :: {{VERSION}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 2:18] (want CloneDataStatement [0-102] [CLONE DATA...INTERVAL 1 HOUR)] ⏎   PathEx…
 clone_data.test :: CLONE DATA INTO a.b\nFROM foo.bar;\n	passing	
 clone_data.test :: CLONE DATA INTO ds.t\nFROM ds.s\nWHERE timestamp = NOW();\n	passing	
 clone_data.test :: CLONE DATA INTO t\nFROM src;\n	passing	
@@ -1062,6 +1066,10 @@ column_list_spec.test :: create aggregate function myfunc(cols COLUMN_LIST_SPEC 
 column_list_spec.test :: create aggregate function myfunc(cols COLUMN_LIST_SPEC  ) LANGUAGE js AS '''1''';\n :: {{}}	passing	
 column_list_spec.test :: create aggregate function myfunc(cols COLUMN_LIST_SPEC DEFAULT COLUMNS(['a', 'b']) ) AS ( 1 );\n :: {{DEFAULT COLUMNS(['a', 'b'])}}	passing	
 column_list_spec.test :: create aggregate function myfunc(cols COLUMN_LIST_SPEC DEFAULT COLUMNS(['a', 'b']) ) LANGUAGE js AS '''1''';\n :: {{DEFAULT COLUMNS(['a', 'b'])}}	passing	
+column_list_spec.test :: create constant cols = (COLUMNS(['a']));\n	passing	
+column_list_spec.test :: create constant cols = COLUMNS(['a', 'b']);\n :: {{['a', 'b']}}	failing	wrong tree: got CreateConstantStatement [0-42] [create constant...'a', 'b'])] ⏎   PathExpression [16-20] [cols] ⏎     Identifier(cols) [16-20] [cols] ⏎   FunctionCall [23-42] [COLUMNS(['a', 'b'])] ⏎  …
+column_list_spec.test :: create constant cols = COLUMNS([]);\n :: {{[]}}	failing	wrong tree: got CreateConstantStatement [0-34] [create constant...COLUMNS([])] ⏎   PathExpression [16-20] [cols] ⏎     Identifier(cols) [16-20] [cols] ⏎   FunctionCall [23-34] [COLUMNS([])] ⏎     Path…
+column_list_spec.test :: create constant cols = COLUMNS(my_array);\n :: {{my_array}}	failing	wrong tree: got CreateConstantStatement [0-40] [create constant...(my_array)] ⏎   PathExpression [16-20] [cols] ⏎     Identifier(cols) [16-20] [cols] ⏎   FunctionCall [23-40] [COLUMNS(my_array)] ⏎    …
 column_list_spec.test :: create function myfunc(cols COLUMN_LIST_SPEC  ) AS ( 1 );\n :: {{}}	passing	
 column_list_spec.test :: create function myfunc(cols COLUMN_LIST_SPEC  ) LANGUAGE js AS '''1''';\n :: {{}}	passing	
 column_list_spec.test :: create function myfunc(cols COLUMN_LIST_SPEC DEFAULT COLUMNS(['a', 'b']) ) AS ( 1 );\n :: {{DEFAULT COLUMNS(['a', 'b'])}}	passing	
@@ -1650,6 +1658,7 @@ create_function.test :: create AGGREGATE function fn() returns bool sql security
 create_function.test :: create AGGREGATE function fn() returns bool sql security DEFINER as (1);\n :: {{AGGREGATE,DEFINER}}	passing	
 create_function.test :: create AGGREGATE function fn() returns bool sql security INVOKER as (1);\n :: {{AGGREGATE,INVOKER}}	passing	
 create_function.test :: create AGGREGATE function fn() returns bool sql security TURNIP as (1);\n :: {{AGGREGATE,TURNIP}}	passing	
+create_function.test :: create aggregate function my_agg(v INT64,\n    f FUNCTION<INT64->INT64> NOT AGGREGATE,\n    g FUNCTION<(INT64, INT64)->INT64> NOT AGGREGATE)\nas (g(SUM(f(v)), 0))\n	passing	
 create_function.test :: create function ;\n	passing	
 create_function.test :: create function deterministic ( )\n  returns immutable stable language volatile ;\n	passing	
 create_function.test :: create function fn( s string )\nreturns string language testlang as "return 'a';"\noptions ( a=b, bruce=lee ) ;\n	passing	
@@ -7056,6 +7065,7 @@ pipe_call_tvf.test :: select 1\n|> call f(INPUT TABLE, 123, INPUT TABLE, xyx, na
 pipe_call_tvf.test :: select 1\n|> call f(INPUT TABLE, INPUT TABLE, named=>INPUT TABLE)\n	passing	
 pipe_call_tvf.test :: select 1\n|> call f(INPUT)\n	passing	
 pipe_call_tvf.test :: select 1\n|> call f(select 5)\n	passing	
+pipe_call_tvf.test :: select 1\n|> call f(x -> x + 1, FUNCTION p, g => () -> 1, h => FUNCTION a.b)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got "->" [at 2:13] (want QueryStatement [0-75] [select 1 |...FUNCTION a.b)] ⏎   Query [0-75] [select 1 |...FUNCTION a.b)] ⏎     Sel…
 pipe_call_tvf.test :: select 1\n|> call f(x LIMIT 5)\n	passing	
 pipe_call_tvf.test :: select 1\n|> call f(x ORDER BY y)\n	passing	
 pipe_call_tvf.test :: select 1\n|> call(*)\n	passing	
@@ -7615,7 +7625,10 @@ pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1)) \nW
 pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1)) t_alias\nWITH OFFSET ;\n :: {{t_alias,}}	passing	
 pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1)) t_alias\nWITH OFFSET AS t_alias;\n :: {{t_alias,AS t_alias}}	passing	
 pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1)) t_alias\nWITH OFFSET t_alias;\n :: {{t_alias,t_alias}}	passing	
-pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR SYSTEM TIME AS OF '2018-01-01';\n	passing	
+pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR SYSTEM TIME AS OF '2018-01-01';\n :: {{SYSTEM TIME}}	passing	
+pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR SYSTEM_TIME AS OF '2018-01-01';\n :: {{SYSTEM_TIME}}	passing	
+pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR TIMESTAMP AS OF '2018-01-01';\n :: {{TIMESTAMP}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 4:5] (want ERROR: Syntax error: PIVOT and FOR TIMESTAMP AS OF may not …
+pivot.test :: SELECT * FROM\nt\nPIVOT(SUM(a) AS sum FOR b IN (0 AS zero, 1))\nFOR VERSION AS OF '2018-01-01';\n :: {{VERSION}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 4:5] (want ERROR: Syntax error: PIVOT and FOR VERSION AS OF may not be c…
 pivot.test :: SELECT * from MyTVF((SELECT * FROM t PIVOT(SUM(a) FOR b IN (0, 1))));\n	passing	
 pivot.test :: SELECT PIVOT;\n	passing	
 proto_braced_constructors.test :: # Braced constructors disabled\nSELECT NEW x {}\n	passing	
@@ -8649,18 +8662,39 @@ string_literal_errors.test :: select\nrb """a"""\n :: {{rb """a"""}}	passing
 string_literal_errors.test :: select\nrb "a"\n :: {{rb "a"}}	passing	
 string_literal_errors.test :: select\nrb '''a'''\n :: {{rb '''a'''}}	passing	
 string_literal_errors.test :: select\nrb 'a'\n :: {{rb 'a'}}	passing	
+string_literal_table_references.test :: CALL proc(TABLE 'a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got string literal 'a.csv' [at 1:17] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got string literal 'a.csv…
 string_literal_table_references.test :: DELETE FROM 'a.csv' WHERE true\n :: {{DELETE FROM 'a.csv' WHERE true}}	passing	
 string_literal_table_references.test :: DELETE FROM t USING 'a.csv' WHERE true\n :: {{DELETE FROM t USING 'a.csv' WHERE true}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword USING [at 1:15] (want TODO(unverified): ERROR: Syntax error: Expected end of input but got keyword USIN…
-string_literal_table_references.test :: DESCRIBE 'a.csv'\n :: {{DESCRIBE 'a.csv'}}	passing	
+string_literal_table_references.test :: DELETE t WHERE true THEN RETURN (TABLE 'a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected "," but got string literal 'a.csv' [at 1:40] (want TODO(unverified): ERROR: Syntax error: Expected "," but got string literal 'a.csv…
+string_literal_table_references.test :: DESCRIBE 'a.csv'\n	passing	
 string_literal_table_references.test :: DROP TABLE 'a.csv'\n :: {{DROP TABLE 'a.csv'}}	passing	
+string_literal_table_references.test :: FOR x IN (TABLE 'a.csv') DO SELECT 1; END FOR\n	passing	
 string_literal_table_references.test :: FROM '/cns/cell/logs/events.tfrecords'\n|> WHERE x > 1\n|> JOIN 'dim.csv' USING (id)\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal '/cns/cell/logs/events.tfrecords' [at 1:6] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal '…
 string_literal_table_references.test :: FROM 'a.csv'\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:6] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:6])
+string_literal_table_references.test :: FROM t\n|> EXTEND (TABLE 'a.csv') AS x\n|> UNION ALL TABLE 'a.csv', TABLE 'b.csv'\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected "," but got string literal 'a.csv' [at 2:18] (want TODO(unverified): ERROR: Syntax error: Expected "," but got string literal 'a.csv…
+string_literal_table_references.test :: FROM t\n|> UNION ALL TABLE 'a.csv'\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 2:20] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 2:20])
 string_literal_table_references.test :: INSERT INTO 'a.csv' VALUES (1)\n :: {{INSERT INTO 'a.csv' VALUES (1)}}	passing	
+string_literal_table_references.test :: INSERT INTO t (TABLE 'a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:22] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:22])
+string_literal_table_references.test :: INSERT INTO t TABLE 'a.csv'\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:21] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:21])
+string_literal_table_references.test :: INSERT INTO t VALUES ((TABLE 'a.csv'))\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected "," but got string literal 'a.csv' [at 1:30] (want TODO(unverified): ERROR: Syntax error: Expected "," but got string literal 'a.csv…
+string_literal_table_references.test :: INSERT INTO t VALUES (TABLE 'a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" or "," but got string literal 'a.csv' [at 1:29] (want TODO(unverified): ERROR: Syntax error: Expected ")" or "," but got string …
 string_literal_table_references.test :: MERGE 'a.csv' USING s ON true WHEN MATCHED THEN DELETE\n :: {{MERGE 'a.csv' USING s ON true WHEN MATCHED THEN DELETE}}	passing	
 string_literal_table_references.test :: MERGE t USING 'source.csv' ON t.a = source.a WHEN MATCHED THEN DELETE\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'source.csv' [at 1:15] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'source.csv' [at 1:15…
-string_literal_table_references.test :: TABLE 'a.csv'\n :: {{TABLE 'a.csv'}}	passing	
+string_literal_table_references.test :: SELECT * FROM t LIMIT 1 OFFSET (TABLE 'a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected "," but got string literal 'a.csv' [at 1:39] (want TODO(unverified): ERROR: Syntax error: Expected "," but got string literal 'a.csv…
+string_literal_table_references.test :: SELECT * FROM t UNPIVOT (val FOR col IN (table 'label'))\n	passing	
+string_literal_table_references.test :: SELECT 1 IN (TABLE 'a.csv')\n	passing	
+string_literal_table_references.test :: SELECT EXISTS(TABLE 'a.csv'), ARRAY(TABLE 'a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected keyword TABLE [at 1:15] (want TODO(unverified): ERROR: Syntax error: Unexpected keyword TABLE [at 1:15])
+string_literal_table_references.test :: TABLE 'a.csv' AS t\n :: {{TABLE 'a.csv' AS t}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7])
+string_literal_table_references.test :: TABLE 'a.csv' AT SYSTEM_TIME 1\n :: {{TABLE 'a.csv' AT SYSTEM_TIME 1}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7])
+string_literal_table_references.test :: TABLE 'a.csv' UNION ALL TABLE 'b.csv'\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7])
+string_literal_table_references.test :: TABLE 'a.csv'.x\n :: {{TABLE 'a.csv'.x}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7])
+string_literal_table_references.test :: TABLE 'a.csv'\n :: {{TABLE 'a.csv'}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:7])
+string_literal_table_references.test :: TABLE ('a.csv')\n :: {{TABLE ('a.csv')}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected "(" [at 1:7] (want TODO(unverified): ERROR: Syntax error: Unexpected "(" [at 1:7])
+string_literal_table_references.test :: TABLE b'a.csv'\n :: {{TABLE b'a.csv'}}	passing	
+string_literal_table_references.test :: TABLE r'a' "b"\n :: {{TABLE r'a' "b"}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal r'a' [at 1:7] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal r'a' [at 1:7])
 string_literal_table_references.test :: UPDATE 'a.csv' SET x = 1 WHERE true\n :: {{UPDATE 'a.csv' SET x = 1 WHERE true}}	passing	
 string_literal_table_references.test :: UPDATE t SET x = 1 FROM 'a.csv' WHERE true\n :: {{UPDATE t SET x = 1 FROM 'a.csv' WHERE true}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:25] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:25])
+string_literal_table_references.test :: select (TABLE 'a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected "," but got string literal 'a.csv' [at 1:15] (want TODO(unverified): ERROR: Syntax error: Expected "," but got string literal 'a.csv…
 string_literal_table_references.test :: select * from "" ''\n :: {{"" ''}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal "" [at 1:15] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal "" [at 1:15])
 string_literal_table_references.test :: select * from """gs://b/o'brien's "q3".csv"""\n :: {{"""gs://b/o'brien's "q3".csv"""}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal """gs://b/o'brien's "q3".csv""" [at 1:15] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal ""…
 string_literal_table_references.test :: select * from "/cns/cell/home/o'brien/events.csv"\n :: {{"/cns/cell/home/o'brien/events.csv"}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal "/cns/cell/home/o'brien/events.csv" [at 1:15] (want TODO(unverified): ERROR: Syntax error: Unexpected string litera…
@@ -8704,6 +8738,8 @@ string_literal_table_references.test :: select * from '😀'\n :: {{'😀'}}	fai
 string_literal_table_references.test :: select * from ('a', 'b')\n :: {{('a', 'b')}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a' [at 1:16] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a' [at 1:16])
 string_literal_table_references.test :: select * from ('a.csv' JOIN 'b.csv' USING (id))\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:16] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:16])
 string_literal_table_references.test :: select * from ('a.csv')\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:16] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:16])
+string_literal_table_references.test :: select * from (TABLE 'a.csv') AS t\n :: {{select * from (TABLE 'a.csv') AS t}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected keyword JOIN but got string literal 'a.csv' [at 1:22] (want TODO(unverified): ERROR: Syntax error: Expected keyword JOIN but got str…
+string_literal_table_references.test :: select * from (TABLE 'a.csv')\n :: {{select * from (TABLE 'a.csv')}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected keyword JOIN but got string literal 'a.csv' [at 1:22] (want TODO(unverified): ERROR: Syntax error: Expected keyword JOIN but got str…
 string_literal_table_references.test :: select * from -1\n :: {{-1}}	passing	
 string_literal_table_references.test :: select * from 1.5\n :: {{1.5}}	passing	
 string_literal_table_references.test :: select * from 1\n :: {{1}}	passing	
@@ -8715,8 +8751,7 @@ string_literal_table_references.test :: select * from DATE '2020-01-01'\n :: {{D
 string_literal_table_references.test :: select * from JSON '{}'\n :: {{JSON '{}'}}	passing	
 string_literal_table_references.test :: select * from NULL\n :: {{NULL}}	passing	
 string_literal_table_references.test :: select * from NUMERIC '1'\n :: {{NUMERIC '1'}}	passing	
-string_literal_table_references.test :: select * from TABLE "a"\n :: {{TABLE "a"}}	passing	
-string_literal_table_references.test :: select * from TABLE ("a" PARTITION BY x ORDER BY y)\n :: {{TABLE ("a" PARTITION BY x ORDER BY y)}}	passing	
+string_literal_table_references.test :: select * from TABLE "a"\n :: {{select * from TABLE "a"}}	passing	
 string_literal_table_references.test :: select * from TRUE\n :: {{TRUE}}	passing	
 string_literal_table_references.test :: select * from ['a']\n :: {{['a']}}	passing	
 string_literal_table_references.test :: select * from b'/cns/cell/data.tfrecords'\n :: {{b'/cns/cell/data.tfrecords'}}	passing	
@@ -8729,10 +8764,11 @@ string_literal_table_references.test :: select * from t JOIN 'a.csv'\n :: {{t JO
 string_literal_table_references.test :: select * from t JOIN @p\n :: {{t JOIN @p}}	passing	
 string_literal_table_references.test :: select * from t, 'a.csv'\n :: {{t, 'a.csv'}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:18] (want TODO(unverified): ERROR: Syntax error: Unexpected string literal 'a.csv' [at 1:18])
 string_literal_table_references.test :: select * from t, @p\n :: {{t, @p}}	passing	
-string_literal_table_references.test :: select * from tvf(TABLE ("a" ORDER BY y))\n :: {{tvf(TABLE ("a" ORDER BY y))}}	failing	unverified against real BigQuery: got (parsed successfully) (want TODO(unverified): PARSES: QueryStatement [0-41] [select * from...ORDER BY y))]\n  Query [0-41] [select * from...ORDER BY y))]\n    Sel…
-string_literal_table_references.test :: select * from tvf(TABLE ("a" PARTITION BY x))\n :: {{tvf(TABLE ("a" PARTITION BY x))}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:30] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:30…
-string_literal_table_references.test :: select * from tvf(TABLE (r'a' "b" PARTITION BY x ORDER BY y))\n :: {{tvf(TABLE (r'a' "b" PARTITION BY x ORDER BY y))}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:35] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:35…
-string_literal_table_references.test :: select * from tvf(TABLE r'a' "b")\n :: {{tvf(TABLE r'a' "b")}}	passing	
+string_literal_table_references.test :: select * from tvf(TABLE 'a.csv')\n :: {{select * from tvf(TABLE 'a.csv')}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got string literal 'a.csv' [at 1:25] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got string literal 'a.csv…
+string_literal_table_references.test :: select * from tvf(TABLE ("a" ORDER BY y))\n :: {{ORDER BY y}}	failing	unverified against real BigQuery: got QueryStatement [0-41] [select * from...ORDER BY y))] ⏎   Query [0-41] [select * from...ORDER BY y))] ⏎     Select [0-41] [select * from...ORDER BY y))] ⏎       Se…
+string_literal_table_references.test :: select * from tvf(TABLE ("a" PARTITION BY x))\n :: {{PARTITION BY x}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:30] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:30…
+string_literal_table_references.test :: select * from tvf(TABLE (r'a' "b" PARTITION BY x ORDER BY y))\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:35] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got keyword PARTITION [at 1:35…
+string_literal_table_references.test :: select * from tvf(arg => TABLE 'a.csv')\n :: {{select * from tvf(arg => TABLE 'a.csv')}}	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got string literal 'a.csv' [at 1:32] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got string literal 'a.csv…
 struct.test :: select ( (1, 2), (4, 5, 6), ( (7, 8), (9, 10, 11) ) )\n	passing	
 struct.test :: select ((1), (2))\n	passing	
 struct.test :: select ((1, ((2, (3))), ((((2), ((3)))))))\n	passing	
@@ -8867,8 +8903,10 @@ textmapper_lexer.test :: select 1;\n	passing
 textmapper_lexer.test :: ﻿ select 1;\n	passing	
 time_travel.test :: SELECT * FROM (SELECT * FROM t) FOR SYSTEM_TIME AS OF t1\n	passing	
 time_travel.test :: SELECT * FROM a FOR SYSTEM TIME t\n	passing	
+time_travel.test :: SELECT * FROM a FOR SYSTEM VERSION AS OF t\n :: {{SYSTEM VERSION}}	passing	
 time_travel.test :: SELECT * FROM a FOR SYSTEM_TIME AS OF t @{key=value}\n	passing	
 time_travel.test :: SELECT * FROM a FOR SYSTEM_TIME AS OF t1 LEFT OUTER JOIN b FOR SYSTEM_TIME AS OF t2\n	passing	
+time_travel.test :: SELECT * FROM a FOR other_property AS OF t\n :: {{other_property}}	failing	wrong error message (position matches): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got identifier "other_property" [at 1:21] (want ERROR: Syntax error: Expected SYSTEM_TIME or…
 time_travel.test :: SELECT * FROM a.b.c @{key=value} AS y FOR SYSTEM_TIME AS OF ts\n	passing	
 time_travel.test :: SELECT * FROM a.b.c.d.e FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP TABLESAMPLE RESERVOIR(100 ROWS) REPEATABLE (10)\n	passing	
 time_travel.test :: SELECT * FROM a.b.c.d.e FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP WITH OFFSET\n	passing	
@@ -8878,7 +8916,10 @@ time_travel.test :: SELECT * FROM t FOR SYSTEM TIME AS OF TIMESTAMP '2011-01-01 
 time_travel.test :: SELECT * FROM t FOR SYSTEM_TIME AS OF TIMESTAMP '2011-01-01 12:20:20'\n	passing	
 time_travel.test :: SELECT * FROM t FOR SYSTEM_TIME AS OF TIMESTAMP_ADD(@@sysvar1, INTERVAL @@sysvar2 HOUR)\n	passing	
 time_travel.test :: SELECT * FROM t FOR SYSTEM_TIME AS OF TIMESTAMP_ADD(@yesterday, INTERVAL 2 HOUR)\n	passing	
+time_travel.test :: SELECT * FROM t FOR TIMESTAMP AS OF '2011-01-01 12:20:20'\n :: {{TIMESTAMP}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 1:21] (want QueryStatement [0-57] [SELECT * FROM...12:20:20'] ⏎   Query [0-57] …
+time_travel.test :: SELECT * FROM t FOR VERSION AS OF '2011-01-01 12:20:20'\n :: {{VERSION}}	failing	tree expected, we errored: got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 1:21] (want QueryStatement [0-55] [SELECT * FROM...12:20:20'] ⏎   Query [0-55] [S…
 time_travel.test :: SELECT * FROM tvf() FOR SYSTEM_TIME AS OF t1\n	passing	
+time_travel.test :: SELECT col FOR VERSION AS OF t FROM a\n	passing	
 transaction.test :: BEGIN ISOLATION\n	passing	
 transaction.test :: BEGIN TRANSACTION ISOLATION LEVEL FOO bar\n	passing	
 transaction.test :: BEGIN TRANSACTION ISOLATION LEVEL One Two Three\n	passing	
@@ -8911,6 +8952,7 @@ truncate.test :: TRUNCATE TABLE foo-567-bar.baz;\n :: {{}}	passing(override)
 truncate.test :: TRUNCATE TABLE foo;\n	passing	
 truncate.test :: TRUNCATE;\n	passing	
 tvf.test :: SELECT * FROM tvf() AS t PIVOT(sum(a) FOR b IN (1, 2, 3)) AS p\n	passing	
+tvf.test :: SELECT *\nFROM\n  TVF(\n    TABLE t AT (version => 1),\n    TABLE (t AT (version => 1) PARTITION BY k ORDER BY k));\n	failing	unverified against real BigQuery: got ERROR: Syntax error: Expected ")" but got keyword AT [at 4:13] (want TODO(unverified): ERROR: Syntax error: Expected ")" but got keyword AT [at 4:13])
 tvf.test :: connection keyvalue;\n	passing	
 tvf.test :: model keyvalue;\n	passing	
 tvf.test :: select (select * from mytvf((SELECT Key))) from KeyValue\n	passing	
@@ -8956,13 +8998,18 @@ tvf.test :: select * from mytvf((select Key from KeyValue group by Key), (select
 tvf.test :: select * from mytvf((select Key from KeyValue group by Key), 1 + 2, 3 + 4)\n	passing	
 tvf.test :: select * from mytvf((select Key from KeyValue group by Key), 1, 2, 3)\n	passing	
 tvf.test :: select * from mytvf((select Key from KeyValue group by Key), descriptor(Key))\n	passing	
+tvf.test :: select * from mytvf((x -> x + 1))\n	passing	
 tvf.test :: select * from mytvf()\n	passing	
 tvf.test :: select * from mytvf(1 + 2, 3 + 4, 5 + 6)\n	passing	
 tvf.test :: select * from mytvf(1, 2, 3)\n	passing	
+tvf.test :: select * from mytvf(FUNCTION p, FUNCTION a.b.c)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got identifier "p" [at 1:30] (want QueryStatement [0-47] [select * from...UNCTION a.b.c)] ⏎   Query [0-47] [select * from...UNCTION…
+tvf.test :: select * from mytvf(FUNCTION)\n	passing	
+tvf.test :: select * from mytvf(TABLE t, x -> x + 1, (x, y) -> x + y, () -> 1)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got "->" [at 1:32] (want QueryStatement [0-66] [select * from..., () -> 1)] ⏎   Query [0-66] [select * from..., () -> 1)] ⏎     Sel…
 tvf.test :: select * from mytvf(descriptor(mycol))\n	passing	
 tvf.test :: select * from mytvf(descriptor(mycol, mycol2, mycol3))\n	passing	
 tvf.test :: select * from mytvf(keyvalue)\n	passing	
 tvf.test :: select * from mytvf(mytvf())\n	passing	
+tvf.test :: select * from mytvf(x -> x > 0, FUNCTION p, f => (x, y) -> x * y,\n                    g => FUNCTION q)\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected ")" but got "->" [at 1:23] (want QueryStatement [0-102] [select * from...FUNCTION q)] ⏎   Query [0-102] [select * from...FUNCTION q)] ⏎    …
 tvf.test :: select * from safe_cast(true, (select 1), (select 2))\n	passing	
 tvf.test :: select * from safe_cast(true, (select 1), (select 2))\ntablesample reservoir (100 rows) repeatable(10)\n	passing	
 tvf.test :: select * from safe_cast(true, (select 1), (select 2))\ntablesample\n	passing	
@@ -9370,7 +9417,10 @@ unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c)) \nWITH OFFSET t_alias;
 unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c)) t_alias\nWITH OFFSET ;\n :: {{t_alias,}}	passing	
 unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c)) t_alias\nWITH OFFSET AS t_alias;\n :: {{t_alias,AS t_alias}}	passing	
 unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c)) t_alias\nWITH OFFSET t_alias;\n :: {{t_alias,t_alias}}	passing	
-unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR SYSTEM TIME AS OF '2018-01-01';\n	passing	
+unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR SYSTEM TIME AS OF '2018-01-01';\n :: {{SYSTEM TIME}}	passing	
+unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR SYSTEM_TIME AS OF '2018-01-01';\n :: {{SYSTEM_TIME}}	passing	
+unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR TIMESTAMP AS OF '2018-01-01';\n :: {{TIMESTAMP}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword TIMESTAMP [at 4:5] (want ERROR: Syntax error: UNPIVOT and FOR TIMESTAMP AS OF may no…
+unpivot.test :: SELECT * FROM\nt\nUNPIVOT(a for b in (c))\nFOR VERSION AS OF '2018-01-01';\n :: {{VERSION}}	failing	wrong error (message and position): got ERROR: Syntax error: Expected SYSTEM_TIME or keyword SYSTEM but got keyword VERSION [at 4:5] (want ERROR: Syntax error: UNPIVOT and FOR VERSION AS OF may not be…
 unpivot.test :: SELECT * from MyTVF((SELECT * FROM t UNPIVOT(a for b in (c))));\n	passing	
 unpivot.test :: SELECT UNPIVOT;\n	passing	
 variable_declarations.test :: BEGIN\n  DECLARE x INT32;\n  SELECT x;\nEND\n	passing	
@@ -9414,6 +9464,14 @@ variable_declarations.test :: IF declare then\n  DECLARE x INT64;\nEND IF;\n	pas
 variable_declarations.test :: IF true THEN\n  DECLARE x INT32;\nEND IF;\n	passing	
 variable_declarations.test :: SELECT * from declare\n	passing	
 variable_declarations.test :: SELECT 5;\nDECLARE x INT32;\n	passing	
+versioning_clause_at.test :: SELECT * FROM t AS alias AT (version => 1);\n	passing	
+versioning_clause_at.test :: SELECT * FROM t AT ();\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Unexpected ")" [at 1:21])
+versioning_clause_at.test :: SELECT * FROM t AT (123);\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Unexpected integer literal "123" [at 1:21])
+versioning_clause_at.test :: SELECT * FROM t AT (other_property => (x) -> x);\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Expected ")" or "," but got "->" [at 1:43])
+versioning_clause_at.test :: SELECT * FROM t AT (ts_col);\n	failing	wrong error (message and position): got ERROR: Syntax error: Expected end of input but got keyword AT [at 1:17] (want ERROR: Syntax error: Expected => but got ")" [at 1:27])
+versioning_clause_at.test :: SELECT *\nFROM d.t AT (version => 123, timestamp => "2026-01-01", other_property => @p);\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected end of input but got keyword AT [at 2:10] (want QueryStatement [0-86] [SELECT * FROM...roperty => @p)] ⏎   Query [0-86] [SELECT * FROM...ro…
+versioning_clause_at.test :: SELECT *\nFROM t, t.arr AT (version => 1), UNNEST(t.arr) AT (version => 2);\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected end of input but got keyword AT [at 2:15] (want QueryStatement [0-73] [SELECT * FROM...version => 2)] ⏎   Query [0-73] [SELECT * FROM...ver…
+versioning_clause_at.test :: SELECT *\nFROM\n  t @{hint=foo} AT (version => 2) AS a WITH OFFSET AS off\n  FOR VERSION AS OF 3;\n	failing	tree expected, we errored: got ERROR: Syntax error: Expected end of input but got keyword AT [at 3:17] (want QueryStatement [0-93] [SELECT * FROM...ERSION AS OF 3] ⏎   Query [0-93] [SELECT * FROM...ER…
 whitespace.test :: SELECT\n              　1\n	passing	
 whitespace.test :: SELECT\n              　1x\n	passing	
 with.test :: ( WITH d AS ( SELECT 1 as x ) SELECT d.x as y FROM d )\n	passing	

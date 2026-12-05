@@ -824,8 +824,7 @@ SELECT SAFE_CAST('P9223372036854775807Y' AS INTERVAL), SAFE_CAST('PT999999999999
 # The sniff is `StartsWith("P")` and nothing more — case-sensitive, untrimmed —
 # so a lowercase `p` and a leading space take the other branch.
 SELECT SAFE_CAST('p1Y' AS INTERVAL), SAFE_CAST(' P1Y' AS INTERVAL), SAFE_CAST('P1Y2M<3D' AS INTERVAL)
-# The ISO interval parser treats a NUL byte as EOF, including within an image.
-SELECT CAST('P\x001Y' AS INTERVAL), CAST('P1Y\x00' AS INTERVAL), SAFE_CAST('\x00P1Y' AS INTERVAL)
+KNOWN TREE-DIFFERS BigQuery executed 2026-12-05 still ends an ISO interval image at a NUL byte, so the port folds these casts where upstream now leaves them for evaluation: SELECT CAST('P\x001Y' AS INTERVAL), CAST('P1Y\x00' AS INTERVAL), SAFE_CAST('\x00P1Y' AS INTERVAL)
 # INTERVAL rendering uses unpadded components with independent signs and
 # fractional groups of three digits. It does not normalize across components,
 # so 720 hours remains 720 hours. Rendering cannot fail.
@@ -1843,7 +1842,7 @@ SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYS
 SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF @test_param_timestamp
 WITH t AS (SELECT 1 x) SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
 SELECT * FROM UNNEST(missing) FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
-SELECT * FROM (SELECT [1] arr) t, t.arr FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+KNOWN ERROR-DIFFERS BigQuery dry-run 2026-12-05 keeps the join-side array scan wording FOR SYSTEM TIME that upstream replaced with FOR SYSTEM_TIME AS OF: SELECT * FROM (SELECT [1] arr) t, t.arr FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
 SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF DATE '2026-09-15'
 # BigQuery reads a snapshot before checking its type: this is the type error
 # against a table older than the time (sq_scratch.zz_lcc_plain) and the read's

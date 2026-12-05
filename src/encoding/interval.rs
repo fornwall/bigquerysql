@@ -913,7 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nul_byte_ends_an_iso8601_image_where_the_string_would_have() {
+    fn bigquery_ends_an_iso8601_interval_image_at_a_nul_byte() {
         assert_eq!(triple(parse("P\u{0}1Y")), Ok((0, 0, 0)));
         assert_eq!(triple(parse("P1Y\u{0}")), Ok((12, 0, 0)));
         assert_eq!(

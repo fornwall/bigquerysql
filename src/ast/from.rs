@@ -215,7 +215,7 @@ node! {
         ?for_system_time: Box<ForVersionClause>, ?pivot: Box<PivotOrUnpivot>,
         ..postfix: PostfixTableOperator,
     },
-    ForVersionClause { !expr: Expr },
+    ForVersionClause as "ForVersionClause(version_type=SYSTEM_TIME)" { !expr: Expr },
     TableSubquery {
         !query: Box<Query>, ?alias: Alias, ?pivot: Box<PivotOrUnpivot>,
         ..postfix: PostfixTableOperator, -is_lateral: bool,
