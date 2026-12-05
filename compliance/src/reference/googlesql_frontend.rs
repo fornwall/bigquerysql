@@ -1,11 +1,11 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-pub const EXE: &str = "googlesql-frontend";
+const EXE: &str = "googlesql-frontend";
 
 const ALL_RESERVABLE_KEYWORDS: &str = "\"allReservableKeywordsReserved\":true";
 
-pub const NO_FEATURES_PRESET: &str = "LANGUAGE_FEATURES_DEFAULT";
+const NO_FEATURES_PRESET: &str = "LANGUAGE_FEATURES_DEFAULT";
 
 pub const MULTIPLE_STATEMENT_SEPARATOR: &str = "\n\n";
 
@@ -294,7 +294,7 @@ fn bigquery_option_lists() -> Vec<(&'static str, Vec<String>)> {
     ]
 }
 
-pub fn bigquery_language_options(features: &[String]) -> String {
+fn bigquery_language_options(features: &[String]) -> String {
     let mut fields = vec![format!(
         "\"enabledLanguageFeatures\":{}",
         json::string_array(features.iter().map(String::as_str)),

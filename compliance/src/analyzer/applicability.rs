@@ -937,19 +937,19 @@ pub fn ddl_pseudo_columns_in_a_ctas_bigquery_lacks(evaluation: &Evaluation) -> O
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SentenceShape {
+enum SentenceShape {
     Prefix,
     Suffix,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModuleOnlyRefusal {
+struct ModuleOnlyRefusal {
     pub shape: SentenceShape,
     pub sentence: &'static str,
     pub upstream: &'static str,
 }
 
-pub const REFUSALS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE: &[ModuleOnlyRefusal] = &[
+const REFUSALS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE: &[ModuleOnlyRefusal] = &[
     ModuleOnlyRefusal {
         shape: SentenceShape::Prefix,
         sentence: "Statement not supported inside modules: ",
@@ -2138,7 +2138,7 @@ pub fn features_bigquery_lacks(case: &Case) -> Vec<LanguageFeature> {
         .collect()
 }
 
-pub fn features_bigquery_has_that_the_case_left_off(case: &Case) -> Vec<LanguageFeature> {
+fn features_bigquery_has_that_the_case_left_off(case: &Case) -> Vec<LanguageFeature> {
     crate::feature::enabled_features()
         .filter(|f| !case.config.features.contains(f))
         .collect()

@@ -156,7 +156,7 @@ pub fn golden_detail<'a, R: 'a>(
     ));
 }
 
-pub const MAX_REPORTED: usize = 20;
+const MAX_REPORTED: usize = 20;
 
 pub fn detail_limit(var: &str) -> usize {
     parse_detail_limit(std::env::var(var).ok().as_deref(), var)

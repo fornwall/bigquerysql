@@ -3180,13 +3180,13 @@ const ROUNDING_MODE_DESCRIPTOR_PATH: &str = "the descriptor path of the enum who
      also what leaves the dotted spelling with exactly one route — a descriptor pool — and \
      this catalog's is the sample catalog's doing";
 
-pub const SAMPLE_MODELS: &[&str] = &[
+const SAMPLE_MODELS: &[&str] = &[
     "OneDoubleModel",
     "OneDoubleOneStringModel",
     "OneDoubleTwoOutputModel",
 ];
 
-pub const SAMPLE_CONNECTIONS: &[&[&str]] = &[
+const SAMPLE_CONNECTIONS: &[&[&str]] = &[
     &["connection1"],
     &["connection2"],
     &["connection3"],

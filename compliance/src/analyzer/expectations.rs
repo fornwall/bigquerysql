@@ -11,7 +11,7 @@ fn path(relative: &str) -> PathBuf {
 
 pub const SYNTAX_ERROR_PREFIX: &str = "ERROR: Syntax error:";
 
-pub const SYNTAX_VERIFIED_PATH: &str = "data/analyzer/bigquery_syntax_verified.txt";
+const SYNTAX_VERIFIED_PATH: &str = "data/analyzer/bigquery_syntax_verified.txt";
 
 #[derive(Debug, Default)]
 pub struct SyntaxVerdicts {
@@ -29,7 +29,7 @@ pub fn recording_allows_syntax_evidence(recorded: &str) -> bool {
         )
 }
 
-pub fn is_a_syntax_override_candidate(case: &Case, evaluation: &Evaluation) -> bool {
+fn is_a_syntax_override_candidate(case: &Case, evaluation: &Evaluation) -> bool {
     matches!(
         evaluation.reason,
         Some(Reason::WrongError | Reason::WrongErrorMessage | Reason::WrongErrorPosition)

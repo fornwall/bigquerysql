@@ -4,7 +4,7 @@ pub mod format;
 
 const PIN: &str = "googlesql.pin";
 
-pub const CORPUS: &str = "googlesql/compliance/testdata";
+const CORPUS: &str = "googlesql/compliance/testdata";
 
 fn ancestors_find(suffix: &str) -> Option<PathBuf> {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

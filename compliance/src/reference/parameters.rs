@@ -119,7 +119,8 @@ pub fn declared() -> Vec<(&'static str, Type)> {
     ]
 }
 
-pub const UNMODELLED_PARAMETERS: &[(&str, &str)] = &[
+#[cfg(test)]
+const UNMODELLED_PARAMETERS: &[(&str, &str)] = &[
     (
         "test_param_proto",
         "PROTO `googlesql_test::KitchenSinkPB` (`analyzer_test_options.cc:252-254`)",

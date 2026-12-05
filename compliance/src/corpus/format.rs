@@ -81,7 +81,7 @@ pub fn strip_leading_comments<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
     &lines[start..]
 }
 
-pub fn strip_trailing_comments<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
+fn strip_trailing_comments<'a>(lines: &'a [&'a str]) -> &'a [&'a str] {
     let end = lines
         .iter()
         .rposition(|line| !line.is_empty() && !line.starts_with('#'))
@@ -98,7 +98,7 @@ pub fn unescape_line(line: &str) -> &str {
     }
 }
 
-pub fn directive_bodies(line: &str) -> Option<(Vec<&str>, &str)> {
+fn directive_bodies(line: &str) -> Option<(Vec<&str>, &str)> {
     let mut rest = line;
     let mut bodies = Vec::new();
     while let Some(open) = rest.strip_prefix('[') {
@@ -121,7 +121,7 @@ fn is_directive_name(body: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-pub fn substitution_text(s: &str) -> String {
+fn substitution_text(s: &str) -> String {
     if s == "<empty>" {
         String::new()
     } else {
@@ -463,12 +463,12 @@ pub fn next_alternation_group(outputs: &[Vec<&str>], from: usize) -> usize {
 const MAX_EXPANSIONS: usize = 8192;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Variant {
+struct Variant {
     pub text: String,
     pub substitution: Option<String>,
 }
 
-pub fn expand_alternations(input: &str) -> Vec<Variant> {
+fn expand_alternations(input: &str) -> Vec<Variant> {
     enum Seg<'a> {
         Lit(&'a str),
         Group(Vec<String>),

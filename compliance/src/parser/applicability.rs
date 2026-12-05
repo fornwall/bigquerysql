@@ -154,7 +154,7 @@ impl OverrideReason {
 
 pub const GENERIC_ENTITY_TYPES: &str = "supported_generic_entity_types";
 pub const GENERIC_SUB_ENTITY_TYPES: &str = "supported_generic_sub_entity_types";
-pub const MACRO_EXPANSION: &str = "macro expansion";
+const MACRO_EXPANSION: &str = "macro expansion";
 
 /// A recorded syntax error the live service words differently, keyed on the
 /// corpus file, the recording's opening and the measured reply's opening.

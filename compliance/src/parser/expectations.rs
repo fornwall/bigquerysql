@@ -22,17 +22,17 @@ pub const TREE_LEDGER_PATH: &str = concat!(
     "/data/parser/upstream_trees.txt"
 );
 
-pub const TODO_UNVERIFIED: &str = "TODO(unverified):";
+const TODO_UNVERIFIED: &str = "TODO(unverified):";
 
-pub const DIVERGES: &str = "DIVERGES(bigquery:";
+const DIVERGES: &str = "DIVERGES(bigquery:";
 
 pub const TREE_UNASKED: &str = "TODO(tree unasked):";
 
 pub const UNASKABLE: &str = "ACCEPTS(googlesql-frontend cannot be asked):";
 
-pub const TREE_DIVERGES: &str = "DIVERGES(googlesql-frontend:";
+const TREE_DIVERGES: &str = "DIVERGES(googlesql-frontend:";
 
-pub const SIBLING_DIVERGES: &str = "DIVERGES(upstream:";
+const SIBLING_DIVERGES: &str = "DIVERGES(upstream:";
 
 #[derive(Debug)]
 pub struct Override {
@@ -41,7 +41,7 @@ pub struct Override {
 }
 
 impl Override {
-    pub fn is_todo(&self) -> bool {
+    fn is_todo(&self) -> bool {
         self.output.starts_with("TODO(")
     }
 
@@ -49,7 +49,7 @@ impl Override {
         self.is_self_judged() && !self.tree_unasked()
     }
 
-    pub fn is_self_judged(&self) -> bool {
+    fn is_self_judged(&self) -> bool {
         ["TODO(", "DIVERGES(", "ACCEPTS("]
             .iter()
             .any(|marker| self.output.starts_with(marker))
@@ -664,7 +664,7 @@ pub fn askable_by_dry_run(case: &Case) -> bool {
         && matches!(case.mode, corpus::Mode::Statement | corpus::Mode::Script)
 }
 
-pub fn render_overrides(overrides: &BTreeMap<String, Override>) -> String {
+fn render_overrides(overrides: &BTreeMap<String, Override>) -> String {
     let mut contents = String::from(OVERRIDES_HEADER);
     for (key, expectation) in overrides.iter().filter(|(_, e)| e.is_committed_row()) {
         contents.push_str(&format!(

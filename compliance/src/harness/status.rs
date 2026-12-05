@@ -66,7 +66,7 @@ impl Row {
         }
     }
 
-    pub fn status_field(&self) -> String {
+    fn status_field(&self) -> String {
         if self.overridden {
             format!("{}(override)", self.status)
         } else {
@@ -89,7 +89,7 @@ pub const DECLINED: &str = "declined: ";
 /// instead of keeping a sentence about a disagreement that is no longer there.
 pub const MEASURED: &str = " || measured: ";
 
-pub fn argued_about(reason: &str) -> Option<&str> {
+fn argued_about(reason: &str) -> Option<&str> {
     reason
         .starts_with(DIVERGENCE)
         .then(|| reason.split_once(MEASURED).map_or("", |(_, tail)| tail))
@@ -99,7 +99,7 @@ fn argument_of(reason: &str) -> &str {
     reason.split_once(MEASURED).map_or(reason, |(head, _)| head)
 }
 
-pub fn is_authoritative(reason: &str) -> bool {
+fn is_authoritative(reason: &str) -> bool {
     reason.starts_with(NONDETERMINISTIC) || reason.starts_with(DECLINED)
 }
 

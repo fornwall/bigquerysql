@@ -78,7 +78,7 @@ fn configuration_bigquery_lacks(evaluation: &Evaluation) -> Option<String> {
     CHECKS.iter().find_map(|check| check(evaluation))
 }
 
-pub fn comparison_out_of_reach(case: &Case) -> Option<(Reason, String)> {
+fn comparison_out_of_reach(case: &Case) -> Option<(Reason, String)> {
     applicability::reserved_keyword_bigquery_lacks(case)
         .map(|why| (Reason::ReservedKeywordBigQueryLacks, why))
         .or_else(|| {
