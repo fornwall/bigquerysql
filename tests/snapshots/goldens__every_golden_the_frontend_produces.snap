@@ -2474,8 +2474,23 @@ ALTER RESERVATION IF EXISTS is not supported
 == analyze::entity::a_modifier_the_entity_lacks_is_refused_without_a_position :: ALTER BI_CAPACITY IF EXISTS `p.region-us.default` SET OPTIONS(size_gb=250)
 ALTER BI_CAPACITY does not support IF EXISTS
 
+== analyze::entity::a_modifier_the_entity_lacks_is_refused_without_a_position :: CREATE OR REPLACE RESERVATION admin_res_bare OPTIONS(slot_capacity=100)
+CREATE OR REPLACE RESERVATION is not supported
+
+== analyze::entity::a_modifier_the_entity_lacks_is_refused_without_a_position :: CREATE CAPACITY IF NOT EXISTS admin_cap_bare OPTIONS(slot_count=100)
+CREATE CAPACITY IF NOT EXISTS is not supported
+
 == analyze::entity::a_verb_the_entity_lacks_may_also_be_refused_without_a_position :: ALTER ASSIGNMENT `p.region-us.r.a` SET OPTIONS(assignee='projects/p')
 ALTER ASSIGNMENT is not supported
+
+== analyze::entity::a_verb_the_entity_lacks_may_also_be_refused_without_a_position :: ALTER ASSIGNMENT IF EXISTS admin_assign_bare SET OPTIONS(a='b')
+ALTER ASSIGNMENT is not supported
+
+== analyze::entity::a_positioned_refusal_answers_before_every_unpositioned_one :: ALTER RESERVATION IF EXISTS `p.region-us.r` RENAME TO x
+ERROR: ALTER RESERVATION only supports SET OPTIONS operation [at 1:45]
+
+== analyze::entity::a_positioned_refusal_answers_before_every_unpositioned_one :: CREATE BI_CAPACITY admin_bi_bare OPTIONS(size_gb=250)
+ERROR: CREATE BI_CAPACITY is not supported [at 1:1]
 
 == analyze::entity::the_whole_feature_refusal_outranks_every_other_unpositioned_rule :: CREATE OR REPLACE EXPLORE `p.region-us.e`
 EXPLORE DDL is not supported
@@ -2500,6 +2515,9 @@ Data policy name must be in the format: [<project_id>.]region-<location>.<data_p
 
 == analyze::entity::a_name_with_no_location_wants_the_shape_the_entity_spells :: ALTER BI_CAPACITY admin_bi_bare SET OPTIONS(size_gb=250)
 BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default
+
+== analyze::entity::a_name_with_no_location_wants_the_shape_the_entity_spells :: DROP RESERVATION admin_res_bare
+Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>
 
 == analyze::entity::a_non_constant_option_value_outranks_the_name_shape :: CREATE RESERVATION admin_res_bare OPTIONS(slot_capacity=(SELECT 100))
 Expected constant expression but found unsupported statement or clause; failed to evaluate 'slot_capacity' in Create Reservation OPTIONS
@@ -2994,6 +3012,9 @@ UndropStmt SCHEMA
     location := Literal(String("US")) [STRING]
 
 == analyze::namespace_ddl::the_two_or_replace_refusals_of_this_family_differ_in_position_and_in_rank :: CREATE OR REPLACE CONNECTION zz_bare_conn OPTIONS(connection_type = 'CLOUD_RESOURCE')
+CREATE OR REPLACE CONNECTION is not supported
+
+== analyze::namespace_ddl::the_two_or_replace_refusals_of_this_family_differ_in_position_and_in_rank :: CREATE OR REPLACE CONNECTION zz_bare_conn OPTIONS(connection_type = 'CLOUD_RESOURCE', connection_type = 'CLOUD_SQL')
 CREATE OR REPLACE CONNECTION is not supported
 
 == analyze::namespace_ddl::a_required_option_is_read_last_and_each_statement_names_it_differently :: CREATE EXTERNAL SCHEMA es OPTIONS(description = 'x')
