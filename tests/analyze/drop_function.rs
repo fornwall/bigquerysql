@@ -1,6 +1,4 @@
-use super::{
-    assert_upstream_replies, assert_upstream_replies_with_evidence, catalog, err, resolved,
-};
+use super::{assert_upstream_replies, catalog, err, resolved};
 use bigquerysql::Error;
 use bigquerysql::analyze;
 
@@ -64,58 +62,55 @@ fn the_argument_refusals_are_the_services_own_sentences_and_positions() {
 
 #[test]
 fn the_service_answers_each_refusal_at_the_same_column() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "DROP FUNCTION sq_scratch.f(abcdefgh STRING(10))",
-                "ERROR: Parameterized types are not supported in function arguments [at 1:43]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(abcdefgh STRING COLLATE 'und:ci')",
-                "ERROR: Type with collation name is not supported in function arguments [at 1:44]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(abcdefgh INT64 AS type_alias)",
-                "ERROR: Non-templated arguments in DROP FUNCTION do not support type aliases \
+    // the same statements were asked of bigquerytest-503519 on 2026-08-10 (dry runs), which
+    // answered each of these sentences at exactly this column — the sibling test above only fixes
+    // this port against itself, while these lines are the service's transcript. The `abcdefgh` rows
+    // are what tells the *parameter's* start from its *type's*: the service points every one of
+    // these at the type, so a one-letter argument name proves nothing about which it names
+    assert_upstream_replies(&[
+        (
+            "DROP FUNCTION sq_scratch.f(abcdefgh STRING(10))",
+            "ERROR: Parameterized types are not supported in function arguments [at 1:43]",
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(abcdefgh STRING COLLATE 'und:ci')",
+            "ERROR: Type with collation name is not supported in function arguments [at 1:44]",
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(abcdefgh INT64 AS type_alias)",
+            "ERROR: Non-templated arguments in DROP FUNCTION do not support type aliases \
                  [at 1:43]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(abcdefgh ANY TYPE)",
-                "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:37]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(INT64, abcdefgh ANY TYPE)",
-                "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:44]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(abcdefgh ANY STRING)",
-                "ERROR: Templated arguments with ANY STRING are not supported [at 1:37]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(abcdefgh ANY PROTO)",
-                "ERROR: Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(abcdefgh ANY TYPE)",
+            "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:37]",
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(INT64, abcdefgh ANY TYPE)",
+            "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:44]",
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(abcdefgh ANY STRING)",
+            "ERROR: Templated arguments with ANY STRING are not supported [at 1:37]",
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(abcdefgh ANY PROTO)",
+            "ERROR: Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
                  not supported yet [at 1:37]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(a ANY TYPE)",
-                "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:30]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(a ANY TYPE AS type_alias)",
-                "ERROR: Templated arguments with type aliases are not supported yet [at 1:39]",
-            ),
-            (
-                "DROP FUNCTION sq_scratch.f(ANY STRING)",
-                "ERROR: Templated arguments with ANY STRING are not supported [at 1:28]",
-            ),
-        ],
-        "the same statements were asked of bigquerytest-503519 on 2026-08-10 (dry runs), \
-         which answered each of these sentences at exactly this column — the sibling test \
-         above only fixes this port against itself, while these lines are the service's \
-         transcript. The `abcdefgh` rows are what tells the *parameter's* start from its \
-         *type's*: the service points every one of these at the type, so a one-letter \
-         argument name proves nothing about which it names",
-    );
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(a ANY TYPE)",
+            "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:30]",
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(a ANY TYPE AS type_alias)",
+            "ERROR: Templated arguments with type aliases are not supported yet [at 1:39]",
+        ),
+        (
+            "DROP FUNCTION sq_scratch.f(ANY STRING)",
+            "ERROR: Templated arguments with ANY STRING are not supported [at 1:28]",
+        ),
+    ]);
 }
 
 #[test]

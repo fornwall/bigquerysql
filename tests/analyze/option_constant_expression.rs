@@ -1,9 +1,7 @@
-use super::reply;
-use super::udf_stub::StubFunction;
 use super::{
-    ACCEPTED_OUTRIGHT, assert_replies_against, assert_service_replies,
-    assert_service_replies_with_evidence,
+    ACCEPTED_OUTRIGHT, assert_replies_against, assert_service_replies, udf_stub::StubFunction,
 };
+use bigquerysql::Error;
 use bigquerysql::{SimpleCatalog, Type, UserDefinedFunctionSignature};
 
 #[test]
@@ -598,6 +596,8 @@ fn user_defined_calls_are_refused_by_outer_identity_regardless_of_volatility() {
     let call = |function: &str| {
         format!("CREATE TABLE opt_udf (a INT64) OPTIONS(description = {function}())")
     };
+    // real BigQuery dry runs on 2026-08-28 refused deterministic and volatile UDFs by their outer
+    // call identity
     assert_replies_against(
         &catalog,
         &[
@@ -612,9 +612,7 @@ fn user_defined_calls_are_refused_by_outer_identity_regardless_of_volatility() {
                  'description' in table OPTIONS",
             ),
         ],
-        "real BigQuery dry runs on 2026-08-28 refused deterministic and volatile UDFs by their \
-         outer call identity",
-        reply::service,
+        Error::bigquery_string,
     );
 }
 
@@ -967,11 +965,9 @@ fn the_option_evaluator_refuses_each_measured_call() {
         .iter()
         .map(|(sql, reply)| (sql, reply.as_str()))
         .collect();
-    assert_service_replies_with_evidence(
-        &cases,
-        "dry runs 2026-10-21 against bigquerytest-503519 of `CREATE TABLE sq_scratch.zq_ovr_t \
-         (c STRING) OPTIONS(description = IF((<call>) IS NULL, 'a', 'b'))`",
-    );
+    // dry runs 2026-10-21 against bigquerytest-503519 of `CREATE TABLE sq_scratch.zq_ovr_t (c
+    // STRING) OPTIONS(description = IF((<call>) IS NULL, 'a', 'b'))`
+    assert_service_replies(&cases);
 }
 
 #[test]
@@ -980,56 +976,50 @@ fn a_collated_call_is_refused_after_every_call_refused_by_name() {
     let sql = |value: String| {
         format!("CREATE TABLE opt_collated (c STRING) OPTIONS(description = {value})")
     };
-    assert_service_replies_with_evidence(
-        &[
-            (
-                sql(format!(
-                    "IF({COLLATED} IS NULL, CAST(RAND() AS STRING), 'b')"
-                )),
-                "Found unsupported function call 'RAND'; failed to evaluate 'description' in \
+    // dry runs 2026-10-21 against bigquerytest-503519 with sq_scratch.zq_ovr_t: a call refused by
+    // name or a subquery anywhere in the value outranks a collated call, the innermost collated
+    // call answers and then the leftmost, and an IF branch that is never taken is still read
+    assert_service_replies(&[
+        (
+            sql(format!(
+                "IF({COLLATED} IS NULL, CAST(RAND() AS STRING), 'b')"
+            )),
+            "Found unsupported function call 'RAND'; failed to evaluate 'description' in \
                  table OPTIONS",
-            ),
-            (
-                sql(format!("IF({COLLATED} IS NULL, (SELECT 'x'), 'b')")),
-                "Expected constant expression but found unsupported statement or clause; failed \
+        ),
+        (
+            sql(format!("IF({COLLATED} IS NULL, (SELECT 'x'), 'b')")),
+            "Expected constant expression but found unsupported statement or clause; failed \
                  to evaluate 'description' in table OPTIONS",
-            ),
-            (
-                sql(format!(
-                    "CONCAT(NULLIF(COLLATE('a', 'und:ci'), 'b'), {COLLATED})"
-                )),
-                "Collation is not supported for function: nullif; failed to evaluate \
+        ),
+        (
+            sql(format!(
+                "CONCAT(NULLIF(COLLATE('a', 'und:ci'), 'b'), {COLLATED})"
+            )),
+            "Collation is not supported for function: nullif; failed to evaluate \
                  'description' in table OPTIONS",
-            ),
-            (
-                sql(format!("IF(FALSE, {COLLATED}, 'c')")),
-                "Collation is not supported for function: greatest; failed to evaluate \
+        ),
+        (
+            sql(format!("IF(FALSE, {COLLATED}, 'c')")),
+            "Collation is not supported for function: greatest; failed to evaluate \
                  'description' in table OPTIONS",
-            ),
-            (
-                sql("GREATEST(NULLIF(COLLATE('a', 'und:ci'), 'b'), 'c')".to_owned()),
-                "Collation is not supported for function: nullif; failed to evaluate \
+        ),
+        (
+            sql("GREATEST(NULLIF(COLLATE('a', 'und:ci'), 'b'), 'c')".to_owned()),
+            "Collation is not supported for function: nullif; failed to evaluate \
                  'description' in table OPTIONS",
-            ),
-            (
-                sql("NULLIF(GREATEST(COLLATE('a', 'und:ci'), 'b'), 'c')".to_owned()),
-                "Collation is not supported for function: greatest; failed to evaluate \
+        ),
+        (
+            sql("NULLIF(GREATEST(COLLATE('a', 'und:ci'), 'b'), 'c')".to_owned()),
+            "Collation is not supported for function: greatest; failed to evaluate \
                  'description' in table OPTIONS",
-            ),
-            (
-                sql(
-                    "IF((RANGE_BUCKET('a', [COLLATE('a', 'und:ci')])) IS NULL, 'a', 'b')"
-                        .to_owned(),
-                ),
-                "Found unsupported function call 'ARRAY[...]'; failed to evaluate 'description' \
+        ),
+        (
+            sql("IF((RANGE_BUCKET('a', [COLLATE('a', 'und:ci')])) IS NULL, 'a', 'b')".to_owned()),
+            "Found unsupported function call 'ARRAY[...]'; failed to evaluate 'description' \
                  in table OPTIONS",
-            ),
-        ],
-        "dry runs 2026-10-21 against bigquerytest-503519 with sq_scratch.zq_ovr_t: a call \
-         refused by name or a subquery anywhere in the value outranks a collated call, the \
-         innermost collated call answers and then the leftmost, and an IF branch that is never \
-         taken is still read",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -1066,43 +1056,39 @@ fn no_query_rule_reaches_an_option_value() {
                 .map(move |value| (site.replace("VALUE", value), ACCEPTED_OUTRIGHT))
         })
         .collect();
-    assert_service_replies_with_evidence(
-        &cases,
-        "dry runs 2026-10-21 against bigquerytest-503519, with sq_scratch.chf_base and its \
-         column i for KeyValue and Key, sq_scratch for the altered schema and sq_scratch.zq_ovr_* \
-         for each created object, accept every value at every site; a SELECT of each value is \
-         refused with the query rule's sentence",
-    );
+    // dry runs 2026-10-21 against bigquerytest-503519, with sq_scratch.chf_base and its column i
+    // for KeyValue and Key, sq_scratch for the altered schema and sq_scratch.zq_ovr_* for each
+    // created object, accept every value at every site; a SELECT of each value is refused with the
+    // query rule's sentence
+    assert_service_replies(&cases);
 }
 
 #[test]
 fn a_query_rule_still_answers_beside_an_option_value_it_skips() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE opt_value OPTIONS(description = \
+    // dry runs 2026-10-21 against bigquerytest-503519, with sq_scratch.zq_ovr_t for opt_value and
+    // sq_scratch.chf_base for KeyValue
+    assert_service_replies(&[
+        (
+            "CREATE TABLE opt_value OPTIONS(description = \
                  TO_HEX(KEYS.NEW_KEYSET('AEAD_AES_GCM_256'))) AS SELECT IF(ARRAY_INCLUDES([1], \
                  1), 'a', 'b') AS x",
-                "Found unsupported function call 'KEYS.NEW_KEYSET'; failed to evaluate \
+            "Found unsupported function call 'KEYS.NEW_KEYSET'; failed to evaluate \
                  'description' in table OPTIONS",
-            ),
-            (
-                "SELECT Key FROM KeyValue @{x = IF(ARRAY_INCLUDES([1], 1), 1, 2)}",
-                "Unexpected identifier \"x\"",
-            ),
-            (
-                "SELECT Key FROM KeyValue @{x = COLLATE('a', 'binary')}",
-                "Unexpected identifier \"x\"",
-            ),
-            (
-                "SELECT Key FROM KeyValue @{x = IF(STRUCT(1 AS a) IS DISTINCT FROM STRUCT(2 AS \
+        ),
+        (
+            "SELECT Key FROM KeyValue @{x = IF(ARRAY_INCLUDES([1], 1), 1, 2)}",
+            "Unexpected identifier \"x\"",
+        ),
+        (
+            "SELECT Key FROM KeyValue @{x = COLLATE('a', 'binary')}",
+            "Unexpected identifier \"x\"",
+        ),
+        (
+            "SELECT Key FROM KeyValue @{x = IF(STRUCT(1 AS a) IS DISTINCT FROM STRUCT(2 AS \
                  a), 1, 2)}",
-                "Unexpected identifier \"x\"",
-            ),
-        ],
-        "dry runs 2026-10-21 against bigquerytest-503519, with sq_scratch.zq_ovr_t for \
-         opt_value and sq_scratch.chf_base for KeyValue",
-    );
+            "Unexpected identifier \"x\"",
+        ),
+    ]);
 }
 
 #[test]
@@ -1116,23 +1102,21 @@ fn an_added_columns_keyset_answers_in_written_order_against_a_rounding_mode() {
         "'NOPE' is not a valid value; failed to set 'rounding_mode' in OPTIONS for field zq_r";
     const COMPUTED_NOPE: &str =
         "ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('NO', 'PE'))";
-    assert_service_replies_with_evidence(
-        &[
-            (
-                format!("ALTER TABLE KeyValue {KEYSET}, {NOPE}"),
-                KEYSET_REFUSED,
-            ),
-            (
-                format!("ALTER TABLE KeyValue {NOPE}, {KEYSET}"),
-                NOPE_REFUSED,
-            ),
-            (
-                format!("ALTER TABLE KeyValue {KEYSET}, {COMPUTED_NOPE}"),
-                KEYSET_REFUSED,
-            ),
-        ],
-        "dry runs 2026-10-21 against bigquerytest-503519:sq_scratch.chf_base",
-    );
+    // dry runs 2026-10-21 against bigquerytest-503519:sq_scratch.chf_base
+    assert_service_replies(&[
+        (
+            format!("ALTER TABLE KeyValue {KEYSET}, {NOPE}"),
+            KEYSET_REFUSED,
+        ),
+        (
+            format!("ALTER TABLE KeyValue {NOPE}, {KEYSET}"),
+            NOPE_REFUSED,
+        ),
+        (
+            format!("ALTER TABLE KeyValue {KEYSET}, {COMPUTED_NOPE}"),
+            KEYSET_REFUSED,
+        ),
+    ]);
 }
 
 #[test]
@@ -1144,81 +1128,76 @@ fn an_alias_spelling_is_refused_where_a_collated_call_is() {
                    table OPTIONS";
     let greatest = "Collation is not supported for function: greatest; failed to evaluate \
                     'description' in table OPTIONS";
-    assert_service_replies_with_evidence(
-        &[
-            (
-                sql("CONCAT(CAST(CEILING(1.5) AS STRING), CAST(RAND() AS STRING))"),
-                "Found unsupported function call 'RAND'; failed to evaluate 'description' in \
+    // dry runs 2026-10-21 against bigquerytest-503519 with sq_scratch.zq_ovr_t: an alias spelling
+    // answers after every call refused by name or clause, innermost first and then leftmost among
+    // alias spellings and collated calls alike, and the canonical spelling is evaluated
+    assert_service_replies(&[
+        (
+            sql("CONCAT(CAST(CEILING(1.5) AS STRING), CAST(RAND() AS STRING))"),
+            "Found unsupported function call 'RAND'; failed to evaluate 'description' in \
                  table OPTIONS",
-            ),
-            (
-                sql("IF(CEILING(1.5) = 2, (SELECT 'a'), 'b')"),
-                "Expected constant expression but found unsupported statement or clause; failed \
+        ),
+        (
+            sql("IF(CEILING(1.5) = 2, (SELECT 'a'), 'b')"),
+            "Expected constant expression but found unsupported statement or clause; failed \
                  to evaluate 'description' in table OPTIONS",
-            ),
-            (
-                sql(&format!("CONCAT({COLLATED}, CAST(CEILING(1.5) AS STRING))")),
-                greatest,
-            ),
-            (
-                sql(&format!("CONCAT(CAST(CEILING(1.5) AS STRING), {COLLATED})")),
-                ceiling,
-            ),
-            (sql("CAST(POWER(CEILING(1.5), 2) AS STRING)"), ceiling),
-            (sql("IF(FALSE, CAST(CEILING(1.5) AS STRING), 'c')"), ceiling),
-            (
-                sql("GREATEST(SUBSTRING(COLLATE('a', 'und:ci'), 1), 'b')"),
-                "Unsupported built-in function: substring; failed to evaluate 'description' in \
+        ),
+        (
+            sql(&format!("CONCAT({COLLATED}, CAST(CEILING(1.5) AS STRING))")),
+            greatest,
+        ),
+        (
+            sql(&format!("CONCAT(CAST(CEILING(1.5) AS STRING), {COLLATED})")),
+            ceiling,
+        ),
+        (sql("CAST(POWER(CEILING(1.5), 2) AS STRING)"), ceiling),
+        (sql("IF(FALSE, CAST(CEILING(1.5) AS STRING), 'c')"), ceiling),
+        (
+            sql("GREATEST(SUBSTRING(COLLATE('a', 'und:ci'), 1), 'b')"),
+            "Unsupported built-in function: substring; failed to evaluate 'description' in \
                  table OPTIONS",
-            ),
-            (
-                sql("SUBSTRING(GREATEST(COLLATE('a', 'und:ci'), 'b'), 1)"),
-                greatest,
-            ),
-            (sql("CAST(CEIL(1.5) AS STRING)"), ACCEPTED_OUTRIGHT),
-        ],
-        "dry runs 2026-10-21 against bigquerytest-503519 with sq_scratch.zq_ovr_t: an alias \
-         spelling answers after every call refused by name or clause, innermost first and then \
-         leftmost among alias spellings and collated calls alike, and the canonical spelling \
-         is evaluated",
-    );
+        ),
+        (
+            sql("SUBSTRING(GREATEST(COLLATE('a', 'und:ci'), 'b'), 1)"),
+            greatest,
+        ),
+        (sql("CAST(CEIL(1.5) AS STRING)"), ACCEPTED_OUTRIGHT),
+    ]);
 }
 
 #[test]
 fn every_alter_column_option_is_read_for_constness() {
     let sql =
         |options: &str| format!("ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS({options})");
-    assert_service_replies_with_evidence(
-        &[
-            (
-                sql("rounding_mode = IF(LPAD('a', 1) = 'a', 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN')"),
-                "Found unsupported function call 'LPAD'; failed to evaluate 'rounding_mode' in \
+    // dry runs 2026-10-21 against bigquerytest-503519:sq_scratch.chf_base, its column i standing
+    // for Key
+    assert_service_replies(&[
+        (
+            sql("rounding_mode = IF(LPAD('a', 1) = 'a', 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN')"),
+            "Found unsupported function call 'LPAD'; failed to evaluate 'rounding_mode' in \
                  ALTER COLUMN options",
-            ),
-            (
-                sql("rounding_mode = CONCAT('ROUND_HALF_', 'EVEN'), description = LPAD('a', 3)"),
-                "Found unsupported function call 'LPAD'; failed to evaluate 'description' in \
+        ),
+        (
+            sql("rounding_mode = CONCAT('ROUND_HALF_', 'EVEN'), description = LPAD('a', 3)"),
+            "Found unsupported function call 'LPAD'; failed to evaluate 'description' in \
                  ALTER COLUMN options",
-            ),
-            (
-                sql("description = LPAD('a', 3), rounding_mode = CAST(RAND() AS STRING)"),
-                "Found unsupported function call 'LPAD'; failed to evaluate 'description' in \
+        ),
+        (
+            sql("description = LPAD('a', 3), rounding_mode = CAST(RAND() AS STRING)"),
+            "Found unsupported function call 'LPAD'; failed to evaluate 'description' in \
                  ALTER COLUMN options",
-            ),
-            (
-                sql("rounding_mode = IF(CEILING(1.5) = 2, 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN')"),
-                "Unsupported built-in function: ceiling; failed to evaluate 'rounding_mode' in \
+        ),
+        (
+            sql("rounding_mode = IF(CEILING(1.5) = 2, 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN')"),
+            "Unsupported built-in function: ceiling; failed to evaluate 'rounding_mode' in \
                  ALTER COLUMN options",
-            ),
-            (
-                sql(
-                    "rounding_mode = IF(ARRAY_INCLUDES([1], 1), 'ROUND_HALF_EVEN', \
+        ),
+        (
+            sql(
+                "rounding_mode = IF(ARRAY_INCLUDES([1], 1), 'ROUND_HALF_EVEN', \
                      'ROUND_HALF_EVEN')",
-                ),
-                ACCEPTED_OUTRIGHT,
             ),
-        ],
-        "dry runs 2026-10-21 against bigquerytest-503519:sq_scratch.chf_base, its column i \
-         standing for Key",
-    );
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }

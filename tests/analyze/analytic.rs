@@ -1,7 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_resolves,
-    assert_service_replies_with_evidence, assert_unsupported, assert_upstream_replies, catalog,
-    err, resolved,
+    ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_resolves, assert_service_replies,
+    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::DeprecationKind;
 use bigquerysql::analyze;
@@ -759,7 +758,9 @@ fn is_first_does_not_assume_a_value_for_an_unbound_parameter() {
 #[test]
 fn the_is_first_and_is_last_gates_are_the_live_services() {
     #[rustfmt::skip]
-    assert_service_replies_with_evidence(
+    // dry runs on bigquerytest-503519 through scripts/bq_oracle.py, 2026-08-10; count refusals
+    // remeasured on 2026-10-24
+    assert_service_replies(
         &[
             (
                 "SELECT x, IS_FIRST(2) OVER (ORDER BY x) AS f FROM UNNEST([1,2,3]) AS x",
@@ -874,7 +875,5 @@ fn the_is_first_and_is_last_gates_are_the_live_services() {
                 "Analytic function not allowed in WHERE clause at [1:49]",
             ),
         ],
-        "dry runs on bigquerytest-503519 through scripts/bq_oracle.py, \
-         2026-08-10; count refusals remeasured on 2026-10-24",
     );
 }

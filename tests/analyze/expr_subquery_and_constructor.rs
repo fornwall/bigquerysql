@@ -1,6 +1,6 @@
 use super::{
     assert_analysis_error, assert_resolved_contains, assert_unsupported, assert_upstream_replies,
-    assert_upstream_replies_with_evidence, err, resolved,
+    err, resolved,
 };
 
 #[test]
@@ -88,45 +88,43 @@ fn an_undeclared_query_parameter_is_an_analysis_error() {
 
 #[test]
 fn a_nested_unpack_is_refused_at_the_unpack_without_the_parse_tree_dump() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT ABS(**COLUMNS(['a'])) FROM (SELECT 1 AS a)",
-                "ERROR: Unhandled expression for node kind UnpackExpression [at 1:12]",
-            ),
-            (
-                "SELECT 1 + **COLUMNS(['a']) FROM (SELECT 1 AS a)",
-                "ERROR: Unhandled expression for node kind UnpackExpression [at 1:12]",
-            ),
-            (
-                "SELECT a FROM (SELECT 1 AS a) WHERE **COLUMNS(['a'])",
-                "ERROR: Unhandled expression for node kind UnpackExpression [at 1:37]",
-            ),
-            (
-                "SELECT a FROM (SELECT 1 AS a) ORDER BY **COLUMNS(['a'])",
-                "ERROR: Unhandled expression for node kind UnpackExpression [at 1:40]",
-            ),
-            (
-                "SELECT a FROM (SELECT 1 AS a) GROUP BY ABS(**COLUMNS(['a']))",
-                "ERROR: Unhandled expression for node kind UnpackExpression [at 1:44]",
-            ),
-            (
-                "SELECT * FROM UNNEST(**COLUMNS(['a']))",
-                "ERROR: Unhandled expression for node kind UnpackExpression [at 1:22]",
-            ),
-            (
-                "FROM (SELECT 1 AS a) |> SET a = **COLUMNS(['a'])",
-                "ERROR: Unhandled expression for node kind UnpackExpression [at 1:33]",
-            ),
-            (
-                "SELECT nosuch + **COLUMNS(['a']) FROM (SELECT 1 AS a)",
-                "ERROR: Unrecognized name: nosuch [at 1:8]",
-            ),
-        ],
-        "real_bigquery on 2026-11-08 answers each nested unpack with `Unhandled expression for \
-         node kind UnpackExpression:`, a dump of the unpack's parse tree, and the position of \
-         the `**`; this port renders the phrase without the dump",
-    );
+    // real_bigquery on 2026-11-08 answers each nested unpack with `Unhandled expression for node
+    // kind UnpackExpression:`, a dump of the unpack's parse tree, and the position of the `**`;
+    // this port renders the phrase without the dump
+    assert_upstream_replies(&[
+        (
+            "SELECT ABS(**COLUMNS(['a'])) FROM (SELECT 1 AS a)",
+            "ERROR: Unhandled expression for node kind UnpackExpression [at 1:12]",
+        ),
+        (
+            "SELECT 1 + **COLUMNS(['a']) FROM (SELECT 1 AS a)",
+            "ERROR: Unhandled expression for node kind UnpackExpression [at 1:12]",
+        ),
+        (
+            "SELECT a FROM (SELECT 1 AS a) WHERE **COLUMNS(['a'])",
+            "ERROR: Unhandled expression for node kind UnpackExpression [at 1:37]",
+        ),
+        (
+            "SELECT a FROM (SELECT 1 AS a) ORDER BY **COLUMNS(['a'])",
+            "ERROR: Unhandled expression for node kind UnpackExpression [at 1:40]",
+        ),
+        (
+            "SELECT a FROM (SELECT 1 AS a) GROUP BY ABS(**COLUMNS(['a']))",
+            "ERROR: Unhandled expression for node kind UnpackExpression [at 1:44]",
+        ),
+        (
+            "SELECT * FROM UNNEST(**COLUMNS(['a']))",
+            "ERROR: Unhandled expression for node kind UnpackExpression [at 1:22]",
+        ),
+        (
+            "FROM (SELECT 1 AS a) |> SET a = **COLUMNS(['a'])",
+            "ERROR: Unhandled expression for node kind UnpackExpression [at 1:33]",
+        ),
+        (
+            "SELECT nosuch + **COLUMNS(['a']) FROM (SELECT 1 AS a)",
+            "ERROR: Unrecognized name: nosuch [at 1:8]",
+        ),
+    ]);
 }
 
 #[test]

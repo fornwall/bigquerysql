@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_messages, assert_resolves, assert_service_replies,
-    assert_service_replies_with_evidence, assert_upstream_replies, catalog, err, resolved,
+    assert_analysis_messages, assert_resolves, assert_service_replies, assert_upstream_replies,
+    catalog, err, resolved,
 };
 use bigquerysql::AnalysisKind;
 use bigquerysql::analyze;
@@ -97,21 +97,19 @@ fn identifier_comparison_folds_ascii_only_the_way_the_service_does() {
         ),
     ]);
 
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE t1 (`Ô` INT64, `ô` INT64)",
-                "Field ô already exists in schema",
-            ),
-            (
-                "CREATE TABLE t1 (`Ôa` INT64, `ôa` INT64)",
-                "Field ôa already exists in schema",
-            ),
-        ],
-        "the analyzer's positioned duplicate-column rule folds ASCII only and passes the pair, \
-         and the stored schema's own rule, folding Unicode case, refuses it unpositioned (a dry \
-         run of `CREATE TABLE sq_scratch.b_cl_probe (`Ô` INT64, `ô` INT64)`)",
-    );
+    // the analyzer's positioned duplicate-column rule folds ASCII only and passes the pair, and the
+    // stored schema's own rule, folding Unicode case, refuses it unpositioned (a dry run of `CREATE
+    // TABLE sq_scratch.b_cl_probe (`Ô` INT64, `ô` INT64)`)
+    assert_service_replies(&[
+        (
+            "CREATE TABLE t1 (`Ô` INT64, `ô` INT64)",
+            "Field ô already exists in schema",
+        ),
+        (
+            "CREATE TABLE t1 (`Ôa` INT64, `ôa` INT64)",
+            "Field ôa already exists in schema",
+        ),
+    ]);
     assert_resolves(&[
         "SELECT 1 AS `Ô`, 2 AS `ô`",
         "WITH t AS (SELECT 1 AS `Ô`) SELECT `Ô` FROM t",
@@ -385,22 +383,19 @@ fn parentheses_turn_a_bare_option_value_from_a_string_into_an_expression() {
 
 #[test]
 fn an_option_value_names_its_clause_the_way_upstream_spells_it() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(COUNT(*) AS STRING))",
-                "Aggregate function COUNT(*) not allowed in option at [1:61]",
-            ),
-            (
-                "ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = \
+    // the clause word is `option` in lower case (`hint` for a hint), not `OPTIONS`. The service
+    // answered exactly these two sentences (dry runs 2026-07-31 against bigquerytest-503519). For
+    assert_service_replies(&[
+        (
+            "ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(COUNT(*) AS STRING))",
+            "Aggregate function COUNT(*) not allowed in option at [1:61]",
+        ),
+        (
+            "ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = \
                  CAST(ROW_NUMBER() OVER () AS STRING))",
-                "Analytic function not allowed in option at [1:61]",
-            ),
-        ],
-        "the clause word is `option` in lower case (`hint` for a hint), not `OPTIONS`. \
-         The service answered exactly these two sentences (dry runs 2026-07-31 against \
-         bigquerytest-503519). For",
-    );
+            "Analytic function not allowed in option at [1:61]",
+        ),
+    ]);
 }
 
 #[test]

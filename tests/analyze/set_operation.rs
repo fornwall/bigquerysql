@@ -1,6 +1,5 @@
 use super::{
-    assert_service_replies_with_evidence, assert_unsupported, assert_upstream_replies, catalog,
-    resolved,
+    assert_service_replies, assert_unsupported, assert_upstream_replies, catalog, resolved,
 };
 use bigquerysql::analyze;
 use bigquerysql::resolved as r;
@@ -195,20 +194,18 @@ fn corresponding_unpack_lists_remain_unported() {
 
 #[test]
 fn select_as_a_type_name_is_refused_where_the_type_is_not_a_struct() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT AS MyProto x FROM t",
-                "Type not found: MyProto at [1:11]",
-            ),
-            (
-                "SELECT AS INT64 x FROM t",
-                "SELECT AS TypeName can only be used for type STRUCT at [1:11]",
-            ),
-        ],
-        "both sentences are the live service's, dry-run 2026-07-31: \
-         `SELECT AS TestStruct 1 AS key` and `SELECT AS int64 1`",
-    );
+    // both sentences are the live service's, dry-run 2026-07-31: `SELECT AS TestStruct 1 AS key`
+    // and `SELECT AS int64 1`
+    assert_service_replies(&[
+        (
+            "SELECT AS MyProto x FROM t",
+            "Type not found: MyProto at [1:11]",
+        ),
+        (
+            "SELECT AS INT64 x FROM t",
+            "SELECT AS TypeName can only be used for type STRUCT at [1:11]",
+        ),
+    ]);
 }
 
 #[test]

@@ -1,7 +1,5 @@
-use super::{
-    analyzed, assert_service_replies, assert_service_replies_with_evidence, assert_well_formed,
-    catalog,
-};
+use super::{analyzed, assert_service_replies, assert_well_formed, catalog};
+use bigquerysql::Error;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
     AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleTable, Type, analyze_with,
@@ -30,6 +28,8 @@ fn routine_snapshot_preflight_respects_cte_and_array_scope_before_catalog_lookup
             vec![Column::new("x", Type::Int64)],
         ))
         .with_table(SimpleTable::new("tab", vec![Column::new("x", Type::Int64)]));
+    // BigQuery dry runs on 2026-09-16; unqualified lcc_plain used default dataset sq_scratch.
+    // Matching catalog tables must not override lexical CTE, array-alias, or TABLE-argument scope.
     super::assert_replies_against(
         &catalog,
         &[
@@ -74,8 +74,7 @@ fn routine_snapshot_preflight_respects_cte_and_array_scope_before_catalog_lookup
                 "Query parameter 'Missing' not found at [1:121]",
             ),
         ],
-        "BigQuery dry runs on 2026-09-16; unqualified lcc_plain used default dataset sq_scratch. Matching catalog tables must not override lexical CTE, array-alias, or TABLE-argument scope.",
-        bigquerysql::Error::bigquery_string,
+        Error::bigquery_string,
     );
 }
 
@@ -178,141 +177,132 @@ fn snapshots_require_declared_timestamp_parameters() {
 
 #[test]
 fn a_query_snapshot_no_catalog_evaluates_answers_the_next_rule_in_the_services_order() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT('bad','date')",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST('x' AS DATE)",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]",
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST('x' AS DATETIME)",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME \
+    // declared divergences of a catalog that does not read table snapshots, dry runs on
+    // bigquerytest-503519, 2026-09-17, over `sq_scratch.zz_lcc_plain`. The service evaluates the
+    // snapshot expression first and answers `Invalid timestamp: 'baddate'` (carried under the cast
+    // rule's own `... cannot be evaluated to a valid TIMESTAMP value:` prefix), `Invalid date:
+    // 'x'`, `Invalid datetime string "x"`, `division by zero: 1 / 0` twice, `'FOR SYSTEM_TIME AS
+    // OF' expression for table 'sq_scratch.zz_lcc_plain' is NULL.` and `Invalid timestamp: 'x'`.
+    // Evaluating is the catalog's `read_table_snapshot`, which smallquery-engine answers and the
+    // frontend's own catalogs do not, so the frontend alone answers the rule the service would
+    // reach next; the CLONE path answers the same way for the same spellings. Only `CURRENT_DATE()`
+    // under a select-list name error and `CONCAT('2026-', '09-15')` are not evaluation failures at
+    // all -- those two are the service's own answer while their values are inside the table's
+    // window, and the second is a STRING the service still refuses for its type. `CAST('x' AS
+    // TIMESTAMP)` is the one row the frontend alone accepts
+    assert_service_replies(&[
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT('bad','date')",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST('x' AS DATE)",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]",
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST('x' AS DATETIME)",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME \
                  at [1:39]",
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT(CAST(1/0 AS STRING),'')",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF DATE_FROM_UNIX_DATE(CAST(1/0 AS INT64))",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]",
-            ),
-            (
-                "SELECT missing FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:45]",
-            ),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF IF(TRUE, NULL, NULL)",
-                INT64,
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST('x' AS TIMESTAMP)",
-                super::ACCEPTED_OUTRIGHT,
-            ),
-        ],
-        "declared divergences of a catalog that does not read table snapshots, dry runs on \
-         bigquerytest-503519, 2026-09-17, over `sq_scratch.zz_lcc_plain`. The service \
-         evaluates the snapshot expression first and answers `Invalid timestamp: 'baddate'` \
-         (carried under the cast rule's own `... cannot be evaluated to a valid TIMESTAMP \
-         value:` prefix), `Invalid date: 'x'`, `Invalid datetime string \"x\"`, `division by \
-         zero: 1 / 0` twice, `'FOR SYSTEM_TIME AS OF' expression for table \
-         'sq_scratch.zz_lcc_plain' is NULL.` and `Invalid timestamp: 'x'`. Evaluating is the \
-         catalog's `read_table_snapshot`, which smallquery-engine answers and the frontend's \
-         own catalogs do not, so the frontend alone answers the rule the service would reach \
-         next; the CLONE path answers the same way for the same spellings. Only \
-         `CURRENT_DATE()` under a select-list name error and `CONCAT('2026-', '09-15')` are \
-         not evaluation failures at all -- those two are the service's own answer while their \
-         values are inside the table's window, and the second is a STRING the service still \
-         refuses for its type. `CAST('x' AS TIMESTAMP)` is the one row the frontend alone \
-         accepts",
-    );
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT(CAST(1/0 AS STRING),'')",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF DATE_FROM_UNIX_DATE(CAST(1/0 AS INT64))",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]",
+        ),
+        (
+            "SELECT missing FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:45]",
+        ),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF IF(TRUE, NULL, NULL)",
+            INT64,
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST('x' AS TIMESTAMP)",
+            super::ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 #[test]
 fn a_query_snapshot_that_is_a_null_literal_is_refused_with_the_services_null_sentence() {
-    assert_service_replies_with_evidence(
-        &[
-            ("SELECT x FROM t FOR SYSTEM_TIME AS OF NULL", NULL),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)",
-                NULL,
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS STRING)",
-                NULL,
-            ),
-            (
-                "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS TIMESTAMP)",
-                NULL,
-            ),
-        ],
-        "dry runs on bigquerytest-503519, 2026-09-17, over `sq_scratch.zz_lcc_plain`: each of \
-         the four answers `'FOR SYSTEM_TIME AS OF' expression for table \
-         'sq_scratch.zz_lcc_plain' is NULL.` on a query and on a CLONE alike, so the NULL rule \
-         outranks the cast rule that `CAST(NULL AS INT64)` would otherwise reach and the \
-         acceptance that `CAST(NULL AS TIMESTAMP)` would otherwise reach",
-    );
+    // dry runs on bigquerytest-503519, 2026-09-17, over `sq_scratch.zz_lcc_plain`: each of the four
+    // answers `'FOR SYSTEM_TIME AS OF' expression for table 'sq_scratch.zz_lcc_plain' is NULL.` on
+    // a query and on a CLONE alike, so the NULL rule outranks the cast rule that `CAST(NULL AS
+    // INT64)` would otherwise reach and the acceptance that `CAST(NULL AS TIMESTAMP)` would
+    // otherwise reach
+    assert_service_replies(&[
+        ("SELECT x FROM t FOR SYSTEM_TIME AS OF NULL", NULL),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)",
+            NULL,
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS STRING)",
+            NULL,
+        ),
+        (
+            "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS TIMESTAMP)",
+            NULL,
+        ),
+    ]);
 }
 
 #[test]
 fn a_query_snapshot_reads_the_cast_it_lacks_before_its_literalness_as_a_table_snapshot_does() {
-    assert_service_replies_with_evidence(
-        &[
-            ("SELECT * FROM t FOR SYSTEM_TIME AS OF 1", INT64),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)",
-                INT64,
-            ),
-            ("SELECT * FROM t FOR SYSTEM_TIME AS OF 1+1", INT64),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)",
-                FLOAT64,
-            ),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, NUMERIC '1', NUMERIC '2')",
-                NUMERIC,
-            ),
-            ("SELECT * FROM t FOR SYSTEM_TIME AS OF TRUE", BOOL),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, TRUE, FALSE)",
-                BOOL,
-            ),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF DATE '2026-09-16'",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]",
-            ),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF DATETIME '2026-09-16'",
-                "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME \
+    // dry runs on bigquerytest-503519, 2026-09-17, over `sq_scratch.zz_lcc_plain`. A query's own
+    // snapshot answers the same sentence a CLONE or COPY snapshot answers for every one of these
+    // spellings, so the two table paths read the missing cast in the same place: before
+    // literalness, which is why a non-literal INT64, FLOAT64, NUMERIC or BOOL takes the cast branch
+    // a literal takes. UNDROP SCHEMA reads none of it -- every non-TIMESTAMP spelling measured on
+    // it, literal or not, answers the positioned type sentence, so the cast rule is the two table
+    // paths' alone and is not split on literalness on any of the three
+    assert_service_replies(&[
+        ("SELECT * FROM t FOR SYSTEM_TIME AS OF 1", INT64),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)",
+            INT64,
+        ),
+        ("SELECT * FROM t FOR SYSTEM_TIME AS OF 1+1", INT64),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)",
+            FLOAT64,
+        ),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, NUMERIC '1', NUMERIC '2')",
+            NUMERIC,
+        ),
+        ("SELECT * FROM t FOR SYSTEM_TIME AS OF TRUE", BOOL),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, TRUE, FALSE)",
+            BOOL,
+        ),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF DATE '2026-09-16'",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:39]",
+        ),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF DATETIME '2026-09-16'",
+            "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME \
                  at [1:39]",
-            ),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF '2026-09-16'",
-                super::ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT * FROM t FOR SYSTEM_TIME AS OF \
+        ),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF '2026-09-16'",
+            super::ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT * FROM t FOR SYSTEM_TIME AS OF \
                  IF(TRUE, CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP())",
-                super::ACCEPTED_OUTRIGHT,
-            ),
-        ],
-        "dry runs on bigquerytest-503519, 2026-09-17, over `sq_scratch.zz_lcc_plain`. A query's \
-         own snapshot answers the same sentence a CLONE or COPY snapshot answers for every one \
-         of these spellings, so the two table paths read the missing cast in the same place: \
-         before literalness, which is why a non-literal INT64, FLOAT64, NUMERIC or BOOL takes \
-         the cast branch a literal takes. UNDROP SCHEMA reads none of it -- every non-TIMESTAMP \
-         spelling measured on it, literal or not, answers the positioned type sentence, so the \
-         cast rule is the two table paths' alone and is not split on literalness on any of the \
-         three",
-    );
+            super::ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 #[test]
@@ -573,6 +563,8 @@ fn a_catalog_reads_a_table_snapshot_before_the_type_rule_and_the_missing_cast() 
     );
 
     let evaluated = SnapshotReadingCatalog::answering(Ok(TableSnapshotReading::Evaluated));
+    // a catalog that evaluated the snapshot leaves the NULL rule to itself, so the front end
+    // answers only the missing cast and the type rule after it
     super::assert_replies_against(
         &evaluated,
         &[
@@ -587,12 +579,12 @@ fn a_catalog_reads_a_table_snapshot_before_the_type_rule_and_the_missing_cast() 
                 super::ACCEPTED_OUTRIGHT,
             ),
         ],
-        "a catalog that evaluated the snapshot leaves the NULL rule to itself, so the front end \
-         answers only the missing cast and the type rule after it",
-        bigquerysql::Error::bigquery_string,
+        Error::bigquery_string,
     );
 
     let missing = SnapshotReadingCatalog::answering(Err(CatalogError::NotFound));
+    // a catalog that evaluated the snapshot but found no table leaves the lookup to the scan, after
+    // the missing cast and the type rule
     super::assert_replies_against(
         &missing,
         &[
@@ -610,8 +602,6 @@ fn a_catalog_reads_a_table_snapshot_before_the_type_rule_and_the_missing_cast() 
                  TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP",
             ),
         ],
-        "a catalog that evaluated the snapshot but found no table leaves the lookup to the \
-         scan, after the missing cast and the type rule",
-        bigquerysql::Error::bigquery_string,
+        Error::bigquery_string,
     );
 }

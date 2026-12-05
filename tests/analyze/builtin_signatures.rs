@@ -1,5 +1,4 @@
 use super::assert_replies_against;
-use super::reply;
 use bigquerysql::analyze;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{Column, Error, SimpleCatalog, SimpleTable, Type, resolved as r};
@@ -704,26 +703,24 @@ fn min_and_max_share_the_registered_ordering_check_across_call_modes() {
 
 #[test]
 fn an_explicitly_typed_literal_drops_the_literal_prefix_from_its_type() {
-    super::assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT ARRAY_CONCAT(CAST(NULL AS FLOAT64))",
-                "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
+    // BigQuery dry-run replies cached by scripts/bq_oracle.py
+    super::assert_service_replies(&[
+        (
+            "SELECT ARRAY_CONCAT(CAST(NULL AS FLOAT64))",
+            "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
                  but was DOUBLE at [1:8]",
-            ),
-            (
-                "SELECT ARRAY_CONCAT(CAST('1-0' AS INTERVAL))",
-                "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
+        ),
+        (
+            "SELECT ARRAY_CONCAT(CAST('1-0' AS INTERVAL))",
+            "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
                  but was INTERVAL at [1:8]",
-            ),
-            (
-                "SELECT ARRAY_CONCAT(CAST(NULL AS STRUCT<x INT64>))",
-                "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
+        ),
+        (
+            "SELECT ARRAY_CONCAT(CAST(NULL AS STRUCT<x INT64>))",
+            "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
                  but was STRUCT<x INT64> at [1:8]",
-            ),
-        ],
-        "BigQuery dry-run replies cached by scripts/bq_oracle.py",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -1564,6 +1561,8 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
         "a FLOAT64 first argument reaches neither three-argument signature:\n{float_first}"
     );
 
+    // each answered its own sentence on the live service, 2026-08-10; the sentence is positioned at
+    // the *argument*, and only the valid values are suggested from
     assert_replies_against(
         &catalog(),
         &[
@@ -1613,9 +1612,7 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
                 r#"Could not cast literal "" to type ROUNDING_MODE at [1:32]"#,
             ),
         ],
-        "each answered its own sentence on the live service, 2026-08-10; the sentence is \
-         positioned at the *argument*, and only the valid values are suggested from",
-        reply::service,
+        Error::bigquery_string,
     );
 }
 

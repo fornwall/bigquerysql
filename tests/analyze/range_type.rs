@@ -1,6 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_service_replies_with_evidence, resolved,
-};
+use super::{ACCEPTED_OUTRIGHT, assert_service_replies, resolved};
 
 #[test]
 fn only_date_datetime_and_timestamp_are_range_elements() {
@@ -71,95 +69,96 @@ fn a_range_literal_carries_the_element_kind_and_both_endpoints() {
 
 #[test]
 fn a_range_literals_body_is_bracketed_and_divided_by_a_comma_and_one_space() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT RANGE<DATE> '[2020-01-01,2020-02-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+    // dry runs, bigquerytest-503519, 2026-08-24. The three sentences are separate branches of the
+    // service's own grammar: spaces outside the brackets take the `(found ...)` arm, a separator
+    // that is not exactly ", " takes the two-parts arm, and a space inside one endpoint takes the
+    // START/END arm naming that endpoint
+    assert_service_replies(&[
+        (
+            "SELECT RANGE<DATE> '[2020-01-01,2020-02-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with two parts, START and END, divided with \", \" at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01]'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01]'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) (found [2020-01-01, 2020-02-01]) at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '(2020-01-01, 2020-02-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '(2020-01-01, 2020-02-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) (found (2020-01-01, 2020-02-01)) at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> ' [ 2020-01-01 ,  2020-02-01 ) '",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> ' [ 2020-01-01 ,  2020-02-01 ) '",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) (found  [ 2020-01-01 ,  2020-02-01 ) ) at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> ''",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> ''",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) (found ) at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) (found [2020-01-01, 2020-02-01) at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01) '",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01) '",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) (found [2020-01-01, 2020-02-01) ) at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01, 2020-03-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01, 2020-03-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with two parts, START and END, divided with \", \" at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01 ,2020-02-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01 ,2020-02-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with two parts, START and END, divided with \", \" at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[ 2020-01-01, 2020-02-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[ 2020-01-01, 2020-02-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with START having no leading or trailing spaces, but found: \
              \" 2020-01-01\" at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01 , 2020-02-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01 , 2020-02-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with START having no leading or trailing spaces, but found: \
              \"2020-01-01 \" at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[UNBOUNDED , 2020-02-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[UNBOUNDED , 2020-02-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with START having no leading or trailing spaces, but found: \
              \"UNBOUNDED \" at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01,  2020-02-01)'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01,  2020-02-01)'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with END having no leading or trailing spaces, but found: \
              \"  2020-02-01\" at [1:8]",
-            ),
-            (
-                "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01 )'",
-                "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
+        ),
+        (
+            "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01 )'",
+            "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
              as [START, END) with END having no leading or trailing spaces, but found: \
              \" 2020-02-01 \" at [1:8]",
-            ),
-        ],
-        "dry runs, bigquerytest-503519, 2026-08-24. The three sentences are separate branches of \
-         the service's own grammar: spaces outside the brackets take the `(found ...)` arm, a \
-         separator that is not exactly \", \" takes the two-parts arm, and a space inside one \
-         endpoint takes the START/END arm naming that endpoint",
-    );
+        ),
+    ]);
 }
 
 #[test]
 fn a_range_literals_endpoints_are_read_by_the_element_types_decoder() {
     #[rustfmt::skip]
-    assert_service_replies_with_evidence(
+    // dry runs, bigquerytest-503519, 2026-08-24: each endpoint is handed to the element type's own
+    // decoder, so the sentence under the `Invalid RANGE literal value: ` prefix is that type's
+    // scalar-literal sentence, spelled differently for each of the three
+    assert_service_replies(
         &[
             (
                 "SELECT RANGE<DATE> '[bogus, 2020-01-01)'",
@@ -204,9 +203,6 @@ fn a_range_literals_endpoints_are_read_by_the_element_types_decoder() {
                 ACCEPTED_OUTRIGHT,
             ),
         ],
-        "dry runs, bigquerytest-503519, 2026-08-24: each endpoint is handed to the element type's \
-         own decoder, so the sentence under the `Invalid RANGE literal value: ` prefix is that \
-         type's scalar-literal sentence, spelled differently for each of the three",
     );
 }
 
@@ -330,24 +326,22 @@ fn a_range_never_coerces_to_a_string_argument() {
 
 #[test]
 fn a_range_column_schema_resolves_wherever_a_column_type_is_written() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE sq_scratch.rng_probe (r RANGE<INT64>)",
-                "Unsupported type: RANGE<INT64> is not supported at [1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rng_probe (r RANGE<DATE> NOT NULL, a ARRAY<RANGE<DATE>>, \
+    // dry run, bigquerytest-503519, 2026-08-24. [1:38] is the column's `RANGE` token, where
+    // `only_date_datetime_and_timestamp_are_range_elements` measures the element type's own
+    // position for the same sentence in an expression or a CAST. The two positions genuinely
+    // differ; this is not an inconsistency to iron out
+    assert_service_replies(&[
+        (
+            "CREATE TABLE sq_scratch.rng_probe (r RANGE<INT64>)",
+            "Unsupported type: RANGE<INT64> is not supported at [1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rng_probe (r RANGE<DATE> NOT NULL, a ARRAY<RANGE<DATE>>, \
                  s STRUCT<r RANGE<DATE>>, d RANGE<DATE> DEFAULT RANGE<DATE> \
                  '[2020-01-01, 2020-02-01)')",
-                ACCEPTED_OUTRIGHT,
-            ),
-        ],
-        "dry run, bigquerytest-503519, 2026-08-24. [1:38] is the column's `RANGE` token, where \
-         `only_date_datetime_and_timestamp_are_range_elements` measures the element type's own \
-         position for the same sentence in an expression or a CAST. The two positions genuinely \
-         differ; this is not an inconsistency to iron out",
-    );
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
     let created = resolved("CREATE TABLE sq_scratch.t (r RANGE<DATE>)");
     assert!(
         created.contains("ColumnDefinition r [RANGE<DATE>] := sq_scratch.t.r#1"),

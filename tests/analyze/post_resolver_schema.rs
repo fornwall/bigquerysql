@@ -1,5 +1,4 @@
-use super::udf_stub::StubFunction;
-use super::{catalog, err};
+use super::{catalog, err, udf_stub::StubFunction};
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
     UserDefinedFunctionSignature,

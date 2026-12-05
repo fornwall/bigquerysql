@@ -1,7 +1,5 @@
-use super::udf_stub::StubFunction;
 use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_service_replies_with_evidence, catalog, err,
-    resolved,
+    ACCEPTED_OUTRIGHT, assert_service_replies, catalog, err, resolved, udf_stub::StubFunction,
 };
 use bigquerysql::analyze;
 use bigquerysql::{
@@ -295,7 +293,9 @@ fn the_array_includes_family_is_the_one_place_a_collation_conflict_names_its_arg
 #[test]
 fn the_array_includes_family_is_refused_only_once_its_statement_resolves() {
     #[rustfmt::skip]
-    assert_service_replies_with_evidence(
+    // dry runs against bigquerytest-503519, 2026-08-24: the refusal is unpositioned and reads every
+    // call of the family, dead code included, and a resolver error anywhere wins over all of them
+    assert_service_replies(
         &[
             (
                 "SELECT ARRAY_INCLUDES(['a'], 'b')",
@@ -332,9 +332,6 @@ fn the_array_includes_family_is_refused_only_once_its_statement_resolves() {
             ),
             ("CREATE VIEW v2 AS SELECT ARRAY_INCLUDES([1], 1) AS a", ACCEPTED_OUTRIGHT),
         ],
-        "dry runs against bigquerytest-503519, 2026-08-24: the refusal is unpositioned and \
-         reads every call of the family, dead code included, and a resolver error anywhere \
-         wins over all of them",
     );
 }
 
@@ -371,7 +368,10 @@ fn the_array_constructors_sql_name_is_the_bracketed_form() {
 #[test]
 fn is_distinct_from_is_the_one_comparison_und_ci_is_refused_on() {
     #[rustfmt::skip]
-    assert_service_replies_with_evidence(
+    // dry runs against bigquerytest-503519, 2026-08-26: the refusal carries no position, so it is a
+    // product rule and not a resolver one, and every other comparison operator over the same
+    // collated operands is accepted
+    assert_service_replies(
         &[
             (
                 "SELECT COLLATE('a','und:ci') IS DISTINCT FROM COLLATE('A','und:ci')",
@@ -387,25 +387,19 @@ fn is_distinct_from_is_the_one_comparison_und_ci_is_refused_on() {
                 ACCEPTED_OUTRIGHT,
             ),
         ],
-        "dry runs against bigquerytest-503519, 2026-08-26: the refusal carries no position, so \
-         it is a product rule and not a resolver one, and every other comparison operator over \
-         the same collated operands is accepted",
     );
 }
 
 #[test]
 fn a_stored_view_body_is_exempt_from_the_distinct_from_refusal() {
-    assert_service_replies_with_evidence(
-        &[(
-            "CREATE VIEW v AS SELECT COLLATE('a','und:ci') IS DISTINCT FROM \
+    // dry run against bigquerytest-503519, 2026-08-26: `CREATE VIEW sq_scratch.v_collate_distinct
+    // AS SELECT COLLATE('a','und:ci') IS DISTINCT FROM COLLATE('A','und:ci') AS c` is accepted,
+    // where the same comparison written as a query is refused
+    assert_service_replies(&[(
+        "CREATE VIEW v AS SELECT COLLATE('a','und:ci') IS DISTINCT FROM \
              COLLATE('A','und:ci') AS c",
-            ACCEPTED_OUTRIGHT,
-        )],
-        "dry run against bigquerytest-503519, 2026-08-26: `CREATE VIEW \
-         sq_scratch.v_collate_distinct AS SELECT COLLATE('a','und:ci') IS DISTINCT FROM \
-         COLLATE('A','und:ci') AS c` is accepted, where the same comparison written as a query \
-         is refused",
-    );
+        ACCEPTED_OUTRIGHT,
+    )]);
 }
 
 #[test]
@@ -421,13 +415,11 @@ fn the_refusal_names_the_operator_that_was_written() {
 
 #[test]
 fn an_unsupported_collation_name_answers_before_the_distinct_from_rule() {
-    assert_service_replies_with_evidence(
-        &[(
-            "SELECT COLLATE('a','binary') IS DISTINCT FROM COLLATE('A','binary')",
-            "Collation 'binary' in collate function is not supported.",
-        )],
-        "dry run against bigquerytest-503519, 2026-08-26",
-    );
+    // dry run against bigquerytest-503519, 2026-08-26
+    assert_service_replies(&[(
+        "SELECT COLLATE('a','binary') IS DISTINCT FROM COLLATE('A','binary')",
+        "Collation 'binary' in collate function is not supported.",
+    )]);
 }
 
 fn array_scan_columns(sql: &str) -> (Collation, Option<Collation>) {

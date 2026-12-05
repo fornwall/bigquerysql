@@ -1,6 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_upstream_replies_with_evidence, assert_well_formed, catalog, err,
-};
+use super::{ACCEPTED_OUTRIGHT, assert_upstream_replies, assert_well_formed, catalog, err};
 use bigquerysql::analyze;
 
 #[test]
@@ -19,53 +17,51 @@ fn with_recursive_owns_upstreams_rejections() {
 
 #[test]
 fn one_enclosure_answers_for_a_recursive_reference_nested_inside_two_of_them() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
+    // the enclosure ranked first in set_op.rs's IN_REFUSAL_PRIORITY answers, not the one the walk
+    // reached first; each reply here is what the live service said on 2026-08-03. Both pairs
+    // adjacent in that table are here, which is every adjacent pair the service can adjudicate:
+    // NestedWithEntry over SubqueryExpr, and OrderBy over Limit
+    assert_upstream_replies(&[
+        (
+            "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
                  SELECT (SELECT n FROM (WITH x AS (SELECT n FROM t) SELECT n FROM x))) \
                  SELECT * FROM t",
-                "ERROR: Table 't' must not be recursively referenced from inside an inner recursive \
+            "ERROR: Table 't' must not be recursively referenced from inside an inner recursive \
                  query [at 1:94]",
-            ),
-            (
-                "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
+        ),
+        (
+            "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
                  SELECT (SELECT n FROM (SELECT n FROM t ORDER BY n))) SELECT * FROM t",
-                "ERROR: A recursive reference from inside an expression subquery is not allowed \
+            "ERROR: A recursive reference from inside an expression subquery is not allowed \
                  [at 1:83]",
-            ),
-            (
-                "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
+        ),
+        (
+            "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
                  SELECT (SELECT n FROM (SELECT n FROM t LIMIT 10))) SELECT * FROM t",
-                "ERROR: A recursive reference from inside an expression subquery is not allowed \
+            "ERROR: A recursive reference from inside an expression subquery is not allowed \
                  [at 1:83]",
-            ),
-            (
-                "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
+        ),
+        (
+            "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
                  (SELECT n FROM (SELECT n FROM t ORDER BY n) UNION DISTINCT SELECT 1)) \
                  SELECT * FROM t",
-                "ERROR: A subquery containing a recursive reference must not use INTERSECT, UNION, \
+            "ERROR: A subquery containing a recursive reference must not use INTERSECT, UNION, \
                  or EXCEPT with the DISTINCT modifier [at 1:90]",
-            ),
-            (
-                "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
+        ),
+        (
+            "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
                  (SELECT n FROM (SELECT n FROM t LIMIT 10) UNION DISTINCT SELECT 1)) \
                  SELECT * FROM t",
-                "ERROR: A subquery containing a recursive reference must not use INTERSECT, UNION, \
+            "ERROR: A subquery containing a recursive reference must not use INTERSECT, UNION, \
                  or EXCEPT with the DISTINCT modifier [at 1:90]",
-            ),
-            (
-                "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
+        ),
+        (
+            "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
                  (SELECT n FROM (SELECT n FROM t ORDER BY n) LIMIT 10)) SELECT * FROM t",
-                "ERROR: A subquery containing a recursive reference must not contain an ORDER BY \
+            "ERROR: A subquery containing a recursive reference must not contain an ORDER BY \
                  clause [at 1:90]",
-            ),
-        ],
-        "the enclosure ranked first in set_op.rs's IN_REFUSAL_PRIORITY answers, not the one \
-         the walk reached first; each reply here is what the live service said on 2026-08-03. \
-         Both pairs adjacent in that table are here, which is every adjacent pair the service \
-         can adjudicate: NestedWithEntry over SubqueryExpr, and OrderBy over Limit",
-    );
+        ),
+    ]);
 }
 
 #[test]

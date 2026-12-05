@@ -1,4 +1,5 @@
-use super::{Column, SimpleCatalog, SimpleTable, Type, analyze, analyzed_against};
+use super::analyzed_against;
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new().with_table(SimpleTable::new("m", vec![Column::new("a", Type::Int64)]))

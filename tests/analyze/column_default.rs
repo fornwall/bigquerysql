@@ -1,5 +1,5 @@
-use super::reply;
-use super::{assert_replies_with, assert_upstream_replies_with_evidence, catalog, err};
+use super::{assert_replies_with, assert_upstream_replies, catalog, err};
+use bigquerysql::Error;
 use bigquerysql::analyze;
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
@@ -7,6 +7,9 @@ use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 fn a_column_default_expression_sees_no_column_and_no_query() {
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
+    // upstream's own sentence at upstream's own position; BigQuery answers the same words for the
+    // `SET DEFAULT` rows (`ALTER TABLE sq_scratch.sweep ALTER COLUMN c_int64 SET DEFAULT (SELECT
+    // 1)` → `A column default expression must not include a subquery at [1:63]`, 2026-08-02)
     assert_replies_with(
         &catalog(),
         &options,
@@ -63,75 +66,65 @@ fn a_column_default_expression_sees_no_column_and_no_query() {
                 "ERROR: Column not found: nope [at 1:35]",
             ),
         ],
-        "upstream's own sentence at upstream's own position; BigQuery answers the same \
-         words for the `SET DEFAULT` rows (`ALTER TABLE sq_scratch.sweep ALTER COLUMN \
-         c_int64 SET DEFAULT (SELECT 1)` → `A column default expression must not include a \
-         subquery at [1:63]`, 2026-08-02)",
-        reply::upstream,
+        Error::upstream_string,
     );
 }
 
 #[test]
 fn the_column_definition_passes_run_in_upstreams_order() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE t (a INT64, b UNKNOWNTYPE, a INT64)",
-                "ERROR: Type not found: UNKNOWNTYPE [at 1:28]",
-            ),
-            (
-                "CREATE TABLE t (a UNKNOWNTYPE, b INT64, b INT64)",
-                "ERROR: Type not found: UNKNOWNTYPE [at 1:19]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 AS (1), b UNKNOWNTYPE)",
-                "ERROR: Type not found: UNKNOWNTYPE [at 1:35]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 AS (1), b INT64 DEFAULT 'x')",
-                "ERROR: Column default expression has type STRING which cannot be assigned to column \
+    // the written list is walked once, checking each name against the ones before it and resolving
+    // the plain columns, then the columns carrying a DEFAULT, then the generated ones; each row
+    // would be reported by a different column under a different order
+    assert_upstream_replies(&[
+        (
+            "CREATE TABLE t (a INT64, b UNKNOWNTYPE, a INT64)",
+            "ERROR: Type not found: UNKNOWNTYPE [at 1:28]",
+        ),
+        (
+            "CREATE TABLE t (a UNKNOWNTYPE, b INT64, b INT64)",
+            "ERROR: Type not found: UNKNOWNTYPE [at 1:19]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 AS (1), b UNKNOWNTYPE)",
+            "ERROR: Type not found: UNKNOWNTYPE [at 1:35]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 AS (1), b INT64 DEFAULT 'x')",
+            "ERROR: Column default expression has type STRING which cannot be assigned to column \
              type INT64 [at 1:49]",
-            ),
-            (
-                "CREATE TABLE t (a INT64 DEFAULT 'x', b INT64 AS (1))",
-                "ERROR: Column default expression has type STRING which cannot be assigned to column \
+        ),
+        (
+            "CREATE TABLE t (a INT64 DEFAULT 'x', b INT64 AS (1))",
+            "ERROR: Column default expression has type STRING which cannot be assigned to column \
              type INT64 [at 1:33]",
-            ),
-        ],
-        "the written list is walked once, checking each name against the ones before it \
-         and resolving the plain columns, then the columns carrying a DEFAULT, then the \
-         generated ones; each row would be reported by a different column under a \
-         different order",
-    );
+        ),
+    ]);
 }
 
 #[test]
 fn an_added_columns_default_sees_neither_a_dropped_column_nor_one_re_added_after_the_drop() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN foo STRING DEFAULT Key",
-                "ERROR: Unrecognized name: Key [at 1:69]",
-            ),
-            (
-                "ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN key STRING, \
+    // an ADD COLUMN default resolves against the table's own columns plus every column added so
+    // far, minus every column dropped so far — so a name dropped earlier in the same statement is
+    // unknown even where a later ADD COLUMN puts it back
+    assert_upstream_replies(&[
+        (
+            "ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN foo STRING DEFAULT Key",
+            "ERROR: Unrecognized name: Key [at 1:69]",
+        ),
+        (
+            "ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN key STRING, \
              ADD COLUMN z STRING DEFAULT key",
-                "ERROR: Unrecognized name: key [at 1:90]",
-            ),
-            (
-                "ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRING DEFAULT key",
-                "ERROR: Default value expressions cannot reference columns [at 1:66]",
-            ),
-            (
-                "ALTER TABLE KeyValue ADD COLUMN foo INT64, ADD COLUMN bar INT64 DEFAULT foo + 100",
-                "ERROR: Default value expressions cannot reference columns [at 1:73]",
-            ),
-        ],
-        "an ADD COLUMN default resolves against the table's own columns plus every \
-         column added so far, minus every column dropped so far — so a name dropped \
-         earlier in the same statement is unknown even where a later ADD COLUMN puts it \
-         back",
-    );
+            "ERROR: Unrecognized name: key [at 1:90]",
+        ),
+        (
+            "ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRING DEFAULT key",
+            "ERROR: Default value expressions cannot reference columns [at 1:66]",
+        ),
+        (
+            "ALTER TABLE KeyValue ADD COLUMN foo INT64, ADD COLUMN bar INT64 DEFAULT foo + 100",
+            "ERROR: Default value expressions cannot reference columns [at 1:73]",
+        ),
+    ]);
 }
 
 #[test]

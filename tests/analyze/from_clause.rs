@@ -1,28 +1,25 @@
 use super::{
-    assert_analysis_error, assert_resolves, assert_upstream_replies,
-    assert_upstream_replies_with_evidence, catalog, err, resolved,
+    assert_analysis_error, assert_resolves, assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::AnalysisKind;
 use bigquerysql::analyze;
 
 #[test]
 fn a_standalone_from_query_is_its_from_clauses_scan_with_no_projection() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "FROM t ORDER BY x",
-                "ERROR: Syntax error: ORDER BY not supported after FROM query; Consider using pipe operator \
+    // the parser owns these two, which is why the analyzer's FROM-query path asserts both clauses
+    // are absent rather than resolving them
+    assert_upstream_replies(&[
+        (
+            "FROM t ORDER BY x",
+            "ERROR: Syntax error: ORDER BY not supported after FROM query; Consider using pipe operator \
                  `|> ORDER BY` or parentheses around the FROM query [at 1:8]",
-            ),
-            (
-                "FROM t LIMIT 1",
-                "ERROR: Syntax error: LIMIT not supported after FROM query; Consider using pipe operator \
+        ),
+        (
+            "FROM t LIMIT 1",
+            "ERROR: Syntax error: LIMIT not supported after FROM query; Consider using pipe operator \
                  `|> LIMIT` or parentheses around the FROM query [at 1:8]",
-            ),
-        ],
-        "the parser owns these two, which is why the analyzer's FROM-query path asserts \
-         both clauses are absent rather than resolving them",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -119,109 +116,107 @@ fn a_value_tables_fields_are_visible_unqualified_and_collide_with_columns() {
 
 #[test]
 fn a_value_tables_qualified_field_is_ambiguous_by_its_range_variables_namelist() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-                "ERROR: Name a is ambiguous inside x [at 1:10]",
-            ),
-            (
-                "SELECT x.a FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS a)) x",
-                "ERROR: Name a is ambiguous inside x [at 1:10]",
-            ),
-            (
-                "SELECT (SELECT x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-                "ERROR: Name a is ambiguous inside x [at 1:18]",
-            ),
-            (
-                "SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x",
-                "ERROR: Name a is ambiguous inside x [at 1:10]",
-            ),
-            (
-                "SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-                "ERROR: Column name a is ambiguous [at 1:8]",
-            ),
-            (
-                "SELECT x FROM (SELECT AS VALUE STRUCT(1 AS x)) t, (SELECT 2 AS x) u",
-                "ERROR: Column name x is ambiguous [at 1:8]",
-            ),
-            (
-                "SELECT x FROM UNNEST([STRUCT(1 AS x)]) t, (SELECT 2 AS x) u",
-                "ERROR: Column name x is ambiguous [at 1:8]",
-            ),
-            (
-                "SELECT x.z FROM UNNEST([STRUCT(1 AS a)]) x",
-                "ERROR: Field name z does not exist in STRUCT<a INT64> [at 1:10]",
-            ),
-            (
-                "SELECT x.a.b FROM UNNEST([STRUCT(STRUCT(1 AS b, 2 AS b) AS a)]) x",
-                "ERROR: Struct field name b is ambiguous [at 1:12]",
-            ),
-            (
-                "SELECT x.x FROM UNNEST([1]) x",
-                "ERROR: Cannot access field x on a value with type INT64 [at 1:10]",
-            ),
-            (
-                "SELECT o.a FROM UNNEST([1]) v WITH OFFSET o",
-                "ERROR: Cannot access field a on a value with type INT64 [at 1:10]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x HAVING x.a > 0",
-                "ERROR: HAVING clause expression references x.a which is neither grouped nor \
+    // the namelist sentence belongs to the first name after a value table's range variable, and
+    // only while that name is still a range-variable target; once grouping has rewritten the alias,
+    // `x.a` is a plain field access and the struct's sentence is right. The two `Column name x is
+    // ambiguous` rows are the live service's dry-run replies of 2026-07-31; the rest are
+    // `googlesql-frontend`'s
+    assert_upstream_replies(&[
+        (
+            "SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
+            "ERROR: Name a is ambiguous inside x [at 1:10]",
+        ),
+        (
+            "SELECT x.a FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS a)) x",
+            "ERROR: Name a is ambiguous inside x [at 1:10]",
+        ),
+        (
+            "SELECT (SELECT x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
+            "ERROR: Name a is ambiguous inside x [at 1:18]",
+        ),
+        (
+            "SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x",
+            "ERROR: Name a is ambiguous inside x [at 1:10]",
+        ),
+        (
+            "SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
+            "ERROR: Column name a is ambiguous [at 1:8]",
+        ),
+        (
+            "SELECT x FROM (SELECT AS VALUE STRUCT(1 AS x)) t, (SELECT 2 AS x) u",
+            "ERROR: Column name x is ambiguous [at 1:8]",
+        ),
+        (
+            "SELECT x FROM UNNEST([STRUCT(1 AS x)]) t, (SELECT 2 AS x) u",
+            "ERROR: Column name x is ambiguous [at 1:8]",
+        ),
+        (
+            "SELECT x.z FROM UNNEST([STRUCT(1 AS a)]) x",
+            "ERROR: Field name z does not exist in STRUCT<a INT64> [at 1:10]",
+        ),
+        (
+            "SELECT x.a.b FROM UNNEST([STRUCT(STRUCT(1 AS b, 2 AS b) AS a)]) x",
+            "ERROR: Struct field name b is ambiguous [at 1:12]",
+        ),
+        (
+            "SELECT x.x FROM UNNEST([1]) x",
+            "ERROR: Cannot access field x on a value with type INT64 [at 1:10]",
+        ),
+        (
+            "SELECT o.a FROM UNNEST([1]) v WITH OFFSET o",
+            "ERROR: Cannot access field a on a value with type INT64 [at 1:10]",
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x HAVING x.a > 0",
+            "ERROR: HAVING clause expression references x.a which is neither grouped nor \
                  aggregated [at 1:64]",
-            ),
-            (
-                "SELECT COUNT(*) AS c FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x ORDER BY x.a",
-                "ERROR: ORDER BY clause expression references x.a which is neither grouped nor \
+        ),
+        (
+            "SELECT COUNT(*) AS c FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x ORDER BY x.a",
+            "ERROR: ORDER BY clause expression references x.a which is neither grouped nor \
                  aggregated [at 1:71]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x \
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x \
                  HAVING x.a.b > 0",
-                "ERROR: HAVING clause expression references x.a.b which is neither grouped nor \
+            "ERROR: HAVING clause expression references x.a.b which is neither grouped nor \
                  aggregated [at 1:90]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x HAVING x.a > 0",
-                "ERROR: Struct field name a is ambiguous [at 1:77]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x ORDER BY x.a",
-                "ERROR: Struct field name a is ambiguous [at 1:79]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x \
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x HAVING x.a > 0",
+            "ERROR: Struct field name a is ambiguous [at 1:77]",
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x ORDER BY x.a",
+            "ERROR: Struct field name a is ambiguous [at 1:79]",
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x \
                  GROUP BY x HAVING x.a.b > 0",
-                "ERROR: Struct field name a is ambiguous [at 1:103]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x \
+            "ERROR: Struct field name a is ambiguous [at 1:103]",
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x \
                  QUALIFY SUM(x.a) OVER () > 0",
-                "ERROR: Struct field name a is ambiguous [at 1:82]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x WHERE x.a > 0",
-                "ERROR: Name a is ambiguous inside x [at 1:65]",
-            ),
-            (
-                "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x.a",
-                "ERROR: Name a is ambiguous inside x [at 1:68]",
-            ),
-            (
-                "SELECT COUNT(x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x",
-                "ERROR: Name a is ambiguous inside x [at 1:16]",
-            ),
-            (
-                "SELECT ANY_VALUE(x).a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-                "ERROR: Struct field name a is ambiguous [at 1:21]",
-            ),
-        ],
-        "the namelist sentence belongs to the first name after a value table's \
-         range variable, and only while that name is still a range-variable target; once \
-         grouping has rewritten the alias, `x.a` is a plain field access and the struct's \
-         sentence is right. The two `Column name x is ambiguous` rows are the live \
-         service's dry-run replies of 2026-07-31; the rest are `googlesql-frontend`'s",
-    );
+            "ERROR: Struct field name a is ambiguous [at 1:82]",
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x WHERE x.a > 0",
+            "ERROR: Name a is ambiguous inside x [at 1:65]",
+        ),
+        (
+            "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x.a",
+            "ERROR: Name a is ambiguous inside x [at 1:68]",
+        ),
+        (
+            "SELECT COUNT(x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x",
+            "ERROR: Name a is ambiguous inside x [at 1:16]",
+        ),
+        (
+            "SELECT ANY_VALUE(x).a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
+            "ERROR: Struct field name a is ambiguous [at 1:21]",
+        ),
+    ]);
 
     assert_resolves(&[
         "SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) x",
@@ -297,43 +292,41 @@ fn multiway_unnest_is_rejected_with_the_services_own_sentences() {
 
 #[test]
 fn an_unnest_operands_rejections_are_the_services_own() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT 1 FROM UNNEST(5)",
-                "ERROR: Values referenced in UNNEST must be arrays. UNNEST contains expression of \
+    // the last three are the service's own replies (dry runs 2026-08-04), and what they settle is
+    // which node a duplicate alias is reported at: upstream's whole ASTAlias, not its identifier.
+    // Written `AS` moves the position left by its own width, so the two spellings have to be pinned
+    // together or the difference is invisible
+    assert_upstream_replies(&[
+        (
+            "SELECT 1 FROM UNNEST(5)",
+            "ERROR: Values referenced in UNNEST must be arrays. UNNEST contains expression of \
                  type INT64 [at 1:22]",
-            ),
-            (
-                "SELECT 1 FROM t WITH OFFSET pos",
-                "ERROR: WITH OFFSET can only be used with array scans [at 1:15]",
-            ),
-            (
-                "SELECT 1 FROM UNNEST([1]) a RIGHT JOIN UNNEST([2]) b ON TRUE",
-                "ERROR: Array scan is not allowed with RIGHT JOIN: UNNEST expression [at 1:40]",
-            ),
-            (
-                "SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b ON 5",
-                "ERROR: JOIN ON clause should return type BOOL, but returns INT64 [at 1:51]",
-            ),
-            (
-                "SELECT 1 FROM UNNEST([1]) a, UNNEST([2]) a",
-                "ERROR: Duplicate alias a found [at 1:42]",
-            ),
-            (
-                "SELECT 1 FROM UNNEST([1]) AS a, UNNEST([2]) AS a",
-                "ERROR: Duplicate alias a found [at 1:45]",
-            ),
-            (
-                "SELECT 1 FROM UNNEST([1]) AS a WITH OFFSET AS a",
-                "ERROR: Duplicate alias a found [at 1:44]",
-            ),
-        ],
-        "the last three are the service's own replies (dry runs 2026-08-04), and what they \
-         settle is which node a duplicate alias is reported at: upstream's whole ASTAlias, \
-         not its identifier. Written `AS` moves the position left by its own width, so the \
-         two spellings have to be pinned together or the difference is invisible",
-    );
+        ),
+        (
+            "SELECT 1 FROM t WITH OFFSET pos",
+            "ERROR: WITH OFFSET can only be used with array scans [at 1:15]",
+        ),
+        (
+            "SELECT 1 FROM UNNEST([1]) a RIGHT JOIN UNNEST([2]) b ON TRUE",
+            "ERROR: Array scan is not allowed with RIGHT JOIN: UNNEST expression [at 1:40]",
+        ),
+        (
+            "SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b ON 5",
+            "ERROR: JOIN ON clause should return type BOOL, but returns INT64 [at 1:51]",
+        ),
+        (
+            "SELECT 1 FROM UNNEST([1]) a, UNNEST([2]) a",
+            "ERROR: Duplicate alias a found [at 1:42]",
+        ),
+        (
+            "SELECT 1 FROM UNNEST([1]) AS a, UNNEST([2]) AS a",
+            "ERROR: Duplicate alias a found [at 1:45]",
+        ),
+        (
+            "SELECT 1 FROM UNNEST([1]) AS a WITH OFFSET AS a",
+            "ERROR: Duplicate alias a found [at 1:44]",
+        ),
+    ]);
 
     for sql in [
         "SELECT 1 FROM UNNEST([1]) a CROSS JOIN UNNEST([2]) b ON TRUE",

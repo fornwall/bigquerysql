@@ -1,7 +1,7 @@
 use super::{
     ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_messages,
-    assert_product_restrictions, assert_resolves, assert_service_replies_with_evidence,
-    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
+    assert_product_restrictions, assert_resolves, assert_service_replies, assert_unsupported,
+    assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::analyze;
 use bigquerysql::{AnalysisKind, Error, resolved as r};
@@ -714,7 +714,11 @@ fn an_insert_carrying_assert_rows_modified_is_refused_whatever_its_row_list_hold
 #[test]
 fn truncate_tables_where_clause_is_refused_before_its_target_is_resolved() {
     #[rustfmt::skip]
-    assert_service_replies_with_evidence(
+    // upstream resolves a TRUNCATE WHERE clause; BigQuery refuses it outright, positioned at the
+    // statement rather than at the predicate. Measured 2026-08-10 on bigquerytest-503519 by dry
+    // run, including `TRUNCATE TABLE sq_scratch.no_such_table_xyz WHERE TRUE` — the clause is
+    // refused before the target is looked up, so this cannot be a post-resolver rule
+    assert_service_replies(
         &[
             ("TRUNCATE TABLE KeyValue", ACCEPTED_OUTRIGHT),
             (
@@ -735,11 +739,6 @@ fn truncate_tables_where_clause_is_refused_before_its_target_is_resolved() {
             ),
             ("TRUNCATE TABLE no_such_table", "Table not found: no_such_table at [1:16]"),
         ],
-        "upstream resolves a TRUNCATE WHERE clause; BigQuery refuses it outright, positioned \
-         at the statement rather than at the predicate. Measured 2026-08-10 on \
-         bigquerytest-503519 by dry run, including `TRUNCATE TABLE \
-         sq_scratch.no_such_table_xyz WHERE TRUE` — the clause is refused before the target is \
-         looked up, so this cannot be a post-resolver rule",
     );
 }
 

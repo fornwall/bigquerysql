@@ -1,9 +1,9 @@
-use super::reply::{assert_replies_with, upstream};
 use super::{
     ACCEPTED_OUTRIGHT, assert_diverging_product_restrictions, assert_messages,
-    assert_product_restrictions, assert_resolves, assert_service_replies,
+    assert_product_restrictions, assert_replies_with, assert_resolves, assert_service_replies,
     assert_unpositioned_messages, catalog, err,
 };
+use bigquerysql::Error;
 use bigquerysql::analyze;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, TemporaryTableHolder, analyze_with};
 
@@ -562,8 +562,7 @@ fn a_temporary_table_meets_the_pass_only_inside_a_script() {
                 "ERROR: Field name zz does not exist in STRUCT<q INT64> [at 1:64]",
             ),
         ],
-        "",
-        upstream,
+        Error::upstream_string,
     );
     assert_eq!(
         err(

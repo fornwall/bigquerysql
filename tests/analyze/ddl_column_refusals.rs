@@ -1,4 +1,4 @@
-use super::{assert_service_replies_with_evidence, err};
+use super::{assert_service_replies, err};
 
 #[test]
 fn bigquery_refuses_the_max_type_parameter_keyword_on_a_ddl_field() {
@@ -179,216 +179,200 @@ fn one_scan_over_the_ddl_field_tree_names_the_last_offending_field() {
 
 #[test]
 fn one_ddl_field_orders_not_null_then_max_then_options_then_collate() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE sq_scratch.rev_g2 (a ARRAY<STRING(MAX)> NOT NULL)",
-                "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
+    // A repeated option name sits at the OPTIONS rank.
+    assert_service_replies(&[
+        (
+            "CREATE TABLE sq_scratch.rev_g2 (a ARRAY<STRING(MAX)> NOT NULL)",
+            "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
                  empty array.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g4 (a ARRAY<INT64> NOT NULL OPTIONS(friendly_name = 'x'))",
-                "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
-                 empty array.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g5 (a ARRAY<STRING COLLATE 'binary'> NOT NULL)",
-                "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
-                 empty array.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g25 (a ARRAY<INT64> NOT NULL \
-                 OPTIONS(description = 'x', description = 'y'))",
-                "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
-                 empty array.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_c1 (s STRING(MAX) OPTIONS(friendly_name = 'x'))",
-                "Field 's' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g8 (s STRING(MAX) \
-                 OPTIONS(description = 'x', description = 'y'))",
-                "Field 's' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g1 (a STRING(MAX) COLLATE 'binary')",
-                "Field 'a' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g3 (a STRING COLLATE 'binary' \
-                 OPTIONS(friendly_name = 'x'))",
-                "Unsupported option 'friendly_name' in OPTIONS for field a",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g24 (a STRING COLLATE 'binary' \
-                 OPTIONS(description = 'x', description = 'y'))",
-                "'description' is specified more than once in OPTIONS for field a",
-            ),
-        ],
-        &format!(
-            "the six same-field pairings are a total order, and the repeated-name half of the \
-             OPTIONS family sits at the OPTIONS rank rather than at one of its own. {ONE_SCAN}"
         ),
-    );
+        (
+            "CREATE TABLE sq_scratch.rev_g4 (a ARRAY<INT64> NOT NULL OPTIONS(friendly_name = 'x'))",
+            "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
+                 empty array.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g5 (a ARRAY<STRING COLLATE 'binary'> NOT NULL)",
+            "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
+                 empty array.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g25 (a ARRAY<INT64> NOT NULL \
+                 OPTIONS(description = 'x', description = 'y'))",
+            "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
+                 empty array.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_c1 (s STRING(MAX) OPTIONS(friendly_name = 'x'))",
+            "Field 's' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g8 (s STRING(MAX) \
+                 OPTIONS(description = 'x', description = 'y'))",
+            "Field 's' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g1 (a STRING(MAX) COLLATE 'binary')",
+            "Field 'a' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g3 (a STRING COLLATE 'binary' \
+                 OPTIONS(friendly_name = 'x'))",
+            "Unsupported option 'friendly_name' in OPTIONS for field a",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g24 (a STRING COLLATE 'binary' \
+                 OPTIONS(description = 'x', description = 'y'))",
+            "'description' is specified more than once in OPTIONS for field a",
+        ),
+    ]);
 }
 
 #[test]
 fn a_ddl_field_is_judged_before_its_subfields_and_a_later_subfield_wins() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE sq_scratch.rev_g19 (a STRUCT<x STRING(MAX)> \
+    // A later subfield outranks an earlier one whichever rule each breaks: the scan recurses
+    // into the field tree rather than judging a top-level column whole.
+    assert_service_replies(&[
+        (
+            "CREATE TABLE sq_scratch.rev_g19 (a STRUCT<x STRING(MAX)> \
                  OPTIONS(friendly_name = 'x'))",
-                "Unsupported option 'friendly_name' in OPTIONS for field a",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g20 (a STRUCT<x STRING COLLATE 'binary'> \
-                 OPTIONS(friendly_name = 'x'))",
-                "Unsupported option 'friendly_name' in OPTIONS for field a",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g15 (a STRUCT<x STRING COLLATE 'binary', \
-                 y STRING(MAX)>)",
-                "Field 'a.y' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g16 (a STRUCT<x STRING(MAX), \
-                 y STRING COLLATE 'binary'>)",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g21 (a STRUCT<x STRING OPTIONS(friendly_name = 'x'), \
-                 y STRING(MAX)>)",
-                "Field 'a.y' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g26 (a STRUCT<x STRING(MAX), \
-                 y STRING OPTIONS(friendly_name = 'x')>)",
-                "Unsupported option 'friendly_name' in OPTIONS for field a.y",
-            ),
-        ],
-        &format!(
-            "rev_g15/rev_g16 are the same two families swapped between two subfields of one \
-             column and the service answers for the later subfield both times, so the scan \
-             recurses into the field tree rather than deciding a top-level column whole. \
-             {ONE_SCAN}"
+            "Unsupported option 'friendly_name' in OPTIONS for field a",
         ),
-    );
+        (
+            "CREATE TABLE sq_scratch.rev_g20 (a STRUCT<x STRING COLLATE 'binary'> \
+                 OPTIONS(friendly_name = 'x'))",
+            "Unsupported option 'friendly_name' in OPTIONS for field a",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g15 (a STRUCT<x STRING COLLATE 'binary', \
+                 y STRING(MAX)>)",
+            "Field 'a.y' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g16 (a STRUCT<x STRING(MAX), \
+                 y STRING COLLATE 'binary'>)",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g21 (a STRUCT<x STRING OPTIONS(friendly_name = 'x'), \
+                 y STRING(MAX)>)",
+            "Field 'a.y' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g26 (a STRUCT<x STRING(MAX), \
+                 y STRING OPTIONS(friendly_name = 'x')>)",
+            "Unsupported option 'friendly_name' in OPTIONS for field a.y",
+        ),
+    ]);
 }
 
 #[test]
 fn a_ddl_tables_default_collate_outranks_the_whole_field_scan() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE sq_scratch.rev_g9 (a STRING(MAX)) DEFAULT COLLATE 'binary'",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g10 (a STRING COLLATE 'en:ci') DEFAULT COLLATE 'binary'",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g11 (a STRING OPTIONS(friendly_name = 'x')) \
+    // the table's own DEFAULT COLLATE is decided before the field scan starts and after CLUSTER
+    // BY's shapes, PARTITION BY's shapes and a key's enforcement (dry runs 2026-08-01,
+    // sq_scratch.rev_g9-g12, rev_g27, rev_h1-h6, rev_h8); a spec BigQuery has leaves the scan to
+    // answer. The rev_h8 row swaps the referenced table for the one this catalog has
+    assert_service_replies(&[
+        (
+            "CREATE TABLE sq_scratch.rev_g9 (a STRING(MAX)) DEFAULT COLLATE 'binary'",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g10 (a STRING COLLATE 'en:ci') DEFAULT COLLATE 'binary'",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g11 (a STRING OPTIONS(friendly_name = 'x')) \
                  DEFAULT COLLATE 'binary'",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g12 (a ARRAY<INT64> NOT NULL) DEFAULT COLLATE 'binary'",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h4 (a INT64, b INT64) DEFAULT COLLATE 'binary' \
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g12 (a ARRAY<INT64> NOT NULL) DEFAULT COLLATE 'binary'",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h4 (a INT64, b INT64) DEFAULT COLLATE 'binary' \
                  CLUSTER BY a, a",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h5 (`bad!name` STRING) DEFAULT COLLATE 'binary'",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h6 (_partition_x STRING) DEFAULT COLLATE 'binary'",
-                "Collation 'binary' is unsupported.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g27 (a STRING(MAX)) DEFAULT COLLATE 'und:ci'",
-                "Field 'a' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h1 (a ARRAY<INT64>) DEFAULT COLLATE 'binary' CLUSTER BY a",
-                "CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h3 (a INT64, PRIMARY KEY(a) ENFORCED) \
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h5 (`bad!name` STRING) DEFAULT COLLATE 'binary'",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h6 (_partition_x STRING) DEFAULT COLLATE 'binary'",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g27 (a STRING(MAX)) DEFAULT COLLATE 'und:ci'",
+            "Field 'a' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h1 (a ARRAY<INT64>) DEFAULT COLLATE 'binary' CLUSTER BY a",
+            "CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h3 (a INT64, PRIMARY KEY(a) ENFORCED) \
                  DEFAULT COLLATE 'binary'",
-                "Enforcement of primary keys is not supported",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h8 (a INT64, FOREIGN KEY(a) REFERENCES KeyValue (Key) \
+            "Enforcement of primary keys is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h8 (a INT64, FOREIGN KEY(a) REFERENCES KeyValue (Key) \
                  ENFORCED) DEFAULT COLLATE 'binary'",
-                "Enforcement of foreign keys is not supported yet",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h2 (a INT64) DEFAULT COLLATE 'binary' PARTITION BY a",
-                "PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), \
+            "Enforcement of foreign keys is not supported yet",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h2 (a INT64) DEFAULT COLLATE 'binary' PARTITION BY a",
+            "PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), \
                  DATE(<timestamp_column>), DATE(<datetime_column>), \
                  DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
                  TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), \
                  DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
                  GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))",
-            ),
-        ],
-        "the table's own DEFAULT COLLATE is decided before the field scan starts and after \
-         CLUSTER BY's shapes, PARTITION BY's shapes and a key's enforcement (dry runs \
-         2026-08-01, sq_scratch.rev_g9-g12, rev_g27, rev_h1-h6, rev_h8); a spec BigQuery has \
-         leaves the scan to answer. The rev_h8 row swaps the referenced table for the one this \
-         catalog has",
-    );
+        ),
+    ]);
 }
 
 #[test]
 fn the_ddl_field_scan_is_reached_only_after_the_rules_outside_it() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE sq_scratch.rev_g14 (a STRING OPTIONS(friendly_name = 'x')) \
+    // a table OPTIONS refusal and CLUSTER BY's shapes are decided before the field scan and win
+    // from any column position, while an illegal field name is decided after it and loses from
+    // every column position — so those rule families are NOT in the one scan, however much they
+    // read like column rules (dry runs 2026-08-01, sq_scratch.rev_g13, rev_g14, rev_g17, rev_g18,
+    // rev_h10)
+    assert_service_replies(&[
+        (
+            "CREATE TABLE sq_scratch.rev_g14 (a STRING OPTIONS(friendly_name = 'x')) \
                  OPTIONS(use_longest_match = true)",
-                "Unsupported option 'use_longest_match' in table OPTIONS",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g13 (a STRING OPTIONS(friendly_name = 'x')) \
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g13 (a STRING OPTIONS(friendly_name = 'x')) \
                  OPTIONS(require_partition_filter = true)",
-                "require_partition_filter value in table OPTIONS is only supported for a CREATE \
+            "require_partition_filter value in table OPTIONS is only supported for a CREATE \
                  TABLE statement with a PARTITION BY clause",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_c3 (s STRING(MAX), a ARRAY<INT64>) CLUSTER BY a",
-                "CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_c4 (s STRING(MAX), a INT64) CLUSTER BY a, a",
-                "Field 's' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g17 (a STRING(MAX), `bad!name` STRING)",
-                "Field 'a' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_g18 (`bad!name` STRING, b STRING(MAX))",
-                "Field 'b' has unsupported type parameter MAX",
-            ),
-            (
-                "CREATE TABLE sq_scratch.rev_h10 (`bad!name` STRING, b STRING COLLATE 'binary')",
-                "Collation 'binary' is unsupported.",
-            ),
-        ],
-        "a table OPTIONS refusal and CLUSTER BY's shapes are decided before the field scan \
-         and win from any column position, while an illegal field name is decided after it \
-         and loses from every column position — so those rule families are NOT in the one \
-         scan, however much they read like column rules (dry runs 2026-08-01, \
-         sq_scratch.rev_g13, rev_g14, rev_g17, rev_g18, rev_h10)",
-    );
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_c3 (s STRING(MAX), a ARRAY<INT64>) CLUSTER BY a",
+            "CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_c4 (s STRING(MAX), a INT64) CLUSTER BY a, a",
+            "Field 's' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g17 (a STRING(MAX), `bad!name` STRING)",
+            "Field 'a' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_g18 (`bad!name` STRING, b STRING(MAX))",
+            "Field 'b' has unsupported type parameter MAX",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rev_h10 (`bad!name` STRING, b STRING COLLATE 'binary')",
+            "Collation 'binary' is unsupported.",
+        ),
+    ]);
 }
 
 #[test]

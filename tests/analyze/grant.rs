@@ -1,4 +1,4 @@
-use super::{assert_upstream_replies_with_evidence, catalog, err, resolved};
+use super::{assert_upstream_replies, catalog, err, resolved};
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type, analyze_with};
 
 #[test]
@@ -45,42 +45,37 @@ fn the_five_object_types_bigquery_accepts_are_the_ones_that_resolve() {
 
 #[test]
 fn an_object_type_outside_that_list_is_refused_at_the_statement_and_not_at_the_word() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "REVOKE SELECT ON MODEL ds.m FROM 'g'",
-                "ERROR: Invalid object type for REVOKE statement: MODEL [at 1:1]",
-            ),
-            (
-                "GRANT SELECT ON EXTERNAL TABLE ds.t TO 'g'",
-                "ERROR: Invalid object type for GRANT statement: EXTERNAL TABLE [at 1:1]",
-            ),
-            (
-                "GRANT SELECT ON `TA``BLE` ds.t TO 'g'",
-                "ERROR: Invalid object type for GRANT statement: TA BLE [at 1:1]",
-            ),
-            (
-                "REVOKE SELECT ON ds.t FROM 'g'",
-                "ERROR: object_type is required, but missing [at 1:1]",
-            ),
-        ],
-        "measured against bigquerytest-503519 on 2026-09-11, dry runs. Both \
-         sentences sit at the statement's own start, not at the object type: the same \
-         statements written after a newline and three spaces answer [2:4]",
-    );
+    // measured against bigquerytest-503519 on 2026-09-11, dry runs. Both sentences sit at the
+    // statement's own start, not at the object type: the same statements written after a newline
+    // and three spaces answer [2:4]
+    assert_upstream_replies(&[
+        (
+            "REVOKE SELECT ON MODEL ds.m FROM 'g'",
+            "ERROR: Invalid object type for REVOKE statement: MODEL [at 1:1]",
+        ),
+        (
+            "GRANT SELECT ON EXTERNAL TABLE ds.t TO 'g'",
+            "ERROR: Invalid object type for GRANT statement: EXTERNAL TABLE [at 1:1]",
+        ),
+        (
+            "GRANT SELECT ON `TA``BLE` ds.t TO 'g'",
+            "ERROR: Invalid object type for GRANT statement: TA BLE [at 1:1]",
+        ),
+        (
+            "REVOKE SELECT ON ds.t FROM 'g'",
+            "ERROR: object_type is required, but missing [at 1:1]",
+        ),
+    ]);
 }
 
 #[test]
 fn a_privilege_may_name_columns_but_not_fields_inside_one() {
-    assert_upstream_replies_with_evidence(
-        &[(
-            "REVOKE SELECT (a.b) ON TABLE KeyValue FROM 'g'",
-            "ERROR: Privileges on nested fields are not supported in REVOKE [at 1:16]",
-        )],
-        "upstream's wording, and the service's too -- \
-         `GRANT SELECT(a.b) ON TABLE sq_scratch.lcc_data TO 'user:a@b.c'` answers it at \
-         the path (bigquerytest-503519, dry run 2026-09-11)",
-    );
+    // upstream's wording, and the service's too -- `GRANT SELECT(a.b) ON TABLE sq_scratch.lcc_data
+    // TO 'user:a@b.c'` answers it at the path (bigquerytest-503519, dry run 2026-09-11)
+    assert_upstream_replies(&[(
+        "REVOKE SELECT (a.b) ON TABLE KeyValue FROM 'g'",
+        "ERROR: Privileges on nested fields are not supported in REVOKE [at 1:16]",
+    )]);
     assert_eq!(
         err("GRANT SELECT(a.b) ON MODEL ds.m TO 'g'").upstream_string(),
         "ERROR: Invalid object type for GRANT statement: MODEL [at 1:1]",

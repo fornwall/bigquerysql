@@ -1,7 +1,4 @@
-use super::{
-    analyzed, assert_analysis_messages, assert_upstream_replies,
-    assert_upstream_replies_with_evidence, catalog, err,
-};
+use super::{analyzed, assert_analysis_messages, assert_upstream_replies, catalog, err};
 use bigquerysql::analyze;
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable};
@@ -203,69 +200,66 @@ fn join_using_quotes_the_key_only_where_upstream_calls_to_identifier_literal() {
 
 #[test]
 fn join_using_words_an_equality_failure_the_same_on_both_join_shapes() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT 1 FROM (SELECT [true] AS k) a JOIN (SELECT [false] AS k) b USING (k)",
-                "ERROR: Column 'k' in USING has types that do not support equality comparison: \
+    // three claims, and every sentence here is a dry run of 2026-07-31 against bigquerytest-503519.
+    // One: an array-scan USING resolves its equality through the same implementation as a plain
+    // one, so both shapes word a failure identically. Two: the arm is chosen by type *equivalence*,
+    // so two structs differing only in field name take the do-not-support-equality sentence and
+    // print the left spelling, while structs differing in field type stay incompatible and print
+    // both. Three: a backquoted key keeps its backquotes inside the single quotes.
+    assert_upstream_replies(&[
+        (
+            "SELECT 1 FROM (SELECT [true] AS k) a JOIN (SELECT [false] AS k) b USING (k)",
+            "ERROR: Column 'k' in USING has types that do not support equality comparison: \
                  ARRAY<BOOL> [at 1:74]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT [true] AS k) a \
+        ),
+        (
+            "SELECT 1 FROM (SELECT [true] AS k) a \
                  JOIN UNNEST([STRUCT([false] AS k)]) u USING (k)",
-                "ERROR: Column 'k' in USING has types that do not support equality comparison: \
+            "ERROR: Column 'k' in USING has types that do not support equality comparison: \
                  ARRAY<BOOL> [at 1:83]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT 'x' AS k) a JOIN UNNEST([STRUCT(2 AS k)]) u USING (k)",
-                "ERROR: Column 'k' in USING has incompatible types that cannot be directly compared \
+        ),
+        (
+            "SELECT 1 FROM (SELECT 'x' AS k) a JOIN UNNEST([STRUCT(2 AS k)]) u USING (k)",
+            "ERROR: Column 'k' in USING has incompatible types that cannot be directly compared \
                  using equality on either side of the join: STRING and INT64 [at 1:74]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT STRUCT([1] AS a) AS k) x \
+        ),
+        (
+            "SELECT 1 FROM (SELECT STRUCT([1] AS a) AS k) x \
                  JOIN (SELECT STRUCT([2] AS b) AS k) y USING (k)",
-                "ERROR: Column 'k' in USING has types that do not support equality comparison: \
+            "ERROR: Column 'k' in USING has types that do not support equality comparison: \
                  STRUCT<a ARRAY<INT64>> [at 1:93]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT STRUCT([1] AS a) AS k) x \
+        ),
+        (
+            "SELECT 1 FROM (SELECT STRUCT([1] AS a) AS k) x \
                  JOIN UNNEST([STRUCT(STRUCT([2] AS b) AS k)]) y USING (k)",
-                "ERROR: Column 'k' in USING has types that do not support equality comparison: \
+            "ERROR: Column 'k' in USING has types that do not support equality comparison: \
                  STRUCT<a ARRAY<INT64>> [at 1:102]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT STRUCT('x' AS a) AS k) x \
+        ),
+        (
+            "SELECT 1 FROM (SELECT STRUCT('x' AS a) AS k) x \
                  JOIN (SELECT STRUCT(2 AS b) AS k) y USING (k)",
-                "ERROR: Column 'k' in USING has incompatible types that cannot be directly compared \
+            "ERROR: Column 'k' in USING has incompatible types that cannot be directly compared \
                  using equality on either side of the join: STRUCT<a STRING> and STRUCT<b INT64> \
                  [at 1:91]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT [true] AS `a b`) a JOIN (SELECT [false] AS `a b`) b \
+        ),
+        (
+            "SELECT 1 FROM (SELECT [true] AS `a b`) a JOIN (SELECT [false] AS `a b`) b \
                  USING (`a b`)",
-                "ERROR: Column '`a b`' in USING has types that do not support equality comparison: \
+            "ERROR: Column '`a b`' in USING has types that do not support equality comparison: \
                  ARRAY<BOOL> [at 1:82]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT 'x' AS `a b`) a JOIN (SELECT 2 AS `a b`) b USING (`a b`)",
-                "ERROR: Column '`a b`' in USING has incompatible types that cannot be directly \
+        ),
+        (
+            "SELECT 1 FROM (SELECT 'x' AS `a b`) a JOIN (SELECT 2 AS `a b`) b USING (`a b`)",
+            "ERROR: Column '`a b`' in USING has incompatible types that cannot be directly \
                  compared using equality on either side of the join: STRING and INT64 [at 1:73]",
-            ),
-            (
-                "SELECT 1 FROM (SELECT [true] AS `a b`) a \
+        ),
+        (
+            "SELECT 1 FROM (SELECT [true] AS `a b`) a \
                  JOIN UNNEST([STRUCT([false] AS `a b`)]) u USING (`a b`)",
-                "ERROR: Column '`a b`' in USING has types that do not support equality comparison: \
+            "ERROR: Column '`a b`' in USING has types that do not support equality comparison: \
                  ARRAY<BOOL> [at 1:91]",
-            ),
-        ],
-        "three claims, and every sentence here is a dry run of 2026-07-31 against \
-         bigquerytest-503519. One: an array-scan USING resolves its equality through the same \
-         implementation as a plain one, so both shapes word a failure identically. Two: the \
-         arm is chosen by type *equivalence*, so two structs differing only in field name take \
-         the do-not-support-equality sentence and print the left spelling, while structs \
-         differing in field type stay incompatible and print both. Three: a backquoted key \
-         keeps its backquotes inside the single quotes.",
-    );
+        ),
+    ]);
 }
 
 #[test]

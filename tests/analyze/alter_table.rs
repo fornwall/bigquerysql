@@ -1,8 +1,6 @@
-use super::reply;
 use super::{
-    ACCEPTED_OUTRIGHT, assert_messages_with_evidence, assert_replies_against,
-    assert_service_replies_with_evidence, assert_unsupported, assert_upstream_replies, catalog,
-    err, resolved,
+    ACCEPTED_OUTRIGHT, assert_messages, assert_replies_against, assert_service_replies,
+    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::{
     Column, ParameterBound, SimpleCatalog, SimpleTable, StructField, Type, TypeParameterTree,
@@ -396,8 +394,7 @@ fn set_data_type_admits_only_bigquerys_widening_pairs_and_applies_them_fieldwise
                 "Field d has changed type from DATE to DATETIME",
             ),
         ],
-        "",
-        reply::message,
+        super::message,
     );
     assert_eq!(
         analyze(
@@ -762,13 +759,11 @@ fn an_added_or_renamed_column_name_is_refused_after_every_per_action_rule() {
         .iter()
         .map(|(sql, reply)| (sql.as_str(), reply.as_str()))
         .collect();
-    assert_service_replies_with_evidence(
-        &cases,
-        "dry runs against bigquerytest-503519:sq_scratch.chf_base (i INT64, s STRUCT<a INT64>), \
-         2026-09-24, with Key and Value standing in for i and s. An ADD COLUMN IF NOT EXISTS \
-         naming a column the table held before the statement is exempt from the reserved \
-         prefixes alone, a DROP COLUMN beside it notwithstanding; a RENAME COLUMN IF EXISTS naming a missing column is not",
-    );
+    // dry runs against bigquerytest-503519:sq_scratch.chf_base (i INT64, s STRUCT<a INT64>),
+    // 2026-09-24, with Key and Value standing in for i and s. An ADD COLUMN IF NOT EXISTS naming a
+    // column the table held before the statement is exempt from the reserved prefixes alone, a DROP
+    // COLUMN beside it notwithstanding; a RENAME COLUMN IF EXISTS naming a missing column is not
+    assert_service_replies(&cases);
 }
 
 #[test]
@@ -795,51 +790,47 @@ fn a_computed_rounding_mode_leaves_a_refusal_after_it_unported_without_a_ddl_opt
 
 #[test]
 fn the_alter_table_refusals_bigquery_adds_to_upstreams_are_measured() {
-    assert_messages_with_evidence(
-        &[
-            (
-                "ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key",
-                "ALTER TABLE with schema changes does not support IF EXISTS clause",
-            ),
-            (
-                "ALTER TABLE IF EXISTS KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC",
-                "ALTER TABLE with schema changes does not support IF EXISTS clause",
-            ),
-            (
-                "ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, ADD COLUMN bar STRING",
-                "ALTER TABLE with constraint changes does not support IF EXISTS clause",
-            ),
-        ],
-        "the sentence is the service's own, dry-run 2026-08-01 against \
-         sq_scratch.sweep, decided by the FIRST schema or constraint change action",
-    );
-    assert_messages_with_evidence(
-        &[
-            (
-                "ALTER TABLE KeyValue ADD COLUMN bar STRING, RENAME TO foo",
-                "ALTER TABLE does not support mixing \
+    // the sentence is the service's own, dry-run 2026-08-01 against sq_scratch.sweep, decided by
+    // the FIRST schema or constraint change action
+    assert_messages(&[
+        (
+            "ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key",
+            "ALTER TABLE with schema changes does not support IF EXISTS clause",
+        ),
+        (
+            "ALTER TABLE IF EXISTS KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC",
+            "ALTER TABLE with schema changes does not support IF EXISTS clause",
+        ),
+        (
+            "ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, ADD COLUMN bar STRING",
+            "ALTER TABLE with constraint changes does not support IF EXISTS clause",
+        ),
+    ]);
+    // the sentence is the service's own, a 13-by-13 ordered sweep run 2026-08-01; it names every
+    // distinct class in order of first appearance
+    assert_messages(&[
+        (
+            "ALTER TABLE KeyValue ADD COLUMN bar STRING, RENAME TO foo",
+            "ALTER TABLE does not support mixing \
                  {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} and RENAME TO actions",
-            ),
-            (
-                "ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci', ADD COLUMN bar STRING",
-                "ALTER TABLE does not support mixing SET DEFAULT COLLATE and \
+        ),
+        (
+            "ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci', ADD COLUMN bar STRING",
+            "ALTER TABLE does not support mixing SET DEFAULT COLLATE and \
                  {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions",
-            ),
-            (
-                "ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='d'), RENAME TO foo",
-                "ALTER TABLE does not support mixing ALTER COLUMN {OPTIONS | DROP NOT NULL | \
+        ),
+        (
+            "ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='d'), RENAME TO foo",
+            "ALTER TABLE does not support mixing ALTER COLUMN {OPTIONS | DROP NOT NULL | \
                  SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} and RENAME TO actions",
-            ),
-            (
-                "ALTER TABLE KeyValue SET OPTIONS(description='d'), RENAME TO foo, \
+        ),
+        (
+            "ALTER TABLE KeyValue SET OPTIONS(description='d'), RENAME TO foo, \
                  ADD COLUMN bar STRING",
-                "ALTER TABLE does not support mixing SET OPTIONS and RENAME TO and \
+            "ALTER TABLE does not support mixing SET OPTIONS and RENAME TO and \
                  {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions",
-            ),
-        ],
-        "the sentence is the service's own, a 13-by-13 ordered sweep run \
-         2026-08-01; it names every distinct class in order of first appearance",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -879,101 +870,97 @@ fn the_alter_objects_beside_a_table_resolve_into_a_node_of_their_own() {
 
 #[test]
 fn an_action_no_object_but_a_table_takes_is_refused_where_upstream_and_real_bigquery_agree() {
-    assert_messages_with_evidence(
-        &[
-            (
-                "ALTER MODEL m DROP CONSTRAINT c",
-                "ALTER MODEL does not support DROP CONSTRAINT",
-            ),
-            (
-                "ALTER MODEL m DROP PRIMARY KEY",
-                "ALTER MODEL does not support DROP PRIMARY KEY",
-            ),
-            (
-                "ALTER MODEL m ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED",
-                "ALTER MODEL does not support ADD CONSTRAINT",
-            ),
-            (
-                "ALTER MODEL m ADD REPLICA r OPTIONS(a = 1)",
-                "ALTER MODEL does not support ADD REPLICA",
-            ),
-            (
-                "ALTER MODEL m SET OPTIONS(description = 'd'), DROP CONSTRAINT c",
-                "ALTER MODEL does not support DROP CONSTRAINT",
-            ),
-            (
-                "ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'd')",
-                "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS",
-            ),
-            (
-                "ALTER MATERIALIZED VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description='d')",
-                "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS",
-            ),
-        ],
-        "the (object, action) pairs where the service keeps upstream's own \
-         sentence, measured against bigquerytest-503519 on 2026-08-02",
-    );
+    // the (object, action) pairs where the service keeps upstream's own sentence, measured against
+    // bigquerytest-503519 on 2026-08-02
+    assert_messages(&[
+        (
+            "ALTER MODEL m DROP CONSTRAINT c",
+            "ALTER MODEL does not support DROP CONSTRAINT",
+        ),
+        (
+            "ALTER MODEL m DROP PRIMARY KEY",
+            "ALTER MODEL does not support DROP PRIMARY KEY",
+        ),
+        (
+            "ALTER MODEL m ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED",
+            "ALTER MODEL does not support ADD CONSTRAINT",
+        ),
+        (
+            "ALTER MODEL m ADD REPLICA r OPTIONS(a = 1)",
+            "ALTER MODEL does not support ADD REPLICA",
+        ),
+        (
+            "ALTER MODEL m SET OPTIONS(description = 'd'), DROP CONSTRAINT c",
+            "ALTER MODEL does not support DROP CONSTRAINT",
+        ),
+        (
+            "ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'd')",
+            "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS",
+        ),
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description='d')",
+            "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS",
+        ),
+    ]);
 }
 
 #[test]
 fn alter_view_column_gates_use_the_measured_service_refusal_before_other_actions() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "ALTER VIEW v ADD COLUMN c INT64",
-                "ADD COLUMN not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v DROP COLUMN c",
-                "DROP COLUMN not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v RENAME COLUMN c TO d",
-                "ALTER COLUMN RENAME COLUMN not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v ALTER COLUMN c SET DATA TYPE INT64",
-                "ALTER COLUMN SET DATA TYPE not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v ALTER COLUMN c DROP NOT NULL",
-                "ALTER COLUMN DROP NOT NULL not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v ALTER COLUMN c SET DEFAULT 1",
-                "ALTER COLUMN SET DEFAULT not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v ALTER COLUMN c DROP DEFAULT",
-                "ALTER COLUMN DROP DEFAULT not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v SET DEFAULT COLLATE 'unicode:ci'",
-                "SET DEFAULT COLLATE not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v RENAME TO w",
-                "RENAME TO not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v ALTER COLUMN c DROP GENERATED",
-                "ALTER COLUMN DROP GENERATED not supported in ALTER VIEW at [1:14]",
-            ),
-            (
-                "ALTER VIEW v SET OPTIONS(description = 'a'), RENAME COLUMN c TO d",
-                "ALTER COLUMN RENAME COLUMN not supported in ALTER VIEW at [1:46]",
-            ),
-            (
-                "ALTER VIEW KeyValue DROP PRIMARY KEY, ADD COLUMN b INT64",
-                "ADD COLUMN not supported in ALTER VIEW at [1:39]",
-            ),
-            (
-                "ALTER VIEW KeyValue SET OPTIONS(nosuch = 1), ADD COLUMN b INT64",
-                "ADD COLUMN not supported in ALTER VIEW at [1:46]",
-            ),
-        ],
-        "exact statements dry-ran with bq_oracle.py on 2026-10-14 against bigquerytest-503519",
-    );
+    // exact statements dry-ran with bq_oracle.py on 2026-10-14 against bigquerytest-503519
+    assert_service_replies(&[
+        (
+            "ALTER VIEW v ADD COLUMN c INT64",
+            "ADD COLUMN not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v DROP COLUMN c",
+            "DROP COLUMN not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v RENAME COLUMN c TO d",
+            "ALTER COLUMN RENAME COLUMN not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v ALTER COLUMN c SET DATA TYPE INT64",
+            "ALTER COLUMN SET DATA TYPE not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v ALTER COLUMN c DROP NOT NULL",
+            "ALTER COLUMN DROP NOT NULL not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v ALTER COLUMN c SET DEFAULT 1",
+            "ALTER COLUMN SET DEFAULT not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v ALTER COLUMN c DROP DEFAULT",
+            "ALTER COLUMN DROP DEFAULT not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v SET DEFAULT COLLATE 'unicode:ci'",
+            "SET DEFAULT COLLATE not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v RENAME TO w",
+            "RENAME TO not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v ALTER COLUMN c DROP GENERATED",
+            "ALTER COLUMN DROP GENERATED not supported in ALTER VIEW at [1:14]",
+        ),
+        (
+            "ALTER VIEW v SET OPTIONS(description = 'a'), RENAME COLUMN c TO d",
+            "ALTER COLUMN RENAME COLUMN not supported in ALTER VIEW at [1:46]",
+        ),
+        (
+            "ALTER VIEW KeyValue DROP PRIMARY KEY, ADD COLUMN b INT64",
+            "ADD COLUMN not supported in ALTER VIEW at [1:39]",
+        ),
+        (
+            "ALTER VIEW KeyValue SET OPTIONS(nosuch = 1), ADD COLUMN b INT64",
+            "ADD COLUMN not supported in ALTER VIEW at [1:46]",
+        ),
+    ]);
 }
 
 #[test]
@@ -1188,129 +1175,121 @@ fn an_alter_view_mixing_two_action_classes_is_refused_as_an_alter_table_is() {
         Some("AlterViewStmt KeyValue"),
         "one class twice is accepted, dry-run 2026-08-02",
     );
-    assert_messages_with_evidence(
-        &[
-            (
-                "ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP \
+    // a constraint action beside SET OPTIONS is the only two-class list a MATERIALIZED VIEW can
+    // carry; both orders dry-ran as these sentences on 2026-08-02 over a missing view under IF
+    // EXISTS, since without it the constraint action's lookup answers `Table not found` first
+    assert_messages(&[
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP \
                  CONSTRAINT c",
-                "ALTER MATERIALIZED VIEW does not support mixing SET OPTIONS and \
+            "ALTER MATERIALIZED VIEW does not support mixing SET OPTIONS and \
                  {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions",
-            ),
-            (
-                "ALTER MATERIALIZED VIEW IF EXISTS KeyValue DROP CONSTRAINT c, SET \
+        ),
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS KeyValue DROP CONSTRAINT c, SET \
                  OPTIONS(description = 'a')",
-                "ALTER MATERIALIZED VIEW does not support mixing \
+            "ALTER MATERIALIZED VIEW does not support mixing \
                  {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions",
-            ),
-            (
-                "ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), \
+        ),
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), \
                  SET OPTIONS(description = 'b'), DROP CONSTRAINT c",
-                "ALTER MATERIALIZED VIEW does not support mixing SET OPTIONS and \
+            "ALTER MATERIALIZED VIEW does not support mixing SET OPTIONS and \
                  {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions",
-            ),
-            (
-                "ALTER VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c",
-                "ALTER VIEW does not support mixing SET OPTIONS and \
+        ),
+        (
+            "ALTER VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c",
+            "ALTER VIEW does not support mixing SET OPTIONS and \
                  {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions",
-            ),
-        ],
-        "a constraint action beside SET OPTIONS is the only two-class list a \
-         MATERIALIZED VIEW can carry; both orders dry-ran as these sentences on 2026-08-02 \
-         over a missing view under IF EXISTS, since without it the constraint action's lookup \
-         answers `Table not found` first",
-    );
+        ),
+    ]);
 }
 
 #[test]
 fn an_alter_view_constraint_action_finds_no_table_unless_an_alter_column_found_the_view() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "ALTER VIEW KeyValue DROP PRIMARY KEY",
-                "Table not found: KeyValue at [1:12]",
-            ),
-            (
-                "ALTER VIEW KeyValue DROP CONSTRAINT c, SET OPTIONS(nosuch = 1)",
-                "Table not found: KeyValue at [1:12]",
-            ),
-            (
-                "ALTER VIEW KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c",
-                "Table not found: KeyValue at [1:12]",
-            ),
-            (
-                "ALTER VIEW KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED OPTIONS(nosuch = 1)",
-                "Table not found: KeyValue at [1:12]",
-            ),
-            (
-                "ALTER VIEW KeyValue ADD FOREIGN KEY (Key, Value) REFERENCES KeyValue(Key) NOT \
+    // the same shapes dry-ran as these sentences on 2026-09-27 over the view sq_scratch.zzq_rev_v
+    // and the table sq_scratch.t alike: the lookup a constraint action makes finds no table,
+    // whatever the path names, unless an ALTER COLUMN action in the list found the view first
+    assert_service_replies(&[
+        (
+            "ALTER VIEW KeyValue DROP PRIMARY KEY",
+            "Table not found: KeyValue at [1:12]",
+        ),
+        (
+            "ALTER VIEW KeyValue DROP CONSTRAINT c, SET OPTIONS(nosuch = 1)",
+            "Table not found: KeyValue at [1:12]",
+        ),
+        (
+            "ALTER VIEW KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c",
+            "Table not found: KeyValue at [1:12]",
+        ),
+        (
+            "ALTER VIEW KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED OPTIONS(nosuch = 1)",
+            "Table not found: KeyValue at [1:12]",
+        ),
+        (
+            "ALTER VIEW KeyValue ADD FOREIGN KEY (Key, Value) REFERENCES KeyValue(Key) NOT \
                  ENFORCED",
-                "Table not found: KeyValue at [1:12]",
-            ),
-            (
-                "ALTER VIEW IF EXISTS KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(Key) NOT \
+            "Table not found: KeyValue at [1:12]",
+        ),
+        (
+            "ALTER VIEW IF EXISTS KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(Key) NOT \
                  ENFORCED",
-                "Table not found: KeyValue at [1:64]",
-            ),
-            (
-                "ALTER VIEW IF EXISTS KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED",
-                "A path_expression is required for ADD PRIMARY KEY actions at [1:31]",
-            ),
-            (
-                "ALTER VIEW KeyValue SET OPTIONS(nosuch = 1), DROP PRIMARY KEY",
-                "Unknown option: nosuch at [1:33]",
-            ),
-            (
-                "ALTER VIEW KeyValue DROP PRIMARY KEY, ALTER COLUMN nosuch SET \
+            "Table not found: KeyValue at [1:64]",
+        ),
+        (
+            "ALTER VIEW IF EXISTS KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED",
+            "A path_expression is required for ADD PRIMARY KEY actions at [1:31]",
+        ),
+        (
+            "ALTER VIEW KeyValue SET OPTIONS(nosuch = 1), DROP PRIMARY KEY",
+            "Unknown option: nosuch at [1:33]",
+        ),
+        (
+            "ALTER VIEW KeyValue DROP PRIMARY KEY, ALTER COLUMN nosuch SET \
                  OPTIONS(description = 'a')",
-                "Column not found: nosuch at [1:52]",
-            ),
-            (
-                "ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ADD PRIMARY \
+            "Column not found: nosuch at [1:52]",
+        ),
+        (
+            "ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ADD PRIMARY \
                  KEY (nosuch) NOT ENFORCED",
-                "Unsupported primary key column nosuch either does not exist or is a pseudocolumn \
+            "Unsupported primary key column nosuch either does not exist or is a pseudocolumn \
                  at [1:87]",
-            ),
-            (
-                "ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ADD FOREIGN \
+        ),
+        (
+            "ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ADD FOREIGN \
                  KEY (Key) REFERENCES KeyValue(Key) NOT ENFORCED",
-                "Table not found: KeyValue at [1:103]",
-            ),
-            (
-                "ALTER VIEW KeyValue DROP PRIMARY KEY, ALTER CONSTRAINT c SET \
+            "Table not found: KeyValue at [1:103]",
+        ),
+        (
+            "ALTER VIEW KeyValue DROP PRIMARY KEY, ALTER CONSTRAINT c SET \
                  OPTIONS(description = 'a')",
-                "ALTER VIEW ALTER CONSTRAINT SET OPTIONS is not supported at [1:39]",
-            ),
-            (
-                "ALTER VIEW KeyValue ALTER CONSTRAINT c NOT ENFORCED",
-                "ALTER VIEW ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:21]",
-            ),
-        ],
-        "the same shapes dry-ran as these sentences on 2026-09-27 over the view \
-         sq_scratch.zzq_rev_v and the table sq_scratch.t alike: the lookup a constraint action \
-         makes finds no table, whatever the path names, unless an ALTER COLUMN action in the \
-         list found the view first",
-    );
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "ALTER MATERIALIZED VIEW KeyValue DROP CONSTRAINT c",
-                "Table not found: KeyValue at [1:25]",
-            ),
-            (
-                "ALTER MATERIALIZED VIEW IF EXISTS KeyValue ADD FOREIGN KEY (a, b) REFERENCES \
+            "ALTER VIEW ALTER CONSTRAINT SET OPTIONS is not supported at [1:39]",
+        ),
+        (
+            "ALTER VIEW KeyValue ALTER CONSTRAINT c NOT ENFORCED",
+            "ALTER VIEW ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:21]",
+        ),
+    ]);
+    // a MATERIALIZED VIEW's constraint action finds no table as a view's does, and every object but
+    // a table finds no referenced table (dry runs on 2026-08-02 and 2026-09-27 over
+    // sq_scratch.no_such_mv, sq_scratch.zzq_rev_v and sq_scratch.t)
+    assert_service_replies(&[
+        (
+            "ALTER MATERIALIZED VIEW KeyValue DROP CONSTRAINT c",
+            "Table not found: KeyValue at [1:25]",
+        ),
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS KeyValue ADD FOREIGN KEY (a, b) REFERENCES \
                  KeyValue(Key) NOT ENFORCED",
-                "Table not found: KeyValue at [1:78]",
-            ),
-            (
-                "ALTER CONNECTION IF EXISTS c ADD FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT \
+            "Table not found: KeyValue at [1:78]",
+        ),
+        (
+            "ALTER CONNECTION IF EXISTS c ADD FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT \
                  ENFORCED",
-                "Table not found: KeyValue at [1:61]",
-            ),
-        ],
-        "a MATERIALIZED VIEW's constraint action finds no table as a view's does, and every \
-         object but a table finds no referenced table (dry runs on 2026-08-02 and 2026-09-27 over \
-         sq_scratch.no_such_mv, sq_scratch.zzq_rev_v and sq_scratch.t)",
-    );
+            "Table not found: KeyValue at [1:61]",
+        ),
+    ]);
     assert_unsupported(&[
         "ALTER MATERIALIZED VIEW IF EXISTS KeyValue DROP CONSTRAINT c",
         "ALTER VIEW IF EXISTS KeyValue DROP PRIMARY KEY",

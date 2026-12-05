@@ -1,7 +1,4 @@
-use super::{
-    assert_messages, assert_resolves, assert_service_replies, assert_service_replies_with_evidence,
-    catalog, err,
-};
+use super::{assert_messages, assert_resolves, assert_service_replies, catalog, err};
 use bigquerysql::AnalysisKind;
 use bigquerysql::analyze;
 
@@ -323,59 +320,56 @@ fn the_iceberg_format_options_are_refused_by_name_not_by_written_position() {
 
 #[test]
 fn every_other_table_option_rule_outranks_the_iceberg_format_refusal() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(use_longest_match = true, \
+    // each pair was asked in both written orders so that no answer is a positional accident: all
+    // three table-wide rules that run before it win, the value-type and unknown-name gates the
+    // resolver owns outrank the whole pass, and the refusal still beats the per-field scan the last
+    // row reaches. That is what fixes where `iceberg_options::file_format_and_table_format` is
+    // called. Dry runs on bigquerytest-503519, 2026-08-10, over sq_scratch.ff_b..ff_p
+    assert_service_replies(&[
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(use_longest_match = true, \
                  file_format = 'PARQUET')",
-                "Unsupported option 'use_longest_match' in table OPTIONS",
-            ),
-            (
-                "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
                  use_longest_match = true)",
-                "Unsupported option 'use_longest_match' in table OPTIONS",
-            ),
-            (
-                "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(require_partition_filter = true, \
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(require_partition_filter = true, \
                  file_format = 'PARQUET')",
-                "require_partition_filter value in table OPTIONS is only supported for a CREATE \
+            "require_partition_filter value in table OPTIONS is only supported for a CREATE \
                  TABLE statement with a PARTITION BY clause",
-            ),
-            (
-                "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
                  require_partition_filter = true)",
-                "require_partition_filter value in table OPTIONS is only supported for a CREATE \
+            "require_partition_filter value in table OPTIONS is only supported for a CREATE \
                  TABLE statement with a PARTITION BY clause",
-            ),
-            (
-                "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
                  expiration_timestamp = (SELECT CURRENT_TIMESTAMP()))",
-                "Expected constant expression but found unsupported statement or clause; failed to \
+            "Expected constant expression but found unsupported statement or clause; failed to \
                  evaluate 'expiration_timestamp' in table OPTIONS",
-            ),
-            (
-                "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 1)",
-                "Expected type STRING; found INT64; failed to set 'file_format' in OPTIONS() at \
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 1)",
+            "Expected type STRING; found INT64; failed to set 'file_format' in OPTIONS() at \
                  [1:62]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
                  nosuchtableoption = 1)",
-                "Unknown option: nosuchtableoption at [1:73]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.ff_x (a STRING OPTIONS(file_format = 'x')) \
+            "Unknown option: nosuchtableoption at [1:73]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a STRING OPTIONS(file_format = 'x')) \
                  OPTIONS(table_format = 'ICEBERG')",
-                "table_format is not supported",
-            ),
-        ],
-        "each pair was asked in both written orders so that no answer is a positional \
-         accident: all three table-wide rules that run before it win, the value-type and \
-         unknown-name gates the resolver owns outrank the whole pass, and the refusal still \
-         beats the per-field scan the last row reaches. That is what fixes where \
-         `iceberg_options::file_format_and_table_format` is called. Dry runs on \
-         bigquerytest-503519, 2026-08-10, over sq_scratch.ff_b..ff_p",
-    );
+            "table_format is not supported",
+        ),
+    ]);
 }
 
 #[test]

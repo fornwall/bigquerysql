@@ -1,6 +1,5 @@
-use super::{
-    Column, Error, SimpleCatalog, SimpleTable, Type, analyze, analyzed_against, assert_well_formed,
-};
+use super::{analyzed_against, assert_well_formed};
+use bigquerysql::{Column, Error, SimpleCatalog, SimpleTable, Type, analyze};
 
 fn catalog_with_a_non_writable_pseudo_column() -> SimpleCatalog {
     SimpleCatalog::new()

@@ -1,271 +1,263 @@
-use super::{
-    assert_service_replies_with_evidence, assert_upstream_replies_with_evidence, catalog, err,
-    resolved,
-};
+use super::{assert_service_replies, assert_upstream_replies, catalog, err, resolved};
 use bigquerysql::analyze;
 
 #[test]
 fn type_parameters_on_a_column_are_validated_as_upstream_validates_them() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "CREATE TABLE sq_scratch.tp12 (s STRING(0))",
-                "ERROR: STRING length must be greater than 0 [at 1:39]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q8 (s BYTES(0))",
-                "ERROR: BYTES length must be greater than 0 [at 1:36]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q3 (a ARRAY<STRING(0)>)",
-                "ERROR: STRING length must be greater than 0 [at 1:43]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s9 (s STRING('5'))",
-                "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:37]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s10 (s STRING(5.0))",
-                "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s11 (s STRING(TRUE))",
-                "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s17 (s STRING(1e3))",
-                "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s18 (s STRING(b'5'))",
-                "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q13 (s STRING(5, 2))",
-                "ERROR: STRING type can only have one parameter. Found 2 parameters [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.tp13 (n NUMERIC(0))",
-                "ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:40]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.tp14 (n NUMERIC(40))",
-                "ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:40]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.tp15 (n NUMERIC(5, 6))",
-                "ERROR: In NUMERIC(P, 6), P must be between 6 and 35 [at 1:40]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q5 (n NUMERIC(5, 10))",
-                "ERROR: In NUMERIC(P, S), S must be between 0 and 9 [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q14 (n NUMERIC(MAX))",
-                "ERROR: NUMERIC precision must be an integer [at 1:39]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q15 (n NUMERIC(5, MAX))",
-                "ERROR: NUMERIC scale must be an integer [at 1:39]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s14 (n NUMERIC(5, 2, 1))",
-                "ERROR: NUMERIC type can only have 1 or 2 parameters. Found 3 parameters [at 1:39]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q4 (a STRUCT<x NUMERIC(40)>)",
-                "ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:47]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q7 (n BIGNUMERIC(80))",
-                "ERROR: In BIGNUMERIC(P), P must be between 1 and 38 [at 1:41]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q6 (n BIGNUMERIC(5, 40))",
-                "ERROR: In BIGNUMERIC(P, S), S must be between 0 and 38 [at 1:41]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.tp16 (n INT64(5))",
-                "ERROR: INT64 does not support type parameters [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q9 (d DATE(3))",
-                "ERROR: DATE does not support type parameters [at 1:35]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q10 (b BOOL(1))",
-                "ERROR: BOOL does not support type parameters [at 1:36]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q11 (f FLOAT64(5))",
-                "ERROR: FLOAT64 does not support type parameters [at 1:39]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q12 (j JSON(5))",
-                "ERROR: JSON does not support type parameters [at 1:36]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s2 (t DATETIME(3))",
-                "ERROR: DATETIME does not support type parameters [at 1:39]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s19 (g GEOGRAPHY(5))",
-                "ERROR: GEOGRAPHY does not support type parameters [at 1:41]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s20 (i INTERVAL(5))",
-                "ERROR: INTERVAL does not support type parameters [at 1:40]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.q16 (a ARRAY<INT64(5)>)",
-                "ERROR: INT64 does not support type parameters [at 1:43]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.t1 (t TIMESTAMP(4))",
-                "ERROR: TIMESTAMP precision must be 0, 3, 6, 9, or 12 [at 1:40]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.t2 (t TIMESTAMP(3, 4))",
-                "ERROR: TIMESTAMP type can only have one parameter. Found 2 parameters [at 1:40]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s1 (t TIMESTAMP(3))",
-                "ERROR: Timestamp precision type parameter is not supported [at 1:40]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s3 (a ARRAY<INT64>(5))",
-                "ERROR: ARRAY<INT64> type cannot have type parameters by itself, it can only have \
+    // each row is the live service's own statement and its own reply (dry run 2026-08-01); a value
+    // above INT64 is refused as a bad literal rather than with upstream's `Integer type parameters
+    // must fall in the domain of INT64` — the service does not reach resolver.cc:1904's UINT64
+    // branch
+    assert_upstream_replies(&[
+        (
+            "CREATE TABLE sq_scratch.tp12 (s STRING(0))",
+            "ERROR: STRING length must be greater than 0 [at 1:39]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q8 (s BYTES(0))",
+            "ERROR: BYTES length must be greater than 0 [at 1:36]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q3 (a ARRAY<STRING(0)>)",
+            "ERROR: STRING length must be greater than 0 [at 1:43]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s9 (s STRING('5'))",
+            "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:37]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s10 (s STRING(5.0))",
+            "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s11 (s STRING(TRUE))",
+            "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s17 (s STRING(1e3))",
+            "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s18 (s STRING(b'5'))",
+            "ERROR: STRING length parameter must be an integer or MAX keyword [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q13 (s STRING(5, 2))",
+            "ERROR: STRING type can only have one parameter. Found 2 parameters [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.tp13 (n NUMERIC(0))",
+            "ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.tp14 (n NUMERIC(40))",
+            "ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.tp15 (n NUMERIC(5, 6))",
+            "ERROR: In NUMERIC(P, 6), P must be between 6 and 35 [at 1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q5 (n NUMERIC(5, 10))",
+            "ERROR: In NUMERIC(P, S), S must be between 0 and 9 [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q14 (n NUMERIC(MAX))",
+            "ERROR: NUMERIC precision must be an integer [at 1:39]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q15 (n NUMERIC(5, MAX))",
+            "ERROR: NUMERIC scale must be an integer [at 1:39]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s14 (n NUMERIC(5, 2, 1))",
+            "ERROR: NUMERIC type can only have 1 or 2 parameters. Found 3 parameters [at 1:39]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q4 (a STRUCT<x NUMERIC(40)>)",
+            "ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:47]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q7 (n BIGNUMERIC(80))",
+            "ERROR: In BIGNUMERIC(P), P must be between 1 and 38 [at 1:41]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q6 (n BIGNUMERIC(5, 40))",
+            "ERROR: In BIGNUMERIC(P, S), S must be between 0 and 38 [at 1:41]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.tp16 (n INT64(5))",
+            "ERROR: INT64 does not support type parameters [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q9 (d DATE(3))",
+            "ERROR: DATE does not support type parameters [at 1:35]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q10 (b BOOL(1))",
+            "ERROR: BOOL does not support type parameters [at 1:36]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q11 (f FLOAT64(5))",
+            "ERROR: FLOAT64 does not support type parameters [at 1:39]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q12 (j JSON(5))",
+            "ERROR: JSON does not support type parameters [at 1:36]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s2 (t DATETIME(3))",
+            "ERROR: DATETIME does not support type parameters [at 1:39]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s19 (g GEOGRAPHY(5))",
+            "ERROR: GEOGRAPHY does not support type parameters [at 1:41]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s20 (i INTERVAL(5))",
+            "ERROR: INTERVAL does not support type parameters [at 1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.q16 (a ARRAY<INT64(5)>)",
+            "ERROR: INT64 does not support type parameters [at 1:43]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.t1 (t TIMESTAMP(4))",
+            "ERROR: TIMESTAMP precision must be 0, 3, 6, 9, or 12 [at 1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.t2 (t TIMESTAMP(3, 4))",
+            "ERROR: TIMESTAMP type can only have one parameter. Found 2 parameters [at 1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s1 (t TIMESTAMP(3))",
+            "ERROR: Timestamp precision type parameter is not supported [at 1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s3 (a ARRAY<INT64>(5))",
+            "ERROR: ARRAY<INT64> type cannot have type parameters by itself, it can only have \
                  type parameters on its element type [at 1:43]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s4 (a STRUCT<x INT64>(5))",
-                "ERROR: STRUCT<x INT64> type cannot have type parameters by itself, it can only have \
+        ),
+        (
+            "CREATE TABLE sq_scratch.s4 (a STRUCT<x INT64>(5))",
+            "ERROR: STRUCT<x INT64> type cannot have type parameters by itself, it can only have \
                  type parameters on its struct fields [at 1:46]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.t5 (a STRUCT<x INT64, y INT64, z INT64, w INT64>(5))",
-                "ERROR: STRUCT<x INT64, y INT64, z INT64, ...> type cannot have type parameters by \
+        ),
+        (
+            "CREATE TABLE sq_scratch.t5 (a STRUCT<x INT64, y INT64, z INT64, w INT64>(5))",
+            "ERROR: STRUCT<x INT64, y INT64, z INT64, ...> type cannot have type parameters by \
                  itself, it can only have type parameters on its struct fields [at 1:73]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.t4 (s STRING(9223372036854775808))",
-                "ERROR: Invalid integer literal: 9223372036854775808 [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.t3 (s STRING(10000000000000000000))",
-                "ERROR: Invalid integer literal: 10000000000000000000 [at 1:38]",
-            ),
-            (
-                "CREATE TABLE sq_scratch.s13 (s STRING(99999999999999999999999))",
-                "ERROR: Invalid integer literal: 99999999999999999999999 [at 1:39]",
-            ),
-        ],
-        "each row is the live service's own statement and its own reply (dry run \
-         2026-08-01); a value above INT64 is refused as a bad literal rather than with \
-         upstream's `Integer type parameters must fall in the domain of INT64` — the \
-         service does not reach resolver.cc:1904's UINT64 branch",
-    );
+        ),
+        (
+            "CREATE TABLE sq_scratch.t4 (s STRING(9223372036854775808))",
+            "ERROR: Invalid integer literal: 9223372036854775808 [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.t3 (s STRING(10000000000000000000))",
+            "ERROR: Invalid integer literal: 10000000000000000000 [at 1:38]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.s13 (s STRING(99999999999999999999999))",
+            "ERROR: Invalid integer literal: 99999999999999999999999 [at 1:39]",
+        ),
+    ]);
 }
 
 #[test]
 fn a_cast_targets_type_parameters_meet_the_validator_a_ddl_columns_do() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT CAST(NULL AS INT64(10))",
-                "INT64 does not support type parameters at [1:26]",
-            ),
-            (
-                "SELECT CAST(NULL AS DATE(3))",
-                "DATE does not support type parameters at [1:25]",
-            ),
-            (
-                "SELECT CAST(NULL AS TIMESTAMP(3))",
-                "Timestamp precision type parameter is not supported at [1:30]",
-            ),
-            (
-                "SELECT CAST(NULL AS STRING(0))",
-                "STRING length must be greater than 0 at [1:27]",
-            ),
-            (
-                "SELECT CAST(NULL AS STRING('5'))",
-                "STRING length parameter must be an integer or MAX keyword at [1:27]",
-            ),
-            (
-                "SELECT CAST(NULL AS NUMERIC(1, 2))",
-                "In NUMERIC(P, 2), P must be between 2 and 31 at [1:28]",
-            ),
-            (
-                "SELECT CAST(NULL AS NUMERIC(100, 2))",
-                "In NUMERIC(P, 2), P must be between 2 and 31 at [1:28]",
-            ),
-            (
-                "SELECT CAST(NULL AS NUMERIC(5, 2, 1))",
-                "NUMERIC type can only have 1 or 2 parameters. Found 3 parameters at [1:28]",
-            ),
-            (
-                "SELECT CAST(NULL AS ARRAY<STRING(0)>)",
-                "STRING length must be greater than 0 at [1:33]",
-            ),
-            (
-                "SELECT CAST(NULL AS STRUCT<a STRING(0)>)",
-                "STRING length must be greater than 0 at [1:36]",
-            ),
-            (
-                "SELECT CAST([] AS ARRAY<STRING(0)>)",
-                "STRING length must be greater than 0 at [1:31]",
-            ),
-            (
-                "SELECT CAST(ERROR('x') AS STRING(0))",
-                "STRING length must be greater than 0 at [1:33]",
-            ),
-            (
-                "SELECT CAST(NULL AS ARRAY<INT64>(5))",
-                "ARRAY<INT64> type cannot have type parameters by itself, it can only have type \
+    // each row is the live service's own statement and its own reply (dry run 2026-08-05); the CAST
+    // target runs the same validator a DDL column's type does (`analyzer/type_parameters.rs`), it
+    // runs before the operand resolves — as upstream's ResolveType/ResolveExpr order does at
+    // resolver_expr.cc:7318-7330, which is why an unresolvable name loses to it — and it beats both
+    // the unpositioned `Parameterized types are not allowed in CAST expressions.` and the `COLLATE`
+    // refusal that follows it in ResolveSimpleType
+    assert_service_replies(&[
+        (
+            "SELECT CAST(NULL AS INT64(10))",
+            "INT64 does not support type parameters at [1:26]",
+        ),
+        (
+            "SELECT CAST(NULL AS DATE(3))",
+            "DATE does not support type parameters at [1:25]",
+        ),
+        (
+            "SELECT CAST(NULL AS TIMESTAMP(3))",
+            "Timestamp precision type parameter is not supported at [1:30]",
+        ),
+        (
+            "SELECT CAST(NULL AS STRING(0))",
+            "STRING length must be greater than 0 at [1:27]",
+        ),
+        (
+            "SELECT CAST(NULL AS STRING('5'))",
+            "STRING length parameter must be an integer or MAX keyword at [1:27]",
+        ),
+        (
+            "SELECT CAST(NULL AS NUMERIC(1, 2))",
+            "In NUMERIC(P, 2), P must be between 2 and 31 at [1:28]",
+        ),
+        (
+            "SELECT CAST(NULL AS NUMERIC(100, 2))",
+            "In NUMERIC(P, 2), P must be between 2 and 31 at [1:28]",
+        ),
+        (
+            "SELECT CAST(NULL AS NUMERIC(5, 2, 1))",
+            "NUMERIC type can only have 1 or 2 parameters. Found 3 parameters at [1:28]",
+        ),
+        (
+            "SELECT CAST(NULL AS ARRAY<STRING(0)>)",
+            "STRING length must be greater than 0 at [1:33]",
+        ),
+        (
+            "SELECT CAST(NULL AS STRUCT<a STRING(0)>)",
+            "STRING length must be greater than 0 at [1:36]",
+        ),
+        (
+            "SELECT CAST([] AS ARRAY<STRING(0)>)",
+            "STRING length must be greater than 0 at [1:31]",
+        ),
+        (
+            "SELECT CAST(ERROR('x') AS STRING(0))",
+            "STRING length must be greater than 0 at [1:33]",
+        ),
+        (
+            "SELECT CAST(NULL AS ARRAY<INT64>(5))",
+            "ARRAY<INT64> type cannot have type parameters by itself, it can only have type \
                  parameters on its element type at [1:33]",
-            ),
-            (
-                "SELECT CAST(NULL AS STRUCT<a INT64>(5))",
-                "STRUCT<a INT64> type cannot have type parameters by itself, it can only have type \
+        ),
+        (
+            "SELECT CAST(NULL AS STRUCT<a INT64>(5))",
+            "STRUCT<a INT64> type cannot have type parameters by itself, it can only have type \
                  parameters on its struct fields at [1:36]",
-            ),
-            (
-                "SELECT CAST(nosuchcol AS STRING(0))",
-                "STRING length must be greater than 0 at [1:32]",
-            ),
-            (
-                "SELECT CAST(nosuchcol AS INT64(5))",
-                "INT64 does not support type parameters at [1:31]",
-            ),
-            (
-                "SELECT CAST('x' AS STRING(0))",
-                "STRING length must be greater than 0 at [1:26]",
-            ),
-            (
-                "SELECT CAST('x' AS INT64(5))",
-                "INT64 does not support type parameters at [1:25]",
-            ),
-            (
-                "SELECT CAST('x' AS DATE(3))",
-                "DATE does not support type parameters at [1:24]",
-            ),
-            (
-                "SELECT CAST(NULL AS STRING(0) COLLATE 'und:ci')",
-                "STRING length must be greater than 0 at [1:27]",
-            ),
-            (
-                "SELECT CAST('a' AS STRING(0) COLLATE 'und:ci')",
-                "STRING length must be greater than 0 at [1:26]",
-            ),
-        ],
-        "each row is the live service's own statement and its own reply (dry run \
-         2026-08-05); the CAST target runs the same validator a DDL column's type does \
-         (`analyzer/type_parameters.rs`), it runs before the operand resolves — as \
-         upstream's ResolveType/ResolveExpr order does at resolver_expr.cc:7318-7330, \
-         which is why an unresolvable name loses to it — and it beats both the \
-         unpositioned `Parameterized types are not allowed in CAST expressions.` and the \
-         `COLLATE` refusal that follows it in ResolveSimpleType",
-    );
+        ),
+        (
+            "SELECT CAST(nosuchcol AS STRING(0))",
+            "STRING length must be greater than 0 at [1:32]",
+        ),
+        (
+            "SELECT CAST(nosuchcol AS INT64(5))",
+            "INT64 does not support type parameters at [1:31]",
+        ),
+        (
+            "SELECT CAST('x' AS STRING(0))",
+            "STRING length must be greater than 0 at [1:26]",
+        ),
+        (
+            "SELECT CAST('x' AS INT64(5))",
+            "INT64 does not support type parameters at [1:25]",
+        ),
+        (
+            "SELECT CAST('x' AS DATE(3))",
+            "DATE does not support type parameters at [1:24]",
+        ),
+        (
+            "SELECT CAST(NULL AS STRING(0) COLLATE 'und:ci')",
+            "STRING length must be greater than 0 at [1:27]",
+        ),
+        (
+            "SELECT CAST('a' AS STRING(0) COLLATE 'und:ci')",
+            "STRING length must be greater than 0 at [1:26]",
+        ),
+    ]);
 }
 
 #[test]

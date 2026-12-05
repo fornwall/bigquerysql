@@ -1,7 +1,7 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_service_replies, assert_service_replies_with_evidence,
-    assert_well_formed, err, resolved,
+    ACCEPTED_OUTRIGHT, analyzed, assert_service_replies, assert_well_formed, err, resolved,
 };
+use bigquerysql::Error;
 use bigquerysql::analyze;
 use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
 
@@ -320,7 +320,8 @@ fn assert_dp_calls_reply(cases: &[(&str, &str)]) {
         .iter()
         .map(|(call, reply)| (format!("{DP_OPTIONS} {call} {DP_INPUT}"), *reply))
         .collect();
-    assert_service_replies_with_evidence(&cases, "real_bigquery dry runs, 2026-10-14");
+    // real_bigquery dry runs, 2026-10-14
+    assert_service_replies(&cases);
 }
 
 #[test]
@@ -427,31 +428,29 @@ fn dp_count_sum_and_avg_bind_names_against_bigquerys_report_signatures_too() {
              Named argument `report_format` does not exist in signature at [1:118]",
         ),
     ]);
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, \
+    // real_bigquery dry runs: a report signature binds names but never resolves a call
+    assert_service_replies(&[
+        (
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, \
                  privacy_unit_column=uid) COUNT(*, report_format=>'JSON') \
                  FROM UNNEST([STRUCT(1 AS uid)])",
-                "No matching signature for aggregate operator COUNT(*) in DIFFERENTIAL_PRIVACY \
+            "No matching signature for aggregate operator COUNT(*) in DIFFERENTIAL_PRIVACY \
                  context for argument types: STRING\n  \
                  Signature: COUNT(*, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) \
                  -> INT64\n    \
                  Named argument `report_format` does not exist in signature at [1:92]",
-            ),
-            (
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, \
+        ),
+        (
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, \
                  privacy_unit_column=uid) COUNT(*, epsilon=>0.5) \
                  FROM UNNEST([STRUCT(1 AS uid)])",
-                "No matching signature for aggregate operator COUNT(*) in DIFFERENTIAL_PRIVACY \
+            "No matching signature for aggregate operator COUNT(*) in DIFFERENTIAL_PRIVACY \
                  context for argument types: FLOAT64\n  \
                  Signature: COUNT(*, [contribution_bounds_per_group => STRUCT<INT64, INT64>]) \
                  -> INT64\n    \
                  Named argument `epsilon` does not exist in signature at [1:92]",
-            ),
-        ],
-        "real_bigquery dry runs: a report signature binds names but never resolves a call",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -665,33 +664,31 @@ fn a_dp_aggregate_refuses_argument_modifiers_as_an_aggregate_operator() {
             "Aggregate operator SUM does not support HAVING in arguments at [1:126]",
         ),
     ]);
-    assert_service_replies_with_evidence(
-        &[
-            (
-                format!("{DP_OPTIONS} COUNT(DISTINCT uid) FROM UNNEST([STRUCT(1 AS uid)])"),
-                "Aggregate operator COUNT does not support DISTINCT in arguments at [1:118]",
-            ),
-            (
-                format!("{DP_OPTIONS} COUNT(DISTINCT v) FROM UNNEST([STRUCT(1 AS uid, 2 AS v)])"),
-                "Aggregate operator COUNT does not support DISTINCT in arguments at [1:118]",
-            ),
-            (
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, \
+    // real_bigquery dry runs: every DP aggregate is a `$differential_privacy_*` operator, so its
+    // modifier refusals say `Aggregate operator` where an ordinary aggregate says `Aggregate
+    // function`
+    assert_service_replies(&[
+        (
+            format!("{DP_OPTIONS} COUNT(DISTINCT uid) FROM UNNEST([STRUCT(1 AS uid)])"),
+            "Aggregate operator COUNT does not support DISTINCT in arguments at [1:118]",
+        ),
+        (
+            format!("{DP_OPTIONS} COUNT(DISTINCT v) FROM UNNEST([STRUCT(1 AS uid, 2 AS v)])"),
+            "Aggregate operator COUNT does not support DISTINCT in arguments at [1:118]",
+        ),
+        (
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, \
                  privacy_unit_column=x) SUM(DISTINCT y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])"
-                    .to_string(),
-                "Aggregate operator SUM does not support DISTINCT in arguments at [1:88]",
-            ),
-            (
-                "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, \
+                .to_string(),
+            "Aggregate operator SUM does not support DISTINCT in arguments at [1:88]",
+        ),
+        (
+            "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, \
                  privacy_unit_column=x) COUNT(DISTINCT y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])"
-                    .to_string(),
-                "Aggregate operator COUNT does not support DISTINCT in arguments at [1:88]",
-            ),
-        ],
-        "real_bigquery dry runs: every DP aggregate is a `$differential_privacy_*` operator, so \
-         its modifier refusals say `Aggregate operator` where an ordinary aggregate says \
-         `Aggregate function`",
-    );
+                .to_string(),
+            "Aggregate operator COUNT does not support DISTINCT in arguments at [1:88]",
+        ),
+    ]);
 }
 
 #[test]
@@ -1095,12 +1092,9 @@ fn a_catalog_with_a_privacy_policy_view() -> SimpleCatalog {
         .with_table(SimpleTable::new("t", columns()))
 }
 
-const OVER_A_PRIVACY_POLICY_VIEW: &str = "dry run 2026-10-21 against bigquerytest-503519, \
-                                          over sq_run_dp_policy_opts.dp_v (SELECT 1 AS uid, 2 AS \
-                                          int64, 'a' AS string, with a \
-                                          differential_privacy_policy whose privacy_unit_column \
-                                          is uid) and the plain table sq_run_dp_policy_opts.t, \
-                                          named here without their dataset";
+// dry run 2026-10-21 against bigquerytest-503519, over sq_run_dp_policy_opts.dp_v (SELECT 1 AS uid,
+// 2 AS int64, 'a' AS string, with a differential_privacy_policy whose privacy_unit_column is uid)
+// and the plain table sq_run_dp_policy_opts.t, named here without their dataset
 
 #[test]
 fn a_privacy_policy_refuses_every_differential_privacy_option_but_epsilon_and_its_unit_column() {
@@ -1236,18 +1230,17 @@ fn a_privacy_policy_refuses_every_differential_privacy_option_but_epsilon_and_it
         .iter()
         .map(|(sql, reply)| (sql.clone(), reply.as_str()))
         .collect();
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &cases,
-        OVER_A_PRIVACY_POLICY_VIEW,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
 #[test]
 fn a_privacy_policy_refuses_options_after_the_resolver_and_before_the_clauses_aggregate_rules() {
     let dp = |rest: &str| format!("SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS({rest} FROM dp_v");
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -1316,20 +1309,17 @@ fn a_privacy_policy_refuses_options_after_the_resolver_and_before_the_clauses_ag
                 "Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: delta",
             ),
         ],
-        OVER_A_PRIVACY_POLICY_VIEW,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
-const OVER_THIS_CATALOGS_SHAPES: &str = "dry run 2026-10-21 against bigquerytest-503519 with \
-                                           defaultDataset sq_run_dp_followups, whose t and dp_v \
-                                           have this catalog's columns, dp_v being a view with a \
-                                           differential_privacy_policy whose privacy_unit_column \
-                                           is uid";
+// dry run 2026-10-21 against bigquerytest-503519 with defaultDataset sq_run_dp_followups, whose t
+// and dp_v have this catalog's columns, dp_v being a view with a differential_privacy_policy whose
+// privacy_unit_column is uid
 
 #[test]
 fn the_option_list_and_option_value_refusals_answer_after_resolution_in_bigquerys_order() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -1525,14 +1515,13 @@ fn the_option_list_and_option_value_refusals_answer_after_resolution_in_bigquery
                  max_rows_contributed and max_groups_contributed at [1:42]",
             ),
         ],
-        OVER_THIS_CATALOGS_SHAPES,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
 #[test]
 fn the_option_refusals_rank_after_with_recursive_nesting_and_ahead_of_sampling_and_view_columns() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -1627,14 +1616,13 @@ fn the_option_refusals_rank_after_with_recursive_nesting_and_ahead_of_sampling_a
                  AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.",
             ),
         ],
-        OVER_THIS_CATALOGS_SHAPES,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
 #[test]
 fn a_stored_view_or_function_body_defers_the_differential_privacy_literal_rule() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -1683,14 +1671,13 @@ fn a_stored_view_or_function_body_defers_the_differential_privacy_literal_rule()
                 "Aggregation threshold option must be an INT64 literal.",
             ),
         ],
-        OVER_THIS_CATALOGS_SHAPES,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
 #[test]
 fn epsilon_delta_and_the_contribution_bound_are_checked_in_written_order_after_the_clause() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -2043,20 +2030,17 @@ fn epsilon_delta_and_the_contribution_bound_are_checked_in_written_order_after_t
                 "Epsilon must be finite and positive, but is 0",
             ),
         ],
-        OVER_THIS_CATALOGS_SHAPES,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
-const OVER_THE_SECOND_RUN_DATASET: &str = "dry run 2026-10-21 against bigquerytest-503519 \
-                                            with defaultDataset sq_run_dp_followups2, whose t \
-                                            and dp_v have this catalog's columns, dp_v being a \
-                                            view with a differential_privacy_policy whose \
-                                            privacy_unit_column is uid";
+// dry run 2026-10-21 against bigquerytest-503519 with defaultDataset sq_run_dp_followups2, whose t
+// and dp_v have this catalog's columns, dp_v being a view with a differential_privacy_policy whose
+// privacy_unit_column is uid
 
 #[test]
 fn the_option_list_refusals_answer_once_the_clauses_own_select_block_resolves() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -2168,14 +2152,13 @@ fn the_option_list_refusals_answer_once_the_clauses_own_select_block_resolves() 
                  max_rows_contributed and max_groups_contributed at [1:42]",
             ),
         ],
-        OVER_THE_SECOND_RUN_DATASET,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
 #[test]
 fn the_policy_then_the_value_refusals_answer_ahead_of_every_post_resolver_rule() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -2321,14 +2304,13 @@ fn the_policy_then_the_value_refusals_answer_ahead_of_every_post_resolver_rule()
                  max_groups_contributed",
             ),
         ],
-        OVER_THE_SECOND_RUN_DATASET,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
 #[test]
 fn a_cast_that_does_not_fold_is_not_a_literal_privacy_option_value() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -2347,8 +2329,7 @@ fn a_cast_that_does_not_fold_is_not_a_literal_privacy_option_value() {
                 "Aggregation threshold option must be an INT64 literal.",
             ),
         ],
-        OVER_A_PRIVACY_POLICY_VIEW,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
@@ -2366,7 +2347,10 @@ fn an_outer_privacy_clause_over_a_nested_privacy_aggregate_reads_plain_data() {
     );
     let unit_column = "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified \
                        privacy unit column at [1:1]";
-    super::reply::assert_replies_against(
+    // dry run 2026-10-21 against bigquerytest-503519: over a nested clause reading
+    // sq_run_rvw_dpopt.pv, a view of dp_v's shape and policy named here without its dataset, and
+    // over a nested clause reading no table
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -2415,16 +2399,13 @@ fn an_outer_privacy_clause_over_a_nested_privacy_aggregate_reads_plain_data() {
                 "Aggregation threshold option must be an INT64 literal.",
             ),
         ],
-        "dry run 2026-10-21 against bigquerytest-503519: over a nested clause reading \
-         sq_run_rvw_dpopt.pv, a view of dp_v's shape and policy named here without its dataset, \
-         and over a nested clause reading no table",
-        super::reply::service,
+        Error::bigquery_string,
     );
 }
 
 #[test]
 fn a_composite_grouping_refusal_names_the_group_by_clause() {
-    super::reply::assert_replies_against(
+    super::assert_replies_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[
             (
@@ -2443,7 +2424,6 @@ fn a_composite_grouping_refusal_names_the_group_by_clause() {
                 "GROUP BY ROLLUP is not supported in anonymization queries at [1:126]",
             ),
         ],
-        OVER_THIS_CATALOGS_SHAPES,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }

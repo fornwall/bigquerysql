@@ -1,6 +1,6 @@
 use super::{
-    assert_service_replies_with_evidence, assert_unsupported,
-    assert_upstream_replies_with_evidence, assert_well_formed, catalog, err, resolved,
+    assert_service_replies, assert_unsupported, assert_upstream_replies, assert_well_formed,
+    catalog, err, resolved,
 };
 use crate::sink::Sink;
 use bigquerysql::AnalysisKind;
@@ -88,72 +88,68 @@ fn pipe_window_raises_the_deprecation_warning_upstream_records_at_the_operator()
 
 #[test]
 fn pipe_window_requires_a_window_function_in_every_item_and_forbids_aggregates() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "FROM t |> WINDOW x",
-                "ERROR: Pipe WINDOW expression must include a window function call (with an OVER \
+    // googlesql/analyzer/testdata/pipe_window.test records this sentence
+    assert_upstream_replies(&[
+        (
+            "FROM t |> WINDOW x",
+            "ERROR: Pipe WINDOW expression must include a window function call (with an OVER \
                  clause) [at 1:18]",
-            ),
-            (
-                "FROM t |> WINDOW (SELECT x)",
-                "ERROR: Pipe WINDOW expression must include a window function call (with an OVER \
+        ),
+        (
+            "FROM t |> WINDOW (SELECT x)",
+            "ERROR: Pipe WINDOW expression must include a window function call (with an OVER \
                  clause) [at 1:18]",
-            ),
-            (
-                "FROM t |> WINDOW COUNT(*) OVER () AS c, x AS k",
-                "ERROR: Pipe WINDOW expression must include a window function call (with an OVER \
+        ),
+        (
+            "FROM t |> WINDOW COUNT(*) OVER () AS c, x AS k",
+            "ERROR: Pipe WINDOW expression must include a window function call (with an OVER \
                  clause) [at 1:41]",
-            ),
-            (
-                "FROM t |> WINDOW SUM(x)",
-                "ERROR: Aggregate function SUM not allowed in pipe WINDOW [at 1:18]",
-            ),
-            (
-                "FROM t |> WINDOW COUNT(*) OVER () + 1 + SUM(x)",
-                "ERROR: Aggregate function SUM not allowed in pipe WINDOW [at 1:41]",
-            ),
-            (
-                "FROM t |> WINDOW SUM(SUM(x)) OVER ()",
-                "ERROR: Aggregate function SUM not allowed in pipe WINDOW [at 1:22]",
-            ),
-            (
-                "FROM t |> WINDOW COUNT(*) OVER (ORDER BY 1 + SUM(x))",
-                "ERROR: Aggregate function SUM not allowed in Window ORDER BY [at 1:46]",
-            ),
-        ],
-        "googlesql/analyzer/testdata/pipe_window.test records this sentence",
-    );
+        ),
+        (
+            "FROM t |> WINDOW SUM(x)",
+            "ERROR: Aggregate function SUM not allowed in pipe WINDOW [at 1:18]",
+        ),
+        (
+            "FROM t |> WINDOW COUNT(*) OVER () + 1 + SUM(x)",
+            "ERROR: Aggregate function SUM not allowed in pipe WINDOW [at 1:41]",
+        ),
+        (
+            "FROM t |> WINDOW SUM(SUM(x)) OVER ()",
+            "ERROR: Aggregate function SUM not allowed in pipe WINDOW [at 1:22]",
+        ),
+        (
+            "FROM t |> WINDOW COUNT(*) OVER (ORDER BY 1 + SUM(x))",
+            "ERROR: Aggregate function SUM not allowed in Window ORDER BY [at 1:46]",
+        ),
+    ]);
 }
 
 #[test]
 fn pipe_aggregate_outputs_the_grouping_items_first_and_needs_no_wrapping_project() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "FROM t |> AGGREGATE x GROUP BY label",
-                "ERROR: Pipe AGGREGATE cannot include non-aggregate expressions [at 1:21]",
-            ),
-            (
-                "FROM t |> AGGREGATE SUM(x) OVER () AS s GROUP BY label",
-                "ERROR: Analytic function not allowed in pipe AGGREGATE [at 1:21]",
-            ),
-            (
-                "FROM t |> AGGREGATE",
-                "ERROR: Pipe AGGREGATE cannot have both an empty aggregate list and an empty \
+    // BigQuery returns this sentence for the same shape
+    assert_upstream_replies(&[
+        (
+            "FROM t |> AGGREGATE x GROUP BY label",
+            "ERROR: Pipe AGGREGATE cannot include non-aggregate expressions [at 1:21]",
+        ),
+        (
+            "FROM t |> AGGREGATE SUM(x) OVER () AS s GROUP BY label",
+            "ERROR: Analytic function not allowed in pipe AGGREGATE [at 1:21]",
+        ),
+        (
+            "FROM t |> AGGREGATE",
+            "ERROR: Pipe AGGREGATE cannot have both an empty aggregate list and an empty \
                  GROUP BY [at 1:11]",
-            ),
-            (
-                "SELECT STRUCT(1 AS a) AS s |> AGGREGATE COUNT(*) GROUP AND ORDER BY s",
-                "ERROR: ORDER BY does not support expressions of type STRUCT<a INT64> [at 1:69]",
-            ),
-            (
-                "SELECT 1 AS x |> AGGREGATE ANY_VALUE(STRUCT(x AS a)) AS s ASC",
-                "ERROR: ORDER BY does not support expressions of type STRUCT<a INT64> [at 1:28]",
-            ),
-        ],
-        "BigQuery returns this sentence for the same shape",
-    );
+        ),
+        (
+            "SELECT STRUCT(1 AS a) AS s |> AGGREGATE COUNT(*) GROUP AND ORDER BY s",
+            "ERROR: ORDER BY does not support expressions of type STRUCT<a INT64> [at 1:69]",
+        ),
+        (
+            "SELECT 1 AS x |> AGGREGATE ANY_VALUE(STRUCT(x AS a)) AS s ASC",
+            "ERROR: ORDER BY does not support expressions of type STRUCT<a INT64> [at 1:28]",
+        ),
+    ]);
 }
 
 #[test]
@@ -253,60 +249,58 @@ fn a_deep_pipe_chain_clones_compares_renders_and_drops_on_a_small_stack() {
 
 #[test]
 fn the_pipe_operators_bigquery_lacks_are_refused_in_upstreams_own_words() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "FROM t |> ASSERT x > 0",
-                "ERROR: Pipe ASSERT not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> DESCRIBE",
-                "ERROR: Pipe DESCRIBE not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> STATIC_DESCRIBE",
-                "ERROR: Pipe STATIC_DESCRIBE not supported [at 1:8]",
-            ),
-            ("FROM t |> LOG", "ERROR: Pipe LOG not supported [at 1:8]"),
-            (
-                "FROM t |> IF x > 0 THEN (|> WHERE true)",
-                "ERROR: Pipe IF not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> FORK (|> WHERE x > 0)",
-                "ERROR: Pipe FORK not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> TEE (|> WHERE x > 0)",
-                "ERROR: Pipe TEE not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> FINISH",
-                "ERROR: Pipe FINISH not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> EXPORT DATA OPTIONS(uri='gs://x/y', format='CSV')",
-                "ERROR: Pipe EXPORT DATA not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> CREATE TABLE t2",
-                "ERROR: Pipe CREATE TABLE not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> INSERT INTO t2",
-                "ERROR: Pipe INSERT not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> RECURSIVE UNION ALL (|> WHERE x < 5)",
-                "ERROR: Pipe RECURSIVE UNION is not supported [at 1:8]",
-            ),
-            (
-                "FROM t |> AGGREGATE WITH DIFFERENTIAL_PRIVACY COUNT(*) GROUP BY x",
-                "ERROR: AGGREGATE WITH DIFFERENTIAL_PRIVACY is not supported [at 1:21]",
-            ),
-        ],
-        "BigQuery leaves each feature disabled; keep the upstream gate error",
-    );
+    // BigQuery leaves each feature disabled; keep the upstream gate error
+    assert_upstream_replies(&[
+        (
+            "FROM t |> ASSERT x > 0",
+            "ERROR: Pipe ASSERT not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> DESCRIBE",
+            "ERROR: Pipe DESCRIBE not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> STATIC_DESCRIBE",
+            "ERROR: Pipe STATIC_DESCRIBE not supported [at 1:8]",
+        ),
+        ("FROM t |> LOG", "ERROR: Pipe LOG not supported [at 1:8]"),
+        (
+            "FROM t |> IF x > 0 THEN (|> WHERE true)",
+            "ERROR: Pipe IF not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> FORK (|> WHERE x > 0)",
+            "ERROR: Pipe FORK not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> TEE (|> WHERE x > 0)",
+            "ERROR: Pipe TEE not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> FINISH",
+            "ERROR: Pipe FINISH not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> EXPORT DATA OPTIONS(uri='gs://x/y', format='CSV')",
+            "ERROR: Pipe EXPORT DATA not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> CREATE TABLE t2",
+            "ERROR: Pipe CREATE TABLE not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> INSERT INTO t2",
+            "ERROR: Pipe INSERT not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> RECURSIVE UNION ALL (|> WHERE x < 5)",
+            "ERROR: Pipe RECURSIVE UNION is not supported [at 1:8]",
+        ),
+        (
+            "FROM t |> AGGREGATE WITH DIFFERENTIAL_PRIVACY COUNT(*) GROUP BY x",
+            "ERROR: AGGREGATE WITH DIFFERENTIAL_PRIVACY is not supported [at 1:21]",
+        ),
+    ]);
 }
 
 #[test]
@@ -324,127 +318,118 @@ fn a_pipe_aggregate_modifier_that_is_not_differential_privacy_is_refused_by_no_f
 
 #[test]
 fn pipe_drop_rename_and_set_refuse_the_names_upstream_refuses() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "FROM t |> DROP nope",
-                "ERROR: Column name in pipe DROP not found in input table: nope [at 1:16]",
-            ),
-            (
-                "FROM t |> SET nope = 1",
-                "ERROR: Column name in pipe SET not found in input table: nope [at 1:15]",
-            ),
-            (
-                "FROM t |> RENAME nope AS k",
-                "ERROR: Column name in pipe RENAME not found in input table: nope [at 1:18]",
-            ),
-            (
-                "FROM t |> DROP x, x",
-                "ERROR: Duplicate column name in pipe DROP: x [at 1:19]",
-            ),
-            (
-                "FROM t |> SET x = 1, x = 2",
-                "ERROR: Duplicate column name in pipe SET: x [at 1:22]",
-            ),
-            (
-                "FROM t |> RENAME x AS a, x AS b",
-                "ERROR: Duplicate column name in pipe RENAME: x [at 1:26]",
-            ),
-            (
-                "FROM t |> DROP x, label",
-                "ERROR: Pipe DROP dropped all columns in the input table [at 1:8]",
-            ),
-            (
-                "FROM t |> SELECT SUM(x)",
-                "ERROR: Aggregate function SUM not allowed in pipe SELECT [at 1:18]",
-            ),
-            (
-                "FROM t |> EXTEND SUM(x) AS s",
-                "ERROR: Aggregate function SUM not allowed in pipe EXTEND [at 1:18]",
-            ),
-            (
-                "FROM t |> WHERE SUM(x) > 0",
-                "ERROR: Aggregate function SUM not allowed in pipe WHERE clause [at 1:17]",
-            ),
-            (
-                "FROM t |> WHERE x",
-                "ERROR: WHERE clause should return type BOOL, but returns INT64 [at 1:17]",
-            ),
-            (
-                "FROM t |> SELECT WITH ANONYMIZATION x",
-                "ERROR: Pipe SELECT does not support SELECT WITH [at 1:18]",
-            ),
-        ],
-        "BigQuery returns this sentence for the same shape",
-    );
+    // BigQuery returns this sentence for the same shape
+    assert_upstream_replies(&[
+        (
+            "FROM t |> DROP nope",
+            "ERROR: Column name in pipe DROP not found in input table: nope [at 1:16]",
+        ),
+        (
+            "FROM t |> SET nope = 1",
+            "ERROR: Column name in pipe SET not found in input table: nope [at 1:15]",
+        ),
+        (
+            "FROM t |> RENAME nope AS k",
+            "ERROR: Column name in pipe RENAME not found in input table: nope [at 1:18]",
+        ),
+        (
+            "FROM t |> DROP x, x",
+            "ERROR: Duplicate column name in pipe DROP: x [at 1:19]",
+        ),
+        (
+            "FROM t |> SET x = 1, x = 2",
+            "ERROR: Duplicate column name in pipe SET: x [at 1:22]",
+        ),
+        (
+            "FROM t |> RENAME x AS a, x AS b",
+            "ERROR: Duplicate column name in pipe RENAME: x [at 1:26]",
+        ),
+        (
+            "FROM t |> DROP x, label",
+            "ERROR: Pipe DROP dropped all columns in the input table [at 1:8]",
+        ),
+        (
+            "FROM t |> SELECT SUM(x)",
+            "ERROR: Aggregate function SUM not allowed in pipe SELECT [at 1:18]",
+        ),
+        (
+            "FROM t |> EXTEND SUM(x) AS s",
+            "ERROR: Aggregate function SUM not allowed in pipe EXTEND [at 1:18]",
+        ),
+        (
+            "FROM t |> WHERE SUM(x) > 0",
+            "ERROR: Aggregate function SUM not allowed in pipe WHERE clause [at 1:17]",
+        ),
+        (
+            "FROM t |> WHERE x",
+            "ERROR: WHERE clause should return type BOOL, but returns INT64 [at 1:17]",
+        ),
+        (
+            "FROM t |> SELECT WITH ANONYMIZATION x",
+            "ERROR: Pipe SELECT does not support SELECT WITH [at 1:18]",
+        ),
+    ]);
 }
 
 #[test]
 fn a_pipe_set_column_must_name_one_column_of_the_input_table() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "FROM t AS a CROSS JOIN t AS b |> SET x = 5",
-                "ERROR: Column name in pipe SET exists more than once in input table: x [at 1:38]",
-            ),
-            (
-                "FROM t AS a CROSS JOIN t AS b |> RENAME x AS k",
-                "ERROR: Column name in pipe RENAME exists more than once in input table: x [at 1:41]",
-            ),
-        ],
-        "pipe SET and pipe RENAME name the matching *column*, not the identifier as \
-         written; pipe DROP does not",
-    );
+    // pipe SET and pipe RENAME name the matching *column*, not the identifier as written; pipe DROP
+    // does not
+    assert_upstream_replies(&[
+        (
+            "FROM t AS a CROSS JOIN t AS b |> SET x = 5",
+            "ERROR: Column name in pipe SET exists more than once in input table: x [at 1:38]",
+        ),
+        (
+            "FROM t AS a CROSS JOIN t AS b |> RENAME x AS k",
+            "ERROR: Column name in pipe RENAME exists more than once in input table: x [at 1:41]",
+        ),
+    ]);
 }
 
 #[test]
 fn an_ungrouped_reference_under_pipe_aggregate_is_spelled_not_aggregated() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT 1 x, 2 y, 3 z |> AGGREGATE sum(x)+y GROUP BY z",
-                "ERROR: AGGREGATE list expression references column y which is not aggregated \
+    // `not aggregated` replaces the default wording under a pipe AGGREGATE and nowhere else; the
+    // table-alias row live-dry-runs with this sentence (2026-08-08)
+    assert_upstream_replies(&[
+        (
+            "SELECT 1 x, 2 y, 3 z |> AGGREGATE sum(x)+y GROUP BY z",
+            "ERROR: AGGREGATE list expression references column y which is not aggregated \
                  [at 1:42]",
-            ),
-            (
-                "FROM UNNEST([STRUCT(1 AS x, 'a' AS label)]) AS t \
+        ),
+        (
+            "FROM UNNEST([STRUCT(1 AS x, 'a' AS label)]) AS t \
                  |> AGGREGATE IF(SUM(x) > 0, t, t) GROUP BY label",
-                "ERROR: AGGREGATE list expression references table alias t which is not aggregated \
+            "ERROR: AGGREGATE list expression references table alias t which is not aggregated \
                  [at 1:78]",
-            ),
-            (
-                "SELECT x, label FROM t GROUP BY x",
-                "ERROR: SELECT list expression references column label which is neither grouped nor \
+        ),
+        (
+            "SELECT x, label FROM t GROUP BY x",
+            "ERROR: SELECT list expression references column label which is neither grouped nor \
                  aggregated [at 1:11]",
-            ),
-        ],
-        "`not aggregated` replaces the default wording under a pipe AGGREGATE and nowhere \
-         else; the table-alias row live-dry-runs with this sentence (2026-08-08)",
-    );
+        ),
+    ]);
 }
 
 #[test]
 fn a_pipe_target_that_is_not_a_column_is_named_the_way_the_resolver_names_it() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "FROM t AS kv |> DROP kv",
-                "ERROR: Name in pipe DROP is a table alias; DROP can only drop columns: kv [at 1:22]",
-            ),
-            (
-                "FROM t AS kv |> RENAME kv AS xxx",
-                "ERROR: Name in pipe RENAME is a table alias; RENAME can only rename columns: kv \
+    // a range-variable target is spelled `a table alias`, and a column-but-not-an-input-column one
+    // `present but is not a column on the pipe input table`
+    assert_upstream_replies(&[
+        (
+            "FROM t AS kv |> DROP kv",
+            "ERROR: Name in pipe DROP is a table alias; DROP can only drop columns: kv [at 1:22]",
+        ),
+        (
+            "FROM t AS kv |> RENAME kv AS xxx",
+            "ERROR: Name in pipe RENAME is a table alias; RENAME can only rename columns: kv \
                  [at 1:24]",
-            ),
-            (
-                "FROM t AS kv |> SET kv = 5",
-                "ERROR: Name in pipe SET is a table alias; SET can only update columns: kv [at 1:21]",
-            ),
-        ],
-        "a range-variable target is spelled `a table alias`, and a \
-         column-but-not-an-input-column one `present but is not a column on the pipe input \
-         table`",
-    );
+        ),
+        (
+            "FROM t AS kv |> SET kv = 5",
+            "ERROR: Name in pipe SET is a table alias; SET can only update columns: kv [at 1:21]",
+        ),
+    ]);
 }
 
 #[test]
@@ -488,38 +473,36 @@ fn a_deep_pipe_set_operation_chain_clones_compares_renders_and_drops_on_a_small_
 
 #[test]
 fn a_pipe_set_operation_names_the_pipe_input_and_its_arguments_the_way_the_service_does() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL (SELECT 1)",
-                "Queries in UNION ALL have mismatched column count; pipe input table has 2 columns, \
+    // every reply here is the live service's, dry-run 2026-08-07 — the pipe form spells branch 0
+    // `pipe input table` and branch n `pipe argument query n`
+    assert_service_replies(&[
+        (
+            "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL (SELECT 1)",
+            "Queries in UNION ALL have mismatched column count; pipe input table has 2 columns, \
                  pipe argument query 1 has 1 column at [1:44]",
-            ),
-            (
-                "SELECT 1 AS a |> UNION ALL BY NAME (SELECT 2 AS b)",
-                "BY NAME requires all input queries to have identical column names, but pipe input \
+        ),
+        (
+            "SELECT 1 AS a |> UNION ALL BY NAME (SELECT 2 AS b)",
+            "BY NAME requires all input queries to have identical column names, but pipe input \
                  table has [a] and pipe argument query 1 has [b] at [1:18]",
-            ),
-            (
-                "FROM (SELECT 1 AS x) |> UNION ALL (SELECT 'a')",
-                "Column 1 in UNION ALL has incompatible types: INT64, STRING at [1:36]",
-            ),
-            (
-                "FROM (SELECT 1 AS x, 2 AS y) |> EXCEPT ALL (SELECT 1, 2)",
-                "EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.",
-            ),
-            (
-                "FROM (SELECT 1 AS x, 2 AS y) |> INTERSECT ALL (SELECT 1, 2)",
-                "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.",
-            ),
-            (
-                "FROM (SELECT 1 AS x) |> UNION ALL TABLE sq_scratch.sweep",
-                "TABLE statements are not supported at [1:35]",
-            ),
-        ],
-        "every reply here is the live service's, dry-run 2026-08-07 — the pipe form spells \
-         branch 0 `pipe input table` and branch n `pipe argument query n`",
-    );
+        ),
+        (
+            "FROM (SELECT 1 AS x) |> UNION ALL (SELECT 'a')",
+            "Column 1 in UNION ALL has incompatible types: INT64, STRING at [1:36]",
+        ),
+        (
+            "FROM (SELECT 1 AS x, 2 AS y) |> EXCEPT ALL (SELECT 1, 2)",
+            "EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.",
+        ),
+        (
+            "FROM (SELECT 1 AS x, 2 AS y) |> INTERSECT ALL (SELECT 1, 2)",
+            "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.",
+        ),
+        (
+            "FROM (SELECT 1 AS x) |> UNION ALL TABLE sq_scratch.sweep",
+            "TABLE statements are not supported at [1:35]",
+        ),
+    ]);
 
     for sql in [
         "FROM (SELECT 1 AS x, 2 AS y) |> UNION ALL CORRESPONDING (SELECT 1 AS x, 2 AS y)",
@@ -654,39 +637,36 @@ fn recursive_pipe_name_matching_reorders_the_resolved_term_to_the_seed_schema() 
 
 #[test]
 fn recursive_pipe_seed_with_names_expire_before_the_recursive_term() {
-    assert_service_replies_with_evidence(
-        &[(
-            "WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT t.n + seed.n AS n FROM t, seed WHERE t.n < 3)) SELECT * FROM t",
-            "Table not found: seed at [1:123]",
-        )],
-        "BigQuery dry-run 2026-09-16: the resolver rejection precedes the service's nested WITH restriction",
-    );
+    // BigQuery dry-run 2026-09-16: the resolver rejection precedes the service's nested WITH
+    // restriction
+    assert_service_replies(&[(
+        "WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT t.n + seed.n AS n FROM t, seed WHERE t.n < 3)) SELECT * FROM t",
+        "Table not found: seed at [1:123]",
+    )]);
 }
 
 #[test]
 fn a_table_clause_written_as_a_query_is_the_gate_bigquery_fails_rather_than_an_unsupported() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "TABLE sq_scratch.sweep",
-                "TABLE statements are not supported at [1:1]",
-            ),
-            (
-                "SELECT * FROM (TABLE sq_scratch.sweep)",
-                "TABLE statements are not supported at [1:16]",
-            ),
-            (
-                "FROM (SELECT 1 AS x) |> UNION ALL (TABLE sq_scratch.sweep)",
-                "TABLE statements are not supported at [1:36]",
-            ),
-            (
-                "SELECT 1 UNION ALL (TABLE sq_scratch.sweep)",
-                "TABLE statements are not supported at [1:21]",
-            ),
-        ],
-        "TOP_LEVEL_TABLE_STATEMENTS is off for BigQuery, and the service repeats this \
-         positioned sentence verbatim — measured 2026-08-07",
-    );
+    // TOP_LEVEL_TABLE_STATEMENTS is off for BigQuery, and the service repeats this positioned
+    // sentence verbatim — measured 2026-08-07
+    assert_service_replies(&[
+        (
+            "TABLE sq_scratch.sweep",
+            "TABLE statements are not supported at [1:1]",
+        ),
+        (
+            "SELECT * FROM (TABLE sq_scratch.sweep)",
+            "TABLE statements are not supported at [1:16]",
+        ),
+        (
+            "FROM (SELECT 1 AS x) |> UNION ALL (TABLE sq_scratch.sweep)",
+            "TABLE statements are not supported at [1:36]",
+        ),
+        (
+            "SELECT 1 UNION ALL (TABLE sq_scratch.sweep)",
+            "TABLE statements are not supported at [1:21]",
+        ),
+    ]);
 }
 
 #[test]

@@ -1,6 +1,5 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_service_replies_with_evidence,
-    assert_well_formed, catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_service_replies, assert_well_formed, catalog, err, resolved,
 };
 use bigquerysql::analyze;
 use bigquerysql::{AnalysisKind, Error};
@@ -160,44 +159,42 @@ fn the_safe_analytic_rule_stands_behind_every_rule_that_answers_before_it() {
 
 #[test]
 fn the_safe_error_mode_gate_answers_before_the_over_clause_one_and_spells_the_name_as_a_literal() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT SAFE.GROUPING(x) OVER () FROM UNNEST([1.0]) x GROUP BY x",
-                "Function `GROUPING` does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT SAFE.GROUPING(x) FROM UNNEST([1]) x GROUP BY x",
-                "Function `GROUPING` does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT SAFE.GROUPING(1) FROM UNNEST([1]) x GROUP BY x",
-                "Function `GROUPING` does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT SAFE.ARRAY_INCLUDES([1], 1)",
-                "Function ARRAY_INCLUDES does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT SAFE.ARRAY_INCLUDES_ALL([1], [1])",
-                "Function ARRAY_INCLUDES_ALL does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT SAFE.ARRAY_INCLUDES_ANY([1], [1])",
-                "Function ARRAY_INCLUDES_ANY does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT SAFE.FIRST(u) FROM UNNEST([1, 2]) AS u",
-                "Function FIRST does not support SAFE error mode at [1:8]",
-            ),
-            (
-                "SELECT SAFE.LAST(u) FROM UNNEST([1, 2]) AS u",
-                "Function LAST does not support SAFE error mode at [1:8]",
-            ),
-        ],
-        "a reserved name comes back backquoted and every other name bare, which is how \
-         the service answers each of these (dry runs 2026-08-04)",
-    );
+    // a reserved name comes back backquoted and every other name bare, which is how the service
+    // answers each of these (dry runs 2026-08-04)
+    assert_service_replies(&[
+        (
+            "SELECT SAFE.GROUPING(x) OVER () FROM UNNEST([1.0]) x GROUP BY x",
+            "Function `GROUPING` does not support SAFE error mode at [1:8]",
+        ),
+        (
+            "SELECT SAFE.GROUPING(x) FROM UNNEST([1]) x GROUP BY x",
+            "Function `GROUPING` does not support SAFE error mode at [1:8]",
+        ),
+        (
+            "SELECT SAFE.GROUPING(1) FROM UNNEST([1]) x GROUP BY x",
+            "Function `GROUPING` does not support SAFE error mode at [1:8]",
+        ),
+        (
+            "SELECT SAFE.ARRAY_INCLUDES([1], 1)",
+            "Function ARRAY_INCLUDES does not support SAFE error mode at [1:8]",
+        ),
+        (
+            "SELECT SAFE.ARRAY_INCLUDES_ALL([1], [1])",
+            "Function ARRAY_INCLUDES_ALL does not support SAFE error mode at [1:8]",
+        ),
+        (
+            "SELECT SAFE.ARRAY_INCLUDES_ANY([1], [1])",
+            "Function ARRAY_INCLUDES_ANY does not support SAFE error mode at [1:8]",
+        ),
+        (
+            "SELECT SAFE.FIRST(u) FROM UNNEST([1, 2]) AS u",
+            "Function FIRST does not support SAFE error mode at [1:8]",
+        ),
+        (
+            "SELECT SAFE.LAST(u) FROM UNNEST([1, 2]) AS u",
+            "Function LAST does not support SAFE error mode at [1:8]",
+        ),
+    ]);
     assert_eq!(
         err(
             "SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES \

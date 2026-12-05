@@ -1,9 +1,7 @@
-use super::reply;
-use super::udf_stub::StubFunction;
 use super::{
     ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_analysis_messages,
     assert_replies_against, assert_resolved_contains, assert_service_replies,
-    assert_service_replies_with_evidence, assert_upstream_replies_with_evidence, err, resolved,
+    assert_upstream_replies, err, resolved, udf_stub::StubFunction,
 };
 use bigquerysql::analyze;
 use bigquerysql::{
@@ -244,24 +242,21 @@ fn bad_builtin_calls_and_names_absent_from_both_catalogs_are_analysis_errors() {
     assert_analysis_error(&["SELECT CONCAT() AS c"]);
     assert_analysis_error(&["SELECT NOSUCHFN(x) FROM t"]);
     assert_analysis_error(&["SELECT ds.length(label) FROM t"]);
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT LENGTH(DISTINCT label) FROM t",
-                "ERROR: Non-aggregate function LENGTH cannot be called with DISTINCT [at 1:8]",
-            ),
-            (
-                "SELECT CONTAINS_SUBSTR(DISTINCT label, 'a') FROM t",
-                "ERROR: Non-aggregate function DREMELGOOGLESQL:CONTAINS_SUBSTR cannot be called \
+    // BigQuery-verified 2026-08-02 over SQRT, IF, CONCAT, JSON_VALUE, ST_GEOGPOINT, SAFE_DIVIDE,
+    // ERROR, ARRAY_LENGTH, SESSION_USER, CURRENT_TIMESTAMP, COALESCE, NORMALIZE, SAFE.SQRT and the
+    // two-part NET.IP_FROM_STRING: the sentence spells the function with the qualifier and the SQL
+    // name, which for CONTAINS_SUBSTR is not the written name
+    assert_upstream_replies(&[
+        (
+            "SELECT LENGTH(DISTINCT label) FROM t",
+            "ERROR: Non-aggregate function LENGTH cannot be called with DISTINCT [at 1:8]",
+        ),
+        (
+            "SELECT CONTAINS_SUBSTR(DISTINCT label, 'a') FROM t",
+            "ERROR: Non-aggregate function DREMELGOOGLESQL:CONTAINS_SUBSTR cannot be called \
                  with DISTINCT [at 1:8]",
-            ),
-        ],
-        "BigQuery-verified 2026-08-02 over SQRT, IF, CONCAT, JSON_VALUE, ST_GEOGPOINT, \
-         SAFE_DIVIDE, ERROR, ARRAY_LENGTH, SESSION_USER, CURRENT_TIMESTAMP, COALESCE, \
-         NORMALIZE, SAFE.SQRT and the two-part NET.IP_FROM_STRING: the sentence spells the \
-         function with the qualifier and the SQL name, which for CONTAINS_SUBSTR is not the \
-         written name",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -365,6 +360,10 @@ fn a_catalog_tvf_named_in_scalar_call_position_is_not_expected_there() {
         }],
         TableValuedFunctionOutput::Fixed(vec![Column::new("predicted", Type::Float64)]),
     ));
+    // the service answered these by free dry run through scripts/bq_oracle.py on 2026-08-02, its
+    // catalog holding ML.PREDICT as a builtin TVF where this test's catalog holds a stand-in: when
+    // the scalar function lookup misses, the table-valued lookup uses the *unstripped* path, which
+    // is why the SAFE-prefixed call answers `Function not found` instead
     assert_replies_against(
         &catalog,
         &[
@@ -381,12 +380,7 @@ fn a_catalog_tvf_named_in_scalar_call_position_is_not_expected_there() {
                 "Function not found: ML.PREDICT at [1:8]",
             ),
         ],
-        "the service answered these by free dry run through scripts/bq_oracle.py on 2026-08-02, \
-         its catalog holding ML.PREDICT as a builtin TVF where this test's catalog holds a \
-         stand-in: when the scalar function lookup misses, the table-valued lookup uses the \
-         *unstripped* path, which is why the SAFE-prefixed call answers `Function not found` \
-         instead",
-        reply::service,
+        Error::bigquery_string,
     );
 }
 
@@ -446,25 +440,23 @@ fn a_named_argument_lands_in_the_slot_the_registry_names_and_the_rest_take_defau
 
 #[test]
 fn argument_values_resolve_before_their_names_are_refused() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT EDIT_DISTANCE('a', max_distance => no_such, 'b')",
-                "Unrecognized name: no_such at [1:43]",
-            ),
-            (
-                "SELECT MAKE_INTERVAL(day => no_such, day => 2)",
-                "Unrecognized name: no_such at [1:29]",
-            ),
-            (
-                "SELECT EDIT_DISTANCE('a', max_distance => 1, 'b')",
-                "Call to function GoogleSQL:edit_distance must not specify positional arguments \
+    // real_bigquery dry runs, 2026-10-14
+    assert_service_replies(&[
+        (
+            "SELECT EDIT_DISTANCE('a', max_distance => no_such, 'b')",
+            "Unrecognized name: no_such at [1:43]",
+        ),
+        (
+            "SELECT MAKE_INTERVAL(day => no_such, day => 2)",
+            "Unrecognized name: no_such at [1:29]",
+        ),
+        (
+            "SELECT EDIT_DISTANCE('a', max_distance => 1, 'b')",
+            "Call to function GoogleSQL:edit_distance must not specify positional arguments \
                  after named arguments; named arguments must be specified last in the argument \
                  list at [1:27]",
-            ),
-        ],
-        "real_bigquery dry runs, 2026-10-14",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -497,6 +489,7 @@ fn a_user_defined_call_checks_names_then_arity_before_refusing_misplaced_names()
         )
     };
     let named = "[x=>]INT64, [y=>]INT64";
+    // real_bigquery dry runs against a persistent SQL UDF, 2026-10-14
     assert_replies_against(
         &catalog,
         &[
@@ -564,8 +557,7 @@ fn a_user_defined_call_checks_names_then_arity_before_refusing_misplaced_names()
                 .as_str(),
             ),
         ],
-        "real_bigquery dry runs against a persistent SQL UDF, 2026-10-14",
-        reply::service,
+        Error::bigquery_string,
     );
     for misplaced in [
         "SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, 2)",
@@ -953,58 +945,61 @@ fn a_chained_call_resolves_to_the_tree_its_ordinary_spelling_would() {
 
 #[test]
 fn a_chained_calls_rejections_name_the_function_and_not_the_base() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT (bad_column).abs()",
-                "ERROR: Unrecognized name: bad_column [at 1:9]",
-            ),
-            (
-                "SELECT bad_f1().bad_f2().bad_f3()",
-                "ERROR: Function not found: bad_f1 [at 1:8]",
-            ),
-            (
-                "SELECT (Value).count(*) FROM KeyValue",
-                "ERROR: Argument * can only be used in COUNT(*) [at 1:22]",
-            ),
-            (
-                "SELECT (Key).grouping() FROM KeyValue GROUP BY Key",
-                "ERROR: Function `grouping` does not support chained function calls [at 1:14]",
-            ),
-            (
-                "SELECT (123).sqrt(distinct)",
-                "ERROR: Non-aggregate function SQRT cannot be called with DISTINCT [at 1:14]",
-            ),
-            (
-                "SELECT (Key).sum(GROUP BY Value) FROM KeyValue",
-                "ERROR: Chained function call cannot use multi-level aggregation [at 1:14]",
-            ),
-            (
-                "SELECT (Key).sum(1 CLAMPED BETWEEN 2 AND 3) FROM KeyValue",
-                "ERROR: Chained function call cannot use CLAMPED BETWEEN [at 1:14]",
-            ),
-            (
-                "SELECT (1).net.ip_from_string()",
-                "ERROR: Function not found: ip_from_string; Calling multi-part function names in \
+    // every one of these is the live service's own reply, dry-run against bigquerytest-503519 on
+    // 2026-08-02 (the two-name `Key.sqrt()` as `SELECT key.sqrt() FROM (SELECT 1 AS key)`, and
+    // `(Key).sum(...)` over an UNNEST). A chained call's errors are positioned at the function name
+    // rather than at the base
+    assert_upstream_replies(&[
+        (
+            "SELECT (bad_column).abs()",
+            "ERROR: Unrecognized name: bad_column [at 1:9]",
+        ),
+        (
+            "SELECT bad_f1().bad_f2().bad_f3()",
+            "ERROR: Function not found: bad_f1 [at 1:8]",
+        ),
+        (
+            "SELECT (Value).count(*) FROM KeyValue",
+            "ERROR: Argument * can only be used in COUNT(*) [at 1:22]",
+        ),
+        (
+            "SELECT (Key).grouping() FROM KeyValue GROUP BY Key",
+            "ERROR: Function `grouping` does not support chained function calls [at 1:14]",
+        ),
+        (
+            "SELECT (123).sqrt(distinct)",
+            "ERROR: Non-aggregate function SQRT cannot be called with DISTINCT [at 1:14]",
+        ),
+        (
+            "SELECT (Key).sum(GROUP BY Value) FROM KeyValue",
+            "ERROR: Chained function call cannot use multi-level aggregation [at 1:14]",
+        ),
+        (
+            "SELECT (Key).sum(1 CLAMPED BETWEEN 2 AND 3) FROM KeyValue",
+            "ERROR: Chained function call cannot use CLAMPED BETWEEN [at 1:14]",
+        ),
+        (
+            "SELECT (1).net.ip_from_string()",
+            "ERROR: Function not found: ip_from_string; Calling multi-part function names in \
                  chained call syntax requires parentheses; Did you mean .(net.ip_from_string)(...)? \
                  [at 1:16]",
-            ),
-            (
-                "SELECT Key.sqrt() FROM KeyValue",
-                "ERROR: Function not found: Key.sqrt; Chained function calls require parentheses on \
+        ),
+        (
+            "SELECT Key.sqrt() FROM KeyValue",
+            "ERROR: Function not found: Key.sqrt; Chained function calls require parentheses on \
                  input paths; Did you mean (Key).sqrt(...)? [at 1:8]",
-            ),
-            (
-                "SELECT 'abc'.rand()",
-                "ERROR: No matching signature for function RAND\n  \
+        ),
+        (
+            "SELECT 'abc'.rand()",
+            "ERROR: No matching signature for function RAND\n  \
                  Argument types: STRING (from chained function call input)\n  \
                  Signature: RAND()\n    \
                  Signature accepts at most 0 arguments, found 1 argument (including chained \
                  function call input) [at 1:14]",
-            ),
-            (
-                "SELECT 'abc'.substr()",
-                "ERROR: No matching signature for function SUBSTR\n  \
+        ),
+        (
+            "SELECT 'abc'.substr()",
+            "ERROR: No matching signature for function SUBSTR\n  \
                  Argument types: STRING (from chained function call input)\n  \
                  Signature: SUBSTR(STRING, INT64, [INT64])\n    \
                  Signature requires at least 2 arguments, found 1 argument (including chained \
@@ -1012,13 +1007,8 @@ fn a_chained_calls_rejections_name_the_function_and_not_the_base() {
                  Signature: SUBSTR(BYTES, INT64, [INT64])\n    \
                  Signature requires at least 2 arguments, found 1 argument (including chained \
                  function call input) [at 1:14]",
-            ),
-        ],
-        "every one of these is the live service's own reply, dry-run against \
-         bigquerytest-503519 on 2026-08-02 (the two-name `Key.sqrt()` as `SELECT key.sqrt() \
-         FROM (SELECT 1 AS key)`, and `(Key).sum(...)` over an UNNEST). A chained call's \
-         errors are positioned at the function name rather than at the base",
-    );
+        ),
+    ]);
 }
 
 #[test]
@@ -1050,29 +1040,27 @@ fn a_chained_grouping_call_still_answers_with_its_bases_error_first() {
 
 #[test]
 fn a_struct_argument_coerces_field_by_field_to_a_fixed_struct_parameter() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT OBJ.FETCH_METADATA(('gs://b/o', NULL, NULL, NULL))",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT ML.CONVERT_COLOR_SPACE(([1, 1, 3], NULL), 'HSV')",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                r"SELECT AEAD.DECRYPT_STRING(('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'\x01', NULL), b'c', 'd')",
-                "The STRUCT input to encryption functions must be the direct output of \
+    // real_bigquery dry runs, 2026-10-14: an untyped NULL field coerces to the parameter's field
+    // type, so the object-reference and image calls match and the key-chain calls get past
+    // signature matching to their direct-output refusal
+    assert_service_replies(&[
+        (
+            "SELECT OBJ.FETCH_METADATA(('gs://b/o', NULL, NULL, NULL))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ML.CONVERT_COLOR_SPACE(([1, 1, 3], NULL), 'HSV')",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            r"SELECT AEAD.DECRYPT_STRING(('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'\x01', NULL), b'c', 'd')",
+            "The STRUCT input to encryption functions must be the direct output of \
                  KEYS.KEYSET_CHAIN function without transformations.",
-            ),
-            (
-                "SELECT DLP_DETERMINISTIC_ENCRYPT(('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', NULL), 'plaintext', '')",
-                "The STRUCT input to dlp encryption functions must be the direct output of \
+        ),
+        (
+            "SELECT DLP_DETERMINISTIC_ENCRYPT(('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', NULL), 'plaintext', '')",
+            "The STRUCT input to dlp encryption functions must be the direct output of \
                  DLP_KEY_CHAIN function without transformations.",
-            ),
-        ],
-        "real_bigquery dry runs, 2026-10-14: an untyped NULL field coerces to the parameter's \
-         field type, so the object-reference and image calls match and the key-chain calls get \
-         past signature matching to their direct-output refusal",
-    );
+        ),
+    ]);
 }

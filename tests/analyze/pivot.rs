@@ -1,6 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_service_replies_with_evidence, err, resolved,
-};
+use super::{ACCEPTED_OUTRIGHT, assert_service_replies, err, resolved};
 
 #[test]
 fn unpivot_resolves_multi_column_groups_integer_labels_and_null_policy() {
@@ -277,256 +275,241 @@ fn a_coercible_non_literal_pivot_in_list_item_still_resolves() {
 
 #[test]
 fn the_pivot_rewriters_aggregate_restrictions_are_the_services_own() {
-    const EVIDENCE: &str = "the PIVOT rewrite substitutes NULL for the aggregate's argument on \
-        the rows a pivot value does not match, so an aggregate that respects a NULL argument \
-        is refused rather than answered, as is a HAVING MAX/MIN modifier. Which names are \
-        refused is this sweep's answer and not the reference's kFunctionsNotIgnoreNullSet, \
-        which disagrees in both directions: ANY_VALUE is in it and BigQuery accepts it, while \
-        MAX_BY and MIN_BY are not in it and BigQuery refuses them -- so do not change \
-        post_resolver/pivot.rs's refusal set without a dry run";
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))",
-                "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
+    // the PIVOT rewrite substitutes NULL for the aggregate's argument on the rows a pivot value
+    // does not match, so an aggregate that respects a NULL argument is refused rather than
+    // answered, as is a HAVING MAX/MIN modifier. Which names are refused is this sweep's answer and
+    // not the reference's kFunctionsNotIgnoreNullSet, which disagrees in both directions: ANY_VALUE
+    // is in it and BigQuery accepts it, while MAX_BY and MIN_BY are not in it and BigQuery refuses
+    // them -- so do not change post_resolver/pivot.rs's refusal set without a dry run
+    assert_service_replies(&[
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))",
+            "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
                  unless IGNORE NULLS is specified at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v IGNORE NULLS) AS a \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v IGNORE NULLS) AS a \
                  FOR k IN (1))",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v RESPECT NULLS) AS a \
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v RESPECT NULLS) AS a \
                  FOR k IN (1))",
-                "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is not \
+            "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is not \
                  supported at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(APPROX_TOP_COUNT(v, 2) AS a \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(APPROX_TOP_COUNT(v, 2) AS a \
                  FOR k IN (1))",
-                "Use of aggregate function APPROX_TOP_COUNT as PIVOT expression is not \
+            "Use of aggregate function APPROX_TOP_COUNT as PIVOT expression is not \
                  supported at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(APPROX_TOP_SUM(v, v, 2) AS a \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(APPROX_TOP_SUM(v, v, 2) AS a \
                  FOR k IN (1))",
-                "Use of aggregate function APPROX_TOP_SUM as PIVOT expression is not \
+            "Use of aggregate function APPROX_TOP_SUM as PIVOT expression is not \
                  supported at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ANY_VALUE(v HAVING MAX v) AS a \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ANY_VALUE(v HAVING MAX v) AS a \
                  FOR k IN (1))",
-                "Use of HAVING inside an aggregate function used as a PIVOT expression is not \
+            "Use of HAVING inside an aggregate function used as a PIVOT expression is not \
                  supported at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SUM(v HAVING MAX v) AS a \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SUM(v HAVING MAX v) AS a \
                  FOR k IN (1))",
-                "Use of HAVING inside an aggregate function used as a PIVOT expression is not \
+            "Use of HAVING inside an aggregate function used as a PIVOT expression is not \
                  supported at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ANY_VALUE(v) AS a FOR k IN (1))",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SUM(v) AS a FOR k IN (1))",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(COUNT(*) AS a FOR k IN (1))",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(STRING_AGG(CAST(v AS STRING)) AS a \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ANY_VALUE(v) AS a FOR k IN (1))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SUM(v) AS a FOR k IN (1))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(COUNT(*) AS a FOR k IN (1))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(STRING_AGG(CAST(v AS STRING)) AS a \
                  FOR k IN (1))",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(APPROX_QUANTILES(v, 2) AS a \
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(APPROX_QUANTILES(v, 2) AS a \
                  FOR k IN (1))",
-                ACCEPTED_OUTRIGHT,
-            ),
-        ],
-        EVIDENCE,
-    );
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 #[test]
 fn the_pivot_rewriter_rule_outranks_every_aggregate_rule_and_yields_to_every_resolver_gate() {
-    const EVIDENCE: &str = "the rewriter runs over the finished tree, which both halves \
-        measure (dry runs 2026-08-08, bigquerytest-503519). It outranks post_resolver's \
-        aggregate rules -- SAFE, the in-aggregate null order, composite DISTINCT and the \
-        having modifier -- and yields to a resolver failure anywhere in the statement, \
-        including one written after the PIVOT clause. It applies inside a stored view body \
-        too: `CREATE VIEW sq_scratch.zzz_pivot_probe AS SELECT * FROM (SELECT 1 AS k, 2 AS v) \
-        PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))` is refused at [1:87]";
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SAFE.ARRAY_AGG(v) AS a \
+    // the rewriter runs over the finished tree, which both halves measure (dry runs 2026-08-08,
+    // bigquerytest-503519). It outranks post_resolver's aggregate rules -- SAFE, the in-aggregate
+    // null order, composite DISTINCT and the having modifier -- and yields to a resolver failure
+    // anywhere in the statement, including one written after the PIVOT clause. It applies inside a
+    // stored view body too: `CREATE VIEW sq_scratch.zzz_pivot_probe AS SELECT * FROM (SELECT 1 AS
+    // k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))` is refused at [1:87]
+    assert_service_replies(&[
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SAFE.ARRAY_AGG(v) AS a \
                  FOR k IN (1))",
-                "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
+            "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
                  unless IGNORE NULLS is specified at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) \
                  PIVOT(ARRAY_AGG(v ORDER BY v NULLS FIRST) AS a FOR k IN (1))",
-                "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
+            "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
                  unless IGNORE NULLS is specified at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(DISTINCT STRUCT(v)) AS a \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(DISTINCT STRUCT(v)) AS a \
                  FOR k IN (1))",
-                "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
+            "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
                  unless IGNORE NULLS is specified at [1:45]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) \
                  PIVOT(COUNT(DISTINCT v) AS b, ARRAY_AGG(v) AS a FOR k IN (1))",
-                "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
+            "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
                  unless IGNORE NULLS is specified at [1:69]",
-            ),
-            (
-                "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1)) \
+        ),
+        (
+            "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1)) \
                  WHERE nosuchcolumn = 1",
-                "Unrecognized name: nosuchcolumn at [1:83]",
-            ),
-            (
-                "SELECT nosuchcolumn FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a \
+            "Unrecognized name: nosuchcolumn at [1:83]",
+        ),
+        (
+            "SELECT nosuchcolumn FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a \
                  FOR k IN (1))",
-                "Unrecognized name: nosuchcolumn at [1:8]",
-            ),
-            (
-                "SELECT SUM(nosuchcolumn) FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a \
+            "Unrecognized name: nosuchcolumn at [1:8]",
+        ),
+        (
+            "SELECT SUM(nosuchcolumn) FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a \
                  FOR k IN (1))",
-                "Unrecognized name: nosuchcolumn at [1:12]",
-            ),
-        ],
-        EVIDENCE,
-    );
+            "Unrecognized name: nosuchcolumn at [1:12]",
+        ),
+    ]);
 }
 
 #[test]
 fn the_pivot_rewriter_refuses_a_collation_in_three_positions_and_in_that_order() {
-    const EVIDENCE: &str = "the same rewriter pass that refuses an aggregate by name refuses a \
-        collation, in three positions with two sentences. The FOR expression's collation \
-        outranks every pivot expression, and within one pivot expression the call's operation \
-        collation outranks the aggregate-name census, which outranks an argument's collation. \
-        Every pairing is measured rather than read off the source. `min`, \
-        `count(distinct ...)` and `approx_count_distinct` carry an operation collation, while \
-        `count`, `string_agg`, `any_value` and `ARRAY_AGG(... IGNORE NULLS)` carry only the \
-        argument's; `sum(length(val))` reaches neither and is accepted. A collated implicit \
-        grouping column is accepted by the service, and a non-scalar collation renders as \
-        `Collation <\"und:ci\"> is not supported on argument 1 ...`, a shape this port does \
-        not build -- so it stands down there and smallquery-engine refuses it";
+    // the same rewriter pass that refuses an aggregate by name refuses a collation, in three
+    // positions with two sentences. The FOR expression's collation outranks every pivot expression,
+    // and within one pivot expression the call's operation collation outranks the aggregate-name
+    // census, which outranks an argument's collation. Every pairing is measured rather than read
+    // off the source. `min`, `count(distinct ...)` and `approx_count_distinct` carry an operation
+    // collation, while `count`, `string_agg`, `any_value` and `ARRAY_AGG(... IGNORE NULLS)` carry
+    // only the argument's; `sum(length(val))` reaches neither and is accepted. A collated implicit
+    // grouping column is accepted by the service, and a non-scalar collation renders as `Collation
+    // <"und:ci"> is not supported on argument 1 ...`, a shape this port does not build -- so it
+    // stands down there and smallquery-engine refuses it
     const T: &str = "WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL \
                      SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(";
     let case = |tail: &str| format!("{T}{tail}");
-    assert_service_replies_with_evidence(
-        &[
-            (
-                &case("count(*) FOR val IN ('a'))"),
-                "Collation is not supported in a PIVOT clause yet at [1:148]",
-            ),
-            (
-                &case("count(val) FOR val IN ('a'))"),
-                "Collation is not supported in a PIVOT clause yet at [1:150]",
-            ),
-            (
-                &case("ARRAY_AGG(b) FOR val IN ('a'))"),
-                "Collation is not supported in a PIVOT clause yet at [1:152]",
-            ),
-            (
-                &case("min(val) FOR b IN (1))"),
-                "Collation is not supported in a PIVOT clause yet at [1:135]",
-            ),
-            (
-                &case("count(distinct val) FOR b IN (1))"),
-                "Collation is not supported in a PIVOT clause yet at [1:135]",
-            ),
-            (
-                &case("approx_count_distinct(val) FOR b IN (1))"),
-                "Collation is not supported in a PIVOT clause yet at [1:135]",
-            ),
-            (
-                &case("min(val HAVING MAX b) FOR b IN (1))"),
-                "Collation is not supported in a PIVOT clause yet at [1:135]",
-            ),
-            (
-                &case("ARRAY_AGG(val) FOR b IN (1))"),
-                "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
+    assert_service_replies(&[
+        (
+            &case("count(*) FOR val IN ('a'))"),
+            "Collation is not supported in a PIVOT clause yet at [1:148]",
+        ),
+        (
+            &case("count(val) FOR val IN ('a'))"),
+            "Collation is not supported in a PIVOT clause yet at [1:150]",
+        ),
+        (
+            &case("ARRAY_AGG(b) FOR val IN ('a'))"),
+            "Collation is not supported in a PIVOT clause yet at [1:152]",
+        ),
+        (
+            &case("min(val) FOR b IN (1))"),
+            "Collation is not supported in a PIVOT clause yet at [1:135]",
+        ),
+        (
+            &case("count(distinct val) FOR b IN (1))"),
+            "Collation is not supported in a PIVOT clause yet at [1:135]",
+        ),
+        (
+            &case("approx_count_distinct(val) FOR b IN (1))"),
+            "Collation is not supported in a PIVOT clause yet at [1:135]",
+        ),
+        (
+            &case("min(val HAVING MAX b) FOR b IN (1))"),
+            "Collation is not supported in a PIVOT clause yet at [1:135]",
+        ),
+        (
+            &case("ARRAY_AGG(val) FOR b IN (1))"),
+            "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
                  unless IGNORE NULLS is specified at [1:135]",
-            ),
-            (
-                &case("ARRAY_AGG(val RESPECT NULLS) FOR b IN (1))"),
-                "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is \
+        ),
+        (
+            &case("ARRAY_AGG(val RESPECT NULLS) FOR b IN (1))"),
+            "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is \
                  not supported at [1:135]",
-            ),
-            (
-                &case("count(val) FOR b IN (1))"),
-                "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
+        ),
+        (
+            &case("count(val) FOR b IN (1))"),
+            "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
                  in a PIVOT clause at [1:135]",
-            ),
-            (
-                &case("string_agg(val) FOR b IN (1))"),
-                "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
+        ),
+        (
+            &case("string_agg(val) FOR b IN (1))"),
+            "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
                  in a PIVOT clause at [1:135]",
-            ),
-            (
-                &case("any_value(val) FOR b IN (1))"),
-                "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
+        ),
+        (
+            &case("any_value(val) FOR b IN (1))"),
+            "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
                  in a PIVOT clause at [1:135]",
-            ),
-            (
-                &case("ARRAY_AGG(val IGNORE NULLS) FOR b IN (1))"),
-                "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
+        ),
+        (
+            &case("ARRAY_AGG(val IGNORE NULLS) FOR b IN (1))"),
+            "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
                  in a PIVOT clause at [1:135]",
-            ),
-            (&case("sum(length(val)) FOR b IN (1))"), ACCEPTED_OUTRIGHT),
-        ],
-        EVIDENCE,
-    );
+        ),
+        (&case("sum(length(val)) FOR b IN (1))"), ACCEPTED_OUTRIGHT),
+    ]);
 }
 
 #[test]
 fn a_pivot_input_subquery_keeps_the_collation_its_columns_compute() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT * FROM (SELECT COLLATE('A','und:ci') AS l, 1 AS x) \
+    // measured against BigQuery on 2026-10-14, the FOR l case executed and the rest dry runs: the
+    // subquery written directly before PIVOT computes every output column, and that column carries
+    // the COLLATE result's und:ci into each position measured here -- the FOR expression bare or
+    // through UPPER, MIN's operation collation, COUNT's argument collation, and a FOR expression
+    // reading a column a nested subquery passed through -- so the PIVOT rewriter refuses each
+    // exactly as it refuses the same column read through a WITH alias
+    assert_service_replies(&[
+        (
+            "SELECT * FROM (SELECT COLLATE('A','und:ci') AS l, 1 AS x) \
                  PIVOT(SUM(x) FOR l IN ('a'))",
-                "Collation is not supported in a PIVOT clause yet at [1:76]",
-            ),
-            (
-                "SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) \
+            "Collation is not supported in a PIVOT clause yet at [1:76]",
+        ),
+        (
+            "SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) \
                  PIVOT(SUM(x) FOR UPPER(p) IN ('A'))",
-                "Collation is not supported in a PIVOT clause yet at [1:76]",
-            ),
-            (
-                "SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) \
+            "Collation is not supported in a PIVOT clause yet at [1:76]",
+        ),
+        (
+            "SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) \
                  PIVOT(MIN(p) FOR x IN (1))",
-                "Collation is not supported in a PIVOT clause yet at [1:65]",
-            ),
-            (
-                "SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) \
+            "Collation is not supported in a PIVOT clause yet at [1:65]",
+        ),
+        (
+            "SELECT * FROM (SELECT COLLATE('A','und:ci') AS p, 1 AS x) \
                  PIVOT(COUNT(p) FOR x IN (1))",
-                "Collation \"und:ci\" is not supported on argument 1 of aggregate function in a \
+            "Collation \"und:ci\" is not supported on argument 1 of aggregate function in a \
                  PIVOT clause at [1:65]",
-            ),
-            (
-                "SELECT * FROM (SELECT p, 1 AS x FROM (SELECT COLLATE('A','und:ci') AS p)) \
+        ),
+        (
+            "SELECT * FROM (SELECT p, 1 AS x FROM (SELECT COLLATE('A','und:ci') AS p)) \
                  PIVOT(COUNT(x) FOR p IN ('a'))",
-                "Collation is not supported in a PIVOT clause yet at [1:94]",
-            ),
-        ],
-        "measured against BigQuery on 2026-10-14, the FOR l case executed and the rest dry \
-         runs: the subquery written directly before PIVOT computes every output column, and \
-         that column carries the COLLATE result's und:ci into each position measured here -- \
-         the FOR expression bare or through UPPER, MIN's operation collation, COUNT's \
-         argument collation, and a FOR expression reading a column a nested subquery passed \
-         through -- so the PIVOT rewriter refuses each exactly as it refuses the same column \
-         read through a WITH alias",
-    );
+            "Collation is not supported in a PIVOT clause yet at [1:94]",
+        ),
+    ]);
 }

@@ -1,6 +1,5 @@
 use super::{
-    analyzed, assert_analysis_error, assert_service_replies_with_evidence, assert_unsupported, err,
-    resolved,
+    analyzed, assert_analysis_error, assert_service_replies, assert_unsupported, err, resolved,
 };
 use bigquerysql::analyze;
 use bigquerysql::{Column, Error, SimpleCatalog, SimpleTable, Type};
@@ -287,57 +286,55 @@ fn a_string_literal_carries_its_value_into_a_temporal_slot() {
 
 #[test]
 fn a_string_literal_that_does_not_parse_answers_the_services_positioned_sentence() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT 'abc' + 1",
-                r#"Could not cast literal "abc" to type DATE at [1:8]"#,
-            ),
-            (
-                "SELECT '2020-01-01 00:00:00' + 1",
-                r#"Could not cast literal "2020-01-01 00:00:00" to type DATE at [1:8]"#,
-            ),
-            (
-                "SELECT ' 2020-01-01 ' = DATE '2020-01-01'",
-                r#"Could not cast literal " 2020-01-01 " to type DATE at [1:8]"#,
-            ),
-            (
-                "SELECT '10000-01-01' = DATE '2020-01-01'",
-                r#"Could not cast literal "10000-01-01" to type DATE at [1:8]"#,
-            ),
-            (
-                "SELECT 'abc' = TIME '10:00:00'",
-                r#"Could not cast literal "abc" to type TIME at [1:8]"#,
-            ),
-            (
-                "SELECT '10:00:00.123456789' = TIME '10:00:00'",
-                r#"Could not cast literal "10:00:00.123456789" to type TIME at [1:8]"#,
-            ),
-            (
-                "SELECT ARRAY<DATE>['abc']",
-                r#"Could not cast literal "abc" to type DATE at [1:20]"#,
-            ),
-            (
-                "SELECT STRUCT<DATE>('abc')",
-                r#"Could not cast literal "abc" to type DATE at [1:21]"#,
-            ),
-            (
-                "SELECT ('abc') + 1",
-                r#"Could not cast literal "abc" to type DATE at [1:9]"#,
-            ),
-            (
-                "SELECT COALESCE(DATE '2020-01-01', 'abc')",
-                r#"Could not cast literal "abc" to type DATE at [1:36]"#,
-            ),
-            (
-                "SELECT TIME('10:00:00')",
-                r#"Could not cast literal "10:00:00" to type TIMESTAMP at [1:13]"#,
-            ),
-        ],
-        "the service's own answer (dry runs 2026-08-01, the parenthesized row \
-         2026-08-12), position included: every site hands the coercion the written \
-         operand's span, and a parenthesized operand reports the literal inside it",
-    );
+    // the service's own answer (dry runs 2026-08-01, the parenthesized row 2026-08-12), position
+    // included: every site hands the coercion the written operand's span, and a parenthesized
+    // operand reports the literal inside it
+    assert_service_replies(&[
+        (
+            "SELECT 'abc' + 1",
+            r#"Could not cast literal "abc" to type DATE at [1:8]"#,
+        ),
+        (
+            "SELECT '2020-01-01 00:00:00' + 1",
+            r#"Could not cast literal "2020-01-01 00:00:00" to type DATE at [1:8]"#,
+        ),
+        (
+            "SELECT ' 2020-01-01 ' = DATE '2020-01-01'",
+            r#"Could not cast literal " 2020-01-01 " to type DATE at [1:8]"#,
+        ),
+        (
+            "SELECT '10000-01-01' = DATE '2020-01-01'",
+            r#"Could not cast literal "10000-01-01" to type DATE at [1:8]"#,
+        ),
+        (
+            "SELECT 'abc' = TIME '10:00:00'",
+            r#"Could not cast literal "abc" to type TIME at [1:8]"#,
+        ),
+        (
+            "SELECT '10:00:00.123456789' = TIME '10:00:00'",
+            r#"Could not cast literal "10:00:00.123456789" to type TIME at [1:8]"#,
+        ),
+        (
+            "SELECT ARRAY<DATE>['abc']",
+            r#"Could not cast literal "abc" to type DATE at [1:20]"#,
+        ),
+        (
+            "SELECT STRUCT<DATE>('abc')",
+            r#"Could not cast literal "abc" to type DATE at [1:21]"#,
+        ),
+        (
+            "SELECT ('abc') + 1",
+            r#"Could not cast literal "abc" to type DATE at [1:9]"#,
+        ),
+        (
+            "SELECT COALESCE(DATE '2020-01-01', 'abc')",
+            r#"Could not cast literal "abc" to type DATE at [1:36]"#,
+        ),
+        (
+            "SELECT TIME('10:00:00')",
+            r#"Could not cast literal "10:00:00" to type TIMESTAMP at [1:13]"#,
+        ),
+    ]);
 
     assert!(
         resolved("SELECT '2020-1-1' = DATE '2020-01-01'").contains("Literal(Date(18262)) [DATE]"),
@@ -347,13 +344,11 @@ fn a_string_literal_that_does_not_parse_answers_the_services_positioned_sentence
 
 #[test]
 fn a_struct_literal_conversion_failure_names_the_whole_value() {
-    assert_service_replies_with_evidence(
-        &[(
-            "SELECT STRUCT(DATE '2020-01-01') = STRUCT('abc')",
-            "Could not cast literal {\"abc\"} to type STRUCT<DATE> at [1:36]",
-        )],
-        "BigQuery dry run 2026-08-12: the diagnostic names the whole struct literal",
-    );
+    // BigQuery dry run 2026-08-12: the diagnostic names the whole struct literal
+    assert_service_replies(&[(
+        "SELECT STRUCT(DATE '2020-01-01') = STRUCT('abc')",
+        "Could not cast literal {\"abc\"} to type STRUCT<DATE> at [1:36]",
+    )]);
 }
 
 #[test]

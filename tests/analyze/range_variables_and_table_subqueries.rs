@@ -1,4 +1,4 @@
-use super::{assert_analysis_error, assert_upstream_replies_with_evidence, catalog, err, resolved};
+use super::{assert_analysis_error, assert_upstream_replies, catalog, err, resolved};
 use bigquerysql::Error;
 use bigquerysql::analyze;
 
@@ -42,29 +42,26 @@ fn a_bare_range_variable_is_the_rows_struct_over_the_columns_it_names() {
 
 #[test]
 fn a_bare_range_variable_is_unreachable_after_grouping_however_much_is_grouped() {
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT kv FROM KeyValue kv GROUP BY Key, Value",
-                "ERROR: SELECT list expression references table alias kv which is neither grouped \
+    // the service refuses even with every column grouped: `SELECT p FROM sq_scratch.pk_t AS p GROUP
+    // BY id, sub, other` → `SELECT list expression references table alias p which is neither
+    // grouped nor aggregated at [1:8]`, dry runs 2026-08-02
+    assert_upstream_replies(&[
+        (
+            "SELECT kv FROM KeyValue kv GROUP BY Key, Value",
+            "ERROR: SELECT list expression references table alias kv which is neither grouped \
                  nor aggregated [at 1:8]",
-            ),
-            (
-                "SELECT COUNT(*) FROM KeyValue kv GROUP BY Key HAVING kv IS NOT NULL",
-                "ERROR: HAVING clause expression references table alias kv which is neither grouped \
+        ),
+        (
+            "SELECT COUNT(*) FROM KeyValue kv GROUP BY Key HAVING kv IS NOT NULL",
+            "ERROR: HAVING clause expression references table alias kv which is neither grouped \
                  nor aggregated [at 1:54]",
-            ),
-            (
-                "SELECT COUNT(*) FROM KeyValue kv GROUP BY Key ORDER BY kv",
-                "ERROR: ORDER BY clause expression references table alias kv which is neither \
+        ),
+        (
+            "SELECT COUNT(*) FROM KeyValue kv GROUP BY Key ORDER BY kv",
+            "ERROR: ORDER BY clause expression references table alias kv which is neither \
                  grouped nor aggregated [at 1:56]",
-            ),
-        ],
-        "the service refuses even with every column grouped: `SELECT p FROM \
-         sq_scratch.pk_t AS p GROUP BY id, sub, other` → `SELECT list expression references \
-         table alias p which is neither grouped nor aggregated at [1:8]`, dry runs \
-         2026-08-02",
-    );
+        ),
+    ]);
     assert!(
         resolved("SELECT m FROM UNNEST([1, 2, 3]) m GROUP BY m").contains("AggregateScan"),
         "a *value table* range variable survives grouping when its one column is a key, which \

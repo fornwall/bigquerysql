@@ -1,4 +1,4 @@
-use super::{assert_analysis_error, assert_upstream_replies_with_evidence, err, resolved};
+use super::{assert_analysis_error, assert_upstream_replies, err, resolved};
 
 #[test]
 fn dot_star_expands_a_range_variable_to_its_columns() {
@@ -268,28 +268,26 @@ fn an_extension_names_its_message_in_parts_and_never_its_whole_name_as_one_ident
         );
     }
 
-    assert_upstream_replies_with_evidence(
-        &[
-            (
-                "SELECT p.(`pkg.ext`) FROM protos",
-                "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
+    // upstream refuses the whole extension name written as one quoted identifier, in this sentence
+    // and at the path's own position: `googlesql-frontend` under `CATALOG_SAMPLE` answers
+    // `Specifying the fully qualified extension name as a quoted identifier is disallowed:
+    // `googlesql_test.int_top_level_extension` [at 1:21]` for SELECT
+    // KitchenSink.(`googlesql_test.int_top_level_extension`) FROM TestTable
+    assert_upstream_replies(&[
+        (
+            "SELECT p.(`pkg.ext`) FROM protos",
+            "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
                  disallowed: `pkg.ext` [at 1:11]",
-            ),
-            (
-                "SELECT p.(`pkg.Holder.scoped`) FROM protos",
-                "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
+        ),
+        (
+            "SELECT p.(`pkg.Holder.scoped`) FROM protos",
+            "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
                  disallowed: `pkg.Holder.scoped` [at 1:11]",
-            ),
-            (
-                "SELECT (NEW TestMessage(1 AS key, 'x' AS (`pkg.ext`))).key",
-                "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
+        ),
+        (
+            "SELECT (NEW TestMessage(1 AS key, 'x' AS (`pkg.ext`))).key",
+            "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
                  disallowed: `pkg.ext` [at 1:43]",
-            ),
-        ],
-        "upstream refuses the whole extension name written as one quoted identifier, in this \
-         sentence and at the path's own position: `googlesql-frontend` under `CATALOG_SAMPLE` \
-         answers `Specifying the fully qualified extension name as a quoted identifier is \
-         disallowed: `googlesql_test.int_top_level_extension` [at 1:21]` for SELECT \
-         KitchenSink.(`googlesql_test.int_top_level_extension`) FROM TestTable",
-    );
+        ),
+    ]);
 }

@@ -1,6 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_service_replies_with_evidence, resolved,
-};
+use super::{ACCEPTED_OUTRIGHT, assert_service_replies, resolved};
 
 const DATE_RANGE: &str = "RANGE<DATE> '[2020-01-01, 2020-02-01)'";
 const LATER_DATE_RANGE: &str = "RANGE<DATE> '[2020-01-15, 2020-03-01)'";
@@ -26,7 +24,10 @@ fn result_type(sql: &str) -> String {
 #[test]
 fn the_range_constructor_checks_arity_then_sameness_then_the_element_domain() {
     #[rustfmt::skip]
-    assert_service_replies_with_evidence(
+    // dry runs, bigquerytest-503519, 2026-08-24. RANGE() is not signature-resolved: these four
+    // sentences are its own, in this order, and `SELECT RANGE(NULL, NULL)` is what shows the
+    // typedness check sits between arity and sameness
+    assert_service_replies(
         &[
             ("SELECT RANGE()", "RANGE() must take exactly two arguments at [1:8]"),
             ("SELECT RANGE(DATE '2020-01-01')", "RANGE() must take exactly two arguments at [1:8]"),
@@ -64,9 +65,6 @@ fn the_range_constructor_checks_arity_then_sameness_then_the_element_domain() {
                 "RANGE<DATE> is not supported by RANGE() at [1:8]",
             ),
         ],
-        "dry runs, bigquerytest-503519, 2026-08-24. RANGE() is not signature-resolved: these four \
-         sentences are its own, in this order, and `SELECT RANGE(NULL, NULL)` is what shows the \
-         typedness check sits between arity and sameness",
     );
 }
 
@@ -405,45 +403,42 @@ fn a_literal_null_is_refused_in_the_range_slots_each_function_names() {
 
 #[test]
 fn a_bare_null_outranks_a_wrong_argument_count_and_which_slots_refuse_it_is_per_function() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT RANGE_START(NULL, NULL)".to_string(),
-                LITERAL_NULL_IN_A_RANGE_SLOT,
-            ),
-            (
-                "SELECT RANGE_START(NULL, DATE '2020-01-01')".to_string(),
-                LITERAL_NULL_IN_A_RANGE_SLOT,
-            ),
-            (
-                format!("SELECT RANGE_CONTAINS({DATE_RANGE}, NULL, NULL)"),
-                "No matching signature for function RANGE_CONTAINS\n  Argument types: RANGE<DATE>, \
+    // dry runs, bigquerytest-503519, 2026-08-24: RANGE_START(NULL, NULL) answers the literal-NULL
+    // sentence and not an arity one, RANGE_CONTAINS(<range>, NULL, NULL) answers the arity one, and
+    // RANGE_INTERSECT(<range>, NULL) is accepted where RANGE_OVERLAPS(<range>, NULL) is refused
+    assert_service_replies(&[
+        (
+            "SELECT RANGE_START(NULL, NULL)".to_string(),
+            LITERAL_NULL_IN_A_RANGE_SLOT,
+        ),
+        (
+            "SELECT RANGE_START(NULL, DATE '2020-01-01')".to_string(),
+            LITERAL_NULL_IN_A_RANGE_SLOT,
+        ),
+        (
+            format!("SELECT RANGE_CONTAINS({DATE_RANGE}, NULL, NULL)"),
+            "No matching signature for function RANGE_CONTAINS\n  Argument types: RANGE<DATE>, \
              NULL, NULL\n  Signature: RANGE_CONTAINS(RANGE, RANGE)\n    Signature accepts at \
              most 2 arguments, found 3 arguments\n  Signature: RANGE_CONTAINS(RANGE, T1)\n    \
              Signature accepts at most 2 arguments, found 3 arguments at [1:8]",
-            ),
-            (
-                format!("SELECT RANGE_CONTAINS({DATE_RANGE}, NULL)"),
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                format!("SELECT RANGE_INTERSECT({DATE_RANGE}, NULL)"),
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, NULL)"),
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, INTERVAL 1 DAY, NULL)"),
-                ACCEPTED_OUTRIGHT,
-            ),
-        ],
-        "dry runs, bigquerytest-503519, 2026-08-24: RANGE_START(NULL, NULL) answers the \
-         literal-NULL sentence and not an arity one, RANGE_CONTAINS(<range>, NULL, NULL) answers \
-         the arity one, and RANGE_INTERSECT(<range>, NULL) is accepted where \
-         RANGE_OVERLAPS(<range>, NULL) is refused",
-    );
+        ),
+        (
+            format!("SELECT RANGE_CONTAINS({DATE_RANGE}, NULL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            format!("SELECT RANGE_INTERSECT({DATE_RANGE}, NULL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, NULL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, INTERVAL 1 DAY, NULL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
 }
 
 #[test]

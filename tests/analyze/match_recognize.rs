@@ -1,4 +1,4 @@
-use super::{analyzed, assert_messages_with_evidence, assert_unsupported, catalog, err, resolved};
+use super::{analyzed, assert_messages, assert_unsupported, catalog, err, resolved};
 use bigquerysql::Error;
 use bigquerysql::analyze;
 use bigquerysql::resolved as r;
@@ -44,41 +44,36 @@ fn a_match_recognize_partition_registers_the_field_path_it_was_written_as() {
         });
     }
 
-    assert_messages_with_evidence(
-        &[
-            (
-                "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f \
+    // The registration is not a blanket permission: a shorter path, a sibling field and a
+    // partition that is not a field path are all ungrouped.
+    assert_messages(&[
+        (
+            "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f \
                  ORDER BY x MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)",
-                "MATCH_RECOGNIZE MEASURES clause expression references column y which is neither \
+            "MATCH_RECOGNIZE MEASURES clause expression references column y which is neither \
                  grouped nor aggregated",
-            ),
-            (
-                "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f, 3 AS g) AS y) \
+        ),
+        (
+            "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f, 3 AS g) AS y) \
                  MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.g AS m PATTERN (a) \
                  DEFINE a AS TRUE)",
-                "MATCH_RECOGNIZE MEASURES clause expression references y.g which is neither grouped \
+            "MATCH_RECOGNIZE MEASURES clause expression references y.g which is neither grouped \
                  nor aggregated",
-            ),
-            (
-                "SELECT m FROM (SELECT 1 AS x, STRUCT(STRUCT(2 AS g) AS f) AS y) \
+        ),
+        (
+            "SELECT m FROM (SELECT 1 AS x, STRUCT(STRUCT(2 AS g) AS f) AS y) \
                  MATCH_RECOGNIZE(PARTITION BY y.f.g ORDER BY x MEASURES y.f AS m PATTERN (a) \
                  DEFINE a AS TRUE)",
-                "MATCH_RECOGNIZE MEASURES clause expression references y.f which is neither grouped \
+            "MATCH_RECOGNIZE MEASURES clause expression references y.f which is neither grouped \
                  nor aggregated",
-            ),
-            (
-                "SELECT m FROM (SELECT 1 AS x, 2 AS z) MATCH_RECOGNIZE(PARTITION BY z + 1 ORDER BY x \
-                 MEASURES z + 1 AS m PATTERN (a) DEFINE a AS TRUE)",
-                "MATCH_RECOGNIZE MEASURES clause expression references column z which is neither \
-                 grouped nor aggregated",
-            ),
-        ],
-        &format!(
-            "{EVIDENCE}, and it refuses this one with exactly this sentence: the registration \
-             is not a blanket permission — a shorter path, a sibling field and a partition that \
-             is not a field path at all are all ungrouped"
         ),
-    );
+        (
+            "SELECT m FROM (SELECT 1 AS x, 2 AS z) MATCH_RECOGNIZE(PARTITION BY z + 1 ORDER BY x \
+                 MEASURES z + 1 AS m PATTERN (a) DEFINE a AS TRUE)",
+            "MATCH_RECOGNIZE MEASURES clause expression references column z which is neither \
+                 grouped nor aggregated",
+        ),
+    ]);
 }
 
 #[test]
@@ -513,35 +508,33 @@ fn a_multi_level_measures_aggregate_over_a_pattern_variable_is_refused_as_bigque
              statement never answers first; got {error:?}"
         );
     }
-    assert_messages_with_evidence(
-        &[
-            (
-                over_rows("ANY_VALUE(ARRAY_AGG(A.x ORDER BY A.x) GROUP BY A.y) AS m"),
-                "Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior",
-            ),
-            (
-                over_rows("MAX(A.y GROUP BY A.y) AS m"),
-                "Function max has empty aggregate function list. This is not supported in \
+    // each dry-runs to exactly this against bigquerytest-503519 on 2026-11-08: the multi-level
+    // shape, inner WHERE, ARRAY_AGG and GroupRowsScan refusals answer ahead of the service's
+    // internal failure on a pattern variable's rows, and over all input rows the nesting refusal
+    // answers
+    assert_messages(&[
+        (
+            over_rows("ANY_VALUE(ARRAY_AGG(A.x ORDER BY A.x) GROUP BY A.y) AS m"),
+            "Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior",
+        ),
+        (
+            over_rows("MAX(A.y GROUP BY A.y) AS m"),
+            "Function max has empty aggregate function list. This is not supported in \
                  multi-level aggregation.",
-            ),
-            (
-                over_rows("MAX(SUM(A.x WHERE A.x > 0) GROUP BY A.y) AS m"),
-                "inner aggregate function sum does not support WHERE clause.",
-            ),
-            (
-                over_rows("MAX(MIN(A.x) GROUP BY A.y, (SELECT 1)) AS m"),
-                "Subquery in unsupported location: GroupRowsScan.",
-            ),
-            (
-                over_rows("MAX(y + SUM(y + MIN(x) GROUP BY x) GROUP BY y) AS m"),
-                "In multi-level aggregation, we only support at most two levels of aggregation \
+        ),
+        (
+            over_rows("MAX(SUM(A.x WHERE A.x > 0) GROUP BY A.y) AS m"),
+            "inner aggregate function sum does not support WHERE clause.",
+        ),
+        (
+            over_rows("MAX(MIN(A.x) GROUP BY A.y, (SELECT 1)) AS m"),
+            "Subquery in unsupported location: GroupRowsScan.",
+        ),
+        (
+            over_rows("MAX(y + SUM(y + MIN(x) GROUP BY x) GROUP BY y) AS m"),
+            "In multi-level aggregation, we only support at most two levels of aggregation \
                  and the input to the inner aggregate function call should only contain scalar \
                  expressions. Aggregate function max violates this requirement.",
-            ),
-        ],
-        "each dry-runs to exactly this against bigquerytest-503519 on 2026-11-08: the \
-         multi-level shape, inner WHERE, ARRAY_AGG and GroupRowsScan refusals answer ahead of \
-         the service's internal failure on a pattern variable's rows, and over all input rows \
-         the nesting refusal answers",
-    );
+        ),
+    ]);
 }

@@ -1,5 +1,4 @@
-use super::assert_well_formed;
-use super::udf_stub::StubFunction;
+use super::{assert_well_formed, udf_stub::StubFunction};
 
 use bigquerysql::{
     AnalyzeOptions, ArgumentCardinality, CatalogFunctionOptions, Column, NamedParameters,

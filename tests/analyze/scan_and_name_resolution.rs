@@ -1,6 +1,6 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
-use super::reply;
 use super::{assert_analysis_error, assert_replies_against, catalog, err, resolved};
+use bigquerysql::Error;
 use bigquerysql::analyze;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{AnalysisKind, CatalogError, Constant, SimpleCatalog, Type};
@@ -126,8 +126,7 @@ fn a_catalog_that_could_not_answer_says_so_in_its_own_words() {
                 "ERROR: Table not found: `a b` [at 1:15]",
             ),
         ],
-        "",
-        reply::upstream,
+        Error::upstream_string,
     );
 }
 

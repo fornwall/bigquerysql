@@ -261,9 +261,6 @@ fn a_limit_operands_own_validation_still_names_limit_or_offset() {
 
 #[test]
 fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
-    let evidence = "real_bigquery jobs.insert dry runs 2026-10-14 against bigquerytest-503519 \
-                    declaring @p; an INT64 one also executed `SELECT x FROM UNNEST([1, 2, 3]) \
-                    AS x ORDER BY x LIMIT CAST(@p AS INT64)` to two rows";
     let declared = |ty: Type| {
         AnalyzeOptions::default().with_query_parameters(QueryParameters::named([("p", ty)]))
     };
@@ -285,8 +282,7 @@ fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
                 "REPEATABLE clause is unsupported.",
             ),
         ],
-        evidence,
-        super::reply::service,
+        Error::bigquery_string,
     );
     super::assert_replies_with(
         &catalog(),
@@ -306,7 +302,6 @@ fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
                 "REPEATABLE expects an integer literal or parameter at [1:73]",
             ),
         ],
-        evidence,
-        super::reply::service,
+        Error::bigquery_string,
     );
 }

@@ -99,11 +99,7 @@ mod vector_search_metadata;
 mod with_clause;
 mod with_expression;
 
-use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Catalog, Column, Error, SimpleCatalog, SimpleTable, Type,
-    resolved as r,
-};
-use bigquerysql::{analyze, analyze_with};
+use bigquerysql::{AnalysisKind, AnalyzeOptions, Catalog, Error, analyze_with, resolved as r};
 
 #[path = "../support/analyze_fixture.rs"]
 mod analyze_fixture;
@@ -113,23 +109,202 @@ pub(crate) use analyze_fixture::catalog;
 mod well_formed;
 pub(crate) use well_formed::{analyzed_against, assert_well_formed};
 
-#[path = "../support/reply.rs"]
-pub(crate) mod reply;
-pub(crate) use reply::{
-    ACCEPTED_OUTRIGHT, assert_messages, assert_replies_against, assert_replies_with,
-    assert_service_replies_with_evidence, assert_upstream_replies,
-    assert_upstream_replies_with_evidence, rejected_against, rejected_with,
-};
-
 #[path = "../support/udf_stub.rs"]
 pub(crate) mod udf_stub;
 
+/// The reply table rows expect of a statement that resolves.
+const ACCEPTED_OUTRIGHT: &str = "accepted outright";
+
+/// Resolves `sql` against the fixture catalog into a well-formed tree.
 fn analyzed(sql: &str) -> r::Statement {
     analyzed_against(&catalog(), sql)
 }
 
+fn resolved(sql: &str) -> String {
+    analyzed(sql).debug_string()
+}
+
+fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
+    let stmt = analyze_with(sql, &catalog(), options)
+        .expect("should analyze")
+        .into_statement();
+    assert_well_formed(sql, &stmt);
+    stmt.debug_string()
+}
+
+#[track_caller]
+fn rejected_with(catalog: &dyn Catalog, sql: &str, options: &AnalyzeOptions) -> Error {
+    analyze_with(sql, catalog, options)
+        .err()
+        .unwrap_or_else(|| panic!("`{sql}` should be rejected"))
+}
+
+#[track_caller]
+fn rejected_against(catalog: &dyn Catalog, sql: &str) -> Error {
+    rejected_with(catalog, sql, &AnalyzeOptions::default())
+}
+
+#[track_caller]
+fn err(sql: &str) -> Error {
+    rejected_against(&catalog(), sql)
+}
+
+#[track_caller]
+fn err_with(sql: &str, options: &AnalyzeOptions) -> Error {
+    rejected_with(&catalog(), sql, options)
+}
+
+/// The BigQuery-style rendering of the rejection of `sql`.
+#[track_caller]
+fn reply(sql: &str) -> String {
+    err(sql).bigquery_string()
+}
+
+/// Renders a rejection as its bare message, for the `render` of a reply table.
+fn message(error: &Error) -> String {
+    error.message().to_string()
+}
+
+#[track_caller]
+fn assert_resolves(sqls: &[&str]) {
+    for sql in sqls {
+        analyzed(sql);
+    }
+}
+
+/// Pins replies recorded from BigQuery: `ACCEPTED_OUTRIGHT`, or the BigQuery-style
+/// rendering of the rejection.
+#[track_caller]
+fn assert_service_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
+    assert_replies_against(&catalog(), cases, Error::bigquery_string);
+}
+
+/// Pins `ACCEPTED_OUTRIGHT`, or the rejection in GoogleSQL's `ERROR: ...` rendering.
+#[track_caller]
+fn assert_upstream_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
+    assert_replies_against(&catalog(), cases, Error::upstream_string);
+}
+
+/// Pins `ACCEPTED_OUTRIGHT`, or the bare rejection message.
+#[track_caller]
+fn assert_messages<S: AsRef<str>>(cases: &[(S, &str)]) {
+    assert_replies_against(&catalog(), cases, message);
+}
+
+#[track_caller]
+fn assert_replies_against<S: AsRef<str>>(
+    catalog: &dyn Catalog,
+    cases: &[(S, &str)],
+    render: fn(&Error) -> String,
+) {
+    assert_replies_with(catalog, &AnalyzeOptions::default(), cases, render);
+}
+
+/// Pins each `(sql, reply)` row: `ACCEPTED_OUTRIGHT` when `sql` resolves to a well-formed
+/// tree, else the `render`ed rejection.
+#[track_caller]
+fn assert_replies_with<S: AsRef<str>>(
+    catalog: &dyn Catalog,
+    options: &AnalyzeOptions,
+    cases: &[(S, &str)],
+    render: fn(&Error) -> String,
+) {
+    for (sql, reply) in cases {
+        let sql = sql.as_ref();
+        let got = match analyze_with(sql, catalog, options) {
+            Ok(analysis) => {
+                assert_well_formed(sql, analysis.statement());
+                ACCEPTED_OUTRIGHT.to_string()
+            }
+            Err(error) => render(&error),
+        };
+        assert_eq!(got, *reply, "for `{sql}`");
+    }
+}
+
+/// Pins known divergences from BigQuery as `(sql, this analyzer's reply, BigQuery's reply)`,
+/// both in the BigQuery-style rendering.
+#[track_caller]
+fn assert_diverging_replies(cases: &[(&str, &str, &str)]) {
+    for (sql, ours, service) in cases {
+        assert_ne!(
+            ours, service,
+            "`{sql}` no longer diverges: pin it with `assert_service_replies`"
+        );
+        assert_service_replies(&[(sql, ours)]);
+    }
+}
+
+#[track_caller]
+fn assert_product_restrictions(cases: &[(&str, &str)]) {
+    for (sql, message) in cases {
+        let error = err(sql);
+        assert_eq!(error.message(), *message, "for `{sql}`");
+        assert_eq!(
+            error.analysis_kind(),
+            Some(AnalysisKind::ProductRestriction),
+            "for `{sql}`"
+        );
+        assert_eq!(error.span(), None, "for `{sql}`");
+    }
+}
+
+#[track_caller]
+fn assert_unsupported(sqls: &[&str]) {
+    for sql in sqls {
+        let error = err(sql);
+        assert!(error.is_unsupported(), "`{sql}`: {error:?}");
+    }
+}
+
+#[track_caller]
+fn assert_analysis_error(sqls: &[&str]) {
+    for sql in sqls {
+        let error = err(sql);
+        assert!(
+            matches!(error, Error::Analysis { .. }),
+            "`{sql}`: {error:?}"
+        );
+    }
+}
+
+#[track_caller]
+fn assert_analysis_grows_linearly(
+    label: &str,
+    width: usize,
+    sql_of_width: impl Fn(usize) -> String,
+) {
+    let fastest = |width: usize| {
+        let sql = sql_of_width(width);
+        (0..3)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                let analyzed = bigquerysql::analyze(&sql, &catalog());
+                let elapsed = started.elapsed();
+                assert!(
+                    analyzed.is_ok(),
+                    "{label} at width {width}: {:?}",
+                    analyzed.err()
+                );
+                elapsed
+            })
+            .min()
+            .expect("three runs")
+    };
+    let narrow = fastest(width);
+    let wide = fastest(width * 10);
+    let ratio = wide.as_secs_f64() / narrow.as_secs_f64().max(1e-6);
+    assert!(
+        ratio < 40.0,
+        "{label}: ten times the width took {ratio:.0} times as long ({narrow:?} -> {wide:?}); \
+         linear work grows about tenfold and quadratic work about a hundredfold"
+    );
+}
+
+// Superseded helpers, removed once their callers move to the ones above.
+
 fn rejection(sql: &str, catalog: &dyn Catalog) -> (String, String) {
-    let rendered = analyze(sql, catalog)
+    let rendered = bigquerysql::analyze(sql, catalog)
         .expect_err("BigQuery rejects this")
         .upstream_string();
     let body = rendered
@@ -138,25 +313,6 @@ fn rejection(sql: &str, catalog: &dyn Catalog) -> (String, String) {
     match body.rfind(" [at ") {
         Some(at) => (body[..at].to_string(), body[at + 1..].to_string()),
         None => (body.to_string(), String::new()),
-    }
-}
-
-fn resolved(sql: &str) -> String {
-    analyzed(sql).debug_string()
-}
-
-fn err(sql: &str) -> Error {
-    rejected_against(&catalog(), sql)
-}
-
-fn reply(sql: &str) -> String {
-    err(sql).bigquery_string()
-}
-
-#[track_caller]
-fn assert_resolves(sqls: &[&str]) {
-    for sql in sqls {
-        analyzed(sql);
     }
 }
 
@@ -191,20 +347,6 @@ fn assert_unpositioned_messages(cases: &[(&str, &str)]) {
 }
 
 #[track_caller]
-fn assert_product_restrictions(cases: &[(&str, &str)]) {
-    for (sql, message) in cases {
-        let error = err(sql);
-        assert_eq!(error.message(), *message, "for `{sql}`");
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-        assert_eq!(error.span(), None, "for `{sql}`");
-    }
-}
-
-#[track_caller]
 fn assert_diverging_product_restrictions(cases: &[(&str, &str, &str)], why: &str) {
     for (sql, port, service) in cases {
         assert_ne!(
@@ -224,81 +366,4 @@ fn assert_diverging_product_restrictions(cases: &[(&str, &str, &str)], why: &str
         );
         assert_eq!(error.span(), None, "for `{sql}`");
     }
-}
-
-fn assert_unsupported(sqls: &[&str]) {
-    assert_rejected(sqls, "Unsupported", |e| {
-        matches!(e, Error::Unsupported { .. })
-    });
-}
-
-fn assert_analysis_error(sqls: &[&str]) {
-    assert_rejected(sqls, "an Analysis error", |e| {
-        matches!(e, Error::Analysis { .. })
-    });
-}
-
-fn assert_rejected(sqls: &[&str], want: &str, pred: fn(&Error) -> bool) {
-    for sql in sqls {
-        match analyze(sql, &catalog()) {
-            Ok(_) => panic!("expected {want} for `{sql}`, but it resolved"),
-            Err(e) if pred(&e) => {}
-            Err(e) => panic!("expected {want} for `{sql}`, got {e:?}"),
-        }
-    }
-}
-
-#[track_caller]
-fn assert_service_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
-    assert_service_replies_with_evidence(cases, "");
-}
-
-#[track_caller]
-fn assert_messages_with_evidence<S: AsRef<str>>(cases: &[(S, &str)], evidence: &str) {
-    assert_replies_against(&catalog(), cases, evidence, reply::message);
-}
-
-fn err_with(sql: &str, options: &AnalyzeOptions) -> Error {
-    rejected_with(&catalog(), sql, options)
-}
-
-fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
-    let stmt = analyze_with(sql, &catalog(), options)
-        .expect("should analyze")
-        .into_statement();
-    assert_well_formed(sql, &stmt);
-    stmt.debug_string()
-}
-
-#[track_caller]
-fn assert_analysis_grows_linearly(
-    label: &str,
-    width: usize,
-    sql_of_width: impl Fn(usize) -> String,
-) {
-    let fastest = |width: usize| {
-        let sql = sql_of_width(width);
-        (0..3)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                let analyzed = analyze(&sql, &catalog());
-                let elapsed = started.elapsed();
-                assert!(
-                    analyzed.is_ok(),
-                    "{label} at width {width}: {:?}",
-                    analyzed.err()
-                );
-                elapsed
-            })
-            .min()
-            .expect("three runs")
-    };
-    let narrow = fastest(width);
-    let wide = fastest(width * 10);
-    let ratio = wide.as_secs_f64() / narrow.as_secs_f64().max(1e-6);
-    assert!(
-        ratio < 40.0,
-        "{label}: ten times the width took {ratio:.0} times as long ({narrow:?} -> {wide:?}); \
-         linear work grows about tenfold and quadratic work about a hundredfold"
-    );
 }

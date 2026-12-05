@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_messages, assert_messages, assert_resolved_contains,
-    assert_service_replies_with_evidence, assert_upstream_replies, catalog, err, resolved,
+    assert_analysis_messages, assert_messages, assert_resolved_contains, assert_service_replies,
+    assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::{
     AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
@@ -443,44 +443,42 @@ Cast(ColumnRef($subquery1.x#1) [ARRAY<STRUCT<c INT64>>]) [ARRAY<STRUCT<a INT64>>
         });
     }
 
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT struct<a int64>(1) IN UNNEST([struct<c string>('x')])",
-                "No matching signature for operator IN UNNEST for argument types: STRUCT<a INT64>, \
+    // ARRAY<INT64> does not coerce to ARRAY<FLOAT64> in any of these slots; every reply is the
+    // service's for that exact statement (dry runs 2026-08-04)
+    assert_service_replies(&[
+        (
+            "SELECT struct<a int64>(1) IN UNNEST([struct<c string>('x')])",
+            "No matching signature for operator IN UNNEST for argument types: STRUCT<a INT64>, \
                  ARRAY<STRUCT<c STRING>> at [1:27]",
-            ),
-            (
-                "SELECT 1.0 IN UNNEST([1])",
-                "No matching signature for operator IN UNNEST for argument types: FLOAT64, \
+        ),
+        (
+            "SELECT 1.0 IN UNNEST([1])",
+            "No matching signature for operator IN UNNEST for argument types: FLOAT64, \
                  ARRAY<INT64> at [1:12]",
-            ),
-            (
-                "SELECT ARRAY_CONCAT([1], [1.0])",
-                "No matching signature for function ARRAY_CONCAT\n  \
+        ),
+        (
+            "SELECT ARRAY_CONCAT([1], [1.0])",
+            "No matching signature for function ARRAY_CONCAT\n  \
                  Argument types: ARRAY<INT64>, ARRAY<FLOAT64>\n  \
                  Signature: ARRAY_CONCAT(ARRAY<T1>, [ARRAY<T1>, ...])\n    \
                  Unable to coerce type ARRAY<INT64> to inferred array type ARRAY<FLOAT64> for \
                  argument <array<T1>> at [1:8]",
-            ),
-            (
-                "SELECT ARRAY_INCLUDES_ALL([1], [1.0])",
-                "No matching signature for function ARRAY_INCLUDES_ALL\n  \
+        ),
+        (
+            "SELECT ARRAY_INCLUDES_ALL([1], [1.0])",
+            "No matching signature for function ARRAY_INCLUDES_ALL\n  \
                  Argument types: ARRAY<INT64>, ARRAY<FLOAT64>\n  \
                  Signature: ARRAY_INCLUDES_ALL(ARRAY<T1>, ARRAY<T1>)\n    \
                  Unable to coerce type ARRAY<INT64> to inferred array type ARRAY<FLOAT64> for \
                  argument <array<T1>> at [1:8]",
-            ),
-            (
-                "SELECT RANGE_BUCKET(1.0, [1, 2])",
-                "No matching signature for function RANGE_BUCKET\n  \
+        ),
+        (
+            "SELECT RANGE_BUCKET(1.0, [1, 2])",
+            "No matching signature for function RANGE_BUCKET\n  \
                  Argument types: FLOAT64, ARRAY<INT64>\n  \
                  Signature: RANGE_BUCKET(T1, ARRAY<T1>)\n    \
                  Unable to coerce type ARRAY<INT64> to inferred array type ARRAY<FLOAT64> for \
                  argument <array<T1>> at [1:8]",
-            ),
-        ],
-        "ARRAY<INT64> does not coerce to ARRAY<FLOAT64> in any of these slots; every reply \
-         is the service's for that exact statement (dry runs 2026-08-04)",
-    );
+        ),
+    ]);
 }

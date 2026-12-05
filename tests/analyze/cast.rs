@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_error, assert_resolves, assert_service_replies,
-    assert_service_replies_with_evidence, assert_upstream_replies, err, resolved,
+    assert_analysis_error, assert_resolves, assert_service_replies, assert_upstream_replies, err,
+    resolved,
 };
 use bigquerysql::{AnalysisKind, Span};
 
@@ -293,61 +293,59 @@ fn a_struct_to_struct_cast_is_decided_field_by_field() {
         "SELECT CAST(x AS STRUCT<STRING>) FROM UNNEST([STRUCT(-0.0 AS a)]) AS x",
         "SELECT CAST(x AS STRUCT<DATE>) FROM UNNEST([STRUCT('2020-01-01' AS a)]) AS x",
     ]);
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BYTES>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b DATE>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b DATE> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b TIMESTAMP>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b TIMESTAMP> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b GEOGRAPHY>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b INTERVAL>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b INTERVAL> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b ARRAY<INT64>>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b ARRAY<INT64>> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRUCT<c INT64>>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b STRUCT<c INT64>> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a, 2 AS b) AS STRUCT<c STRING>)",
-                "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c STRING> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<STRING>>)",
-                "Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y DATE>>)",
-                "Invalid cast from STRUCT<a STRUCT<x INT64>> to STRUCT<b STRUCT<y DATE>> at [1:13]",
-            ),
-            (
-                "SELECT CAST(x AS STRUCT<b BYTES>) FROM UNNEST([STRUCT(1 AS a)]) AS x",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]",
-            ),
-            (
-                "SELECT CAST(x AS STRUCT<b ARRAY<STRING>>) FROM UNNEST([STRUCT([1] AS a)]) AS x",
-                "Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]",
-            ),
-        ],
-        "the rule is field-wise: a field pair that is already equal is skipped, and one \
-         that is not must be explicitly castable. Every row is the live service's reply to \
-         that exact statement (dry run 2026-08-01)",
-    );
+    // the rule is field-wise: a field pair that is already equal is skipped, and one that is not
+    // must be explicitly castable. Every row is the live service's reply to that exact statement
+    // (dry run 2026-08-01)
+    assert_service_replies(&[
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BYTES>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b DATE>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b DATE> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b TIMESTAMP>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b TIMESTAMP> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b GEOGRAPHY>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b INTERVAL>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b INTERVAL> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b ARRAY<INT64>>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b ARRAY<INT64>> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRUCT<c INT64>>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b STRUCT<c INT64>> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a, 2 AS b) AS STRUCT<c STRING>)",
+            "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c STRING> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<STRING>>)",
+            "Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y DATE>>)",
+            "Invalid cast from STRUCT<a STRUCT<x INT64>> to STRUCT<b STRUCT<y DATE>> at [1:13]",
+        ),
+        (
+            "SELECT CAST(x AS STRUCT<b BYTES>) FROM UNNEST([STRUCT(1 AS a)]) AS x",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]",
+        ),
+        (
+            "SELECT CAST(x AS STRUCT<b ARRAY<STRING>>) FROM UNNEST([STRUCT([1] AS a)]) AS x",
+            "Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]",
+        ),
+    ]);
 }
 
 #[test]
@@ -375,40 +373,37 @@ QueryStmt
 ",
         "the NULL is typed from the target field and the cast collapses"
     );
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a) AS STRUCT<b GEOGRAPHY>)",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(NULL AS a, 1 AS b) AS STRUCT<c GEOGRAPHY, d BYTES>)",
-                "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d BYTES> at [1:13]",
-            ),
-            (
-                "SELECT CAST(x AS STRUCT<b GEOGRAPHY>) FROM UNNEST([STRUCT(NULL AS a)]) AS x",
-                "Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT([] AS a) AS STRUCT<b ARRAY<GEOGRAPHY>>)",
-                "Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<GEOGRAPHY>> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a, x AS b) \
+    // the shaping reaches an *untyped* NULL and nothing else: an explicit CAST(NULL AS INT64) keeps
+    // its type, a struct that has already become a column is past being shaped, and `[]` is not
+    // shaped at all. Every row is the service's reply to that statement (dry run 2026-08-01)
+    assert_service_replies(&[
+        (
+            "SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a) AS STRUCT<b GEOGRAPHY>)",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(NULL AS a, 1 AS b) AS STRUCT<c GEOGRAPHY, d BYTES>)",
+            "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d BYTES> at [1:13]",
+        ),
+        (
+            "SELECT CAST(x AS STRUCT<b GEOGRAPHY>) FROM UNNEST([STRUCT(NULL AS a)]) AS x",
+            "Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT([] AS a) AS STRUCT<b ARRAY<GEOGRAPHY>>)",
+            "Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<GEOGRAPHY>> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a, x AS b) \
                  AS STRUCT<c GEOGRAPHY, d INT64>) FROM UNNEST([1]) x",
-                "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]",
-            ),
-            (
-                "SELECT CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) \
+            "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]",
+        ),
+        (
+            "SELECT CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) \
                  FROM UNNEST([1]) x",
-                "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]",
-            ),
-        ],
-        "the shaping reaches an *untyped* NULL and nothing else: an explicit CAST(NULL AS \
-         INT64) keeps its type, a struct that has already become a column is past being \
-         shaped, and `[]` is not shaped at all. Every row is the service's reply to that \
-         statement (dry run 2026-08-01)",
-    );
+            "Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]",
+        ),
+    ]);
 }
 
 #[test]

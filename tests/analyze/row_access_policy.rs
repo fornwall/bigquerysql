@@ -1,5 +1,4 @@
-use super::udf_stub::StubFunction;
-use super::{assert_upstream_replies, catalog, err, resolved};
+use super::{assert_upstream_replies, catalog, err, resolved, udf_stub::StubFunction};
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, ArgumentCardinality, Column, Error, QueryParameters,
     SimpleCatalog, SimpleTable, Type, UserDefinedArgumentInfo, UserDefinedArgumentType,
