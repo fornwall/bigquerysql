@@ -86,7 +86,7 @@ fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<bigquerysql:
 }
 
 #[test]
-fn request_keys_require_runtime_capability_but_structural_analysis_does_not() {
+fn only_request_analysis_needs_a_key_evaluator() {
     let sql = "CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('')) AS SELECT 1 x";
     let catalog = SimpleCatalog::new();
     assert!(bigquerysql::analyze(sql, &catalog).is_ok());
@@ -123,7 +123,7 @@ fn successful_request_keeps_the_evaluated_key_as_a_literal() {
 }
 
 #[test]
-fn duplicate_keys_evaluate_in_written_order_before_ordinary_duplicate_validation() {
+fn duplicate_keys_evaluate_in_written_order_before_the_duplicate_check() {
     let catalog = RequestCatalog::answering(
         vec![Ok(r::Value::String("bad".to_owned())), Ok(r::Value::Null)],
         false,
@@ -143,7 +143,7 @@ fn duplicate_keys_evaluate_in_written_order_before_ordinary_duplicate_validation
 }
 
 #[test]
-fn key_runtime_failure_precedes_source_lookup_and_keeps_catalog_failure_kind() {
+fn a_key_failure_precedes_source_lookup_as_a_catalog_failure() {
     let catalog = RequestCatalog::answering(
         vec![Err(CatalogError::Failed("key runtime failure".into()))],
         false,
@@ -162,7 +162,7 @@ fn key_runtime_failure_precedes_source_lookup_and_keeps_catalog_failure_kind() {
 }
 
 #[test]
-fn snapshot_times_then_keys_then_all_tables_then_sorted_windows() {
+fn request_evaluation_orders_times_keys_tables_then_windows() {
     let catalog = RequestCatalog::answering(vec![Ok(r::Value::String("bad".to_owned()))], true);
     let error = request("CREATE TABLE d.t OPTIONS(kms_key_name=REVERSE('dab')) AS SELECT nope FROM z AS z FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() CROSS JOIN a AS a FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()", &catalog).unwrap_err();
     assert_eq!(error.message(), "window:a");
@@ -197,7 +197,7 @@ fn missing_source_precedes_existing_snapshot_window() {
 }
 
 #[test]
-fn hinted_ctas_evaluates_the_key_before_ordinary_hint_validation() {
+fn a_hinted_ctas_evaluates_the_key_before_hint_validation() {
     let catalog = RequestCatalog::answering(
         vec![Err(CatalogError::Failed("hinted key failure".into()))],
         false,
@@ -225,8 +225,9 @@ fn a_request_evaluator_cannot_return_the_wrong_option_type() {
     );
 }
 
+// BigQuery's replies, ahead of the query's unrecognized `nope`.
 #[test]
-fn request_options_refuse_unavailable_constant_evaluator_operations_before_execution() {
+fn a_key_bigquery_cannot_fold_is_refused_before_evaluation() {
     for (expression, message) in [
         (
             "ARRAY_FIRST([1])",
@@ -324,9 +325,7 @@ fn request_options_refuse_unavailable_constant_evaluator_operations_before_execu
         assert_eq!(
             error.message(),
             format!("{message}; failed to set 'kms_key_name' in OPTIONS()"),
-            "{expression}: dry runs on 2026-10-14 and 2026-10-21 against bigquerytest-503519 of \
-             CREATE TABLE sq_scratch.<t> OPTIONS(kms_key_name=IF(<expression> IS NULL,'','bad')) AS \
-             SELECT missing_name"
+            "for `{expression}`"
         );
         assert!(catalog.0.events.borrow().is_empty());
     }
@@ -368,7 +367,7 @@ fn request_option_literals_use_the_evaluators_time_zone() {
 }
 
 #[test]
-fn materialized_view_option_evaluator_must_preserve_composite_value_types() {
+fn an_evaluated_option_must_keep_its_composite_type() {
     struct TypedCatalog(r::Value);
     impl CatalogAnswers for TypedCatalog {
         fn unanswered(&self, _path: &[&str]) -> CatalogError {
