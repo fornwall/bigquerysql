@@ -163,40 +163,8 @@ impl Analyzer<'_> {
         } = call;
         let input = args.input();
         let privacy_mode = self.privacy_mode();
-        let (function, name, args, dp_mode) = if privacy_mode
-            == Some(PrivacyMode::DifferentialPrivacy)
-            && function == BuiltinFunction::Count
-            && args
-                .first()
-                .is_some_and(|arg| matches!(arg, ast::Expr::Star { .. }))
-        {
-            let count_star = BuiltinFunction::InternalDifferentialPrivacyCountStar;
-            (count_star, count_star.name(), args.after(1), true)
-        } else {
-            let (rewritten, name, args) =
-                special_args::count_star_rewrite(name, args, distinct, span)?;
-            let function = rewritten.unwrap_or(function);
-            let dp = if privacy_mode == Some(PrivacyMode::DifferentialPrivacy) {
-                differential_privacy_function(function, span)?
-            } else {
-                None
-            };
-            match dp {
-                Some(dp) => (dp, dp.name(), args, true),
-                None => (function, name, args, false),
-            }
-        };
-        if let Some(mode) = privacy_mode
-            && function == BuiltinFunction::Grouping
-        {
-            return Err(Error::invalid_clause_argument(
-                Some(span),
-                format!(
-                    "GROUPING function is not supported in {} queries",
-                    mode.sentence_label().to_ascii_lowercase(),
-                ),
-            ));
-        }
+        let (function, name, args, dp_mode) =
+            aggregate_under_privacy_mode(function, name, args, distinct, span, privacy_mode)?;
 
         let pre_scope = self.aggregation.as_ref().map(|a| Rc::clone(&a.pre_scope));
         let arg_scope: &Scope = pre_scope.as_deref().unwrap_or(scope);
@@ -926,6 +894,57 @@ pub(in crate::analyzer) fn differential_privacy_variant(
         }
         _ => None,
     }
+}
+
+/// The aggregate a call resolves as under the statement's privacy mode, with
+/// the name and arguments it is matched by and whether it is a
+/// differential-privacy variant.
+fn aggregate_under_privacy_mode<'a>(
+    function: BuiltinFunction,
+    name: &'a str,
+    args: crate::analyzer::expr::WrittenArguments<'a>,
+    distinct: bool,
+    span: Span,
+    privacy_mode: Option<PrivacyMode>,
+) -> Result<(
+    BuiltinFunction,
+    &'a str,
+    crate::analyzer::expr::WrittenArguments<'a>,
+    bool,
+)> {
+    let rewritten = if privacy_mode == Some(PrivacyMode::DifferentialPrivacy)
+        && function == BuiltinFunction::Count
+        && args
+            .first()
+            .is_some_and(|arg| matches!(arg, ast::Expr::Star { .. }))
+    {
+        let count_star = BuiltinFunction::InternalDifferentialPrivacyCountStar;
+        (count_star, count_star.name(), args.after(1), true)
+    } else {
+        let (rewritten, name, args) = special_args::count_star_rewrite(name, args, distinct, span)?;
+        let function = rewritten.unwrap_or(function);
+        let dp = if privacy_mode == Some(PrivacyMode::DifferentialPrivacy) {
+            differential_privacy_function(function, span)?
+        } else {
+            None
+        };
+        match dp {
+            Some(dp) => (dp, dp.name(), args, true),
+            None => (function, name, args, false),
+        }
+    };
+    if let Some(mode) = privacy_mode
+        && rewritten.0 == BuiltinFunction::Grouping
+    {
+        return Err(Error::invalid_clause_argument(
+            Some(span),
+            format!(
+                "GROUPING function is not supported in {} queries",
+                mode.sentence_label().to_ascii_lowercase(),
+            ),
+        ));
+    }
+    Ok(rewritten)
 }
 
 fn differential_privacy_function(
