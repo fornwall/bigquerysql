@@ -9,6 +9,9 @@ pub(crate) enum Lowered {
     Spilled(String),
 }
 
+// Out of line: inlined, its copy, lower-casing loop and spill path took about 900 bytes at each
+// of its call sites, all of them name lookups that cost far more than the call.
+#[inline(never)]
 pub(crate) fn lower(name: &str) -> Lowered {
     if name.len() <= INLINE {
         let mut buf = [0u8; INLINE];

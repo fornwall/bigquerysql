@@ -32,6 +32,7 @@ impl CollectedRejections {
         self.note_error_written_at(priority, usize::MAX, error);
     }
 
+    #[cold]
     pub(crate) fn note_error_written_at(
         &mut self,
         priority: RejectionPriority,

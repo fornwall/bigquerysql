@@ -1186,6 +1186,8 @@ impl Type {
     }
 
     /// The type name BigQuery error messages use, abbreviating `STRUCT`s after three fields.
+    // Messages call this from a hundred sites; inlined, each copied the string allocation.
+    #[cold]
     pub fn short_type_name(&self) -> String {
         self.spelled(ProductMode::External, TypeSpelling::AbbreviatedForAMessage)
             .into_owned()
