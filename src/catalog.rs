@@ -612,7 +612,8 @@ pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
     table_indices: HashMap<String, usize>,
     named_types: Vec<(Vec<String>, Type)>,
-    property_graphs: Vec<Arc<SimplePropertyGraph>>,
+    // Coerced on registration, so binaries that register no graph link no graph Debug code.
+    property_graphs: Vec<Arc<dyn PropertyGraph>>,
     constants: Vec<Arc<SimpleConstant>>,
     functions: Vec<Arc<dyn UserDefinedFunction>>,
     table_valued_functions: Vec<Arc<dyn TableValuedFunction>>,
@@ -786,7 +787,6 @@ impl Catalog for SimpleCatalog {
 
     fn find_property_graph(&self, path: &[&str]) -> Result<Arc<dyn PropertyGraph>, CatalogError> {
         find_by_name_path(&self.property_graphs, path, |graph| graph.name_path())
-            .map(|graph| graph as Arc<dyn PropertyGraph>)
     }
 
     fn find_constant(&self, path: &[&str]) -> Result<(Arc<dyn Constant>, usize), CatalogError> {
