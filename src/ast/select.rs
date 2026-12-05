@@ -1,3 +1,8 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use super::dump::{Dump, Dumper, node};
 use super::{
     Alias, Expr, FromClause, GroupBy, GroupingItemOrder, Hint, Identifier, IdentifierOrUnpack,
@@ -5,6 +10,7 @@ use super::{
 };
 use crate::error::Span;
 
+/// One `SELECT` block: `SELECT [DISTINCT] ... [FROM ...] [WHERE ...] [GROUP BY ...] ...`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Select {
     pub hint: Option<Hint>,
@@ -68,20 +74,30 @@ impl Dump for Select {
     }
 }
 
-node!(WithModifier { !kind: Identifier, ?options: OptionsList });
+node!(
+    /// `SELECT WITH kind [OPTIONS (...)]`, as in `SELECT WITH DIFFERENTIAL_PRIVACY`.
+    WithModifier { !kind: Identifier, ?options: OptionsList }
+);
 
-node!(SelectAs label: |n| match n.mode {
-    SelectAsMode::Struct => "SelectAs(as_mode=STRUCT)",
-    SelectAsMode::Value => "SelectAs(as_mode=VALUE)",
-    SelectAsMode::TypeName(_) => "SelectAs",
-}, {
-    !mode: {SelectAsMode},
-});
+node!(
+    /// `SELECT AS STRUCT`, `SELECT AS VALUE` or `SELECT AS type_name`.
+    SelectAs label: |n| match n.mode {
+        SelectAsMode::Struct => "SelectAs(as_mode=STRUCT)",
+        SelectAsMode::Value => "SelectAs(as_mode=VALUE)",
+        SelectAsMode::TypeName(_) => "SelectAs",
+    }, {
+        !mode: {SelectAsMode},
+    }
+);
 
+/// What a [`SelectAs`] produces.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SelectAsMode {
+    /// `AS STRUCT`
     Struct,
+    /// `AS VALUE`
     Value,
+    /// `AS type_name`
     TypeName(PathExpression),
 }
 
@@ -95,30 +111,34 @@ impl Dump for SelectAsMode {
 }
 
 node! {
+    /// `WHERE condition`.
     WhereClause { !expr: Expr },
+    /// `HAVING condition`.
     Having { !expr: Expr },
+    /// `QUALIFY condition`.
     Qualify { !expr: Expr },
 }
 
+/// One item of a select list.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SelectColumn {
+    /// `expression [[AS] alias]`; `order` is set only in pipe aggregate lists.
     Expr {
         expr: Expr,
         alias: Option<Alias>,
         order: Option<GroupingItemOrder>,
         span: Span,
     },
-    Star {
-        span: Span,
-    },
+    /// `*`.
+    Star { span: Span },
+    /// `* EXCEPT (...)` or `* REPLACE (...)`.
     StarWithModifiers {
         modifiers: StarModifiers,
         span: Span,
     },
-    DotStar {
-        expr: Expr,
-        span: Span,
-    },
+    /// `expression.*`.
+    DotStar { expr: Expr, span: Span },
+    /// `expression.* EXCEPT (...)` or `expression.* REPLACE (...)`.
     DotStarWithModifiers {
         expr: Expr,
         modifiers: StarModifiers,
@@ -151,8 +171,12 @@ impl Dump for SelectColumn {
     }
 }
 
-node!(StarModifiers { ?except: StarExceptList, ..replace_items: StarReplaceItem });
+node!(
+    /// The `EXCEPT (...)` and `REPLACE (...)` after `*` or `expression.*`.
+    StarModifiers { ?except: StarExceptList, ..replace_items: StarReplaceItem }
+);
 
+/// `EXCEPT (column, ...)` after `*`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StarExceptList {
     pub columns: Vec<IdentifierOrUnpack>,
@@ -167,4 +191,7 @@ impl Dump for StarExceptList {
     }
 }
 
-node!(StarReplaceItem { !expr: Expr, !name: Identifier });
+node!(
+    /// One `expression AS column` of `* REPLACE (...)`.
+    StarReplaceItem { !expr: Expr, !name: Identifier }
+);

@@ -1,3 +1,8 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use crate::labelled_enum::labelled_enum;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -11,17 +16,29 @@ use super::{
 use crate::error::Span;
 use crate::spine::{Holes, Spine, SpineHash, SpineNode, spine_variants};
 
-node!(FromClause { !table: TableExpr });
+node!(
+    /// `FROM table_expression`.
+    FromClause { !table: TableExpr }
+);
 
+/// A table expression in `FROM`, or the right side of a join.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TableExpr {
+    /// A table name or `UNNEST(...)`, with its alias and modifiers.
     Path(Box<TablePathExpression>),
+    /// A table-valued function call.
     Tvf(Box<Tvf>),
+    /// `(query) [AS alias]`.
     Subquery(Box<TableSubquery>),
+    /// `(join)`.
     ParenthesizedJoin(Box<ParenthesizedJoin>),
+    /// Two table expressions joined, including comma joins.
     Join(Box<Join>),
+    /// `GRAPH_TABLE(...)`.
     GraphTable(Box<GraphTableQuery>),
+    /// `GROUP ROWS`.
     GroupRows(Box<GroupRows>),
+    /// The pipe input that `|> JOIN` implicitly joins on the left; it spans the operator.
     PipeJoinLhsPlaceholder(Span),
 }
 
@@ -192,13 +209,17 @@ dump_delegating!(TableExpr {
     TableExpr::PipeJoinLhsPlaceholder(span) => d.line("PipeJoinLhsPlaceholder", *span),
 });
 
+/// What a [`TablePathExpression`] reads: a table name, or an array through `UNNEST`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TablePathBase {
+    /// A table or array path such as `dataset.table` or `t.array_column`.
     Path(PathExpression),
+    /// `UNNEST(array)`.
     Unnest(Box<UnnestExpression>),
 }
 
 impl TablePathBase {
+    /// The base's byte range in the original SQL.
     pub fn span(&self) -> Span {
         match self {
             TablePathBase::Path(p) => p.span,
@@ -210,20 +231,30 @@ impl TablePathBase {
 dump_delegating!(TablePathBase { Path, Unnest });
 
 node! {
+    /// A table name or `UNNEST(...)` in `FROM`, with its hint, alias, `WITH OFFSET`,
+    /// `FOR SYSTEM_TIME AS OF`, `PIVOT` or `UNPIVOT`, and postfix operators such as
+    /// `TABLESAMPLE`.
     TablePathExpression {
         !base: {TablePathBase}, ?hint: Box<Hint>, ?alias: Alias, ?with_offset: Box<WithOffset>,
         ?for_system_time: Box<ForVersionClause>, ?pivot: Box<PivotOrUnpivot>,
         ..postfix: PostfixTableOperator,
     },
+    /// `FOR SYSTEM_TIME AS OF timestamp`.
     ForVersionClause as "ForVersionClause(version_type=SYSTEM_TIME)" { !expr: Expr },
+    /// `[LATERAL] (query) [AS alias]` in `FROM`, with optional `PIVOT` or `UNPIVOT` and postfix
+    /// operators.
     TableSubquery {
         !query: Box<Query>, ?alias: Alias, ?pivot: Box<PivotOrUnpivot>,
         ..postfix: PostfixTableOperator, -is_lateral: bool,
     },
+    /// `GROUP ROWS [AS alias]` in `FROM`.
     GroupRows { ?alias: Alias, ?pivot: Box<PivotOrUnpivot>, ..postfix: PostfixTableOperator },
+    /// `(join)` in `FROM`, with optional postfix operators.
     ParenthesizedJoin { !join: TableExpr, ..postfix: PostfixTableOperator },
 }
 
+/// `left [NATURAL] [join_type] [HASH | LOOKUP] JOIN right [ON ... | USING (...)]`, or
+/// `left, right`; `op_loc` spans the join keywords or comma.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Join {
     pub join_type: JoinType,
@@ -282,14 +313,22 @@ impl Dump for Join {
 }
 
 labelled_enum! {
+    /// The kind of a [`Join`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum JoinType {
+        /// `JOIN` without a type keyword, an inner join.
         Default => None,
+        /// `INNER JOIN`
         Inner => Some("INNER"),
+        /// `LEFT [OUTER] JOIN`
         Left => Some("LEFT"),
+        /// `RIGHT [OUTER] JOIN`
         Right => Some("RIGHT"),
+        /// `FULL [OUTER] JOIN`
         Full => Some("FULL"),
+        /// `CROSS JOIN`
         Cross => Some("CROSS"),
+        /// A comma between table expressions.
         Comma => Some("COMMA"),
     }
     pub(crate) fn label(self) -> Option<&'static str>;
@@ -306,20 +345,23 @@ impl JoinType {
 }
 
 labelled_enum! {
+    /// A join method keyword before `JOIN`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum JoinHint {
+        /// `HASH JOIN`
         Hash => "HASH",
+        /// `LOOKUP JOIN`
         Lookup => "LOOKUP",
     }
     pub(crate) fn label(self) -> &'static str;
 }
 
+/// The condition of a [`Join`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum JoinCondition {
-    On {
-        expr: Expr,
-        span: Span,
-    },
+    /// `ON condition`.
+    On { expr: Expr, span: Span },
+    /// `USING (column, ...)`.
     Using {
         columns: Vec<Identifier>,
         span: Span,

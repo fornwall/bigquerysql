@@ -1,21 +1,34 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use super::dump::{Dump, Dumper, affixed_labels, node};
 use super::{Expr, Identifier, PathExpression};
 use crate::error::Span;
 
-node!(Type label: |n| n.kind.label(), {
-    !kind: {TypeKind}, ?parameters: TypeParameterList, ?collate: Collate,
-});
+node!(
+    /// A written type, such as `INT64`, `STRING(10) COLLATE 'und:ci'` or
+    /// `ARRAY<STRUCT<a INT64>>`.
+    Type label: |n| n.kind.label(), {
+        !kind: {TypeKind}, ?parameters: TypeParameterList, ?collate: Collate,
+    }
+);
 
+/// The shape of a written [`Type`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TypeKind {
+    /// A named type such as `INT64` or `my.proto.Message`.
     Simple(PathExpression),
+    /// `ARRAY<element>`.
     Array(Box<Type>),
+    /// `STRUCT<[name] type, ...>`.
     Struct(Vec<StructField>),
+    /// `RANGE<element>`.
     Range(Box<Type>),
-    Map {
-        key: Box<Type>,
-        value: Box<Type>,
-    },
+    /// `MAP<key, value>`.
+    Map { key: Box<Type>, value: Box<Type> },
+    /// `FUNCTION<(argument, ...) -> result>`.
     Function {
         args: FunctionTypeArgList,
         result: Box<Type>,
@@ -43,14 +56,20 @@ impl Dump for TypeKind {
 }
 
 node! {
+    /// One `[name] type` field of a `STRUCT<...>` type.
     StructField { ?name: Identifier, !ty: Type },
+    /// The argument types of a `FUNCTION<...>` type.
     FunctionTypeArgList { ..types: Type },
+    /// The parenthesized parameters of a type, as in `NUMERIC(10, 2)` or `STRING(MAX)`.
     TypeParameterList { ..parameters: TypeParameter },
 }
 
+/// One type parameter.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TypeParameter {
+    /// A literal, such as `10`.
     Literal(Expr),
+    /// `MAX`.
     Max(Span),
 }
 
@@ -63,4 +82,7 @@ impl Dump for TypeParameter {
     }
 }
 
-node!(Collate { !value: Expr });
+node!(
+    /// `COLLATE collation_name`.
+    Collate { !value: Expr }
+);

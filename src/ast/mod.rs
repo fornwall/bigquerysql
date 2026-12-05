@@ -1,3 +1,33 @@
+//! Syntax trees: the output of parsing, before names and types are resolved.
+//!
+//! [`parse`](crate::parse) turns one statement into a [`Statement`] whose
+//! [`kind`](Statement::kind) holds the statement's node, such as a
+//! [`QueryStatement`]. [`parse_expression`](crate::parse_expression),
+//! [`parse_type`](crate::parse_type) and [`parse_script`](crate::parse_script)
+//! produce an [`Expr`], a [`Type`] and a [`Script`]. Parsing needs no catalog
+//! and accepts SQL that analysis may still reject.
+//!
+//! Every node records the [`Span`] of source bytes it was parsed from, so a
+//! tool can point back into the original SQL. Node names follow
+//! GoogleSQL's parse tree without its `AST` prefix: its `ASTQueryStatement` is
+//! [`QueryStatement`] here. [`visit`] walks any tree generically, and
+//! [`Visitable::debug_string`](visit::Visitable::debug_string) prints one.
+//!
+//! ```
+//! use bigquerysql::ast::visit::{Node, Visitable as _};
+//! use bigquerysql::parse;
+//!
+//! let sql = "SELECT a, b FROM dataset.t WHERE a > 1";
+//! let statement = parse(sql)?;
+//! let tables: Vec<&str> = statement
+//!     .descendants()
+//!     .filter_map(Node::as_table_path)
+//!     .map(|path| path.span.text(sql))
+//!     .collect();
+//! assert_eq!(tables, ["dataset.t"]);
+//! # Ok::<(), bigquerysql::Error>(())
+//! ```
+
 mod alter;
 mod analyze;
 mod assign;
@@ -44,7 +74,6 @@ mod txn;
 mod ty;
 pub(crate) mod unparse;
 mod view;
-/// Shared traversal and diagnostic rendering of parsed syntax trees.
 pub mod visit;
 mod window;
 
@@ -228,9 +257,12 @@ pub use window::{
 use crate::error::Span;
 use dump::{Dump, Dumper};
 
+/// One parsed SQL statement.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Statement {
+    /// The kind of statement and its syntax tree.
     pub kind: StatementKind,
+    /// The statement's byte range in the source.
     pub span: Span,
 }
 
@@ -241,10 +273,12 @@ macro_rules! statement_kinds {
     (@node inline $node:ident) => { $node };
 
     ($($variant:ident: $mode:ident $ty:ident => $name:literal,)+) => {
+        /// The kinds of statement, each wrapping its syntax node.
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum StatementKind {
+            /// A statement preceded by a `@{...}` hint.
             Hinted(Box<HintedStatement>),
-            $($variant(statement_kinds!(@field $mode $ty)),)+
+            $(#[doc = concat!("`", $name, "`.")] $variant(statement_kinds!(@field $mode $ty)),)+
         }
 
         impl Dump for Statement {
@@ -257,6 +291,8 @@ macro_rules! statement_kinds {
         }
 
         impl StatementKind {
+            /// The statement's leading keywords, such as `CREATE TABLE`; a hinted statement reports
+            /// those of the statement it hints.
             pub fn name(&self) -> &'static str {
                 match self {
                     StatementKind::Hinted(s) => s.statement.kind.name(),

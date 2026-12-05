@@ -35,6 +35,7 @@ pub(crate) fn snapshots_in_written_order<'a>(
 }
 
 impl Statement {
+    /// The table a DML statement (`INSERT`, `DELETE`, `UPDATE`, `MERGE`, `TRUNCATE`) writes to.
     pub fn dml_target_path(&self) -> Option<&PathExpression> {
         match &self.kind {
             StatementKind::Insert(stmt) => path(&stmt.target),
@@ -56,6 +57,7 @@ impl Statement {
         alias_name(alias, self.dml_target_path())
     }
 
+    /// For a DML statement, its target table followed by every catalog table it reads.
     pub fn dml_table_paths(&self) -> Option<Vec<&PathExpression>> {
         let target = self.dml_target_path()?;
         let mut paths = vec![target];
@@ -131,6 +133,8 @@ impl<'a> Iterator for PrefetchedDescendants<'a> {
 }
 
 impl<'a> Node<'a> {
+    /// Walks this node and its descendants, leaving out the clauses [`PrefetchedDescendants`]
+    /// skips.
     pub fn prefetched_descendants(self) -> PrefetchedDescendants<'a> {
         PrefetchedDescendants {
             walk: self.descendants(),

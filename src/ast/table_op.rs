@@ -1,14 +1,21 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use super::dump::{Dump, Dumper, node};
 use super::{Alias, Expr, Identifier, MatchRecognizeClause, PartitionBy, PathExpression};
 use crate::error::Span;
 
 node!(
+    /// A `PIVOT` or `UNPIVOT` after a table in `FROM`.
     enum PivotOrUnpivot {
         Pivot(PivotClause),
         Unpivot(UnpivotClause),
     }
 );
 
+/// `PIVOT (aggregate [AS alias], ... FOR expression IN (value [AS alias], ...)) [AS alias]`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PivotClause {
     pub exprs: Vec<PivotExpression>,
@@ -33,10 +40,14 @@ impl Dump for PivotClause {
 }
 
 node! {
+    /// One `aggregate [AS alias]` of a `PIVOT`.
     PivotExpression { !expr: Expr, ?alias: Alias },
+    /// One `value [AS alias]` in a `PIVOT`'s `IN` list.
     PivotValue { !expr: Expr, ?alias: Alias },
 }
 
+/// `UNPIVOT [{INCLUDE | EXCLUDE} NULLS] (values FOR name IN (columns [AS label], ...))
+/// [AS alias]`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UnpivotClause {
     pub null_filter: UnpivotNullFilter,
@@ -65,20 +76,28 @@ impl Dump for UnpivotClause {
     }
 }
 
+/// Whether an [`UnpivotClause`] keeps rows whose values are all `NULL`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UnpivotNullFilter {
+    /// Neither `INCLUDE NULLS` nor `EXCLUDE NULLS`.
     Unspecified,
+    /// `INCLUDE NULLS`
     Include,
+    /// `EXCLUDE NULLS`
     Exclude,
 }
 
 node! {
+    /// The value column or parenthesized columns of an `UNPIVOT` or of one of its `IN` items.
     UnpivotColumnList as "ExpressionList" { ..columns: Expr },
+    /// One `column [AS label]` or `(column, ...) [AS label]` in an `UNPIVOT`'s `IN` list.
     UnpivotInItem { !columns: UnpivotColumnList, ?label: UnpivotInItemLabel },
+    /// The `AS label` of an `UNPIVOT` `IN` item.
     UnpivotInItemLabel { !value: Expr },
 }
 
 node!(
+    /// An operator after a table in `FROM`: `TABLESAMPLE` or `MATCH_RECOGNIZE`.
     enum PostfixTableOperator {
         Sample(Box<SampleClause>),
         MatchRecognize(Box<MatchRecognizeClause>),
@@ -86,18 +105,26 @@ node!(
 );
 
 node! {
+    /// `TABLESAMPLE method (size) [WITH WEIGHT ...] [REPEATABLE (seed)]`.
     SampleClause { !method: Identifier, !size: SampleSize, ?suffix: SampleSuffix },
+    /// `size {ROWS | PERCENT} [PARTITION BY ...]` of a `TABLESAMPLE`.
     SampleSize { !value: Expr, -unit: SampleUnit, ?partition_by: PartitionBy },
 }
 
+/// What a [`SampleSize`] counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SampleUnit {
+    /// `ROWS`
     Rows,
+    /// `PERCENT`
     Percent,
 }
 
 node! {
+    /// The `WITH WEIGHT` and `REPEATABLE` clauses after a `TABLESAMPLE` size.
     SampleSuffix { ?with_weight: WithWeight, ?repeatable: RepeatableClause },
+    /// `WITH WEIGHT [[AS] alias]`.
     WithWeight { ?alias: Alias },
+    /// `REPEATABLE (seed)`.
     RepeatableClause { !value: Expr },
 }

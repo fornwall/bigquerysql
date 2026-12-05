@@ -1,3 +1,10 @@
+//! Generic traversal of syntax trees.
+//!
+//! [`Node`] borrows any syntax node. [`Visitable::descendants`] walks a tree in
+//! depth-first preorder, and [`Descendants::skip_children`] prunes the walk
+//! below the node it last yielded. [`Visitable::debug_string`] renders a tree
+//! with the source text of each node.
+
 use super::*;
 use crate::error::Span;
 use crate::visit_nodes::visit_nodes;
@@ -419,6 +426,7 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The table path of a `FROM` item or of a DML statement's target.
     pub fn as_table_path(self) -> Option<&'a PathExpression> {
         match self {
             Node::TablePathExpression(table) => match &table.base {
@@ -433,6 +441,7 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The identifier, if this node is one.
     pub fn as_identifier(self) -> Option<&'a Identifier> {
         match self {
             Node::Identifier(id) => Some(id),
@@ -440,6 +449,7 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The path expression, if this node is one.
     pub fn as_path(self) -> Option<&'a PathExpression> {
         match self {
             Node::PathExpression(path) => Some(path),

@@ -1,3 +1,8 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 mod braced;
 mod call;
 mod operand;
@@ -21,62 +26,61 @@ use super::{Alias, Hint, Identifier, PathExpression, Query};
 use crate::error::Span;
 use crate::spine::{Spine, SpineNode};
 
+/// An expression. Every variant carries its byte range as `span`, or inside its payload.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Expr {
-    IntLiteral {
-        text: String,
-        span: Span,
-    },
-    FloatLiteral {
-        text: String,
-        span: Span,
-    },
+    /// An integer literal; `text` is as written, such as `0x1F`.
+    IntLiteral { text: String, span: Span },
+    /// A floating-point literal; `text` is as written, such as `1.5e3`.
+    FloatLiteral { text: String, span: Span },
+    /// A string literal; `value` is the unescaped concatenation of `components`.
     StringLiteral {
         components: Vec<LiteralComponent>,
         value: String,
         span: Span,
     },
+    /// A bytes literal; `value` is the unescaped concatenation of `components`.
     BytesLiteral {
         components: Vec<LiteralComponent>,
         value: Vec<u8>,
         span: Span,
     },
-    BoolLiteral {
-        value: bool,
-        span: Span,
-    },
-    NullLiteral {
-        span: Span,
-    },
-    DefaultLiteral {
-        span: Span,
-    },
+    /// `TRUE` or `FALSE`.
+    BoolLiteral { value: bool, span: Span },
+    /// `NULL`.
+    NullLiteral { span: Span },
+    /// `DEFAULT` where a value is expected, as in `UPDATE ... SET c = DEFAULT`.
+    DefaultLiteral { span: Span },
+    /// A type keyword followed by a string literal, such as `DATE '2024-01-01'` or `JSON '{}'`.
     TypedLiteral {
         kind: TypedLiteralKind,
         value: Box<Expr>,
         span: Span,
     },
+    /// `RANGE<type> 'literal'`.
     RangeLiteral {
         ty: Box<super::Type>,
         value: Box<Expr>,
         span: Span,
     },
+    /// A name or dotted path, such as `column` or `table.column`.
     Path(PathExpression),
-    Parenthesized {
-        inner: Box<Expr>,
-        span: Span,
-    },
+    /// `(expression)`.
+    Parenthesized { inner: Box<Expr>, span: Span },
+    /// A prefix operator, or a postfix `IS [NOT] UNKNOWN`.
     Unary {
         op: UnaryOp,
         operand: Spine<Expr>,
         span: Span,
     },
+    /// A binary operator other than `AND`, `OR`, `||`, `<<` and `>>`.
     Binary {
         op: BinaryOp,
         left: Spine<Expr>,
         right: Box<Expr>,
         span: Span,
     },
+    /// `left << right` or `left >> right`; `shift_loc` spans the operator.
     BitwiseShift {
         op: BinaryOp,
         left: Spine<Expr>,
@@ -84,6 +88,8 @@ pub enum Expr {
         shift_loc: Span,
         span: Span,
     },
+    /// `name([DISTINCT] argument, ... [modifiers])`; `chained_base` holds `x` in a chained
+    /// call such as `x.f()` or `x.(path.f)()`.
     FunctionCall {
         name: PathExpression,
         chained_base: Option<Spine<Expr>>,
@@ -93,56 +99,47 @@ pub enum Expr {
         hint: Option<Box<Hint>>,
         span: Span,
     },
+    /// `function_call OVER window`.
     AnalyticFunctionCall {
         function: Box<Expr>,
         window: Box<super::WindowSpecification>,
         span: Span,
     },
-    SequenceArg {
-        path: PathExpression,
-        span: Span,
-    },
-    ModelArg {
-        path: PathExpression,
-        span: Span,
-    },
-    FunctionRefArg {
-        path: PathExpression,
-        span: Span,
-    },
-    InputTableArgument {
-        span: Span,
-    },
+    /// `SEQUENCE name` as a function argument.
+    SequenceArg { path: PathExpression, span: Span },
+    /// `MODEL name` as a function argument.
+    ModelArg { path: PathExpression, span: Span },
+    /// `FUNCTION name` as a function argument.
+    FunctionRefArg { path: PathExpression, span: Span },
+    /// `INPUT TABLE` as a table-valued function argument.
+    InputTableArgument { span: Span },
+    /// `params -> body` as a function argument; `params` is a name or a parenthesized list.
     Lambda {
         params: Box<Expr>,
         body: Box<Expr>,
         span: Span,
     },
+    /// `expression AS alias` as a function argument.
     ExpressionWithAlias {
         expr: Box<Expr>,
         alias: Alias,
         span: Span,
     },
-    Star {
-        span: Span,
-    },
+    /// `*` as a function argument, as in `COUNT(*)`.
+    Star { span: Span },
+    /// `name => value` as a function argument.
     NamedArgument {
         name: Identifier,
         value: Box<Expr>,
         span: Span,
     },
-    Concat {
-        operands: Vec<Expr>,
-        span: Span,
-    },
-    And {
-        conjuncts: Vec<Expr>,
-        span: Span,
-    },
-    Or {
-        disjuncts: Vec<Expr>,
-        span: Span,
-    },
+    /// `a || b || ...`, flattened.
+    Concat { operands: Vec<Expr>, span: Span },
+    /// `a AND b AND ...`, flattened.
+    And { conjuncts: Vec<Expr>, span: Span },
+    /// `a OR b OR ...`, flattened.
+    Or { disjuncts: Vec<Expr>, span: Span },
+    /// `operand [NOT] BETWEEN low AND high`; `between_loc` spans `BETWEEN`.
     Between {
         operand: Box<Expr>,
         low: Box<Expr>,
@@ -151,6 +148,7 @@ pub enum Expr {
         between_loc: Span,
         span: Span,
     },
+    /// `operand [NOT] IN rhs`; `in_loc` spans `IN`.
     In {
         operand: Box<Expr>,
         hint: Option<Box<Hint>>,
@@ -159,6 +157,7 @@ pub enum Expr {
         in_loc: Span,
         span: Span,
     },
+    /// `left op {ANY | SOME | ALL} rhs`, such as `x = ANY (1, 2)` or `x LIKE ALL UNNEST(a)`.
     Quantified {
         left: Box<Expr>,
         op: QuantifiedOp,
@@ -169,24 +168,28 @@ pub enum Expr {
         rhs: PredicateRhs,
         span: Span,
     },
+    /// `element IS [NOT] LABELED label_expression` in a graph query.
     GraphIsLabeled {
         expr: Spine<Expr>,
         is_not: bool,
         label: super::GraphLabelExpr,
         span: Span,
     },
+    /// A subquery used as a value: `(query)`, `ARRAY(query)`, `EXISTS(query)` or `VALUE {...}`.
     ExpressionSubquery {
         modifier: SubqueryModifier,
         hint: Option<Box<Hint>>,
         query: Box<Query>,
         span: Span,
     },
+    /// `CASE [operand] WHEN ... THEN ... [ELSE ...] END`.
     Case {
         operand: Option<Box<Expr>>,
         when_thens: Vec<(Expr, Expr)>,
         else_result: Option<Box<Expr>>,
         span: Span,
     },
+    /// `CAST(operand AS type [FORMAT ...])`, or `SAFE_CAST` when `is_safe`.
     Cast {
         operand: Box<Expr>,
         type_name: Box<super::Type>,
@@ -194,116 +197,121 @@ pub enum Expr {
         is_safe: bool,
         span: Span,
     },
+    /// `WITH(name AS value, ..., result)`.
     WithExpression {
         select_list: Vec<super::SelectColumn>,
         select_list_span: Span,
         expr: Box<Expr>,
         span: Span,
     },
+    /// `array[position]`; `bracket_loc` spans `[`.
     ArrayElement {
         array: Spine<Expr>,
         position: Box<Expr>,
         bracket_loc: Span,
         span: Span,
     },
+    /// `operand::type`, or `operand?::type` when `is_safe`.
     CastOperator {
         operand: Spine<Expr>,
         type_name: Box<super::Type>,
         is_safe: bool,
         span: Span,
     },
+    /// `expression.name`, where `expression` is not itself a plain path.
     DotIdentifier {
         expr: Spine<Expr>,
         name: Identifier,
         span: Span,
     },
+    /// `expression.(path)`, a field or extension access by parenthesized path.
     DotGeneralizedField {
         expr: Spine<Expr>,
         path: PathExpression,
         span: Span,
     },
+    /// `EXTRACT(part FROM source [AT TIME ZONE time_zone])`.
     Extract {
         part: Box<Expr>,
         source: Box<Expr>,
         time_zone: Option<Box<Expr>>,
         span: Span,
     },
+    /// `INTERVAL value part [TO part_to]`.
     IntervalExpr {
         value: Box<Expr>,
         part: Identifier,
         part_to: Option<Identifier>,
         span: Span,
     },
+    /// `REPLACE_FIELDS(expression, value AS path, ...)`.
     ReplaceFields {
         expr: Box<Expr>,
         args: Vec<ReplaceFieldsArg>,
         span: Span,
     },
+    /// `[element, ...]` or `ARRAY[<type>][element, ...]`.
     ArrayConstructor {
         ty: Option<Box<super::Type>>,
         elements: Vec<Expr>,
         span: Span,
     },
-    StructConstructorWithParens {
-        fields: Vec<Expr>,
-        span: Span,
-    },
+    /// `(a, b, ...)`, a struct of two or more fields.
+    StructConstructorWithParens { fields: Vec<Expr>, span: Span },
+    /// `STRUCT[<type>](argument, ...)`.
     StructConstructorWithKeyword {
         ty: Option<Box<super::Type>>,
         args: Vec<StructConstructorArg>,
         span: Span,
     },
+    /// `{field: value, ...}` on its own.
     BracedConstructor(BracedConstructor),
+    /// `NEW type {field: value, ...}`.
     BracedNewConstructor {
         ty: Box<super::Type>,
         ctor: BracedConstructor,
         span: Span,
     },
+    /// `STRUCT[<type>] {field: value, ...}`.
     StructBracedConstructor {
         ty: Option<Box<super::Type>>,
         ctor: BracedConstructor,
         span: Span,
     },
+    /// `NEW MAP<key, value> {...}`.
     TypedBracedConstructor {
         ty: Box<super::Type>,
         ctor: BracedConstructor,
         span: Span,
     },
+    /// `expression {field: value, ...}`, a braced constructor applied to an expression.
     BracedConstructorExtendedExpr {
         expr: Spine<Expr>,
         ctor: BracedConstructor,
         span: Span,
     },
+    /// `UPDATE(expression) {field: value, ...}`.
     UpdateConstructor {
         function: Box<Expr>,
         ctor: BracedConstructor,
         span: Span,
     },
+    /// `NEW type(argument, ...)`.
     NewConstructor {
         ty: Box<super::Type>,
         args: Vec<NewConstructorArg>,
         span: Span,
     },
-    NamedParameter {
-        name: Identifier,
-        span: Span,
-    },
-    PositionalParameter {
-        position: u32,
-        span: Span,
-    },
-    Unpack {
-        operand: Box<Expr>,
-        span: Span,
-    },
-    ColumnListSpec {
-        expr: Box<Expr>,
-        span: Span,
-    },
-    SystemVariable {
-        path: PathExpression,
-        span: Span,
-    },
+    /// `@name`.
+    NamedParameter { name: Identifier, span: Span },
+    /// `?`; `position` is its 1-based index among the positional parameters.
+    PositionalParameter { position: u32, span: Span },
+    /// `**operand` in a column list, such as that of `* EXCEPT (...)`, `|> DROP` or `UNPIVOT`.
+    Unpack { operand: Box<Expr>, span: Span },
+    /// `COLUMNS(expression)`.
+    ColumnListSpec { expr: Box<Expr>, span: Span },
+    /// `@@name`.
+    SystemVariable { path: PathExpression, span: Span },
 }
 
 fn cast_label(is_safe: bool) -> &'static str {
@@ -741,6 +749,7 @@ impl Dump for Expr {
 }
 
 impl Expr {
+    /// The expression inside any enclosing parentheses.
     pub fn unparenthesized(&self) -> &Expr {
         let mut e = self;
         while let Expr::Parenthesized { inner, .. } = e {
@@ -1050,17 +1059,25 @@ impl Expr {
     }
 }
 
+/// The operator of an [`Expr::Unary`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UnaryOp {
+    /// `-`
     Minus,
+    /// `+`
     Plus,
+    /// `NOT`
     Not,
+    /// `~`
     BitNot,
+    /// Postfix `IS UNKNOWN`.
     IsUnknown,
+    /// Postfix `IS NOT UNKNOWN`.
     IsNotUnknown,
 }
 
 impl UnaryOp {
+    /// The operator as written in upper case, such as `"-"` or `"IS UNKNOWN"`.
     pub fn symbol(self) -> &'static str {
         match self {
             UnaryOp::Minus => "-",
@@ -1073,39 +1090,71 @@ impl UnaryOp {
     }
 }
 
+/// The operator of an [`Expr::Binary`] or [`Expr::BitwiseShift`], or the comparison of a
+/// quantified comparison. The parser represents `AND` and `OR` chains as [`Expr::And`] and
+/// [`Expr::Or`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BinaryOp {
+    /// `+`
     Add,
+    /// `-`
     Sub,
+    /// `*`
     Mul,
+    /// `/`
     Div,
+    /// `=`
     Eq,
+    /// `!=`
     NotEq,
+    /// `<>`
     NotEqAngle,
+    /// `<`
     Lt,
+    /// `<=`
     LtEq,
+    /// `>`
     Gt,
+    /// `>=`
     GtEq,
+    /// `AND`
     And,
+    /// `OR`
     Or,
+    /// `IS`, as in `x IS NULL` or `x IS TRUE`.
     Is,
+    /// `IS NOT`
     IsNot,
+    /// `IS DISTINCT FROM`
     IsDistinctFrom,
+    /// `IS NOT DISTINCT FROM`
     IsNotDistinctFrom,
+    /// `LIKE`
     Like,
+    /// `NOT LIKE`
     NotLike,
+    /// `&`
     BitAnd,
+    /// `|`
     BitOr,
+    /// `^`
     BitXor,
+    /// `<<`
     Shl,
+    /// `>>`
     Shr,
+    /// `IS SOURCE OF` in a graph query.
     IsSourceOf,
+    /// `IS NOT SOURCE OF` in a graph query.
     IsNotSourceOf,
+    /// `IS DESTINATION OF` in a graph query.
     IsDestinationOf,
+    /// `IS NOT DESTINATION OF` in a graph query.
     IsNotDestinationOf,
 }
 
 impl BinaryOp {
+    /// The operator as written in upper case, such as `"<="` or `"IS DISTINCT FROM"`.
     pub fn symbol(self) -> &'static str {
         match self {
             BinaryOp::Add => "+",

@@ -7,7 +7,10 @@ macro_rules! visit_nodes {
     ) => {
         visit_nodes!(@half
             [Node] [Children] [as_ref] [as_deref] [iter] []
-            [#[derive(Debug, Clone, Copy)]]
+            [
+                /// A borrowed parse tree node of any type, for generic traversal.
+                #[derive(Debug, Clone, Copy)]
+            ]
             declared [$($declared),*]
             nodes { $($nodes)* }
             flattened { $($flattened)* }
@@ -24,14 +27,20 @@ macro_rules! visit_nodes {
     ) => {
         visit_nodes!(@half
             [Node] [Children] [as_ref] [as_deref] [iter] []
-            [#[derive(Debug, Clone, Copy)]]
+            [
+                /// A borrowed resolved tree node of any type, for generic traversal.
+                #[derive(Debug, Clone, Copy)]
+            ]
             declared []
             nodes { $($nodes)* }
             flattened { $($flattened)* }
         );
         visit_nodes!(@half
             [NodeMut] [ChildrenMut] [as_mut] [as_deref_mut] [iter_mut] [mut]
-            [#[derive(Debug)]]
+            [
+                /// A mutably borrowed resolved tree node of any type, for generic rewriting.
+                #[derive(Debug)]
+            ]
             declared []
             nodes { $($nodes)* }
             flattened { $($flattened)* }
@@ -55,6 +64,7 @@ macro_rules! visit_nodes {
         }
 
         impl<'a> $N<'a> {
+            /// Appends this node's direct children to `out`, in field order.
             pub fn children(self, out: &mut Vec<$N<'a>>) {
                 match self {
                     $( $N::$ty(node) => $Children::push_children(node, out), )*
@@ -74,24 +84,32 @@ macro_rules! visit_nodes {
     (@enum [$N:ident] [] [$(#[$attr:meta])*] $($ty:ident),* $(,)?) => {
         $(#[$attr])*
         pub enum $N<'a> {
-            $( $ty(&'a $ty), )*
+            $(
+                #[doc = concat!("A [`", stringify!($ty), "`] node.")]
+                $ty(&'a $ty),
+            )*
         }
     };
     (@enum [$N:ident] [mut] [$(#[$attr:meta])*] $($ty:ident),* $(,)?) => {
         $(#[$attr])*
         pub enum $N<'a> {
-            $( $ty(&'a mut $ty), )*
+            $(
+                #[doc = concat!("A [`", stringify!($ty), "`] node.")]
+                $ty(&'a mut $ty),
+            )*
         }
     };
 
     (@kind [$N:ident] [] $($ty:ident),* $(,)?) => {
         impl<'a> $N<'a> {
+            /// The node's type name, such as `"Expr"`.
             pub fn kind(self) -> &'static str {
                 match self {
                     $( $N::$ty(_) => stringify!($ty), )*
                 }
             }
 
+            /// The borrowed node's address, which identifies it within its tree.
             pub fn address(self) -> *const () {
                 match self {
                     $( $N::$ty(node) => std::ptr::from_ref(node).cast(), )*
@@ -101,6 +119,7 @@ macro_rules! visit_nodes {
     };
     (@kind [$N:ident] [mut] $($ty:ident),* $(,)?) => {
         impl<'a> $N<'a> {
+            /// The node's type name, such as `"Expr"`.
             pub fn kind(&self) -> &'static str {
                 match self {
                     $( $N::$ty(_) => stringify!($ty), )*
@@ -221,6 +240,7 @@ macro_rules! visit_nodes {
 
     (@variants $( $ty:ident $body:tt ),* $(,)?) => {
         impl Node<'_> {
+            /// Every name [`Node::kind`] can return.
             pub const VARIANTS: &'static [&'static str] = &[ $( stringify!($ty), )* ];
         }
     };
@@ -233,6 +253,7 @@ macro_rules! visit_nodes {
         $( visit_nodes!(@span_impl $ty $body); )*
 
         impl Node<'_> {
+            /// The node's byte range in the original SQL.
             pub fn span(self) -> Span {
                 match self {
                     $( Node::$ty(node) => node.node_span(), )*
@@ -247,6 +268,7 @@ macro_rules! visit_nodes {
         $( $var:ident { $( $field:ident : $slot:tt ),* $(,)? } ),* $(,)?
     }) => {
         impl $ty {
+            /// The node's byte range in the original SQL.
             pub fn span(&self) -> $crate::error::Span {
                 match self {
                     $( $ty::$wrap(wrapped) =>
@@ -255,6 +277,7 @@ macro_rules! visit_nodes {
                 }
             }
 
+            /// The variant's name, for diagnostics.
             pub fn kind_name(&self) -> &'static str {
                 match self {
                     $( $ty::$wrap(_) => stringify!($wrap), )*

@@ -48,9 +48,14 @@ impl<T: IndirectSpineField + ?Sized> fmt::Debug for IndirectSpineFieldDebug<'_, 
     }
 }
 
+/// A boxed child on a chain of nested nodes, such as the left operand of a long `a + b + c ...`.
+///
+/// It dereferences to the node. Its `Clone`, `PartialEq`, `Hash` and `Debug` walk the chain
+/// iteratively, so they do not overflow the stack however long the chain grows.
 pub struct Spine<T>(Box<T>);
 
 impl<T> Spine<T> {
+    /// Boxes `node` as a chain link.
     pub fn new(node: T) -> Self {
         Spine(Box::new(node))
     }

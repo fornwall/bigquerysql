@@ -1,6 +1,13 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use super::super::dump::{Dump, Dumper, node};
 use super::super::{Expr, GroupBy, Having, LimitOffset, OptionsList, OrderBy, WhereClause};
 
+/// The clauses a function call may carry inside its parentheses after the arguments, such as
+/// `IGNORE NULLS`, `ORDER BY` and `LIMIT`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct CallModifiers {
     pub null_handling: Option<NullHandling>,
@@ -15,6 +22,7 @@ pub struct CallModifiers {
 }
 
 impl CallModifiers {
+    /// Whether no modifier is written.
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
@@ -33,21 +41,32 @@ impl Dump for CallModifiers {
     }
 }
 
+/// How an aggregate or window function treats `NULL` inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NullHandling {
+    /// `IGNORE NULLS`
     Ignore,
+    /// `RESPECT NULLS`
     Respect,
 }
 
-node!(HavingModifier { -kind: HavingModifierKind, !expr: Expr });
+node!(
+    /// `HAVING MAX expression` or `HAVING MIN expression` in an aggregate call.
+    HavingModifier { -kind: HavingModifierKind, !expr: Expr }
+);
 
+/// Which extreme a [`HavingModifier`] keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HavingModifierKind {
+    /// `HAVING MAX`
     Max,
+    /// `HAVING MIN`
     Min,
 }
 
 node! {
+    /// `CLAMPED BETWEEN low AND high` in a differentially private aggregate call.
     ClampedBetweenModifier { !low: Expr, !high: Expr },
+    /// `WITH REPORT [OPTIONS (...)]` in a differentially private aggregate call.
     WithReportModifier { ?options: OptionsList },
 }

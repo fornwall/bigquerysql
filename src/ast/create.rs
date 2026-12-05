@@ -1,3 +1,8 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use super::dump::{Dump, Dumper, node};
 use super::{Expr, Hint, Identifier, OptionsList, PathExpression};
 use crate::error::Span;
@@ -40,21 +45,30 @@ pub(super) fn create_statement_label(
 }
 
 labelled_enum! {
+    /// The scope keyword after `CREATE [OR REPLACE]`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum CreateScope {
+        /// No scope keyword.
         Default => None,
+        /// `TEMP` or `TEMPORARY`
         Temporary => Some("is_temp"),
+        /// `PUBLIC`
         Public => Some("is_public"),
+        /// `PRIVATE`
         Private => Some("is_private"),
     }
     fn label(self) -> Option<&'static str>;
 }
 
 labelled_enum! {
+    /// The `SQL SECURITY` of a view or procedure, or the `EXTERNAL SECURITY` of a function.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum SqlSecurity {
+        /// No security clause.
         Unspecified => None,
+        /// `INVOKER`
         Invoker => Some("SQL SECURITY INVOKER"),
+        /// `DEFINER`
         Definer => Some("SQL SECURITY DEFINER"),
     }
     pub(super) fn label(self) -> Option<&'static str>;
@@ -71,16 +85,24 @@ impl SqlSecurity {
 }
 
 node! {
+    /// `PARTITION BY expression, ...`, of a table or window.
     PartitionBy { ?hint: Hint, ..exprs: Expr },
+    /// `CLUSTER BY expression, ...`.
     ClusterBy { ..exprs: Expr },
 }
 
-node!(create(Default) CreateConnectionStatement {
-    !name: PathExpression, ?options: OptionsList, -is_or_replace: bool, -is_if_not_exists: bool,
-});
+node!(
+    /// `CREATE CONNECTION name [OPTIONS (...)]`.
+    create(Default) CreateConnectionStatement {
+        !name: PathExpression, ?options: OptionsList, -is_or_replace: bool,
+        -is_if_not_exists: bool,
+    }
+);
 
 node! {
+    /// `WITH CONNECTION connection`.
     WithConnectionClause { !connection: ConnectionClause },
+    /// `CONNECTION name`, `CONNECTION DEFAULT` or `CONNECTION (key = value, ...)`.
     ConnectionClause { !value: ConnectionClauseValue },
 }
 
@@ -94,12 +116,15 @@ impl ConnectionClause {
 }
 
 node!(
+    /// What a [`ConnectionClause`] names: a connection path or `DEFAULT`, or inline
+    /// properties.
     enum ConnectionClauseValue {
         Name(Expr),
         Properties(ConnectionKeyValuePairList),
     }
 );
 
+/// The `(key = value, ...)` of an inline connection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ConnectionKeyValuePairList {
     pub pairs: Vec<ConnectionKeyValuePair>,
@@ -112,4 +137,7 @@ impl Dump for ConnectionKeyValuePairList {
     }
 }
 
-node!(ConnectionKeyValuePair { !key: Identifier, !value: Expr });
+node!(
+    /// One `key = value` of an inline connection.
+    ConnectionKeyValuePair { !key: Identifier, !value: Expr }
+);

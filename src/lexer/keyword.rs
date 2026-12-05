@@ -632,6 +632,8 @@ fn is_valid_unquoted_identifier(name: &str, lowered: &str) -> bool {
         && !is_reserved_for_quoting(lowered)
 }
 
+/// Writes `name` as a GoogleSQL identifier: unchanged when it may stand unquoted, otherwise
+/// backquoted and escaped, as for a reserved keyword or a name with other characters.
 pub fn to_identifier_literal(name: &str) -> String {
     let lowered = lower(name);
     if is_valid_unquoted_identifier(name, lowered.as_str())
@@ -645,6 +647,7 @@ pub fn to_identifier_literal(name: &str) -> String {
     }
 }
 
+/// Writes `name` as a backquoted, escaped GoogleSQL identifier.
 pub fn to_always_quoted_identifier_literal(name: &str) -> String {
     format!("`{}`", escape_backquoted(name))
 }

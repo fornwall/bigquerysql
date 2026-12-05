@@ -12,6 +12,7 @@ macro_rules! labelled_enum {
         }
 
         impl $name {
+            /// The fixed text that names this value.
             $label_vis fn label($self) -> $label_ty {
                 match $self {
                     $($name::$variant => $label,)+

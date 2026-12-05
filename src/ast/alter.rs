@@ -1,3 +1,8 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use super::dump::{Dump, Dumper, affixed_labels, dump_delegating, node};
 use super::{
     AddToRestricteeListClause, Collate, ColumnDefinition, ColumnSchema, Expr, FilterUsingClause,
@@ -6,102 +11,131 @@ use super::{
 };
 use crate::error::Span;
 
-node!(AlterStatement label: |n| if_exists_label(n.kind.node_name(), n.is_if_exists), {
-    -kind: AlterKind, -is_if_exists: bool, !name: PathExpression, !actions: AlterActionList,
-});
+node!(
+    /// `ALTER object_kind [IF EXISTS] name action, ...`, such as `ALTER TABLE t ADD COLUMN c INT64`.
+    AlterStatement label: |n| if_exists_label(n.kind.node_name(), n.is_if_exists), {
+        -kind: AlterKind, -is_if_exists: bool, !name: PathExpression, !actions: AlterActionList,
+    }
+);
 
+/// The kind of object an [`AlterStatement`] changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlterKind {
+    /// `ALTER TABLE`
     Table,
+    /// `ALTER VIEW`
     View,
+    /// `ALTER MATERIALIZED VIEW`
     MaterializedView,
+    /// `ALTER APPROX VIEW`
     ApproxView,
+    /// `ALTER SCHEMA`
     Schema,
+    /// `ALTER EXTERNAL SCHEMA`
     ExternalSchema,
+    /// `ALTER DATABASE`
     Database,
+    /// `ALTER CONNECTION`
     Connection,
+    /// `ALTER MODEL`
     Model,
+    /// `ALTER SEQUENCE`
     Sequence,
 }
 
-affixed_labels!(AlterKind, pub fn node_name, "Alter", "Statement", [
-    Table, View, MaterializedView, ApproxView, Schema, ExternalSchema, Database,
-    Connection, Model, Sequence
-]);
+affixed_labels!(
+    AlterKind,
+    /// The statement's syntax node name, such as `"AlterTableStatement"`, for messages.
+    pub fn node_name, "Alter", "Statement", [
+        Table, View, MaterializedView, ApproxView, Schema, ExternalSchema, Database,
+        Connection, Model, Sequence
+    ]
+);
 
-node!(AlterIndexStatement label: |n| if_exists_label("AlterIndexStatement", n.is_if_exists), {
-    -index_type: IndexType, -is_if_exists: bool, !name: PathExpression,
-    ?table_name: PathExpression, !actions: AlterActionList,
-});
+node!(
+    /// `ALTER [SEARCH | VECTOR] INDEX [IF EXISTS] name [ON table] action, ...`.
+    AlterIndexStatement
+    label: |n| if_exists_label("AlterIndexStatement", n.is_if_exists), {
+        -index_type: IndexType, -is_if_exists: bool, !name: PathExpression,
+        ?table_name: PathExpression, !actions: AlterActionList,
+    }
+);
 
-node!(AlterActionList { ..actions: AlterAction });
+node!(
+    /// The comma-separated actions of an `ALTER` statement.
+    AlterActionList { ..actions: AlterAction }
+);
 
+/// One action of an `ALTER` statement.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum AlterAction {
-    SetOptions {
-        options: OptionsList,
-        span: Span,
-    },
-    SetCollate {
-        collate: Collate,
-        span: Span,
-    },
-    SetAs {
-        body: Expr,
-        span: Span,
-    },
-    SetCondition {
-        condition: Expr,
-        span: Span,
-    },
+    /// `SET OPTIONS (...)`.
+    SetOptions { options: OptionsList, span: Span },
+    /// `SET DEFAULT COLLATE collation`.
+    SetCollate { collate: Collate, span: Span },
+    /// `SET AS body`, where the body is a string or `JSON` literal.
+    SetAs { body: Expr, span: Span },
+    /// `SET CONDITION (expression)` of a data policy.
+    SetCondition { condition: Expr, span: Span },
+    /// `ADD COLUMN ...`.
     AddColumn(Box<AddColumnAction>),
+    /// `DROP COLUMN [IF EXISTS] name`.
     DropColumn {
         is_if_exists: bool,
         name: Identifier,
         span: Span,
     },
+    /// `RENAME COLUMN [IF EXISTS] name TO new_name`.
     RenameColumn {
         is_if_exists: bool,
         name: Identifier,
         new_name: Identifier,
         span: Span,
     },
+    /// `ALTER COLUMN ...`.
     AlterColumn(Box<AlterColumnAction>),
+    /// `ADD [CONSTRAINT [IF NOT EXISTS] name] constraint`.
     AddConstraint {
         is_if_not_exists: bool,
         constraint: Box<TableConstraint>,
         span: Span,
     },
+    /// `DROP CONSTRAINT [IF EXISTS] name`.
     DropConstraint {
         is_if_exists: bool,
         name: Identifier,
         span: Span,
     },
-    DropPrimaryKey {
-        is_if_exists: bool,
-        span: Span,
-    },
+    /// `DROP PRIMARY KEY [IF EXISTS]`.
+    DropPrimaryKey { is_if_exists: bool, span: Span },
+    /// `ALTER CONSTRAINT [IF EXISTS] name ...`.
     AlterConstraint {
         is_if_exists: bool,
         name: Identifier,
         kind: AlterConstraintKind,
         span: Span,
     },
-    RenameTo {
-        name: PathExpression,
-        span: Span,
-    },
-    Rebuild {
-        span: Span,
-    },
+    /// `RENAME TO new_name`.
+    RenameTo { name: PathExpression, span: Span },
+    /// `REBUILD`.
+    Rebuild { span: Span },
+    /// `GRANT TO (...)` of a row access policy.
     GrantTo(GrantToClause),
+    /// `FILTER USING (...)` of a row access policy.
     FilterUsing(FilterUsingClause),
+    /// `REVOKE FROM ...` of a row access policy.
     RevokeFrom(RevokeFromClause),
+    /// `RESTRICT TO (...)` of a privilege restriction.
     RestrictTo(RestrictToClause),
+    /// `ADD [IF NOT EXISTS] (...)` to a privilege restriction's restrictee list.
     AddToRestricteeList(AddToRestricteeListClause),
+    /// `REMOVE [IF EXISTS] (...)` from a privilege restriction's restrictee list.
     RemoveFromRestricteeList(RemoveFromRestricteeListClause),
+    /// `ADD sub_entity_type ...` of a generic entity.
     AddSubEntity(Box<AddSubEntityAction>),
+    /// `ALTER sub_entity_type ...` of a generic entity.
     AlterSubEntity(Box<AlterSubEntityAction>),
+    /// `DROP sub_entity_type [IF EXISTS] name` of a generic entity.
     DropSubEntity {
         entity_type: Identifier,
         is_if_exists: bool,
@@ -223,53 +257,81 @@ impl Dump for AlterAction {
     }
 }
 
-node!(AddSubEntityAction label: |n| super::create::labelled(
-    "AddSubEntityAction",
-    if n.is_if_not_exists {
-        &["is_if_not_exists"]
-    } else {
-        &[]
-    },
-), {
-    !entity_type: Identifier, -is_if_not_exists: bool, !name: Identifier, ?options: OptionsList,
-});
+node!(
+    /// `ADD sub_entity_type [IF NOT EXISTS] name [OPTIONS (...)]` of a generic entity.
+    AddSubEntityAction label: |n| super::create::labelled(
+        "AddSubEntityAction",
+        if n.is_if_not_exists {
+            &["is_if_not_exists"]
+        } else {
+            &[]
+        },
+    ), {
+        !entity_type: Identifier, -is_if_not_exists: bool, !name: Identifier,
+        ?options: OptionsList,
+    }
+);
 
-node!(AlterSubEntityAction label: |n| if_exists_label("AlterSubEntityAction", n.is_if_exists), {
-    !entity_type: Identifier, -is_if_exists: bool, !name: Identifier, !action: Box<AlterAction>,
-});
+node!(
+    /// `ALTER sub_entity_type [IF EXISTS] name action` of a generic entity.
+    AlterSubEntityAction
+    label: |n| if_exists_label("AlterSubEntityAction", n.is_if_exists), {
+        !entity_type: Identifier, -is_if_exists: bool, !name: Identifier,
+        !action: Box<AlterAction>,
+    }
+);
 
 pub(super) fn if_exists_label(node: &str, is_if_exists: bool) -> String {
     super::create::labelled(node, if is_if_exists { &["is_if_exists"] } else { &[] })
 }
 
-node!(AddColumnAction label: |n| if n.is_if_not_exists {
-    "AddColumnAction(is_if_not_exists)"
-} else {
-    "AddColumnAction"
-}, {
-    -is_if_not_exists: bool, !definition: ColumnDefinition, ?position: ColumnPosition, ?fill: Expr,
-});
+node!(
+    /// `ADD COLUMN [IF NOT EXISTS] column_definition [{PRECEDING | FOLLOWING} column]
+    /// [FILL USING expression]`.
+    AddColumnAction label: |n| if n.is_if_not_exists {
+        "AddColumnAction(is_if_not_exists)"
+    } else {
+        "AddColumnAction"
+    }, {
+        -is_if_not_exists: bool, !definition: ColumnDefinition, ?position: ColumnPosition,
+        ?fill: Expr,
+    }
+);
 
-node!(ColumnPosition label: |n| if n.is_preceding {
-    "ColumnPosition(PRECEDING)"
-} else {
-    "ColumnPosition(FOLLOWING)"
-}, {
-    -is_preceding: bool, !name: Identifier,
-});
+node!(
+    /// `PRECEDING column` or `FOLLOWING column` of `ADD COLUMN`.
+    ColumnPosition label: |n| if n.is_preceding {
+        "ColumnPosition(PRECEDING)"
+    } else {
+        "ColumnPosition(FOLLOWING)"
+    }, {
+        -is_preceding: bool, !name: Identifier,
+    }
+);
 
-node!(AlterColumnAction label: |n| if_exists_label(n.kind.node_name(), n.is_if_exists), {
-    -is_if_exists: bool, !name: Identifier, !kind: {AlterColumnKind},
-});
+node!(
+    /// `ALTER COLUMN [IF EXISTS] name change`.
+    AlterColumnAction label: |n| if_exists_label(n.kind.node_name(), n.is_if_exists), {
+        -is_if_exists: bool, !name: Identifier, !kind: {AlterColumnKind},
+    }
+);
 
+/// The change an [`AlterColumnAction`] makes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum AlterColumnKind {
+    /// `SET DATA TYPE column_schema`
     SetDataType(Box<ColumnSchema>),
+    /// `SET OPTIONS (...)`
     SetOptions(OptionsList),
+    /// `SET DEFAULT expression`
     SetDefault(Expr),
+    /// `DROP DEFAULT`
     DropDefault,
+    /// `DROP NOT NULL`
     DropNotNull,
+    /// `SET GENERATED ...`
     SetGenerated(GeneratedColumnInfo),
+    /// `DROP GENERATED`
     DropGenerated,
 }
 
@@ -293,9 +355,12 @@ impl AlterColumnKind {
     }
 }
 
+/// The change an `ALTER CONSTRAINT` action makes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum AlterConstraintKind {
+    /// `ENFORCED` or `NOT ENFORCED`; the tree does not record which.
     Enforcement,
+    /// `SET OPTIONS (...)`
     SetOptions(OptionsList),
 }
 

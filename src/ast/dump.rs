@@ -23,12 +23,14 @@ fn dump_with(node: &dyn Dump, src: &str, snippets: bool) -> String {
 }
 
 macro_rules! node {
-    (enum $ty:ident { $($body:tt)* }) => {
-        $crate::ast::dump::node!(@variants $ty [] $($body)* ,);
+    ($(#[$attr:meta])* enum $ty:ident { $($body:tt)* }) => {
+        $crate::ast::dump::node!(@variants $ty [$(#[$attr])*] [] $($body)* ,);
     };
 
-    (create $(($scope:ident))? $ty:ident { $($body:tt)* }) => {
-        $crate::ast::dump::node!(@emit $ty [] [create $($scope)?] [] [] [] $($body)* ,);
+    ($(#[$attr:meta])* create $(($scope:ident))? $ty:ident { $($body:tt)* }) => {
+        $crate::ast::dump::node!(
+            @emit $ty [$(#[$attr])*] [create $($scope)?] [] [] [] $($body)* ,
+        );
     };
 
     ($(#[$attr:meta])* $ty:ident label: |$n:ident| $label:expr, { $($body:tt)* }) => {
@@ -89,8 +91,11 @@ macro_rules! node {
         $crate::ast::dump::node!(@emit $ty $a $l [$($d)* pub $f: $t,] [$($s)*] [$($k)*] $($rest)*);
     };
 
-    (@variants $ty:ident [$($v:ident [$($field:tt)*] $t:ident)*] $(,)?) => {
+    (
+        @variants $ty:ident [$(#[$attr:meta])*] [$($v:ident [$($field:tt)*] $t:ident)*] $(,)?
+    ) => {
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        $(#[$attr])*
         pub enum $ty {
             $($v($($field)*),)*
         }
@@ -115,11 +120,11 @@ macro_rules! node {
 
         $crate::ast::dump::node!(@visitable $ty);
     };
-    (@variants $ty:ident [$($acc:tt)*] $v:ident(Box<$t:ident>), $($rest:tt)*) => {
-        $crate::ast::dump::node!(@variants $ty [$($acc)* $v [Box<$t>] $t] $($rest)*);
+    (@variants $ty:ident $attrs:tt [$($acc:tt)*] $v:ident(Box<$t:ident>), $($rest:tt)*) => {
+        $crate::ast::dump::node!(@variants $ty $attrs [$($acc)* $v [Box<$t>] $t] $($rest)*);
     };
-    (@variants $ty:ident [$($acc:tt)*] $v:ident($t:ident), $($rest:tt)*) => {
-        $crate::ast::dump::node!(@variants $ty [$($acc)* $v [$t] $t] $($rest)*);
+    (@variants $ty:ident $attrs:tt [$($acc:tt)*] $v:ident($t:ident), $($rest:tt)*) => {
+        $crate::ast::dump::node!(@variants $ty $attrs [$($acc)* $v [$t] $t] $($rest)*);
     };
 
     (@struct $ty:ident [$(#[$attr:meta])*] [$($decl:tt)*]) => {
@@ -127,6 +132,7 @@ macro_rules! node {
         $(#[$attr])*
         pub struct $ty {
             $($decl)*
+            /// The byte range of this node in the original SQL.
             pub span: $crate::error::Span,
         }
     };
@@ -223,14 +229,20 @@ macro_rules! node {
 pub(crate) use node;
 
 macro_rules! affixed_labels {
-    ($enum:ident, $vis:vis fn $name:ident, $prefix:literal, $suffix:literal, [$($v:ident),* $(,)?]) => {
-        $crate::ast::dump::affixed_labels!($enum, $vis fn $name, $prefix, $suffix, [$($v),*], []);
+    (
+        $enum:ident, $(#[$m:meta])* $vis:vis fn $name:ident, $prefix:literal, $suffix:literal,
+        [$($v:ident),* $(,)?]
+    ) => {
+        $crate::ast::dump::affixed_labels!(
+            $enum, $(#[$m])* $vis fn $name, $prefix, $suffix, [$($v),*], []
+        );
     };
     (
-        $enum:ident, $vis:vis fn $name:ident, $prefix:literal, $suffix:literal,
+        $enum:ident, $(#[$m:meta])* $vis:vis fn $name:ident, $prefix:literal, $suffix:literal,
         [$($v:ident),* $(,)?], [$($ov:ident => $olabel:literal),* $(,)?]
     ) => {
         impl $enum {
+            $(#[$m])*
             $vis fn $name(&self) -> &'static str {
                 match self {
                     $($enum::$v { .. } => concat!($prefix, stringify!($v), $suffix),)*

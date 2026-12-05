@@ -1,9 +1,15 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's parse tree"
+)]
+
 use super::dump::{Dump, Dumper, node};
 use super::{
     ClusterBy, Collate, CreateScope, ForVersionClause, IndexType, OptionsList, PartitionBy,
     PathExpression, Query, TableElementList, WhereClause, WithConnectionClause,
 };
 
+/// The kind of object a `DROP` statement, or `ALTER` or `CREATE SNAPSHOT`, names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SchemaObjectKind {
     Table,
@@ -33,6 +39,7 @@ pub enum SchemaObjectKind {
 }
 
 impl SchemaObjectKind {
+    /// The kind as written, such as `"MATERIALIZED VIEW"`.
     pub fn name(self) -> &'static str {
         match self {
             SchemaObjectKind::Table => "TABLE",
@@ -92,45 +99,68 @@ impl SchemaObjectKind {
     }
 }
 
-node!(create CreateTableStatement {
-    !name: PathExpression, ?elements: TableElementList, ?like_path: PathExpression,
-    ?clone_from: CloneDataSource, ?copy_from: CopyDataSource, ?collate: Collate,
-    ?partition_by: PartitionBy, ?cluster_by: ClusterBy, ?with_connection: WithConnectionClause,
-    ?options: OptionsList, ?query: Query, -scope: CreateScope, -is_or_replace: bool,
-    -is_if_not_exists: bool,
-});
+node!(
+    /// `CREATE [TEMP] TABLE name [(elements)] [LIKE | CLONE | COPY source] ... [AS query]`.
+    create CreateTableStatement {
+        !name: PathExpression, ?elements: TableElementList, ?like_path: PathExpression,
+        ?clone_from: CloneDataSource, ?copy_from: CopyDataSource, ?collate: Collate,
+        ?partition_by: PartitionBy, ?cluster_by: ClusterBy,
+        ?with_connection: WithConnectionClause, ?options: OptionsList, ?query: Query,
+        -scope: CreateScope, -is_or_replace: bool, -is_if_not_exists: bool,
+    }
+);
 
-node!(create(Default) CreateSnapshotTableStatement {
-    !name: PathExpression, !clone_from: CloneDataSource, ?options: OptionsList,
-    -is_or_replace: bool, -is_if_not_exists: bool,
-});
+node!(
+    /// `CREATE SNAPSHOT TABLE name CLONE source [OPTIONS (...)]`.
+    create(Default) CreateSnapshotTableStatement {
+        !name: PathExpression, !clone_from: CloneDataSource, ?options: OptionsList,
+        -is_or_replace: bool, -is_if_not_exists: bool,
+    }
+);
 
-node!(create(Default) CreateSnapshotStatement {
-    !name: PathExpression, !clone_from: CloneDataSource, ?options: OptionsList,
-    -is_or_replace: bool, -is_if_not_exists: bool,
-});
+node!(
+    /// `CREATE SNAPSHOT SCHEMA name CLONE source [OPTIONS (...)]`.
+    create(Default) CreateSnapshotStatement {
+        !name: PathExpression, !clone_from: CloneDataSource, ?options: OptionsList,
+        -is_or_replace: bool, -is_if_not_exists: bool,
+    }
+);
 
-node!(create(Default) CreateLiveTableStatement {
-    !name: PathExpression, ?elements: TableElementList, ?collate: Collate,
-    ?partition_by: PartitionBy, ?cluster_by: ClusterBy, ?with_connection: WithConnectionClause,
-    ?options: OptionsList, ?query: Query, -is_or_replace: bool, -is_if_not_exists: bool,
-});
+node!(
+    /// `CREATE LIVE TABLE name ... [AS query]`.
+    create(Default) CreateLiveTableStatement {
+        !name: PathExpression, ?elements: TableElementList, ?collate: Collate,
+        ?partition_by: PartitionBy, ?cluster_by: ClusterBy,
+        ?with_connection: WithConnectionClause, ?options: OptionsList, ?query: Query,
+        -is_or_replace: bool, -is_if_not_exists: bool,
+    }
+);
 
-node!(create CreateExternalTableStatement {
-    !name: PathExpression, ?elements: TableElementList, ?like_path: PathExpression,
-    ?collate: Collate, ?with_partition_columns: WithPartitionColumnsClause,
-    ?with_connection: WithConnectionClause, !options: OptionsList, -scope: CreateScope,
-    -is_or_replace: bool, -is_if_not_exists: bool,
-});
+node!(
+    /// `CREATE [TEMP] EXTERNAL TABLE name [(elements)] ... OPTIONS (...)`.
+    create CreateExternalTableStatement {
+        !name: PathExpression, ?elements: TableElementList, ?like_path: PathExpression,
+        ?collate: Collate, ?with_partition_columns: WithPartitionColumnsClause,
+        ?with_connection: WithConnectionClause, !options: OptionsList, -scope: CreateScope,
+        -is_or_replace: bool, -is_if_not_exists: bool,
+    }
+);
 
-node!(WithPartitionColumnsClause { ?elements: TableElementList });
+node!(
+    /// `WITH PARTITION COLUMNS [(column type, ...)]` of an external table.
+    WithPartitionColumnsClause { ?elements: TableElementList }
+);
 
 node! {
+    /// `CLONE source [FOR SYSTEM_TIME AS OF ...] [WHERE ...]`, or one source of `CLONE DATA`.
     CloneDataSource {
         !path: PathExpression, ?for_system_time: ForVersionClause, ?where_clause: WhereClause,
     },
+    /// The `UNION ALL`-separated sources of `CLONE DATA`.
     CloneDataSourceList { ..sources: CloneDataSource },
+    /// `CLONE DATA INTO target FROM source [UNION ALL source ...]`.
     CloneDataStatement { !target: PathExpression, !sources: CloneDataSourceList },
+    /// `COPY source [FOR SYSTEM_TIME AS OF ...] [WHERE ...]` of `CREATE TABLE`.
     CopyDataSource {
         !path: PathExpression, ?for_system_time: ForVersionClause, ?where_clause: WhereClause,
     },
