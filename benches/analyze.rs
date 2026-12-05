@@ -46,6 +46,13 @@ fn main() {
         return with_scale(n, secs);
     }
 
+    if let Some(n) = flag(&args, "--set-operation-scale") {
+        let n = n.parse().unwrap_or_else(|_| {
+            panic!("--set-operation-scale needs a positive integer, got {n:?}")
+        });
+        return set_operation_scale(n, secs);
+    }
+
     if let Some(name) = flag(&args, "--profile") {
         return profile(&name, secs);
     }
@@ -143,6 +150,21 @@ fn with_scale(n: usize, secs: f64) {
         ),
         ("with_chain", analyze_workloads::with_chain(n)),
     ] {
+        scale_row(&catalog, name, sql, Expect::Resolves, secs);
+    }
+}
+
+/// Matching columns by name should stay linear: compare a run at `n` with one at `10 * n`.
+fn set_operation_scale(n: usize, secs: f64) {
+    assert!(n > 0, "--set-operation-scale must be greater than zero");
+    let catalog = fixtures();
+    for (name, operator) in [
+        ("union_all_width", "UNION ALL"),
+        ("union_by_name_width", "UNION ALL BY NAME"),
+        ("full_union_by_name_width", "FULL UNION ALL BY NAME"),
+        ("union_corresponding_width", "UNION ALL CORRESPONDING"),
+    ] {
+        let sql = analyze_workloads::reversed_set_operation(operator, n);
         scale_row(&catalog, name, sql, Expect::Resolves, secs);
     }
 }

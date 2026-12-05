@@ -362,6 +362,21 @@ pub(crate) fn from_subquery_width(n: usize) -> String {
     format!("SELECT c0 FROM ({})", numbered_projection(n))
 }
 
+/// Two `n`-column operands whose names match in reverse order.
+pub(crate) fn reversed_set_operation(operator: &str, n: usize) -> String {
+    let columns = |order: &mut dyn Iterator<Item = usize>| {
+        order
+            .map(|i| format!("{i} AS c{i}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "SELECT {} {operator} SELECT {}",
+        columns(&mut (0..n)),
+        columns(&mut (0..n).rev())
+    )
+}
+
 pub(crate) fn with_chain(n: usize) -> String {
     assert!(n > 0);
     let mut sql = String::from("WITH q0 AS (SELECT 0 AS x, 0 AS y)");

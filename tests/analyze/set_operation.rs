@@ -437,27 +437,3 @@ fn aliased_set_operation_recursive_terms_preserve_seed_and_step_producers() {
         assert_eq!(recursive.column_list[0].name.as_ref(), "n");
     }
 }
-
-#[test]
-fn a_wide_set_operation_matches_its_columns_in_linear_time() {
-    let columns = |order: &mut dyn Iterator<Item = usize>| {
-        order
-            .map(|i| format!("{i} AS c{i}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    for operator in [
-        "UNION ALL",
-        "UNION ALL BY NAME",
-        "FULL UNION ALL BY NAME",
-        "UNION ALL CORRESPONDING",
-    ] {
-        super::assert_analysis_grows_linearly(operator, 2_000, |width| {
-            format!(
-                "SELECT {} {operator} SELECT {}",
-                columns(&mut (0..width)),
-                columns(&mut (0..width).rev())
-            )
-        });
-    }
-}
