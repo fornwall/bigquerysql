@@ -339,6 +339,26 @@ pub(super) enum DistinctSite<'a> {
     PipeOperator(Span),
 }
 
+/// The query a select list resolves in.
+#[derive(Clone, Copy)]
+pub(super) struct SelectListContext<'a> {
+    /// The producer of the columns the list computes.
+    pub(super) query_alias: &'a str,
+    /// Whether HAVING, QUALIFY or ORDER BY follow the list and read its items again.
+    pub(super) has_tail: bool,
+    /// Whether every item computes a column, even one that passes an input column through.
+    pub(super) force_output_columns: bool,
+}
+
+/// The clauses resolved over a select list's output, in scan order.
+#[derive(Clone, Copy, Default)]
+pub(super) struct SelectTail<'a> {
+    pub(super) distinct: Option<SelectDistinct>,
+    pub(super) having: Option<&'a ast::Having>,
+    pub(super) qualify: Option<&'a ast::Qualify>,
+    pub(super) order_by: Option<&'a ast::OrderBy>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum SelectDistinct {
     Sql,
@@ -574,14 +594,15 @@ impl Analyzer<'_> {
             self.set_window_clause(window_clause)?;
         }
 
-        let has_tail = select.having.is_some() || select.qualify.is_some() || order_by.is_some();
         let resolved_items = self.resolve_select_list(
             select,
             &input.scope,
             SelectForm::query(has_from),
-            has_tail,
-            query_alias,
-            force_output_columns,
+            SelectListContext {
+                query_alias,
+                has_tail: select.having.is_some() || select.qualify.is_some() || order_by.is_some(),
+                force_output_columns,
+            },
         )?;
         self.finish_select_from_input(
             select,
@@ -614,10 +635,12 @@ impl Analyzer<'_> {
             resolved_items,
             Vec::new(),
             false,
-            select.distinct.then_some(SelectDistinct::Sql),
-            select.having.as_ref(),
-            select.qualify.as_ref(),
-            order_by,
+            SelectTail {
+                distinct: select.distinct.then_some(SelectDistinct::Sql),
+                having: select.having.as_ref(),
+                qualify: select.qualify.as_ref(),
+                order_by,
+            },
             &input.scope,
         )?;
         if let Some(refusal) = privacy_list_refusal {
@@ -670,8 +693,16 @@ impl Analyzer<'_> {
         if let Some(window_clause) = &select.window_clause {
             self.set_window_clause(window_clause)?;
         }
-        let resolved_items =
-            self.resolve_select_list(select, scope, form, false, query_alias, false)?;
+        let resolved_items = self.resolve_select_list(
+            select,
+            scope,
+            form,
+            SelectListContext {
+                query_alias,
+                has_tail: false,
+                force_output_columns: false,
+            },
+        )?;
         let kept_input_columns = if form.is_pipe_aggregate {
             std::mem::take(&mut self.select_projects.pipe_aggregate_group_columns)
         } else {
@@ -686,10 +717,10 @@ impl Analyzer<'_> {
             resolved_items,
             kept_input_columns,
             form.nothing_computed_leaves_the_input_scan,
-            select.distinct.then_some(SelectDistinct::Sql),
-            None,
-            None,
-            None,
+            SelectTail {
+                distinct: select.distinct.then_some(SelectDistinct::Sql),
+                ..SelectTail::default()
+            },
             scope,
         )?;
         let (scan, names) = self.finish_select_scans(scan, names, select.select_as.as_ref())?;
@@ -777,9 +808,7 @@ impl Analyzer<'_> {
         select: &ast::Select,
         scope: &Scope,
         form: SelectForm,
-        has_tail: bool,
-        query_alias: &str,
-        force_output_columns: bool,
+        context: SelectListContext<'_>,
     ) -> Result<Vec<SelectOutput>> {
         let enclosing = std::mem::replace(
             &mut self.select_projects.subqueries,
@@ -789,15 +818,7 @@ impl Analyzer<'_> {
             .resolve_select_list_first_pass(select, scope, form)
             .and_then(|items| {
                 self.select_projects.subqueries.pause();
-                self.resolve_select_list_after_first_pass(
-                    select,
-                    scope,
-                    form,
-                    has_tail,
-                    query_alias,
-                    force_output_columns,
-                    items,
-                )
+                self.resolve_select_list_after_first_pass(select, scope, form, context, items)
             });
         self.select_projects.subqueries = enclosing;
         result
@@ -911,20 +932,19 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the second select-list pass retains its first-pass items and query context"
-    )]
     fn resolve_select_list_after_first_pass(
         &mut self,
         select: &ast::Select,
         scope: &Scope,
         form: SelectForm,
-        has_tail: bool,
-        query_alias: &str,
-        force_output_columns: bool,
+        context: SelectListContext<'_>,
         mut items: Vec<SelectItem<'_>>,
     ) -> Result<Vec<SelectOutput>> {
+        let SelectListContext {
+            query_alias,
+            has_tail,
+            force_output_columns,
+        } = context;
         if let Some(qualify) = &select.qualify
             && !(select.group_by.is_some() || self.aggregates())
         {
@@ -1123,22 +1143,21 @@ impl Analyzer<'_> {
         resolved.map(|_| ())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "keep SELECT tail clauses together to preserve scan ordering"
-    )]
     pub(super) fn add_remaining_scans_for_select(
         &mut self,
         input: r::Scan,
         resolved_items: Vec<SelectOutput>,
         kept_input_columns: Vec<NamedColumn>,
         nothing_computed_leaves_the_input_scan: bool,
-        distinct_form: Option<SelectDistinct>,
-        having: Option<&ast::Having>,
-        qualify: Option<&ast::Qualify>,
-        order_by: Option<&ast::OrderBy>,
+        tail: SelectTail<'_>,
         scope: &Scope,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+        let SelectTail {
+            distinct: distinct_form,
+            having,
+            qualify,
+            order_by,
+        } = tail;
         let distinct = distinct_form.is_some();
         let resolved_item_count = resolved_items.len() + kept_input_columns.len();
         let mut exprs = Vec::with_capacity(resolved_item_count);
@@ -1173,7 +1192,7 @@ impl Analyzer<'_> {
             .extend(select_columns.iter().map(|sc| sc.column.id));
 
         let saved_findings = std::mem::replace(&mut self.select_findings, findings);
-        let tail = (|analyzer: &mut Self| {
+        let tail_predicates = (|analyzer: &mut Self| {
             let having_predicate = having
                 .map(|h| {
                     let having_scope = scope.with_select_aliases(&select_columns);
@@ -1214,7 +1233,7 @@ impl Analyzer<'_> {
             Ok::<_, Error>((having_predicate, qualify_predicate, order))
         })(self);
         self.select_findings = saved_findings;
-        let (having_predicate, qualify_predicate, order) = tail?;
+        let (having_predicate, qualify_predicate, order) = tail_predicates?;
 
         let mut input = self.finish_aggregation(input)?;
         input = wrap_in_project(

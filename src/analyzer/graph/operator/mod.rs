@@ -233,9 +233,11 @@ impl Analyzer<'_> {
                 second_pass_clause: clause,
                 ..crate::analyzer::SelectForm::query(true)
             },
-            order_by.is_some(),
-            GRAPH_TABLE_PRODUCER,
-            true,
+            crate::analyzer::select::SelectListContext {
+                query_alias: GRAPH_TABLE_PRODUCER,
+                has_tail: order_by.is_some(),
+                force_output_columns: true,
+            },
         )?;
 
         self.finish_graph_return(return_op, projection, input.scan, &scope, resolved_items)
@@ -259,15 +261,16 @@ impl Analyzer<'_> {
             resolved_items,
             Vec::new(),
             false,
-            select
-                .distinct
-                .then_some(super::super::select::SelectDistinct::Graph {
-                    clause: projection.distinct_clause(),
-                    producer: projection.distinct_producer(),
-                }),
-            None,
-            None,
-            order_by,
+            super::super::select::SelectTail {
+                distinct: select
+                    .distinct
+                    .then_some(super::super::select::SelectDistinct::Graph {
+                        clause: projection.distinct_clause(),
+                        producer: projection.distinct_producer(),
+                    }),
+                order_by,
+                ..super::super::select::SelectTail::default()
+            },
             scope,
         )?;
         let mut resolved = WorkingTable {
