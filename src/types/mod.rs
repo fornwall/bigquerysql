@@ -1,3 +1,10 @@
+//! The GoogleSQL type system as BigQuery uses it.
+//!
+//! [`Type`] is a resolved SQL type. Written length, precision and scale parameters live
+//! beside it in a [`TypeParameterTree`], and collations in a [`Collation`];
+//! [`AnalyzedType`] holds all three. The module also defines the protocol buffer, enum,
+//! graph and measure types that [`Type`] refers to.
+
 use crate::ascii::NameSet;
 use crate::product::type_name::ProductMode;
 use std::borrow::Cow;

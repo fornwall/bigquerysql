@@ -1,18 +1,14 @@
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 #![doc = include_str!("../README.md")]
 
 mod analysis;
 mod analyzer;
 mod ascii;
-/// Parsed syntax trees with byte spans into the original SQL.
 pub mod ast;
-/// The objects analysis resolves names against: the [`Catalog`] trait, the object traits its
-/// lookups return, and [`SimpleCatalog`], an in-memory implementation of them all.
 pub mod catalog;
-/// Stored column types and their written type parameters, as a catalog keeps them.
 pub mod column_schema;
 pub mod dialect;
-/// Shared SQL value encodings and literal conversion helpers.
 pub mod encoding;
 mod error;
 mod function;
@@ -21,15 +17,12 @@ mod lexer;
 mod options;
 mod parser;
 mod product;
-/// Typed, name-resolved trees for inspection or lowering to an execution engine.
 pub mod resolved;
 mod script;
 pub mod service;
 mod spine;
 mod stack;
 mod system_variable;
-/// The GoogleSQL type system: [`Type`], its parameters and collations, and the proto, enum,
-/// graph and measure types it refers to.
 pub mod types;
 mod visit_nodes;
 
