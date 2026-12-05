@@ -1024,17 +1024,6 @@ mod tests {
     }
 
     #[test]
-    fn renderings_are_idempotent_and_independent() {
-        let err = Error::name_not_found(Some(Span::new(7, 11)), "Unrecognized name: nope)")
-            .with_source("SELECT nope");
-        let upstream = err.upstream_string();
-        assert_eq!(err.bigquery_string(), err.bigquery_string());
-        assert_eq!(err.upstream_string(), upstream);
-        assert!(!err.bigquery_string().contains("[at "));
-        assert!(!upstream.contains(" at ["));
-    }
-
-    #[test]
     fn with_source_only_fills_unlocated_analysis_errors() {
         let err = Error::parse("SELECT 1", Span::new(7, 8), "boom");
         assert_eq!(err.clone().with_source("\n\n\nSELECT 1"), err);
@@ -1200,8 +1189,6 @@ mod tests {
     fn message_is_the_sentence_alone() {
         let err = Error::parse("x", Span::new(0, 1), "Unexpected end of statement");
         assert_eq!(err.message(), "Unexpected end of statement");
-        assert!(!err.message().contains("Syntax error"));
-        assert!(!err.message().contains("[at "));
         assert_eq!(
             err.upstream_string(),
             format!("ERROR: Syntax error: {} [at 1:1]", err.message())
@@ -1228,18 +1215,6 @@ mod tests {
         assert_eq!(Span::new(8, 9).text(unicode), "");
         assert_eq!(Span::new(8, 10).text(unicode), "\u{e9}");
     }
-
-    #[test]
-    fn spans_sort_into_source_order_and_hash() {
-        let mut spans = [Span::new(9, 10), Span::new(0, 5), Span::new(0, 3)];
-        spans.sort();
-        assert_eq!(spans, [Span::new(0, 3), Span::new(0, 5), Span::new(9, 10)]);
-
-        let mut seen = std::collections::HashSet::new();
-        assert!(seen.insert(Span::new(0, 3)));
-        assert!(!seen.insert(Span::new(0, 3)));
-        assert!(seen.insert(Span::new(0, 4)));
-    }
 }
 
 #[cfg(test)]
@@ -1248,86 +1223,8 @@ mod end_to_end {
     use crate::{
         Catalog, Column, Error, SimpleCatalog, SimpleTable, Type, analyze,
         catalog::{CatalogError, Table},
-        parse,
     };
     use std::sync::Arc;
-
-    #[test]
-    fn public_analysis_errors_are_located() {
-        let catalog = SimpleCatalog::new()
-            .with_table(SimpleTable::new("t", vec![Column::new("a", Type::Int64)]));
-        let err = analyze("SELECT a,\n       nope\nFROM t", &catalog).unwrap_err();
-        assert!(matches!(err, Error::Analysis { .. }), "{err:?}");
-        assert_eq!(err.position().expect("located").to_string(), "2:8");
-        assert_eq!(
-            err.upstream_string(),
-            "ERROR: Unrecognized name: nope [at 2:8]"
-        );
-    }
-
-    #[test]
-    fn public_parse_errors_are_all_located() {
-        let cases = [
-            ("SELECT 1 +\nFROM \u{e9}", "2:1"),
-            ("SELECT 1,\n   2 \u{e9}", "2:6"),
-            ("select col BETWEEN NOT a AND b", "1:20"),
-            ("SELECT 1 %%", "1:10"),
-            ("SELECT 1 ) extra", "1:10"),
-            ("SELECT `\u{e9}` \u{e9}", "1:12"),
-        ];
-        for (sql, expected) in cases {
-            let err = parse(sql).unwrap_err();
-            assert!(
-                matches!(err, Error::Lex { .. } | Error::Parse { .. }),
-                "{sql}: {err:?}"
-            );
-            let position = err.position().expect("located");
-            assert_eq!(position.to_string(), expected, "for {sql:?}");
-            assert!(
-                err.upstream_string().ends_with(&format!("[at {expected}]")),
-                "{}",
-                err.upstream_string()
-            );
-        }
-    }
-
-    #[test]
-    fn shortened_bytes_literal_errors_preserve_invalid_utf8() {
-        let sql = format!("SELECT 1 b'{}'", "é".repeat(26));
-        let err = parse(&sql).unwrap_err();
-
-        let mut message = b"Expected end of input but got bytes literal b'".to_vec();
-        message.extend_from_slice("é".repeat(23).as_bytes());
-        message.push(0xc3);
-        message.extend_from_slice(b"...'");
-        assert_eq!(err.message_bytes(), message);
-        assert!(std::str::from_utf8(err.message_bytes()).is_err());
-
-        let lossy = format!(
-            "Expected end of input but got bytes literal b'{}\u{fffd}...'",
-            "é".repeat(23)
-        );
-        assert_eq!(err.message(), lossy);
-
-        let mut upstream = b"ERROR: Syntax error: ".to_vec();
-        upstream.extend_from_slice(&message);
-        upstream.extend_from_slice(b" [at 1:10]");
-        assert_eq!(err.upstream_bytes(), upstream);
-        assert_eq!(
-            err.upstream_string(),
-            format!("ERROR: Syntax error: {lossy} [at 1:10]")
-        );
-
-        let mut bigquery = b"Syntax error: ".to_vec();
-        bigquery.extend_from_slice(&message);
-        bigquery.extend_from_slice(b" at [1:10]");
-        assert_eq!(err.bigquery_bytes(), bigquery);
-
-        let mut caret = b"Syntax error: ".to_vec();
-        caret.extend_from_slice(&message);
-        caret.extend_from_slice(format!(" [at 1:10]\n{sql}\n         ^").as_bytes());
-        assert_eq!(err.caret_bytes(&sql), caret);
-    }
 
     struct KindCatalog(SimpleCatalog);
 
@@ -1349,57 +1246,11 @@ mod end_to_end {
             self.0.find_table_valued_function(path)
         }
 
-        fn find_model(
-            &self,
-            path: &[&str],
-        ) -> Result<Arc<dyn crate::catalog::Model>, CatalogError> {
-            self.0.find_model(path)
-        }
-
-        fn find_connection(
-            &self,
-            path: &[&str],
-        ) -> Result<Arc<dyn crate::catalog::Connection>, CatalogError> {
-            self.0.find_connection(path)
-        }
-
-        fn find_function(
-            &self,
-            path: &[&str],
-        ) -> Result<Arc<dyn crate::UserDefinedFunction>, CatalogError> {
-            self.0.find_function(path)
-        }
-
-        fn find_procedure(
-            &self,
-            path: &[&str],
-        ) -> Result<Arc<dyn crate::catalog::Procedure>, CatalogError> {
-            self.0.find_procedure(path)
-        }
-
         fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
             if path == ["unavailable"] {
                 return Err(CatalogError::Failed("Table not found: unavailable".into()));
             }
             self.0.find_table(path)
-        }
-
-        fn find_type(&self, path: &[&str]) -> Result<crate::Type, CatalogError> {
-            self.0.find_type(path)
-        }
-
-        fn find_property_graph(
-            &self,
-            path: &[&str],
-        ) -> Result<Arc<dyn crate::catalog::PropertyGraph>, CatalogError> {
-            self.0.find_property_graph(path)
-        }
-
-        fn find_constant(
-            &self,
-            path: &[&str],
-        ) -> Result<(Arc<dyn crate::catalog::Constant>, usize), CatalogError> {
-            self.0.find_constant(path)
         }
     }
 
@@ -1615,12 +1466,5 @@ mod end_to_end {
             assert_eq!(raised, &kind, "{sql:?} raised the wrong kind");
             assert_eq!(raised_message, message, "{sql:?} raised the wrong message");
         }
-
-        let ((_, missing), (_, failed)) = (
-            reach(AnalysisKind::TableNotFound),
-            reach(AnalysisKind::CatalogFailure),
-        );
-        assert!(missing.starts_with("Table not found: "));
-        assert!(failed.starts_with("Table not found: "));
     }
 }

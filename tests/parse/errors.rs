@@ -824,3 +824,40 @@ fn cloning_and_comparing_reproduce_the_tree_field_for_field() {
         }
     }
 }
+
+#[test]
+fn a_shortened_bytes_literal_keeps_its_invalid_utf8_in_every_byte_rendering() {
+    let sql = format!("SELECT 1 b'{}'", "é".repeat(26));
+    let err = bigquerysql::parse(&sql).unwrap_err();
+
+    let mut message = b"Expected end of input but got bytes literal b'".to_vec();
+    message.extend_from_slice("é".repeat(23).as_bytes());
+    message.push(0xc3);
+    message.extend_from_slice(b"...'");
+    assert_eq!(err.message_bytes(), message);
+
+    let lossy = format!(
+        "Expected end of input but got bytes literal b'{}\u{fffd}...'",
+        "é".repeat(23)
+    );
+    assert_eq!(err.message(), lossy);
+
+    let mut upstream = b"ERROR: Syntax error: ".to_vec();
+    upstream.extend_from_slice(&message);
+    upstream.extend_from_slice(b" [at 1:10]");
+    assert_eq!(err.upstream_bytes(), upstream);
+    assert_eq!(
+        err.upstream_string(),
+        format!("ERROR: Syntax error: {lossy} [at 1:10]")
+    );
+
+    let mut bigquery = b"Syntax error: ".to_vec();
+    bigquery.extend_from_slice(&message);
+    bigquery.extend_from_slice(b" at [1:10]");
+    assert_eq!(err.bigquery_bytes(), bigquery);
+
+    let mut caret = b"Syntax error: ".to_vec();
+    caret.extend_from_slice(&message);
+    caret.extend_from_slice(format!(" [at 1:10]\n{sql}\n         ^").as_bytes());
+    assert_eq!(err.caret_bytes(&sql), caret);
+}
