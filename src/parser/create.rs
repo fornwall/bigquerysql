@@ -1,7 +1,8 @@
 use super::Parser;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::kw;
+use crate::lexer::keyword::{KeywordId, kw};
+use crate::lexer::token::TokenKind;
 use crate::parser::expected::Expectation;
 use crate::product::entity::Entity;
 
@@ -191,5 +192,145 @@ impl Parser<'_> {
             return Ok(());
         }
         Err(self.unexpected())
+    }
+
+    pub(super) fn parse_create_schema_tail(
+        &mut self,
+        start: Span,
+        is_or_replace: bool,
+    ) -> Result<Statement> {
+        let is_if_not_exists = self.parse_if_not_exists()?;
+        let name = self.parse_path_expression()?;
+        let collate = self.parse_default_collate_clause()?;
+        let options = self.parse_optional_options_list()?;
+
+        let span = start.to(self.prev_span());
+        Ok(CreateSchemaStatement {
+            name,
+            collate,
+            options,
+            is_or_replace,
+            is_if_not_exists,
+            span,
+        }
+        .into())
+    }
+
+    pub(super) fn parse_create_external_schema_tail(
+        &mut self,
+        start: Span,
+        scope: CreateScope,
+        is_or_replace: bool,
+    ) -> Result<Statement> {
+        let is_if_not_exists = self.parse_if_not_exists()?;
+        let name = self.parse_path_expression()?;
+
+        let with_connection = self.parse_optional_with_connection_clause()?;
+
+        let Some(options) = self.parse_optional_options_list()? else {
+            return Err(self.expected_kw("options"));
+        };
+
+        let span = start.to(options.span);
+        Ok(CreateExternalSchemaStatement {
+            name,
+            with_connection,
+            options,
+            scope,
+            is_or_replace,
+            is_if_not_exists,
+            span,
+        }
+        .into())
+    }
+
+    pub(super) fn parse_create_database_tail(&mut self, start: Span) -> Result<Statement> {
+        let name = self.parse_path_expression()?;
+        let options = self.parse_optional_options_list()?;
+
+        let span = start.to(self.prev_span());
+        Ok(CreateDatabaseStatement {
+            name,
+            options,
+            span,
+        }
+        .into())
+    }
+
+    pub(super) fn parse_create_sequence_tail(
+        &mut self,
+        start: Span,
+        is_or_replace: bool,
+    ) -> Result<Statement> {
+        let (is_if_not_exists, name, options, span) = self.parse_replaceable_named_object(start)?;
+        Ok(CreateSequenceStatement {
+            name,
+            options,
+            is_or_replace,
+            is_if_not_exists,
+            span,
+        }
+        .into())
+    }
+
+    pub(super) fn parse_create_constant_tail(
+        &mut self,
+        start: Span,
+        scope: CreateScope,
+        is_or_replace: bool,
+    ) -> Result<Statement> {
+        let is_if_not_exists = self.parse_if_not_exists()?;
+        let name = self.parse_path_expression()?;
+
+        if !self.eat_token(&TokenKind::Eq) {
+            return Err(self.expected_dot_or(Expectation::Token("=")));
+        }
+
+        let value = self.parse_expr(0)?;
+
+        let span = start.to(value.span());
+        Ok(CreateConstantStatement {
+            name,
+            value,
+            scope,
+            is_or_replace,
+            is_if_not_exists,
+            span,
+        }
+        .into())
+    }
+
+    pub(super) fn parse_security_clause(&mut self, prefix: KeywordId) -> Result<SqlSecurity> {
+        if !self.eat_unreserved(prefix) {
+            return Ok(SqlSecurity::Unspecified);
+        }
+        self.expect_unreserved(kw!("security"))?;
+        if self.eat_unreserved(kw!("invoker")) {
+            return Ok(SqlSecurity::Invoker);
+        }
+        if self.eat_unreserved(kw!("definer")) {
+            return Ok(SqlSecurity::Definer);
+        }
+        Err(self.expected_one_of(&[
+            Expectation::Keyword("definer"),
+            Expectation::Keyword("invoker"),
+        ]))
+    }
+
+    pub(super) fn parse_if_exists(&mut self) -> Result<bool> {
+        if !self.eat_reserved(kw!("if")) {
+            return Ok(false);
+        }
+        self.expect_reserved(kw!("exists"))?;
+        Ok(true)
+    }
+
+    pub(super) fn parse_if_not_exists(&mut self) -> Result<bool> {
+        if !self.eat_reserved(kw!("if")) {
+            return Ok(false);
+        }
+        self.expect_reserved(kw!("not"))?;
+        self.expect_reserved(kw!("exists"))?;
+        Ok(true)
     }
 }
