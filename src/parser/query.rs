@@ -278,9 +278,8 @@ impl Parser<'_> {
         self.reject_plain_table_behind_parens(ParenLookback::Lookahead)?;
         let lparen = self.expect_token(&TokenKind::LParen)?;
         let mut query: Box<Query> = self.parse_query()?;
-        let rparen_at = self.mark();
         let rparen = self.expect_token(&TokenKind::RParen)?;
-        self.override_lookback(rparen_at);
+        self.override_lookback_behind_cursor();
         query.span = lparen.to(rparen);
 
         let modifiers = self

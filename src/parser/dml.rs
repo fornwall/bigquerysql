@@ -218,9 +218,8 @@ impl Parser<'_> {
     pub(super) fn parse_column_list(&mut self) -> Result<ColumnList> {
         let lparen = self.expect_token(&TokenKind::LParen)?;
         let names = self.comma_separated(Self::parse_identifier)?;
-        let rparen_at = self.mark();
         let rparen = self.expect_token(&TokenKind::RParen)?;
-        self.override_lookback(rparen_at);
+        self.override_lookback_behind_cursor();
         Ok(ColumnList {
             names,
             span: lparen.to(rparen),

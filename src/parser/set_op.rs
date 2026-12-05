@@ -249,9 +249,8 @@ impl Parser<'_> {
     fn parse_set_operation_column_list(&mut self) -> Result<ColumnMatchList> {
         let open = self.expect_token(&TokenKind::LParen)?;
         let columns = self.comma_separated(Self::parse_identifier_or_unpack)?;
-        let close_at = self.mark();
         let close = self.expect_token(&TokenKind::RParen)?;
-        self.override_lookback(close_at);
+        self.override_lookback_behind_cursor();
         Ok(ColumnMatchList {
             columns,
             span: open.to(close),

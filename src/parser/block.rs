@@ -16,19 +16,23 @@ const END_ONLY: &[KeywordId] = &[kw!("end")];
 
 const UNTIL_ONLY: &[KeywordId] = &[kw!("until")];
 
-const BLOCK_END_TABLES: [&[KeywordId]; 5] = [
-    BLOCK_BODY_ENDS,
-    IF_BODY_ENDS,
-    CASE_BODY_ENDS,
-    END_ONLY,
-    UNTIL_ONLY,
+const BLOCK_BODY_END_WORDS: &[KeywordId] = &[
+    kw!("exception"),
+    kw!("end"),
+    kw!("elseif"),
+    kw!("else"),
+    kw!("when"),
+    kw!("until"),
 ];
 
 impl Parser<'_> {
     pub(super) fn at_block_end(&self) -> bool {
-        BLOCK_END_TABLES
-            .iter()
-            .any(|ends| ends.iter().any(|&kw| self.at_word(kw)))
+        BLOCK_BODY_END_WORDS.iter().any(|&kw| self.at_word(kw))
+    }
+
+    fn expect_end(&mut self, construct: KeywordId) -> Result<Span> {
+        self.expect_word(kw!("end"))?;
+        self.expect_word(construct)
     }
 
     pub(super) fn parse_begin_end_block(
@@ -105,8 +109,7 @@ impl Parser<'_> {
         });
 
         let else_list = self.parse_else_clause()?;
-        self.expect_word(kw!("end"))?;
-        let end = self.expect_word(kw!("if"))?;
+        let end = self.expect_end(kw!("if"))?;
 
         let span = start.to(end);
         Ok(IfStatement {
@@ -155,8 +158,7 @@ impl Parser<'_> {
                 Expectation::Keyword("when"),
             ]));
         }
-        self.expect_word(kw!("end"))?;
-        let end = self.expect_word(kw!("case"))?;
+        let end = self.expect_end(kw!("case"))?;
 
         let span = start.to(end);
         Ok(CaseStatement {
@@ -179,25 +181,22 @@ impl Parser<'_> {
 
     pub(super) fn parse_while_statement(&mut self, label: Option<Label>) -> Result<Statement> {
         let is_while = self.at_word(kw!("while"));
-        let head_at = self.mark();
         let head = self.bump();
         let start = label.as_ref().map_or(head, |l| l.span);
         if !is_while {
-            self.override_lookback(head_at);
+            self.override_lookback_behind_cursor();
         }
 
         let condition = if is_while {
             let condition = self.parse_expr(0)?;
-            let do_at = self.mark();
             self.expect_word(kw!("do"))?;
-            self.override_lookback(do_at);
+            self.override_lookback_behind_cursor();
             Some(condition)
         } else {
             None
         };
         let statements = self.parse_statement_list(END_ONLY, HeadLookback::Installed)?;
-        self.expect_word(kw!("end"))?;
-        let end = self.expect_word(if is_while { kw!("while") } else { kw!("loop") })?;
+        let end = self.expect_end(if is_while { kw!("while") } else { kw!("loop") })?;
 
         let span = start.to(end);
         Ok(WhileStatement {
@@ -210,9 +209,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_repeat_statement(&mut self, label: Option<Label>) -> Result<Statement> {
-        let head_at = self.mark();
         let head = self.bump();
-        self.override_lookback(head_at);
+        self.override_lookback_behind_cursor();
         let start = label.as_ref().map_or(head, |l| l.span);
         let statements = self.parse_statement_list(UNTIL_ONLY, HeadLookback::Installed)?;
 
@@ -223,8 +221,7 @@ impl Parser<'_> {
             condition,
         };
 
-        self.expect_word(kw!("end"))?;
-        let end = self.expect_word(kw!("repeat"))?;
+        let end = self.expect_end(kw!("repeat"))?;
         let span = start.to(end);
         Ok(RepeatStatement {
             label,
@@ -242,12 +239,10 @@ impl Parser<'_> {
         self.expect_word(kw!("in"))?;
         self.reject_plain_table_behind_parens(ParenLookback::ForcesPlain)?;
         let (query, _rparen) = self.parse_parenthesized_query()?;
-        let do_at = self.mark();
         self.expect_word(kw!("do"))?;
-        self.override_lookback(do_at);
+        self.override_lookback_behind_cursor();
         let statements = self.parse_statement_list(END_ONLY, HeadLookback::Installed)?;
-        self.expect_word(kw!("end"))?;
-        let end = self.expect_word(kw!("for"))?;
+        let end = self.expect_end(kw!("for"))?;
 
         let span = start.to(end);
         Ok(ForInStatement {
