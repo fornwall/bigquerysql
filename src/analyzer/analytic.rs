@@ -123,6 +123,28 @@ impl AnalyticState {
 }
 
 impl Analyzer<'_> {
+    fn resolve_analytic_arguments(
+        &mut self,
+        args: super::expr::WrittenArguments<'_>,
+        span: Span,
+        scope: &Scope,
+    ) -> Result<Vec<r::Expr>> {
+        self.in_context(
+            ExprContext {
+                analytic: AnalyticContext::InAnalyticArgument(span),
+                with_expression_columns_forbidden_below: self.with_expression_columns.len(),
+                ..self.expr_context.clone()
+            },
+            |a| {
+                args.iter()
+                    .map(|arg| {
+                        a.resolve_expr(super::expr::special_args::argument_value(arg), scope)
+                    })
+                    .collect()
+            },
+        )
+    }
+
     pub(super) fn retain_select_analytics(&mut self, items: &[super::select::SelectOutput]) {
         if !self.has_analytic() {
             return;
@@ -393,20 +415,7 @@ impl Analyzer<'_> {
                     call_span,
                 ));
             };
-            let resolved_args = self.in_context(
-                ExprContext {
-                    analytic: AnalyticContext::InAnalyticArgument(span),
-                    with_expression_columns_forbidden_below: self.with_expression_columns.len(),
-                    ..self.expr_context.clone()
-                },
-                |a| {
-                    args.iter()
-                        .map(|arg| {
-                            a.resolve_expr(super::expr::special_args::argument_value(arg), scope)
-                        })
-                        .collect::<Result<Vec<_>>>()
-                },
-            )?;
+            let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
             let written_names = super::expr::special_args::written_names(args);
             let matched =
                 self.match_user_defined_call(&function, resolved_args, &written_names, span)?;
@@ -502,20 +511,7 @@ impl Analyzer<'_> {
         let builtin = builtin.expect("an analytic function was resolved above");
 
         let binding = super::expr::special_args::bind_call_arguments(builtin, args);
-        let resolved_args = self.in_context(
-            ExprContext {
-                analytic: AnalyticContext::InAnalyticArgument(span),
-                with_expression_columns_forbidden_below: self.with_expression_columns.len(),
-                ..self.expr_context.clone()
-            },
-            |a| {
-                args.iter()
-                    .map(|arg| {
-                        a.resolve_expr(super::expr::special_args::argument_value(arg), scope)
-                    })
-                    .collect::<Result<Vec<_>>>()
-            },
-        )?;
+        let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
         let Some(window_support) = window_support else {
             return Err(Error::invalid_clause(
                 Some(call_span),
