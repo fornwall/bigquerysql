@@ -63,8 +63,8 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     );
     if !run.override_buckets.is_empty() {
         report.push_str(&format!(
-            "  {override_total} BigQuery overrides (`passing(override)` in data/analyzer/cases.txt), \
-             by reason:\n",
+            "  {override_total} BigQuery overrides (`passing(override)` in \
+             compliance/data/analyzer/cases.txt), by reason:\n",
         ));
         for (bucket, count) in ranked_counts(&run.override_buckets) {
             report.push_str(&format!("    {count:>5}  {bucket}\n"));
@@ -94,7 +94,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
 
     ranked(
         &mut report,
-        "  Missing fixture objects (src/reference/catalog.rs), by object:\n",
+        "  Missing fixture objects (compliance/src/reference/catalog.rs), by object:\n",
         &run.catalog_gaps,
     );
     ranked(

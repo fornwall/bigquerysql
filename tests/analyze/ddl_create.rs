@@ -348,7 +348,7 @@ fn create_approx_view_is_refused_with_the_services_own_sentence_before_resolutio
         assert_eq!(
             e.message(),
             bigquerysql::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED,
-            "{sql}: smallquery-compliance's analyzer tier keys its statement-form witness on \
+            "{sql}: bigquerysql-compliance's analyzer tier keys its statement-form witness on \
              this exported constant",
         );
     }
@@ -380,7 +380,7 @@ fn create_temp_external_table_is_refused_with_the_services_own_sentence_before_r
         assert_eq!(
             e.message(),
             bigquerysql::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED,
-            "{sql}: smallquery-compliance's analyzer tier keys its statement-form witness on \
+            "{sql}: bigquerysql-compliance's analyzer tier keys its statement-form witness on \
              this exported constant",
         );
     }

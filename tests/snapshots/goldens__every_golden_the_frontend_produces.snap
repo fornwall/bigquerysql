@@ -1,5 +1,5 @@
 ---
-source: crates/bigquerysql/tests/goldens.rs
+source: tests/goldens.rs
 expression: transcript()
 ---
 == analyze::analytic::percentile_cont_preserves_the_last_decimal_digit_in_its_bound :: SELECT PERCENTILE_CONT(BIGNUMERIC "1", BIGNUMERIC "1.00000000000000000000000000000000000001") OVER () FROM UNNEST([1])

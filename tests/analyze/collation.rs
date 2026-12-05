@@ -31,7 +31,7 @@ fn a_collated_argument_reaches_a_user_defined_function_the_service_accepts_it_on
          Upstream disagrees, and knowingly: ResolveCreateFunctionStatement sets \
          `rejects_collation` on every non-SQL function signature once FEATURE_COLLATION_SUPPORT \
          is on, which is why the `language` rows of \
-         smallquery-compliance/tests/upstream_analyze/cases.txt are KNOWN TREE-DIFFERS rather \
+         compliance/tests/upstream_analyze/cases.txt are KNOWN TREE-DIFFERS rather \
          than porting work"
     );
     assert_eq!(

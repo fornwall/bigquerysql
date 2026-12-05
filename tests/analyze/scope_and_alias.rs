@@ -178,7 +178,7 @@ fn a_bare_correlated_column_is_not_recomputed() {
         "a GROUP BY over a column correlated to the enclosing query groups by the correlated \
          reference itself, and the subquery's own body keeps reading that reference rather than \
          the key it just made — upstream builds exactly this tree, checked through \
-         `smallquery-compliance`'s `tests/upstream_analyze`:\n{correlated_key}"
+         `bigquerysql-compliance`'s `tests/upstream_analyze`:\n{correlated_key}"
     );
 }
 

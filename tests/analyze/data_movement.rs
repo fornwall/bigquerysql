@@ -347,7 +347,7 @@ fn load_data_refuses_a_temp_table_after_reading_the_from_files_option_names() {
         "Use of LOAD DATA statement with TEMP TABLE requires a script or session",
         "cached dry run, `LOAD DATA INTO TEMP TABLE load_temp_probe FROM FILES(format='CSV', \
          uris=['gs://bucket/f.csv'])` -> that sentence, recorded in \
-         `smallquery-compliance`'s `LoadDataTempTable` row",
+         `bigquerysql-compliance`'s `LoadDataTempTable` row",
     );
 }
 

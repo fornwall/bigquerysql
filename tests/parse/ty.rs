@@ -25,7 +25,7 @@ fn measure_is_not_a_template_type_name_in_any_type_position() {
          `Type not found` (pinned in `analyze::cast`) and `MEASURE<...>` never reaches a \
          resolver, because MEASURE is not a template type name and the `<` is simply the next \
          token the enclosing production did not want. Measured on `bigquerytest-503519` \
-         2026-08-10; `smallquery-compliance`'s `ENABLE_MEASURES` row carries the sweep.",
+         2026-08-10; `bigquerysql-compliance`'s `ENABLE_MEASURES` row carries the sweep.",
     );
 }
 

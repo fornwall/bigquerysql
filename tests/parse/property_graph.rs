@@ -3,7 +3,7 @@ use crate::support::{
 };
 
 const MEASURED_BY_DRY_RUN: &str = "Every accepted shape matches upstream's tree byte for byte through \
-     `cargo run -p smallquery-compliance --example upstream_diff`";
+     `cargo run -p bigquerysql-compliance --example upstream_diff`";
 
 #[test]
 fn the_grammars_optional_clauses_all_parse_in_their_grammar_order() {

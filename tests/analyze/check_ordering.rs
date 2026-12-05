@@ -2746,7 +2746,7 @@ fn the_corpus_cases_this_rule_costs_are_four_sites_the_service_was_asked_about()
     const ADJUDICATION: &str = "the fourteen analyzer-corpus cases this rule costs are all in \
         with_recursive.test and all one shape - a WITH RECURSIVE somewhere other than its \
         statement's own query - falling in four sites, which are the four rows below, each \
-        refused by the live service. `cargo run -p smallquery-compliance -- --update` reported \
+        refused by the live service. `cargo run -p bigquerysql-compliance -- --update` reported \
         `passing list +0 / -14` for exactly this.";
     let rows = [
         agrees(

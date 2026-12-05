@@ -61,7 +61,8 @@ fn self_judged(
         return;
     }
     report.push_str(&format!(
-        "  {} locally generated tree(s) ({marker} in data/parser/bigquery_overrides.txt).\n  \
+        "  {} locally generated tree(s) ({marker} in \
+         compliance/data/parser/bigquery_overrides.txt).\n  \
          {why}\n",
         cases.len(),
     ));
@@ -126,7 +127,9 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         "out of reach (invalid UTF-8 or no recorded expectation)",
     );
     if !run.unreachable.is_empty() {
-        report.push_str("  Out-of-reach counts pinned by OUT_OF_REACH in src/parser/mod.rs:\n");
+        report.push_str(
+            "  Out-of-reach counts pinned by OUT_OF_REACH in compliance/src/parser/mod.rs:\n",
+        );
         let rows: Vec<(&String, &(usize, &'static str))> = run.unreachable.iter().collect();
         some_of(&mut report, &rows, |out, (key, (cases, why))| {
             out.push_str(&format!("    {cases:>5}  {key} — {why}\n"));
@@ -152,8 +155,9 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
          By override reason:",
     );
     report.push_str(&format!(
-        "  {override_total} cases require overrides (OVERRIDE_CENSUS in src/parser/mod.rs);\n  \
-         {} have local expectations in data/parser/bigquery_overrides.txt. By reason:\n",
+        "  {override_total} cases require overrides (OVERRIDE_CENSUS in \
+         compliance/src/parser/mod.rs);\n  \
+         {} have local expectations in compliance/data/parser/bigquery_overrides.txt. By reason:\n",
         run.overrides
             .values()
             .filter(|e| e.is_committed_row())
