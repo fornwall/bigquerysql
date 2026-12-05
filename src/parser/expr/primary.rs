@@ -122,7 +122,7 @@ impl Parser<'_> {
                         let path = self.parse_path_expression()?;
                         let close = self.expect_end_of_extension_path()?;
                         if self.at_chained_call(&expr)? {
-                            expr = self.finish_chained_call(path, expr)?;
+                            expr = self.finish_call(path, Some(expr))?;
                         } else {
                             let span = expr.span().to(close);
                             expr = Expr::DotGeneralizedField {
@@ -189,7 +189,7 @@ impl Parser<'_> {
 
     fn finish_dot_name(&mut self, base: Expr, name: Identifier) -> Result<Expr> {
         if self.at_chained_call(&base)? {
-            return self.finish_chained_call(path_of(name), base);
+            return self.finish_call(path_of(name), Some(base));
         }
         let span = base.span().to(name.span);
         Ok(Expr::DotIdentifier {

@@ -35,7 +35,7 @@ impl Parser<'_> {
         }
         let path = self.parse_path_expression_deferring_dot()?;
         if self.at_lparen() {
-            self.finish_call(path)
+            self.finish_call(path, None)
         } else {
             Ok(Expr::Path(path))
         }
@@ -70,7 +70,7 @@ impl Parser<'_> {
     pub(super) fn parse_keyword_named_call(&mut self) -> Result<Expr> {
         let span = self.bump();
         let path = self.path_from(span);
-        self.finish_call(path)
+        self.finish_call(path, None)
     }
 
     pub(super) fn at_function_name_keyword(&self, offset: usize) -> bool {
@@ -83,21 +83,8 @@ impl Parser<'_> {
         self.at_function_name_keyword(offset) && self.peek_token(offset + 1, &TokenKind::LParen)
     }
 
-    fn finish_call(&mut self, path: PathExpression) -> Result<Expr> {
-        self.parse_whole_call(path.span, path, None)
-    }
-
-    pub(super) fn finish_chained_call(&mut self, path: PathExpression, base: Expr) -> Result<Expr> {
-        let start = base.span();
-        self.parse_whole_call(start, path, Some(base))
-    }
-
-    fn parse_whole_call(
-        &mut self,
-        start: Span,
-        path: PathExpression,
-        base: Option<Expr>,
-    ) -> Result<Expr> {
+    pub(super) fn finish_call(&mut self, path: PathExpression, base: Option<Expr>) -> Result<Expr> {
+        let start = base.as_ref().map_or(path.span, Expr::span);
         let call_args = self.parse_call_args()?;
         self.finish_whole_call(start, path, base, call_args)
     }
