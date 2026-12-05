@@ -1,8 +1,16 @@
+use crate::analyzer::applicability::{
+    feature_gate_precedes_pruning_context, graph_ddl_refusal_precedes_annotation_context,
+    is_a_comparison, like_fixture_refusal_precedes_pruning_context,
+    plain_index_refusal_precedes_duplicate_option_context,
+};
 use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
-use crate::analyzer::ddl_pseudo_columns;
+use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax_evidence};
+use crate::analyzer::{
+    ddl_pseudo_columns, option_names, options_context, tables_looked_up_first, value_table_targets,
+};
 use crate::harness::all_variants::enum_with_all;
-use crate::harness::outcome::ErrorMismatch;
 pub use crate::harness::outcome::Reach;
+use crate::harness::outcome::{ErrorMismatch, classify_error};
 use crate::reference::catalog::Blocker;
 use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_string};
 use crate::reference::parameters;
@@ -529,7 +537,7 @@ fn the_only_unreachable_reasons_are_those_with_nothing_to_meet() {
 #[test]
 fn a_comparison_is_the_ports_to_fix_with_one_named_exception() {
     for reason in Reason::ALL.iter().copied() {
-        if crate::analyzer::applicability::is_a_comparison(reason) {
+        if is_a_comparison(reason) {
             let expected = match reason {
                 Reason::SharedColumnIdSequence => Reach::Harness,
                 _ => Reach::Port,
@@ -545,60 +553,45 @@ pub const RESOLVED_SUCCESSFULLY: &str = "(resolved successfully)";
 
 pub fn evaluate(case: &Case, catalog: &dyn Catalog, override_line: Option<&str>) -> Evaluation {
     let mut evaluation = evaluate_against_recording(case, catalog, override_line);
-    if evaluation
+    let overridden = override_line.is_some();
+    let reachable = evaluation
         .reason
-        .is_none_or(|reason| reason.reach() != Reach::Never)
-        && let Some(why) =
-            super::value_table_targets::bigquery_cannot_pose(case, catalog, override_line.is_some())
+        .is_none_or(|reason| reason.reach() != Reach::Never);
+    if reachable
+        && let Some(why) = value_table_targets::bigquery_cannot_pose(case, catalog, overridden)
     {
         evaluation.reason = Some(Reason::CatalogObjectCapabilityBigQueryLacks);
         evaluation.actual = why;
         return evaluation;
     }
-    if evaluation
-        .reason
-        .is_none_or(|reason| reason.reach() != Reach::Never)
-        && let Some((reason, why)) = super::tables_looked_up_first::bigquery_cannot_pose(
-            case,
-            catalog,
-            override_line.is_some(),
-        )
+    if reachable
+        && let Some((reason, why)) =
+            tables_looked_up_first::bigquery_cannot_pose(case, catalog, overridden)
     {
         evaluation.reason = Some(reason);
         evaluation.actual = why;
         return evaluation;
     }
-    if let Some(why) = super::options_context::inapplicable(case, &evaluation) {
+    if let Some(why) = options_context::inapplicable(case, &evaluation) {
         evaluation.reason = Some(Reason::InapplicableConfiguration);
         evaluation.actual = format!("{}\n\n({why})", evaluation.actual);
         return evaluation;
     }
-    if evaluation
-        .reason
-        .is_some_and(crate::analyzer::applicability::is_a_comparison)
+    if evaluation.reason.is_some_and(is_a_comparison)
         && let Some(option) = case
             .config
             .unreproducible_options
             .iter()
             .find(|option| can_explain(option, &evaluation))
-        && !crate::analyzer::applicability::plain_index_refusal_precedes_duplicate_option_context(
+        && !plain_index_refusal_precedes_duplicate_option_context(case, &evaluation)
+        && !like_fixture_refusal_precedes_pruning_context(case, &evaluation)
+        && !options_context::statement_kind_refusal_precedes_duplicate_option_context(
             case,
             &evaluation,
         )
-        && !crate::analyzer::applicability::like_fixture_refusal_precedes_pruning_context(
-            case,
-            &evaluation,
-        )
-        && !super::options_context::statement_kind_refusal_precedes_duplicate_option_context(
-            case,
-            &evaluation,
-        )
-        && !crate::analyzer::applicability::graph_ddl_refusal_precedes_annotation_context(
-            case,
-            &evaluation,
-        )
-        && !crate::analyzer::applicability::feature_gate_precedes_pruning_context(case, &evaluation)
-        && !super::option_names::unknown_option_precedes_duplicate_option_context(case, &evaluation)
+        && !graph_ddl_refusal_precedes_annotation_context(case, &evaluation)
+        && !feature_gate_precedes_pruning_context(case, &evaluation)
+        && !option_names::unknown_option_precedes_duplicate_option_context(case, &evaluation)
     {
         evaluation.reason = Some(Reason::UnmodelledContext);
         evaluation.actual = format!(
@@ -663,13 +656,13 @@ fn evaluate_against_recording(
         Some(line) => {
             assert!(
                 matches!(recorded, Expected::Error { line, .. }
-                    if crate::analyzer::expectations::recording_allows_syntax_evidence(line)),
+                    if recording_allows_syntax_evidence(line)),
                 "an override may only displace a recorded SYNTAX ERROR or DELETE USING \
                  resolver gate, and {} records something else",
                 case.key(),
             );
             assert!(
-                line.starts_with(crate::analyzer::expectations::SYNTAX_ERROR_PREFIX),
+                line.starts_with(SYNTAX_ERROR_PREFIX),
                 "an override line must itself be a syntax error, got {line:?}",
             );
             overridden = Expected::error(line);
@@ -744,11 +737,7 @@ fn evaluate_against_recording(
                     message,
                     position,
                 } => (&got != line).then(|| {
-                    match crate::harness::outcome::classify_error(
-                        &got,
-                        message,
-                        position.as_deref(),
-                    ) {
+                    match classify_error(&got, message, position.as_deref()) {
                         ErrorMismatch::Position => Reason::WrongErrorPosition,
                         ErrorMismatch::Message => Reason::WrongErrorMessage,
                         ErrorMismatch::Whole => Reason::WrongError,
@@ -1597,10 +1586,7 @@ fn an_override_replaces_the_recording_and_is_still_asserted() {
     let ours = analyze_case(&case, &catalog)
         .expect_err("the input is a syntax error")
         .upstream_string();
-    assert!(
-        ours.starts_with(crate::analyzer::expectations::SYNTAX_ERROR_PREFIX),
-        "{ours}"
-    );
+    assert!(ours.starts_with(SYNTAX_ERROR_PREFIX), "{ours}");
 
     assert!(evaluate(&case, &catalog, None).reason.is_some());
     assert_eq!(evaluate(&case, &catalog, Some(&ours)).reason, None);
@@ -1678,8 +1664,6 @@ fn a_measured_plain_index_refusal_is_compared_before_duplicate_option_context() 
 
 #[test]
 fn the_plain_index_context_exception_requires_its_exact_refusal_and_only_duplicate_options() {
-    use crate::analyzer::applicability::plain_index_refusal_precedes_duplicate_option_context;
-
     let catalog = crate::reference::catalog::sample_catalog();
     let case_for = |sql: &str| {
         let mut case =
@@ -1780,8 +1764,6 @@ fn a_measured_like_fixture_refusal_is_compared_before_unused_column_pruning_cont
 
 #[test]
 fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_refusal() {
-    use crate::analyzer::applicability::like_fixture_refusal_precedes_pruning_context;
-
     let catalog = crate::reference::catalog::sample_catalog();
     let case_for = |sql: &str| {
         let mut case = a_syntax_error_case(sql, "ERROR: Later subquery error [at 1:30]");
