@@ -520,7 +520,7 @@ impl<'a> BranchNames<'a> {
         self.first_by_name.contains_key(&CaseInsensitiveName(name))
     }
 
-    fn repeats_an_earlier_name(&self, index: usize) -> bool {
+    fn repeats_earlier_name(&self, index: usize) -> bool {
         self.position(&self.columns[index].name) != Some(index)
     }
 }

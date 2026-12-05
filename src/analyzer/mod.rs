@@ -272,7 +272,7 @@ struct Analyzer<'a> {
     with_recursive_placed_before_resolution: bool,
     resolves_the_measure_aggregate: bool,
     defers_a_body: bool,
-    reads_a_privacy_policy: bool,
+    reads_privacy_policy: bool,
     privacy_policy_entries: Vec<String>,
     analytic: AnalyticState,
     select_findings: Vec<SelectFinding>,
@@ -358,7 +358,7 @@ impl<'a> Analyzer<'a> {
             with_recursive_placed_before_resolution: false,
             resolves_the_measure_aggregate: false,
             defers_a_body: false,
-            reads_a_privacy_policy: false,
+            reads_privacy_policy: false,
             privacy_policy_entries: Vec::new(),
             analytic: AnalyticState::default(),
             select_findings: Vec::new(),
@@ -375,7 +375,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn defer_the_body(&mut self) {
+    fn defer_body(&mut self) {
         self.defers_a_body =
             self.analyze_options.stored_bodies() == crate::service::StoredBodies::AsCreated;
     }

@@ -100,7 +100,7 @@ enum Spelling {
     OnAnInputPath,
 }
 
-fn refuses_a_chained_call(path: &[&str]) -> bool {
+fn refuses_chained_call(path: &[&str]) -> bool {
     matches!(path, [only] if only.eq_ignore_ascii_case("grouping"))
 }
 
@@ -271,7 +271,7 @@ impl Analyzer<'_> {
         let args = WrittenArguments::of(base, args);
         special_args::reject_distinct_on_binary_stats(name, distinct, span)?;
         if name.names.len() == 1
-            && let Some(err) = wrapper_is_not_a_function(&name.names[0].name, span)
+            && let Some(err) = wrapper_is_not_function(&name.names[0].name, span)
         {
             return Err(err);
         }
@@ -352,7 +352,7 @@ impl Analyzer<'_> {
             && !functions::is_table_valued_routine(n)
         {
             let not_found = functions::function_not_found(n, &path.to_sql(), safe_qualifier, span);
-            return Err(self.answer_for_a_refused_chained_name(base, n, scope, not_found));
+            return Err(self.answer_refused_chained_name(base, n, scope, not_found));
         }
         if let Some(refusal) =
             function.and_then(crate::product::unimplemented_function::refused_at_the_function_name)
@@ -439,7 +439,7 @@ impl Analyzer<'_> {
             if let Some(unported) = function.filter(|function| !function.is_resolvable()) {
                 let not_found = functions::unresolvable_builtin_not_found(unported, span);
                 let last = &path.names[path.names.len() - 1].name;
-                return Err(self.answer_for_a_refused_chained_name(base, last, scope, not_found));
+                return Err(self.answer_refused_chained_name(base, last, scope, not_found));
             }
             if function.is_none() && user_defined.is_none() {
                 let unstripped = crate::analyzer::name_strs(name);
@@ -460,9 +460,9 @@ impl Analyzer<'_> {
                 );
                 let last = path.names[path.names.len() - 1].name.clone();
                 return Err(if base.is_some() {
-                    self.answer_for_a_refused_chained_name(base, &last, scope, not_found)
+                    self.answer_refused_chained_name(base, &last, scope, not_found)
                 } else {
-                    self.suggest_parentheses_on_an_input_path(&unstripped, not_found)
+                    self.suggest_parentheses_on_input_path(&unstripped, not_found)
                 });
             }
         }
@@ -495,7 +495,7 @@ impl Analyzer<'_> {
             };
             if let Some(unported) = function.filter(|function| !function.is_resolvable()) {
                 let not_found = functions::unresolvable_builtin_not_found(unported, span);
-                return Err(self.answer_for_a_refused_chained_name(base, n, scope, not_found));
+                return Err(self.answer_refused_chained_name(base, n, scope, not_found));
             }
             let Some(function) = function else {
                 return Err(not_ported());
@@ -508,10 +508,10 @@ impl Analyzer<'_> {
                     Dispatch::AnalyticOnly => CallTarget::Analytic(function),
                     Dispatch::Scalar => {
                         if distinct {
-                            return Err(functions::distinct_on_a_non_aggregate(n, span));
+                            return Err(functions::distinct_on_non_aggregate(n, span));
                         }
                         if let Some(modifiers) = modifiers
-                            && let Some(err) = argument_modifier_on_a_scalar_call(modifiers)
+                            && let Some(err) = argument_modifier_on_scalar_call(modifiers)
                         {
                             return Err(err);
                         }
@@ -891,11 +891,7 @@ impl Analyzer<'_> {
         ))
     }
 
-    fn chained_name_hidden_in_the_base(
-        &self,
-        base: &ast::Expr,
-        written_name: &str,
-    ) -> Option<String> {
+    fn chained_name_hidden_in_base(&self, base: &ast::Expr, written_name: &str) -> Option<String> {
         let ast::Expr::DotIdentifier { name: field, .. } = base else {
             return None;
         };
@@ -909,14 +905,14 @@ impl Analyzer<'_> {
         scope: &Scope,
         span: Span,
     ) -> Result<()> {
-        let Some(base) = base.filter(|_| refuses_a_chained_call(&[written_name])) else {
+        let Some(base) = base.filter(|_| refuses_chained_call(&[written_name])) else {
             return Ok(());
         };
         let refusal = chained_call_not_supported(written_name, span);
-        Err(self.answer_for_a_refused_chained_name(Some(base), written_name, scope, refusal))
+        Err(self.answer_refused_chained_name(Some(base), written_name, scope, refusal))
     }
 
-    pub(in crate::analyzer) fn answer_for_a_refused_chained_name(
+    pub(in crate::analyzer) fn answer_refused_chained_name(
         &mut self,
         base: Option<&ast::Expr>,
         written_name: &str,
@@ -926,7 +922,7 @@ impl Analyzer<'_> {
         let Some(base) = base else {
             return refusal;
         };
-        if let Some(suggestion) = self.chained_name_hidden_in_the_base(base, written_name) {
+        if let Some(suggestion) = self.chained_name_hidden_in_base(base, written_name) {
             return with_suggestion(refusal, &suggestion);
         }
         match self.resolve_expr(base, scope) {
@@ -935,7 +931,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn suggest_parentheses_on_an_input_path(
+    pub(in crate::analyzer) fn suggest_parentheses_on_input_path(
         &self,
         path: &[&str],
         failure: Error,
@@ -972,7 +968,7 @@ impl Analyzer<'_> {
             }
             whole => whole,
         };
-        if !self.names_a_function(looked_up, spelling) {
+        if !self.names_function(looked_up, spelling) {
             return None;
         }
         let joined = |names: &[&str]| {
@@ -1005,8 +1001,8 @@ impl Analyzer<'_> {
         })
     }
 
-    fn names_a_function(&self, path: &[&str], spelling: Spelling) -> bool {
-        if spelling == Spelling::Chained && refuses_a_chained_call(path) {
+    fn names_function(&self, path: &[&str], spelling: Spelling) -> bool {
+        if spelling == Spelling::Chained && refuses_chained_call(path) {
             return false;
         }
         match path {
@@ -1043,7 +1039,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn argument_modifier_on_a_scalar_call(
+pub(in crate::analyzer) fn argument_modifier_on_scalar_call(
     modifiers: &ast::CallModifiers,
 ) -> Option<Error> {
     let ast::CallModifiers {
@@ -1080,7 +1076,7 @@ pub(in crate::analyzer) fn argument_modifier_on_a_scalar_call(
     ))
 }
 
-fn wrapper_is_not_a_function(name: &str, span: crate::Span) -> Option<Error> {
+fn wrapper_is_not_function(name: &str, span: crate::Span) -> Option<Error> {
     let lowered = ascii::lower(name);
     let lower = lowered.as_str();
     let (kind, argument) = match lower.strip_prefix("safe_").unwrap_or(lower) {

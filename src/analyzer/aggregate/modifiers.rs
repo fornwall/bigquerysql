@@ -112,7 +112,7 @@ impl Analyzer<'_> {
                     analyzer.resolve_expr(&item.expr, arg_scope)
                 }
             })?;
-            if multi_level && self.has_a_grouping_call() {
+            if multi_level && self.has_grouping_call() {
                 return Err(Error::invalid_clause_argument(
                     Some(order_by.span),
                     "GROUPING function not allowed in ORDER BY modifier of a multi-level aggregate.",

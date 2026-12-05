@@ -10,7 +10,7 @@ use crate::types::Type;
 use super::super::scope::{CorrelationScope, Lookup};
 use super::super::{Analyzer, NameList, NamedColumn, Scope};
 use super::operator::{WorkingTable, check_unambiguous};
-use super::{GRAPH_TABLE_PRODUCER, ambiguous_name, refuse_a_graph_insert};
+use super::{GRAPH_TABLE_PRODUCER, ambiguous_name, refuse_graph_insert};
 
 impl Analyzer<'_> {
     pub(super) fn with_active_property_graph<T>(
@@ -62,7 +62,7 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::GqlLinearOpsQuery,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        refuse_a_graph_insert(&query.ops)?;
+        refuse_graph_insert(&query.ops)?;
         let graph = self.graph_for_subquery(query.graph.as_ref())?;
         self.with_active_property_graph(graph.clone(), |analyzer| {
             let resolved = analyzer.resolve_graph_operator_list(
@@ -175,8 +175,8 @@ impl Analyzer<'_> {
                 .iter()
                 .filter(|column| column.name.eq_ignore_ascii_case(&name.name))
                 .collect();
-            let (column, name_came_from_the_query_text, is_correlated) = match &local[..] {
-                [only] => (&only.column, only.name_came_from_the_query_text, false),
+            let (column, name_is_written, is_correlated) = match &local[..] {
+                [only] => (&only.column, only.name_is_written, false),
                 [_, ..] => return Err(ambiguous_name(name.span, &name.name)),
                 [] => match self
                     .correlation
@@ -201,7 +201,7 @@ impl Analyzer<'_> {
                     }
                 },
             };
-            captures.push(if name_came_from_the_query_text {
+            captures.push(if name_is_written {
                 NamedColumn::explicit(name.name.as_str(), column.clone())
             } else {
                 NamedColumn::implicit(name.name.as_str(), column.clone())

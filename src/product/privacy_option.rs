@@ -151,7 +151,7 @@ fn is_a_contribution_bound(value: &r::Expr) -> bool {
     }
 }
 
-pub(crate) fn reads_a_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries: &[S]) -> bool {
+pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries: &[S]) -> bool {
     let mut stack = vec![scan];
     while let Some(scan) = stack.pop() {
         match scan {

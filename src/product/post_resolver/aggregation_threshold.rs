@@ -1,5 +1,5 @@
 use super::*;
-use crate::product::privacy_option::{reads_a_privacy_policy, refused_value, unset_option};
+use crate::product::privacy_option::{reads_privacy_policy, refused_value, unset_option};
 
 pub(super) fn aggregation_threshold_error(
     scan: &r::AggregationThresholdAggregateScan,
@@ -77,7 +77,7 @@ pub(super) fn privacy_policy_entries<'a>(
     let mut entries = Vec::new();
     for node in nodes {
         if let r::visit::Node::WithEntry(entry) = node
-            && reads_a_privacy_policy(&entry.subquery, &entries)
+            && reads_privacy_policy(&entry.subquery, &entries)
         {
             entries.push(entry.name.as_str());
         }

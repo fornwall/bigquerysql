@@ -26,7 +26,7 @@ impl Analyzer<'_> {
         if let Some(hoisted) = self.already_hoisted_call(span) {
             return Ok(hoisted);
         }
-        self.begin_a_match_recognize_aggregate_call();
+        self.begin_match_recognize_aggregate_call();
         let match_recognize_order = if function.orders_by_match_row_number() {
             Some(self.match_recognize_first_last_order(name, span)?)
         } else {
@@ -296,7 +296,7 @@ impl Analyzer<'_> {
             let predicate = self.in_aggregate_level(true, |analyzer| {
                 analyzer.resolve_expr(&having.expr, arg_scope)
             })?;
-            if self.has_a_grouping_call() {
+            if self.has_grouping_call() {
                 return Err(Error::invalid_clause_argument(Some(having.expr.span()),
                     "GROUPING function not allowed in HAVING modifier of a multi-level aggregate."));
             }
@@ -468,7 +468,7 @@ impl Analyzer<'_> {
         if let Some(hoisted) = self.already_hoisted_call(span) {
             return Ok(hoisted);
         }
-        self.begin_a_match_recognize_aggregate_call();
+        self.begin_match_recognize_aggregate_call();
         let no_modifiers = ast::CallModifiers::default();
         let modifiers = modifiers.unwrap_or(&no_modifiers);
         self.reject_threshold_aggregate_modifiers(modifiers, span)?;
@@ -736,7 +736,7 @@ impl Analyzer<'_> {
             alias,
             &call,
         );
-        self.note_a_hoisted_match_recognize_aggregate(span);
+        self.note_hoisted_match_recognize_aggregate(span);
         let agg = self
             .aggregation
             .as_mut()
@@ -933,13 +933,13 @@ fn differential_privacy_function(
         Some(DifferentialPrivacyVariant::Registered(variant)) => Ok(Some(variant)),
         Some(DifferentialPrivacyVariant::Unregistered) => Err(Error::name_not_found(
             Some(at),
-            an_unregistered_variant(function),
+            unregistered_variant(function),
         )),
         None => Ok(None),
     }
 }
 
-fn an_unregistered_variant(function: BuiltinFunction) -> String {
+fn unregistered_variant(function: BuiltinFunction) -> String {
     format!(
         "Function not found: `$differential_privacy_{}`",
         function.name()
@@ -951,7 +951,7 @@ pub fn is_an_unregistered_differential_privacy_function(sentence: &str) -> bool 
         matches!(
             differential_privacy_variant(function),
             Some(DifferentialPrivacyVariant::Unregistered)
-        ) && sentence == an_unregistered_variant(function)
+        ) && sentence == unregistered_variant(function)
     })
 }
 

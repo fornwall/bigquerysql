@@ -32,7 +32,7 @@ pub(crate) fn evaluate_kms_keys(
         .map(|entry| {
             let mut analyzer = Analyzer::new(catalog, src, &option_options);
             let option = analyzer
-                .resolve_a_request_option(entry, OptionSite::Table)
+                .resolve_request_option(entry, OptionSite::Table)
                 .map_err(|error| error.with_source(src))?;
             match crate::catalog::evaluated_request_option(catalog, &option)? {
                 value @ (r::Value::String(_) | r::Value::Null) => Ok(value),
@@ -46,20 +46,20 @@ pub(crate) fn evaluate_kms_keys(
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_a_request_option(
+    pub(super) fn resolve_request_option(
         &mut self,
         entry: &ast::OptionsEntry,
         site: OptionSite,
     ) -> Result<r::ResolvedOption> {
         let option = self
             .resolve_evaluated_option(entry, site)
-            .map_err(|error| a_request_option_refusal(error, entry, self.analyze_options))?;
+            .map_err(|error| request_option_refusal(error, entry, self.analyze_options))?;
         constant_value_set_before_analysis(&option, site)?;
         Ok(option)
     }
 }
 
-fn a_request_option_refusal(
+fn request_option_refusal(
     mut error: Error,
     entry: &ast::OptionsEntry,
     analyze_options: &AnalyzeOptions,
@@ -117,7 +117,7 @@ pub(crate) fn validate_kms_keys(values: &[r::Value]) -> Result<()> {
     ))
 }
 
-pub(crate) fn read_a_location_before_analysis(
+pub(crate) fn read_location_before_analysis(
     stmt: &ast::Statement,
     src: &str,
     catalog: &dyn Catalog,

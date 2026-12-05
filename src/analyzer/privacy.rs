@@ -203,12 +203,12 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(super) fn reads_a_privacy_policy(&self, scan: &r::Scan) -> bool {
-        self.reads_a_privacy_policy
-            && privacy_option::reads_a_privacy_policy(scan, &self.privacy_policy_entries)
+    pub(super) fn reads_privacy_policy(&self, scan: &r::Scan) -> bool {
+        self.reads_privacy_policy
+            && privacy_option::reads_privacy_policy(scan, &self.privacy_policy_entries)
     }
 
-    pub(super) fn note_a_privacy_option_refusal(
+    pub(super) fn note_privacy_option_refusal(
         &mut self,
         mode: PrivacyMode,
         select: &ast::Select,
@@ -218,7 +218,7 @@ impl Analyzer<'_> {
         if mode != PrivacyMode::DifferentialPrivacy {
             return;
         }
-        let refusal = if self.reads_a_privacy_policy(input) {
+        let refusal = if self.reads_privacy_policy(input) {
             options
                 .resolved
                 .iter()

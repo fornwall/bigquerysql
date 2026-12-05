@@ -134,7 +134,7 @@ impl Analyzer<'_> {
         let property_graph = explicit_graph.or_else(|| self.active_property_graph.clone());
 
         if let ast::GraphTableBody::Block(ops) = &query.body {
-            refuse_a_graph_insert(ops)?;
+            refuse_graph_insert(ops)?;
         }
         self.validate_graph_table_body_frontier(&query.body)?;
 
@@ -183,7 +183,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn refuse_a_graph_insert(ops: &ast::GqlOperatorList) -> Result<()> {
+fn refuse_graph_insert(ops: &ast::GqlOperatorList) -> Result<()> {
     if let Some(insert) = first_insert(ops) {
         return Err(Error::analysis_of(
             AnalysisKind::FeatureNotEnabled,
@@ -260,7 +260,7 @@ mod tests {
         assert_eq!(
             insert.upstream_string(),
             "ERROR: Graph INSERT is not supported [at 1:30]",
-            "`refuse_a_graph_insert` does not descend into an inline CALL subquery, so the \
+            "`refuse_graph_insert` does not descend into an inline CALL subquery, so the \
              INSERT arm of `resolve_graph_operator_list` is the only site this reaches and it \
              owes the same sentence, span and feature citation as the walk",
         );

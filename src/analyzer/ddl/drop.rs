@@ -6,7 +6,7 @@ use crate::product::drop::{DropTarget, drop_target, unsupported_target_type};
 use crate::resolved as r;
 use crate::types::Type;
 
-fn a_drop_target_the_service_lacks(kind: ast::SchemaObjectKind, span: Span) -> Result<()> {
+fn refuse_unsupported_drop_target(kind: ast::SchemaObjectKind, span: Span) -> Result<()> {
     match drop_target(kind) {
         DropTarget::Analyzed => Ok(()),
         DropTarget::UnsupportedTargetType => Err(Error::product_restriction(
@@ -30,25 +30,23 @@ impl Analyzer<'_> {
         let accepted = *resolved.ty() == Type::Timestamp
             || (*resolved.ty() == Type::String && matches!(resolved, r::Expr::Literal { .. }));
         if accepted {
-            return self.a_table_snapshot_read_as_a_timestamp(resolved, span);
+            return self.table_snapshot_as_timestamp(resolved, span);
         }
-        Err(
-            crate::analyzer::time_travel::a_snapshot_the_service_reads_for_its_type(
-                resolved.ty(),
-                span,
-            ),
-        )
+        Err(crate::analyzer::time_travel::snapshot_type_refusal(
+            resolved.ty(),
+            span,
+        ))
     }
 
     pub(in crate::analyzer) fn resolve_drop(
         &mut self,
         stmt: &ast::DropStatement,
     ) -> Result<r::Statement> {
-        a_drop_target_the_service_lacks(stmt.object_kind, stmt.span)?;
+        refuse_unsupported_drop_target(stmt.object_kind, stmt.span)?;
         if stmt.object_kind == ast::SchemaObjectKind::ExternalSchema {
-            crate::analyzer::namespace::a_dataset_namespace_the_service_cannot_place(
-                &identifier_vector(&stmt.name),
-            )?;
+            crate::analyzer::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(
+                &stmt.name,
+            ))?;
         }
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),
@@ -63,7 +61,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    pub(in crate::analyzer) fn resolve_drop_of_a_named_relation(
+    pub(in crate::analyzer) fn resolve_drop_relation(
         &mut self,
         stmt: &ast::DropObjectStatement,
     ) -> Result<r::Statement> {

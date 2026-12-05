@@ -138,7 +138,7 @@ impl Analyzer<'_> {
         }
 
         if let Some(sql) = sql_body {
-            fail_if_a_query_parameter_is_in_the_body(
+            reject_query_parameter_in_body(
                 ast::visit::Node::Expr(&sql.expression),
                 SQL_FUNCTION,
                 &stmt.declaration.name.to_sql(),
@@ -220,7 +220,7 @@ impl Analyzer<'_> {
             && create_scope != r::CreateScope::CreateTemp
             && checks_library_while_resolving(&language_string)
         {
-            self.refuse_a_mistyped_library(stmt.options.as_ref())?;
+            self.refuse_mistyped_library(stmt.options.as_ref())?;
             if code_literal.is_none() && language_string == JAVASCRIPT {
                 self.collected_rejections
                     .note(RejectionPriority::RoutineBody, EMPTY_DEFINITION_BODY);
@@ -370,7 +370,7 @@ impl Analyzer<'_> {
         };
 
         if let Some(query) = query {
-            fail_if_a_query_parameter_is_in_the_body(
+            reject_query_parameter_in_body(
                 ast::visit::Node::Query(query),
                 SQL_FUNCTION,
                 &stmt.declaration.name.to_sql(),
@@ -528,11 +528,7 @@ impl Analyzer<'_> {
         let procedure_body = match &stmt.body {
             None => String::new(),
             Some(body) => {
-                fail_if_a_query_parameter_is_in_the_body(
-                    body.as_node(),
-                    PROCEDURE,
-                    &stmt.name.to_sql(),
-                )?;
+                reject_query_parameter_in_body(body.as_node(), PROCEDURE, &stmt.name.to_sql())?;
                 crate::script::validate_procedure_body(stmt, body)?;
                 self.src[body.span.start..body.span.end].to_string()
             }
@@ -659,7 +655,7 @@ impl Analyzer<'_> {
                 ));
             }
             if kind == DeclarationKind::Procedure
-                && is_a_table_parameter(parameter)
+                && is_table_parameter(parameter)
                 && matches!(
                     parameter.mode,
                     ast::ProcedureParameterMode::Out | ast::ProcedureParameterMode::InOut
@@ -683,8 +679,8 @@ impl Analyzer<'_> {
                     format!("Duplicate argument name {}", name.name),
                 ));
             }
-            if is_a_table_parameter(parameter) {
-                if !kind.accepts_a_table_parameter() {
+            if is_table_parameter(parameter) {
+                if !kind.accepts_table_parameter() {
                     return Err(Error::invalid_clause(
                         Some(parameter.span),
                         "TABLE parameters are not allowed in CREATE FUNCTION statement",
@@ -898,7 +894,7 @@ impl Analyzer<'_> {
         let body = self.with_function_arguments(arguments, |analyzer| {
             analyzer.resolve_aggregate_function_body(SQL_FUNCTION_BODY, expr)
         })?;
-        if body.has_a_grouping_call {
+        if body.has_grouping_call {
             return Err(Error::invalid_clause(
                 Some(statement),
                 "GROUPING function is not supported in SQL function body.",
@@ -910,7 +906,7 @@ impl Analyzer<'_> {
                 "Function body with aggregate functions with ORDER BY not currently supported",
             ));
         }
-        if let Some(reference) = aggregate_argument_read_outside_an_aggregate(&body.expr) {
+        if let Some(reference) = aggregate_argument_outside_aggregate(&body.expr) {
             let (name, at) = reference;
             return Err(Error::invalid_clause(
                 at,
@@ -1103,7 +1099,7 @@ const SQL_FUNCTION_BODY: &str = "SQL function body";
 
 const NON_AGGREGATE_SQL_FUNCTION_BODY: &str = "SQL function body for non-AGGREGATE function";
 
-fn aggregate_argument_read_outside_an_aggregate(expr: &r::Expr) -> Option<(&str, Option<Span>)> {
+fn aggregate_argument_outside_aggregate(expr: &r::Expr) -> Option<(&str, Option<Span>)> {
     crate::resolved::visit::Node::Expr(expr)
         .descendants()
         .find_map(|node| match node {
@@ -1143,7 +1139,7 @@ impl DeclarationKind {
         }
     }
 
-    fn accepts_a_table_parameter(self) -> bool {
+    fn accepts_table_parameter(self) -> bool {
         matches!(
             self,
             DeclarationKind::TableFunction | DeclarationKind::Procedure
@@ -1183,7 +1179,7 @@ impl TvfSchemaSite {
     }
 }
 
-fn fail_if_a_query_parameter_is_in_the_body(
+fn reject_query_parameter_in_body(
     root: ast::visit::Node<'_>,
     routine: &str,
     name: &str,
@@ -1225,7 +1221,7 @@ fn required_column_not_returned(name: &str, at: Span) -> Error {
     )
 }
 
-fn is_a_table_parameter(parameter: &ast::FunctionParameter) -> bool {
+fn is_table_parameter(parameter: &ast::FunctionParameter) -> bool {
     match &parameter.ty {
         ast::FunctionParameterType::Table(_) => true,
         ast::FunctionParameterType::Templated(templated) => {

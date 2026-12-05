@@ -126,7 +126,7 @@ impl EnclosingQuery {
 pub(super) struct AggregateFunctionBody {
     pub(super) aggregate_expression_list: Vec<r::ComputedColumn>,
     pub(super) has_a_pre_aggregate_column: bool,
-    pub(super) has_a_grouping_call: bool,
+    pub(super) has_grouping_call: bool,
     pub(super) expr: r::Expr,
 }
 
@@ -227,8 +227,8 @@ impl Aggregation {
             .map(|(_, column)| column)
     }
 
-    fn reads_an_aggregate(&self, expr: &r::Expr) -> bool {
-        reads_a_column(expr, &|id| {
+    fn reads_aggregate(&self, expr: &r::Expr) -> bool {
+        reads_column(expr, &|id| {
             self.aggregate_list.iter().any(|cc| cc.column.id == id)
                 || self
                     .grouping_call_list
@@ -402,11 +402,11 @@ impl Aggregation {
         (*source, merged)
     }
 
-    fn grouping_call_without_a_group_by(&self) -> Option<Span> {
+    fn grouping_call_without_group_by(&self) -> Option<Span> {
         let column = self
             .aggregate_list
             .iter()
-            .find(|computed| is_a_grouping_call(&computed.expr))?;
+            .find(|computed| is_grouping_call(&computed.expr))?;
         let at = self
             .resolved_calls
             .iter()
@@ -417,7 +417,7 @@ impl Aggregation {
     }
 
     fn into_scan(mut self, input: r::Scan) -> Result<r::Scan> {
-        if let Some(at) = self.grouping_call_without_a_group_by() {
+        if let Some(at) = self.grouping_call_without_group_by() {
             return Err(Error::invalid_clause_argument(
                 Some(at),
                 GROUPING_NEEDS_A_GROUP_BY_KEY,
@@ -514,7 +514,7 @@ impl Analyzer<'_> {
                 .as_mut()
                 .expect("only a begun aggregation has grouping keys to record");
             aggregation.grouped.push((column.id, column.clone()));
-            if let Some(source) = source.filter(|source| !reads_a_correlated_column(source)) {
+            if let Some(source) = source.filter(|source| !reads_correlated_column(source)) {
                 aggregation.record_grouped_path_once(&source, column.clone());
             }
         }
@@ -526,7 +526,7 @@ impl Analyzer<'_> {
             .is_some_and(Aggregation::aggregates)
     }
 
-    fn has_a_grouping_call(&self) -> bool {
+    fn has_grouping_call(&self) -> bool {
         self.aggregation
             .as_ref()
             .is_some_and(|agg| !agg.grouping_call_list.is_empty())
@@ -574,7 +574,7 @@ impl Analyzer<'_> {
         }
     }
 
-    fn resolve_in_a_fresh_aggregation(
+    fn resolve_in_fresh_aggregation(
         &mut self,
         clause: &'static str,
         output: AggregationOutput,
@@ -601,7 +601,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<(r::Expr, Vec<r::ComputedColumn>)> {
         let (resolved, pivot_state) =
-            self.resolve_in_a_fresh_aggregation("PIVOT", AggregationOutput::Pivot, ast_expr, scope);
+            self.resolve_in_fresh_aggregation("PIVOT", AggregationOutput::Pivot, ast_expr, scope);
         let resolved = resolved?;
 
         let Aggregation {
@@ -620,7 +620,7 @@ impl Analyzer<'_> {
             ) => {
                 reference.id == column.id
                     && expr.as_aggregate_call().is_some()
-                    && !is_a_grouping_call(expr)
+                    && !is_grouping_call(expr)
             }
             _ => false,
         };
@@ -660,7 +660,7 @@ impl Analyzer<'_> {
         clause: &'static str,
         ast_expr: &ast::Expr,
     ) -> Result<AggregateFunctionBody> {
-        let (resolved, state) = self.resolve_in_a_fresh_aggregation(
+        let (resolved, state) = self.resolve_in_fresh_aggregation(
             clause,
             AggregationOutput::Sql,
             ast_expr,
@@ -679,14 +679,14 @@ impl Analyzer<'_> {
             group_by_list.is_empty(),
             "a function body has no GROUP BY clause to fill grouping keys from"
         );
-        let has_a_grouping_call = !grouping_call_list.is_empty()
+        let has_grouping_call = !grouping_call_list.is_empty()
             || aggregate_list
                 .iter()
-                .any(|computed| is_a_grouping_call(&computed.expr));
+                .any(|computed| is_grouping_call(&computed.expr));
         Ok(AggregateFunctionBody {
             aggregate_expression_list: aggregate_list,
             has_a_pre_aggregate_column: !pre_aggregate_list.is_empty(),
-            has_a_grouping_call,
+            has_grouping_call,
             expr,
         })
     }
@@ -739,7 +739,7 @@ fn validate_aggregate_and_analytic_support(
     Ok(())
 }
 
-fn reads_a_correlated_column(expr: &r::Expr) -> bool {
+fn reads_correlated_column(expr: &r::Expr) -> bool {
     use crate::resolved::visit::{Node, Visitable as _};
     expr.descendants().any(|node| {
         matches!(
@@ -752,41 +752,37 @@ fn reads_a_correlated_column(expr: &r::Expr) -> bool {
     })
 }
 
-fn reads_a_column(expr: &r::Expr, produced: &dyn Fn(usize) -> bool) -> bool {
+fn reads_column(expr: &r::Expr, produced: &dyn Fn(usize) -> bool) -> bool {
     match expr {
         r::Expr::ColumnRef { column, .. } => produced(column.id),
         r::Expr::CatalogColumnRef { .. } | r::Expr::ArgumentRef { .. } => false,
         r::Expr::FunctionCall { args, .. } | r::Expr::MakeStruct { fields: args, .. } => {
-            args.iter().any(|a| reads_a_column(a, produced))
+            args.iter().any(|a| reads_column(a, produced))
         }
         r::Expr::ArrayAggregate(array) => {
-            reads_a_column(&array.array, produced)
+            reads_column(&array.array, produced)
                 || array
                     .pre_aggregate_computed_column_list
                     .iter()
-                    .any(|cc| reads_a_column(&cc.expr, produced))
-                || reads_a_column(&array.aggregate, produced)
+                    .any(|cc| reads_column(&cc.expr, produced))
+                || reads_column(&array.aggregate, produced)
         }
-        r::Expr::AggregateFunctionCall(call) => {
-            call.args.iter().any(|a| reads_a_column(a, produced))
-        }
-        r::Expr::AnalyticFunctionCall(call) => {
-            call.args.iter().any(|a| reads_a_column(a, produced))
-        }
+        r::Expr::AggregateFunctionCall(call) => call.args.iter().any(|a| reads_column(a, produced)),
+        r::Expr::AnalyticFunctionCall(call) => call.args.iter().any(|a| reads_column(a, produced)),
         r::Expr::MakeProto { fields, .. } => fields
             .iter()
-            .any(|field| reads_a_column(&field.expr, produced)),
+            .any(|field| reads_column(&field.expr, produced)),
         r::Expr::Cast { expr, .. }
         | r::Expr::GetStructField { expr, .. }
         | r::Expr::GetProtoField { expr, .. }
-        | r::Expr::GetJsonField { expr, .. } => reads_a_column(expr, produced),
-        r::Expr::GraphGetElementProperty(property) => reads_a_column(&property.expr, produced),
+        | r::Expr::GetJsonField { expr, .. } => reads_column(expr, produced),
+        r::Expr::GraphGetElementProperty(property) => reads_column(&property.expr, produced),
         r::Expr::WithExpr(with_expr) => {
             with_expr
                 .assignment_list
                 .iter()
-                .any(|assignment| reads_a_column(&assignment.expr, produced))
-                || reads_a_column(&with_expr.expr, produced)
+                .any(|assignment| reads_column(&assignment.expr, produced))
+                || reads_column(&with_expr.expr, produced)
         }
         r::Expr::Literal { .. }
         | r::Expr::Parameter { .. }
@@ -795,7 +791,7 @@ fn reads_a_column(expr: &r::Expr, produced: &dyn Fn(usize) -> bool) -> bool {
         r::Expr::SubqueryExpr(s) => s
             .in_expr
             .as_deref()
-            .is_some_and(|e| reads_a_column(e, produced)),
+            .is_some_and(|e| reads_column(e, produced)),
     }
 }
 
@@ -843,7 +839,7 @@ pub(super) fn null_handling_modifier(
     }
 }
 
-fn is_a_grouping_call(expr: &r::Expr) -> bool {
+fn is_grouping_call(expr: &r::Expr) -> bool {
     matches!(
         expr.as_aggregate_call().map(|call| &call.function),
         Some(crate::Function::Builtin(BuiltinFunction::Grouping))

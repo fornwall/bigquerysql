@@ -42,12 +42,12 @@ impl Analyzer<'_> {
         match &tp.base {
             ast::TablePathBase::Unnest(unnest) => Some(ArraySource::Unnest(unnest)),
             ast::TablePathBase::Path(path) => self
-                .path_starts_from_a_preceding_scan(path, scope)
+                .path_starts_from_preceding_scan(path, scope)
                 .then_some(ArraySource::FieldPath(path)),
         }
     }
 
-    pub(super) fn path_starts_from_a_preceding_scan(
+    pub(super) fn path_starts_from_preceding_scan(
         &self,
         path: &ast::PathExpression,
         scope: &Scope,
@@ -117,7 +117,7 @@ impl Analyzer<'_> {
                 })?
             }
             ArraySource::FieldPath(path) => {
-                reject_an_array_path_whose_head_cannot_start_one(path, outer_scope)?;
+                reject_array_path_with_invalid_head(path, outer_scope)?;
                 self.in_context(ExprContext::clause(FROM_CLAUSE), |analyzer| {
                     analyzer.resolve_path(path, outer_scope)
                 })?
@@ -268,10 +268,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_an_array_path_whose_head_cannot_start_one(
-    path: &ast::PathExpression,
-    scope: &Scope,
-) -> Result<()> {
+fn reject_array_path_with_invalid_head(path: &ast::PathExpression, scope: &Scope) -> Result<()> {
     let head = &path.names[0].name;
     if scope.range_var(head).is_some() {
         return Ok(());

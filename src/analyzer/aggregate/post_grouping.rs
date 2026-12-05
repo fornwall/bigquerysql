@@ -22,9 +22,9 @@ impl Analyzer<'_> {
         let has_aggregation = self
             .aggregation
             .as_ref()
-            .is_some_and(|agg| agg.reads_an_aggregate(expr))
-            || reads_a_column(expr, &|id| self.analytic.computes_from_aggregate(id));
-        (has_aggregation, self.reads_an_analytic(expr))
+            .is_some_and(|agg| agg.reads_aggregate(expr))
+            || reads_column(expr, &|id| self.analytic.computes_from_aggregate(id));
+        (has_aggregation, self.reads_analytic(expr))
     }
 
     pub(in crate::analyzer) fn validate_column_for_aggregate_or_analytic_support(
@@ -60,8 +60,8 @@ impl Analyzer<'_> {
         )
     }
 
-    pub(in crate::analyzer) fn reads_an_analytic(&self, expr: &r::Expr) -> bool {
-        reads_a_column(expr, &|id| {
+    pub(in crate::analyzer) fn reads_analytic(&self, expr: &r::Expr) -> bool {
+        reads_column(expr, &|id| {
             self.analytic.computes(id)
                 || self
                     .select_projects

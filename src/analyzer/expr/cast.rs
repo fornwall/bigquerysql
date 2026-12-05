@@ -26,7 +26,7 @@ enum Folding {
     Abandoned,
 }
 
-fn a_format_string_is_defined_from(from: &Type, target: &Type) -> bool {
+fn format_is_defined(from: &Type, target: &Type) -> bool {
     matches!(
         (from, target),
         (
@@ -102,7 +102,7 @@ impl Analyzer<'_> {
         target: &Type,
         scope: &Scope,
     ) -> Result<r::CastFormat> {
-        if !a_format_string_is_defined_from(from, target) {
+        if !format_is_defined(from, target) {
             return Err(Error::invalid_clause(
                 Some(clause.span),
                 format!(
@@ -209,7 +209,7 @@ impl Analyzer<'_> {
             );
         }
         if format.is_none() {
-            match self.fold_cast_of_a_literal(&inner, written, &from, &target, is_safe)? {
+            match self.fold_literal_cast(&inner, written, &from, &target, is_safe)? {
                 Some(Folding::To(value)) => return Ok(Cast::To(explicit_lit(value, target))),
                 Some(Folding::Abandoned) => return Ok(Cast::FoldAbandoned(inner, None)),
                 None => {}
@@ -227,7 +227,7 @@ impl Analyzer<'_> {
         }))
     }
 
-    fn fold_cast_of_a_literal(
+    fn fold_literal_cast(
         &mut self,
         inner: &r::Expr,
         written: &ast::Expr,
@@ -290,7 +290,7 @@ impl Analyzer<'_> {
                  different field count was already refused by `explicit_cast_allowed`",
             );
             match self.cast_resolved_operand(
-                explicit_where_the_type_already_agrees(field, &target_field.ty),
+                explicit_where_type_agrees(field, &target_field.ty),
                 written,
                 target_field.ty.clone(),
                 is_safe,
@@ -314,7 +314,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn explicit_where_the_type_already_agrees(e: r::Expr, target: &Type) -> r::Expr {
+fn explicit_where_type_agrees(e: r::Expr, target: &Type) -> r::Expr {
     match e {
         r::Expr::Literal {
             value,

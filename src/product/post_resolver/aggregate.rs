@@ -4,7 +4,7 @@ use super::aggregation_threshold::{
 };
 use super::null_order::{AGGREGATE_SITE, first_offending_key};
 use super::*;
-use crate::product::privacy_option::reads_a_privacy_policy;
+use crate::product::privacy_option::reads_privacy_policy;
 
 fn safe_error_name(written_alias: r::WrittenAlias, function: &crate::Function) -> Cow<'_, str> {
     if matches!(function, crate::Function::Builtin(builtin) if builtin.safe_error_uses_qualified_name())
@@ -103,7 +103,7 @@ pub(super) fn aggregate_call_restrictions(
         let entries = policy_entries.get_or_insert_with(|| {
             privacy_policy_entries(nodes.through_called_bodies().map(|(node, _)| node))
         });
-        reads_a_privacy_policy(input, entries)
+        reads_privacy_policy(input, entries)
     };
     for (node, called_body) in nodes.through_called_bodies() {
         if !called_body

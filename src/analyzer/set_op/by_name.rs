@@ -285,7 +285,7 @@ pub(super) fn final_column_names_from_branches(
                     ),
                 ));
             }
-            if branch.repeats_an_earlier_name(column_index) {
+            if branch.repeats_earlier_name(column_index) {
                 return Err(Error::duplicate_name(
                     at,
                     format!(
@@ -410,7 +410,7 @@ fn final_column_names_from_list(
             if !listed.contains(&CaseInsensitiveName(&nc.name)) {
                 continue;
             }
-            if branch.repeats_an_earlier_name(column_index) {
+            if branch.repeats_earlier_name(column_index) {
                 return Err(Error::duplicate_name(
                     Some(written.branch_span(index)),
                     format!(

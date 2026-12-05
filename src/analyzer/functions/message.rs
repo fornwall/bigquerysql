@@ -337,7 +337,7 @@ pub(super) fn no_matching_signature(
             message
         }
         NoMatch::FirstAgainstTheRest(headline) => {
-            first_against_the_rest(qualifier, headline.unwrap_or(&sql_name), args)
+            first_against_rest(qualifier, headline.unwrap_or(&sql_name), args)
         }
         NoMatch::InlineOverAnArray(headline) => {
             let name = headline.unwrap_or(&sql_name);
@@ -417,7 +417,7 @@ fn interval_call(qualifier: &str, sql_name: &str, args: &[r::Expr], interval_at:
     )
 }
 
-fn first_against_the_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
+fn first_against_rest(qualifier: &str, name: &str, args: &[r::Expr]) -> String {
     let Some((lhs, rest)) = args.split_first() else {
         return no_matching_call(qualifier, name, args, "", String::new);
     };

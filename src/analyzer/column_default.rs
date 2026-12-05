@@ -39,7 +39,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::ColumnDefaultValue> {
         let written = expr.unparenthesized().span();
-        let resolved = self.while_resolving_a_column_default_expression(|analyzer| {
+        let resolved = self.while_resolving_column_default(|analyzer| {
             analyzer.in_context(ExprContext::clause(CLAUSE), |analyzer| {
                 analyzer.resolve_expr(expr, scope)
             })
@@ -66,7 +66,7 @@ impl Analyzer<'_> {
         })
     }
 
-    fn while_resolving_a_column_default_expression<T>(
+    fn while_resolving_column_default<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {

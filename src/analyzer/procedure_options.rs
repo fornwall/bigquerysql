@@ -54,8 +54,8 @@ impl Analyzer<'_> {
 
     fn resolve_strict_mode(&mut self, value: &ast::Expr) -> Result<r::Expr> {
         if let Some(refusal) = self
-            .a_strict_mode_parameter(value)
-            .or_else(|| the_first_call_or_parameter(value))
+            .strict_mode_parameter_refusal(value)
+            .or_else(|| first_call_or_parameter(value))
         {
             return Err(refusal);
         }
@@ -78,7 +78,7 @@ impl Analyzer<'_> {
             AnalysisKind::ProductRestriction,
             &|expected, found| expected_type_failed_to_set(expected, found, STRICT_MODE),
         )?;
-        if reads_a_subquery(&resolved) {
+        if reads_subquery(&resolved) {
             return Err(Error::product_restriction(
                 None,
                 format!(
@@ -90,7 +90,7 @@ impl Analyzer<'_> {
         Ok(resolved)
     }
 
-    fn a_strict_mode_parameter(&self, value: &ast::Expr) -> Option<Error> {
+    fn strict_mode_parameter_refusal(&self, value: &ast::Expr) -> Option<Error> {
         ast::visit::Node::Expr(value)
             .descendants()
             .find_map(|node| match node.as_expr()? {
@@ -124,7 +124,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_procedure_option_value(&mut self, value: &ast::Expr) -> Result<r::Expr> {
-        if let Some(refusal) = the_first_call_or_parameter(value) {
+        if let Some(refusal) = first_call_or_parameter(value) {
             return Err(refusal);
         }
         match value {
@@ -155,7 +155,7 @@ impl Analyzer<'_> {
                 ));
             };
             if declared.name == STRICT_MODE {
-                refuse_a_strict_mode_spelled_otherwise(entry, &option.value, statement)?;
+                refuse_misspelled_strict_mode(entry, &option.value, statement)?;
                 continue;
             }
             option.value = self
@@ -166,8 +166,8 @@ impl Analyzer<'_> {
                     declared,
                     OptionSite::Procedure,
                 )
-                .map_err(as_a_script_step_restriction)?;
-            if reads_a_subquery(&option.value) {
+                .map_err(as_script_step_restriction)?;
+            if reads_subquery(&option.value) {
                 return Err(Error::script_step_restriction(
                     Some(statement),
                     format!(
@@ -197,7 +197,7 @@ impl Analyzer<'_> {
             {
                 continue;
             }
-            return Err(a_spark_option_refusal(
+            return Err(spark_option_refusal(
                 name,
                 &option.value,
                 statement,
@@ -212,14 +212,14 @@ const DESCRIPTION: &str = "description";
 
 const PROCEDURE_OPTIONS: &str = "procedure OPTIONS";
 
-fn as_a_script_step_restriction(mut error: Error) -> Error {
+fn as_script_step_restriction(mut error: Error) -> Error {
     if let Error::Analysis { kind, .. } = &mut error {
         *kind = AnalysisKind::ScriptStepRestriction;
     }
     error
 }
 
-fn a_spark_option_refusal(name: &str, value: &r::Expr, statement: Span, runs_sql: bool) -> Error {
+fn spark_option_refusal(name: &str, value: &r::Expr, statement: Span, runs_sql: bool) -> Error {
     let written = match value {
         r::Expr::Literal {
             value: r::Value::String(written),
@@ -238,7 +238,7 @@ fn a_spark_option_refusal(name: &str, value: &r::Expr, statement: Span, runs_sql
     }
 }
 
-fn refuse_a_strict_mode_spelled_otherwise(
+fn refuse_misspelled_strict_mode(
     entry: &ast::OptionsEntry,
     value: &r::Expr,
     statement: Span,
@@ -273,7 +273,7 @@ fn may_be_literal(value: &ast::Expr) -> bool {
     if matches!(value, ast::Expr::NullLiteral { .. }) {
         return false;
     }
-    is_a_literal(value)
+    is_literal_value(value)
         || matches!(
             value,
             ast::Expr::Path(_)
@@ -284,13 +284,13 @@ fn may_be_literal(value: &ast::Expr) -> bool {
         )
 }
 
-fn reads_a_subquery(value: &r::Expr) -> bool {
+fn reads_subquery(value: &r::Expr) -> bool {
     r::visit::Node::Expr(value)
         .descendants()
         .any(|node| matches!(node.as_expr(), Some(r::Expr::SubqueryExpr(_))))
 }
 
-fn the_first_call_or_parameter(value: &ast::Expr) -> Option<Error> {
+fn first_call_or_parameter(value: &ast::Expr) -> Option<Error> {
     for node in ast::visit::Node::Expr(value).descendants() {
         let Some(expr) = node.as_expr() else {
             continue;
@@ -305,7 +305,7 @@ fn the_first_call_or_parameter(value: &ast::Expr) -> Option<Error> {
             }
             _ if calls_nothing(expr) => {}
             _ => {
-                return Some(match the_first_missing_function(value) {
+                return Some(match first_missing_function(value) {
                     Missing::Function(name, span) => Error::product_restriction(
                         Some(span),
                         format!("Function not found: {name}"),
@@ -323,7 +323,7 @@ fn the_first_call_or_parameter(value: &ast::Expr) -> Option<Error> {
 }
 
 fn calls_nothing(expr: &ast::Expr) -> bool {
-    is_a_literal(expr)
+    is_literal_value(expr)
         || matches!(
             expr,
             ast::Expr::Path(_)
@@ -344,9 +344,9 @@ enum Missing {
     Unmodelled,
 }
 
-fn the_first_missing_function(value: &ast::Expr) -> Missing {
+fn first_missing_function(value: &ast::Expr) -> Missing {
     match value {
-        ast::Expr::Parenthesized { inner, .. } => the_first_missing_function(inner),
+        ast::Expr::Parenthesized { inner, .. } => first_missing_function(inner),
         ast::Expr::FunctionCall {
             name,
             chained_base: None,
@@ -380,7 +380,7 @@ fn the_first_missing_function(value: &ast::Expr) -> Missing {
             crate::BuiltinFunction::InternalConcatOp.name(),
             *span,
         ),
-        _ if is_a_literal(value) => Missing::Nothing,
+        _ if is_literal_value(value) => Missing::Nothing,
         _ => Missing::Unmodelled,
     }
 }
@@ -391,7 +391,7 @@ fn operands_then<'a>(
     span: Span,
 ) -> Missing {
     for operand in operands {
-        match the_first_missing_function(operand) {
+        match first_missing_function(operand) {
             Missing::Nothing => {}
             found => return found,
         }
@@ -399,7 +399,7 @@ fn operands_then<'a>(
     Missing::Function(to_identifier_literal(operator), span)
 }
 
-fn is_a_literal(value: &ast::Expr) -> bool {
+fn is_literal_value(value: &ast::Expr) -> bool {
     match value {
         ast::Expr::Unary {
             op: ast::UnaryOp::Minus,

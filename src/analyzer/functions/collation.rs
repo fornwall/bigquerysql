@@ -64,13 +64,13 @@ impl CollationRendering {
         }
     }
 
-    const fn collapses_an_unspecified_subtree(self) -> bool {
+    const fn collapses_unspecified_subtree(self) -> bool {
         matches!(self, Self::AnnotationMap)
     }
 }
 
 fn render_collation(collation: &Collation, rendering: CollationRendering) -> String {
-    if rendering.collapses_an_unspecified_subtree() && !collation.is_specified() {
+    if rendering.collapses_unspecified_subtree() && !collation.is_specified() {
         return "_".to_string();
     }
     match collation {

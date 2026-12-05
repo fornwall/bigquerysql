@@ -43,7 +43,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
     let e = match (e, target) {
         (r::Expr::MakeStruct { fields, ty }, Type::Struct(target_fields)) => {
             if fields.len() != target_fields.len() {
-                return Err(a_struct_coercion_needs_equal_field_counts(&ty, target));
+                return Err(struct_field_count_mismatch(&ty, target));
             }
             let mut coerced: Vec<r::Expr> = Vec::with_capacity(fields.len());
             for (index, (field, target_field)) in
@@ -142,7 +142,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
             (r::Value::Float64(v), Type::Numeric | Type::BigNumeric)
                 if !has_explicit_type && *e.ty() == Type::Float64 =>
             {
-                decimal_of_a_written_float(&e, *v, *float_literal_id, target, env)?
+                decimal_of_written_float(&e, *v, *float_literal_id, target, env)?
             }
             _ if !has_explicit_type && is_float_literal_coercion(e.ty(), target) => {
                 return Err(unported_float32_literal_coercion());
@@ -194,7 +194,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal_with_collation(
     Ok(r::Expr::collated_cast(expr, target.clone(), collation))
 }
 
-fn decimal_of_a_written_float(
+fn decimal_of_written_float(
     e: &r::Expr,
     value: f64,
     float_literal_id: r::FloatLiteralId,
@@ -203,10 +203,10 @@ fn decimal_of_a_written_float(
 ) -> Result<r::Value> {
     if let Some(spelling) = env.float_literal_spelling(float_literal_id) {
         return fold_float_image_to_decimal(&spelling, target)
-            .ok_or_else(|| no_decimal_value_for_the_written_image(&spelling, target));
+            .ok_or_else(|| no_decimal_value_for_image(&spelling, target));
     }
     folded_cast_value(e, target, env, || {
-        no_decimal_value_for_the_written_image(&crate::encoding::double::render(value), target)
+        no_decimal_value_for_image(&crate::encoding::double::render(value), target)
     })
 }
 
@@ -223,7 +223,7 @@ pub(in crate::analyzer) fn folded_cast_value(
     }
 }
 
-fn a_struct_coercion_needs_equal_field_counts(from: &Type, to: &Type) -> Error {
+fn struct_field_count_mismatch(from: &Type, to: &Type) -> Error {
     Error::unsupported(format!(
         "coercing {from} to {to} field by field (upstream RET_CHECKs the two field counts before \
          it casts any field, and the service answers `No matching signature` rather than dropping \
@@ -287,7 +287,7 @@ pub(in crate::analyzer) fn unported_float32_literal_coercion() -> Error {
     )
 }
 
-fn no_decimal_value_for_the_written_image(image: &str, target: &Type) -> Error {
+fn no_decimal_value_for_image(image: &str, target: &Type) -> Error {
     Error::unsupported(format!(
         "the literal {image} has no {target} value; the service answers `Invalid {target} value: \
          {image}` with no position, GoogleSQL raising it as an evaluation error \

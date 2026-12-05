@@ -266,10 +266,10 @@ pub(in crate::analyzer) fn is_literal_only_coercion(from: &Type, to: &Type) -> b
             to,
             Type::Date | Type::Timestamp | Type::Time | Type::Datetime | Type::Uuid | Type::Enum(_)
         ))
-        || (matches!(from, Type::Int32 | Type::Int64) && an_integer_reaches(to))
+        || (matches!(from, Type::Int32 | Type::Int64) && integer_coerces_to(to))
 }
 
-fn an_integer_reaches(to: &Type) -> bool {
+fn integer_coerces_to(to: &Type) -> bool {
     match to {
         Type::Enum(enum_type) => !enum_type.is_opaque(),
         _ => false,
@@ -282,7 +282,7 @@ pub(in crate::analyzer) fn is_float_literal_coercion(from: &Type, to: &Type) -> 
 
 pub(in crate::analyzer) fn is_narrowing_literal_coercion(from: &Type, to: &Type) -> bool {
     use Type::{Float32, Int32, Int64, Uint32, Uint64};
-    (matches!(from, Int32 | Int64 | Uint32 | Uint64) && an_integer_reaches(to))
+    (matches!(from, Int32 | Int64 | Uint32 | Uint64) && integer_coerces_to(to))
         || matches!(
             (from, to),
             (Int32, Uint32 | Uint64 | Float32)

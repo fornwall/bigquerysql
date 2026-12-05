@@ -90,7 +90,7 @@ impl Analyzer<'_> {
 
         let insert_column_list = insert_columns(stmt, path, &table_scan, &names)?;
 
-        self.note_an_unsupported_insert_surface(stmt);
+        self.note_unsupported_insert_surface(stmt);
         let insert_mode = match stmt.insert_mode {
             ast::InsertMode::Default => r::InsertMode::OrError,
             ast::InsertMode::Ignore => r::InsertMode::OrIgnore,
@@ -267,7 +267,7 @@ impl Analyzer<'_> {
             ));
         };
         let where_expr = self.resolve_dml_predicate(where_ast, &scope, "WHERE clause")?;
-        self.note_an_unsupported_dml_surface("DELETE", stmt.assert_rows_modified.is_some());
+        self.note_unsupported_dml_surface("DELETE", stmt.assert_rows_modified.is_some());
         let assert_rows_modified = self.resolve_assert_rows_modified(&stmt.assert_rows_modified)?;
         reject_returning(&stmt.returning)?;
 
@@ -334,7 +334,7 @@ impl Analyzer<'_> {
             ));
         };
         let where_expr = self.resolve_dml_predicate(where_ast, &update_scope, "UPDATE scope")?;
-        self.note_an_unsupported_dml_surface("UPDATE", stmt.assert_rows_modified.is_some());
+        self.note_unsupported_dml_surface("UPDATE", stmt.assert_rows_modified.is_some());
         let assert_rows_modified = self.resolve_assert_rows_modified(&stmt.assert_rows_modified)?;
         reject_returning(&stmt.returning)?;
 
@@ -742,7 +742,7 @@ impl Analyzer<'_> {
         )?))
     }
 
-    fn note_an_unsupported_insert_surface(&mut self, stmt: &ast::InsertStatement) {
+    fn note_unsupported_insert_surface(&mut self, stmt: &ast::InsertStatement) {
         let sentence = match stmt.insert_mode {
             ast::InsertMode::Ignore | ast::InsertMode::Replace | ast::InsertMode::Update => {
                 "Unsupported INSERT statement mode."
@@ -756,7 +756,7 @@ impl Analyzer<'_> {
             .note(RejectionPriority::DmlSurface, sentence);
     }
 
-    fn note_an_unsupported_dml_surface(&mut self, statement: &str, assert_rows_modified: bool) {
+    fn note_unsupported_dml_surface(&mut self, statement: &str, assert_rows_modified: bool) {
         if !assert_rows_modified {
             return;
         }

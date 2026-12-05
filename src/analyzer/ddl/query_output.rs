@@ -15,16 +15,12 @@ pub(in crate::analyzer) const CREATE_AS_PRODUCER: &str = "$create_as";
 
 const CREATE_AS_CAST_PRODUCER: &str = "$create_as_cast";
 
-fn declares_the_querys_type(nc: &NamedColumn, definition: &r::ColumnDefinition) -> bool {
+fn declares_query_type(nc: &NamedColumn, definition: &r::ColumnDefinition) -> bool {
     nc.column.ty.equals(&definition.ty)
 }
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn note_a_ddl_value_table(
-        &mut self,
-        object: &str,
-        is_value_table: bool,
-    ) {
+    pub(in crate::analyzer) fn note_ddl_value_table(&mut self, object: &str, is_value_table: bool) {
         if !is_value_table {
             return;
         }
@@ -239,7 +235,7 @@ impl Analyzer<'_> {
         if namelist
             .iter()
             .zip(definitions)
-            .all(|(nc, definition)| declares_the_querys_type(nc, definition))
+            .all(|(nc, definition)| declares_query_type(nc, definition))
         {
             return Ok((scan, namelist.iter().map(|nc| nc.column.clone()).collect()));
         }

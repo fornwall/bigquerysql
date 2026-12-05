@@ -170,7 +170,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn reject_nested_grouping(&self, span: Span) -> Result<()> {
-        if self.has_a_grouping_call() {
+        if self.has_grouping_call() {
             return Err(Error::invalid_clause_argument(
                 Some(span),
                 "Multi-level aggregate function does not support GROUPING as a nested aggregate function.",

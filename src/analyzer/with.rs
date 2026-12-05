@@ -250,7 +250,7 @@ impl Analyzer<'_> {
                     unavailable: false,
                 });
             }
-            if self.reads_a_privacy_policy(&scan) {
+            if self.reads_privacy_policy(&scan) {
                 self.privacy_policy_entries.push(unique_alias.clone());
             }
             entries.push(r::WithEntry {

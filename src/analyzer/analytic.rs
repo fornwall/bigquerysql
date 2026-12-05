@@ -443,16 +443,14 @@ impl Analyzer<'_> {
                     safe_qualifier,
                     call_span,
                 );
-                return Err(self.answer_for_a_refused_chained_name(base, simple, scope, not_found));
+                return Err(self.answer_refused_chained_name(base, simple, scope, not_found));
             }
             Some(_) => {}
             None => {
                 if let Some(unported) = builtin.filter(|function| !function.is_resolvable()) {
                     let not_found =
                         super::functions::unresolvable_builtin_not_found(unported, call_span);
-                    return Err(
-                        self.answer_for_a_refused_chained_name(base, last, scope, not_found)
-                    );
+                    return Err(self.answer_refused_chained_name(base, last, scope, not_found));
                 }
                 if builtin.is_none() {
                     let not_found = Error::name_not_found(
@@ -460,9 +458,9 @@ impl Analyzer<'_> {
                         format!("Function not found: {}", path.to_sql()),
                     );
                     return Err(if base.is_some() {
-                        self.answer_for_a_refused_chained_name(base, last, scope, not_found)
+                        self.answer_refused_chained_name(base, last, scope, not_found)
                     } else {
-                        self.suggest_parentheses_on_an_input_path(&written, not_found)
+                        self.suggest_parentheses_on_input_path(&written, not_found)
                     });
                 }
             }

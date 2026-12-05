@@ -114,7 +114,7 @@ impl Analyzer<'_> {
                     .any(|c| c.name.eq_ignore_ascii_case(&name.name))
             });
         if !kept_as_it_stands {
-            self.note_a_refused_altered_field_name(the_first_reserved_field_name(
+            self.note_refused_altered_field_name(the_first_reserved_field_name(
                 &column_definition.name,
                 &column_definition.ty,
             ));
@@ -125,7 +125,7 @@ impl Analyzer<'_> {
         })))
     }
 
-    pub(super) fn note_a_refused_altered_field_name(&mut self, refusal: Option<String>) {
+    pub(super) fn note_refused_altered_field_name(&mut self, refusal: Option<String>) {
         if let Some(sentence) = refusal {
             self.collected_rejections
                 .note(RejectionPriority::AlteredFieldName, sentence);
@@ -137,13 +137,13 @@ impl Analyzer<'_> {
         action: &'a ast::AlterColumnAction,
         alter: &mut AlterObjectActions<'a>,
     ) -> Result<r::AlterAction> {
-        alter.refuse_a_column_action_the_object_or_bigquery_lacks(action)?;
+        alter.refuse_unsupported_column_action(action)?;
         alter.table_or_none()?;
         let is_if_exists = action.is_if_exists;
         let column = action.name.name.clone();
         match &action.kind {
             ast::AlterColumnKind::SetOptions(options) => {
-                alter.refuse_a_missing_or_pseudo_column(action, |name| {
+                alter.refuse_missing_or_pseudo_column(action, |name| {
                     format!("ALTER COLUMN SET OPTIONS not supported for pseudo-column {name}")
                 })?;
                 let site = match alter.object {
@@ -157,7 +157,7 @@ impl Analyzer<'_> {
                 })
             }
             ast::AlterColumnKind::DropNotNull => {
-                alter.refuse_a_missing_or_pseudo_column(action, |name| {
+                alter.refuse_missing_or_pseudo_column(action, |name| {
                     format!("ALTER COLUMN DROP NOT NULL not supported for pseudo-column {name}")
                 })?;
                 Ok(r::AlterAction::AlterColumnDropNotNull {
@@ -166,7 +166,7 @@ impl Analyzer<'_> {
                 })
             }
             ast::AlterColumnKind::DropDefault => {
-                alter.refuse_a_missing_or_pseudo_column(action, |name| {
+                alter.refuse_missing_or_pseudo_column(action, |name| {
                     format!("ALTER COLUMN DROP DEFAULT is not supported for pseudo-column {name}")
                 })?;
                 Ok(r::AlterAction::AlterColumnDropDefault {
@@ -181,7 +181,7 @@ impl Analyzer<'_> {
                 self.resolve_alter_column_set_default(action, expr, alter)
             }
             ast::AlterColumnKind::DropGenerated => {
-                alter.refuse_a_missing_or_pseudo_column(action, |name| {
+                alter.refuse_missing_or_pseudo_column(action, |name| {
                     format!("ALTER COLUMN DROP GENERATED is not supported for pseudo-column {name}")
                 })?;
                 Ok(r::AlterAction::AlterColumnDropGenerated {
@@ -191,7 +191,7 @@ impl Analyzer<'_> {
             }
             ast::AlterColumnKind::SetGenerated(_) => {
                 unreachable!(
-                    "`refuse_a_table_column_action_bigquery_lacks` answered it outright above, \
+                    "`refuse_unsupported_table_column_action` answered it outright above, \
                      citing the feature row that says BigQuery lacks it"
                 )
             }
@@ -204,7 +204,7 @@ impl Analyzer<'_> {
         expr: &ast::Expr,
         alter: &AlterObjectActions<'_>,
     ) -> Result<r::AlterAction> {
-        alter.refuse_a_missing_or_pseudo_column(action, |name| {
+        alter.refuse_missing_or_pseudo_column(action, |name| {
             format!("ALTER COLUMN SET DEFAULT is not supported for pseudo-column {name}")
         })?;
         let table = alter.table_or_none()?;
@@ -249,7 +249,7 @@ impl Analyzer<'_> {
             .columns()
             .iter()
             .find(|c| c.name.eq_ignore_ascii_case(&action.name.name));
-        alter.refuse_a_missing_or_pseudo_column_named(
+        alter.refuse_missing_or_pseudo_column_named(
             &action.name,
             action.is_if_exists,
             |name| column_not_found(action.span, name),
@@ -379,7 +379,7 @@ impl<'a> AlterObjectActions<'a> {
                 ),
             ));
         }
-        self.refuse_a_missing_or_pseudo_column_named(
+        self.refuse_missing_or_pseudo_column_named(
             name,
             is_if_exists,
             |missing| column_not_found(name.span, missing),
@@ -431,7 +431,7 @@ impl<'a> AlterObjectActions<'a> {
                     ),
                 ));
             } else {
-                self.refuse_a_missing_or_pseudo_column_named(
+                self.refuse_missing_or_pseudo_column_named(
                     name,
                     is_if_exists,
                     |missing| {

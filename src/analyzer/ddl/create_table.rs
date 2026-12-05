@@ -1,6 +1,6 @@
 use super::columns::{resolve_default_collation, written_columns};
 use super::derived_source::{
-    DerivedFrom, reject_a_column_list_beside, reject_conflicting_derived_sources,
+    DerivedFrom, reject_column_list_beside, reject_conflicting_derived_sources,
 };
 use super::keys::ColumnIndex;
 use super::query_output::{
@@ -31,9 +31,9 @@ impl Analyzer<'_> {
         } else {
             WrittenStatement::CreateTable
         };
-        self.a_created_table_name_the_request_cannot_hold(stmt)?;
+        self.refuse_created_table_name_outside_request(stmt)?;
 
-        let derived_snapshot = self.a_derived_source_snapshot_bigquery_evaluates_first(stmt)?;
+        let derived_snapshot = self.derived_source_snapshot(stmt)?;
         reject_conflicting_derived_sources(stmt)?;
         let CreateTableParts {
             base,
@@ -71,7 +71,7 @@ impl Analyzer<'_> {
                 output_column_list,
                 is_value_table,
             }) => {
-                self.note_a_ddl_value_table("TABLE", is_value_table);
+                self.note_ddl_value_table("TABLE", is_value_table);
                 Ok(r::Statement::CreateTableAsSelect(
                     r::CreateTableAsSelectStmt {
                         hint_list: Vec::new(),
@@ -92,11 +92,11 @@ impl Analyzer<'_> {
                 if (stmt.clone_from.is_some() || stmt.copy_from.is_some())
                     && stmt.scope != ast::CreateScope::Temporary
                 {
-                    self.a_target_name_the_catalog_refuses(&stmt.name)?;
+                    self.refuse_catalog_rejected_target_name(&stmt.name)?;
                 }
                 if let Some(source) = &stmt.clone_from {
-                    reject_a_column_list_beside(DerivedFrom::Clone, stmt, &base)?;
-                    self.note_a_partition_filtered_source(
+                    reject_column_list_beside(DerivedFrom::Clone, stmt, &base)?;
+                    self.note_partition_filtered_source(
                         DerivedFrom::Clone,
                         source.where_clause.as_ref(),
                     );
@@ -106,8 +106,8 @@ impl Analyzer<'_> {
                         source.where_clause.as_ref(),
                     )?));
                 } else if let Some(source) = &stmt.copy_from {
-                    reject_a_column_list_beside(DerivedFrom::Copy, stmt, &base)?;
-                    self.note_a_partition_filtered_source(
+                    reject_column_list_beside(DerivedFrom::Copy, stmt, &base)?;
+                    self.note_partition_filtered_source(
                         DerivedFrom::Copy,
                         source.where_clause.as_ref(),
                     );
@@ -202,12 +202,9 @@ impl Analyzer<'_> {
             ));
         }
         let source = &stmt.clone_from;
-        let snapshot = self.a_source_snapshot_bigquery_evaluates_first(
-            &source.path,
-            source.for_system_time.as_ref(),
-        )?;
-        self.a_target_name_the_catalog_refuses(&stmt.name)?;
-        self.note_a_partition_filtered_source(DerivedFrom::Clone, source.where_clause.as_ref());
+        let snapshot = self.source_snapshot(&source.path, source.for_system_time.as_ref())?;
+        self.refuse_catalog_rejected_target_name(&stmt.name)?;
+        self.note_partition_filtered_source(DerivedFrom::Clone, source.where_clause.as_ref());
         let clone_from = self.resolve_clone_or_copy_source(
             &source.path,
             source.for_system_time.as_ref().zip(snapshot),
@@ -420,7 +417,7 @@ impl Analyzer<'_> {
                 r::ColumnDefinition {
                     name: column.name().to_owned(),
                     ty: column.ty().clone(),
-                    annotations: annotations_of_a_copied_collation(&resolved.collation),
+                    annotations: annotations_of_copied_collation(&resolved.collation),
                     column: resolved,
                     default_value: None,
                 }
@@ -481,11 +478,11 @@ impl Analyzer<'_> {
         })
     }
 
-    fn a_created_table_name_the_request_cannot_hold(
+    fn refuse_created_table_name_outside_request(
         &self,
         stmt: &ast::CreateTableStatement,
     ) -> Result<()> {
-        a_malformed_created_table_name(stmt)?;
+        refuse_malformed_created_table_name(stmt)?;
         if stmt.scope != ast::CreateScope::Temporary {
             if places_a_table_in_the_session_dataset(&stmt.name) {
                 return Err(Error::invalid_clause(
@@ -504,7 +501,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn a_malformed_created_table_name(
+pub(in crate::analyzer) fn refuse_malformed_created_table_name(
     stmt: &ast::CreateTableStatement,
 ) -> Result<()> {
     if names_nothing(&stmt.name) {
@@ -522,7 +519,7 @@ pub(in crate::analyzer) fn a_malformed_created_table_name(
     Ok(())
 }
 
-fn annotations_of_a_copied_collation(collation: &Collation) -> Option<r::ColumnAnnotations> {
+fn annotations_of_copied_collation(collation: &Collation) -> Option<r::ColumnAnnotations> {
     let name = collation.scalar_name()?;
     Some(r::ColumnAnnotations {
         collation_name: CollationName::written(name),

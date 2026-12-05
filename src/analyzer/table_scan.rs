@@ -30,7 +30,7 @@ impl Analyzer<'_> {
             }
             ast::TablePathBase::Path(path) => path,
         };
-        if self.path_starts_from_a_preceding_scan(path, &outer) {
+        if self.path_starts_from_preceding_scan(path, &outer) {
             return self.resolve_array_scan(tp, array::ArraySource::FieldPath(path), None, &outer);
         }
         let hints = self.resolve_hint(tp.hint.as_deref())?;
@@ -91,7 +91,7 @@ impl Analyzer<'_> {
                 )
             } else {
                 let (mut scan, names) = self.scan_table(path, alias)?;
-                self.read_the_view_named(path, &*scan.table)?;
+                self.read_view_body(path, &*scan.table)?;
                 scan.for_system_time_expr = for_system_time_expr;
                 (
                     r::Scan::Table(Box::new(scan)),
@@ -111,7 +111,7 @@ impl Analyzer<'_> {
         &self,
         path: &ast::PathExpression,
     ) -> Result<Arc<dyn crate::catalog::Table>> {
-        self.refuse_a_table_left_out_of_the_prefetch(path)?;
+        self.refuse_table_left_out_of_prefetch(path)?;
         let names = name_strs(path);
         let owned = match self.templated_function_project {
             Some(project) => Some(
@@ -224,7 +224,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::TableScan, TableNames)> {
         let table = self.find_table(path)?;
         self.reads_a_stored_body |= table.kind() == Some(crate::catalog::TableKind::View);
-        self.reads_a_privacy_policy |= table.anonymization_user_id_column_name_path().is_some();
+        self.reads_privacy_policy |= table.anonymization_user_id_column_name_path().is_some();
 
         let table_name: Arc<str> = table.name().into();
         let columns: Vec<r::ResolvedColumn> = table

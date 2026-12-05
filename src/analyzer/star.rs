@@ -62,7 +62,7 @@ impl<'a> StarReplacements<'a> {
                     field_idx: idx,
                     field_expr_is_positional: false,
                 },
-                name_came_from_the_query_text: false,
+                name_is_written: false,
                 dot_star_source: None,
             });
         }
@@ -211,7 +211,7 @@ impl Analyzer<'_> {
                 span,
                 name: Arc::clone(&nc.name),
                 resolved: self.column_ref(&nc.column),
-                name_came_from_the_query_text: nc.name_came_from_the_query_text,
+                name_is_written: nc.name_is_written,
                 dot_star_source: None,
             });
         }
@@ -285,7 +285,7 @@ impl Analyzer<'_> {
                 ..form.expr_context()
             };
             let resolved = self.in_context(context, |a| a.resolve_expr(&item.expr, scope))?;
-            if self.reads_an_analytic(&resolved) {
+            if self.reads_analytic(&resolved) {
                 return Err(Error::invalid_clause(
                     Some(item.expr.span()),
                     "Cannot use analytic functions inside SELECT * REPLACE",

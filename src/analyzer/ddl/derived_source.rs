@@ -5,7 +5,7 @@ use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 
 impl Analyzer<'_> {
-    pub(super) fn note_a_partition_filtered_source(
+    pub(super) fn note_partition_filtered_source(
         &mut self,
         derived_from: DerivedFrom,
         where_clause: Option<&ast::WhereClause>,
@@ -33,7 +33,7 @@ impl Analyzer<'_> {
         )
     }
 
-    pub(super) fn a_derived_source_snapshot_bigquery_evaluates_first(
+    pub(super) fn derived_source_snapshot(
         &mut self,
         stmt: &ast::CreateTableStatement,
     ) -> Result<Option<r::Expr>> {
@@ -42,10 +42,10 @@ impl Analyzer<'_> {
             (None, Some(copy)) => (&copy.path, copy.for_system_time.as_ref()),
             (None, None) => return Ok(None),
         };
-        self.a_source_snapshot_bigquery_evaluates_first(path, for_system_time)
+        self.source_snapshot(path, for_system_time)
     }
 
-    pub(super) fn a_source_snapshot_bigquery_evaluates_first(
+    pub(super) fn source_snapshot(
         &mut self,
         path: &ast::PathExpression,
         for_system_time: Option<&ast::ForVersionClause>,
@@ -54,7 +54,7 @@ impl Analyzer<'_> {
             return Ok(None);
         };
         let resolved = self.resolve_ddl_snapshot_expression(for_system_time)?;
-        self.read_a_table_snapshot_before_its_type(
+        self.read_table_snapshot_before_type(
             path,
             &resolved,
             crate::catalog::SnapshotReading::TimeAndTable,
@@ -69,10 +69,10 @@ impl Analyzer<'_> {
         where_clause: Option<&ast::WhereClause>,
     ) -> Result<r::Scan> {
         let (mut table_scan, scope) = self.scan_table_operand(path, None)?;
-        self.read_the_view_named(path, &*table_scan.table)?;
+        self.read_view_body(path, &*table_scan.table)?;
         if let Some((for_system_time, resolved)) = snapshot {
             table_scan.for_system_time_expr = Some(Box::new(
-                self.a_table_snapshot_read_as_a_timestamp(resolved, for_system_time.expr.span())?,
+                self.table_snapshot_as_timestamp(resolved, for_system_time.expr.span())?,
             ));
         }
         let scan = r::Scan::Table(Box::new(table_scan));
@@ -86,7 +86,7 @@ impl Analyzer<'_> {
         Ok(wrap_in_filter(scan, predicate))
     }
 
-    pub(super) fn a_target_name_the_catalog_refuses(
+    pub(super) fn refuse_catalog_rejected_target_name(
         &self,
         name: &ast::PathExpression,
     ) -> Result<()> {
@@ -152,7 +152,7 @@ pub(super) fn reject_conflicting_derived_sources(stmt: &ast::CreateTableStatemen
     Ok(())
 }
 
-pub(super) fn reject_a_column_list_beside(
+pub(super) fn reject_column_list_beside(
     derived: DerivedFrom,
     stmt: &ast::CreateTableStatement,
     base: &r::CreateTableBase,

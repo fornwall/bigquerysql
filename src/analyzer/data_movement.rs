@@ -1,6 +1,6 @@
 use super::Analyzer;
 use super::ddl::{CreateTableAst, CreateTableParts, identifier_vector};
-use super::hint_or_option::an_option_name_the_site_refuses_unpositioned;
+use super::hint_or_option::refuse_unpositioned_option_names;
 use super::{WrittenStatement, output_columns};
 use crate::ast;
 use crate::error::{Error, Result};
@@ -41,9 +41,9 @@ impl Analyzer<'_> {
             .iter()
             .filter(|entry| entry.name.name.eq_ignore_ascii_case(EXPORT_DATA_URI))
         {
-            self.resolve_a_request_option(entry, OptionSite::ExportData)?;
+            self.resolve_request_option(entry, OptionSite::ExportData)?;
         }
-        the_connection_the_movement_refuses(Movement::ExportData, stmt.with_connection.as_ref())?;
+        refuse_movement_connection(Movement::ExportData, stmt.with_connection.as_ref())?;
         if !is_written(entries, EXPORT_DATA_URI) {
             return Err(Error::product_restriction(
                 None,
@@ -76,8 +76,8 @@ impl Analyzer<'_> {
         stmt: &ast::ExportModelStatement,
     ) -> Result<r::Statement> {
         let entries = written_options(stmt.options.as_ref());
-        an_option_name_the_site_refuses_unpositioned(Some(OptionSite::ExportModel), entries)?;
-        the_connection_the_movement_refuses(Movement::ExportModel, stmt.with_connection.as_ref())?;
+        refuse_unpositioned_option_names(Some(OptionSite::ExportModel), entries)?;
+        refuse_movement_connection(Movement::ExportModel, stmt.with_connection.as_ref())?;
         let option_list =
             self.resolve_options_list(stmt.options.as_ref(), Some(OptionSite::ExportModel))?;
         self.find_model(&stmt.name)?;
@@ -92,10 +92,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::ExportMetadataStatement,
     ) -> Result<r::Statement> {
-        the_connection_the_movement_refuses(
-            Movement::ExportMetadata,
-            stmt.with_connection.as_ref(),
-        )?;
+        refuse_movement_connection(Movement::ExportMetadata, stmt.with_connection.as_ref())?;
         self.scan_table(&stmt.name, None)?;
         Err(Error::product_restriction(
             None,
@@ -107,17 +104,14 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::AuxLoadDataStatement,
     ) -> Result<r::Statement> {
-        the_connection_the_movement_refuses(Movement::LoadData, stmt.with_connection.as_ref())?;
+        refuse_movement_connection(Movement::LoadData, stmt.with_connection.as_ref())?;
         let from_files = &stmt.from_files.options.entries;
-        an_option_name_the_site_refuses_unpositioned(
-            Some(OptionSite::LoadDataFromFiles),
-            from_files,
-        )?;
+        refuse_unpositioned_option_names(Some(OptionSite::LoadDataFromFiles), from_files)?;
         let from_files_option_list = from_files
             .iter()
-            .map(|entry| self.resolve_a_request_option(entry, OptionSite::LoadDataFromFiles))
+            .map(|entry| self.resolve_request_option(entry, OptionSite::LoadDataFromFiles))
             .collect::<Result<Vec<_>>>()?;
-        an_iceberg_table_option_load_data_refuses(written_options(stmt.options.as_ref()))?;
+        refuse_load_data_iceberg_option(written_options(stmt.options.as_ref()))?;
         if stmt.is_temp_table
             && self.analyze_options.temporary_table_holder()
                 == crate::service::session::TemporaryTableHolder::NoneForALoneStatement
@@ -135,7 +129,7 @@ impl Analyzer<'_> {
         if !is_written(from_files, LOAD_DATA_URIS) {
             return Err(Error::product_restriction(None, LOAD_DATA_URIS_ARE_MISSING));
         }
-        a_load_data_clause_the_fork_does_not_model(stmt)?;
+        refuse_unmodeled_load_data_clause(stmt)?;
 
         let CreateTableParts {
             base,
@@ -178,7 +172,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn the_connection_the_movement_refuses(
+fn refuse_movement_connection(
     movement: Movement,
     clause: Option<&ast::WithConnectionClause>,
 ) -> Result<()> {
@@ -188,7 +182,7 @@ fn the_connection_the_movement_refuses(
     }
 }
 
-fn a_load_data_clause_the_fork_does_not_model(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
+fn refuse_unmodeled_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
     if let Some(partitions) = &stmt.partitions {
         return Err(Error::unsupported(format!(
             "the {} clause of {} (the service accepts it -- the statement answers what the \
@@ -214,7 +208,7 @@ fn a_load_data_clause_the_fork_does_not_model(stmt: &ast::AuxLoadDataStatement) 
     Ok(())
 }
 
-fn an_iceberg_table_option_load_data_refuses(entries: &[ast::OptionsEntry]) -> Result<()> {
+fn refuse_load_data_iceberg_option(entries: &[ast::OptionsEntry]) -> Result<()> {
     if entries
         .iter()
         .any(|entry| names_an_iceberg_table_option(&entry.name.name))

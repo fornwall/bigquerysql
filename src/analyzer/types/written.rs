@@ -71,7 +71,7 @@ impl TypeUse<'_> {
         }
     }
 
-    fn at_the_variable(&self, mut error: Error) -> Error {
+    fn at_variable(&self, mut error: Error) -> Error {
         if let (TypeUse::Variable(variable), Error::Analysis { span, .. }) = (self, &mut error) {
             *span = Some(*variable);
         }
@@ -85,7 +85,7 @@ impl TypeUse<'_> {
         match self {
             TypeUse::Standalone | TypeUse::Variable(_) => {
                 crate::analyzer::type_parameters::resolve(parameters, ty)
-                    .map_err(|error| self.at_the_variable(error))
+                    .map_err(|error| self.at_variable(error))
             }
             TypeUse::Cast(parameter_restriction) => {
                 let resolved = crate::analyzer::type_parameters::resolve(parameters, ty)?;
@@ -260,7 +260,7 @@ fn resolve_written_type(
             ));
         }
         ast::TypeKind::Simple(path) => resolve_type_path(path, t.span, catalog, use_.names())
-            .map_err(|error| use_.at_the_variable(error))?,
+            .map_err(|error| use_.at_variable(error))?,
         ast::TypeKind::Map { .. } | ast::TypeKind::Function { .. } => {
             return Err(Error::unsupported(
                 "templated type (`ARRAY<…>` / `STRUCT<…>` / …)",

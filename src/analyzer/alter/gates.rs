@@ -36,10 +36,7 @@ impl AlterObjectActions<'_> {
         ))
     }
 
-    pub(super) fn refuse_a_drop_bigquery_fails_internally(
-        &self,
-        actions: &[r::AlterAction],
-    ) -> Result<()> {
+    pub(super) fn refuse_internally_failing_drop(&self, actions: &[r::AlterAction]) -> Result<()> {
         let drops_a_constraint = actions.iter().any(|action| {
             matches!(
                 action,
@@ -63,7 +60,7 @@ impl AlterObjectActions<'_> {
         Ok(())
     }
 
-    pub(super) fn refuse_an_action_a_view_lacks(&self, action: &ast::AlterAction) -> Result<()> {
+    pub(super) fn refuse_action_views_lack(&self, action: &ast::AlterAction) -> Result<()> {
         if let Some(error) = view_action_refusal(action) {
             return Err(error);
         }
@@ -75,18 +72,14 @@ impl AlterObjectActions<'_> {
                     written_alter_action(action)
                 ),
             )),
-            ast::AlterAction::AlterColumn(column) => {
-                self.refuse_a_column_action_the_object_or_bigquery_lacks(column)
-            }
+            ast::AlterAction::AlterColumn(column) => self.refuse_unsupported_column_action(column),
             ast::AlterAction::AddColumn(_)
             | ast::AlterAction::DropColumn { .. }
             | ast::AlterAction::RenameColumn { .. }
             | ast::AlterAction::RenameTo { .. }
             | ast::AlterAction::SetCollate { .. }
             | ast::AlterAction::Rebuild { .. }
-            | ast::AlterAction::SetAs { .. } => {
-                Err(self.the_fork_and_upstream_word_the_gate_differently(action))
-            }
+            | ast::AlterAction::SetAs { .. } => Err(self.differently_worded_gate(action)),
             ast::AlterAction::SetOptions { .. }
             | ast::AlterAction::AddConstraint { .. }
             | ast::AlterAction::DropConstraint { .. }
@@ -104,20 +97,14 @@ impl AlterObjectActions<'_> {
         }
     }
 
-    pub(super) fn refuse_an_action_only_a_table_has(
-        &self,
-        action: &ast::AlterAction,
-    ) -> Result<()> {
+    pub(super) fn refuse_table_only_action(&self, action: &ast::AlterAction) -> Result<()> {
         match self.object {
             r::AlterObject::Table => Ok(()),
-            _ => Err(self.the_fork_and_upstream_word_the_gate_differently(action)),
+            _ => Err(self.differently_worded_gate(action)),
         }
     }
 
-    pub(super) fn refuse_an_action_only_a_model_lacks(
-        &self,
-        action: &ast::AlterAction,
-    ) -> Result<()> {
+    pub(super) fn refuse_action_models_lack(&self, action: &ast::AlterAction) -> Result<()> {
         match self.object {
             r::AlterObject::Model => Err(Error::invalid_clause(
                 Some(action.span()),
@@ -130,13 +117,13 @@ impl AlterObjectActions<'_> {
         }
     }
 
-    pub(super) fn refuse_a_column_action_the_object_or_bigquery_lacks(
+    pub(super) fn refuse_unsupported_column_action(
         &self,
         action: &ast::AlterColumnAction,
     ) -> Result<()> {
         match (self.object, &action.kind) {
             (r::AlterObject::Table, kind) => {
-                refuse_a_table_column_action_bigquery_lacks(kind, action.span)
+                refuse_unsupported_table_column_action(kind, action.span)
             }
             (r::AlterObject::View, ast::AlterColumnKind::SetOptions(_)) => Ok(()),
             (r::AlterObject::MaterializedView, ast::AlterColumnKind::SetOptions(_)) => {
@@ -145,24 +132,18 @@ impl AlterObjectActions<'_> {
                     "ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS",
                 ))
             }
-            _ => Err(a_gate_upstream_and_real_bigquery_word_differently(
+            _ => Err(bigquery_worded_gate(
                 self.object,
                 written_alter_column_action(&action.kind),
             )),
         }
     }
 
-    pub(super) fn the_fork_and_upstream_word_the_gate_differently(
-        &self,
-        action: &ast::AlterAction,
-    ) -> Error {
-        a_gate_upstream_and_real_bigquery_word_differently(
-            self.object,
-            &written_alter_action(action),
-        )
+    pub(super) fn differently_worded_gate(&self, action: &ast::AlterAction) -> Error {
+        bigquery_worded_gate(self.object, &written_alter_action(action))
     }
 
-    pub(super) fn refuse_a_rename_column_beside_another_action(
+    pub(super) fn refuse_rename_column_beside_other_action(
         &mut self,
         action: &ast::AlterAction,
     ) -> Result<()> {
@@ -192,12 +173,12 @@ impl AlterObjectActions<'_> {
         Ok(())
     }
 
-    pub(super) fn refuse_a_missing_or_pseudo_column(
+    pub(super) fn refuse_missing_or_pseudo_column(
         &self,
         action: &ast::AlterColumnAction,
         pseudo_column_refusal: impl FnOnce(&str) -> String,
     ) -> Result<()> {
-        self.refuse_a_missing_or_pseudo_column_named(
+        self.refuse_missing_or_pseudo_column_named(
             &action.name,
             action.is_if_exists,
             |name| column_not_found(action.name.span, name),
@@ -205,7 +186,7 @@ impl AlterObjectActions<'_> {
         )
     }
 
-    pub(super) fn refuse_a_missing_or_pseudo_column_named(
+    pub(super) fn refuse_missing_or_pseudo_column_named(
         &self,
         name: &ast::Identifier,
         is_if_exists: bool,
@@ -230,10 +211,7 @@ impl AlterObjectActions<'_> {
     }
 }
 
-fn a_gate_upstream_and_real_bigquery_word_differently(
-    object: r::AlterObject,
-    written: &str,
-) -> Error {
+fn bigquery_worded_gate(object: r::AlterObject, written: &str) -> Error {
     let object = object.written();
     Error::unsupported(format!(
         "`ALTER {object} ... {written}` (upstream refuses it as `ALTER {object} does not support \
@@ -242,10 +220,7 @@ fn a_gate_upstream_and_real_bigquery_word_differently(
     ))
 }
 
-fn refuse_a_table_column_action_bigquery_lacks(
-    kind: &ast::AlterColumnKind,
-    span: Span,
-) -> Result<()> {
+fn refuse_unsupported_table_column_action(kind: &ast::AlterColumnKind, span: Span) -> Result<()> {
     match kind {
         ast::AlterColumnKind::SetGenerated(_) => Err(Error::feature_not_enabled(
             Some(span),

@@ -6,7 +6,7 @@ use crate::product::ddl_option::OptionSite;
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
 
-fn a_generated_column() -> Error {
+fn generated_column_refusal() -> Error {
     Error::unsupported("generated columns")
 }
 
@@ -17,7 +17,7 @@ enum ColumnResolutionPass {
     Generated,
 }
 
-fn pass_a_written_column_belongs_to(column: &ast::ColumnDefinition) -> ColumnResolutionPass {
+fn resolution_pass_of(column: &ast::ColumnDefinition) -> ColumnResolutionPass {
     match column.schema.info.as_deref() {
         None => ColumnResolutionPass::Plain,
         Some(ast::ColumnInfo::Default(_)) => ColumnResolutionPass::Default,
@@ -52,7 +52,7 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            if pass_a_written_column_belongs_to(column) == ColumnResolutionPass::Plain {
+            if resolution_pass_of(column) == ColumnResolutionPass::Plain {
                 resolved[at] = Some(self.resolve_column_definition(
                     column,
                     table_name,
@@ -66,7 +66,7 @@ impl Analyzer<'_> {
             ColumnResolutionPass::Generated,
         ] {
             for (at, column) in columns.iter().enumerate() {
-                if pass_a_written_column_belongs_to(column) == pass {
+                if resolution_pass_of(column) == pass {
                     resolved[at] = Some(self.resolve_column_definition(
                         column,
                         table_name,
@@ -94,7 +94,7 @@ impl Analyzer<'_> {
         option_site: OptionSite,
     ) -> Result<r::ColumnDefinition> {
         let written_default = match column.schema.info.as_deref() {
-            Some(ast::ColumnInfo::Generated(_)) => return Err(a_generated_column()),
+            Some(ast::ColumnInfo::Generated(_)) => return Err(generated_column_refusal()),
             Some(ast::ColumnInfo::Default(expr)) => Some(expr),
             None => None,
         };

@@ -95,7 +95,7 @@ impl ColumnRange {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn note_a_measures_column_access(
+    pub(super) fn note_measures_column_access(
         &mut self,
         pattern_variable: Option<&str>,
         column: &r::ResolvedColumn,
@@ -210,10 +210,10 @@ impl Analyzer<'_> {
             ));
         }
         if *distinct {
-            return Err(super::functions::distinct_on_a_non_aggregate(simple, *span));
+            return Err(super::functions::distinct_on_non_aggregate(simple, *span));
         }
         if let Some(modifiers) = modifiers.as_deref()
-            && let Some(err) = super::expr::argument_modifier_on_a_scalar_call(modifiers)
+            && let Some(err) = super::expr::argument_modifier_on_scalar_call(modifiers)
         {
             return Err(err);
         }
@@ -381,7 +381,7 @@ impl Analyzer<'_> {
         Ok(Some(r::Expr::local_column_ref(column)))
     }
 
-    pub(super) fn refuse_an_enclosing_range_variable(
+    pub(super) fn refuse_enclosing_range_variable(
         &self,
         range_var: &RangeVariable,
         at: Span,
@@ -404,7 +404,7 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(super) fn an_unreachable_pattern_variable(&self, at: Span) -> Error {
+    pub(super) fn unreachable_pattern_variable(&self, at: Span) -> Error {
         match &self.match_recognize_subquery {
             Some(subquery) if self.match_recognize.is_none() => {
                 if subquery.refuses_correlated_access {
@@ -422,7 +422,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn leave_match_recognize_for_a_subquery(&mut self) -> EnclosingMatchRecognize {
+    pub(super) fn leave_match_recognize_for_subquery(&mut self) -> EnclosingMatchRecognize {
         let state = self.match_recognize.take();
         let subquery = self.match_recognize_subquery.clone();
         let mut pushed_a_refusal = false;
@@ -456,7 +456,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn begin_a_match_recognize_aggregate_call(&mut self) {
+    pub(super) fn begin_match_recognize_aggregate_call(&mut self) {
         if let Some(state) = self.match_recognize.as_mut()
             && state.aggregate_depth == 0
         {
@@ -489,7 +489,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn note_a_hoisted_match_recognize_aggregate(&mut self, span: Span) {
+    pub(super) fn note_hoisted_match_recognize_aggregate(&mut self, span: Span) {
         let Some(state) = self.match_recognize.as_mut() else {
             return;
         };
@@ -685,12 +685,12 @@ impl Analyzer<'_> {
             subquery: self.match_recognize_subquery.take(),
             pushed_a_refusal: false,
         };
-        let resolved = self.resolve_match_recognize_under_its_own_state(input, input_scope, clause);
+        let resolved = self.resolve_match_recognize_in_own_state(input, input_scope, clause);
         self.reenter_match_recognize(enclosing);
         resolved
     }
 
-    fn resolve_match_recognize_under_its_own_state(
+    fn resolve_match_recognize_in_own_state(
         &mut self,
         input: r::Scan,
         input_scope: Scope,

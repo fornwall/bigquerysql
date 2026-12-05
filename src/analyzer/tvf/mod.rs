@@ -517,7 +517,7 @@ impl Analyzer<'_> {
                     (scan, names)
                 } else {
                     let (scan, table_names) = self.scan_table(path, None)?;
-                    self.read_the_view_named(path, &*scan.table)?;
+                    self.read_view_body(path, &*scan.table)?;
                     (r::Scan::Table(Box::new(scan)), table_names.columns)
                 }
             }
@@ -533,7 +533,7 @@ impl Analyzer<'_> {
         matches: &[RelationColumnMatch],
     ) {
         let provided = provided_relation_columns(resolution);
-        if !relation_argument_needs_a_projection(provided, required, matches) {
+        if !relation_argument_needs_projection(provided, required, matches) {
             return;
         }
         let sources: Vec<(Arc<str>, r::ResolvedColumn, Option<Type>)> = matches
@@ -583,7 +583,7 @@ fn invalid_tvf_sentence_because(name: &str, reason: &str) -> String {
     format!("{}\n{reason}", invalid_tvf_sentence(name))
 }
 
-fn pipe_call_without_a_table_argument(
+fn pipe_call_without_table_argument(
     tvf: &ast::Tvf,
     sql_name: &str,
     signature: &TableValuedFunctionSignature,
@@ -627,7 +627,7 @@ fn pipe_input_slot(
     };
     let supported = signature_text(sql_name, signature, true);
     let Some(table) = signature.first_relation_argument() else {
-        return Err(pipe_call_without_a_table_argument(tvf, sql_name, signature));
+        return Err(pipe_call_without_table_argument(tvf, sql_name, signature));
     };
     if written.len() < table {
         let has = match written.len() {
@@ -795,7 +795,7 @@ fn match_relation_schema(
     Ok(matches)
 }
 
-fn relation_argument_needs_a_projection(
+fn relation_argument_needs_projection(
     provided: &[NamedColumn],
     required: &[Column],
     matches: &[RelationColumnMatch],
@@ -808,7 +808,7 @@ fn relation_argument_needs_a_projection(
         })
 }
 
-fn is_a_written_string_reference(expr: &r::Expr) -> bool {
+fn is_written_string_reference(expr: &r::Expr) -> bool {
     matches!(
         expr,
         r::Expr::Literal { .. } | r::Expr::Parameter { .. } | r::Expr::Constant { .. }

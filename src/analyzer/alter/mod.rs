@@ -55,9 +55,7 @@ impl Analyzer<'_> {
         }
 
         if object == r::AlterObject::ExternalSchema {
-            super::namespace::a_dataset_namespace_the_service_cannot_place(&identifier_vector(
-                &stmt.name,
-            ))?;
+            super::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(&stmt.name))?;
         }
 
         let mut alter = AlterObjectActions {
@@ -92,7 +90,7 @@ impl Analyzer<'_> {
 
         if object == r::AlterObject::View {
             for action in &stmt.actions.actions {
-                alter.refuse_an_action_a_view_lacks(action)?;
+                alter.refuse_action_views_lack(action)?;
             }
             if let Ok(view) = &alter.table
                 && stmt
@@ -101,15 +99,15 @@ impl Analyzer<'_> {
                     .iter()
                     .any(|action| matches!(action, ast::AlterAction::AlterColumn(_)))
             {
-                self.read_the_view_named(&stmt.name, &**view)?;
+                self.read_view_body(&stmt.name, &**view)?;
             }
         }
         let mut actions = Vec::with_capacity(stmt.actions.actions.len());
         for action in &stmt.actions.actions {
-            alter.refuse_a_rename_column_beside_another_action(action)?;
+            alter.refuse_rename_column_beside_other_action(action)?;
             actions.push(self.resolve_alter_action(action, &mut alter)?);
         }
-        alter.refuse_a_drop_bigquery_fails_internally(&actions)?;
+        alter.refuse_internally_failing_drop(&actions)?;
 
         let name_path = identifier_vector(&stmt.name);
         if object == r::AlterObject::Table
@@ -163,7 +161,7 @@ impl Analyzer<'_> {
             ast::AlterAction::DropConstraint {
                 is_if_exists, name, ..
             } => {
-                alter.refuse_an_action_only_a_model_lacks(action)?;
+                alter.refuse_action_models_lack(action)?;
                 alter.constraint_table()?;
                 Ok(r::AlterAction::DropConstraint {
                     is_if_exists: *is_if_exists,
@@ -171,7 +169,7 @@ impl Analyzer<'_> {
                 })
             }
             ast::AlterAction::DropPrimaryKey { is_if_exists, .. } => {
-                alter.refuse_an_action_only_a_model_lacks(action)?;
+                alter.refuse_action_models_lack(action)?;
                 alter.constraint_table()?;
                 Ok(r::AlterAction::DropPrimaryKey {
                     is_if_exists: *is_if_exists,
@@ -182,7 +180,7 @@ impl Analyzer<'_> {
                 constraint,
                 span,
             } => {
-                alter.refuse_an_action_only_a_model_lacks(action)?;
+                alter.refuse_action_models_lack(action)?;
                 if matches!(**constraint, ast::TableConstraint::PrimaryKey(_)) {
                     if alter.added_primary_key {
                         return Err(Error::invalid_clause(
@@ -224,13 +222,13 @@ impl Analyzer<'_> {
                 ))
             }
             ast::AlterAction::AddColumn(add) => {
-                alter.refuse_an_action_only_a_table_has(action)?;
+                alter.refuse_table_only_action(action)?;
                 self.resolve_add_column(add, alter)
             }
             ast::AlterAction::DropColumn {
                 is_if_exists, name, ..
             } => {
-                alter.refuse_an_action_only_a_table_has(action)?;
+                alter.refuse_table_only_action(action)?;
                 alter.resolve_drop_column(*is_if_exists, name)
             }
             ast::AlterAction::RenameColumn {
@@ -239,13 +237,13 @@ impl Analyzer<'_> {
                 new_name,
                 ..
             } => {
-                alter.refuse_an_action_only_a_table_has(action)?;
+                alter.refuse_table_only_action(action)?;
                 let renamed = alter.resolve_rename_column(*is_if_exists, name, new_name)?;
-                self.note_a_refused_altered_field_name(refused_renamed_column(&new_name.name));
+                self.note_refused_altered_field_name(refused_renamed_column(&new_name.name));
                 Ok(renamed)
             }
             ast::AlterAction::RenameTo { name, span } => {
-                alter.refuse_an_action_only_a_table_has(action)?;
+                alter.refuse_table_only_action(action)?;
                 if alter.renamed_the_table {
                     return Err(Error::invalid_clause(
                         Some(*span),
@@ -259,7 +257,7 @@ impl Analyzer<'_> {
             }
             ast::AlterAction::SetCollate { collate, .. } => {
                 if !matches!(alter.object, r::AlterObject::Table | r::AlterObject::Schema) {
-                    return Err(alter.the_fork_and_upstream_word_the_gate_differently(action));
+                    return Err(alter.differently_worded_gate(action));
                 }
                 Ok(r::AlterAction::SetCollate {
                     collation_name: resolve_default_collation(collate)?,
@@ -270,13 +268,11 @@ impl Analyzer<'_> {
             }
             ast::AlterAction::Rebuild { .. }
             | ast::AlterAction::SetAs { .. }
-            | ast::AlterAction::SetCondition { .. } => {
-                Err(alter.the_fork_and_upstream_word_the_gate_differently(action))
-            }
+            | ast::AlterAction::SetCondition { .. } => Err(alter.differently_worded_gate(action)),
             ast::AlterAction::AddSubEntity(_)
             | ast::AlterAction::AlterSubEntity(_)
             | ast::AlterAction::DropSubEntity { .. } => {
-                alter.refuse_an_action_only_a_model_lacks(action)?;
+                alter.refuse_action_models_lack(action)?;
                 Err(Error::unsupported(format!(
                     "an ALTER {} sub-entity action (upstream resolves any entity type into \
                      `ResolvedAdd/Alter/DropSubEntityAction`, where the service answers `<type> \

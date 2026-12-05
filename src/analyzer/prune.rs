@@ -41,7 +41,7 @@ pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
     let mut columns = Vec::new();
     let mut walk = root.descendants();
     while let Some(node) = walk.next() {
-        if a_grouping_set_repeats_its_scans_group_by_keys_rather_than_reading_them(node) {
+        if grouping_set_repeats_group_by_keys(node) {
             walk.skip_children();
             continue;
         }
@@ -51,7 +51,7 @@ pub(crate) fn referenced_column_ids(root: Node<'_>, out: &mut ColumnIdSet) {
     }
 }
 
-fn a_grouping_set_repeats_its_scans_group_by_keys_rather_than_reading_them(node: Node<'_>) -> bool {
+fn grouping_set_repeats_group_by_keys(node: Node<'_>) -> bool {
     matches!(node, Node::GroupingSet(_))
 }
 

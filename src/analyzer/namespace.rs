@@ -81,7 +81,7 @@ impl Analyzer<'_> {
             Namespace::CreateExternalSchema.written(),
         )?;
         let name_path = identifier_vector(&stmt.name);
-        a_dataset_namespace_the_service_cannot_place(&name_path)?;
+        refuse_unplaceable_dataset_namespace(&name_path)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         let option_list = self.resolve_options_list(
             Some(&stmt.options),
@@ -101,7 +101,7 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_undrop(&mut self, stmt: &ast::UndropStatement) -> Result<r::Statement> {
         let name_path = identifier_vector(&stmt.name);
-        a_dataset_namespace_the_service_cannot_place(&name_path)?;
+        refuse_unplaceable_dataset_namespace(&name_path)?;
         let for_system_time_expr = stmt
             .for_system_time
             .as_ref()
@@ -122,7 +122,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(super) fn a_dataset_namespace_the_service_cannot_place(name_path: &[String]) -> Result<()> {
+pub(super) fn refuse_unplaceable_dataset_namespace(name_path: &[String]) -> Result<()> {
     match dataset_namespace_refusal(name_path) {
         Some(sentence) => Err(Error::product_restriction(None, sentence)),
         None => Ok(()),

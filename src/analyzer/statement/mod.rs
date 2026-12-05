@@ -31,7 +31,7 @@ pub(crate) fn analyze_request(
     catalog: &dyn Catalog,
     analyze_options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    key_before_analysis::read_a_location_before_analysis(stmt, src, catalog, analyze_options)?;
+    key_before_analysis::read_location_before_analysis(stmt, src, catalog, analyze_options)?;
     if !crate::product::tables_before_analysis::kms_keys_read_before_analysis(stmt).is_empty() {
         table_prefetch::read_snapshot_times_before_ids(stmt, src, catalog, analyze_options)?;
     }
@@ -139,7 +139,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     analyzer.with_recursive_placed_before_resolution = true;
     let held_until_tables_resolve = match placement {
         Ok(()) => None,
-        Err(refusal) if every_table_it_names_is_found(analyzer, stmt) => return Err(refusal),
+        Err(refusal) if all_named_tables_found(analyzer, stmt) => return Err(refusal),
         Err(refusal) => Some(refusal),
     };
 
@@ -199,11 +199,11 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
              the check above this match answered first"
         ),
         ast::StatementKind::CreateFunction(c) => {
-            analyzer.defer_the_body();
+            analyzer.defer_body();
             Ok(analyzer.resolve_create_function(c)?)
         }
         ast::StatementKind::CreateTableFunction(c) => {
-            analyzer.defer_the_body();
+            analyzer.defer_body();
             analyzer.history_timestamps = analyzer.stored_body_history_timestamps();
             Ok(analyzer.resolve_create_table_function(c)?)
         }
@@ -211,7 +211,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::CreateView(c) => {
             analyzer.history_timestamps = match c.kind {
                 ast::ViewKind::View => {
-                    analyzer.defer_the_body();
+                    analyzer.defer_body();
                     analyzer.stored_body_history_timestamps()
                 }
                 ast::ViewKind::Materialized => r::HistoryBoundsEvaluation::AtStatementTime,
@@ -246,7 +246,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
                 ast::SchemaObjectKind::MaterializedView | ast::SchemaObjectKind::SnapshotTable
             ) =>
         {
-            Ok(analyzer.resolve_drop_of_a_named_relation(s)?)
+            Ok(analyzer.resolve_drop_relation(s)?)
         }
         ast::StatementKind::DropObject(s) if let Some(index_type) = s.kind.index_type() => {
             Ok(analyzer.resolve_drop_index(s, index_type)?)
@@ -312,7 +312,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     Ok(analyzer.finish_statement(resolved))
 }
 
-fn every_table_it_names_is_found(analyzer: &Analyzer, stmt: &ast::Statement) -> bool {
+fn all_named_tables_found(analyzer: &Analyzer, stmt: &ast::Statement) -> bool {
     let relation_arguments = match &stmt.kind {
         ast::StatementKind::CreateFunction(create) => {
             super::time_travel::relation_arguments(&create.declaration.parameters)

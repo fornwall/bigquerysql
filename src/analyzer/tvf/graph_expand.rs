@@ -43,7 +43,7 @@ impl Analyzer<'_> {
             if at == 0
                 && let Some(reference) = resolution.argument.as_expr()
             {
-                if written[at].is_some() || !is_a_written_string_reference(reference) {
+                if written[at].is_some() || !is_written_string_reference(reference) {
                     return Err(Error::invalid_clause_argument(
                         resolution.span,
                         "Unexpected TVF argument type found, expecting literal, query parameter, \
@@ -52,9 +52,7 @@ impl Analyzer<'_> {
                 }
                 graph = self.graph_named_by(tvf, reference)?;
                 if is_pipe_call {
-                    return Err(pipe_call_without_a_table_argument(
-                        tvf, SQL_NAME, &signature,
-                    ));
+                    return Err(pipe_call_without_table_argument(tvf, SQL_NAME, &signature));
                 }
             }
             resolutions.push(resolution);
@@ -198,7 +196,7 @@ fn expand_graph(
     if node_tables.len() > 1 && valid_edges.is_empty() {
         return Err(graph_expand_invalid_graph(
             tvf,
-            &needs_a_valid_edge(!graph.edge_tables().is_empty()),
+            &needs_valid_edge(!graph.edge_tables().is_empty()),
         ));
     }
     let root = expansion_root(tvf, node_tables, &valid_edges, start_node)?;
@@ -496,7 +494,7 @@ fn folded(name: &str) -> String {
 }
 
 fn edge_direction(edge: &GraphEdgeTable) -> Option<r::GraphEdgeDirection> {
-    if !references_the_node_key(edge.source()) || !references_the_node_key(edge.destination()) {
+    if !references_node_key(edge.source()) || !references_node_key(edge.destination()) {
         return None;
     }
     let key = edge.element().key_columns();
@@ -511,7 +509,7 @@ fn edge_direction(edge: &GraphEdgeTable) -> Option<r::GraphEdgeDirection> {
     }
 }
 
-fn references_the_node_key(reference: &InstalledGraphNodeTableReference) -> bool {
+fn references_node_key(reference: &InstalledGraphNodeTableReference) -> bool {
     same_columns(
         reference.node_columns(),
         reference.node_table().element().key_columns(),
@@ -599,7 +597,7 @@ fn read_by_name(element: &InstalledGraphElementTable, column: usize) -> Result<J
     })
 }
 
-fn needs_a_valid_edge(every_edge_was_ambiguous: bool) -> String {
+fn needs_valid_edge(every_edge_was_ambiguous: bool) -> String {
     let mut reason =
         String::from("Graph must have at least one valid edge if there are multiple node tables.");
     if every_edge_was_ambiguous {

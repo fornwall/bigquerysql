@@ -229,7 +229,7 @@ impl Analyzer<'_> {
             return Ok(resolved);
         }
         let outer_correlation = self.enter_subquery_scope(scope);
-        let outer_match_recognize = self.leave_match_recognize_for_a_subquery();
+        let outer_match_recognize = self.leave_match_recognize_for_subquery();
         let mut outer_analytic = std::mem::take(&mut self.analytic);
         let mut outer_horizontal_input = self.horizontal_aggregate_input.take();
         let resolved = self.in_context(ExprContext::default(), |analyzer| {

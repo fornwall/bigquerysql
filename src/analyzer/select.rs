@@ -191,7 +191,7 @@ pub(super) enum SelectItem<'a> {
         span: crate::Span,
         name: Arc<str>,
         resolved: r::Expr,
-        name_came_from_the_query_text: bool,
+        name_is_written: bool,
         dot_star_source: Option<Rc<DeferredDotStar<'a>>>,
     },
 }
@@ -209,13 +209,12 @@ impl SelectItem<'_> {
         }
     }
 
-    fn name_came_from_the_query_text(&self) -> bool {
+    fn name_is_written(&self) -> bool {
         match self {
             SelectItem::Expr { .. } => true,
             SelectItem::Star {
-                name_came_from_the_query_text,
-                ..
-            } => *name_came_from_the_query_text,
+                name_is_written, ..
+            } => *name_is_written,
         }
     }
 
@@ -253,9 +252,9 @@ impl SelectItem<'_> {
             SelectItem::Star {
                 name,
                 resolved,
-                name_came_from_the_query_text,
+                name_is_written,
                 ..
-            } => (name, name_came_from_the_query_text, resolved),
+            } => (name, name_is_written, resolved),
         }
     }
 }
@@ -500,7 +499,7 @@ impl Analyzer<'_> {
         query_alias: &str,
         force_output_columns: bool,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.leave_out_of_the_prefetch(select);
+        self.leave_out_of_prefetch(select);
         let hints = self.resolve_hint(select.hint.as_ref())?;
         let privacy_mode = self.resolve_select_with_mode(select)?;
 
@@ -553,7 +552,7 @@ impl Analyzer<'_> {
                         mode,
                         &input.scope,
                     )?;
-                    self.note_a_privacy_option_refusal(mode, select, &input.scan, &options);
+                    self.note_privacy_option_refusal(mode, select, &input.scan, &options);
                     options
                 }
                 None => PrivacyOptions::default(),
@@ -718,7 +717,7 @@ impl Analyzer<'_> {
     fn finalize_select_item(
         &mut self,
         name: Arc<str>,
-        name_came_from_the_query_text: bool,
+        name_is_written: bool,
         expr: r::Expr,
         query_alias: &str,
         force_output_column: bool,
@@ -747,7 +746,7 @@ impl Analyzer<'_> {
                 has_aggregation,
                 has_analytic,
             },
-            named: if name_came_from_the_query_text {
+            named: if name_is_written {
                 NamedColumn::explicit(name, column)
             } else {
                 NamedColumn::implicit(name, column)
@@ -764,7 +763,7 @@ impl Analyzer<'_> {
     ) -> Vec<r::ComputedColumn> {
         let (without, with) = std::mem::take(exprs)
             .into_iter()
-            .partition(|cc| !self.reads_an_analytic(&cc.expr));
+            .partition(|cc| !self.reads_analytic(&cc.expr));
         *exprs = with;
         without
     }
@@ -815,7 +814,7 @@ impl Analyzer<'_> {
                 }
                 _ => self.resolve_select_star_column(col, scope, form, &mut items),
             }?;
-            self.reject_items_missing_the_call_the_form_requires(form, &items[before..])?;
+            self.reject_items_missing_required_call(form, &items[before..])?;
             if form.is_pipe_aggregate {
                 self.select_projects
                     .column_widths
@@ -968,10 +967,10 @@ impl Analyzer<'_> {
             for item in items {
                 self.retain_dot_star_first_pass(&item);
                 let source_span = item.expression_span();
-                let (name, name_came_from_the_query_text, expr) = item.into_parts();
+                let (name, name_is_written, expr) = item.into_parts();
                 let mut output = self.finalize_select_item(
                     name,
-                    name_came_from_the_query_text,
+                    name_is_written,
                     expr,
                     query_alias,
                     force_output_columns,
@@ -1021,7 +1020,7 @@ impl Analyzer<'_> {
             )?;
             let mut output = self.finalize_select_item(
                 name,
-                item.name_came_from_the_query_text(),
+                item.name_is_written(),
                 expr,
                 query_alias,
                 false,
@@ -1056,7 +1055,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    fn reject_items_missing_the_call_the_form_requires(
+    fn reject_items_missing_required_call(
         &self,
         form: SelectForm,
         items: &[SelectItem<'_>],

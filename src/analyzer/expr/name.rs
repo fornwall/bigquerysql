@@ -41,7 +41,7 @@ impl Analyzer<'_> {
             _ => None,
         };
         if let Some(range_var) = range_var {
-            self.refuse_an_enclosing_range_variable(range_var, path.names[0].span)?;
+            self.refuse_enclosing_range_variable(range_var, path.names[0].span)?;
         }
         let (mut expr, consumed) = if let Some(range_var) = range_var
             && range_var.value_table
@@ -69,7 +69,7 @@ impl Analyzer<'_> {
             (self.column_ref(&column), 1 + extra)
         } else if let Some(range_var) = range_var {
             if range_var.pattern_variable && !self.pattern_variable_columns_are_reachable() {
-                return Err(self.an_unreachable_pattern_variable(path.names[0].span));
+                return Err(self.unreachable_pattern_variable(path.names[0].span));
             }
             let Some(field) = path.names.get(1) else {
                 if range_var.pattern_variable {
@@ -92,7 +92,7 @@ impl Analyzer<'_> {
             };
             match lookup_with_pseudo(&range_var.columns, &range_var.pseudo_columns, &field.name) {
                 Lookup::ExplicitColumn(col) | Lookup::ImplicitColumn(col) => {
-                    self.note_a_measures_column_access(
+                    self.note_measures_column_access(
                         range_var.pattern_variable.then_some(first),
                         col,
                         path.names[0].span,
@@ -135,7 +135,7 @@ impl Analyzer<'_> {
                     }
                 }
                 Lookup::ExplicitColumn(col) | Lookup::ImplicitColumn(col) => {
-                    self.note_a_measures_column_access(None, col, path.span)?;
+                    self.note_measures_column_access(None, col, path.span)?;
                     let (col, extra) = self.post_grouping(
                         col,
                         &path.names[1..],
@@ -145,7 +145,7 @@ impl Analyzer<'_> {
                     (self.column_ref(&col), 1 + extra)
                 }
                 Lookup::FieldOf(column) => {
-                    self.note_a_measures_column_access(None, column, path.span)?;
+                    self.note_measures_column_access(None, column, path.span)?;
                     let (column, consumed) =
                         self.post_grouping(column, &path.names, || grouping_path(path), path.span)?;
                     (self.column_ref(&column), consumed)

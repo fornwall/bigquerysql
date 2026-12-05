@@ -76,7 +76,7 @@ impl Analyzer<'_> {
         self.resolve_option_entries(list, HintOrOption::OpenOption(site))
     }
 
-    pub(super) fn refuse_a_mistyped_library(
+    pub(super) fn refuse_mistyped_library(
         &mut self,
         list: Option<&ast::OptionsList>,
     ) -> Result<()> {
@@ -297,7 +297,7 @@ pub(super) fn first_repeated_option(entries: &[ast::OptionsEntry]) -> Option<&as
     entries.iter().find(|entry| !seen.insert(&entry.name.name))
 }
 
-pub(super) fn an_option_name_the_site_refuses_unpositioned(
+pub(super) fn refuse_unpositioned_option_names(
     site: Option<OptionSite>,
     entries: &[ast::OptionsEntry],
 ) -> Result<()> {

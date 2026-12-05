@@ -123,7 +123,7 @@ impl Analyzer<'_> {
             pattern.span,
             "GraphPattern",
         )?;
-        reject_a_redeclared_group_variable(working_names, &path_names, pattern.span)?;
+        reject_redeclared_group_variable(working_names, &path_names, pattern.span)?;
         let (output_names, working_filter) =
             self.merge_reversed_multiply_declared_names(path_names, working_names, pattern.span)?;
         Ok((
@@ -503,7 +503,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_a_redeclared_group_variable(
+fn reject_redeclared_group_variable(
     working_names: &[NamedColumn],
     pattern_names: &[NamedColumn],
     span: Span,

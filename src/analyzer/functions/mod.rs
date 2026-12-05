@@ -196,7 +196,7 @@ fn sql_and_kind(function: Option<BuiltinFunction>) -> (signature::Sql, FunctionK
     })
 }
 
-pub(super) fn distinct_on_a_non_aggregate(name: &str, span: Span) -> Error {
+pub(super) fn distinct_on_non_aggregate(name: &str, span: Span) -> Error {
     let (sql, kind) = sql_and_kind(
         BuiltinFunction::scalar_call(name).or_else(|| BuiltinFunction::operator(name)),
     );

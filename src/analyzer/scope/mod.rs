@@ -105,7 +105,7 @@ pub(super) struct RangeVariable {
 pub(super) struct NamedColumn {
     pub(super) name: Arc<str>,
     pub(super) column: r::ResolvedColumn,
-    pub(super) name_came_from_the_query_text: bool,
+    pub(super) name_is_written: bool,
     pub(super) is_value_table_column: bool,
     pub(super) has_implicit_value_table_fields: bool,
     pub(super) excluded_field_names: Shared<Arc<str>>,
@@ -116,7 +116,7 @@ impl NamedColumn {
         NamedColumn {
             name: name.into(),
             column,
-            name_came_from_the_query_text: true,
+            name_is_written: true,
             is_value_table_column: false,
             has_implicit_value_table_fields: false,
             excluded_field_names: no_field_exclusions(),
@@ -125,7 +125,7 @@ impl NamedColumn {
 
     pub(super) fn implicit(name: impl Into<Arc<str>>, column: r::ResolvedColumn) -> Self {
         NamedColumn {
-            name_came_from_the_query_text: false,
+            name_is_written: false,
             ..Self::explicit(name, column)
         }
     }
@@ -144,7 +144,7 @@ impl NamedColumn {
         column: r::ResolvedColumn,
     ) -> Self {
         NamedColumn {
-            name_came_from_the_query_text: source.name_came_from_the_query_text,
+            name_is_written: source.name_is_written,
             ..Self::explicit(name, column)
         }
     }
@@ -162,7 +162,7 @@ impl NamedColumn {
     }
 
     fn as_lookup(&self) -> Lookup<'_> {
-        if self.name_came_from_the_query_text {
+        if self.name_is_written {
             Lookup::ExplicitColumn(&self.column)
         } else {
             Lookup::ImplicitColumn(&self.column)
@@ -173,7 +173,7 @@ impl NamedColumn {
         NamedColumn {
             name: Arc::clone(&self.name),
             column,
-            name_came_from_the_query_text: self.name_came_from_the_query_text,
+            name_is_written: self.name_is_written,
             is_value_table_column: self.is_value_table_column,
             has_implicit_value_table_fields: self.has_implicit_value_table_fields,
             excluded_field_names: Rc::clone(&self.excluded_field_names),
@@ -562,7 +562,7 @@ impl Scope {
         self.range_vars.lookup(name)
     }
 
-    fn claimed_locally_by_anything_but_a_range_variable(&self, name: &str) -> bool {
+    fn claimed_locally_by_non_range_variable(&self, name: &str) -> bool {
         self.alias_error(name).is_some()
             || !matches!(self.select_alias(name), Lookup::NotFound)
             || !matches!(self.lookup_from_column(name), Lookup::NotFound)
@@ -574,7 +574,7 @@ impl Scope {
             if let Some(local) = scope.local_range_var(name) {
                 return Some(local);
             }
-            if scope.claimed_locally_by_anything_but_a_range_variable(name) {
+            if scope.claimed_locally_by_non_range_variable(name) {
                 return None;
             }
             scope = scope.correlated.as_deref()?;

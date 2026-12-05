@@ -47,26 +47,22 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         clause: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
-        self.refuse_a_table_left_out_of_the_prefetch(path)?;
+        self.refuse_table_left_out_of_prefetch(path)?;
         let expression = self.resolve_query_snapshot_expression(clause)?;
-        self.read_a_table_snapshot_before_its_type(
-            path,
-            &expression,
-            SnapshotReading::TimeAndTable,
-        )?;
-        self.a_table_snapshot_read_as_a_timestamp(expression, clause.expr.span())
+        self.read_table_snapshot_before_type(path, &expression, SnapshotReading::TimeAndTable)?;
+        self.table_snapshot_as_timestamp(expression, clause.expr.span())
     }
 
-    pub(super) fn evaluate_a_query_snapshot_time(
+    pub(super) fn evaluate_query_snapshot_time(
         &mut self,
         path: &ast::PathExpression,
         clause: &ast::ForVersionClause,
     ) -> Result<()> {
         let expression = self.resolve_query_snapshot_expression(clause)?;
-        self.read_a_table_snapshot_before_its_type(path, &expression, SnapshotReading::TimeOnly)
+        self.read_table_snapshot_before_type(path, &expression, SnapshotReading::TimeOnly)
     }
 
-    pub(super) fn read_a_table_snapshot_before_its_type(
+    pub(super) fn read_table_snapshot_before_type(
         &self,
         source: &ast::PathExpression,
         expression: &r::Expr,
@@ -74,7 +70,7 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let written = source.written_path();
         crate::product::time_travel::validate_snapshot_expression(&written, expression)?;
-        let as_timestamp = a_snapshot_cast_to_timestamp(expression);
+        let as_timestamp = snapshot_cast_to_timestamp(expression);
         let table_path = super::name_strs(source);
         let reading = self.catalog.read_table_snapshot(&TableSnapshot {
             written_path: &written,
@@ -99,7 +95,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn a_table_snapshot_read_as_a_timestamp(
+    pub(super) fn table_snapshot_as_timestamp(
         &mut self,
         expression: r::Expr,
         span: Span,
@@ -129,14 +125,11 @@ impl Analyzer<'_> {
             }
             return Ok(r::Expr::cast(expression, Type::Timestamp));
         }
-        Err(a_snapshot_the_service_reads_for_its_type(
-            expression.ty(),
-            span,
-        ))
+        Err(snapshot_type_refusal(expression.ty(), span))
     }
 }
 
-pub(super) fn a_snapshot_the_service_reads_for_its_type(ty: &Type, span: Span) -> Error {
+pub(super) fn snapshot_type_refusal(ty: &Type, span: Span) -> Error {
     Error::type_mismatch(
         Some(span),
         format!(
@@ -146,7 +139,7 @@ pub(super) fn a_snapshot_the_service_reads_for_its_type(ty: &Type, span: Span) -
     )
 }
 
-fn a_snapshot_cast_to_timestamp(expression: &r::Expr) -> Option<r::Expr> {
+fn snapshot_cast_to_timestamp(expression: &r::Expr) -> Option<r::Expr> {
     if *expression.ty() == Type::Timestamp {
         return Some(expression.clone());
     }

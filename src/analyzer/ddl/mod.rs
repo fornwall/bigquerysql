@@ -10,7 +10,9 @@ pub(super) use columns::{
     column_annotations_collation, column_attributes, resolve_column_collation,
     resolve_default_collation, written_columns,
 };
-pub(super) use create_table::{CreateTableAst, CreateTableParts, a_malformed_created_table_name};
+pub(super) use create_table::{
+    CreateTableAst, CreateTableParts, refuse_malformed_created_table_name,
+};
 pub(super) use keys::ColumnIndex;
 pub(crate) use partitioning::is_constant_expression;
 pub(super) use query_output::{

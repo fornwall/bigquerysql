@@ -334,7 +334,7 @@ impl Analyzer<'_> {
         scope: Scope,
         select: &ast::Select,
     ) -> Result<(r::Scan, Scope)> {
-        self.resolve_pipe_beside_the_kept_columns(
+        self.resolve_pipe_beside_kept_columns(
             scan,
             scope,
             select,
@@ -355,7 +355,7 @@ impl Analyzer<'_> {
             DeprecationKind::PipeWindow,
             "The pipe WINDOW operator is deprecated; Use EXTEND instead",
         );
-        self.resolve_pipe_beside_the_kept_columns(
+        self.resolve_pipe_beside_kept_columns(
             scan,
             scope,
             select,
@@ -364,7 +364,7 @@ impl Analyzer<'_> {
         )
     }
 
-    fn resolve_pipe_beside_the_kept_columns(
+    fn resolve_pipe_beside_kept_columns(
         &mut self,
         scan: r::Scan,
         scope: Scope,

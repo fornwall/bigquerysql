@@ -20,10 +20,10 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateModelStatement,
     ) -> Result<r::Statement> {
-        refuse_a_repeated_alias(stmt)?;
+        refuse_repeated_alias(stmt)?;
         if model::writes_no_training_option(stmt) {
             if model::transform_calls_a_function_or_repeats_a_name(stmt) {
-                return Err(a_transform_clause());
+                return Err(transform_clause_refusal());
             }
             for query in model::queries_of(stmt) {
                 self.look_up_tables(&TablesLookedUpFirst {
@@ -44,7 +44,7 @@ impl Analyzer<'_> {
             create_modifiers!(stmt),
             WrittenStatement::CreateModel.name(),
         )?;
-        refuse_the_clause_combinations_create_model_lacks(stmt)?;
+        refuse_unsupported_model_clauses(stmt)?;
 
         let model_name = stmt.name.to_sql();
         let (input_column_definition_list, output_column_definition_list) = match &stmt.input_output
@@ -79,7 +79,7 @@ impl Analyzer<'_> {
             output_column_list = outputs;
             query = Some(scan);
             if stmt.transform.is_some() {
-                return Err(a_transform_clause());
+                return Err(transform_clause_refusal());
             }
         }
 
@@ -142,9 +142,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn refuse_the_clause_combinations_create_model_lacks(
-    stmt: &ast::CreateModelStatement,
-) -> Result<()> {
+fn refuse_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<()> {
     let refuse =
         |span: Span, message: &str| Err(Error::invalid_clause(Some(span), message.to_string()));
     if stmt.is_remote {
@@ -191,10 +189,10 @@ fn refuse_the_clause_combinations_create_model_lacks(
             "The aliased query cannot be used with INPUT and OUTPUT",
         );
     }
-    refuse_a_query_modifier(stmt)
+    refuse_query_modifier(stmt)
 }
 
-fn refuse_a_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
+fn refuse_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
     let mut aliases = NameSet::default();
     for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
         if !aliases.insert(&aliased.name.name) {
@@ -210,7 +208,7 @@ fn refuse_a_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
     Ok(())
 }
 
-fn refuse_a_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
+fn refuse_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
     for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
         if aliased.modifiers.is_some() {
             return Err(Error::unsupported(
@@ -223,7 +221,7 @@ fn refuse_a_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
     Ok(())
 }
 
-fn a_transform_clause() -> Error {
+fn transform_clause_refusal() -> Error {
     Error::unsupported(
         "a `TRANSFORM` clause on CREATE MODEL (upstream resolves its select list through \
          `ResolveModelTransformSelectList`, which needs the select-list state machinery to run \

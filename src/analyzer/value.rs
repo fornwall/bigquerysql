@@ -373,14 +373,14 @@ fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Fol
             To(r::Value::String(render_datetime(*days, *nanos, ' ')))
         }
         (r::Value::Timestamp(picos), Type::String) => {
-            in_the_default_zones_offset(env, instant_reading(*picos), |offset| {
+            in_default_zone_offset(env, instant_reading(*picos), |offset| {
                 To(r::Value::String(render_timestamp(
                     *picos,
                     normalized_zone_offset(offset),
                 )))
             })
         }
-        (r::Value::Date(days), Type::Timestamp) => in_the_default_zones_offset(
+        (r::Value::Date(days), Type::Timestamp) => in_default_zone_offset(
             env,
             ZoneReading::CivilSecond(i64::from(*days) * 86_400),
             |offset| {
@@ -389,23 +389,23 @@ fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Fol
             },
         ),
         (r::Value::Timestamp(picos), Type::Date) => {
-            in_the_default_zones_offset(env, instant_reading(*picos), |offset| {
+            in_default_zone_offset(env, instant_reading(*picos), |offset| {
                 timestamp_to_date(*picos, offset).map_or(Failed, |days| To(r::Value::Date(days)))
             })
         }
         (r::Value::Timestamp(picos), Type::Datetime) => {
-            in_the_default_zones_offset(env, instant_reading(*picos), |offset| {
+            in_default_zone_offset(env, instant_reading(*picos), |offset| {
                 timestamp_to_datetime(*picos, offset).map_or(Failed, |(days, nanos)| {
                     To(r::Value::Datetime { days, nanos })
                 })
             })
         }
         (r::Value::Timestamp(picos), Type::Time) => {
-            in_the_default_zones_offset(env, instant_reading(*picos), |offset| {
+            in_default_zone_offset(env, instant_reading(*picos), |offset| {
                 To(r::Value::Time(timestamp_to_time(*picos, offset)))
             })
         }
-        (r::Value::Datetime { days, nanos }, Type::Timestamp) => in_the_default_zones_offset(
+        (r::Value::Datetime { days, nanos }, Type::Timestamp) => in_default_zone_offset(
             env,
             ZoneReading::CivilSecond(i64::from(*days) * 86_400 + (*nanos / 1_000_000_000) as i64),
             |offset| {
@@ -430,7 +430,7 @@ fn range_to_string(value: &range::RangeValue, env: FoldEnv<'_>) -> Folded {
     if value.element == range::RangeElement::Timestamp {
         for (slot, endpoint) in offsets.iter_mut().zip([value.start, value.end]) {
             let Some(picos) = endpoint else { continue };
-            match the_default_zones_offset(env, instant_reading(picos)) {
+            match default_zone_offset(env, instant_reading(picos)) {
                 Ok(offset) => *slot = normalized_zone_offset(offset),
                 Err(unfolded) => return unfolded,
             }
@@ -510,7 +510,7 @@ fn offset_of<'z>(
     }
 }
 
-fn the_default_zones_offset(env: FoldEnv<'_>, reading: ZoneReading) -> Result<i32, Folded> {
+fn default_zone_offset(env: FoldEnv<'_>, reading: ZoneReading) -> Result<i32, Folded> {
     match offset_of(env, env.default_time_zone(), reading) {
         OffsetLookup::SecondsEastOfUtc(offset) => Ok(offset),
         OffsetLookup::NoSuchZone => Err(Folded::Failed),
@@ -518,12 +518,12 @@ fn the_default_zones_offset(env: FoldEnv<'_>, reading: ZoneReading) -> Result<i3
     }
 }
 
-fn in_the_default_zones_offset(
+fn in_default_zone_offset(
     env: FoldEnv<'_>,
     reading: ZoneReading,
     fold: impl FnOnce(i32) -> Folded,
 ) -> Folded {
-    match the_default_zones_offset(env, reading) {
+    match default_zone_offset(env, reading) {
         Ok(offset) => fold(offset),
         Err(unfolded) => unfolded,
     }
@@ -638,17 +638,17 @@ pub(super) fn parse_timestamp(s: &str, env: FoldEnv<'_>) -> TimestampParse {
     };
     let picos = i128::from(civil - i64::from(offset)) * PICOS_PER_SECOND
         + i128::from(parts.time.subsecond_micros) * PICOS_PER_SUBSECOND_UNIT;
-    within_the_timestamp_range(picos).map_or(TimestampParse::OutOfRange, To)
+    within_timestamp_range(picos).map_or(TimestampParse::OutOfRange, To)
 }
 
 const PICOS_PER_SUBSECOND_UNIT: i128 = 1_000_000;
 
-fn within_the_timestamp_range(picos: i128) -> Option<i128> {
+fn within_timestamp_range(picos: i128) -> Option<i128> {
     TIMESTAMP_PICOS.contains(&picos).then_some(picos)
 }
 
 fn date_to_timestamp(days: i32, offset_seconds: i32) -> Option<i128> {
-    within_the_timestamp_range(
+    within_timestamp_range(
         (i128::from(days) * 86_400 - i128::from(offset_seconds)) * PICOS_PER_SECOND,
     )
 }
@@ -673,7 +673,7 @@ fn timestamp_to_time(picos: i128, offset_seconds: i32) -> u64 {
 fn datetime_to_timestamp(days: i32, nanos: u64, offset_seconds: i32) -> Option<i128> {
     let utc_nanos = i128::from(days) * NANOS_PER_DAY + i128::from(nanos)
         - i128::from(offset_seconds) * 1_000_000_000;
-    within_the_timestamp_range(utc_nanos * 1_000)
+    within_timestamp_range(utc_nanos * 1_000)
 }
 
 #[cfg(test)]

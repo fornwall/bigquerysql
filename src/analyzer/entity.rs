@@ -16,7 +16,7 @@ fn entity_of(written: &ast::Identifier) -> Entity {
     }
 }
 
-fn refuse_the_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
+fn refuse_entity_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
     match entity.verb_refusal(verb) {
         Some(VerbRefusal::Positioned) => Err(Error::product_restriction(
             Some(span),
@@ -26,14 +26,14 @@ fn refuse_the_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
     }
 }
 
-fn refuse_the_feature(entity: Entity, verb: DdlVerb) -> Result<()> {
+fn refuse_entity_feature(entity: Entity, verb: DdlVerb) -> Result<()> {
     match entity.feature_refusal(verb) {
         Some(sentence) => Err(Error::product_restriction(None, sentence)),
         None => Ok(()),
     }
 }
 
-fn refuse_a_temporary_entity(stmt: &ast::CreateEntityStatement) -> Result<()> {
+fn refuse_temporary_entity(stmt: &ast::CreateEntityStatement) -> Result<()> {
     if stmt.scope != ast::CreateScope::Temporary {
         return Ok(());
     }
@@ -43,7 +43,7 @@ fn refuse_a_temporary_entity(stmt: &ast::CreateEntityStatement) -> Result<()> {
     ))
 }
 
-fn refuse_the_alter_action(entity: Entity, action: &ast::AlterAction) -> Result<()> {
+fn refuse_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Result<()> {
     let wrote_set_options = matches!(action, ast::AlterAction::SetOptions { .. });
     let wrote_a_body = matches!(action, ast::AlterAction::SetAs { .. });
     Err(match entity.alter_actions() {
@@ -90,12 +90,12 @@ impl Analyzer<'_> {
                 "WITH CONDITION is not supported.",
             ));
         }
-        refuse_the_feature(entity, DdlVerb::Create)?;
-        refuse_the_verb(entity, DdlVerb::Create, stmt.span)?;
+        refuse_entity_feature(entity, DdlVerb::Create)?;
+        refuse_entity_verb(entity, DdlVerb::Create, stmt.span)?;
         let written = format!("CREATE {}", stmt.entity_type.name);
         let (create_scope, create_mode) =
             create_statement_options(create_modifiers!(stmt), &written)?;
-        refuse_a_temporary_entity(stmt)?;
+        refuse_temporary_entity(stmt)?;
         let (entity_body_json, entity_body_text) = match &stmt.body {
             Some(body) => self.resolve_entity_body(body)?,
             None => (None, None),
@@ -161,9 +161,9 @@ impl Analyzer<'_> {
             ));
         }
         for action in actions {
-            refuse_the_alter_action(entity, action)?;
+            refuse_entity_alter_action(entity, action)?;
         }
-        refuse_the_verb(entity, DdlVerb::Alter, stmt.span)?;
+        refuse_entity_verb(entity, DdlVerb::Alter, stmt.span)?;
         let mut alter_action_list = Vec::with_capacity(actions.len());
         for action in actions {
             alter_action_list.push(self.resolve_entity_alter_action(entity, action)?);
@@ -192,7 +192,7 @@ impl Analyzer<'_> {
                 entity.written()
             ))),
             refused => unreachable!(
-                "`refuse_the_alter_action` answers {} on ALTER {} before it is resolved",
+                "`refuse_entity_alter_action` answers {} on ALTER {} before it is resolved",
                 super::alter::written_alter_action(refused),
                 entity.written()
             ),
@@ -204,8 +204,8 @@ impl Analyzer<'_> {
         stmt: &ast::DropEntityStatement,
     ) -> Result<r::Statement> {
         let entity = entity_of(&stmt.entity_type);
-        refuse_the_feature(entity, DdlVerb::Drop)?;
-        refuse_the_verb(entity, DdlVerb::Drop, stmt.span)?;
+        refuse_entity_feature(entity, DdlVerb::Drop)?;
+        refuse_entity_verb(entity, DdlVerb::Drop, stmt.span)?;
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),
             object_type: stmt.entity_type.name.clone(),

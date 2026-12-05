@@ -135,7 +135,7 @@ pub fn analyze_stored_routine(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    analyzer::table_prefetch::look_up_what_a_routine_reads(stmt.node, stmt.sql, catalog, options)?;
+    analyzer::table_prefetch::look_up_routine_reads(stmt.node, stmt.sql, catalog, options)?;
     analyzer::analyze(stmt.node, stmt.sql, catalog, options)
 }
 

@@ -76,7 +76,7 @@ pub(crate) fn read_routines_before_analysis(
 }
 
 /// What a stored routine's statement reads, looked up as a query's are, ahead of its body.
-pub(crate) fn look_up_what_a_routine_reads(
+pub(crate) fn look_up_routine_reads(
     stmt: &ast::Statement,
     src: &str,
     catalog: &dyn Catalog,
@@ -91,7 +91,7 @@ pub(crate) fn look_up_what_a_routine_reads(
     let mut analyzer = Analyzer::new(catalog, src, analyze_options);
     let tables = Node::Statement(stmt).catalog_table_paths(&relation_arguments);
     let views = analyzer
-        .find_the_views_among(tables)
+        .find_views_among(tables)
         .map_err(|error| error.with_source(src))?;
     analyzer
         .read_stored_bodies(views, Node::Statement(stmt))
@@ -131,7 +131,7 @@ pub(crate) fn read_snapshot_times_before_ids(
         return Ok(());
     }
     if let ast::StatementKind::CreateTable(create) = &stmt.kind {
-        super::ddl::a_malformed_created_table_name(create)
+        super::ddl::refuse_malformed_created_table_name(create)
             .map_err(|error| error.with_source(src))?;
     }
     let relation_arguments = match &stmt.kind {
@@ -183,7 +183,7 @@ fn read_snapshot_times(
                 .resolve_ddl_snapshot_expression(clause)
                 .map_err(|error| error.with_source(src))?;
             analyzer
-                .read_a_table_snapshot_before_its_type(
+                .read_table_snapshot_before_type(
                     path,
                     &expression,
                     crate::catalog::SnapshotReading::TimeOnly,
@@ -193,7 +193,7 @@ fn read_snapshot_times(
     }
     for (path, clause) in snapshots {
         analyzer
-            .evaluate_a_query_snapshot_time(path, clause)
+            .evaluate_query_snapshot_time(path, clause)
             .map_err(|error| error.with_source(src))?;
     }
     Ok(())
@@ -203,13 +203,13 @@ impl Analyzer<'_> {
     pub(super) fn look_up_tables(&mut self, reads: &TablesLookedUpFirst<'_>) -> Result<()> {
         let tables = catalog_tables_read_first(reads);
         for (path, clause) in snapshots_in_written_order(&tables) {
-            self.evaluate_a_query_snapshot_time(path, clause)?;
+            self.evaluate_query_snapshot_time(path, clause)?;
         }
-        let views = self.find_the_views_among(tables)?;
+        let views = self.find_views_among(tables)?;
         self.read_stored_bodies(views, Node::Query(reads.query))
     }
 
-    fn find_the_views_among<'t>(
+    fn find_views_among<'t>(
         &mut self,
         mut tables: Vec<crate::ast::catalog_paths::CatalogTablePath<'t>>,
     ) -> Result<Vec<(&'t ast::PathExpression, Arc<dyn Table>)>> {
@@ -251,7 +251,7 @@ impl Analyzer<'_> {
             Ok(()) => Ok(()),
         };
         for (path, view) in views {
-            answer(self.read_the_view_named(path, &*view))?;
+            answer(self.read_view_body(path, &*view))?;
         }
         let mut graphs = Vec::new();
         let mut calls: Vec<_> = root
@@ -276,26 +276,22 @@ impl Analyzer<'_> {
             .collect();
         calls.sort_by(|(a, _), (b, _)| dotted_components(a).cmp(dotted_components(b)));
         for (name, in_table_position) in calls {
-            answer(self.read_the_routine_called(name, in_table_position))?;
+            answer(self.read_routine(name, in_table_position))?;
         }
         graphs.sort_by(|a, b| dotted_components(a).cmp(dotted_components(b)));
         for graph in graphs {
-            answer(self.read_the_graph_named(graph))?;
+            answer(self.read_graph(graph))?;
         }
         broken.map_or(Ok(()), Err)
     }
 
     /// A graph the catalog cannot find answers where the statement names it; one that no longer
     /// resolves answers here, ahead of the statement's own names.
-    fn read_the_graph_named(&self, path: &ast::PathExpression) -> Result<()> {
+    fn read_graph(&self, path: &ast::PathExpression) -> Result<()> {
         super::catalog_hit(self.catalog.find_property_graph(&name_strs(path)), None).map(|_| ())
     }
 
-    fn read_the_routine_called(
-        &self,
-        name: &ast::PathExpression,
-        in_table_position: bool,
-    ) -> Result<()> {
+    fn read_routine(&self, name: &ast::PathExpression, in_table_position: bool) -> Result<()> {
         let names = name_strs(name);
         if in_table_position && let Ok(function) = self.catalog.find_table_valued_function(&names) {
             return self
@@ -318,7 +314,7 @@ impl Analyzer<'_> {
 
     /// A statement that reads `table` through `path` answers for a view's body
     /// here, which a statement writing the view or asking about it does not.
-    pub(super) fn read_the_view_named(
+    pub(super) fn read_view_body(
         &self,
         path: &ast::PathExpression,
         table: &dyn crate::catalog::Table,
@@ -333,7 +329,7 @@ impl Analyzer<'_> {
     }
 
     #[inline(never)]
-    pub(super) fn leave_out_of_the_prefetch(&mut self, select: &ast::Select) {
+    pub(super) fn leave_out_of_prefetch(&mut self, select: &ast::Select) {
         if let Some(qualify) = &select.qualify {
             self.clauses_left_out_of_the_prefetch.push(qualify.span);
         }
@@ -343,7 +339,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn refuse_a_table_left_out_of_the_prefetch(
+    pub(super) fn refuse_table_left_out_of_prefetch(
         &self,
         path: &ast::PathExpression,
     ) -> Result<()> {
@@ -365,7 +361,7 @@ impl Analyzer<'_> {
         }
         if self
             .prefetch_root
-            .is_some_and(a_policy_predicate_names_a_table_without_its_project)
+            .is_some_and(policy_predicate_names_unqualified_table)
         {
             return Err(Error::unsupported(
                 "a table written only in QUALIFY or WINDOW inside a row access policy predicate \
@@ -392,7 +388,7 @@ fn unhinted(root: Node<'_>) -> Node<'_> {
     unhinted
 }
 
-fn a_policy_predicate_names_a_table_without_its_project(root: Node<'_>) -> bool {
+fn policy_predicate_names_unqualified_table(root: Node<'_>) -> bool {
     let Node::Statement(ast::Statement {
         kind: ast::StatementKind::CreateRowAccessPolicy(policy),
         ..
