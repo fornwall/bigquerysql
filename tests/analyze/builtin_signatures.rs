@@ -1,7 +1,9 @@
 use super::{ACCEPTED_OUTRIGHT, assert_replies_against, assert_service_replies, message};
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::resolved::{BuiltinFunction, Function};
-use bigquerysql::{Column, Error, SimpleCatalog, SimpleTable, Type, analyze, resolved as r};
+use bigquerysql::{
+    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type, analyze, resolved as r,
+};
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
@@ -1234,6 +1236,12 @@ fn named_arguments_bind_and_materialize_their_defaults() {
             "edit_distance(BYTES, BYTES, INT64) -> INT64",
         ),
     ]);
+    let statement = analyzed("SELECT CONTAINS_SUBSTR('abc', 'b')");
+    let (args, _) = builtin_call(&statement, BuiltinFunction::ContainsSubstr);
+    assert_eq!(
+        literal_values(&args[2..]),
+        [r::Value::String("JSON_VALUES".into())]
+    );
     assert_replies_against(
         &catalog(),
         &[
@@ -2364,5 +2372,118 @@ fn optional_search_arguments_bind_in_registry_order() {
              TEXT_ANALYZE('a', analyzer_options => '{}', analyzer => 'LOG_ANALYZER')"
         ),
         ["BOOL", "ARRAY<STRING>"]
+    );
+}
+
+#[test]
+fn mixed_sign_rows_are_listed_and_never_matched() {
+    // UINT64 is outside BigQuery's type system, so every signature naming it is dropped before
+    // matching, as googlesql-frontend does under PRODUCT_EXTERNAL.
+    let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
+        "SimpleTypes",
+        vec![
+            Column::new("int64", Type::Int64),
+            Column::new("uint64", Type::Uint64),
+        ],
+    ));
+    assert_replies_against(
+        &catalog,
+        &[
+            (
+                "SELECT int64 = uint64 FROM SimpleTypes",
+                "ERROR: No matching signature for operator = for argument types: INT64, UINT64\n  \
+                 Signature: T1 = T1\n    \
+                 Unable to find common supertype for templated argument <T1>\n      \
+                 Input types for <T1>: {INT64, UINT64} [at 1:8]",
+            ),
+            (
+                "SELECT int64 IS DISTINCT FROM uint64 FROM SimpleTypes",
+                "ERROR: No matching signature for operator IS DISTINCT FROM\n  \
+                 Argument types: INT64, UINT64\n  \
+                 Signature: T1 IS DISTINCT FROM T1\n    \
+                 Unable to find common supertype for templated argument <T1>\n      \
+                 Input types for <T1>: {INT64, UINT64} [at 1:8]",
+            ),
+            (
+                "SELECT int64 BETWEEN uint64 AND uint64 FROM SimpleTypes",
+                "ERROR: No matching signature for operator BETWEEN\n  \
+                 Argument types: INT64, UINT64, UINT64\n  \
+                 Signature: (T1) BETWEEN (T1) AND (T1)\n    \
+                 Unable to find common supertype for templated argument <T1>\n      \
+                 Input types for <T1>: {INT64, UINT64} [at 1:14]",
+            ),
+        ],
+        Error::upstream_string,
+    );
+    for sql in [
+        "SELECT int64 = uint64 FROM SimpleTypes",
+        "SELECT int64 IN (uint64) FROM SimpleTypes",
+        "SELECT CASE int64 WHEN uint64 THEN 1 ELSE 2 END FROM SimpleTypes",
+        "SELECT NULLIF(int64, uint64) FROM SimpleTypes",
+        "SELECT IFNULL(int64, uint64) FROM SimpleTypes",
+        "SELECT COALESCE(int64, uint64) FROM SimpleTypes",
+    ] {
+        let error = super::rejected_against(&catalog, sql);
+        assert_eq!(
+            error.analysis_kind(),
+            Some(AnalysisKind::NoMatchingSignature),
+            "for `{sql}`: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn registered_argument_names_reach_the_resolved_signature() {
+    let names = |sql: &str, builtin| {
+        let statement = analyzed(sql);
+        let (_, signature) = builtin_call(&statement, builtin);
+        signature
+            .iter()
+            .map(|argument| argument.name().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let named = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| Some(name.to_string()))
+            .collect::<Vec<_>>()
+    };
+    // Only JSON_KEYS's third slot has a name.
+    assert_eq!(
+        names(
+            "SELECT JSON_KEYS(JSON '{}', 1, mode => 'lax')",
+            BuiltinFunction::JsonKeys
+        ),
+        [None, None, Some("mode".to_owned())]
+    );
+    // A name belongs to the slot, whether the call wrote it or left it to its default.
+    assert_eq!(
+        names(
+            "SELECT MAKE_INTERVAL(1, day => 3)",
+            BuiltinFunction::MakeInterval
+        ),
+        named(&["year", "month", "day", "hour", "minute", "second"])
+    );
+    // All-required named slots cannot use the nameless each-argument-required shorthand.
+    assert_eq!(
+        names(
+            "SELECT ARRAY_SLICE([1, 2], 0, -1)",
+            BuiltinFunction::ArraySlice
+        ),
+        named(&["array_to_slice", "start_offset", "end_offset"])
+    );
+    assert_eq!(
+        names(
+            "SELECT REGEXP_EXTRACT('abc', 'b')",
+            BuiltinFunction::RegexpExtract
+        ),
+        [None, None, None, None]
+    );
+    assert_eq!(
+        names(
+            "SELECT STARTS_WITH('abc', 'a')",
+            BuiltinFunction::StartsWith
+        ),
+        [None, None]
     );
 }

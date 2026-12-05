@@ -90,6 +90,7 @@ mod time_travel;
 mod type_parameters;
 mod type_spelling;
 mod undeclared_parameters;
+mod user_defined_call;
 mod value_table;
 mod vector_search_metadata;
 mod with_clause;
