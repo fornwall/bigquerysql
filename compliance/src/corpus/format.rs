@@ -57,10 +57,6 @@ pub fn file_name(path: &Path) -> String {
         .to_string()
 }
 
-pub fn split_group<'a>(lines: &[&'a str], sep: &str) -> Vec<Vec<&'a str>> {
-    split_sections(lines.iter().copied(), sep)
-}
-
 fn split_sections<'a>(lines: impl Iterator<Item = &'a str>, sep: &str) -> Vec<Vec<&'a str>> {
     let mut groups = vec![Vec::new()];
     for line in lines {
@@ -347,7 +343,7 @@ pub fn read_cases<S: CaseSettings, G, C>(
         if raw_case.iter().all(|l| l.trim().is_empty()) {
             continue;
         }
-        let sections = split_group(&raw_case, "--");
+        let sections = split_sections(raw_case.iter().copied(), "--");
         let (input_lines, outputs) = sections.split_first().expect("at least one section");
         let groups = read_outputs(outputs);
 

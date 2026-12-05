@@ -97,10 +97,6 @@ pub fn testdata_dir(relative: &str) -> Result<PathBuf, String> {
     ))
 }
 
-pub fn corpus_dir() -> Result<PathBuf, String> {
-    testdata_dir(CORPUS)
-}
-
 pub fn corpus_files() -> Result<Vec<PathBuf>, String> {
-    format::try_test_files(&corpus_dir()?)
+    format::try_test_files(&testdata_dir(CORPUS)?)
 }

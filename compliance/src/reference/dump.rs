@@ -239,7 +239,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
             if i.insert_mode != r::InsertMode::OrError {
                 node = node.scalar("insert_mode", i.insert_mode.label());
             }
-            node = assert_rows_modified_field(node, &i.assert_rows_modified);
+            node = assert_rows_modified_field(node, i.assert_rows_modified.as_ref());
             node = node.nonempty_columns("insert_column_list", &i.insert_column_list);
             node = node.opt_scan("query", i.source.query());
             node = node.nonempty_columns("query_output_column_list", i.source.output_column_list());
@@ -251,7 +251,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
         }
         r::Statement::Delete(d) => {
             let node = Node::new("DeleteStmt").child("table_scan", table_scan_node(&d.table_scan));
-            let node = assert_rows_modified_field(node, &d.assert_rows_modified);
+            let node = assert_rows_modified_field(node, d.assert_rows_modified.as_ref());
             access_list_field(node, &d.column_access_list)
                 .child("where_expr", expr_node(&d.where_expr))
         }
@@ -261,7 +261,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
         r::Statement::Update(u) => {
             let node = Node::new("UpdateStmt").child("table_scan", table_scan_node(&u.table_scan));
             let node = access_list_field(node, &u.column_access_list);
-            let node = assert_rows_modified_field(node, &u.assert_rows_modified)
+            let node = assert_rows_modified_field(node, u.assert_rows_modified.as_ref())
                 .child("where_expr", expr_node(&u.where_expr))
                 .children(
                     "update_item_list",
@@ -676,7 +676,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
                 c.create_mode,
             );
             let node = node.option_list("option_list", &c.option_list);
-            connection_field(node, &c.connection)
+            connection_field(node, c.connection.as_ref())
         }
         r::Statement::Undrop(u) => {
             let node = Node::new("UndropStmt")
@@ -956,7 +956,7 @@ fn create_model_node(c: &r::CreateModelStmt) -> Node {
                 .collect(),
         );
     let node = node.flag("is_remote", c.is_remote);
-    connection_field(node, &c.connection)
+    connection_field(node, c.connection.as_ref())
 }
 
 fn create_model_aliased_query_node(q: &r::CreateModelAliasedQuery) -> Node {
@@ -972,12 +972,10 @@ fn create_model_aliased_query_node(q: &r::CreateModelAliasedQuery) -> Node {
         )
 }
 
-fn connection_field(node: Node, connection: &Option<r::Connection>) -> Node {
+fn connection_field(node: Node, connection: Option<&r::Connection>) -> Node {
     node.opt_child(
         "connection_list",
-        connection
-            .as_ref()
-            .map(|c| connection_list_node(c.connection.name())),
+        connection.map(|c| connection_list_node(c.connection.name())),
     )
 }
 
@@ -1043,7 +1041,7 @@ fn create_table_base_fields(node: Node, base: &r::CreateTableBase) -> Node {
             .map(|like| like.table.name().to_string()),
     );
     let node = collation_name_field(node, "collation_name", &base.collation_name);
-    connection_field(node, &base.connection)
+    connection_field(node, base.connection.as_ref())
 }
 
 fn column_definition_node(cd: &r::ColumnDefinition) -> Node {
@@ -1276,12 +1274,10 @@ fn access_list_field(node: Node, list: &[r::ObjectAccess]) -> Node {
     )
 }
 
-fn assert_rows_modified_field(node: Node, clause: &Option<r::AssertRowsModified>) -> Node {
+fn assert_rows_modified_field(node: Node, clause: Option<&r::AssertRowsModified>) -> Node {
     node.opt_child(
         "assert_rows_modified",
-        clause
-            .as_ref()
-            .map(|a| Node::new("AssertRowsModified").child("rows", expr_node(&a.rows))),
+        clause.map(|a| Node::new("AssertRowsModified").child("rows", expr_node(&a.rows))),
     )
 }
 

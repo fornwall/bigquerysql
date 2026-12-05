@@ -415,7 +415,7 @@ pub fn needs_override(case: &Case) -> Option<OverrideReason> {
 
     if let Some(Expected::Error { message, .. }) = &case.expected {
         let bare = message.strip_prefix("ERROR: ").unwrap_or(message);
-        for info in LanguageFeature::all().map(LanguageFeature::info) {
+        for info in crate::feature::FEATURES {
             if !info.feature.enabled() || case.config.features.contains(&info.feature) {
                 continue;
             }

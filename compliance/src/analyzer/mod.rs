@@ -61,7 +61,7 @@ pub struct Run {
 }
 
 fn configuration_bigquery_lacks(evaluation: &Evaluation) -> Option<String> {
-    const CHECKS: [fn(&Evaluation) -> Option<String>; 12] = [
+    const CHECKS: &[fn(&Evaluation) -> Option<String>] = &[
         applicability::statement_kind_bigquery_does_not_analyze,
         applicability::connection_name_bigquery_cannot_place,
         applicability::aggregate_shape_bigquery_refuses,

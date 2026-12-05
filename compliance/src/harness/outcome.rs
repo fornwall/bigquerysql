@@ -1,3 +1,6 @@
+use crate::corpus::format::split_position;
+use crate::harness::status::{Row, one_line, truncated};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reach {
     Port,
@@ -31,7 +34,7 @@ pub enum ErrorMismatch {
 }
 
 pub fn classify_error(got: &str, message: &str, position: Option<&str>) -> ErrorMismatch {
-    let (got_message, got_position) = crate::corpus::format::split_position(got);
+    let (got_message, got_position) = split_position(got);
     match (got_message == message, got_position == position) {
         (true, true) => unreachable!("equal parts imply equal lines"),
         (true, false) => ErrorMismatch::Position,
@@ -46,9 +49,9 @@ pub fn classify_error(got: &str, message: &str, position: Option<&str>) -> Error
 pub const MAX_FAILURE_REASON: usize = 200;
 
 /// The row a case that ran and disagreed is pinned as, in both tiers.
-pub fn failing_row(label: &str, expected: &str, actual: &str) -> crate::harness::status::Row {
-    crate::harness::status::Row::failing(crate::harness::status::truncated(
-        &crate::harness::status::one_line(format!("{label}: got {actual} (want {expected})")),
+pub fn failing_row(label: &str, expected: &str, actual: &str) -> Row {
+    Row::failing(truncated(
+        &one_line(format!("{label}: got {actual} (want {expected})")),
         MAX_FAILURE_REASON,
     ))
 }
