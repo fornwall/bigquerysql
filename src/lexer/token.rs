@@ -42,13 +42,11 @@ macro_rules! punctuation_tokens {
         impl TokenKind {
             pub(crate) fn describe(&self, source: &str) -> Cow<'static, str> {
                 match self {
-                    TokenKind::Keyword(k) => {
-                        format!("keyword {}", k.as_str().to_ascii_uppercase()).into()
-                    }
                     TokenKind::Identifier { quoted: true, .. } => {
                         format!("identifier {source}").into()
                     }
-                    TokenKind::Identifier {
+                    TokenKind::Keyword(kw)
+                    | TokenKind::Identifier {
                         keyword: Some(kw), ..
                     } => format!("keyword {}", kw.as_str().to_ascii_uppercase()).into(),
                     TokenKind::Identifier { text, .. } => {

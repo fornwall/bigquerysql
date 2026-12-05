@@ -307,9 +307,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn skip_line_comment(&mut self) {
-        while self.peek().is_some_and(|b| b != b'\n' && b != b'\r') {
-            self.pos += 1;
-        }
+        self.take_while(|b| b != b'\n' && b != b'\r');
     }
 
     fn skip_block_comment(&mut self) -> Result<()> {
