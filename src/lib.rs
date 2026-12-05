@@ -32,9 +32,9 @@ pub use analysis::{
     UndeclaredParameters,
 };
 pub use analyzer::alter::alter_table_if_exists_refusal;
+pub use analyzer::analyses::Analyses;
 pub use analyzer::is_a_report_format_refusal;
 pub use analyzer::is_an_unregistered_differential_privacy_function;
-pub use analyzer::next::Analyses;
 pub use analyzer::stored_body_reads::{StoredBodyReads, stored_body_reads};
 pub use analyzer::tvf::relation_schema_text;
 pub use analyzer::types::type_is_assignable;
