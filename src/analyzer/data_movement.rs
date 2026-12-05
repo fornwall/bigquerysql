@@ -56,7 +56,7 @@ impl Analyzer<'_> {
             .as_ref()
             .expect("`parse_export_data_statement` gives every EXPORT DATA statement a query");
         let (scan, namelist) = self.resolve_statement_query(query, EXPORT_DATA_PRODUCER)?;
-        let is_value_table = super::select_as::is_value_table(&namelist);
+        let is_value_table = super::select::select_as::is_value_table(&namelist);
         let output_column_list = output_columns(&namelist);
 
         let option_list =

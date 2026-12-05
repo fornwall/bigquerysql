@@ -96,7 +96,7 @@ impl Analyzer<'_> {
                                 Some(alias.span),
                                 "AS alias is not allowed on unpack expressions",
                             ),
-                            None => crate::analyzer::star::unpack_is_not_supported(unpack),
+                            None => crate::analyzer::select::star::unpack_is_not_supported(unpack),
                         });
                     }
                     let column = self.resolve_grouping_item(

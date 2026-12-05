@@ -1,7 +1,7 @@
-use super::*;
+use crate::analyzer::*;
 use std::cell::{OnceCell, RefCell};
 
-pub(super) struct DeferredDotStar<'a> {
+pub(in crate::analyzer) struct DeferredDotStar<'a> {
     ast: &'a ast::Expr,
     column: r::ResolvedColumn,
     pub has_aggregation: bool,
@@ -11,7 +11,7 @@ pub(super) struct DeferredDotStar<'a> {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_dot_star<'a>(
+    pub(in crate::analyzer) fn resolve_dot_star<'a>(
         &mut self,
         expr: &'a ast::Expr,
         modifiers: Option<&'a ast::StarModifiers>,
@@ -139,7 +139,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(super) fn retain_dot_star_first_pass(&mut self, item: &SelectItem<'_>) {
+    pub(in crate::analyzer) fn retain_dot_star_first_pass(&mut self, item: &SelectItem<'_>) {
         if let SelectItem::Star {
             dot_star_source: Some(source),
             ..
@@ -150,7 +150,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn resolve_dot_star_second_pass(
+    pub(in crate::analyzer) fn resolve_dot_star_second_pass(
         &mut self,
         item: &SelectItem<'_>,
         scope: &Scope,

@@ -1,6 +1,6 @@
 use super::{
     AnalyticContext, Analyzer, CorrelationScope, ExprContext, NameList, NamedColumn, Scope, join,
-    pipe, scope, select_as, set_op, wrap_in_order_by, wrap_in_with,
+    pipe, scope, select::select_as, set_op, wrap_in_order_by, wrap_in_with,
 };
 use crate::ast;
 use crate::error::Result;

@@ -1,5 +1,6 @@
 use super::{
-    Analyzer, QUERY_PRODUCER, key_before_analysis, output_columns, select_as, table_prefetch,
+    Analyzer, QUERY_PRODUCER, key_before_analysis, output_columns, select::select_as,
+    table_prefetch,
 };
 use crate::analysis::Analysis;
 use crate::ast;

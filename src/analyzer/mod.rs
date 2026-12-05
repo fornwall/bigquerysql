@@ -41,11 +41,8 @@ mod prune;
 mod query;
 mod scope;
 mod select;
-mod select_as;
-mod select_dot_star;
 mod set_op;
 pub(crate) mod standalone;
-mod star;
 mod statement;
 pub(crate) mod stored_body_reads;
 mod table_op;
@@ -81,12 +78,12 @@ use scope::{
     CorrelationScope, Lookup, NameList, NamedColumn, RangeVariable, Scope, SharedNames, TableNames,
     is_internal_alias, lookup_with_pseudo,
 };
+use select::dot_star::DeferredDotStar;
+use select::star::{StarDomain, StarReplacements};
 use select::{
     DistinctSite, SelectFinding, SelectForm, SelectItem, SelectProjects,
     deferred_select_item_findings, output_name,
 };
-use select_dot_star::DeferredDotStar;
-use star::{StarDomain, StarReplacements};
 pub(crate) use statement::{analyze, analyze_request};
 use with::{NamedSubqueries, RecursiveRefInfo, UniqueWithAliases};
 
@@ -640,7 +637,7 @@ fn output_columns(namelist: &[NamedColumn]) -> Vec<r::OutputColumn> {
     namelist
         .iter()
         .map(|nc| r::OutputColumn {
-            name: if select_as::is_value_table(namelist) && !is_internal_alias(&nc.name) {
+            name: if select::select_as::is_value_table(namelist) && !is_internal_alias(&nc.name) {
                 "$value".into()
             } else {
                 Arc::clone(&nc.name)

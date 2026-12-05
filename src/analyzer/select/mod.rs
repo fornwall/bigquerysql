@@ -1,5 +1,8 @@
+pub(super) mod dot_star;
+pub(super) mod select_as;
+pub(super) mod star;
+
 use super::privacy::{PrivacyOptions, reject_privacy_query_without_grouping};
-use super::star::reject_star_without_columns;
 use super::{
     AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn, Scope,
     SharedNames, StarDomain, StarReplacements, is_internal_alias, pipe, project_scan, types,
@@ -10,6 +13,7 @@ use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
+use star::reject_star_without_columns;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;

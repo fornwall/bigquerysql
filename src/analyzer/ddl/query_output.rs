@@ -43,7 +43,7 @@ impl Analyzer<'_> {
             QueryProducer::RecursiveView(name) => self.resolve_recursive_view_query(name, query)?,
             QueryProducer::Named(producer) => self.resolve_statement_query(query, producer)?,
         };
-        let is_value_table = crate::analyzer::select_as::is_value_table(&namelist);
+        let is_value_table = crate::analyzer::select::select_as::is_value_table(&namelist);
 
         let mut seen = NameSet::default();
         let mut check_duplicate = |name, span: Span| -> Result<()> {
@@ -169,7 +169,7 @@ impl Analyzer<'_> {
                 }
             }
             AdaptSite::WrittenColumns { elements_span, .. } => {
-                if crate::analyzer::select_as::is_value_table(&namelist) {
+                if crate::analyzer::select::select_as::is_value_table(&namelist) {
                     return Err(Error::invalid_clause(
                         Some(elements_span),
                         "Column definition list cannot be specified when creating a value table",

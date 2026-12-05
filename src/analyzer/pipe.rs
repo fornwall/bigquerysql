@@ -595,7 +595,7 @@ fn pipe_drop_identifier(item: &ast::IdentifierOrUnpack) -> Result<&ast::Identifi
     match item {
         ast::IdentifierOrUnpack::Identifier(identifier) => Ok(identifier),
         ast::IdentifierOrUnpack::Unpack(unpack) => {
-            Err(super::star::unpack_is_not_supported(unpack))
+            Err(super::select::star::unpack_is_not_supported(unpack))
         }
     }
 }

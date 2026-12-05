@@ -228,7 +228,7 @@ impl Analyzer<'_> {
         let supertypes = self.column_supertypes(written, &branches, op_type)?;
         let collations = set_operation_collations(written, &branches)?;
 
-        let value_table = super::select_as::is_value_table(&branches[0].namelist);
+        let value_table = super::select::select_as::is_value_table(&branches[0].namelist);
         let namelist: Vec<NamedColumn> = branches[0]
             .namelist
             .iter()
@@ -748,7 +748,7 @@ fn check_same_column_number(
 }
 
 fn format_column_count(namelist: &[NamedColumn]) -> String {
-    if super::select_as::is_value_table(namelist) {
+    if super::select::select_as::is_value_table(namelist) {
         return " is value table with 1 column".to_string();
     }
     match namelist.len() {

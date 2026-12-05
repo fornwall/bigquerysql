@@ -1,4 +1,4 @@
-use super::{
+use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectForm, SelectItem, is_internal_alias, scope,
 };
 use crate::ascii::CaseInsensitiveName;
@@ -12,9 +12,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Default)]
-pub(super) struct StarReplacements<'a> {
-    pub(super) excluded: HashSet<CaseInsensitiveName<'a>>,
-    pub(super) replaced: HashMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
+pub(in crate::analyzer) struct StarReplacements<'a> {
+    pub(in crate::analyzer) excluded: HashSet<CaseInsensitiveName<'a>>,
+    pub(in crate::analyzer) replaced:
+        HashMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
 }
 
 impl<'a> StarReplacements<'a> {
@@ -29,7 +30,7 @@ impl<'a> StarReplacements<'a> {
         })
     }
 
-    pub(super) fn expand_struct_fields(
+    pub(in crate::analyzer) fn expand_struct_fields(
         &mut self,
         span: Span,
         fields: &[crate::types::StructField],
@@ -69,14 +70,14 @@ impl<'a> StarReplacements<'a> {
     }
 }
 
-pub(super) enum StarDomain<'a> {
+pub(in crate::analyzer) enum StarDomain<'a> {
     Columns(&'a NameList),
     Fields(&'a [crate::types::StructField]),
     Indexed(HashMap<CaseInsensitiveName<'a>, usize>),
 }
 
 impl<'a> StarDomain<'a> {
-    pub(super) fn columns(columns: &'a NameList) -> Self {
+    pub(in crate::analyzer) fn columns(columns: &'a NameList) -> Self {
         let mut expands_fields = false;
         let width: usize = columns
             .iter()
@@ -115,7 +116,7 @@ impl<'a> StarDomain<'a> {
         Self::Indexed(names)
     }
 
-    pub(super) fn fields(fields: &'a [crate::types::StructField]) -> Self {
+    pub(in crate::analyzer) fn fields(fields: &'a [crate::types::StructField]) -> Self {
         if fields.len() < scope::NAME_INDEX_THRESHOLD {
             return Self::Fields(fields);
         }
@@ -149,11 +150,11 @@ fn count_name<'a>(names: &mut HashMap<CaseInsensitiveName<'a>, usize>, name: &'a
     *names.entry(CaseInsensitiveName(name)).or_default() += 1;
 }
 
-pub(super) fn unpack_is_not_supported(unpack: &ast::Expr) -> Error {
+pub(in crate::analyzer) fn unpack_is_not_supported(unpack: &ast::Expr) -> Error {
     Error::feature_not_enabled(Some(unpack.span()), "Unpack expression is not supported")
 }
 
-pub(super) fn reject_star_without_columns(
+pub(in crate::analyzer) fn reject_star_without_columns(
     has_from: bool,
     scope: &Scope,
     span: crate::Span,
@@ -174,7 +175,7 @@ pub(super) fn reject_star_without_columns(
 }
 
 impl Analyzer<'_> {
-    pub(super) fn expand_star<'a>(
+    pub(in crate::analyzer) fn expand_star<'a>(
         &mut self,
         span: crate::Span,
         spelling: &str,
@@ -224,7 +225,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(super) fn resolve_star_modifiers<'a>(
+    pub(in crate::analyzer) fn resolve_star_modifiers<'a>(
         &mut self,
         modifiers: &'a ast::StarModifiers,
         scope: &Scope,

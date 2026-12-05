@@ -724,7 +724,7 @@ pub(super) fn operand_scope(
     mut columns: Vec<NamedColumn>,
     pseudo_columns: Vec<NamedColumn>,
 ) -> Scope {
-    let value_table = super::select_as::is_value_table(&columns);
+    let value_table = super::select::select_as::is_value_table(&columns);
     if value_table {
         let [only] = &mut columns[..] else {
             unreachable!("a value table namelist is exactly one value table column")

@@ -1,6 +1,6 @@
 use crate::analyzer::{
     Analyzer, ExprContext, QUERY_PRODUCER, Scope, WrittenStatement, aggregate, functions,
-    is_internal_alias, name_parts, project_scan, select_as, types,
+    is_internal_alias, name_parts, project_scan, select::select_as, types,
 };
 use crate::ascii::NameSet;
 use crate::ast;
