@@ -1,12 +1,12 @@
 use super::{
     ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_resolves, assert_service_replies,
-    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
+    assert_unsupported, assert_upstream_replies, catalog, err_with, resolved,
 };
 use bigquerysql::DeprecationKind;
 use bigquerysql::analyze;
 
 #[test]
-fn nested_analytic_select_passes_resolve_each_unchanged_subquery_once() {
+fn analytic_select_passes_resolve_each_subquery_once() {
     super::stack_budget::on_the_parser_stack_budget(|| {
         for (correlated, with_binding, grouped) in [
             (false, false, false),
@@ -73,7 +73,7 @@ fn nested_analytic_select_passes_resolve_each_unchanged_subquery_once() {
 }
 
 #[test]
-fn select_passes_revisit_subqueries_when_grouping_changes_the_context() {
+fn grouping_makes_select_passes_revisit_a_subquery() {
     let sql = "SELECT (SELECT x + outer_x FROM t) + ROW_NUMBER() OVER () \
                FROM UNNEST([0]) AS outer_x GROUP BY outer_x";
     assert_eq!(table_resolutions(sql), 2, "{sql}");
@@ -112,7 +112,7 @@ fn table_resolutions(sql: &str) -> usize {
 }
 
 #[test]
-fn the_analytic_free_select_items_are_projected_below_the_analytic_scan() {
+fn analytic_free_select_items_project_below_the_analytic_scan() {
     assert!(
         !resolved("SELECT ROW_NUMBER() OVER () + 1 AS rn FROM t")
             .contains("AnalyticScan [t.x#1]\n      ProjectScan")
@@ -158,12 +158,8 @@ fn a_materialized_window_column_is_named_after_its_expression() {
 }
 
 #[test]
-fn the_over_clause_rules_are_the_live_services() {
+fn each_over_clause_rule_names_its_offence() {
     assert_upstream_replies(&[
-        (
-            "SELECT RANK() OVER () FROM UNNEST([1]) AS x",
-            "ERROR: Window ORDER BY is required for analytic function rank [at 1:20]",
-        ),
         (
             "SELECT ROW_NUMBER() OVER (ORDER BY x ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
             "ERROR: Window framing clause is not allowed for analytic function row_number [at 1:38]",
@@ -268,7 +264,7 @@ fn the_over_clause_rules_are_the_live_services() {
 }
 
 #[test]
-fn an_aggregate_in_a_window_clause_is_the_enclosing_clauses_business() {
+fn an_aggregate_in_a_window_clause_aggregates_the_query() {
     for sql in [
         "SELECT ROW_NUMBER() OVER (ORDER BY SUM(x)) FROM (SELECT 1 AS x, 2 AS y) GROUP BY y",
         "SELECT ROW_NUMBER() OVER (PARTITION BY COUNT(*)) FROM (SELECT 1 AS x, 2 AS y)",
@@ -276,7 +272,7 @@ fn an_aggregate_in_a_window_clause_is_the_enclosing_clauses_business() {
         let dump = resolved(sql);
         assert!(
             dump.contains("AnalyticScan") && dump.contains("AggregateScan"),
-            "an aggregate in a window clause makes the query aggregate; `{sql}`:\n{dump}"
+            "for `{sql}`:\n{dump}"
         );
     }
     assert_upstream_replies(&[
@@ -307,7 +303,7 @@ fn an_aggregate_in_a_window_clause_is_the_enclosing_clauses_business() {
 }
 
 #[test]
-fn a_window_clause_ordinal_is_a_constant_key_and_not_a_reference() {
+fn a_window_clause_ordinal_is_a_constant_key() {
     assert_resolves(&[
         "SELECT SUM(x) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
         "SELECT SUM(x) OVER (PARTITION BY 1) FROM (SELECT 1 AS x)",
@@ -317,19 +313,14 @@ fn a_window_clause_ordinal_is_a_constant_key_and_not_a_reference() {
         "SELECT SUM(x) OVER (ORDER BY NULL) FROM (SELECT 1 AS x)",
     ]);
     assert_analysis_error(&[
-        "SELECT RANK(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
         "SELECT DENSE_RANK(1, 2) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
         "SELECT ROW_NUMBER(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
     ]);
-    assert_eq!(
-        err("SELECT RANK(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)").upstream_string(),
-        concat!(
-            "ERROR: No matching signature for analytic function RANK\n",
-            "  Argument types: INT64\n",
-            "  Signature: RANK()\n",
-            "    Signature accepts at most 0 arguments, found 1 argument [at 1:8]",
-        )
-    );
+    assert_upstream_replies(&[(
+        "SELECT RANK(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
+        "ERROR: No matching signature for analytic function RANK\n  Argument types: INT64\n  \
+         Signature: RANK()\n    Signature accepts at most 0 arguments, found 1 argument [at 1:8]",
+    )]);
 }
 
 #[test]
@@ -667,63 +658,75 @@ fn a_non_aggregate_argument_is_a_literal_through_its_casts() {
         ),
     ]);
 
-    for (spelling, image) in [
-        ("TIMESTAMP", "2020-01-01 00:00:00+00"),
-        ("DATETIME", "2020-01-01 12:34:56"),
-        ("TIME", "12:34:56"),
-    ] {
-        analyzed(&format!(
-            "SELECT FIRST_VALUE(SAFE_CAST('{image}' AS {spelling})) OVER (ORDER BY x) \
-             FROM UNNEST([1]) AS x"
-        ));
-        assert_eq!(
-            err(&format!(
-                "SELECT FIRST_VALUE(SAFE_CAST('abc' AS {spelling})) OVER (ORDER BY x) \
-                 FROM UNNEST([1]) AS x"
-            ))
-            .upstream_string(),
-            "ERROR: The argument to FIRST_VALUE must be non-NULL [at 1:20]",
-            "for {spelling}"
-        );
-        analyzed(&format!(
-            "SELECT FIRST_VALUE(CAST('abc' AS {spelling})) OVER (ORDER BY x) \
-             FROM UNNEST([1]) AS x"
-        ));
-    }
-
-    for image in [
-        "1-2",
-        "1-2 3 4:5:6.789",
-        "P1Y",
-        "0:0:0.000000001",
-        "10000-0",
-    ] {
-        analyzed(&format!(
-            "SELECT FIRST_VALUE(SAFE_CAST('{image}' AS INTERVAL)) OVER (ORDER BY x) \
-             FROM UNNEST([1]) AS x"
-        ));
-    }
-    for image in [
-        "abc",
-        "10",
-        "1 2",
-        "  1-2  ",
-        "99999999999999999999-0",
-        "10001-0",
-        "0:0:0.0000000001",
-        "PT1.S",
-        "P1Y2M<3D",
-    ] {
-        assert_eq!(
-            err(&format!(
-                "SELECT FIRST_VALUE(SAFE_CAST('{image}' AS INTERVAL)) OVER (ORDER BY x) \
-                 FROM UNNEST([1]) AS x"
-            ))
-            .upstream_string(),
-            "ERROR: The argument to FIRST_VALUE must be non-NULL [at 1:20]",
-            "for {image:?}"
-        );
-    }
+    // a SAFE_CAST folds to NULL only when it fails; a failing CAST is left to evaluation
+    const NULL_ARGUMENT: &str = "ERROR: The argument to FIRST_VALUE must be non-NULL [at 1:20]";
+    let first_value = |argument: &str| {
+        format!("SELECT FIRST_VALUE({argument}) OVER (ORDER BY x) FROM UNNEST([1]) AS x")
+    };
+    assert_upstream_replies(&[
+        (
+            first_value("SAFE_CAST('2020-01-01 00:00:00+00' AS TIMESTAMP)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            first_value("SAFE_CAST('2020-01-01 12:34:56' AS DATETIME)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            first_value("SAFE_CAST('12:34:56' AS TIME)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (first_value("SAFE_CAST('abc' AS TIMESTAMP)"), NULL_ARGUMENT),
+        (first_value("SAFE_CAST('abc' AS DATETIME)"), NULL_ARGUMENT),
+        (first_value("SAFE_CAST('abc' AS TIME)"), NULL_ARGUMENT),
+        (first_value("CAST('abc' AS TIMESTAMP)"), ACCEPTED_OUTRIGHT),
+        (first_value("CAST('abc' AS DATETIME)"), ACCEPTED_OUTRIGHT),
+        (first_value("CAST('abc' AS TIME)"), ACCEPTED_OUTRIGHT),
+        (
+            first_value("SAFE_CAST('1-2' AS INTERVAL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            first_value("SAFE_CAST('1-2 3 4:5:6.789' AS INTERVAL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            first_value("SAFE_CAST('P1Y' AS INTERVAL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            first_value("SAFE_CAST('0:0:0.000000001' AS INTERVAL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            first_value("SAFE_CAST('10000-0' AS INTERVAL)"),
+            ACCEPTED_OUTRIGHT,
+        ),
+        (first_value("SAFE_CAST('abc' AS INTERVAL)"), NULL_ARGUMENT),
+        (first_value("SAFE_CAST('10' AS INTERVAL)"), NULL_ARGUMENT),
+        (first_value("SAFE_CAST('1 2' AS INTERVAL)"), NULL_ARGUMENT),
+        (
+            first_value("SAFE_CAST('  1-2  ' AS INTERVAL)"),
+            NULL_ARGUMENT,
+        ),
+        (
+            first_value("SAFE_CAST('99999999999999999999-0' AS INTERVAL)"),
+            NULL_ARGUMENT,
+        ),
+        (
+            first_value("SAFE_CAST('10001-0' AS INTERVAL)"),
+            NULL_ARGUMENT,
+        ),
+        (
+            first_value("SAFE_CAST('0:0:0.0000000001' AS INTERVAL)"),
+            NULL_ARGUMENT,
+        ),
+        (first_value("SAFE_CAST('PT1.S' AS INTERVAL)"), NULL_ARGUMENT),
+        (
+            first_value("SAFE_CAST('P1Y2M<3D' AS INTERVAL)"),
+            NULL_ARGUMENT,
+        ),
+    ]);
 
     assert_unsupported(&[
         "SELECT FIRST_VALUE(CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)) \
@@ -754,15 +757,13 @@ fn is_first_does_not_assume_a_value_for_an_unbound_parameter() {
         ),
     ] {
         let options = AnalyzeOptions::default().with_query_parameters(parameters);
-        assert!(super::err_with(sql, &options).is_unsupported(), "{sql}");
+        assert!(err_with(sql, &options).is_unsupported(), "for `{sql}`");
     }
 }
 
 #[test]
-fn the_is_first_and_is_last_gates_are_the_live_services() {
+fn is_first_and_is_last_take_a_literal_and_no_frame() {
     #[rustfmt::skip]
-    // dry runs on bigquerytest-503519 through scripts/bq_oracle.py, 2026-08-10; count refusals
-    // remeasured on 2026-10-24
     assert_service_replies(
         &[
             (

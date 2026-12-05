@@ -1,8 +1,11 @@
-use super::{assert_well_formed, udf_stub::StubFunction};
+use super::{
+    ACCEPTED_OUTRIGHT, analyzed_against, assert_replies_against, assert_replies_with,
+    rejected_against, udf_stub::StubFunction,
+};
 
 use bigquerysql::{
-    AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
-    analyze, analyze_with,
+    AnalyzeOptions, Column, Error, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable,
+    Type, analyze,
     catalog::{
         CatalogFunctionOptions, UserDefinedArgumentInfo, UserDefinedArgumentType,
         UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
@@ -54,24 +57,10 @@ fn catalog() -> SimpleCatalog {
         )
 }
 
-fn resolved(sql: &str) -> String {
-    super::analyzed_against(&catalog(), sql).debug_string()
-}
-
-fn err(sql: &str) -> String {
-    match analyze(sql, &catalog()) {
-        Ok(analysis) => panic!(
-            "`{sql}` resolved: {}",
-            analysis.into_statement().debug_string()
-        ),
-        Err(error) => error.upstream_string(),
-    }
-}
-
 #[test]
 fn an_aggregate_user_defined_call_is_hoisted_like_any_other_aggregate() {
     assert_eq!(
-        resolved("SELECT f(x) AS r FROM t"),
+        analyzed_against(&catalog(), "SELECT f(x) AS r FROM t").debug_string(),
         "\
 QueryStmt
   output_columns:
@@ -85,86 +74,97 @@ QueryStmt
 }
 
 #[test]
-fn an_aggregate_user_defined_call_answers_the_service_sentence_for_every_modifier() {
-    for (sql, expected) in [
-        (
-            "SELECT f(1) AS r",
-            "ERROR: Aggregate function f not allowed in SELECT without FROM clause [at 1:8]",
-        ),
-        (
-            "SELECT 1 AS r FROM t WHERE f(x) > 1",
-            "ERROR: Aggregate function f not allowed in WHERE clause [at 1:28]",
-        ),
-        (
-            "SELECT f(DISTINCT x) AS r FROM t",
-            "ERROR: SQL function inliner cannot inline aggregate function f with DISTINCT \
-             modifier [at 1:8]",
-        ),
-        (
-            "SELECT SAFE.f(x) AS r FROM t",
-            "ERROR: SQL function inliner cannot inline aggregate function f with SAFE mode \
-             modifier [at 1:8]",
-        ),
-        (
-            "SELECT f(x HAVING MAX x) AS r FROM t",
-            "ERROR: SQL function inliner cannot inline aggregate function f with HAVING \
-             modifier [at 1:8]",
-        ),
-        (
-            "SELECT f(x IGNORE NULLS) AS r FROM t",
-            "ERROR: IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function f \
-             [at 1:8]",
-        ),
-        (
-            "SELECT f(x ORDER BY x) AS r FROM t",
-            "ERROR: Aggregate function f does not support ORDER BY in arguments [at 1:12]",
-        ),
-        (
-            "SELECT f(x LIMIT 1) AS r FROM t",
-            "ERROR: Aggregate function f does not support LIMIT in arguments [at 1:12]",
-        ),
-        (
-            "SELECT f(SUM(x)) AS r FROM t",
-            "ERROR: Multi-level aggregation requires the enclosing aggregate function to have \
-             one or more GROUP BY modifiers. [at 1:8]",
-        ),
-        (
-            "SELECT h(x, x) AS r FROM t",
-            "ERROR: Argument 2 to h must be a literal or query parameter [at 1:13]",
-        ),
-        (
-            "SELECT h(x, 1 + 1) AS r FROM t",
-            "ERROR: Argument 2 to h must be a literal or query parameter [at 1:13]",
-        ),
-    ] {
-        assert_eq!(
-            err(sql),
-            expected,
-            "measured on bigquerytest-503519 as a dry run on 2026-08-25 against a temporary \
-             aggregate function of the same shape, `{sql}`",
-        );
-    }
+fn a_routine_call_refuses_modifiers_and_over_clauses() {
+    // measured against temporary functions of the same shapes
+    assert_replies_against(
+        &catalog(),
+        &[
+            (
+                "SELECT f(1) AS r",
+                "Aggregate function f not allowed in SELECT without FROM clause at [1:8]",
+            ),
+            (
+                "SELECT 1 AS r FROM t WHERE f(x) > 1",
+                "Aggregate function f not allowed in WHERE clause at [1:28]",
+            ),
+            (
+                "SELECT f(DISTINCT x) AS r FROM t",
+                "SQL function inliner cannot inline aggregate function f with DISTINCT \
+                 modifier at [1:8]",
+            ),
+            (
+                "SELECT SAFE.f(x) AS r FROM t",
+                "SQL function inliner cannot inline aggregate function f with SAFE mode \
+                 modifier at [1:8]",
+            ),
+            (
+                "SELECT f(x HAVING MAX x) AS r FROM t",
+                "SQL function inliner cannot inline aggregate function f with HAVING \
+                 modifier at [1:8]",
+            ),
+            (
+                "SELECT f(x IGNORE NULLS) AS r FROM t",
+                "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function f \
+                 at [1:8]",
+            ),
+            (
+                "SELECT f(x ORDER BY x) AS r FROM t",
+                "Aggregate function f does not support ORDER BY in arguments at [1:12]",
+            ),
+            (
+                "SELECT f(x LIMIT 1) AS r FROM t",
+                "Aggregate function f does not support LIMIT in arguments at [1:12]",
+            ),
+            (
+                "SELECT f(SUM(x)) AS r FROM t",
+                "Multi-level aggregation requires the enclosing aggregate function to have \
+                 one or more GROUP BY modifiers. at [1:8]",
+            ),
+            (
+                "SELECT h(x, x) AS r FROM t",
+                "Argument 2 to h must be a literal or query parameter at [1:13]",
+            ),
+            (
+                "SELECT h(x, 1 + 1) AS r FROM t",
+                "Argument 2 to h must be a literal or query parameter at [1:13]",
+            ),
+            (
+                "SELECT f(x) OVER () AS r FROM t",
+                "Aggregate function f does not support an OVER clause at [1:8]",
+            ),
+            (
+                "SELECT scalar(x) OVER () AS r FROM t",
+                "Function scalar does not support an OVER clause at [1:8]",
+            ),
+        ],
+        Error::bigquery_string,
+    );
 }
 
 #[test]
 fn a_not_aggregate_argument_takes_a_literal_a_parameter_and_a_folded_cast() {
-    for sql in [
-        "SELECT h(x, 10) AS r FROM t",
-        "SELECT h(x, NULL) AS r FROM t",
-        "SELECT h(x, CAST(1 AS INT64)) AS r FROM t",
-    ] {
-        analyze(sql, &catalog()).unwrap_or_else(|e| panic!("`{sql}`: {e}"));
-    }
-    let sql = "SELECT h(x, @p) AS r FROM t";
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::Named(
         NamedParameters::new([("p", Type::Int64)]),
     ));
-    analyze_with(sql, &catalog(), &options).unwrap_or_else(|e| panic!("`{sql}`: {e}"));
+    assert_replies_with(
+        &catalog(),
+        &options,
+        &[
+            ("SELECT h(x, 10) AS r FROM t", ACCEPTED_OUTRIGHT),
+            ("SELECT h(x, NULL) AS r FROM t", ACCEPTED_OUTRIGHT),
+            (
+                "SELECT h(x, CAST(1 AS INT64)) AS r FROM t",
+                ACCEPTED_OUTRIGHT,
+            ),
+            ("SELECT h(x, @p) AS r FROM t", ACCEPTED_OUTRIGHT),
+        ],
+        Error::bigquery_string,
+    );
 }
 
 #[test]
-fn sql_declaration_metadata_controls_annotation_refusals_without_an_executable_body() {
-    use bigquerysql::{Error, catalog::UserDefinedFunction, resolved::FunctionKind};
+fn a_sql_declaration_refuses_argument_annotations() {
+    use bigquerysql::{catalog::UserDefinedFunction, resolved::FunctionKind};
 
     #[derive(Debug)]
     struct SqlDeclaration {
@@ -212,7 +212,7 @@ fn sql_declaration_metadata_controls_annotation_refusals_without_an_executable_b
                 parameter_name,
             });
             assert!(analyze("SELECT declaration('x') FROM UNNEST([1])", &catalog).is_ok());
-            let error = analyze(sql, &catalog).expect_err("SQL arguments reject annotations");
+            let error = rejected_against(&catalog, sql);
             match parameter_name {
                 Some(_) => {
                     assert_eq!(
@@ -225,7 +225,7 @@ fn sql_declaration_metadata_controls_annotation_refusals_without_an_executable_b
                         sql.find("signature_name")
                     );
                 }
-                None => assert!(matches!(error, Error::Unsupported { .. })),
+                None => assert!(error.is_unsupported(), "{error:?}"),
             }
         }
     }
@@ -233,66 +233,36 @@ fn sql_declaration_metadata_controls_annotation_refusals_without_an_executable_b
 
 #[test]
 fn a_templated_aggregate_declaration_is_refused_without_a_position() {
-    for (sql, expected) in [
-        (
-            "CREATE AGGREGATE FUNCTION d.f(x ANY TYPE) AS (SUM(x))",
-            "ERROR: ANY TYPE arguments are not supported for aggregate functions",
-        ),
-        (
-            "CREATE TEMP AGGREGATE FUNCTION f(x ANY TYPE) AS (SUM(x))",
-            "ERROR: User defined aggregate function does not support template argument",
-        ),
-        (
-            "CREATE AGGREGATE FUNCTION d.f(x INT64, y ANY TYPE) AS (SUM(x))",
-            "ERROR: ANY TYPE arguments are not supported for aggregate functions",
-        ),
-    ] {
-        assert_eq!(
-            err(sql),
-            expected,
-            "the two forms answer different sentences and neither carries a position, so both \
-             are product validation's rather than the resolver's; measured on \
-             bigquerytest-503519 as a dry run on 2026-08-26, `{sql}`",
-        );
-    }
-    analyze("CREATE FUNCTION d.f(x ANY TYPE) AS (x)", &catalog())
-        .expect("a templated scalar function is what the rule leaves alone");
+    assert_replies_against(
+        &catalog(),
+        &[
+            (
+                "CREATE AGGREGATE FUNCTION d.f(x ANY TYPE) AS (SUM(x))",
+                "ANY TYPE arguments are not supported for aggregate functions",
+            ),
+            (
+                "CREATE TEMP AGGREGATE FUNCTION f(x ANY TYPE) AS (SUM(x))",
+                "User defined aggregate function does not support template argument",
+            ),
+            (
+                "CREATE AGGREGATE FUNCTION d.f(x INT64, y ANY TYPE) AS (SUM(x))",
+                "ANY TYPE arguments are not supported for aggregate functions",
+            ),
+            ("CREATE FUNCTION d.f(x ANY TYPE) AS (x)", ACCEPTED_OUTRIGHT),
+        ],
+        Error::bigquery_string,
+    );
 }
 
 #[test]
-fn an_over_clause_on_a_user_defined_function_names_the_function_kind() {
-    for (sql, expected) in [
-        (
-            "SELECT f(x) OVER () AS r FROM t",
-            "ERROR: Aggregate function f does not support an OVER clause [at 1:8]",
-        ),
-        (
-            "SELECT scalar(x) OVER () AS r FROM t",
-            "ERROR: Function scalar does not support an OVER clause [at 1:8]",
-        ),
-    ] {
-        assert_eq!(
-            err(sql),
-            expected,
-            "measured on bigquerytest-503519 as a dry run on 2026-08-26, where a qualified name \
-             is echoed whole: `{sql}`",
-        );
-    }
-}
-
-#[test]
-fn a_horizontal_user_defined_aggregate_keeps_its_array_and_element_binding() {
+fn a_horizontal_routine_aggregate_binds_its_array_element() {
     use bigquerysql::resolved::{
         Expr,
         visit::{Node, Visitable},
     };
     let catalog =
         catalog().with_property_graph(bigquerysql::catalog::SimplePropertyGraph::new(["g"]));
-    let sql = "GRAPH g LET x=[1,2,3] LET z=f(x) RETURN z";
-    let statement = analyze(sql, &catalog)
-        .expect("BigQuery accepts the equivalent sq_scratch.ghorizontal_sum_20261021 on 2026-10-21")
-        .into_statement();
-    assert_well_formed(sql, &statement);
+    let statement = analyzed_against(&catalog, "GRAPH g LET x=[1,2,3] LET z=f(x) RETURN z");
     let array = statement
         .descendants()
         .find_map(|node| match node {
@@ -359,42 +329,49 @@ fn catalog_function_catalog() -> SimpleCatalog {
 }
 
 #[test]
-fn a_catalog_function_takes_the_window_and_modifiers_a_routine_is_refused() {
-    let catalog = catalog_function_catalog();
-    for sql in [
-        "SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
-        "SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t",
-    ] {
-        analyze(sql, &catalog)
-            .unwrap_or_else(|error| panic!("`{sql}` is refused: {}", error.upstream_string()));
-    }
-    for sql in [
-        "SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
-        "SELECT f(x IGNORE NULLS) AS r FROM t",
-        "SELECT f(x ORDER BY x) AS r FROM t",
-    ] {
-        assert!(
-            analyze(sql, &catalog).is_err(),
-            "a routine keeps BigQuery's refusal of `{sql}`"
-        );
-    }
+fn a_catalog_function_takes_what_a_routine_is_refused() {
+    assert_replies_against(
+        &catalog_function_catalog(),
+        &[
+            (
+                "SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t",
+                ACCEPTED_OUTRIGHT,
+            ),
+            (
+                "SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
+                "Aggregate function f does not support an OVER clause at [1:8]",
+            ),
+            (
+                "SELECT f(x IGNORE NULLS) AS r FROM t",
+                "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function f \
+                 at [1:8]",
+            ),
+            (
+                "SELECT f(x ORDER BY x) AS r FROM t",
+                "Aggregate function f does not support ORDER BY in arguments at [1:12]",
+            ),
+        ],
+        Error::bigquery_string,
+    );
 }
 
 #[test]
 fn templated_arguments_of_a_catalog_function_unify_to_one_supertype() {
-    let resolved =
-        super::analyzed_against(&catalog_function_catalog(), "SELECT g(x, 2.5) AS r FROM t")
-            .debug_string();
+    let resolved = analyzed_against(&catalog_function_catalog(), "SELECT g(x, 2.5) AS r FROM t")
+        .debug_string();
     assert!(
         resolved.contains(
             "g(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [INT64]"
         ),
         "{resolved}"
     );
-    let refused = match analyze("SELECT g(x, 'a') AS r FROM t", &catalog_function_catalog()) {
-        Ok(_) => panic!("INT64 and STRING have no common supertype"),
-        Err(error) => error.upstream_string(),
-    };
+    let refused = rejected_against(&catalog_function_catalog(), "SELECT g(x, 'a') AS r FROM t")
+        .message()
+        .to_string();
     assert!(
         refused.contains(
             "Signature: g(T1, T1)\n    Unable to find common supertype for templated argument \
@@ -408,9 +385,10 @@ fn templated_arguments_of_a_catalog_function_unify_to_one_supertype() {
 fn a_resolved_analytic_call_on_a_routine_is_malformed() {
     use bigquerysql::resolved::visit::{NodeMut, VisitableMut};
 
-    let sql = "SELECT g(x, x) OVER () AS r FROM t";
-    let mut statement = super::analyzed_against(&catalog_function_catalog(), sql);
-    assert_well_formed(sql, &statement);
+    let mut statement = analyzed_against(
+        &catalog_function_catalog(),
+        "SELECT g(x, x) OVER () AS r FROM t",
+    );
     let routine: std::sync::Arc<dyn bigquerysql::catalog::UserDefinedFunction> =
         std::sync::Arc::new(StubFunction::new(["g"], two_any1_arguments()).aggregate());
     let mut changed = 0;
@@ -430,25 +408,20 @@ fn a_resolved_analytic_call_on_a_routine_is_malformed() {
                     .detail
                     .ends_with("has incompatible kind Aggregate")
         }),
-        "a routine declares no window support, so no analytic call may name it: {violations:?}"
+        "{violations:?}"
     );
 }
 
 #[test]
 fn a_no_matching_signature_refusal_names_an_analytic_function_as_one() {
-    let refused = match analyze(
-        "SELECT nullary_analytic(x) OVER () AS r FROM t",
+    assert_replies_against(
         &catalog_function_catalog(),
-    ) {
-        Ok(_) => panic!("the only signature takes no argument"),
-        Err(error) => error.upstream_string(),
-    };
-    assert_eq!(
-        refused,
-        "ERROR: No matching signature for analytic function nullary_analytic\n  \
-         Argument types: INT64\n  Signature: nullary_analytic()\n    Signature accepts at \
-         most 0 arguments, found 1 argument [at 1:8]",
-        "upstream's Function::QualifiedSQLName qualifies an ANALYTIC-mode function as \
-         `analytic function`",
+        &[(
+            "SELECT nullary_analytic(x) OVER () AS r FROM t",
+            "ERROR: No matching signature for analytic function nullary_analytic\n  \
+             Argument types: INT64\n  Signature: nullary_analytic()\n    Signature accepts at \
+             most 0 arguments, found 1 argument [at 1:8]",
+        )],
+        Error::upstream_string,
     );
 }
