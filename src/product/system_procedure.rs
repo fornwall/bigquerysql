@@ -46,7 +46,7 @@ impl SystemProcedure {
     }
 
     /// The signature a call with `count` arguments resolves to; the caller checks
-    /// [`Self::accepts_arity`] first.
+    /// first that the procedure accepts that many.
     pub fn signature(self, count: usize) -> ProcedureSignature {
         match self {
             Self::RefreshMaterializedView => ProcedureSignature {

@@ -422,8 +422,8 @@ pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
 ///
 /// # Panics
 ///
-/// When `offset_seconds` has a seconds part; pass it through
-/// [`normalized_zone_offset`] first.
+/// When `offset_seconds` has a seconds part; drop it first, as BigQuery does
+/// when it applies an offset to a timestamp.
 ///
 /// ```
 /// use bigquerysql::encoding::temporal::{PICOS_PER_SECOND, render_timestamp};
@@ -493,7 +493,8 @@ pub fn render_time_micros(micros: i64) -> String {
     render_time(micros_of_day_to_nanos(micros))
 }
 
-/// [`render_datetime`] for civil microseconds since 1970-01-01T00:00:00.
+/// [`render_date`] and [`render_time`] joined by `separator`, ` ` or `T`, for
+/// civil microseconds since 1970-01-01T00:00:00.
 ///
 /// # Panics
 ///

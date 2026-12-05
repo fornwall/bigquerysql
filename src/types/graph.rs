@@ -85,7 +85,8 @@ impl GraphElementType {
     ///
     /// # Panics
     ///
-    /// As [`GraphElementType::new_with_element_tables`].
+    /// If `graph_reference` is empty or has an empty part, or property names repeat
+    /// case-insensitively.
     pub fn new(
         graph_reference: impl IntoIterator<Item = impl Into<String>>,
         element_kind: GraphElementKind,
