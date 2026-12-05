@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare overload lists in smallquery and BigQuery signature errors.
+"""Compare overload lists in bigquerysql and BigQuery signature errors.
 
 A `No matching signature` reply lists candidate overloads:
 
@@ -8,11 +8,11 @@ A `No matching signature` reply lists candidate overloads:
       Signature: ABS(INT64)
       ...
 
-Read TSV output from `cargo run --release -p smallquery-compliance --example
+Read TSV output from `cargo run --release -p bigquerysql-compliance --example
 port_answers` and `scripts/bq_oracle.py` for the same case file. Report:
 
 * `ONLY BQ`: an overload listed only by BigQuery.
-* `ONLY PORT`: an overload listed only by smallquery.
+* `ONLY PORT`: an overload listed only by bigquerysql.
 * `ORDER`: the same overloads in a different order.
 
 These differences identify candidates for further testing; error messages do

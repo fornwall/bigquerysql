@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Record BigQuery parser evidence for exported corpus cases.
 
-    PARSER_GOLDEN_VERIFY_SQL=/tmp/unanswered.tsv cargo run -p smallquery-compliance
-    python3 crates/smallquery-compliance/scripts/verify_with_bigquery.py /tmp/unanswered.tsv
+    PARSER_GOLDEN_VERIFY_SQL=/tmp/unanswered.tsv cargo run -p bigquerysql-compliance
+    python3 compliance/scripts/verify_with_bigquery.py /tmp/unanswered.tsv
 
 Requests go through scripts/bq_oracle.py and its cache. --project selects the
 billing project; --refresh rechecks cached replies. Ledger rows retain the
@@ -11,8 +11,8 @@ observation date.
 `bq_oracle.parser_verdict` decides each verdict. Expression/type roots cannot be
 verified by a query dry run.
 
-The ledger merges observations atomically. tests/status.rs audits each row's
-scope, evidence and use.
+The ledger merges observations atomically. compliance/tests/status.rs audits
+each row's scope, evidence and use.
 """
 
 import argparse
@@ -172,8 +172,8 @@ HEADER = """\
 # and observation date. Rows without a prefix use bigquerytest-503519. This is
 # what lets an entry in bigquery_overrides.txt stop being a placeholder. Nothing
 # may be added by hand or by inference, only by
-# `crates/smallquery-compliance/scripts/verify_with_bigquery.py`, where the
-# method is documented.
+# `compliance/scripts/verify_with_bigquery.py`, where the method is
+# documented.
 #
 # One entry per line, sorted, tab-separated:
 #

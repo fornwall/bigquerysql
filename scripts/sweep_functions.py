@@ -15,7 +15,7 @@ import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-BUILTINS = REPO / "crates/bigquerysql/src/analyzer/functions/builtins.rs"
+BUILTINS = REPO / "src/analyzer/functions/builtins.rs"
 
 # `Operator` is reachable only through syntax; unknown dispatch kinds are fatal.
 DISPATCH_KINDS = {

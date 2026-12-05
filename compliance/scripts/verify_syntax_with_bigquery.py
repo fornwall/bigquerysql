@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Record cached BigQuery syntax evidence for analyzer corpus cases.
 
-    ANALYZER_GOLDEN_VERIFY_SQL=/tmp/unasked.tsv cargo run -p smallquery-compliance
-    python3 crates/smallquery-compliance/scripts/verify_syntax_with_bigquery.py /tmp/unasked.tsv
+    ANALYZER_GOLDEN_VERIFY_SQL=/tmp/unasked.tsv cargo run -p bigquerysql-compliance
+    python3 compliance/scripts/verify_syntax_with_bigquery.py /tmp/unasked.tsv
 
 Uses the parser verifier's probe, cache and CLI options. Only statement-root
 syntax errors and the DELETE USING gate are eligible; dry runs cannot provide
@@ -28,7 +28,8 @@ HEADER = """\
 # Every line is a dry-run reply; request-context prefixes identify the project
 # and observation date. Unprefixed rows use bigquerytest-503519. All use the
 # same `@@@@` probe as the parser harness. Nothing may be added by hand or
-# by inference; only `scripts/verify_syntax_with_bigquery.py` writes it.
+# by inference; only `compliance/scripts/verify_syntax_with_bigquery.py`
+# writes it.
 #
 # Scope, and it is narrow on purpose: a syntax error is raised before name
 # resolution and needs no sample-catalog table. DELETE USING has a resolver

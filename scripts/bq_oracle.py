@@ -2,9 +2,10 @@
 """Query live BigQuery and cache its replies.
 
 Dry runs are the default. `--real` is metered and may mutate data;
-`rest-write` additionally requires `--mutate` and enforces the project and
-dataset fence in `AGENTS.md`. Findings from this unaudited tool belong in
-offline tests.
+`rest-write` additionally requires `--mutate` and writes only inside the
+fence: a project in `WRITE_PROJECTS`, and `sq_scratch` or a dataset the run
+created as `sq_run_*`. Findings from this unaudited tool belong in offline
+tests.
 `rest-write --upload-data FILE` sends a multipart load with `--body` metadata.
 
 Replies are keyed by mode, project, default dataset, and exact SQL. `batch`
@@ -75,7 +76,7 @@ INFRASTRUCTURE_REASONS = {
 }
 
 
-# The write fence from `AGENTS.md`.
+# The projects set aside for fixtures, which `write_refusal` fences writes into.
 WRITE_PROJECTS = (
     "bigquerytest-503519",
     "smallquery-billing",
@@ -597,7 +598,7 @@ def named_ids(path, body):
 
 
 def write_refusal(method, path, body):
-    """Why this write must not be sent, or `None`: `AGENTS.md`'s fence in code."""
+    """Why this write must not be sent, or `None`."""
     if method not in WRITE_METHODS:
         return f"rest-write sends {'/'.join(WRITE_METHODS)}; a GET is `rest`, which cannot mutate"
     projects, datasets = named_ids(path, body)
@@ -607,7 +608,7 @@ def write_refusal(method, path, body):
         if project not in WRITE_PROJECTS:
             return (
                 f"rest-write: refusing to write to project {project!r}, which is not one of "
-                f"{', '.join(WRITE_PROJECTS)} -- the only projects AGENTS.md permits a fixture in"
+                f"{', '.join(WRITE_PROJECTS)} -- the only projects a fixture may live in"
             )
     for dataset in datasets:
         if dataset != SCRATCH_DATASET and not MINTED_DATASET.match(dataset):
@@ -973,7 +974,8 @@ CREATE TABLE IF NOT EXISTS sq_scratch.sweep (
 -- table's key, so its shape is what the sentences turn on and one table cannot
 -- show them all: `pk_t` reads the plural count and a single offender, `pk_one`
 -- the singular (`has 1 primary key`), and `pk_two` which of several offenders
--- is named. Most of the probes in `product/post_resolver.rs` rest on these.
+-- is named. Most of the probes in `tests/analyze/keys_and_constraints.rs`
+-- rest on these.
 CREATE TABLE IF NOT EXISTS sq_scratch.pk_t (
   id INT64, sub STRING, other INT64,
   PRIMARY KEY (id, sub) NOT ENFORCED
@@ -994,7 +996,7 @@ CREATE TABLE IF NOT EXISTS sq_scratch.pk_two (
 -- The only way to hold a MEASURE value in BigQuery: declared as a graph
 -- property and read back through `GRAPH_EXPAND`. Without this graph every such
 -- probe answers `Not found: Property graph`, which reads as a language verdict
--- and is not one. `smallquery-compliance`'s ENABLE_MEASURES row rests on it.
+-- and is not one. `bigquerysql-compliance`'s ENABLE_MEASURES row rests on it.
 CREATE PROPERTY GRAPH IF NOT EXISTS sq_scratch.mg
 NODE TABLES (
   sq_scratch.sweep KEY(c_int64)

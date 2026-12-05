@@ -6,9 +6,9 @@ recording nor `expectations::SiblingRecordings` supplies an applicable tree.
 Dry runs establish acceptance without returning a tree. Until this script
 records one, those cases fail with `TODO(tree unasked):`.
 
-    rm crates/smallquery-compliance/data/parser/upstream_trees.txt   # re-record it whole
-    PARSER_GOLDEN_TREE_SQL=/tmp/unasked.tsv cargo run -p smallquery-compliance
-    python3 crates/smallquery-compliance/scripts/ask_googlesql_frontend.py /tmp/unasked.tsv
+    rm compliance/data/parser/upstream_trees.txt   # re-record it whole
+    PARSER_GOLDEN_TREE_SQL=/tmp/unasked.tsv cargo run -p bigquerysql-compliance
+    python3 compliance/scripts/ask_googlesql_frontend.py /tmp/unasked.tsv
 
 By default, this replaces the ledger. Remove the existing ledger before
 exporting to include every eligible case; the export otherwise includes only
@@ -75,7 +75,7 @@ HEADER = """\
 # The tree reference GoogleSQL builds for corpus inputs whose recorded output is
 # not BigQuery's to reproduce and which BigQuery accepts anyway.
 #
-# Written by `crates/smallquery-compliance/scripts/ask_googlesql_frontend.py`;
+# Written by `compliance/scripts/ask_googlesql_frontend.py`;
 # nothing in the build writes it and nothing in the build may. Do not hand-edit:
 # `tests/status.rs::the_tree_ledger_is_evidence` checks that every row still
 # names a corpus case googlesql-frontend can speak about, under the root it
@@ -90,9 +90,9 @@ HEADER = """\
 # BigQuery's configuration. If it fails there, one of those moved and these
 # trees have to be recorded again:
 #
-#   PARSER_GOLDEN_TREE_SQL=<path> cargo run -p smallquery-compliance
-#   python3 crates/smallquery-compliance/scripts/ask_googlesql_frontend.py <path>
-#   cargo run -p smallquery-compliance -- --update
+#   PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance
+#   python3 compliance/scripts/ask_googlesql_frontend.py <path>
+#   cargo run -p bigquerysql-compliance -- --update
 #
 # One row per line, sorted, tab-separated:
 #
@@ -215,7 +215,7 @@ def read_ledger():
 RE_RECORD_INSTEAD = (
     "Re-record the whole file instead — drop --merge, and export every case first:\n"
     "  rm upstream_trees.txt\n"
-    "  PARSER_GOLDEN_TREE_SQL=<path> cargo run -p smallquery-compliance\n"
+    "  PARSER_GOLDEN_TREE_SQL=<path> cargo run -p bigquerysql-compliance\n"
     "(that export offers only cases still marked TODO(tree unasked):, so deleting the\n"
     " ledger first is what makes it offer the rows already committed)."
 )
@@ -341,7 +341,7 @@ def main():
         f"wrote {len(rows)} row(s) to {LEDGER} ({len(trees)} recorded this run, "
         f"{len(refused)} refused by the tool and left out)"
     )
-    print("now run: cargo run -p smallquery-compliance -- --update")
+    print("now run: cargo run -p bigquerysql-compliance -- --update")
 
 
 if __name__ == "__main__":
