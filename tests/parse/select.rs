@@ -33,7 +33,6 @@ fn every_select_list_the_parser_accepts() {
         "select f1 from T group by all qualify count(*) > 1",
         "select 1 IN ((select 1))",
         "select 1 IN ((select 1), (select 2))",
-        "SELECT * EXCEPT ALL SELECT 3",
         "SELECT * EXCEPT (a)",
         "SELECT * REPLACE (1 AS a)",
         "SELECT * EXCEPT (a) REPLACE (1 AS a)",

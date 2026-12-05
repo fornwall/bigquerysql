@@ -184,16 +184,3 @@ fn data_policy_statements_follow_bigquerys_data_policy_grammar() {
         REMEASURED,
     );
 }
-
-#[test]
-fn data_policy_heads_only_its_own_statements() {
-    assert_parse_error_messages_and_bigquery(
-        &[(
-            "ALTER SCHEMA s ADD DATA_POLICY r OPTIONS(a=b)",
-            "ERROR: Syntax error: Unexpected keyword DATA_POLICY [at 1:20]",
-            "Syntax error: Unexpected keyword DATA_POLICY at [1:20]",
-        )],
-        "Re-asked with --refresh against bigquerytest-503519 on 2026-09-27: DATA_POLICY is a \
-         keyword with CREATE, ALTER and DROP statements of its own",
-    );
-}

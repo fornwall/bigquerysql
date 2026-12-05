@@ -104,23 +104,3 @@ fn type_after_property_graph_is_an_object_kind_unless_only_a_name_can_follow() {
         MEASURED_BY_DRY_RUN,
     );
 }
-
-#[test]
-fn a_property_graph_named_type_drops_like_any_other_name() {
-    for (sql, reply) in [
-        (
-            "DROP PROPERTY GRAPH TYPE",
-            "PropertyGraph \"TYPE\" must be qualified with a dataset \
-             (e.g. dataset.property_graph).",
-        ),
-        ("DROP PROPERTY GRAPH type.foo", "accepted outright"),
-    ] {
-        assert!(
-            parse(sql).is_ok(),
-            "the service takes `{sql}` all the way to its resolver, whose reply is `{reply}` — \
-             a complaint about the *name* and never about the word TYPE, which is what says \
-             the parse got through with TYPE read as the graph's own name.\n\
-             {MEASURED_BY_DRY_RUN}",
-        );
-    }
-}

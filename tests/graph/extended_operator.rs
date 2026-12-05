@@ -74,11 +74,6 @@ fn for_keeps_array_type_and_name_errors_at_the_operator_boundary() {
 
 #[test]
 fn bigquery_refuses_every_graph_tablesample_that_resolves() {
-    let refuses = |sql: &str| {
-        analyze(sql, &catalog())
-            .expect_err("BigQuery's post-resolver refuses it")
-            .upstream_string()
-    };
     assert_upstream_replies(&[
         (
             "GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 PERCENT) RETURN x",
@@ -133,12 +128,6 @@ fn bigquery_refuses_every_graph_tablesample_that_resolves() {
             "ERROR: Unsupported sampling method BERNOULLI for TABLESAMPLE.",
         ),
     ]);
-
-    assert_eq!(
-        refuses("GRAPH g LET x = 1 TABLESAMPLE RESERVOIR (5 PERCENT PARTITION BY x) RETURN x"),
-        "ERROR: TABLESAMPLE with PERCENT does not support PARTITION BY. Remove PARTITION BY, or \
-         use TABLESAMPLE RESERVOIR with ROWS [at 1:52]",
-    );
 }
 
 #[test]

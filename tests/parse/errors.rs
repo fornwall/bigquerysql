@@ -1,7 +1,8 @@
 use crate::stack_budget::on_the_parser_stack_budget;
 use crate::support::{
-    assert_lex_error_messages, assert_parse_errors, assert_parses, assert_unsupported,
-    parses_clones_and_dumps, renders_and_drops_on_a_small_stack,
+    assert_expression_unsupported, assert_lex_error_messages, assert_parse_errors, assert_parses,
+    assert_script_unsupported, assert_unsupported, parses_clones_and_dumps,
+    renders_and_drops_on_a_small_stack,
 };
 use bigquerysql::Error;
 use bigquerysql::ast::visit::Visitable as _;
@@ -58,8 +59,19 @@ fn every_statement_head_the_parser_refuses() {
 }
 
 #[test]
-fn every_statement_head_that_is_unported() {
-    assert_unsupported(&["SELECT COUNT() WITHIN (RANGE FROM 1 TO 2) FROM t"]);
+fn an_unported_construct_is_unsupported_wherever_it_nests() {
+    assert_unsupported(&[
+        "SELECT COUNT() WITHIN (RANGE FROM 1 TO 2) FROM t",
+        "CREATE TABLE t AS select COUNT() WITHIN (RANGE FROM 1 TO 2)",
+        "create model m as select COUNT() WITHIN (RANGE FROM 1 TO 2)",
+        "select 1 from (select COUNT() WITHIN (RANGE FROM 1 TO 2))",
+        "select 1 from a JOIN (select COUNT() WITHIN (RANGE FROM 1 TO 2)) ON true",
+        "SELECT * FROM t1\n|> JOIN (select COUNT() WITHIN (RANGE FROM 1 TO 2))",
+    ]);
+    assert_expression_unsupported(&["COUNT() WITHIN (RANGE FROM 1 TO 2)"]);
+    assert_script_unsupported(&[
+        "CREATE PROCEDURE p() BEGIN SELECT 1; END;\nSELECT COUNT() WITHIN (RANGE FROM 1 TO 2) FROM t;",
+    ]);
 }
 
 use bigquerysql::parse;

@@ -21,7 +21,6 @@ fn group_by_boundaries() {
         "select a from t group a",
         "select a from t group by",
         "select a from t group by grouping sets(grouping sets(a))",
-        "select sum(x group by all) from T",
     ]);
 }
 

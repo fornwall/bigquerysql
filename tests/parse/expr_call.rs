@@ -1,4 +1,4 @@
-use crate::support::{assert_parse_errors, assert_parses, assert_unsupported};
+use crate::support::{assert_parse_errors, assert_parses};
 use bigquerysql::parse;
 
 #[test]
@@ -100,11 +100,6 @@ fn every_function_call_the_parser_refuses() {
         "select sum(x group by all) from T",
     ]);
     assert_parses(&["select `replace_fields`(1)"]);
-}
-
-#[test]
-fn every_function_call_that_is_unported() {
-    assert_unsupported(&["SELECT COUNT() WITHIN (RANGE FROM 1 TO 2)"]);
 }
 
 #[test]

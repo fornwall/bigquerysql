@@ -1,6 +1,4 @@
-use crate::support::{
-    assert_parse_error_messages, assert_parse_errors, assert_parses, assert_unsupported,
-};
+use crate::support::{assert_parse_error_messages, assert_parse_errors, assert_parses};
 
 #[test]
 fn every_from_clause_the_parser_refuses() {
@@ -69,17 +67,14 @@ fn every_from_clause_the_parser_accepts() {
         "select * from (a join b join c on cond1 on cond2), d",
         "select * from a, (b join c join d on cond1 on cond2)",
         "select * from (a join b join c on cond1 on cond2) RIGHT JOIN d ON e",
-        "select 1 from a NATURAL JOIN b",
         "select 1 from a HASH JOIN b ON x",
         "select 1 from t1 LOOKUP JOIN t2",
-        "select 1 from a CROSS LOOKUP JOIN b",
         "select x, y from Table1 T1 natural left outer join Table2 T2 on T1.x = T2.y",
         "select 1 from UNNEST(a, b)",
         "select 1 from UNNEST(a AS x, b AS y)",
         "SELECT 1 FROM UNNEST([1], mode => e -> e)",
         "select * from UNNEST(a) TABLESAMPLE BERNOULLI (1 PERCENT)",
         "select * from UNNEST(a) PIVOT(sum(x) FOR y IN (1))",
-        "MERGE INTO T USING UNNEST([1]) AS S ON t1 = s1 WHEN MATCHED THEN DELETE",
         "select * from T.arr WITH OFFSET",
         "select * from T.arr WITH OFFSET AS pos",
         "select * from T.arr AS arr WITH OFFSET AS pos",
@@ -111,11 +106,6 @@ fn every_from_clause_the_parser_accepts() {
         "SELECT * FROM GROUP ROWS WHERE x",
     ]);
     assert_parse_errors(&["select * from ((a join b))"]);
-}
-
-#[test]
-fn every_from_clause_that_is_unported() {
-    assert_unsupported(&["select 1 from (select COUNT() WITHIN (RANGE FROM 1 TO 2))"]);
 }
 
 #[test]

@@ -1,6 +1,5 @@
 use crate::support::{
-    Sink, assert_parses, assert_unsupported, parses_clones_and_dumps,
-    renders_and_drops_on_a_small_stack,
+    Sink, assert_parses, parses_clones_and_dumps, renders_and_drops_on_a_small_stack,
 };
 use bigquerysql::parse;
 use std::fmt::Write as _;
@@ -88,11 +87,6 @@ fn every_pipe_operator_the_parser_accepts() {
         "FROM t |> UNION ALL (SELECT 1), TABLE t",
         "FROM t |> RECURSIVE UNION ALL (TABLE pivot(1))",
     ]);
-}
-
-#[test]
-fn every_pipe_operator_that_is_unported() {
-    assert_unsupported(&["SELECT * FROM t1\n|> JOIN (select COUNT() WITHIN (RANGE FROM 1 TO 2))"]);
 }
 
 #[test]

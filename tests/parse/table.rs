@@ -1,4 +1,4 @@
-use crate::support::{assert_parse_errors, assert_parses, assert_unsupported};
+use crate::support::{assert_parse_errors, assert_parses};
 
 #[test]
 fn every_table_statement_the_parser_accepts() {
@@ -66,9 +66,4 @@ fn every_table_statement_the_parser_refuses() {
         "CREATE TABLE t (a INT64",
         "CREATE OR foo TABLE t (a INT64)",
     ]);
-}
-
-#[test]
-fn every_table_statement_that_is_unported() {
-    assert_unsupported(&["CREATE TABLE t AS select COUNT() WITHIN (RANGE FROM 1 TO 2)"]);
 }

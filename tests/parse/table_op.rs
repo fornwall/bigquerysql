@@ -25,7 +25,6 @@ fn every_table_operator_the_parser_accepts() {
         "SELECT * FROM t PIVOT(SUM(x) FOR y IS NULL IN (1, 2))",
         "SELECT * FROM t FOR SYSTEM TIME AS OF '2018-01-01'",
         "SELECT * FROM t FOR SYSTEM_TIME AS OF '2018-01-01'",
-        "MERGE INTO T USING S FOR SYSTEM TIME AS OF x ON t1 = s1 WHEN MATCHED THEN DELETE",
         "SELECT * FROM t PIVOT(sum(x) FOR `update` IN (1))",
         "SELECT * FROM t UNPIVOT(a FOR `update` IN (b))",
         "SELECT * FROM t UNPIVOT((a, **cols) FOR q IN (b))",

@@ -1,4 +1,4 @@
-use crate::support::{assert_parses, assert_unsupported};
+use crate::support::assert_parses;
 
 #[test]
 fn create_model_accepts_every_clause_at_once() {
@@ -20,5 +20,4 @@ fn create_model_body_can_be_a_graph_query() {
         "create model m as graph aml match (a) let x = 1 return *",
         "create model m as graph aml insert (a)",
     ]);
-    assert_unsupported(&["create model m as select COUNT() WITHIN (RANGE FROM 1 TO 2)"]);
 }

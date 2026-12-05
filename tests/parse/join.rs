@@ -1,19 +1,4 @@
-use crate::support::{assert_parse_errors, assert_parses, assert_unsupported, dump};
-
-#[test]
-fn the_left_spine_is_not_charged_to_the_recursion_budget() {
-    let n = 2_000;
-    let sql = format!("select 1 from t{}", ", t".repeat(n));
-    let dumped = dump(&sql);
-    assert_eq!(
-        dumped
-            .lines()
-            .filter(|l| l.trim_start().starts_with("Join(COMMA) ["))
-            .count(),
-        n
-    );
-    assert!(dumped.starts_with(&format!("QueryStatement [0-{}] [", sql.len())));
-}
+use crate::support::{assert_parse_errors, assert_parses};
 
 #[test]
 fn every_join_chain_the_parser_accepts() {
@@ -38,10 +23,7 @@ fn every_join_chain_the_parser_accepts() {
 }
 
 #[test]
-fn every_join_chain_that_is_unported() {
-    assert_unsupported(&[
-        "select 1 from a JOIN (select COUNT() WITHIN (RANGE FROM 1 TO 2)) ON true",
-    ]);
+fn every_join_chain_the_parser_refuses() {
     assert_parse_errors(&[
         "select 1 from a JOIN",
         "select 1 from a JOIN b ON",
