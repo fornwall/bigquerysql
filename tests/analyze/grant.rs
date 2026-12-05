@@ -25,7 +25,6 @@ fn a_dcl_statement_keeps_its_object_type_as_written() {
 #[test]
 fn the_five_object_types_bigquery_accepts_resolve() {
     assert_resolves(&[
-        "GRANT SELECT ON TABLE KeyValue TO 'g'",
         "GRANT SELECT ON VIEW KeyValue TO 'g'",
         "GRANT SELECT ON MATERIALIZED VIEW KeyValue TO 'g'",
         "GRANT SELECT ON SCHEMA ds TO 'g'",

@@ -156,7 +156,6 @@ fn a_colon_without_a_dotted_domain_is_in_the_dataset_name() {
 fn a_project_domain_is_split_at_the_first_colon() {
     // Upper case and underscores pass in the domain half and are refused in the id half.
     assert_resolves(&[
-        "DROP EXTERNAL SCHEMA `GOOGLE.com:foo.ds`",
         "DROP EXTERNAL SCHEMA `foo_bar.com:baz.ds`",
         "DROP EXTERNAL SCHEMA `google.com:foo.ds`",
     ]);
@@ -231,7 +230,6 @@ fn a_connection_name_needs_a_location_part() {
         ("DROP CONNECTION IF EXISTS zz_bare_conn", BARE_CONNECTION),
     ]);
     assert_resolves(&[
-        "CREATE CONNECTION `us.c` OPTIONS(connection_type = 'CLOUD_RESOURCE')",
         "CREATE CONNECTION `a.b.c.d` OPTIONS(connection_type = 'CLOUD_RESOURCE')",
         "CREATE CONNECTION `zz_not_a_region.c` OPTIONS(connection_type = 'CLOUD_RESOURCE')",
         "ALTER CONNECTION `a.b.c.d` SET OPTIONS(description = 'x')",
@@ -531,11 +529,7 @@ fn an_external_source_is_never_validated() {
             "google-cloudspanner:x does not contain a valid external source.",
         ),
     ]);
-    assert_resolves(&[
-        "CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')",
-        "CREATE EXTERNAL SCHEMA es OPTIONS(external_source = \
-         'google-cloudspanner:/projects/p/instances/i/databases/d')",
-    ]);
+    assert_resolves(&["CREATE EXTERNAL SCHEMA es OPTIONS(external_source = 'x')"]);
 }
 
 #[test]

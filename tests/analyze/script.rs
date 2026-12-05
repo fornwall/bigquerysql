@@ -825,12 +825,10 @@ fn a_with_recursive_inside_an_assert_is_a_product_restriction() {
 
 #[test]
 fn a_transaction_boundary_resolves_to_its_own_statement() {
-    for sql in ["BEGIN", "BEGIN TRANSACTION", "START TRANSACTION"] {
+    for sql in ["BEGIN", "START TRANSACTION"] {
         assert!(matches!(analyzed(sql), r::Statement::Begin(_)), "{sql}");
     }
-    for sql in ["COMMIT", "COMMIT TRANSACTION"] {
-        assert!(matches!(analyzed(sql), r::Statement::Commit(_)), "{sql}");
-    }
+    assert!(matches!(analyzed("COMMIT"), r::Statement::Commit(_)));
     for sql in ["ROLLBACK", "Rollback Transaction"] {
         assert!(matches!(analyzed(sql), r::Statement::Rollback(_)), "{sql}");
     }

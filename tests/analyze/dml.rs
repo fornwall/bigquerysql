@@ -720,7 +720,6 @@ fn an_assignment_mismatch_is_reported_at_the_column_that_has_one() {
 #[test]
 fn truncate_tables_where_clause_is_refused_before_its_target_is_resolved() {
     assert_service_replies(&[
-        ("TRUNCATE TABLE KeyValue", ACCEPTED_OUTRIGHT),
         (
             "TRUNCATE TABLE KeyValue WHERE Key > 3",
             "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",

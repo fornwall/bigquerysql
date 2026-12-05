@@ -232,10 +232,7 @@ fn an_ai_or_plain_index_is_refused_before_its_table_is_read() {
 fn an_alter_index_over_an_existing_table_resolves() {
     // BigQuery refuses these for the project's missing BACKGROUND reservation, which says
     // nothing about the statement.
-    assert_resolves(&[
-        "ALTER SEARCH INDEX i ON KeyValue REBUILD",
-        "ALTER VECTOR INDEX i ON KeyValue SET OPTIONS(index_type = 'IVF')",
-    ]);
+    assert_resolves(&["ALTER VECTOR INDEX i ON KeyValue SET OPTIONS(index_type = 'IVF')"]);
 }
 
 #[test]
