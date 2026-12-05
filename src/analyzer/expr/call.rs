@@ -42,6 +42,10 @@ impl<'a> WrittenArguments<'a> {
         }
     }
 
+    pub(in crate::analyzer) fn chained_base(self) -> Option<&'a ast::Expr> {
+        self.chained_base
+    }
+
     pub(in crate::analyzer) fn first(self) -> Option<&'a ast::Expr> {
         self.get(0)
     }

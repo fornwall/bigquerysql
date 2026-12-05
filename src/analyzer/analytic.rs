@@ -393,104 +393,81 @@ impl Analyzer<'_> {
 
         super::expr::special_args::reject_distinct_on_binary_stats(name, *distinct, span)?;
 
-        let safe_qualifier = Self::safe_qualifier(name);
         let (path, error_mode) = Self::strip_safe_prefix(name);
-        let written = super::name_strs(&path);
-        let single = (written.len() == 1 && !written[0].contains('.')).then_some(written[0]);
-        let builtin = match single {
-            Some(simple) => crate::BuiltinFunction::lookup_by_name_or_alias(simple),
-            None => crate::BuiltinFunction::lookup(&written),
+        let found = AnalyticName::of(name, &path, error_mode);
+        let user_defined = if found.builtin.is_none() {
+            super::catalog_hit(self.catalog.find_function(&found.written), Some(call_span))?
+        } else {
+            None
         };
-        if builtin.is_none()
-            && let Some(function) =
-                super::catalog_hit(self.catalog.find_function(&written), Some(call_span))?
-        {
-            let Some(support) = function
-                .catalog_function_options()
-                .and_then(|options| options.window)
-            else {
-                return Err(user_defined_over_clause_not_supported(
-                    &path.to_sql(),
-                    function.kind(),
-                    call_span,
-                ));
-            };
-            let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
-            let written_names = super::expr::special_args::written_names(args);
-            let matched =
-                self.match_user_defined_call(&function, resolved_args, &written_names, span)?;
-            return self.finish_windowed_call(
-                WindowedCall {
-                    subject: WindowedFunction::Catalog(std::sync::Arc::clone(&function)),
-                    support,
-                    matched: super::functions::ResolvedCall::of_user_defined(function, matched),
-                    modifiers: modifiers.as_deref(),
-                    distinct: *distinct,
-                    null_handling,
-                    error_mode,
-                    span,
-                },
-                window,
-                scope,
-            );
-        }
-        let last = written[written.len() - 1];
-        match single {
-            Some(simple) if !super::functions::is_bigquery_routine(simple) => {
-                let not_found = super::functions::function_not_found(
-                    simple,
-                    &crate::lexer::keyword::to_identifier_literal(simple),
-                    safe_qualifier,
-                    call_span,
-                );
-                return Err(self.answer_refused_chained_name(base, simple, scope, not_found));
-            }
-            Some(_) => {}
+        let function = match user_defined {
+            Some(function) => self
+                .match_user_defined_analytic_call(function, &found, args, span, call_span, scope)?,
             None => {
-                if let Some(unported) = builtin.filter(|function| !function.is_resolvable()) {
-                    let not_found =
-                        super::functions::unresolvable_builtin_not_found(unported, call_span);
-                    return Err(self.answer_refused_chained_name(base, last, scope, not_found));
-                }
-                if builtin.is_none() {
-                    let not_found = Error::name_not_found(
-                        Some(call_span),
-                        format!("Function not found: {}", path.to_sql()),
-                    );
-                    return Err(if base.is_some() {
-                        self.answer_refused_chained_name(base, last, scope, not_found)
-                    } else {
-                        self.suggest_parentheses_on_input_path(&written, not_found)
-                    });
-                }
+                self.match_builtin_analytic_call(&found, args, *distinct, span, call_span, scope)?
             }
-        }
-        if let Some(refusal) =
-            builtin.and_then(crate::product::unimplemented_function::refused_at_the_function_name)
-        {
-            return Err(refusal);
-        }
-        if let Some(simple) = single {
-            self.reject_chained_grouping(base, simple, scope, call_span)?;
-        }
-        let written_name = match single {
-            Some(simple) => simple,
-            None => builtin
-                .expect("a qualified name holding no builtin was refused above")
-                .name(),
         };
-        if error_mode == r::ErrorMode::SafeErrorMode
-            && builtin.is_some_and(super::functions::resolver_refuses_safe_error_mode)
-        {
-            return Err(super::functions::safe_error_mode_not_supported(
-                written_name,
+        self.finish_windowed_call(
+            WindowedCall {
+                function,
+                modifiers: modifiers.as_deref(),
+                distinct: *distinct,
+                null_handling,
+                error_mode,
+                span,
+            },
+            window,
+            scope,
+        )
+    }
+
+    /// Matches an OVER call to a catalog function that declares window support.
+    fn match_user_defined_analytic_call(
+        &mut self,
+        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        found: &AnalyticName<'_>,
+        args: super::expr::WrittenArguments<'_>,
+        span: Span,
+        call_span: Span,
+        scope: &Scope,
+    ) -> Result<MatchedWindowFunction<'static>> {
+        let Some(support) = function
+            .catalog_function_options()
+            .and_then(|options| options.window)
+        else {
+            return Err(user_defined_over_clause_not_supported(
+                &found.path.to_sql(),
+                function.kind(),
                 call_span,
             ));
-        }
+        };
+        let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
+        let written_names = super::expr::special_args::written_names(args);
+        let matched =
+            self.match_user_defined_call(&function, resolved_args, &written_names, span)?;
+        Ok(MatchedWindowFunction {
+            subject: WindowedFunction::Catalog(std::sync::Arc::clone(&function)),
+            support,
+            matched: super::functions::ResolvedCall::of_user_defined(function, matched),
+        })
+    }
+
+    /// Matches an OVER call to an analytic builtin.
+    fn match_builtin_analytic_call<'p>(
+        &mut self,
+        found: &AnalyticName<'p>,
+        args: super::expr::WrittenArguments<'_>,
+        distinct: bool,
+        span: Span,
+        call_span: Span,
+        scope: &Scope,
+    ) -> Result<MatchedWindowFunction<'p>> {
+        let written_name =
+            self.analytic_builtin_name(found, args.chained_base(), call_span, scope)?;
         let (rewritten, lookup, args) =
-            super::expr::special_args::count_star_rewrite(written_name, args, *distinct, span)?;
+            super::expr::special_args::count_star_rewrite(written_name, args, distinct, span)?;
         let count_star = rewritten.is_some();
-        let builtin = rewritten.or(builtin);
+        let builtin = rewritten.or(found.builtin);
         let window_support = builtin.and_then(crate::BuiltinFunction::window);
         if window_support.is_none()
             && !builtin
@@ -547,26 +524,86 @@ impl Analyzer<'_> {
                 env: self.fold_env(),
                 input,
             },
-            *distinct,
+            distinct,
         )?;
-        self.finish_windowed_call(
-            WindowedCall {
-                subject: WindowedFunction::Builtin {
-                    function: builtin,
-                    written_name,
-                    count_star,
-                },
-                support: window_support,
-                matched,
-                modifiers: modifiers.as_deref(),
-                distinct: *distinct,
-                null_handling,
-                error_mode,
-                span,
+        Ok(MatchedWindowFunction {
+            subject: WindowedFunction::Builtin {
+                function: builtin,
+                written_name,
+                count_star,
             },
-            window,
-            scope,
-        )
+            support: window_support,
+            matched,
+        })
+    }
+
+    /// Refuses an OVER call's name that finds no usable builtin, answering the
+    /// name the call is written as.
+    fn analytic_builtin_name<'p>(
+        &mut self,
+        found: &AnalyticName<'p>,
+        base: Option<&ast::Expr>,
+        call_span: Span,
+        scope: &Scope,
+    ) -> Result<&'p str> {
+        let last = found.written[found.written.len() - 1];
+        match found.single {
+            Some(simple) if !super::functions::is_bigquery_routine(simple) => {
+                let not_found = super::functions::function_not_found(
+                    simple,
+                    &crate::lexer::keyword::to_identifier_literal(simple),
+                    found.safe_qualifier,
+                    call_span,
+                );
+                return Err(self.answer_refused_chained_name(base, simple, scope, not_found));
+            }
+            Some(_) => {}
+            None => {
+                if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
+                    let not_found =
+                        super::functions::unresolvable_builtin_not_found(unported, call_span);
+                    return Err(self.answer_refused_chained_name(base, last, scope, not_found));
+                }
+                if found.builtin.is_none() {
+                    let not_found = Error::name_not_found(
+                        Some(call_span),
+                        format!("Function not found: {}", found.path.to_sql()),
+                    );
+                    return Err(if base.is_some() {
+                        self.answer_refused_chained_name(base, last, scope, not_found)
+                    } else {
+                        self.suggest_parentheses_on_input_path(&found.written, not_found)
+                    });
+                }
+            }
+        }
+        if let Some(refusal) = found
+            .builtin
+            .and_then(crate::product::unimplemented_function::refused_at_the_function_name)
+        {
+            return Err(refusal);
+        }
+        if let Some(simple) = found.single {
+            self.reject_chained_grouping(base, simple, scope, call_span)?;
+        }
+        let written_name = match found.single {
+            Some(simple) => simple,
+            None => found
+                .builtin
+                .expect("a qualified name holding no builtin was refused above")
+                .name(),
+        };
+        if found.error_mode == r::ErrorMode::SafeErrorMode
+            && found
+                .builtin
+                .is_some_and(super::functions::resolver_refuses_safe_error_mode)
+        {
+            return Err(super::functions::safe_error_mode_not_supported(
+                written_name,
+                call_span,
+            ));
+        }
+        Ok(written_name)
     }
 
     fn finish_windowed_call(
@@ -576,9 +613,12 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         let WindowedCall {
-            subject,
-            support: window_support,
-            matched,
+            function:
+                MatchedWindowFunction {
+                    subject,
+                    support: window_support,
+                    matched,
+                },
             modifiers,
             distinct,
             null_handling,
@@ -1216,6 +1256,40 @@ fn window_item_alias(resolved: &r::Expr, expr: &ast::Expr) -> Option<String> {
     }
 }
 
+/// An OVER call's name, stripped of `SAFE.`.
+struct AnalyticName<'p> {
+    path: &'p ast::PathExpression,
+    written: Vec<&'p str>,
+    /// The name, when written as one part holding no dot.
+    single: Option<&'p str>,
+    builtin: Option<crate::BuiltinFunction>,
+    safe_qualifier: Option<&'p str>,
+    error_mode: r::ErrorMode,
+}
+
+impl<'p> AnalyticName<'p> {
+    fn of(
+        unstripped: &'p ast::PathExpression,
+        path: &'p ast::PathExpression,
+        error_mode: r::ErrorMode,
+    ) -> Self {
+        let written = super::name_strs(path);
+        let single = (written.len() == 1 && !written[0].contains('.')).then_some(written[0]);
+        let builtin = match single {
+            Some(simple) => crate::BuiltinFunction::lookup_by_name_or_alias(simple),
+            None => crate::BuiltinFunction::lookup(&written),
+        };
+        AnalyticName {
+            path,
+            written,
+            single,
+            builtin,
+            safe_qualifier: Analyzer::safe_qualifier(unstripped),
+            error_mode,
+        }
+    }
+}
+
 enum WindowedFunction<'a> {
     Builtin {
         function: crate::BuiltinFunction,
@@ -1260,10 +1334,15 @@ impl WindowedFunction<'_> {
     }
 }
 
-struct WindowedCall<'a> {
+/// The function an OVER call names, matched against its arguments.
+struct MatchedWindowFunction<'a> {
     subject: WindowedFunction<'a>,
     support: WindowSupport,
     matched: super::functions::ResolvedCall,
+}
+
+struct WindowedCall<'a> {
+    function: MatchedWindowFunction<'a>,
     modifiers: Option<&'a ast::CallModifiers>,
     distinct: bool,
     null_handling: r::NullHandlingModifier,
