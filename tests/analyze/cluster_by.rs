@@ -1,7 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_product_restrictions, assert_messages,
-    assert_product_restrictions, assert_replies_with, assert_resolves, assert_service_replies,
-    assert_unpositioned_messages, catalog, err,
+    ACCEPTED_OUTRIGHT, assert_messages, assert_product_restrictions, assert_replies_with,
+    assert_resolves, assert_service_replies, assert_unpositioned_messages, catalog, err,
 };
 use bigquerysql::Error;
 use bigquerysql::analyze;
@@ -121,7 +120,7 @@ fn cluster_by_collation_has_the_services_measured_precedence() {
         ),
         (
             "CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci') CLUSTER BY x, x",
-            "Same column cannot be used multiple times as clustering column: 'x'",
+            "Field can only appear once in clustering fields. Invalid field: x.",
         ),
         (
             "CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', a INT64, b INT64, c INT64, d INT64) CLUSTER BY x, a, b, c, d",
@@ -160,8 +159,7 @@ fn cluster_by_collation_has_the_services_measured_precedence() {
     let expected: Vec<String> = cases.iter().map(|(_, reply)| reply.to_string()).collect();
     assert_eq!(
         actual, expected,
-        "each SQL and reply was a live dry run on 2026-08-08, except that the service words \
-         the repeated column `Field can only appear once in clustering fields. Invalid field: x.`"
+        "each SQL and reply was a live dry run on 2026-08-08"
     );
 
     let unanswered_foreign_key = "CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', \
@@ -402,10 +400,6 @@ fn a_non_column_cluster_by_entry_is_the_shape_passs_first_per_entry_test() {
     ]);
 }
 
-const ONE_REPEAT_SENTENCE_AHEAD_OF_THE_FIELD_COUNT: &str = "the service words a schema \
-     creation's repeated clustering column apart from an AS SELECT one and counts its fields \
-     first; the port answers every repeat ahead of the field count, the AS SELECT way";
-
 fn in_a_script() -> AnalyzeOptions {
     AnalyzeOptions::default().with_temporary_table_holder(TemporaryTableHolder::ScriptOrSession)
 }
@@ -507,9 +501,8 @@ fn a_temporary_table_meets_the_pass_only_inside_a_script() {
         )
         .unwrap_err()
         .message(),
-        "Same column cannot be used multiple times as clustering column: 'a'",
-        "real_bigquery ran it as a script on 2026-09-23 and answered `Field can only appear once \
-         in clustering fields. Invalid field: a.`; the port words every repeat the AS SELECT way",
+        "Field can only appear once in clustering fields. Invalid field: a.",
+        "real_bigquery ran it as a script on 2026-09-23",
     );
     for (sql, sentence) in [
         (
@@ -580,6 +573,67 @@ fn a_temporary_table_meets_the_pass_only_inside_a_script() {
 }
 
 #[test]
+fn a_materialized_views_definition_rules_precede_its_clustering_rules() {
+    const REPEAT: &str = "Field can only appear once in clustering fields. Invalid field: name.";
+    const SORT: &str = "Incremental materialized views do not support the Sort operation.";
+    // Each SQL and reply was a live dry run on 2026-12-05.
+    assert_unpositioned_messages(&[
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, \
+             COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY name",
+            REPEAT,
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, NAME AS SELECT name, \
+             COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY name",
+            REPEAT,
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, \
+             COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY name ORDER BY name",
+            SORT,
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, id \
+             FROM sq_scratch.gt_person LIMIT 5",
+            "Incremental materialized views do not support the Limit operation.",
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, \
+             COUNT(*) AS `_file_n` FROM sq_scratch.gt_person GROUP BY name",
+            "Invalid field name \"_file_n\". Field names are not allowed to start with the \
+             (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, \
+             _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_",
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, id, a, b, c AS SELECT \
+             name, id, id + 1 AS a, id + 2 AS b, id + 3 AS c FROM sq_scratch.gt_person ORDER BY 1",
+            SORT,
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, id, a, b, name AS SELECT \
+             name, id, id + 1 AS a, id + 2 AS b FROM sq_scratch.gt_person",
+            "5 clustering fields specified, exceeding the limit of 4.",
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY b AS SELECT CAST(name AS \
+             BYTES) AS b, COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY 1 ORDER BY 1",
+            SORT,
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY b AS SELECT CAST(name AS \
+             BYTES) AS b, COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY 1",
+            "Field b has type BYTES, which is not supported for clustering.",
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, \
+             RAND() AS r FROM sq_scratch.gt_person",
+            "Non-deterministic functions are not supported in incremental materialized views.",
+        ),
+    ]);
+}
+
+#[test]
 fn the_cluster_by_field_count_limit_is_four_written_entries() {
     assert_product_restrictions(&[
         (
@@ -617,16 +671,12 @@ fn the_cluster_by_field_count_limit_is_four_written_entries() {
              b, 1 AS c, 1 AS d, b'x' AS e",
             "5 clustering fields specified, exceeding the limit of 4.",
         ),
-    ]);
-    assert_diverging_product_restrictions(
-        &[(
+        (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) \
              CLUSTER BY a, b, c, d, a",
-            "Same column cannot be used multiple times as clustering column: 'a'",
             "5 clustering fields specified, exceeding the limit of 4.",
-        )],
-        ONE_REPEAT_SENTENCE_AHEAD_OF_THE_FIELD_COUNT,
-    );
+        ),
+    ]);
     for sql in [
         "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64) CLUSTER BY a, b, \
          c, d",
@@ -896,95 +946,76 @@ fn the_cluster_by_column_repeat_has_one_sentence_ahead_of_the_field_count() {
             QUERY_A,
         ),
     ]);
-    assert_diverging_product_restrictions(
-        &[
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b, a, b",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b, b, a",
-                "Same column cannot be used multiple times as clustering column: 'b'",
-                "Field can only appear once in clustering fields. Invalid field: b.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64) CLUSTER BY a, b, c, b",
-                "Same column cannot be used multiple times as clustering column: 'b'",
-                "Field can only appear once in clustering fields. Invalid field: b.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, A",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY `A`, `a`",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (A INT64, b INT64) CLUSTER BY a, a",
-                "Same column cannot be used multiple times as clustering column: 'A'",
-                "Field can only appear once in clustering fields. Invalid field: A.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (`a b` INT64, c INT64) CLUSTER BY `a b`, `a b`",
-                "Same column cannot be used multiple times as clustering column: 'a b'",
-                "Field can only appear once in clustering fields. Invalid field: a b.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (`Ô` INT64, b INT64) CLUSTER BY `Ô`, `Ô`",
-                "Same column cannot be used multiple times as clustering column: 'Ô'",
-                "Field can only appear once in clustering fields. Invalid field: Ô.",
-            ),
-            (
-                "CREATE OR REPLACE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64) CLUSTER BY a, a",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64) CLUSTER BY b, b, a",
-                "Same column cannot be used multiple times as clustering column: 'b'",
-                "Field can only appear once in clustering fields. Invalid field: b.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a \
-                 OPTIONS(description='x')",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, PRIMARY KEY (b) NOT ENFORCED) \
-                 CLUSTER BY a, a",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) \
-                 CLUSTER BY a, a, b, c, d",
-                QUERY_A,
-                "5 clustering fields specified, exceeding the limit of 4.",
-            ),
-            (
-                "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED) \
-                 CLUSTER BY a, a",
-                QUERY_A,
-                SCHEMA_A,
-            ),
-        ],
-        ONE_REPEAT_SENTENCE_AHEAD_OF_THE_FIELD_COUNT,
-    );
+    assert_product_restrictions(&[
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b, a, b",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b, b, a",
+            "Field can only appear once in clustering fields. Invalid field: b.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64) CLUSTER BY a, b, c, b",
+            "Field can only appear once in clustering fields. Invalid field: b.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, A",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY `A`, `a`",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (A INT64, b INT64) CLUSTER BY a, a",
+            "Field can only appear once in clustering fields. Invalid field: A.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (`a b` INT64, c INT64) CLUSTER BY `a b`, `a b`",
+            "Field can only appear once in clustering fields. Invalid field: a b.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (`Ô` INT64, b INT64) CLUSTER BY `Ô`, `Ô`",
+            "Field can only appear once in clustering fields. Invalid field: Ô.",
+        ),
+        (
+            "CREATE OR REPLACE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64) CLUSTER BY a, a",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a BYTES, b INT64) CLUSTER BY b, b, a",
+            "Field can only appear once in clustering fields. Invalid field: b.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, a \
+             OPTIONS(description='x')",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, PRIMARY KEY (b) NOT ENFORCED) \
+             CLUSTER BY a, a",
+            SCHEMA_A,
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) \
+             CLUSTER BY a, a, b, c, d",
+            "5 clustering fields specified, exceeding the limit of 4.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED) \
+             CLUSTER BY a, a",
+            SCHEMA_A,
+        ),
+    ]);
     for sql in [
         "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b",
         "CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b AS SELECT 1 AS a, 1 AS b",

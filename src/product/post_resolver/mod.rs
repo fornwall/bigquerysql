@@ -61,6 +61,17 @@ pub(crate) struct StatementReads<'a> {
     pub(crate) resolves_measure_aggregate: bool,
 }
 
+/// The clustering rules a table schema answers to; a materialized view's
+/// definition rules and field names come first.
+fn clustering(stmt: &r::Statement, checking: Checking) -> Result<()> {
+    if checking != Checking::UnansweredForeignKey {
+        cluster_by::cluster_by_field_count(stmt)?;
+        cluster_by::a_schema_clustering_repeat(stmt)?;
+        cluster_by::cluster_by_collation(stmt)?;
+    }
+    cluster_by::cluster_by_unsupported_types(stmt)
+}
+
 pub(crate) fn validate(
     stmt: &mut r::Statement,
     mut collected: CollectedRejections,
@@ -217,7 +228,7 @@ fn rules_from_table_option_values(
         hints::hint_kept_by_the_query_plan(stmt)?;
     }
     if checking != Checking::UnansweredForeignKey {
-        cluster_by::cluster_by_repeat(stmt)?;
+        cluster_by::a_query_clustering_repeat(stmt)?;
     }
     if !checking.defers_body() {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
@@ -235,11 +246,9 @@ fn rules_from_table_option_values(
     value_table::query_value_table_element_type(stmt)?;
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
-    if checking != Checking::UnansweredForeignKey {
-        cluster_by::cluster_by_field_count(stmt)?;
-        cluster_by::cluster_by_collation(stmt)?;
+    if !creates_a_materialized_view {
+        clustering(stmt, checking)?;
     }
-    cluster_by::cluster_by_unsupported_types(stmt)?;
     if checking != Checking::UnansweredForeignKey {
         primary_key::primary_key_shape(stmt)?;
     }
@@ -247,6 +256,7 @@ fn rules_from_table_option_values(
     materialized_view::materialized_view_operations(stmt, Some(catalog))?;
     if creates_a_materialized_view {
         fields::reserved_field_name_then_column_default(stmt)?;
+        clustering(stmt, checking)?;
     }
     if request_catalog.is_none() {
         materialized_view::non_incremental_definition_without_max_staleness(stmt)?;

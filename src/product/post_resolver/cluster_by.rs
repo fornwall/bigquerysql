@@ -46,7 +46,17 @@ pub(super) fn cluster_by_field_count(stmt: &r::Statement) -> Result<()> {
 
 const CLUSTER_BY_FIELD_LIMIT: usize = 4;
 
-pub(super) fn cluster_by_repeat(stmt: &r::Statement) -> Result<()> {
+/// A column clustered twice by a query-defined table, which its query job refuses
+/// before any other clustering rule.
+pub(super) fn a_query_clustering_repeat(stmt: &r::Statement) -> Result<()> {
+    if !matches!(
+        PartitionedCreation::of(stmt),
+        Some(PartitionedCreation::Table(
+            TableCreation::Query(_) | TableCreation::Load(_)
+        ))
+    ) {
+        return Ok(());
+    }
     for (index, column) in cluster_by_columns(stmt).enumerate() {
         if cluster_by_columns(stmt)
             .take(index)
@@ -59,6 +69,24 @@ pub(super) fn cluster_by_repeat(stmt: &r::Statement) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A column clustered twice by a table whose schema is declared, or by a
+/// materialized view, which the service refuses after the field count.
+pub(super) fn a_schema_clustering_repeat(stmt: &r::Statement) -> Result<()> {
+    if !matches!(
+        PartitionedCreation::of(stmt),
+        Some(
+            PartitionedCreation::Table(TableCreation::Schema(_))
+                | PartitionedCreation::MaterializedView(_)
+        )
+    ) {
+        return Ok(());
+    }
+    let names: Vec<String> = cluster_by_columns(stmt)
+        .map(|column| column.name.to_string())
+        .collect();
+    crate::product::table_schema::repeated_clustering_field(&names).map_or(Ok(()), refuse)
 }
 
 pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {

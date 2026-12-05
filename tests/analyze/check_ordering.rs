@@ -2446,8 +2446,6 @@ fn with_recursive_top_level_depends_on_the_statement() {
 fn range_bucket_partition_leaves_later_rules_to_answer() {
     const CLUSTER_REPEAT: &str = "Field can only appear once in clustering fields. \
         Invalid field: x.";
-    const PORT_CLUSTER_REPEAT: &str =
-        "Same column cannot be used multiple times as clustering column: 'x'";
     const SCHEMA_PARTITION: &str = "PARTITION BY expression must be _PARTITIONDATE, \
         DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), \
         DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
@@ -2509,30 +2507,25 @@ fn range_bucket_partition_leaves_later_rules_to_answer() {
              RANGE_BUCKET(x, GENERATE_ARRAY(0, y, 10)) CLUSTER BY x, x",
             SCHEMA_PARTITION,
         ),
-    ]);
-    // BigQuery words a repeated clustering column of a schema-defined table apart from an
-    // AS SELECT one, and folds the partition bounds to refuse too many partitions first.
-    assert_diverging_replies(&[
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) CLUSTER BY x, x",
-            PORT_CLUSTER_REPEAT,
             CLUSTER_REPEAT,
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, -10)) CLUSTER BY x, x",
-            PORT_CLUSTER_REPEAT,
             CLUSTER_REPEAT,
         ),
-        (
-            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
-             RANGE_BUCKET(x, GENERATE_ARRAY(0, 1000000, 1)) CLUSTER BY x, x",
-            PORT_CLUSTER_REPEAT,
-            "The number of possible partitions for range partitioning is 1000000, exceeding \
-             the limit of 10000.",
-        ),
     ]);
+    // BigQuery folds the partition bounds to refuse too many partitions first.
+    assert_diverging_replies(&[(
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 1000000, 1)) CLUSTER BY x, x",
+        CLUSTER_REPEAT,
+        "The number of possible partitions for range partitioning is 1000000, exceeding \
+             the limit of 10000.",
+    )]);
 }
 
 #[test]

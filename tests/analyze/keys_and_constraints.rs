@@ -1,7 +1,7 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{
-    assert_diverging_product_restrictions, assert_messages, assert_product_restrictions,
-    assert_resolves, assert_service_replies, assert_unpositioned_messages, err,
+    assert_messages, assert_product_restrictions, assert_resolves, assert_service_replies,
+    assert_unpositioned_messages, err,
 };
 use bigquerysql::analyze;
 use bigquerysql::{
@@ -9,9 +9,6 @@ use bigquerysql::{
     catalog::{CatalogError, Table},
 };
 use std::sync::Arc;
-
-const ONE_REPEAT_SENTENCE: &str = "the service words a schema creation's repeated clustering \
-     column apart from an AS SELECT one; the port words every repeat the AS SELECT way";
 
 #[test]
 fn bigquery_does_not_enforce_keys() {
@@ -466,6 +463,10 @@ fn a_primary_key_may_not_be_named_or_empty() {
             "Field a has type BYTES, which is not supported for clustering.",
         ),
         (
+            "CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED) CLUSTER BY a, a",
+            "Field can only appear once in clustering fields. Invalid field: a.",
+        ),
+        (
             "ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c PRIMARY KEY (x) NOT \
              ENFORCED",
             "ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | \
@@ -478,14 +479,6 @@ fn a_primary_key_may_not_be_named_or_empty() {
              OPTIONS actions",
         ),
     ]);
-    assert_diverging_product_restrictions(
-        &[(
-            "CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED) CLUSTER BY a, a",
-            "Same column cannot be used multiple times as clustering column: 'a'",
-            "Field can only appear once in clustering fields. Invalid field: a.",
-        )],
-        ONE_REPEAT_SENTENCE,
-    );
 
     assert_resolves(&[
         "CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED, FOREIGN KEY (b) \
@@ -801,6 +794,16 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
             "Field a has type BYTES, which is not supported for clustering.",
         ),
         (
+            "CREATE TABLE t1 (a STRING, b INT64, FOREIGN KEY (a, b) REFERENCES \
+             `sq_scratch.pk_t`(sub, id) NOT ENFORCED) CLUSTER BY b, b",
+            "Field can only appear once in clustering fields. Invalid field: b.",
+        ),
+        (
+            "CREATE TABLE t1 (a INT64, b INT64, f STRING, FOREIGN KEY (a, f) REFERENCES \
+             `sq_scratch.pk_t`(id, sub) NOT ENFORCED) CLUSTER BY a, a",
+            "Field can only appear once in clustering fields. Invalid field: a.",
+        ),
+        (
             "CREATE TABLE t1 (a INT64, b STRING, PRIMARY KEY () NOT ENFORCED, FOREIGN KEY (a, b) \
              REFERENCES `sq_scratch.pk_t`(id, sub) NOT ENFORCED)",
             "Primary key constraints must at least have one column.",
@@ -826,23 +829,6 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
             "Primary key constraints must at least have one column.",
         ),
     ]);
-    assert_diverging_product_restrictions(
-        &[
-            (
-                "CREATE TABLE t1 (a STRING, b INT64, FOREIGN KEY (a, b) REFERENCES \
-             `sq_scratch.pk_t`(sub, id) NOT ENFORCED) CLUSTER BY b, b",
-                "Same column cannot be used multiple times as clustering column: 'b'",
-                "Field can only appear once in clustering fields. Invalid field: b.",
-            ),
-            (
-                "CREATE TABLE t1 (a INT64, b INT64, f STRING, FOREIGN KEY (a, f) REFERENCES \
-             `sq_scratch.pk_t`(id, sub) NOT ENFORCED) CLUSTER BY a, a",
-                "Same column cannot be used multiple times as clustering column: 'a'",
-                "Field can only appear once in clustering fields. Invalid field: a.",
-            ),
-        ],
-        ONE_REPEAT_SENTENCE,
-    );
     assert_resolves(&[
         "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED)",
         "CREATE TABLE t1 (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) \

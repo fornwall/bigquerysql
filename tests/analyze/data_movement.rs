@@ -604,10 +604,9 @@ fn load_data_repeats_a_clustering_column_in_the_query_spelling_and_ahead_of_the_
     );
     assert_eq!(
         reply("CREATE TABLE ds.u (a INT64, b INT64) CLUSTER BY a, b, a"),
-        "Same column cannot be used multiple times as clustering column: 'a'",
+        "Field can only appear once in clustering fields. Invalid field: a.",
         "dry run 2026-09-17, `CREATE TABLE sq_scratch.zz_rev4_ct2 (a INT64, b INT64) CLUSTER BY \
-         a, b, a` answered `Field can only appear once in clustering fields. Invalid field: a.`; \
-         the port words a schema creation's repeat the LOAD DATA way",
+         a, b, a`: a schema creation words the repeat apart from LOAD DATA",
     );
     assert_eq!(
         reply(&format!(
@@ -619,11 +618,9 @@ fn load_data_repeats_a_clustering_column_in_the_query_spelling_and_ahead_of_the_
     );
     assert_eq!(
         reply("CREATE TABLE ds.u (a INT64) CLUSTER BY a, a, a, a, a"),
-        "Same column cannot be used multiple times as clustering column: 'a'",
+        "5 clustering fields specified, exceeding the limit of 4.",
         "dry run 2026-09-17, `CREATE TABLE sq_scratch.zz_rev4_ct1 (a INT64) CLUSTER BY a, a, a, \
-         a, a` answered `5 clustering fields specified, exceeding the limit of 4.`: for a schema \
-         creation the service ranks the field count first; the port answers the repetition \
-         first for every creation",
+         a, a`: for a schema creation the service ranks the field count first",
     );
 }
 

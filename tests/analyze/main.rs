@@ -346,25 +346,3 @@ fn assert_unpositioned_messages(cases: &[(&str, &str)]) {
         assert_eq!(error.span(), None, "for `{sql}`");
     }
 }
-
-#[track_caller]
-fn assert_diverging_product_restrictions(cases: &[(&str, &str, &str)], why: &str) {
-    for (sql, port, service) in cases {
-        assert_ne!(
-            port, service,
-            "`{sql}` agrees with the service, so `{why}` looks closed"
-        );
-        let error = err(sql);
-        assert_eq!(
-            error.message(),
-            *port,
-            "for `{sql}`: the service answers `{service}`; {why}"
-        );
-        assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
-            "for `{sql}`"
-        );
-        assert_eq!(error.span(), None, "for `{sql}`");
-    }
-}
