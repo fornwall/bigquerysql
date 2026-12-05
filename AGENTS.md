@@ -1,19 +1,45 @@
 # bigquerysql
 
-Owns GoogleSQL parsing, resolution, types, coercion, and resolved AST validation.
-Keep runtime dependencies empty and execution semantics out.
+A dependency-free Rust port of the GoogleSQL front end, narrowed to BigQuery:
+parsing, resolution, types, coercion, and resolved AST validation. Prioritize
+fidelity, then analysis throughput, binary size, and memory use. Keep runtime
+dependencies empty and execution semantics out.
+
+smallquery, the in-memory BigQuery emulator, depends on the root crate and on
+`compliance/` by path; change a public API together with its callers there.
+Read [compliance/AGENTS.md](compliance/AGENTS.md) before editing `compliance/`.
 
 ```sh
-./check.sh
+scripts/gate.sh [--commit]
 cargo run --example hello -- "SELECT 1 + 2 AS x"
-cargo run -p smallquery-compliance
-./fuzz.sh [seconds]
+scripts/fetch-googlesql.sh && cargo run -p bigquerysql-compliance
+scripts/fuzz.sh [seconds]
 ```
+
+## Implementation
+
+- Verify BigQuery support before enabling features; reject unsupported behavior
+  and prefer explicit, conservative rejection when uncertain. Follow documented,
+  observed BigQuery over upstream GoogleSQL. For unspecified or variable behavior,
+  choose simple, deterministic behavior and document differences.
+- `Unsupported` means valid, unported GoogleSQL; `Parse` and `Lex` mean invalid input.
+- Mark intentional shortcuts `SHORTCUT` with the required replacement; link
+  upstream workarounds to a repository issue. Remove obsolete APIs and aliases.
+- Count a shortcut resolved only after verifying and fully eliminating the limitation
+  with the required architectural replacement, validating, reviewing, and removing
+  its marker; subcase fixes or relocation do not count.
+  Verify outdated claims before changing code.
+- Follow the boy scout principle: continuously clean up and simplify things as
+  you find them, even if unrelated to the task at hand.
+- Express intent through names, types, assertions, and behavior tests. Rust
+  source carries only brief public API contract comments; elsewhere, comments
+  explain non-obvious rationale.
+- Keep each `AGENTS.md` under 200 lines and limited to durable guidance, not
+  history or facts already visible in code/tests.
 
 ## Design
 
 - Keep analysis clock-free; carry time and table-age inputs for engine evaluation.
-- `Unsupported` means valid, unported GoogleSQL; `Parse` and `Lex` mean invalid input.
 - Keep fixed keywords, DDL object types, system variables, and dialect policy in
   product modules.
 - Sequence post-resolver checks in `post_resolver::validate`, gating rules skipped
@@ -34,8 +60,8 @@ cargo run -p smallquery-compliance
 - Keep query-block ordering local; combine competing rules in one traversal.
   Implement multi-instance rules as tree passes.
 - Put shared runtime encodings in `src/encoding/`, script validation in `src/script.rs`.
-- Keep `src/column_schema.rs` the data-only stored column schema that the engine
-  and gcp-api share.
+- Keep `src/column_schema.rs` the data-only stored column schema that smallquery's
+  engine and API crates share.
 - Borrow SQL, carry byte spans, and never invent positions for synthesized nodes.
 - Define parse nodes with `node!` and list them in `ast/visit.rs`'s `declared`.
   Hand-write structs, dumps, and `nodes` entries only when the macro cannot express them.
@@ -45,33 +71,83 @@ cargo run -p smallquery-compliance
 - Route undeclared parameters through shared coercion. Share named-argument
   binding, spans, and errors in `analyzer/functions/named.rs` across call kinds.
 
-## Evidence and tests
+## Tests
 
-- Differential/corpus tooling belongs in `smallquery-compliance`. Use root and
-  compliance tooling: BigQuery dry runs for verdicts, `googlesql-frontend` for trees.
-- Never require an upstream checkout for builds or tests.
-- Record behavior in tests or compliance data, not prose; keep this crate's
-  `debug_string` separate from upstream renderer tests.
+- Pin analysis behavior here: parse and resolved trees, acceptance, and rejection
+  wording. Behavior visible only on execution belongs in smallquery's spectests.
+  Name tests after behavior and distinguish measurements from assumptions.
 - Keep trees and rejection wording in `tests/goldens.rs`'s single `CASES` snapshot.
   Hand-write live BigQuery strings; never update them with `cargo insta accept`.
   Use focused assertions when custom catalogs or options are needed.
-- Sweep signatures using `scripts/sweep_functions.py`, then
-  `cargo run --release -p smallquery-compliance --example port_answers` and
-  `scripts/bq_oracle.py`, then `scripts/diff_signatures.py`.
-- Express intent through names, types, assertions, and behavior tests. Allow brief
-  public API contract comments; keep other Rust source comment-free.
+- Record behavior in tests or `compliance/data`, not prose; keep this crate's
+  `debug_string` separate from upstream renderer tests.
 - Perturb each new behavior pin to prove it fails. Keep parse modes as distinct
   start symbols and resolved validation exhaustive in `src/resolved/validate/`.
 - Before enabling syntax, measure BigQuery and compare unrecorded variants with
-  upstream; add parser coverage, resolved validation/output, and reviewed status.
+  upstream; add parser coverage, resolved validation/output, and reviewed
+  `compliance/data/<tier>/cases.txt` statuses.
+- Never require an upstream checkout to build or test the root crate. Corpus and
+  differential tooling belongs in `bigquerysql-compliance`.
+- Sweep signatures with `scripts/sweep_functions.py`, then
+  `cargo run --release -p bigquerysql-compliance --example port_answers` and
+  `scripts/bq_oracle.py`, then `scripts/diff_signatures.py`.
+
+## BigQuery evidence
+
+- Use `scripts/bq_oracle.py`, never `bq`: `bigquerytest-503519` by default,
+  `smallquery-billing` for DML and cross-project questions. smallquery's
+  spectests also use `smallquery-{primary,secondary}-{free,ondemand}`.
+- Verify documented guarantees and unclear semantics live; investigate
+  disagreements without treating incidental behavior as a guarantee. Use dry runs
+  unless measuring values. Positioned errors (`at [L:C]`) are analysis evidence;
+  measure unpositioned errors before assigning them to the resolver.
+- BigQuery dry runs settle verdicts, not trees; compare resolved trees with
+  `googlesql-frontend` on `PATH`.
+- Account, billing, quota, permission, and availability failures are not semantic
+  evidence. The default project cannot establish DML semantics.
+- Create fixtures only in `sq_scratch` or a run-created `sq_run_*` dataset in the
+  six projects above, the oracle's `WRITE_PROJECTS`. Delete only datasets the run
+  created, in their owning project.
+- Reuse cached oracle replies; smallquery shares the cache at
+  `~/.cache/smallquery-bq-oracle/replies.jsonl`. Re-executing a cached state
+  change requires `--refresh` or a fresh name; a cache hit does not replay it.
+- Record live findings in offline tests; CI has no credentials.
 
 ## Parser safety
 
 - Guard every recursive production by depth and byte budget. Depth decides
   acceptance; byte budgets only refuse unmeasured overruns.
-- Measure at `opt-level = 0`; preserve deterministic nesting tests.
+- Every parsing or analysis thread needs `REQUIRED_STACK_SIZE`.
 - Use iterative spines for unbounded AST/resolved chains, exhaustive spine
   classification, and byte scanning for indexed strings.
-- Every parsing or analysis thread needs `REQUIRED_STACK_SIZE`.
-- Fuzz with nightly and `cargo-fuzz`; gates omit it. Add parser/analyzer crashers
-  to `fuzz/corpus/` under descriptive names.
+- Measure at `opt-level = 0`; preserve deterministic nesting tests. The dev
+  profile builds this crate at `opt-level = 1`, so run CI's stack checks after
+  touching recursion:
+
+  ```sh
+  CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_TEST_DEBUG=2 cargo test --test stack \
+    --config profile.dev.package.bigquerysql.opt-level=0
+  cargo test --test stack --release
+  cargo test --example stack_probe
+  ```
+
+- Fuzz with nightly `cargo-fuzz` through `scripts/fuzz.sh`; gates omit it. Add
+  parser/analyzer crashers to `fuzz/corpus/` under descriptive names.
+
+## Validation
+
+- Run `scripts/gate.sh` during iteration and `scripts/gate.sh --commit` for the
+  full local gates; it lists prerequisites and checks. The commit tier needs the
+  pinned corpus from `scripts/fetch-googlesql.sh`. Report the tier and each
+  stage's exit status, taken from the log.
+- Never run `cargo check`; clippy compiles the code. Do not add `RUSTDOCFLAGS`.
+- Regenerate `compliance/data` with `cargo run -p bigquerysql-compliance -- --update`
+  in the dev profile, never `--release`.
+- `benches/allocs.rs` runs under `cargo test` and pins allocation counts. Compare
+  `lexparse` and `analyze` bench timings with smallquery's
+  `scripts/linux-benchmark-ab.py`, an A/A arm, and stable binary copies; profile
+  with `cargo bench-prof`.
+- Use background-command completion as the signal, not sleep loops or another
+  agent's output files.
+- Remove agent worktrees when finished. Remove `target/` when no build is active;
+  otherwise use `cargo sweep` for stale artifacts.
