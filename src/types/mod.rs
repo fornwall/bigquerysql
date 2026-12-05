@@ -25,6 +25,28 @@ pub use crate::analyzer::types::type_is_assignable;
 pub use graph::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType};
 pub use measure::MeasureType;
 
+/// A collation name other than the empty one and `und:ci`, which have variants of their own.
+/// Only [`CollationName::written`] and [`Collation::named`] build one, so each collation has one
+/// spelling.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CollationSpec(Arc<str>);
+
+impl CollationSpec {
+    /// The collation string as written.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for CollationSpec {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
 /// A written collation name, preserving the distinction between absent and explicitly empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub enum CollationName {
@@ -36,13 +58,13 @@ pub enum CollationName {
     /// `COLLATE 'und:ci'`, BigQuery's case-insensitive collation.
     UndCi,
     /// Any other written collation string; BigQuery rejects these.
-    Other(Arc<str>),
+    Other(CollationSpec),
 }
 
 impl CollationName {
     /// Classifies a collation string as written in SQL.
     pub fn written(spec: &str) -> Self {
-        Self::known(spec).unwrap_or_else(|| Self::Other(spec.into()))
+        Self::known(spec).unwrap_or_else(|| Self::Other(CollationSpec(spec.into())))
     }
 
     fn known(spec: &str) -> Option<Self> {
@@ -278,7 +300,7 @@ impl CollationNameTree {
                 children: Vec::new(),
             },
             Collation::Named(name) => Self {
-                name: CollationName::written(name),
+                name: CollationName::Other(name.clone()),
                 children: Vec::new(),
             },
             Collation::Children(children) => Self {
@@ -306,8 +328,9 @@ pub enum Collation {
     /// No collation.
     #[default]
     Unspecified,
-    /// A collation by name; BigQuery supports only `und:ci`.
-    Named(Arc<str>),
+    /// A collation BigQuery does not support, kept for the error that names it. `und:ci` is
+    /// always [`Collation::UndCi`].
+    Named(CollationSpec),
     /// `und:ci`, BigQuery's case-insensitive collation.
     UndCi,
     /// Collations of an `ARRAY` element or of each `STRUCT` field.
@@ -323,7 +346,7 @@ impl Collation {
     /// The collation's name if BigQuery does not support it.
     pub(crate) fn outside_bigquerys_domain(&self) -> Option<&str> {
         match self {
-            Self::Named(spec) => CollationName::known(spec).is_none().then_some(&**spec),
+            Self::Named(spec) => Some(spec),
             Self::Unspecified | Self::UndCi | Self::Children(_) => None,
         }
     }
@@ -1486,12 +1509,6 @@ mod tests {
 
     #[test]
     fn bigquery_collations_keep_absent_empty_and_und_ci_distinct() {
-        fn hash_of(collation: &Collation) -> u64 {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            collation.hash(&mut hasher);
-            std::hash::Hasher::finish(&hasher)
-        }
-
         assert_eq!(CollationName::default(), CollationName::Unwritten);
         assert_eq!(
             CollationName::written(""),
@@ -1520,19 +1537,6 @@ mod tests {
             );
         }
         assert_ne!(Collation::named("en:ci"), Collation::named("fr:ci"));
-        assert_eq!(
-            Collation::Named("und:ci".into()),
-            Collation::UndCi,
-            "the long spelling of `und:ci` is the same collation"
-        );
-        assert_eq!(
-            Collation::Named("und:ci".into()).outside_bigquerys_domain(),
-            None
-        );
-        assert_eq!(
-            hash_of(&Collation::Named("und:ci".into())),
-            hash_of(&Collation::UndCi)
-        );
         for ty in [Type::String, Type::Int64] {
             assert!(CollationName::Unwritten.is_compatible_with(&ty));
             assert_eq!(

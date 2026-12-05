@@ -3,7 +3,7 @@ use std::fmt;
 use std::io::Write;
 
 /// A half-open byte range in the original SQL source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
     /// Inclusive byte offset.
     pub start: usize,
