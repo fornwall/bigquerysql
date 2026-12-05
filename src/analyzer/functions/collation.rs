@@ -1,7 +1,6 @@
 use super::matcher::Matched;
-use crate::BuiltinFunction;
 use crate::error::{Error, Result, Span};
-use crate::function::{CollationPropagation, CollationUse};
+use crate::function::{BuiltinFunction, CollationPropagation, CollationUse};
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 

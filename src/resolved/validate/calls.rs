@@ -1,8 +1,8 @@
 use super::{Validator, ViolationKind};
+use crate::Type;
 use crate::analyzer::functions::matches_fixed_signature;
-use crate::function::{ArgumentCardinality, FunctionKind};
+use crate::function::{ArgumentCardinality, Function, FunctionKind};
 use crate::resolved::{CallSignature, CallSignatureRepr, Expr};
-use crate::{Function, Type};
 
 impl Validator<'_> {
     pub(super) fn check_call(
@@ -122,12 +122,12 @@ impl Validator<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::function::ArgumentCardinality;
+    use crate::Type;
+    use crate::function::{ArgumentCardinality, BuiltinFunction, Function};
     use crate::resolved::validate::ViolationKind;
     use crate::resolved::validate::test_support::*;
     use crate::resolved::visit::NodeMut;
     use crate::resolved::{CallSignature, Expr, SignatureArgument};
-    use crate::{BuiltinFunction, Function, Type};
 
     #[test]
     fn builtin_calls_preserve_fixed_argument_and_result_types() {

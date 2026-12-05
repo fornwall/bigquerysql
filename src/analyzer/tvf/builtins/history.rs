@@ -5,11 +5,11 @@ use crate::catalog::{
 };
 use crate::encoding::{interval, temporal};
 use crate::error::{Error, Result};
+use crate::function::{BuiltinFunction as B, Function};
 use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 use crate::types::Type;
-use crate::{BuiltinFunction as B, Function};
 
 use super::super::super::Analyzer;
 

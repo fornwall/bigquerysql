@@ -1,6 +1,6 @@
 use super::*;
+use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::visit::Node;
-use crate::{BuiltinFunction as B, Function};
 
 use crate::product::MEASURE_TYPE_REWRITER_REFUSALS as SENTENCES;
 

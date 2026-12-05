@@ -1,7 +1,7 @@
-use crate::UserDefinedFunction;
 use crate::ast;
 use crate::catalog::{Catalog, Table, TableKind, TableValuedFunction};
 use crate::error::{Error, Result};
+use crate::function::UserDefinedFunction;
 use crate::resolved as r;
 use std::collections::HashMap;
 use std::sync::Arc;

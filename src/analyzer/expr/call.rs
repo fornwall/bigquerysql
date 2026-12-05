@@ -1,13 +1,13 @@
 use super::special_args;
-use crate::BuiltinFunction;
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
 use crate::ast;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
-use crate::function::Dispatch;
+use crate::function::{BuiltinFunction, Dispatch, Function, FunctionKind, UserDefinedFunction};
 use crate::resolved as r;
+use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 pub(in crate::analyzer) struct WrittenArguments<'a> {
@@ -127,7 +127,7 @@ pub(in crate::analyzer) struct UserDefinedMatch {
 }
 
 fn unbindable_user_defined_call(
-    function: &dyn crate::UserDefinedFunction,
+    function: &dyn UserDefinedFunction,
     misplaced: &functions::Misplaced<'_>,
 ) -> Error {
     if let Some(options) = function.name_options() {
@@ -148,7 +148,7 @@ fn unbindable_user_defined_call(
 }
 
 fn user_defined_slots(
-    function: &dyn crate::UserDefinedFunction,
+    function: &dyn UserDefinedFunction,
     written: &[Option<functions::WrittenName<'_>>],
     parameters: &[crate::catalog::UserDefinedArgumentInfo],
     slot_names: &[Option<&str>],
@@ -168,7 +168,7 @@ fn user_defined_slots(
 }
 
 fn no_matching_user_defined_signature(
-    function: &dyn crate::UserDefinedFunction,
+    function: &dyn UserDefinedFunction,
     args: &[r::Expr],
     written: &[Option<functions::WrittenName<'_>>],
     mismatches: &[String],
@@ -180,9 +180,9 @@ fn no_matching_user_defined_signature(
     let signature_name =
         options.map_or_else(|| path.clone(), |options| options.signature_name(&path));
     let kind = match function.kind() {
-        crate::FunctionKind::Scalar => "function",
-        crate::FunctionKind::Analytic => "analytic function",
-        crate::FunctionKind::Aggregate => "aggregate function",
+        FunctionKind::Scalar => "function",
+        FunctionKind::Analytic => "analytic function",
+        FunctionKind::Aggregate => "aggregate function",
     };
     let mut message = functions::message::no_matching_user_defined_call(kind, &name, args, written);
     let by_name = written.iter().any(Option::is_some);
@@ -214,20 +214,20 @@ enum CallTarget {
     Aggregate(BuiltinFunction),
     Analytic(BuiltinFunction),
     Scalar(BuiltinFunction),
-    UserAggregate(std::sync::Arc<dyn crate::UserDefinedFunction>),
-    UserAnalytic(std::sync::Arc<dyn crate::UserDefinedFunction>),
-    UserScalar(std::sync::Arc<dyn crate::UserDefinedFunction>),
+    UserAggregate(Arc<dyn UserDefinedFunction>),
+    UserAnalytic(Arc<dyn UserDefinedFunction>),
+    UserScalar(Arc<dyn UserDefinedFunction>),
 }
 
 impl CallTarget {
     fn user_defined(
-        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         call: &WrittenCall<'_>,
     ) -> Result<Self> {
         Ok(match function.kind() {
-            crate::FunctionKind::Aggregate => CallTarget::UserAggregate(function),
-            crate::FunctionKind::Analytic => CallTarget::UserAnalytic(function),
-            crate::FunctionKind::Scalar => {
+            FunctionKind::Aggregate => CallTarget::UserAggregate(function),
+            FunctionKind::Analytic => CallTarget::UserAnalytic(function),
+            FunctionKind::Scalar => {
                 if call.error_mode == r::ErrorMode::SafeErrorMode {
                     return Err(Error::unsupported(
                         "`SAFE.` on a user-defined function (BigQuery does not support it)",
@@ -286,7 +286,7 @@ struct CalledName<'p> {
     /// The name's parts, when it has several or its one part holds a dot.
     qualified: Option<Vec<&'p str>>,
     builtin: Option<BuiltinFunction>,
-    user_defined: Option<std::sync::Arc<dyn crate::UserDefinedFunction>>,
+    user_defined: Option<Arc<dyn UserDefinedFunction>>,
 }
 
 /// Refuses `WITH REPORT`, `CLAMPED BETWEEN`, `SAFE.` and null handling on a
@@ -323,7 +323,7 @@ fn reject_refused_modifiers(
         || found
             .user_defined
             .as_ref()
-            .is_some_and(|f| f.kind() == crate::FunctionKind::Aggregate);
+            .is_some_and(|f| f.kind() == FunctionKind::Aggregate);
     if call.error_mode == r::ErrorMode::SafeErrorMode
         && (is_aggregate
             || count_star
@@ -679,7 +679,7 @@ impl Analyzer<'_> {
 
     fn resolve_user_analytic_without_over(
         &mut self,
-        function: &std::sync::Arc<dyn crate::UserDefinedFunction>,
+        function: &Arc<dyn UserDefinedFunction>,
         call: &WrittenCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
@@ -701,7 +701,7 @@ impl Analyzer<'_> {
 
     fn resolve_user_defined_scalar_call(
         &mut self,
-        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         call: WrittenCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
@@ -729,7 +729,7 @@ impl Analyzer<'_> {
 
     fn resolve_user_defined_call(
         &mut self,
-        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         path: &ast::PathExpression,
         args: Vec<r::Expr>,
         written: &[Option<functions::WrittenName<'_>>],
@@ -786,7 +786,7 @@ impl Analyzer<'_> {
         }
         Ok(r::Expr::FunctionCall {
             hint_list: Vec::new(),
-            function: crate::Function::UserDefined(function),
+            function: Function::UserDefined(function),
             written_alias: r::WrittenAlias::Canonical,
             signature: matched.signature,
             args: matched.args,
@@ -798,7 +798,7 @@ impl Analyzer<'_> {
 
     pub(in crate::analyzer) fn match_user_defined_call(
         &self,
-        function: &std::sync::Arc<dyn crate::UserDefinedFunction>,
+        function: &Arc<dyn UserDefinedFunction>,
         args: Vec<r::Expr>,
         written: &[Option<functions::WrittenName<'_>>],
         span: Span,
@@ -1085,8 +1085,7 @@ impl Analyzer<'_> {
         match path {
             [single] => functions::is_bigquery_routine(single),
             _ => {
-                crate::BuiltinFunction::lookup(path).is_some()
-                    || self.catalog.find_function(path).is_ok()
+                BuiltinFunction::lookup(path).is_some() || self.catalog.find_function(path).is_ok()
             }
         }
     }

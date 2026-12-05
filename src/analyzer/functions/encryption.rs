@@ -1,5 +1,5 @@
-use crate::BuiltinFunction;
 use crate::error::{Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 
 pub(super) const RAW_KEY_TYPES: [&str; 2] = ["AES_CBC_PKCS", "AES_GCM"];

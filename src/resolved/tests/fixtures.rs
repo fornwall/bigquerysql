@@ -1,4 +1,5 @@
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn boolean(value: bool) -> Expr {
     Expr::Literal {
@@ -101,7 +102,7 @@ pub(super) fn one_of_everything() -> Statement {
         input: ScanSpine::new(table),
         predicate: Expr::FunctionCall {
             hint_list: Vec::new(),
-            function: crate::Function::Builtin(crate::BuiltinFunction::InternalEqual),
+            function: Function::Builtin(BuiltinFunction::InternalEqual),
             written_alias: WrittenAlias::Canonical,
             args: vec![
                 Expr::cast(
@@ -232,7 +233,7 @@ pub(super) fn one_of_everything() -> Statement {
         pivot_expr_list: vec![PivotExpr {
             expr: Expr::AggregateFunctionCall(Box::new(AggregateCall {
                 hint_list: Vec::new(),
-                function: crate::Function::Builtin(crate::BuiltinFunction::InternalCountStar),
+                function: Function::Builtin(BuiltinFunction::InternalCountStar),
                 written_alias: WrittenAlias::Canonical,
                 args: Vec::new(),
                 distinct: false,
@@ -299,7 +300,7 @@ pub(super) fn one_of_everything() -> Statement {
                 column: column(4, "d"),
                 expr: Expr::AnalyticFunctionCall(Box::new(AnalyticCall {
                     hint_list: Vec::new(),
-                    function: crate::Function::Builtin(crate::BuiltinFunction::RowNumber),
+                    function: Function::Builtin(BuiltinFunction::RowNumber),
                     written_alias: WrittenAlias::Canonical,
                     args: Vec::new(),
                     distinct: false,

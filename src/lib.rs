@@ -76,8 +76,6 @@ pub use parser::{parse, parse_expression, parse_script, parse_type};
 pub use stack::REQUIRED_STACK_SIZE;
 pub use types::{AnalyzedType, Type};
 
-pub(crate) use function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
-
 /// A parsed node paired with the exact SQL source its byte spans refer to.
 #[derive(Debug)]
 pub struct ParsedIn<'a, T> {

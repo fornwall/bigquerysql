@@ -2,6 +2,7 @@ use super::*;
 use crate::analyzer::expr::call::WrittenCall;
 use crate::analyzer::expr::call::attach_call_hints;
 use crate::analyzer::expr::special_args;
+use crate::function::{Function, UserDefinedFunction};
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_aggregate_call(
@@ -393,7 +394,7 @@ impl Analyzer<'_> {
 
     pub(in crate::analyzer) fn resolve_user_defined_aggregate_call(
         &mut self,
-        function: Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         call: WrittenCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
@@ -415,7 +416,7 @@ impl Analyzer<'_> {
 
     fn resolve_user_defined_aggregate_call_unhoisted(
         &mut self,
-        function: Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         call: WrittenCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
@@ -581,7 +582,7 @@ impl Analyzer<'_> {
         }
         let call = r::Expr::AggregateFunctionCall(Box::new(r::AggregateCall {
             hint_list: Vec::new(),
-            function: crate::Function::UserDefined(function),
+            function: Function::UserDefined(function),
             written_alias: r::WrittenAlias::Canonical,
             args: matched.args,
             collation_list: Default::default(),
@@ -602,7 +603,7 @@ impl Analyzer<'_> {
 
     fn finish_catalog_aggregate_call(
         &mut self,
-        function: Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         options: crate::catalog::CatalogFunctionOptions,
         matched: crate::analyzer::expr::call::UserDefinedMatch,
         call: CatalogAggregateCall<'_>,
@@ -640,7 +641,7 @@ impl Analyzer<'_> {
             .transpose()?;
         let mut call = r::Expr::AggregateFunctionCall(Box::new(r::AggregateCall {
             hint_list: Vec::new(),
-            function: crate::Function::UserDefined(Arc::clone(&function)),
+            function: Function::UserDefined(Arc::clone(&function)),
             written_alias: r::WrittenAlias::Canonical,
             args: matched.args,
             collation_list: Default::default(),

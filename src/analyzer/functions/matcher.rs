@@ -17,7 +17,7 @@ use super::signature::{
     Arity, CallInput, ExpandedSlots, Explain, Param, Signature, concat_coerces_from,
 };
 use super::slot::{Lambda, SlotKind, Templated, array_int64};
-use crate::BuiltinFunction;
+use crate::function::BuiltinFunction;
 
 const NULL_LITERAL_COERCION_COST: u32 = 1;
 

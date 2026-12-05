@@ -6,10 +6,13 @@ use super::{AnalyticContext, Analyzer, ExprContext, Scope, null_order_mode, orde
 use crate::analysis::DeprecationKind;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::{WindowOrdering, WindowSupport};
+use crate::function::{
+    BuiltinFunction, FunctionKind, UserDefinedFunction, WindowOrdering, WindowSupport,
+};
 use crate::resolved as r;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 const ANALYTIC_PRODUCER: &str = "$analytic";
 
@@ -424,7 +427,7 @@ impl Analyzer<'_> {
     /// Matches an OVER call to a catalog function that declares window support.
     fn match_user_defined_analytic_call(
         &mut self,
-        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         found: &AnalyticName<'_>,
         args: super::expr::WrittenArguments<'_>,
         span: Span,
@@ -446,7 +449,7 @@ impl Analyzer<'_> {
         let matched =
             self.match_user_defined_call(&function, resolved_args, &written_names, span)?;
         Ok(MatchedWindowFunction {
-            subject: WindowedFunction::Catalog(std::sync::Arc::clone(&function)),
+            subject: WindowedFunction::Catalog(Arc::clone(&function)),
             support,
             matched: super::functions::ResolvedCall::of_user_defined(function, matched),
         })
@@ -468,10 +471,9 @@ impl Analyzer<'_> {
             super::expr::special_args::count_star_rewrite(written_name, args, distinct, span)?;
         let count_star = rewritten.is_some();
         let builtin = rewritten.or(found.builtin);
-        let window_support = builtin.and_then(crate::BuiltinFunction::window);
+        let window_support = builtin.and_then(BuiltinFunction::window);
         if window_support.is_none()
-            && !builtin
-                .is_some_and(crate::BuiltinFunction::over_refusal_follows_argument_resolution)
+            && !builtin.is_some_and(BuiltinFunction::over_refusal_follows_argument_resolution)
         {
             if builtin.is_some_and(|f| f.is_scalar_call() || f.is_aggregate_call()) {
                 return Err(super::functions::over_clause_not_supported(
@@ -628,7 +630,7 @@ impl Analyzer<'_> {
         let where_expr = if let Some(where_clause) =
             modifiers.and_then(|modifiers| modifiers.where_clause.as_ref())
         {
-            if subject.kind() != crate::FunctionKind::Aggregate {
+            if subject.kind() != FunctionKind::Aggregate {
                 return Err(Error::invalid_clause_argument(
                     Some(where_clause.span),
                     "WHERE modifier is not supported for non-aggregate function calls",
@@ -1262,7 +1264,7 @@ struct AnalyticName<'p> {
     written: Vec<&'p str>,
     /// The name, when written as one part holding no dot.
     single: Option<&'p str>,
-    builtin: Option<crate::BuiltinFunction>,
+    builtin: Option<BuiltinFunction>,
     safe_qualifier: Option<&'p str>,
     error_mode: r::ErrorMode,
 }
@@ -1276,8 +1278,8 @@ impl<'p> AnalyticName<'p> {
         let written = super::name_strs(path);
         let single = (written.len() == 1 && !written[0].contains('.')).then_some(written[0]);
         let builtin = match single {
-            Some(simple) => crate::BuiltinFunction::lookup_by_name_or_alias(simple),
-            None => crate::BuiltinFunction::lookup(&written),
+            Some(simple) => BuiltinFunction::lookup_by_name_or_alias(simple),
+            None => BuiltinFunction::lookup(&written),
         };
         AnalyticName {
             path,
@@ -1292,11 +1294,11 @@ impl<'p> AnalyticName<'p> {
 
 enum WindowedFunction<'a> {
     Builtin {
-        function: crate::BuiltinFunction,
+        function: BuiltinFunction,
         written_name: &'a str,
         count_star: bool,
     },
-    Catalog(std::sync::Arc<dyn crate::UserDefinedFunction>),
+    Catalog(Arc<dyn UserDefinedFunction>),
 }
 
 impl WindowedFunction<'_> {
@@ -1319,7 +1321,7 @@ impl WindowedFunction<'_> {
         }
     }
 
-    fn kind(&self) -> crate::FunctionKind {
+    fn kind(&self) -> FunctionKind {
         match self {
             WindowedFunction::Builtin { function, .. } => function.kind(),
             WindowedFunction::Catalog(function) => function.kind(),
@@ -1405,7 +1407,7 @@ fn check_window_support(
         super::aggregate::DistinctSubject::AnalyticAggregate,
         span,
     )?;
-    if function.kind() != crate::FunctionKind::Aggregate || !function.supports_distinct() {
+    if function.kind() != FunctionKind::Aggregate || !function.supports_distinct() {
         return invalid_clause(
             Some(span),
             format!(
@@ -1542,13 +1544,9 @@ impl Analyzer<'_> {
     }
 }
 
-fn user_defined_over_clause_not_supported(
-    written: &str,
-    kind: crate::FunctionKind,
-    span: Span,
-) -> Error {
+fn user_defined_over_clause_not_supported(written: &str, kind: FunctionKind, span: Span) -> Error {
     let subject = match kind {
-        crate::FunctionKind::Aggregate => "Aggregate function",
+        FunctionKind::Aggregate => "Aggregate function",
         _ => "Function",
     };
     Error::invalid_clause(

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{BuiltinFunction, Function};
+use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn declared_column_default(column: &r::ColumnDefinition) -> Result<()> {
     let Some(default) = &column.default_value else {

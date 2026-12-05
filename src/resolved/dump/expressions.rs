@@ -1,4 +1,5 @@
 use super::*;
+use crate::function::Function;
 
 impl Expr {
     pub(in crate::resolved) fn dump(&self, out: &mut dyn fmt::Write, depth: usize) -> fmt::Result {
@@ -310,7 +311,7 @@ fn write_error_mode(out: &mut dyn fmt::Write, mode: ErrorMode, followed: bool) -
 fn dump_call(
     out: &mut dyn fmt::Write,
     depth: usize,
-    function: &crate::Function,
+    function: &Function,
     args: &[Expr],
     distinct: bool,
     mode: ErrorMode,

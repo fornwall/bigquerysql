@@ -1,12 +1,12 @@
 use super::cast::cast_operators_are_not_supported;
 use super::literal::negated_literal;
 use super::written_span;
-use crate::BuiltinFunction;
 use crate::analyzer::functions;
 use crate::analyzer::types::{CoercionMode, coerce_null, explicit_lit, is_untyped_null};
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -341,7 +341,7 @@ impl Analyzer<'_> {
         let r::Expr::FunctionCall { function, ty, .. } = &mut call else {
             unreachable!("`resolve_operator` builds a FunctionCall");
         };
-        *function = crate::Function::Builtin(if matches!(ty, Type::Array(_)) {
+        *function = Function::Builtin(if matches!(ty, Type::Array(_)) {
             BuiltinFunction::ArrayConcat
         } else {
             BuiltinFunction::Concat

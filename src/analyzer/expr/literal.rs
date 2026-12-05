@@ -5,6 +5,7 @@ use crate::ast;
 use crate::encoding::decimal::{self, DecimalKind};
 use crate::encoding::{interval, range};
 use crate::error::{Error, Result};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -133,8 +134,8 @@ impl crate::analyzer::Analyzer<'_> {
             let date_part = super::extract::date_part_literal(date_part);
             return functions::resolve_builtin_call(
                 functions::Call {
-                    function: crate::BuiltinFunction::InternalInterval,
-                    written_name: crate::BuiltinFunction::InternalInterval.name(),
+                    function: BuiltinFunction::InternalInterval,
+                    written_name: BuiltinFunction::InternalInterval.name(),
                     args: vec![resolved_value, date_part],
                     arg_span: &|_| None,
                     span,

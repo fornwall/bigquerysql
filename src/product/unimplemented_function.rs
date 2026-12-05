@@ -1,5 +1,5 @@
-use crate::BuiltinFunction;
 use crate::error::Error;
+use crate::function::BuiltinFunction;
 
 pub(crate) fn refused_at_the_function_name(builtin: BuiltinFunction) -> Option<Error> {
     matches!(

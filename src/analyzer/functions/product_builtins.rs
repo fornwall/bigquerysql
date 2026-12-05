@@ -1,10 +1,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::BuiltinFunction as B;
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::function::BuiltinArgumentType as A;
+use crate::function::{BuiltinArgumentType as A, BuiltinFunction as B};
 use crate::resolved as r;
 use crate::types::{StructField, Type};
 

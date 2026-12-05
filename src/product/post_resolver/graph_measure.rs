@@ -1,7 +1,7 @@
 use super::{Nodes, nodes_a_rule_reads};
 use crate::error::{Error, Result};
+use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::{self as r, visit::Node};
-use crate::{BuiltinFunction as B, Function};
 
 pub(super) fn definitions(nodes: &Nodes<'_>) -> Result<()> {
     for node in nodes.in_the_statement() {

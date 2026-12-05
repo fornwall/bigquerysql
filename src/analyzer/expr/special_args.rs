@@ -1,11 +1,10 @@
-use crate::BuiltinFunction;
 use crate::analyzer::expr::WrittenArguments;
 use crate::analyzer::expr::call::WrittenCall;
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::SpecialArgumentFamily as Family;
+use crate::function::{BuiltinFunction, SpecialArgumentFamily as Family};
 use crate::resolved as r;
 use crate::types::Type;
 

@@ -1,3 +1,4 @@
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -56,14 +57,14 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                     )
                 }
                 r::Expr::FunctionCall { function, args, .. } => match function {
-                    crate::Function::Builtin(builtin) => {
-                        if *builtin == crate::BuiltinFunction::InternalMakeArray {
+                    Function::Builtin(builtin) => {
+                        if *builtin == BuiltinFunction::InternalMakeArray {
                             if !args.is_empty() && expression.value_collation().is_specified() {
                                 result = ExpressionEvaluation::Deferred;
                             }
                             pending.extend(args.iter().map(|arg| (arg, type_only, true)));
                             nodes.skip_children();
-                        } else if *builtin == crate::BuiltinFunction::Typeof {
+                        } else if *builtin == BuiltinFunction::Typeof {
                             pending.extend(args.iter().map(|arg| (arg, true, array_element)));
                             nodes.skip_children();
                         }
@@ -75,7 +76,7 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                             }
                         }
                     }
-                    crate::Function::UserDefined(_) => false,
+                    Function::UserDefined(_) => false,
                 },
                 r::Expr::ColumnRef { .. }
                 | r::Expr::CatalogColumnRef { .. }

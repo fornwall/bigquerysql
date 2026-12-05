@@ -1,4 +1,5 @@
 use super::*;
+use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
 mod definition;
 
 pub(super) fn evaluate_options(
@@ -58,7 +59,7 @@ fn is_a_written_interval(value: &r::Expr) -> bool {
         r::Expr::FunctionCall { function, args, .. } => {
             matches!(
                 function,
-                crate::Function::Builtin(crate::BuiltinFunction::InternalInterval)
+                Function::Builtin(BuiltinFunction::InternalInterval)
             ) && args.iter().all(non_null_literal)
         }
         _ => false,
@@ -128,7 +129,7 @@ pub(super) fn materialized_view_operations(
     let reached = &definition.nodes;
     let structured_json = reached.iter().any(|node| {
         matches!(node, Node::Expr(r::Expr::FunctionCall { function, args, .. })
-        if *function == crate::Function::Builtin(crate::BuiltinFunction::ToJsonString)
+        if *function == Function::Builtin(BuiltinFunction::ToJsonString)
             && args.first().is_some_and(|arg| match arg.ty() {
                 Type::Struct(_) => true,
                 Type::Array(element) => matches!(element.as_ref(), Type::Struct(_)),
@@ -139,9 +140,7 @@ pub(super) fn materialized_view_operations(
         matches!(
             node,
             Node::Expr(r::Expr::FunctionCall {
-                function: crate::Function::Builtin(
-                    crate::BuiltinFunction::Rand | crate::BuiltinFunction::GenerateUuid
-                ),
+                function: Function::Builtin(BuiltinFunction::Rand | BuiltinFunction::GenerateUuid),
                 ..
             })
         )
@@ -386,7 +385,7 @@ fn nondeterministic_definition(
         matches!(
             node,
             r::visit::Node::Expr(r::Expr::FunctionCall {
-                function: crate::Function::Builtin(crate::BuiltinFunction::SessionUser),
+                function: Function::Builtin(BuiltinFunction::SessionUser),
                 ..
             })
         )
@@ -406,7 +405,7 @@ fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColu
         match expr {
             r::Expr::ColumnRef { column, .. } => return Some(column),
             r::Expr::ArgumentRef { name, .. } => {
-                let (function, args, parent): (&dyn crate::UserDefinedFunction, &[r::Expr], _) =
+                let (function, args, parent): (&dyn UserDefinedFunction, &[r::Expr], _) =
                     *bindings.get(scope?)?;
                 let signature = function.signatures().first()?;
                 let index = signature.arguments.iter().position(|argument| {
@@ -419,7 +418,7 @@ fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColu
                 scope = parent;
             }
             r::Expr::FunctionCall {
-                function: crate::Function::UserDefined(function),
+                function: Function::UserDefined(function),
                 args,
                 ..
             } => {
@@ -462,7 +461,7 @@ fn incremental_aggregate_columns(columns: &[r::ComputedColumn]) -> Result<()> {
     for column in columns {
         incremental_aggregation(&column.expr)?;
         if matches!(column.column.ty, Type::Struct(_))
-            && !matches!(&column.expr, r::Expr::AggregateFunctionCall(call) if matches!(call.function, crate::Function::UserDefined(_)))
+            && !matches!(&column.expr, r::Expr::AggregateFunctionCall(call) if matches!(call.function, Function::UserDefined(_)))
         {
             return refuse(UNSUPPORTED_FEATURE);
         }
@@ -471,7 +470,7 @@ fn incremental_aggregate_columns(columns: &[r::ComputedColumn]) -> Result<()> {
 }
 
 fn incremental_aggregation(expr: &r::Expr) -> Result<()> {
-    use crate::BuiltinFunction as B;
+    use crate::function::BuiltinFunction as B;
     distinct_aggregation(expr)?;
     let r::Expr::AggregateFunctionCall(call) = expr else {
         return Ok(());
@@ -481,7 +480,7 @@ fn incremental_aggregation(expr: &r::Expr) -> Result<()> {
     }
     if matches!(
         call.function,
-        crate::Function::Builtin(
+        Function::Builtin(
             B::ArrayConcatAgg
                 | B::ApproxQuantiles
                 | B::ApproxTopCount
@@ -520,7 +519,7 @@ fn struct_array_aggregation(expr: &r::Expr) -> Option<&r::AggregateCall> {
     let r::Expr::AggregateFunctionCall(call) = expr else {
         return None;
     };
-    (call.function == crate::Function::Builtin(crate::BuiltinFunction::ArrayAgg)
+    (call.function == Function::Builtin(BuiltinFunction::ArrayAgg)
         && call.having_modifier.is_none()
         && call.multi_level.is_none()
         && matches!(call.args.as_slice(), [input] if matches!(input.ty(), Type::Struct(_))))
@@ -535,7 +534,7 @@ fn distinct_aggregation(expr: &r::Expr) -> Result<()> {
         return Ok(());
     }
     if call.having_modifier.is_some()
-        && call.function == crate::Function::Builtin(crate::BuiltinFunction::AnyValue)
+        && call.function == Function::Builtin(BuiltinFunction::AnyValue)
     {
         return Err(Error::unsupported(
             "incremental materialized view ANY_VALUE with DISTINCT and HAVING: the service returns an internal error",

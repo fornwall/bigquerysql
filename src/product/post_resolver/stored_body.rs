@@ -1,5 +1,6 @@
 use crate::catalog::{StoredBodyRead, TableKind};
 use crate::error::Result;
+use crate::function::Function;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 
@@ -19,7 +20,7 @@ pub(super) fn stored_body_reads(
                 catalog.read_stored_body(StoredBodyRead::View(&*scan.table))?;
             }
             Node::Expr(r::Expr::FunctionCall {
-                function: crate::Function::UserDefined(function),
+                function: Function::UserDefined(function),
                 ..
             }) => {
                 catalog.read_stored_body(StoredBodyRead::Function(&**function))?;

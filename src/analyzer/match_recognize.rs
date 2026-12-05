@@ -5,6 +5,7 @@ use crate::ascii::lower;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::product::ddl_option::OptionSite;
 use crate::resolved as r;
 use crate::types::Type;
@@ -540,9 +541,9 @@ impl Analyzer<'_> {
             .navigation_depth -= 1;
         let resolved = resolved?;
         let replacement = if special == SpecialCall::Next {
-            crate::BuiltinFunction::Lead
+            BuiltinFunction::Lead
         } else {
-            crate::BuiltinFunction::Lag
+            BuiltinFunction::Lag
         };
         let matched = super::functions::match_analytic_call(
             super::functions::Call {

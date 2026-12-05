@@ -1,8 +1,7 @@
 use std::borrow::Cow;
 
-use crate::Function;
 use crate::error::{Error, Result};
-use crate::function::OptionConstantExpressionSupport;
+use crate::function::{Function, OptionConstantExpressionSupport};
 use crate::product::ddl_option::{self, OptionSite};
 use crate::resolved as r;
 use crate::types::Collation;

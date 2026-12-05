@@ -8,7 +8,7 @@ use crate::types::Type;
 use super::argument_set::distinct_members;
 use super::named::{NamedCall, WrittenName};
 use super::signature::{CallInput, NoMatch, Render, Signature, extract_argument_text};
-use crate::BuiltinFunction;
+use crate::function::BuiltinFunction;
 
 #[derive(Clone)]
 pub(super) enum Member<'a> {

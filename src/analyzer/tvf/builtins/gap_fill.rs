@@ -7,6 +7,7 @@ use crate::catalog::{
 };
 use crate::encoding::interval;
 use crate::error::Result;
+use crate::function::{BuiltinFunction, Function};
 use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::resolved::BuiltinTableValuedFunction as B;
@@ -266,7 +267,7 @@ pub(super) fn interval_literal(expr: &r::Expr) -> Option<interval::Interval> {
             nanos: *nanos,
         }),
         r::Expr::FunctionCall {
-            function: crate::Function::Builtin(crate::BuiltinFunction::InternalInterval),
+            function: Function::Builtin(BuiltinFunction::InternalInterval),
             args,
             ..
         } => {

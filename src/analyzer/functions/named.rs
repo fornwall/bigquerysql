@@ -1,12 +1,11 @@
 use std::borrow::Cow;
 
-use crate::BuiltinFunction;
 use crate::analyzer::expr::WrittenArguments;
 use crate::ascii;
 use crate::ast;
 use crate::catalog::TableValuedFunctionArgument;
 use crate::error::{Error, Result, Span};
-use crate::function::{ArgumentCardinality, BuiltinArgumentNameKind};
+use crate::function::{ArgumentCardinality, BuiltinArgumentNameKind, BuiltinFunction};
 use crate::resolved as r;
 
 use super::signature::{CallInput, DefaultArgument, Param, Signature};

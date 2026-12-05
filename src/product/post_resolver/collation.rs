@@ -1,6 +1,6 @@
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 use crate::types::{Collation, CollationName};
-use crate::{BuiltinFunction, Function};
 
 pub(super) fn unsupported_collation(spec: &str) -> String {
     format!("Collation '{spec}' is unsupported.")

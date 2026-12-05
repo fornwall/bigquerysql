@@ -1,6 +1,6 @@
 use super::liveness::{Reads, Site};
 use super::*;
-use crate::{BuiltinFunction, Function};
+use crate::function::{BuiltinFunction, Function};
 use std::borrow::Cow;
 
 pub(super) fn checks_the_call(builtin: BuiltinFunction, args: &[r::Expr]) -> bool {

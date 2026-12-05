@@ -1,6 +1,7 @@
 use super::liveness::{Reads, Site};
 use super::null_order::{ANALYTIC_RANGE_SITE, NullOrderOffence, first_offending_key};
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn analytic_distinct_null_order_then_is_first_count(
     stmt: &r::Statement,
@@ -9,7 +10,7 @@ pub(super) fn analytic_distinct_null_order_then_is_first_count(
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
     const DISTINCT_OVER_ALLOWED: [&str; 6] = ["any_value", "avg", "count", "max", "min", "sum"];
-    let mut distinct: Option<(&crate::Function, r::WrittenAlias)> = None;
+    let mut distinct: Option<(&Function, r::WrittenAlias)> = None;
     let mut null_order: Option<NullOrderOffence> = None;
     let mut is_first_count = false;
     for node in nodes.in_the_statement() {
@@ -55,7 +56,7 @@ enum Count {
 }
 
 fn is_first_count_of(call: &r::AnalyticCall, options: &crate::AnalyzeOptions) -> Count {
-    if call.function != crate::Function::Builtin(crate::BuiltinFunction::IsFirst) {
+    if call.function != Function::Builtin(BuiltinFunction::IsFirst) {
         return Count::Accepted;
     }
     let value = match call.args.first() {

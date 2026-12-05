@@ -4,6 +4,7 @@ use super::ddl::function::{FunctionArgument, FunctionArgumentKind};
 use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::function::{Function, UserDefinedFunction};
 use crate::resolved as r;
 use crate::{
     catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
@@ -22,15 +23,15 @@ pub(super) struct TemplatedFunctions<'a> {
 }
 
 struct TemplatedSpecialization {
-    template: Arc<dyn crate::UserDefinedFunction>,
+    template: Arc<dyn UserDefinedFunction>,
     signature: UserDefinedFunctionSignature,
-    function: Arc<dyn crate::UserDefinedFunction>,
+    function: Arc<dyn UserDefinedFunction>,
 }
 
 impl Analyzer<'_> {
     pub(super) fn resolve_templated_function_call(
         &mut self,
-        function: Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         name: &str,
         args: Vec<r::Expr>,
         written: &[Option<functions::WrittenName<'_>>],
@@ -195,7 +196,7 @@ impl Analyzer<'_> {
         );
         Ok(r::Expr::FunctionCall {
             hint_list: Vec::new(),
-            function: crate::Function::UserDefined(Arc::clone(&known.function)),
+            function: Function::UserDefined(Arc::clone(&known.function)),
             written_alias: r::WrittenAlias::Canonical,
             signature,
             args: coerced,
@@ -207,7 +208,7 @@ impl Analyzer<'_> {
 
     fn specialize_template(
         &mut self,
-        function: Arc<dyn crate::UserDefinedFunction>,
+        function: Arc<dyn UserDefinedFunction>,
         name: &str,
         span: Span,
         body_arguments: &[FunctionArgument],

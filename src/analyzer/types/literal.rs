@@ -1,3 +1,4 @@
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::Type;
 
@@ -54,7 +55,7 @@ pub(in crate::analyzer) fn is_error_call(e: &r::Expr) -> bool {
     matches!(
         e,
         r::Expr::FunctionCall {
-            function: crate::Function::Builtin(crate::BuiltinFunction::Error),
+            function: Function::Builtin(BuiltinFunction::Error),
             ..
         }
     )

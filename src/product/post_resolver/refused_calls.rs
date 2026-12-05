@@ -1,5 +1,5 @@
 use super::*;
-use crate::{BuiltinFunction, Function};
+use crate::function::{BuiltinFunction, Function};
 
 #[derive(Default)]
 pub(super) struct CallChecks {

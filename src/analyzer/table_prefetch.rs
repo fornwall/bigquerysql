@@ -5,6 +5,7 @@ use crate::ast::catalog_paths::{CatalogTablePath, snapshots_in_written_order};
 use crate::ast::visit::Node;
 use crate::catalog::{Catalog, StoredBodyRead, Table, TableKind};
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::options::AnalyzeOptions;
 use crate::product::tables_before_analysis::{
     ReadingStatement, TablesLookedUpFirst, string_literal_table_answers_first,
@@ -329,10 +330,8 @@ impl Analyzer<'_> {
                 .read_stored_body(StoredBodyRead::CalledTableFunction(&*function));
         }
         let builtin = match names.as_slice() {
-            [single] if !single.contains('.') => {
-                crate::BuiltinFunction::lookup_by_name_or_alias(single)
-            }
-            _ => crate::BuiltinFunction::lookup(&names),
+            [single] if !single.contains('.') => BuiltinFunction::lookup_by_name_or_alias(single),
+            _ => BuiltinFunction::lookup(&names),
         };
         match self.catalog.find_function(&names) {
             Ok(function) if builtin.is_none() => self

@@ -1,9 +1,9 @@
-use crate::BuiltinFunction;
 use crate::analyzer::array::ArraySource;
 use crate::analyzer::scope::{self, NameList, SharedNames};
 use crate::analyzer::{Analyzer, ExprContext, NamedColumn, RangeVariable, Scope, types};
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
+use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::{Span, ast::JoinType as AstJoinType};
@@ -282,8 +282,8 @@ impl Analyzer<'_> {
                 r::JoinType::Full => {
                     let coalesce = super::functions::resolve_builtin_call(
                         super::functions::Call {
-                            function: crate::BuiltinFunction::Coalesce,
-                            written_name: crate::BuiltinFunction::Coalesce.name(),
+                            function: BuiltinFunction::Coalesce,
+                            written_name: BuiltinFunction::Coalesce.name(),
                             args: vec![
                                 r::Expr::local_column_ref(lhs),
                                 r::Expr::local_column_ref(rhs),

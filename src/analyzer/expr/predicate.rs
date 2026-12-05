@@ -1,5 +1,4 @@
 use super::{written_span, written_spans};
-use crate::BuiltinFunction;
 use crate::analyzer::functions;
 use crate::analyzer::types::{
     add_cast_or_convert_literal, coerce_null, is_untyped_argument, is_untyped_parameter, lit,
@@ -8,6 +7,7 @@ use crate::analyzer::types::{
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{Error, Result};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 

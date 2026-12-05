@@ -1,5 +1,5 @@
 use super::*;
-use crate::BuiltinFunction;
+use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn pivot_expression_restrictions(nodes: &Nodes<'_>) -> Result<()> {
     for node in nodes.in_the_statement() {
@@ -49,7 +49,7 @@ fn unsupported_aggregate_refusal(call: &r::AggregateCall) -> Option<String> {
         r::NullHandlingModifier::IgnoreNulls => None,
         r::NullHandlingModifier::RespectNulls => Some(RESPECT_NULLS.to_string()),
         r::NullHandlingModifier::DefaultNullHandling => {
-            let crate::Function::Builtin(builtin) = call.function else {
+            let Function::Builtin(builtin) = call.function else {
                 return None;
             };
             let (printed_name, way_out) = match builtin {

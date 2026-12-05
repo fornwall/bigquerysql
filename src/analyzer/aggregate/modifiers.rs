@@ -3,6 +3,7 @@ use crate::analyzer::{
     ORDER_BY_PRODUCER, SortKey, classify_sort_key, null_order_mode, order_by_item,
     reject_order_by_collate,
 };
+use crate::function::UserDefinedFunction;
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_aggregate_where_modifier(
@@ -249,7 +250,7 @@ impl Analyzer<'_> {
 pub(super) enum ModifiedAggregate<'a> {
     Builtin(BuiltinFunction),
     Catalog {
-        function: &'a dyn crate::UserDefinedFunction,
+        function: &'a dyn UserDefinedFunction,
         options: crate::catalog::CatalogFunctionOptions,
     },
 }

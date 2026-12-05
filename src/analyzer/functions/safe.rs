@@ -1,6 +1,5 @@
-use crate::BuiltinFunction;
 use crate::error::{Error, Span};
-use crate::function::SafeErrorMode;
+use crate::function::{BuiltinFunction, SafeErrorMode};
 
 pub(in crate::analyzer) fn resolver_refuses_safe_error_mode(function: BuiltinFunction) -> bool {
     match function.safe_error_mode() {

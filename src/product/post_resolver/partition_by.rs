@@ -1,5 +1,6 @@
 use super::*;
 use crate::analyzer::is_constant_expression;
+use crate::function::{BuiltinFunction, Function};
 use crate::types::DateTimestampPart;
 
 const SCHEMA_PARTITION_BY_MESSAGE: &str = "PARTITION BY expression must be _PARTITIONDATE, \
@@ -60,18 +61,19 @@ fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> boo
         return false;
     };
     match (function, args.as_slice()) {
-        (crate::Function::Builtin(crate::BuiltinFunction::Date), [arg]) => expr_column(arg)
-            .is_some_and(|column| {
+        (Function::Builtin(BuiltinFunction::Date), [arg]) => {
+            expr_column(arg).is_some_and(|column| {
                 is_regular_ddl_column(table, column)
                     && matches!(column.ty, Type::Timestamp | Type::Datetime)
                     || admits_a_partition_pseudo_column(table)
                         && is_ddl_pseudo(table, column, "_partitiontime")
-            }),
+            })
+        }
         (
-            crate::Function::Builtin(
-                crate::BuiltinFunction::DateTrunc
-                | crate::BuiltinFunction::TimestampTrunc
-                | crate::BuiltinFunction::DatetimeTrunc,
+            Function::Builtin(
+                BuiltinFunction::DateTrunc
+                | BuiltinFunction::TimestampTrunc
+                | BuiltinFunction::DatetimeTrunc,
             ),
             [arg, part],
         ) => {
@@ -96,7 +98,7 @@ fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> boo
                     ],
                 )
         }
-        (crate::Function::Builtin(crate::BuiltinFunction::RangeBucket), [point, boundaries]) => {
+        (Function::Builtin(BuiltinFunction::RangeBucket), [point, boundaries]) => {
             direct_regular_column_of_type(table, point, &Type::Int64)
                 && generate_array_of_constant_bounds(boundaries)
         }
@@ -108,7 +110,7 @@ pub(super) fn partitions_by_integer_range(entries: &[r::Expr]) -> bool {
     matches!(
         entries,
         [r::Expr::FunctionCall {
-            function: crate::Function::Builtin(crate::BuiltinFunction::RangeBucket),
+            function: Function::Builtin(BuiltinFunction::RangeBucket),
             ..
         }]
     )
@@ -118,7 +120,7 @@ fn generate_array_of_constant_bounds(expr: &r::Expr) -> bool {
     let r::Expr::FunctionCall { function, args, .. } = expr else {
         return false;
     };
-    *function == crate::Function::Builtin(crate::BuiltinFunction::GenerateArray)
+    *function == Function::Builtin(BuiltinFunction::GenerateArray)
         && args.iter().all(is_foldable_bound)
 }
 
@@ -128,7 +130,7 @@ fn is_foldable_bound(expr: &r::Expr) -> bool {
             matches!(
                 node.as_expr(),
                 Some(r::Expr::FunctionCall {
-                    function: crate::Function::UserDefined(_),
+                    function: Function::UserDefined(_),
                     ..
                 })
             )

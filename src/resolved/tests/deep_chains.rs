@@ -1,5 +1,6 @@
 use super::scan_base::one_of_each_scan_variant;
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 
 fn inner_join(left: Scan, right: Scan) -> Scan {
     Scan::Join(Box::new(JoinScan {
@@ -366,7 +367,7 @@ fn dressed_levels() -> Vec<(&'static str, Level)> {
             column: column(4, "d"),
             expr: Expr::AnalyticFunctionCall(Box::new(AnalyticCall {
                 hint_list: Vec::new(),
-                function: crate::Function::Builtin(crate::BuiltinFunction::RowNumber),
+                function: Function::Builtin(BuiltinFunction::RowNumber),
                 written_alias: WrittenAlias::Canonical,
                 args: Vec::new(),
                 distinct: false,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 
 type ScanKey = (usize, usize);
 
@@ -106,7 +107,7 @@ impl<'a> Normalized<'a> {
                 let mut atoms = Vec::new();
                 while let Some(part) = parts.pop() {
                     if let r::Expr::FunctionCall {
-                        function: crate::Function::Builtin(crate::BuiltinFunction::InternalAnd),
+                        function: Function::Builtin(BuiltinFunction::InternalAnd),
                         args,
                         ..
                     } = part

@@ -1,6 +1,7 @@
 use super::deep_chains::{DEEP, deep_chain};
 use super::scan_base::one_of_each_scan_variant;
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 
 #[test]
 fn descendants_mut_visits_the_same_nodes() {
@@ -24,7 +25,7 @@ fn descendants_mut_visits_the_same_nodes() {
 fn aggregate_modifiers_are_children_in_resolved_field_order() {
     let mut call = Expr::AggregateFunctionCall(Box::new(AggregateCall {
         hint_list: Vec::new(),
-        function: crate::Function::Builtin(crate::BuiltinFunction::ArrayAgg),
+        function: Function::Builtin(BuiltinFunction::ArrayAgg),
         written_alias: WrittenAlias::Canonical,
         args: vec![int64(1)],
         distinct: false,
@@ -72,7 +73,7 @@ fn multi_level_aggregate_query() -> Statement {
     let grouped = ResolvedColumn::new(2, "t", "g", Type::Int64);
     let call = Expr::AggregateFunctionCall(Box::new(AggregateCall {
         hint_list: hint_named("call"),
-        function: crate::Function::Builtin(crate::BuiltinFunction::ArrayAgg),
+        function: Function::Builtin(BuiltinFunction::ArrayAgg),
         written_alias: WrittenAlias::Canonical,
         args: vec![int64(1)],
         distinct: false,

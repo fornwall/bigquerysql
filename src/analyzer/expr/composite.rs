@@ -1,4 +1,3 @@
-use crate::BuiltinFunction;
 use crate::analyzer::expr::name::implicit_field_name;
 use crate::analyzer::expr::{written_span, written_spans};
 use crate::analyzer::types::{
@@ -8,6 +7,7 @@ use crate::analyzer::types::{
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 use std::sync::Arc;

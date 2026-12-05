@@ -895,8 +895,8 @@ pub(super) use {named_opt, opt, pos_named, pos_or_named, positional_unnamed_para
 mod tests {
     use super::super::slot::SlotKind;
     use super::*;
-    use crate::BuiltinFunction;
     use crate::error::Span;
+    use crate::function::BuiltinFunction;
     use std::sync::Arc;
 
     #[test]

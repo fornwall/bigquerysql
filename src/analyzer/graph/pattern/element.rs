@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use crate::BuiltinFunction;
 use crate::ast;
 use crate::catalog::{InstalledGraphElementLabel, PropertyGraph};
 use crate::error::{Error, Result};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
 

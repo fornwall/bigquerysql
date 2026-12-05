@@ -1,4 +1,5 @@
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved::visit::Node;
 
 pub(super) fn struct_grouping_key_in_a_called_body(nodes: &Nodes<'_>) -> Result<()> {
@@ -87,12 +88,8 @@ fn composite_distinct_from_argument(node: r::visit::Node<'_>) -> Option<(&'stati
         return None;
     };
     let operator = match function {
-        crate::Function::Builtin(crate::BuiltinFunction::InternalIsDistinctFrom) => {
-            "IS DISTINCT FROM"
-        }
-        crate::Function::Builtin(crate::BuiltinFunction::InternalIsNotDistinctFrom) => {
-            "IS NOT DISTINCT FROM"
-        }
+        Function::Builtin(BuiltinFunction::InternalIsDistinctFrom) => "IS DISTINCT FROM",
+        Function::Builtin(BuiltinFunction::InternalIsNotDistinctFrom) => "IS NOT DISTINCT FROM",
         _ => return None,
     };
     args.iter()

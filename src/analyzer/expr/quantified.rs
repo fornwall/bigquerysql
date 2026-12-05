@@ -1,8 +1,8 @@
-use crate::BuiltinFunction;
 use crate::analyzer::expr::written_spans;
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ast;
 use crate::error::{Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 

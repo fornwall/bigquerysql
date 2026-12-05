@@ -4,11 +4,11 @@ use super::aggregation_threshold::{
 };
 use super::null_order::{AGGREGATE_SITE, first_offending_key};
 use super::*;
+use crate::function::{BuiltinFunction, Function};
 use crate::product::privacy_option::reads_privacy_policy;
 
-fn safe_error_name(written_alias: r::WrittenAlias, function: &crate::Function) -> Cow<'_, str> {
-    if matches!(function, crate::Function::Builtin(builtin) if builtin.safe_error_uses_qualified_name())
-    {
+fn safe_error_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<'_, str> {
+    if matches!(function, Function::Builtin(builtin) if builtin.safe_error_uses_qualified_name()) {
         written_alias.echoed_name(function)
     } else {
         super::bare_echoed_name(written_alias, function)
@@ -177,7 +177,7 @@ pub(super) fn aggregate_call_restrictions(
                 }
                 if distinct_modifier.is_none()
                     && *distinct
-                    && let crate::Function::Builtin(builtin) = function
+                    && let Function::Builtin(builtin) = function
                     && refuses_a_distinct_modifier(*builtin)
                 {
                     distinct_modifier = Some(builtin.sql_name());
@@ -187,10 +187,7 @@ pub(super) fn aggregate_call_restrictions(
                 }
                 if having.is_none()
                     && having_modifier.is_some()
-                    && !matches!(
-                        function,
-                        crate::Function::Builtin(crate::BuiltinFunction::AnyValue)
-                    )
+                    && !matches!(function, Function::Builtin(BuiltinFunction::AnyValue))
                 {
                     having = Some(written_alias.echoed_name(function));
                 }
@@ -282,8 +279,8 @@ fn aggregate_where_restriction(call: &r::AggregateCall) -> Option<String> {
 }
 
 pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<String> {
-    use crate::BuiltinFunction as B;
-    let crate::Function::Builtin(builtin) = call.function else {
+    use crate::function::BuiltinFunction as B;
+    let Function::Builtin(builtin) = call.function else {
         return None;
     };
     let name = match builtin {
@@ -328,8 +325,8 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
     Some(format!("{name}{reason}"))
 }
 
-fn refuses_a_distinct_modifier(builtin: crate::BuiltinFunction) -> bool {
-    use crate::BuiltinFunction as B;
+fn refuses_a_distinct_modifier(builtin: BuiltinFunction) -> bool {
+    use crate::function::BuiltinFunction as B;
     matches!(
         builtin,
         B::KllQuantilesInitInt64
@@ -352,12 +349,12 @@ fn composite_argument<'a>(
 }
 
 fn argument_type_without_a_sketch<'a>(
-    function: &'a crate::Function,
+    function: &'a Function,
     written_alias: r::WrittenAlias,
     args: &'a [r::Expr],
 ) -> Option<(Cow<'a, str>, &'a Type)> {
-    use crate::BuiltinFunction as B;
-    let crate::Function::Builtin(builtin) = function else {
+    use crate::function::BuiltinFunction as B;
+    let Function::Builtin(builtin) = function else {
         return None;
     };
     let ty = args.first()?.ty();

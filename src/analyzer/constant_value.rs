@@ -1,5 +1,5 @@
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
-use crate::{BuiltinFunction, Function};
 use std::borrow::Cow;
 
 pub(crate) fn folded_constant(expr: &r::Expr) -> Option<Cow<'_, r::Value>> {

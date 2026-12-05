@@ -22,6 +22,7 @@ pub(in crate::analyzer) use call::{
 use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{Error, Result};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use cast::cast_operators_are_not_supported;
 
@@ -39,7 +40,7 @@ impl Analyzer<'_> {
             return Ok(inner);
         }
         self.resolve_operator(
-            crate::BuiltinFunction::InternalNot,
+            BuiltinFunction::InternalNot,
             vec![inner],
             &crate::analyzer::functions::no_operand_spans,
             at,
@@ -48,7 +49,7 @@ impl Analyzer<'_> {
 
     pub(super) fn resolve_operator(
         &self,
-        function: crate::BuiltinFunction,
+        function: BuiltinFunction,
         args: Vec<r::Expr>,
         arg_span: &dyn Fn(usize) -> Option<crate::Span>,
         span: crate::Span,

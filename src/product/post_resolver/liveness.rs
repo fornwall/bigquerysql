@@ -312,6 +312,7 @@ fn reach_columns(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::function::{BuiltinFunction, Function};
     use std::cell::Cell;
 
     thread_local! {
@@ -603,8 +604,8 @@ mod tests {
                     let mut sites = Vec::new();
                     let reads = Reads::walk(statement, |node, ancestors| {
                         let call = node.as_expr().is_some_and(|expr| match expr {
-                            r::Expr::AnalyticFunctionCall(call) => call.function == crate::Function::Builtin(crate::BuiltinFunction::IsFirst),
-                            r::Expr::FunctionCall { function, .. } => *function == crate::Function::Builtin(crate::BuiltinFunction::KeysRewrapKeyset),
+                            r::Expr::AnalyticFunctionCall(call) => call.function == Function::Builtin(BuiltinFunction::IsFirst),
+                            r::Expr::FunctionCall { function, .. } => *function == Function::Builtin(BuiltinFunction::KeysRewrapKeyset),
                             _ => false,
                         });
                         if call {

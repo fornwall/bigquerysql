@@ -1,4 +1,5 @@
 use super::*;
+use crate::function::UserDefinedFunction;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ pub(super) enum Following {
 }
 
 impl Following {
-    fn function_called_by(self, expr: &r::Expr) -> Option<&Arc<dyn crate::UserDefinedFunction>> {
+    fn function_called_by(self, expr: &r::Expr) -> Option<&Arc<dyn UserDefinedFunction>> {
         match self {
             Following::NoCall => None,
             Following::EveryCall => expr.user_defined_function(),

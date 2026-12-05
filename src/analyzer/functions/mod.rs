@@ -33,11 +33,10 @@ pub(super) use safe::{resolver_refuses_safe_error_mode, safe_error_mode_not_supp
 pub(in crate::analyzer) use signature::{CallInput, accepts_at_most, requires_at_least};
 pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
 
-use crate::BuiltinFunction;
 use crate::analyzer::value::FoldEnv;
 use crate::ascii;
 use crate::error::{Error, Result, Span};
-use crate::function::FunctionKind;
+use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
 use crate::resolved as r;
 use crate::types::{Collation, Type};
 
@@ -65,7 +64,7 @@ pub(super) fn resolve_synthetic_call(
     )?;
     Ok(r::Expr::FunctionCall {
         hint_list: Vec::new(),
-        function: crate::Function::Builtin(function),
+        function: Function::Builtin(function),
         written_alias: r::WrittenAlias::Canonical,
         signature: match signature {
             None => r::CallSignature::each_argument_required(),
@@ -255,7 +254,7 @@ pub(super) fn analytic_called_without_over(name: &str, span: Span) -> Error {
 }
 
 pub(super) struct ResolvedCall {
-    function: crate::Function,
+    function: Function,
     written_alias: r::WrittenAlias,
     args: Vec<r::Expr>,
     ty: crate::types::Type,
@@ -269,11 +268,11 @@ impl ResolvedCall {
     }
 
     pub(super) fn of_user_defined(
-        function: std::sync::Arc<dyn crate::UserDefinedFunction>,
+        function: std::sync::Arc<dyn UserDefinedFunction>,
         matched: crate::analyzer::expr::call::UserDefinedMatch,
     ) -> ResolvedCall {
         ResolvedCall {
-            function: crate::Function::UserDefined(function),
+            function: Function::UserDefined(function),
             written_alias: r::WrittenAlias::Canonical,
             args: matched.args,
             ty: matched.ty,
@@ -355,7 +354,7 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
         resolve_call_collations(b, &coerced, &ret, sql_name, span, distinct, Some(&matched))?
     };
     Ok(ResolvedCall {
-        function: crate::Function::Builtin(b),
+        function: Function::Builtin(b),
         written_alias: b.written_alias(written_name),
         args: coerced,
         ty: ret,
@@ -574,7 +573,7 @@ mod tests {
         }
     }
 
-    fn call_shape(function: &crate::Function, args: &[r::Expr], ty: &Type) -> String {
+    fn call_shape(function: &Function, args: &[r::Expr], ty: &Type) -> String {
         format!(
             "{function}({}) -> {ty}",
             args.iter()

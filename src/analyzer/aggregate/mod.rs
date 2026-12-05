@@ -7,10 +7,10 @@ use super::{
     AnalyticContext, Analyzer, ExprContext, LimitOperandClause, Scope, SelectItem, functions,
     is_internal_alias,
 };
-use crate::BuiltinFunction;
 use crate::ascii::starts_with_names;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::function::{BuiltinFunction, Function};
 use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::types::Type;
@@ -842,6 +842,6 @@ pub(super) fn null_handling_modifier(
 fn is_grouping_call(expr: &r::Expr) -> bool {
     matches!(
         expr.as_aggregate_call().map(|call| &call.function),
-        Some(crate::Function::Builtin(BuiltinFunction::Grouping))
+        Some(Function::Builtin(BuiltinFunction::Grouping))
     )
 }

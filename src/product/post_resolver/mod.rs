@@ -46,6 +46,7 @@ mod with_recursive;
 use std::borrow::Cow;
 
 use crate::error::{Error, Result};
+use crate::function::Function;
 use crate::resolved as r;
 use crate::types::{ParameterBound, Type, TypeParameterTree, TypeParameters};
 
@@ -602,7 +603,7 @@ impl ListSite<'_> {
     }
 }
 
-fn bare_echoed_name(written_alias: r::WrittenAlias, function: &crate::Function) -> Cow<'_, str> {
+fn bare_echoed_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<'_, str> {
     match written_alias.echoed_name(function) {
         Cow::Borrowed(name) => Cow::Borrowed(crate::function::bare_function_name(name)),
         Cow::Owned(name) => Cow::Owned(crate::function::bare_function_name(&name).to_owned()),

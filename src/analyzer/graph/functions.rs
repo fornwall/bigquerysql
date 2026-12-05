@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::super::{Analyzer, Scope, functions};
-use crate::BuiltinFunction;
 use crate::error::{Error, Result, Span};
+use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphPathType, Type};
 
@@ -71,7 +71,7 @@ impl Analyzer<'_> {
         };
         Ok(r::Expr::FunctionCall {
             hint_list: Vec::new(),
-            function: crate::Function::Builtin(function),
+            function: Function::Builtin(function),
             written_alias: r::WrittenAlias::Canonical,
             signature: r::CallSignature::each_argument_required(),
             args: resolved,

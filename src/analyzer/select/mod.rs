@@ -11,6 +11,7 @@ use super::{
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{Error, Result, Span};
+use crate::function::{BuiltinFunction, FunctionKind};
 use crate::resolved as r;
 use crate::types::Type;
 use star::reject_star_without_columns;
@@ -319,8 +320,8 @@ fn select_may_aggregate(select: &ast::Select, form: SelectForm) -> bool {
             let [name] = name.names.as_slice() else {
                 return true;
             };
-            crate::BuiltinFunction::lookup_by_name_or_alias(&name.name)
-                .is_none_or(|function| function.kind() == crate::FunctionKind::Aggregate)
+            BuiltinFunction::lookup_by_name_or_alias(&name.name)
+                .is_none_or(|function| function.kind() == FunctionKind::Aggregate)
         } else {
             false
         }

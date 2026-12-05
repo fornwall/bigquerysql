@@ -1,6 +1,6 @@
 use super::*;
 use crate::Span;
-use crate::function::ArgumentCardinality;
+use crate::function::{ArgumentCardinality, Function, UserDefinedFunction};
 use crate::labelled_enum::labelled_enum;
 use crate::types::{Collation, DateTimestampPart, Type};
 use std::sync::Arc;
@@ -301,7 +301,7 @@ pub enum Expr {
     /// A scalar function or operator call.
     FunctionCall {
         hint_list: Vec<ResolvedOption>,
-        function: crate::Function,
+        function: Function,
         written_alias: WrittenAlias,
         args: Vec<Expr>,
         collation_list: OperationCollation,
@@ -387,7 +387,7 @@ pub struct WithExpr {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AggregateCall {
     pub hint_list: Vec<ResolvedOption>,
-    pub function: crate::Function,
+    pub function: Function,
     pub written_alias: WrittenAlias,
     pub args: Vec<Expr>,
     pub collation_list: OperationCollation,
@@ -420,7 +420,7 @@ pub struct AggregateGrouping {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct AnalyticCall {
     pub hint_list: Vec<ResolvedOption>,
-    pub function: crate::Function,
+    pub function: Function,
     pub written_alias: WrittenAlias,
     pub args: Vec<Expr>,
     pub collation_list: OperationCollation,
@@ -444,11 +444,11 @@ pub enum WrittenAlias {
 }
 
 impl WrittenAlias {
-    pub(crate) fn echoed_name(self, function: &crate::Function) -> std::borrow::Cow<'_, str> {
+    pub(crate) fn echoed_name(self, function: &Function) -> std::borrow::Cow<'_, str> {
         let Self::Alias(at) = self else {
             return function.name();
         };
-        let crate::Function::Builtin(builtin) = function else {
+        let Function::Builtin(builtin) = function else {
             return function.name();
         };
         builtin.aliases().get(usize::from(at)).map_or_else(
@@ -574,10 +574,10 @@ impl ParameterDeclaration {
 
 impl Expr {
     /// The user-defined function this expression calls, if it is such a call.
-    pub fn user_defined_function(&self) -> Option<&std::sync::Arc<dyn crate::UserDefinedFunction>> {
+    pub fn user_defined_function(&self) -> Option<&Arc<dyn UserDefinedFunction>> {
         match self.called_function()? {
-            crate::Function::UserDefined(function) => Some(function),
-            crate::Function::Builtin(_) => None,
+            Function::UserDefined(function) => Some(function),
+            Function::Builtin(_) => None,
         }
     }
 
@@ -715,7 +715,7 @@ impl Expr {
         }
     }
 
-    fn called_function(&self) -> Option<&crate::Function> {
+    fn called_function(&self) -> Option<&Function> {
         match self {
             Expr::FunctionCall { function, .. } => Some(function),
             Expr::AggregateFunctionCall(call) => Some(&call.function),

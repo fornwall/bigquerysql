@@ -1,5 +1,5 @@
 use super::*;
-use crate::{BuiltinFunction, Function};
+use crate::function::{BuiltinFunction, Function};
 
 pub(super) fn validate(nodes: &Nodes<'_>) -> Result<()> {
     for node in nodes.in_the_statement() {

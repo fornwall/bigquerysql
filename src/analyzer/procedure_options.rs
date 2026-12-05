@@ -5,6 +5,7 @@ use super::hint_or_option::{
 use super::{Analyzer, ExprContext, Scope, types};
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::product::ddl_option::{self, OptionSite};
 use crate::product::option_setting::{
@@ -372,12 +373,12 @@ fn first_missing_function(value: &ast::Expr) -> Missing {
             span,
         } => operands_then(
             std::iter::once(&**operand),
-            crate::BuiltinFunction::InternalNot.name(),
+            BuiltinFunction::InternalNot.name(),
             *span,
         ),
         ast::Expr::Concat { operands, span } => operands_then(
             operands.iter(),
-            crate::BuiltinFunction::InternalConcatOp.name(),
+            BuiltinFunction::InternalConcatOp.name(),
             *span,
         ),
         _ if is_literal_value(value) => Missing::Nothing,

@@ -1,7 +1,7 @@
-use crate::BuiltinFunction;
 use crate::analyzer::{Analyzer, Scope, types};
 use crate::ast;
 use crate::error::{Error, Result, Span};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{DateTimestampPart, Type};
 
