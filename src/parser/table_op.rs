@@ -9,6 +9,7 @@ use crate::lexer::token::TokenKind;
 use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
+#[derive(Default)]
 pub(super) struct OperandTail {
     pub alias: Option<Alias>,
     pub with_offset: Option<Box<WithOffset>>,

@@ -71,20 +71,13 @@ impl Parser<'_> {
             }
             TvfTail::AliasOnly => {
                 let alias = self.parse_optional_alias()?;
-                let end = alias.as_ref().map(|a| a.span);
                 OperandTail {
+                    end: alias.as_ref().map(|a| a.span),
                     alias,
-                    with_offset: None,
-                    pivot: None,
-                    end,
+                    ..OperandTail::default()
                 }
             }
-            TvfTail::Bare => OperandTail {
-                alias: None,
-                with_offset: None,
-                pivot: None,
-                end: None,
-            },
+            TvfTail::Bare => OperandTail::default(),
         };
 
         Ok(Tvf {
