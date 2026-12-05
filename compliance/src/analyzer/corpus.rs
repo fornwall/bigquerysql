@@ -83,6 +83,10 @@ impl Default for Config {
 }
 
 impl Config {
+    fn unreproducible(&mut self, option: &'static str) {
+        self.unreproducible_options.insert(option);
+    }
+
     fn set_language_features(&mut self, value: &str) {
         crate::corpus::format::set_language_features(
             value,
@@ -171,11 +175,7 @@ impl CaseSettings for Settings {
             }
             "language_features" => self.config.set_language_features(value),
             "prune_unused_columns" => {}
-            "no_prune_unused_columns" => {
-                self.config
-                    .unreproducible_options
-                    .insert("prune_unused_columns");
-            }
+            "no_prune_unused_columns" => self.config.unreproducible("prune_unused_columns"),
             "use_shared_column_id_sequence_number" => {
                 self.config.shared_column_id_sequence = true;
             }
@@ -264,87 +264,45 @@ impl CaseSettings for Settings {
 
             "parse_location_record_type" => {
                 if !value.is_empty() && !value.eq_ignore_ascii_case("PARSE_LOCATION_RECORD_NONE") {
-                    self.config
-                        .unreproducible_options
-                        .insert("parse_location_record_type");
+                    self.config.unreproducible("parse_location_record_type");
                 }
             }
-            "create_new_column_for_each_projected_output" => {
-                self.config
-                    .unreproducible_options
-                    .insert("create_new_column_for_each_projected_output");
-            }
+            "create_new_column_for_each_projected_output" => self
+                .config
+                .unreproducible("create_new_column_for_each_projected_output"),
             "no_create_new_column_for_each_projected_output" => {}
-            "no_preserve_column_aliases" => {
-                self.config
-                    .unreproducible_options
-                    .insert("preserve_column_aliases");
-            }
+            "no_preserve_column_aliases" => self.config.unreproducible("preserve_column_aliases"),
             "preserve_column_aliases" => {}
-            "preserve_unnecessary_cast" => {
-                self.config
-                    .unreproducible_options
-                    .insert("preserve_unnecessary_cast");
-            }
+            "preserve_unnecessary_cast" => self.config.unreproducible("preserve_unnecessary_cast"),
             "no_preserve_unnecessary_cast" => {}
-            "enable_sample_annotation" => {
-                self.config
-                    .unreproducible_options
-                    .insert("enable_sample_annotation");
-            }
-            "use_constant_evaluator" => {
-                self.config
-                    .unreproducible_options
-                    .insert("use_constant_evaluator");
-            }
+            "enable_sample_annotation" => self.config.unreproducible("enable_sample_annotation"),
+            "use_constant_evaluator" => self.config.unreproducible("use_constant_evaluator"),
             "suppress_functions" => {
                 if !value.is_empty() {
-                    self.config
-                        .unreproducible_options
-                        .insert("suppress_functions");
+                    self.config.unreproducible("suppress_functions");
                 }
             }
-            "use_hints_allowlist" => {
-                self.config
-                    .unreproducible_options
-                    .insert("use_hints_allowlist");
-            }
+            "use_hints_allowlist" => self.config.unreproducible("use_hints_allowlist"),
             "disallow_duplicate_options" => {
-                self.config
-                    .unreproducible_options
-                    .insert("disallow_duplicate_options");
+                self.config.unreproducible("disallow_duplicate_options");
             }
-            "additional_allowed_anonymization_options" => {
-                self.config
-                    .unreproducible_options
-                    .insert("additional_allowed_anonymization_options");
-            }
-            "default_anon_kappa_value" => {
-                self.config
-                    .unreproducible_options
-                    .insert("default_anon_kappa_value");
-            }
+            "additional_allowed_anonymization_options" => self
+                .config
+                .unreproducible("additional_allowed_anonymization_options"),
+            "default_anon_kappa_value" => self.config.unreproducible("default_anon_kappa_value"),
             "replace_table_not_found_error_with_tvf_error_if_applicable"
-            | "no_replace_table_not_found_error_with_tvf_error_if_applicable" => {
-                self.config
-                    .unreproducible_options
-                    .insert("replace_table_not_found_error_with_tvf_error");
-            }
-            "allow_aggregate_standalone_expression" => {
-                self.config
-                    .unreproducible_options
-                    .insert("allow_aggregate_standalone_expression");
-            }
+            | "no_replace_table_not_found_error_with_tvf_error_if_applicable" => self
+                .config
+                .unreproducible("replace_table_not_found_error_with_tvf_error"),
+            "allow_aggregate_standalone_expression" => self
+                .config
+                .unreproducible("allow_aggregate_standalone_expression"),
             "table_for_measure_expr_analysis" => {
-                self.config
-                    .unreproducible_options
-                    .insert("measure expression analysis");
+                self.config.unreproducible("measure expression analysis");
             }
             "error_message_mode" => {
                 if !value.is_empty() && value != "multi_line_with_caret" {
-                    self.config
-                        .unreproducible_options
-                        .insert("error_message_mode");
+                    self.config.unreproducible("error_message_mode");
                 }
             }
             "ddl_pseudo_column_mode" => match ddl_pseudo_columns::Mode::parse(value) {
@@ -356,14 +314,10 @@ impl CaseSettings for Settings {
                 }
             },
             "show_extracted_table_names" => {
-                self.config
-                    .unreproducible_options
-                    .insert("show_extracted_table_names");
+                self.config.unreproducible("show_extracted_table_names");
             }
             "show_table_resolution_time" => {
-                self.config
-                    .unreproducible_options
-                    .insert("show_table_resolution_time");
+                self.config.unreproducible("show_table_resolution_time");
             }
 
             "run_sqlbuilder"
@@ -374,20 +328,14 @@ impl CaseSettings for Settings {
             | "sqlbuilder_target_syntax_map_mode"
             | "sqlbuilder_positional_parameter_mode" => {}
             "show_resolved_ast" | "no_show_resolved_ast" => {}
-            "debug_string_linear_mode" => {
-                self.config
-                    .unreproducible_options
-                    .insert("debug_string_linear_mode");
-            }
+            "debug_string_linear_mode" => self.config.unreproducible("debug_string_linear_mode"),
             "no_debug_string_linear_mode" => {
                 self.config
                     .unreproducible_options
                     .remove("debug_string_linear_mode");
             }
             "debug_string_use_box_glyphs" => {
-                self.config
-                    .unreproducible_options
-                    .insert("debug_string_use_box_glyphs");
+                self.config.unreproducible("debug_string_use_box_glyphs");
             }
             "no_debug_string_use_box_glyphs" => {
                 self.config
@@ -397,11 +345,9 @@ impl CaseSettings for Settings {
             "debug_string_omit_pipe_input_scan_field"
             | "no_debug_string_omit_pipe_input_scan_field" => {}
             "show_referenced_property_graphs" => {}
-            "googlesql_idstring_allow_unicode_characters" => {
-                self.config
-                    .unreproducible_options
-                    .insert("googlesql_idstring_allow_unicode_characters");
-            }
+            "googlesql_idstring_allow_unicode_characters" => self
+                .config
+                .unreproducible("googlesql_idstring_allow_unicode_characters"),
             "show_strict_mode" => {}
             "java" | "no_java" => {}
             "run_deserializer" | "no_run_deserializer" => {}
