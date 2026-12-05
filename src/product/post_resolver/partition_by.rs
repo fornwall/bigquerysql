@@ -34,17 +34,18 @@ pub(super) fn partition_by_shape(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     }
     refuse(match created {
-        PartitionedCreation::Table(_) | PartitionedCreation::Load(_) => SCHEMA_PARTITION_BY_MESSAGE,
-        PartitionedCreation::Query(_) | PartitionedCreation::MaterializedView(_) => {
-            QUERY_PARTITION_BY_MESSAGE
+        PartitionedCreation::Table(TableCreation::Schema(_) | TableCreation::Load(_)) => {
+            SCHEMA_PARTITION_BY_MESSAGE
         }
+        PartitionedCreation::Table(TableCreation::Query(_))
+        | PartitionedCreation::MaterializedView(_) => QUERY_PARTITION_BY_MESSAGE,
     })
 }
 
 fn admits_a_partition_pseudo_column(table: PartitionedCreation<'_>) -> bool {
     matches!(
         table,
-        PartitionedCreation::Table(_) | PartitionedCreation::Load(_)
+        PartitionedCreation::Table(TableCreation::Schema(_) | TableCreation::Load(_))
     )
 }
 
@@ -171,7 +172,7 @@ fn is_a_partition_option(lowercase_name: &str) -> bool {
 }
 
 fn creates_a_partitioned_table(table: TableCreation<'_>) -> bool {
-    !table.partitioned().partition_by_list().is_empty()
+    !table.partition_by_list().is_empty()
         || table
             .base()
             .like_table

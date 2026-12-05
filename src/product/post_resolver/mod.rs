@@ -418,74 +418,10 @@ enum TableCreation<'a> {
 
 impl<'a> TableCreation<'a> {
     fn of(stmt: &'a r::Statement) -> Option<Self> {
-        PartitionedCreation::of(stmt).and_then(PartitionedCreation::table)
-    }
-
-    fn base(self) -> &'a r::CreateTableBase {
-        match self {
-            TableCreation::Schema(c) => &c.base,
-            TableCreation::Query(c) => &c.base,
-            TableCreation::Load(c) => &c.base,
-        }
-    }
-
-    fn option_list_site(self) -> ListSite<'a> {
-        match self {
-            TableCreation::Schema(_) | TableCreation::Query(_) => ListSite::Table,
-            TableCreation::Load(_) => ListSite::LoadDataTable,
-        }
-    }
-
-    fn partitioned(self) -> PartitionedCreation<'a> {
-        match self {
-            TableCreation::Schema(c) => PartitionedCreation::Table(c),
-            TableCreation::Query(c) => PartitionedCreation::Query(c),
-            TableCreation::Load(c) => PartitionedCreation::Load(c),
-        }
-    }
-
-    fn clone_or_copy_source(self) -> Option<&'a r::TableScan> {
-        let TableCreation::Schema(stmt) = self else {
-            return None;
-        };
-        let scan = stmt.clone_from.as_deref().or(stmt.copy_from.as_deref())?;
-        match scan {
-            r::Scan::Table(scan) => Some(scan),
-            r::Scan::Filter(filter) => match &*filter.input {
-                r::Scan::Table(scan) => Some(scan),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-}
-
-fn creates_a_temporary_view(stmt: &r::Statement) -> bool {
-    let scope = match stmt {
-        r::Statement::CreateView(view) => view.base.create_scope,
-        r::Statement::CreateMaterializedView(view) => view.base.create_scope,
-        _ => return false,
-    };
-    scope == r::CreateScope::CreateTemp
-}
-
-#[derive(Clone, Copy)]
-enum PartitionedCreation<'a> {
-    Table(&'a r::CreateTableStmt),
-    Query(&'a r::CreateTableAsSelectStmt),
-    MaterializedView(&'a r::CreateMaterializedViewStmt),
-    Load(&'a r::LoadDataStmt),
-}
-
-impl<'a> PartitionedCreation<'a> {
-    fn of(stmt: &'a r::Statement) -> Option<Self> {
         match stmt {
-            r::Statement::CreateTable(c) => Some(PartitionedCreation::Table(c)),
-            r::Statement::CreateTableAsSelect(c) => Some(PartitionedCreation::Query(c)),
-            r::Statement::CreateMaterializedView(c) => {
-                Some(PartitionedCreation::MaterializedView(c))
-            }
-            r::Statement::LoadData(c) => Some(PartitionedCreation::Load(c)),
+            r::Statement::CreateTable(c) => Some(TableCreation::Schema(c)),
+            r::Statement::CreateTableAsSelect(c) => Some(TableCreation::Query(c)),
+            r::Statement::LoadData(c) => Some(TableCreation::Load(c)),
             r::Statement::Query(_)
             | r::Statement::Insert(_)
             | r::Statement::Delete(_)
@@ -500,6 +436,7 @@ impl<'a> PartitionedCreation<'a> {
             | r::Statement::CreateExternalTable(_)
             | r::Statement::CreateModel(_)
             | r::Statement::CreateView(_)
+            | r::Statement::CreateMaterializedView(_)
             | r::Statement::CreateSchema(_)
             | r::Statement::CreateRowAccessPolicy(_)
             | r::Statement::Drop(_)
@@ -530,36 +467,95 @@ impl<'a> PartitionedCreation<'a> {
         }
     }
 
-    fn table(self) -> Option<TableCreation<'a>> {
+    fn base(self) -> &'a r::CreateTableBase {
         match self {
-            PartitionedCreation::Table(c) => Some(TableCreation::Schema(c)),
-            PartitionedCreation::Query(c) => Some(TableCreation::Query(c)),
-            PartitionedCreation::Load(c) => Some(TableCreation::Load(c)),
-            PartitionedCreation::MaterializedView(_) => None,
+            TableCreation::Schema(c) => &c.base,
+            TableCreation::Query(c) => &c.base,
+            TableCreation::Load(c) => &c.base,
         }
     }
 
     fn partition_by_list(self) -> &'a [r::Expr] {
         match self {
-            PartitionedCreation::Table(c) => &c.partition_by_list,
-            PartitionedCreation::Query(c) => &c.partition_by_list,
-            PartitionedCreation::MaterializedView(c) => &c.partition_by_list,
-            PartitionedCreation::Load(c) => &c.partition_by_list,
+            TableCreation::Schema(c) => &c.partition_by_list,
+            TableCreation::Query(c) => &c.partition_by_list,
+            TableCreation::Load(c) => &c.partition_by_list,
         }
     }
 
     fn cluster_by_list(self) -> &'a [r::Expr] {
         match self {
-            PartitionedCreation::Table(c) => &c.cluster_by_list,
-            PartitionedCreation::Query(c) => &c.cluster_by_list,
-            PartitionedCreation::MaterializedView(c) => &c.cluster_by_list,
-            PartitionedCreation::Load(c) => &c.cluster_by_list,
+            TableCreation::Schema(c) => &c.cluster_by_list,
+            TableCreation::Query(c) => &c.cluster_by_list,
+            TableCreation::Load(c) => &c.cluster_by_list,
+        }
+    }
+
+    fn option_list_site(self) -> ListSite<'a> {
+        match self {
+            TableCreation::Schema(_) | TableCreation::Query(_) => ListSite::Table,
+            TableCreation::Load(_) => ListSite::LoadDataTable,
+        }
+    }
+
+    fn clone_or_copy_source(self) -> Option<&'a r::TableScan> {
+        let TableCreation::Schema(stmt) = self else {
+            return None;
+        };
+        let scan = stmt.clone_from.as_deref().or(stmt.copy_from.as_deref())?;
+        match scan {
+            r::Scan::Table(scan) => Some(scan),
+            r::Scan::Filter(filter) => match &*filter.input {
+                r::Scan::Table(scan) => Some(scan),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+fn creates_a_temporary_view(stmt: &r::Statement) -> bool {
+    let scope = match stmt {
+        r::Statement::CreateView(view) => view.base.create_scope,
+        r::Statement::CreateMaterializedView(view) => view.base.create_scope,
+        _ => return false,
+    };
+    scope == r::CreateScope::CreateTemp
+}
+
+#[derive(Clone, Copy)]
+enum PartitionedCreation<'a> {
+    Table(TableCreation<'a>),
+    MaterializedView(&'a r::CreateMaterializedViewStmt),
+}
+
+impl<'a> PartitionedCreation<'a> {
+    fn of(stmt: &'a r::Statement) -> Option<Self> {
+        if let r::Statement::CreateMaterializedView(view) = stmt {
+            return Some(PartitionedCreation::MaterializedView(view));
+        }
+        TableCreation::of(stmt).map(PartitionedCreation::Table)
+    }
+
+    fn partition_by_list(self) -> &'a [r::Expr] {
+        match self {
+            PartitionedCreation::Table(table) => table.partition_by_list(),
+            PartitionedCreation::MaterializedView(view) => &view.partition_by_list,
+        }
+    }
+
+    fn cluster_by_list(self) -> &'a [r::Expr] {
+        match self {
+            PartitionedCreation::Table(table) => table.cluster_by_list(),
+            PartitionedCreation::MaterializedView(view) => &view.cluster_by_list,
         }
     }
 
     fn pseudo_column_list(self) -> &'a [r::ResolvedColumn] {
-        self.table()
-            .map_or(&[], |table| &table.base().pseudo_column_list)
+        match self {
+            PartitionedCreation::Table(table) => &table.base().pseudo_column_list,
+            PartitionedCreation::MaterializedView(_) => &[],
+        }
     }
 }
 
@@ -583,27 +579,27 @@ enum ListSite<'a> {
 }
 
 impl ListSite<'_> {
-    fn describe(&self) -> String {
-        match self {
+    fn describe(&self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             ListSite::Table | ListSite::AlterTable | ListSite::LoadDataTable | ListSite::View => {
-                "table OPTIONS".to_string()
+                "table OPTIONS"
             }
-            ListSite::SnapshotTable => "snapshot table OPTIONS".to_string(),
-            ListSite::ExternalTable => "external table OPTIONS".to_string(),
+            ListSite::SnapshotTable => "snapshot table OPTIONS",
+            ListSite::ExternalTable => "external table OPTIONS",
             ListSite::MaterializedView | ListSite::AlterMaterializedView => {
-                "materialized view OPTIONS".to_string()
+                "materialized view OPTIONS"
             }
-            ListSite::Schema | ListSite::AlterSchema => "schema OPTIONS".to_string(),
+            ListSite::Schema | ListSite::AlterSchema => "schema OPTIONS",
             ListSite::Namespace(namespace) => {
-                format!("{} OPTIONS", namespace.option_list_noun())
+                return Cow::Owned(format!("{} OPTIONS", namespace.option_list_noun()));
             }
-            ListSite::Function(_) => "function OPTIONS".to_string(),
-            ListSite::TableFunction => "table valued function OPTIONS".to_string(),
+            ListSite::Function(_) => "function OPTIONS",
+            ListSite::TableFunction => "table valued function OPTIONS",
             ListSite::Field(path) | ListSite::LoadDataField(path) => {
-                crate::product::option_setting::options_for_field(path)
+                return Cow::Owned(crate::product::option_setting::options_for_field(path));
             }
-            ListSite::AlterColumn => "ALTER COLUMN options".to_string(),
-        }
+            ListSite::AlterColumn => "ALTER COLUMN options",
+        })
     }
 
     fn option_site(&self) -> Option<OptionSite> {

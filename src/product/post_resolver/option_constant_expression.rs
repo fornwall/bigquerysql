@@ -210,7 +210,7 @@ pub(super) fn table_option_values(
         }
     })?;
     match expiration_days {
-        Some(days) if !table.partitioned().partition_by_list().is_empty() => {
+        Some(days) if !table.partition_by_list().is_empty() => {
             a_positive_partition_expiration(&days)
         }
         Some(_) | None => Ok(()),

@@ -2,9 +2,11 @@ use super::*;
 use crate::types::CollationName;
 
 pub(super) fn cluster_by_unsupported_shapes(stmt: &r::Statement) -> Result<()> {
-    let pseudo =
-        PartitionedCreation::of(stmt).map_or(&[][..], PartitionedCreation::pseudo_column_list);
-    for entry in cluster_by_list(stmt) {
+    let Some(created) = PartitionedCreation::of(stmt) else {
+        return Ok(());
+    };
+    let pseudo = created.pseudo_column_list();
+    for entry in created.cluster_by_list() {
         let Some(column) = column_entry(entry) else {
             return refuse("Entries in the CLUSTER BY clause must be column names");
         };
@@ -62,7 +64,7 @@ pub(super) fn cluster_by_repeat(stmt: &r::Statement) -> Result<()> {
 pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {
     if matches!(
         PartitionedCreation::of(stmt),
-        Some(PartitionedCreation::Load(_))
+        Some(PartitionedCreation::Table(TableCreation::Load(_)))
     ) {
         return Ok(());
     }
