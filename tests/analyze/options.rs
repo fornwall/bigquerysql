@@ -1,7 +1,8 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_product_restrictions, assert_resolves, assert_service_replies, err,
+    ACCEPTED_OUTRIGHT, assert_product_restrictions, assert_replies_against, assert_resolves,
+    assert_service_replies, err,
 };
-use bigquerysql::{AnalysisKind, Span};
+use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Span, Type};
 
 const SET_OPTIONS_FIRST: &str = "ALTER TABLE does not support mixing SET OPTIONS and {ADD | \
                                  DROP} {CONSTRAINT | PRIMARY KEY} actions";
@@ -189,6 +190,84 @@ fn every_options_site_validates_the_name_and_the_value_type() {
             ACCEPTED_OUTRIGHT,
         ),
     ]);
+}
+
+#[test]
+fn an_object_type_answers_options_declared_for_its_neighbours() {
+    let catalog = SimpleCatalog::new()
+        .with_table(SimpleTable::new(
+            "lcc_data",
+            vec![Column::new("a", Type::Int64)],
+        ))
+        .with_table(SimpleTable::new(
+            "sweep",
+            vec![Column::new("c_int64", Type::Int64)],
+        ));
+    let cases = [
+        (
+            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
+             OPTIONS(kms_key_name = 1)",
+            "Unknown option: kms_key_name at [1:77]",
+        ),
+        (
+            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
+             OPTIONS(require_partition_filter = 1)",
+            "Unknown option: require_partition_filter at [1:77]",
+        ),
+        (
+            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
+             OPTIONS(max_staleness = 1)",
+            "Unknown option: max_staleness at [1:77]",
+        ),
+        (
+            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
+             OPTIONS(partition_expiration_days = 1)",
+            "Unknown option: partition_expiration_days at [1:77]",
+        ),
+        (
+            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
+             OPTIONS(file_format = 1)",
+            "Unknown option: file_format at [1:77]",
+        ),
+        (
+            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
+             OPTIONS(privacy_policy = 1)",
+            "Unknown option: privacy_policy at [1:77]",
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.opt_probe_mvzz \
+             OPTIONS(expiration_timestamp = 1) AS SELECT c_int64 FROM sq_scratch.sweep",
+            "Option expiration_timestamp value has type INT64 which cannot be coerced to \
+             expected type TIMESTAMP at [1:83]",
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.opt_probe_mvzz OPTIONS(kms_key_name = 1) AS \
+             SELECT c_int64 FROM sq_scratch.sweep",
+            "Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at \
+             [1:75]",
+        ),
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv \
+             SET OPTIONS(tags += [('a', 'b')])",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv \
+             SET OPTIONS(labels += [('a', 'b')])",
+            "Operators '+=' and '-=' are not allowed for option labels at [1:69]",
+        ),
+        (
+            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv \
+             SET OPTIONS(allow_non_incremental_definition = true)",
+            "Unknown option: allow_non_incremental_definition at [1:69]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING \
+             OPTIONS(data_governance_type = 'x') AS (x)",
+            "'x' is not a valid value; failed to set 'data_governance_type' in function OPTIONS",
+        ),
+    ];
+    assert_replies_against(&catalog, &cases, Error::bigquery_string);
 }
 
 #[test]
