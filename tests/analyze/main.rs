@@ -290,28 +290,3 @@ fn assert_analysis_grows_linearly(
          linear work grows about tenfold and quadratic work about a hundredfold"
     );
 }
-
-// Superseded helpers, removed once their callers move to the ones above.
-
-fn rejection(sql: &str, catalog: &dyn Catalog) -> (String, String) {
-    let rendered = bigquerysql::analyze(sql, catalog)
-        .expect_err("BigQuery rejects this")
-        .upstream_string();
-    let body = rendered
-        .strip_prefix("ERROR: ")
-        .expect("an analysis rejection");
-    match body.rfind(" [at ") {
-        Some(at) => (body[..at].to_string(), body[at + 1..].to_string()),
-        None => (body.to_string(), String::new()),
-    }
-}
-
-#[track_caller]
-fn assert_analysis_messages(cases: &[(&str, &str)]) {
-    for (sql, message) in cases {
-        match err(sql) {
-            Error::Analysis { message: got, .. } => assert_eq!(got, *message, "for `{sql}`"),
-            other => panic!("expected an analysis error for `{sql}`, got {other:?}"),
-        }
-    }
-}
