@@ -8,59 +8,60 @@ from unittest import mock
 
 import verify_with_bigquery as verifier
 
+oracle = verifier.oracle
+
 
 class CachedParserEvidence(unittest.TestCase):
     def setUp(self):
-        self.oracle = verifier.load_oracle()
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.cache = self.oracle.Cache(Path(self.directory.name) / "cache.jsonl")
+        self.cache = oracle.Cache(Path(self.directory.name) / "cache.jsonl")
         self.addCleanup(self.cache.close)
-        self.oracle.use_project("smallquery-billing")
+        self.addCleanup(oracle.use_project, oracle.PROJECT)
+        oracle.use_project("smallquery-billing")
+        no_network = mock.patch.object(oracle, "post", side_effect=AssertionError("network request"))
+        self.post = no_network.start()
+        self.addCleanup(no_network.stop)
 
     def cache_reply(self, sql, reply):
         self.cache.put("dry", "", sql, reply)
-        self.cache.fetched[("dry", self.oracle.PROJECT, "", sql)] = "2026-08-01T12:00:00+00:00"
+        self.cache.fetched[("dry", oracle.PROJECT, "", sql)] = "2026-08-01T12:00:00+00:00"
 
     def test_cached_analyzer_error_proves_parser_acceptance_and_keeps_observation_date(self):
         sql = "SELECT missing"
         self.cache_reply(sql, "Unrecognized name: missing at [1:8]")
         self.cache_reply(sql + " @@@@", 'Syntax error: Expected end of input but got "@@" at [1:16]')
-        original = self.oracle.vq.dry_run
-        with mock.patch.object(self.oracle, "post", side_effect=AssertionError("network request")):
-            result = verifier.probe_rows([("case", sql)], self.oracle, self.cache, "token")
+        result = verifier.probe_rows([("case", sql)], self.cache, "token")
         self.assertEqual(result[0][0], "ACCEPTS")
         self.assertIn("[project=smallquery-billing; dry_run=true; observed=2026-08-01]", result[0][1])
-        self.assertIs(self.oracle.vq.dry_run, original)
 
     def test_cached_syntax_error_remains_a_rejection(self):
         sql = "SELECT FROM"
         reply = "Syntax error: Unexpected keyword FROM at [1:8]"
         self.cache_reply(sql, reply)
         self.cache_reply(sql + " @@@@", reply)
-        result = verifier.probe_rows([("case", sql)], self.oracle, self.cache, "token")
+        result = verifier.probe_rows([("case", sql)], self.cache, "token")
         self.assertEqual(result[0][0], "ERROR: Syntax error: Unexpected keyword FROM [at 1:8]")
 
     def test_cached_account_failures_cannot_be_parser_evidence(self):
         self.cache_reply("SELECT 1", "Billing has not been enabled")
         self.cache_reply("SELECT 1 @@@@", "Billing has not been enabled")
         with self.assertRaisesRegex(ValueError, "no parser evidence"):
-            verifier.probe_rows([("case", "SELECT 1")], self.oracle, self.cache, "token")
+            verifier.probe_rows([("case", "SELECT 1")], self.cache, "token")
 
     def test_unpositioned_replies_are_inconclusive_and_undated_cache_rows_remain_undated(self):
         for sql in ("SELECT 1", "SELECT 1 @@@@"):
             self.cache_reply(sql, "Service temporarily unavailable")
-            self.cache.fetched[("dry", self.oracle.PROJECT, "", sql)] = None
-        result = verifier.probe_rows([("case", "SELECT 1")], self.oracle, self.cache, "token")
+            self.cache.fetched[("dry", oracle.PROJECT, "", sql)] = None
+        result = verifier.probe_rows([("case", "SELECT 1")], self.cache, "token")
         self.assertEqual(result[0][0], "UNCONFIRMED")
         self.assertIn("observed=undated]", result[0][1])
 
-    def test_failed_probe_restores_the_oracle_transport(self):
-        original = self.oracle.vq.dry_run
-        with mock.patch.object(self.oracle, "post", side_effect=RuntimeError("HTTP 503")):
-            with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
-                verifier.probe_rows([("case", "SELECT 1")], self.oracle, self.cache, "token")
-        self.assertIs(self.oracle.vq.dry_run, original)
+    def test_a_transport_failure_stops_the_probe_and_caches_nothing(self):
+        self.post.side_effect = RuntimeError("HTTP 503")
+        with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+            verifier.probe_rows([("case", "SELECT 1")], self.cache, "token")
+        self.assertEqual(self.cache.entries, {})
 
 
 class LedgerInputs(unittest.TestCase):
@@ -88,11 +89,13 @@ class LedgerInputs(unittest.TestCase):
 
     def run_cli(self, contents, ledger, results=None):
         self.path.write_text(contents)
-        argv = ["verify_with_bigquery.py", str(self.path)]
+        cache = Path(self.directory.name) / "cache.jsonl"
+        argv = ["verify_with_bigquery.py", str(self.path), "--cache", str(cache)]
+        self.addCleanup(oracle.use_project, oracle.PROJECT)
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(io.StringIO()):
-            with mock.patch.object(verifier, "load_oracle") as load:
+            with mock.patch.object(oracle, "access_token") as token:
                 if results is None:
-                    load.side_effect = AssertionError("oracle must not be loaded")
+                    token.side_effect = AssertionError("no credentials may be asked for")
                 with mock.patch.object(verifier, "probe_rows", return_value=results):
                     verifier.verify_ledger(ledger, "# ledger\n")
 

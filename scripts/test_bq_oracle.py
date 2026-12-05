@@ -3,15 +3,13 @@
 
     python3 -m unittest discover -s scripts -p 'test_*.py'
 
-Run by `scripts/gate.sh`. Nothing here touches the network: every reply is
-canned, and `vq.dry_run` is replaced by a dict lookup, the same seam
-`make_cached_dry_run` uses in production.
+Nothing here touches the network: every reply is canned, either as the dry run
+a verdict asks through or as a replaced transport.
 """
 
 import contextlib
 import email.parser
 import email.policy
-import importlib.util
 import io
 import json
 import os
@@ -21,17 +19,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-HERE = pathlib.Path(__file__).resolve().parent
-
-
-def load_oracle():
-    spec = importlib.util.spec_from_file_location("bq_oracle", HERE / "bq_oracle.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-oracle = load_oracle()
+import bq_oracle as oracle
+import diff_signatures
 
 
 class TransportFailuresAreNotEvidence(unittest.TestCase):
@@ -50,7 +39,7 @@ class TransportFailuresAreNotEvidence(unittest.TestCase):
                 error = self.http_error(status, "service unavailable")
                 with mock.patch.object(oracle.urllib.request, "urlopen", side_effect=error):
                     with self.assertRaisesRegex(RuntimeError, f"HTTP {status}"):
-                        oracle.make_cached_dry_run("token", cache, "")("token", "SELECT 1")
+                        oracle.make_cached_dry_run("token", cache, "")("SELECT 1")
                 self.assertEqual(cache.entries, {})
 
     def test_query_and_missing_table_errors_remain_available(self):
@@ -153,10 +142,10 @@ class CaseFileIsTheStatement(unittest.TestCase):
             "SELECT\t1",
         ]
         for sql in self.cases("\n".join(lines) + "\n"):
-            column = oracle.vq.escape(sql)
+            column = oracle.escape(sql)
             self.assertNotIn("\n", column)
             self.assertNotIn("\t", column)
-            self.assertEqual(oracle.vq.unescape(column), sql)
+            self.assertEqual(oracle.unescape(column), sql)
 
     def test_the_bytes_posted_and_the_cache_key_are_the_bytes_of_the_line(self):
         line = r"SELECT NET.IP_FROM_STRING('1.2.3.4\x00zz')"
@@ -170,7 +159,7 @@ class CaseFileIsTheStatement(unittest.TestCase):
             cache = oracle.Cache(os.path.join(directory, "replies.jsonl"))
             with replaced(oracle, "post", post):
                 (sql,) = self.cases(line + "\n")
-                oracle.make_cached_dry_run("token", cache, "")("token", sql)
+                oracle.make_cached_dry_run("token", cache, "")(sql)
             cache.close()
         self.assertEqual(posted, [line])
         self.assertEqual([key[3] for key in cache.entries], [line])
@@ -186,28 +175,25 @@ def replaced(module, name, value):
         setattr(module, name, original)
 
 
-@contextlib.contextmanager
-def replies(answers):
-    """`vq.dry_run` answering from `answers`, and refusing anything else."""
+def answering(answers):
+    """A dry run answering from `answers`, and refusing anything else."""
 
-    def dry_run(_token, sql):
+    def dry_run(sql):
         if sql not in answers:
             raise AssertionError(f"unexpected request: {sql!r}")
         return answers[sql]
 
-    with replaced(oracle.vq, "dry_run", dry_run):
-        yield
+    return dry_run
 
 
 class VerdictAgreesWithItsEvidence(unittest.TestCase):
     """No row may say the service took a statement it rejected."""
 
     def verdict(self, sql, answers):
-        with replies(answers):
-            return oracle.dry_verdict("token", sql)
+        return oracle.dry_verdict(answering(answers), sql)
 
     def probe(self, sql):
-        return sql.rstrip() + " " + oracle.vq.PROBE
+        return sql.rstrip() + " " + oracle.PROBE
 
     SYNTAX_AT_PROBE = 'Syntax error: Expected end of input but got "@@" at [1:25]'
 
@@ -267,8 +253,19 @@ class VerdictAgreesWithItsEvidence(unittest.TestCase):
             self.assertEqual(answer, "ACCOUNT")
 
     def test_the_unprobed_mode_spells_acceptance_the_same_way(self):
-        with replies({"SELECT 1": None}):
-            self.assertEqual(oracle.raw_verdict("token", "SELECT 1")[0], "ACCEPTS")
+        self.assertEqual(oracle.raw_verdict(answering({"SELECT 1": None}), "SELECT 1")[0], "ACCEPTS")
+
+    def test_the_statement_and_its_probe_are_each_asked_once(self):
+        # Under --refresh or --no-cache every ask is a request.
+        asked = []
+        answers = answering({"SELECT 1": None, self.probe("SELECT 1"): self.SYNTAX_AT_PROBE})
+
+        def dry_run(sql):
+            asked.append(sql)
+            return answers(sql)
+
+        oracle.dry_verdict(dry_run, "SELECT 1")
+        self.assertEqual(asked, ["SELECT 1", self.probe("SELECT 1")])
 
 
 class LedgerHeaderNamesEveryVerdictItWrites(unittest.TestCase):
@@ -290,8 +287,8 @@ class OutputRowsAreOneLine(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         fields = rows[0].rstrip("\n").split("\t")
         self.assertEqual(len(fields), 4)
-        self.assertEqual(oracle.vq.unescape(fields[0]), sql)
-        self.assertEqual(oracle.vq.unescape(fields[2]), evidence)
+        self.assertEqual(oracle.unescape(fields[0]), sql)
+        self.assertEqual(oracle.unescape(fields[2]), evidence)
 
 
 class TheEscapeCodecIsOneFunction(unittest.TestCase):
@@ -310,16 +307,11 @@ class TheEscapeCodecIsOneFunction(unittest.TestCase):
 
     def test_escape_round_trips_through_unescape(self):
         for s in self.NASTY:
-            self.assertEqual(oracle.vq.unescape(oracle.vq.escape(s)), s, repr(s))
+            self.assertEqual(oracle.unescape(oracle.escape(s)), s, repr(s))
 
     def test_diff_signatures_reads_the_same_codec_the_oracle_writes(self):
-        spec = importlib.util.spec_from_file_location(
-            "diff_signatures", HERE / "diff_signatures.py"
-        )
-        diff = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(diff)
         for s in self.NASTY:
-            self.assertEqual(diff.unescape(oracle.vq.escape(s)), s, repr(s))
+            self.assertEqual(diff_signatures.unescape(oracle.escape(s)), s, repr(s))
 
 
 class AWriteIsFencedBeforeItIsSent(unittest.TestCase):
@@ -398,7 +390,7 @@ class AWriteIsAnExplicitAct(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             argv = ["bq_oracle.py", *argv, "--cache", os.path.join(directory, "replies.jsonl")]
             with replaced(sys, "argv", argv), replaced(oracle, "rest_write", rest_write):
-                with replaced(oracle.vq, "access_token", lambda: "token"):
+                with replaced(oracle, "access_token", lambda: "token"):
                     with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                         try:
                             oracle.main()
@@ -531,7 +523,7 @@ class LoadUploadsPreserveTheQuestion(unittest.TestCase):
                         oracle.main()
 
             with replaced(oracle, "upload_load", upload):
-                with replaced(oracle.vq, "access_token", lambda: "token"):
+                with replaced(oracle, "access_token", lambda: "token"):
                     with self.assertRaisesRegex(SystemExit, "--mutate"):
                         run(self.metadata(), mutate=False)
                     with self.assertRaisesRegex(SystemExit, "production"):
@@ -598,8 +590,7 @@ class AStateChangeIsNeverReplayed(unittest.TestCase):
             for name, fake in (("raw_reply", raw_reply), ("post", post),
                                ("rest_get", rest_get), ("rest_write", rest_write)):
                 stack.enter_context(replaced(oracle, name, fake))
-            stack.enter_context(replaced(oracle.vq, "access_token", lambda: "token"))
-            stack.enter_context(replaced(oracle.vq, "dry_run", oracle.vq.dry_run))
+            stack.enter_context(replaced(oracle, "access_token", lambda: "token"))
             stack.enter_context(contextlib.redirect_stdout(stdout))
             stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
             try:
@@ -640,7 +631,7 @@ class AStateChangeIsNeverReplayed(unittest.TestCase):
         self.assertIsNone(refusal)
         self.assertEqual(json.loads(stdout), {"cached": True})
         self.seed({"mode": "dry", "sql": self.CREATE, "reply": None},
-                  {"mode": "dry", "sql": self.CREATE + " " + oracle.vq.PROBE,
+                  {"mode": "dry", "sql": self.CREATE + " " + oracle.PROBE,
                    "reply": 'Syntax error: Expected end of input but got "@@" at [1:37]'})
         refusal, stdout = self.main("ask", self.CREATE)
         self.assertIsNone(refusal)

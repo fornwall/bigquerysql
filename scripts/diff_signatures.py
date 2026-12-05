@@ -21,16 +21,10 @@ not establish whether a particular call succeeds or which overload it selects.
     python3 scripts/diff_signatures.py listing.port.tsv listing.bq.tsv
 """
 
-import pathlib
 import re
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-
-import bq_oracle as oracle  # noqa: E402
-
-# Reuse the TSV codec so escaped backslashes and delimiters decode consistently.
-unescape = oracle.vq.unescape
+from bq_oracle import unescape
 
 
 def read(path):

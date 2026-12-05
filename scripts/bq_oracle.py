@@ -18,18 +18,19 @@ script, any `rest-write` -- is refused, not replayed: replaying it would report
 a CREATE or DROP that did not run now. Pass `--refresh` to execute it again, or
 use a fresh name so it is a new request.
 
-The verifier distinguishes parser, post-parse, and account failures by probing
-rather than interpreting messages. Credentials are application-default.
+`ask` and `batch` tell parser, post-parse, and account failures apart by
+probing rather than interpreting messages; see `parser_verdict`. Credentials
+are application-default.
 """
 
 import argparse
 import datetime
 import hashlib
-import importlib.util
 import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import threading
 import urllib.error
@@ -37,8 +38,6 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
-VERIFIER = REPO / "crates/smallquery-compliance/scripts/verify_with_bigquery.py"
 DEFAULT_CACHE = pathlib.Path.home() / ".cache/smallquery-bq-oracle/replies.jsonl"
 DEFAULT_PROJECT = "bigquerytest-503519"
 PROJECT = DEFAULT_PROJECT
@@ -90,17 +89,28 @@ MINTED_DATASET = re.compile(r"^sq_run_[a-z0-9_]+$")
 WRITE_METHODS = ("POST", "PATCH", "PUT", "DELETE")
 
 
-def load_verifier():
-    """`crates/smallquery-compliance/scripts/verify_with_bigquery.py` as a module."""
-    if not VERIFIER.exists():
-        sys.exit(f"{VERIFIER}: not found; this tool reuses its @@@@ probe rather than copying it")
-    spec = importlib.util.spec_from_file_location("verify_with_bigquery", VERIFIER)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def escape(s):
+    """`s` as one TSV field; `unescape` reverses it."""
+    return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
 
 
-vq = load_verifier()
+def unescape(s):
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s):
+            out.append({"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}.get(s[i + 1], "\\" + s[i + 1]))
+            i += 2
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+
+def access_token():
+    return subprocess.run(
+        ["gcloud", "auth", "application-default", "print-access-token"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
 
 
 def is_account_reply(reply):
@@ -281,7 +291,7 @@ class Cache:
             fetched = self.fetched.get(key)
         if why is None:
             return None
-        shown = vq.escape(sql)
+        shown = escape(sql)
         if len(shown) > 300:
             shown = shown[:300] + "..."
         return (
@@ -670,14 +680,11 @@ def upload_load(token, path, metadata, data):
 
 
 def make_cached_dry_run(token, cache, default_dataset):
-    """A drop-in for `vq.dry_run` that answers from the cache when it can.
+    """`dry_run(sql)`: the dry-run reply to `sql`, or `None` when BigQuery
+    accepted it, answered from `cache` when it can. Every verdict below asks
+    through one of these, the `@@@@` probe included."""
 
-    Monkeypatched over the module attribute because `verdict` calls `dry_run`
-    by global name, so its decision procedure is reused unmodified while every
-    request it makes, the `@@@@` probe's included, goes through the cache.
-    """
-
-    def cached(_token, sql):
+    def dry_run(sql):
         reply, hit = cache.get("dry", default_dataset, sql)
         if hit:
             return reply
@@ -688,28 +695,144 @@ def make_cached_dry_run(token, cache, default_dataset):
             cache.put("dry", default_dataset, sql, reply)
         return reply
 
-    return cached
+    return dry_run
 
 
-def dry_verdict(token, sql):
+# Appended to an accepted input to prove the parser reached the end of it.
+# Four `@` and not two, because `@@` opens a system-variable reference and so
+# is not a syntax error everywhere.
+PROBE = "@@@@"
+# How GoogleSQL's parser spells the end-of-input token, the entry point
+# deciding which of the three. The REST dry run answers with the first.
+END_OF_INPUT = ("end of script", "end of statement", "end of input")
+# Upstream's `kTabWidth`: `end_position` reproduces the service's column
+# arithmetic exactly, as `src/error.rs`'s `Position` does in Rust.
+TAB_WIDTH = 8
+
+
+def end_position(sql):
+    """The 1-based `(line, column)` the parser reports when it runs out of input.
+
+    One past the last *non-whitespace* character: the tokenizer skips trailing
+    whitespace before noticing there is nothing left. Columns count code
+    points, a tab advances to the next multiple of `TAB_WIDTH` plus one, and
+    `\\r\\n` counts as a single break -- upstream's `AdvanceOneChar`, ported a
+    second time because this file cannot call `Position::in_source`.
+    """
+    text = sql.rstrip()
+    line, column, i = 1, 1, 0
+    while i < len(text):
+        if text[i] == "\r":
+            i += 2 if text[i + 1 : i + 2] == "\n" else 1
+            line, column = line + 1, 1
+        elif text[i] == "\n":
+            i, line, column = i + 1, line + 1, 1
+        elif text[i] == "\t":
+            i, column = i + 1, -(-column // TAB_WIDTH) * TAB_WIDTH + 1
+        else:
+            i, column = i + 1, column + 1
+    return line, column
+
+
+def reported_position(reply):
+    """The `(line, column)` in a reply's trailing ` at [L:C]`, or None."""
+    if reply is None or not reply.endswith("]") or " at [" not in reply:
+        return None
+    line, _, column = reply.rpartition(" at [")[2][:-1].partition(":")
+    return (int(line), int(column)) if line.isdigit() and column.isdigit() else None
+
+
+def rejected_at_end_of_input(sql, reply):
+    """Whether `reply` is the parser refusing `sql` for being *truncated*.
+
+    `"yes"`, `"no"`, or `"unconfirmed"` when the signals disagree.
+
+    The `@@@@` probe in `parser_verdict` is unsound for this shape: a truncated
+    input fails *at* end of input, so appending anything necessarily moves the
+    reply, which the probe would read as acceptance. No probe is sent here;
+    three signals must agree instead:
+
+    1. the reply is a `Syntax error:`, so it came from the parser's own error
+       reporting rather than the analyzer's, the catalog's or billing's;
+    2. it names *end of input* as the offending token, which means every real
+       token was consumed and the state still was not an accepting one; and
+    3. the position it reports is exactly `end_position(sql)`.
+
+    (2) alone is what makes this sound; a post-parse rejection cannot satisfy
+    it, having had no offending token. (1) and (3) make it checkable. (1) and
+    (2) holding while (3) does not is a state nobody has an account of, so it
+    answers `"unconfirmed"` rather than guessing.
+    """
+    if reply is None or not reply.startswith("Syntax error:"):
+        return "no"
+    if not any(f"Unexpected {eoi}" in reply or f"but got {eoi}" in reply for eoi in END_OF_INPUT):
+        return "no"
+    return "yes" if reported_position(reply) == end_position(sql) else "unconfirmed"
+
+
+def upstream_shape(reply):
+    """BigQuery's `<message> at [L:C]` rewritten as `ERROR: <message> [at L:C]`,
+    which is what `Error::upstream_string()` renders."""
+    if reply.endswith("]") and " at [" in reply:
+        head, _, position = reply.rpartition(" at [")
+        return f"ERROR: {head} [at {position[:-1]}]"
+    return f"ERROR: {reply}"
+
+
+def parser_verdict(dry_run, sql, reply):
+    """`(verdict, evidence)` for whether GoogleSQL's parser accepts `sql`, whose
+    dry-run reply is `reply`.
+
+    Whether a reply came from the parser cannot be read off its text, so
+    appending `@@@@` asks the question directly:
+
+    - the reply becomes a syntax error at the `@@@@`: the parser reached the
+      end of the original input, so whatever the first reply was came after the
+      parse. `ACCEPTS`.
+    - a positioned reply does not move: the input was rejected before the end
+      mattered. `ERROR: …`. Repeated unpositioned replies are inconclusive.
+
+    Anything else is `UNCONFIRMED`, which asserts nothing.
+
+    The probe's one blind spot is decided before it runs, by
+    `rejected_at_end_of_input`, whose `"unconfirmed"` is a refusal to answer
+    rather than a fall-through back to the probe that cannot read it.
+
+    `compliance/tests/status.rs` re-derives each `bigquery_verified.txt`
+    verdict from its evidence column; keep the two rules in step.
+    """
+    truncated = rejected_at_end_of_input(sql, reply)
+    if truncated != "no":
+        seen = f"{reply}; not probed: a syntax error at end of input, which `{PROBE}` cannot leave alone"
+        return (upstream_shape(reply) if truncated == "yes" else "UNCONFIRMED"), seen
+    probed = dry_run(sql.rstrip() + " " + PROBE)
+    seen = f"{'accepted outright' if reply is None else reply}; with `{PROBE}` appended: {probed}"
+    if probed is not None and probed.startswith("Syntax error:") and PROBE[:2] in probed:
+        return "ACCEPTS", seen
+    if reply is not None and probed == reply and reported_position(reply) is not None:
+        return upstream_shape(reply), seen
+    return "UNCONFIRMED", seen
+
+
+def dry_verdict(dry_run, sql):
     """`(verdict, evidence)` for one statement, dry run.
 
-    `vq.verdict`'s `ACCEPTS` is about the parser alone, so it is split here by
-    the unprobed reply: `ACCEPTS` for no reply at all, `POST_PARSE ERROR: …`
+    `parser_verdict`'s `ACCEPTS` is about the parser alone, so it is split here
+    by the unprobed reply: `ACCEPTS` for no reply at all, `POST_PARSE ERROR: …`
     when the parser read the whole input and something after it refused.
     `ERROR: …` stays the parser's own rejection, and an account-layer reply is
     `ACCOUNT` before any of that.
     """
-    answer, evidence = vq.verdict(token, sql)
-    reply = vq.dry_run(token, sql)  # cached; costs nothing
+    reply = dry_run(sql)
+    answer, evidence = parser_verdict(dry_run, sql, reply)
     if is_account_reply(reply):
         return "ACCOUNT", evidence
     if answer == "ACCEPTS" and reply is not None:
-        return f"POST_PARSE {vq.upstream_shape(reply)}", evidence
+        return f"POST_PARSE {upstream_shape(reply)}", evidence
     return answer, evidence
 
 
-def raw_verdict(token, sql):
+def raw_verdict(dry_run, sql):
     """`(verdict, evidence)` without the `@@@@` probe — `--no-parse-probe`.
 
     Two requests become one, which halves a sweep. **Only ever right for input
@@ -717,7 +840,7 @@ def raw_verdict(token, sql):
     post-parse one cannot be told apart, which suits a signature sweep and must
     not be used for a syntax question.
     """
-    reply = vq.dry_run(token, sql)
+    reply = dry_run(sql)
     if reply is None:
         return "ACCEPTS", "accepted outright"
     if is_account_reply(reply):
@@ -770,7 +893,7 @@ def executed_replay_refusals(cache, default_dataset, cases):
             why = query_mutation(sql, None)
             if why:
                 refusals.append(
-                    f"  {vq.escape(sql)}\n    listed twice in this batch; the second would "
+                    f"  {escape(sql)}\n    listed twice in this batch; the second would "
                     f"replay the reply the first caches in {cache.path}, and it changes state "
                     f"because {why}"
                 )
@@ -816,10 +939,10 @@ def write_ledger(path, rows):
                 existing[line.split("\t")[0]] = line.rstrip("\n")
     added = 0
     for sql, answer, evidence, date in rows:
-        key = vq.escape(sql)
+        key = escape(sql)
         if key not in existing:
             added += 1
-        line = "\t".join([key, vq.escape(answer), vq.escape(evidence), date])
+        line = "\t".join([key, escape(answer), escape(evidence), date])
         # An undated replay of the answer already filed keeps that row's date.
         filed = existing.get(key, "").rsplit("\t", 1)[0]
         if date == "undated" and filed == line.rsplit("\t", 1)[0]:
@@ -1106,9 +1229,9 @@ def main():
 
     if args.mode == "status":
         status, reason, domain, message = dry_run_envelope(
-            vq.access_token(), args.target, default_dataset
+            access_token(), args.target, default_dataset
         )
-        print("\t".join([str(status), reason, domain, vq.escape(message)]))
+        print("\t".join([str(status), reason, domain, escape(message)]))
         return
 
     if args.mode == "job":
@@ -1132,7 +1255,7 @@ def main():
         payload, hit = cache.get(mode, default_dataset, args.target)
         if not hit:
             payload = jobs_insert_dry_run(
-                vq.access_token(),
+                access_token(),
                 args.target,
                 default_dataset,
                 legacy,
@@ -1151,7 +1274,7 @@ def main():
         cache = Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
         payload, hit = cache.get("rest-get", "", args.target)
         if not hit:
-            payload = rest_get(vq.access_token(), args.target)
+            payload = rest_get(access_token(), args.target)
             message = (payload.get("error") or {}).get("message")
             if not is_account_reply(message):
                 cache.put("rest-get", "", args.target, payload)
@@ -1189,9 +1312,9 @@ def main():
         if not hit:
             print(f"sending 1 MUTATING {method}", file=sys.stderr)
             payload = (
-                rest_write(vq.access_token(), method, args.target, body)
+                rest_write(access_token(), method, args.target, body)
                 if upload_data is None
-                else upload_load(vq.access_token(), args.target, body, upload_data)
+                else upload_load(access_token(), args.target, body, upload_data)
             )
             message = (payload.get("error") or {}).get("message")
             if not is_account_reply(message):
@@ -1226,7 +1349,7 @@ def main():
             if args.real:
                 print("executing 1 REAL, METERED query", file=sys.stderr)
             payload = raw_reply(
-                vq.access_token(),
+                access_token(),
                 args.target,
                 not args.real,
                 default_dataset,
@@ -1261,8 +1384,7 @@ def main():
             sys.exit(refused_replays(refusals))
         print(f"executing {len(cases)} REAL, METERED quer(ies)", file=sys.stderr)
 
-    token = vq.access_token()
-    vq.dry_run = make_cached_dry_run(token, cache, default_dataset)
+    token = access_token()
 
     if args.real:
         # One at a time, in file order: a statement may depend on the one
@@ -1271,8 +1393,9 @@ def main():
         results = [run(token, sql) for sql in cases]
     else:
         run = raw_verdict if args.no_parse_probe else dry_verdict
+        dry_run = make_cached_dry_run(token, cache, default_dataset)
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            results = list(pool.map(lambda sql: run(token, sql), cases))
+            results = list(pool.map(lambda sql: run(dry_run, sql), cases))
 
     mode = "real" if args.real else "dry"
     rows = [
@@ -1282,7 +1405,7 @@ def main():
 
     if not args.quiet:
         for sql, answer, evidence, when in rows:
-            print("\t".join([vq.escape(sql), vq.escape(answer), vq.escape(evidence), when]))
+            print("\t".join([escape(sql), escape(answer), escape(evidence), when]))
 
     if args.ledger:
         added, total = write_ledger(args.ledger, rows)
