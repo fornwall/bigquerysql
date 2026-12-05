@@ -11,7 +11,7 @@ const CONSTRAINT_FIRST: &str = "ALTER TABLE does not support mixing {ADD | DROP}
 
 #[test]
 fn every_options_site_validates_the_name_and_the_value_type() {
-    assert_service_replies(&[
+    let cases = [
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(nosuchoption = 1)",
             "Unknown option: nosuchoption at [1:56]",
@@ -189,7 +189,18 @@ fn every_options_site_validates_the_name_and_the_value_type() {
             "ALTER TABLE sq_scratch.sweep SET OPTIONS(tags -= [('a','b')])",
             ACCEPTED_OUTRIGHT,
         ),
-    ]);
+    ];
+    assert_service_replies(&cases);
+    let unknown = cases
+        .iter()
+        .filter(|(_, reply)| reply.starts_with("Unknown option:"));
+    for (sql, _) in unknown {
+        assert_eq!(
+            err(sql).analysis_kind(),
+            Some(AnalysisKind::InvalidClauseArgument),
+            "for `{sql}`"
+        );
+    }
 }
 
 #[test]
@@ -268,23 +279,6 @@ fn an_object_type_answers_options_declared_for_its_neighbours() {
         ),
     ];
     assert_replies_against(&catalog, &cases, Error::bigquery_string);
-}
-
-#[test]
-fn an_unknown_option_name_is_an_invalid_clause_argument() {
-    for sql in [
-        "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(nosuchoption = 1)",
-        "CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(nosuchoption = 1))",
-        "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(nosuchoption = 1) AS SELECT 1 AS a",
-        "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(nosuchoption = 1)",
-        "ALTER TABLE sq_scratch.sweep SET OPTIONS(zzz_not_an_option = 1)",
-    ] {
-        assert_eq!(
-            err(sql).analysis_kind(),
-            Some(AnalysisKind::InvalidClauseArgument),
-            "for `{sql}`"
-        );
-    }
 }
 
 #[test]
