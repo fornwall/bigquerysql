@@ -230,7 +230,7 @@ impl Parser<'_> {
         self.expect_token(&TokenKind::LParen)?;
 
         let exprs = self.comma_separated(|p| {
-            let (expr, alias, span) = p.parse_aliased_expr()?;
+            let (expr, alias, span) = p.parse_aliased_expr(false)?;
             Ok(PivotExpression { expr, alias, span })
         })?;
         let exprs_span = list_span(&exprs, |e| e.span);
@@ -257,7 +257,7 @@ impl Parser<'_> {
             ]));
         }
         let values = self.comma_separated(|p| {
-            let (expr, alias, span) = p.parse_aliased_expr()?;
+            let (expr, alias, span) = p.parse_aliased_expr(false)?;
             Ok(PivotValue { expr, alias, span })
         })?;
         let values_span = list_span(&values, |v| v.span);
@@ -276,13 +276,6 @@ impl Parser<'_> {
             alias,
             span: start.to(end),
         })
-    }
-
-    fn parse_aliased_expr(&mut self) -> Result<(Expr, Option<Alias>, Span)> {
-        let expr = self.parse_expr(0)?;
-        let alias = self.parse_optional_alias()?;
-        let span = expr.span().to_end_of(&alias);
-        Ok((expr, alias, span))
     }
 
     pub(super) fn parse_unpivot_clause(&mut self) -> Result<UnpivotClause> {

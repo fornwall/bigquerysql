@@ -134,16 +134,7 @@ impl Parser<'_> {
     }
 
     fn parse_struct_constructor_arg(&mut self) -> Result<StructConstructorArg> {
-        let (expr, alias, span) = self.parse_expr_with_required_as_alias()?;
+        let (expr, alias, span) = self.parse_aliased_expr(true)?;
         Ok(StructConstructorArg { expr, alias, span })
-    }
-
-    pub(super) fn parse_expr_with_required_as_alias(
-        &mut self,
-    ) -> Result<(Expr, Option<Alias>, Span)> {
-        let expr = self.parse_expr(0)?;
-        let alias = self.parse_optional_alias_with_required_as()?;
-        let span = expr.span().to_end_of(&alias);
-        Ok((expr, alias, span))
     }
 }

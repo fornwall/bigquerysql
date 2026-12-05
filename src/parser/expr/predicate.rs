@@ -534,7 +534,7 @@ impl Parser<'_> {
     }
 
     fn parse_expression_with_opt_alias(&mut self) -> Result<ExpressionWithOptAlias> {
-        let (expr, alias, span) = self.parse_expr_with_required_as_alias()?;
+        let (expr, alias, span) = self.parse_aliased_expr(true)?;
         Ok(ExpressionWithOptAlias { expr, alias, span })
     }
 }

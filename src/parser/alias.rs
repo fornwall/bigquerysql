@@ -1,5 +1,5 @@
 use super::Parser;
-use crate::ast::{Alias, Identifier};
+use crate::ast::{Alias, Expr, Identifier};
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 
@@ -17,6 +17,16 @@ impl Parser<'_> {
 
     pub(super) fn parse_optional_alias_with_required_as(&mut self) -> Result<Option<Alias>> {
         self.parse_optional_alias_impl(true)
+    }
+
+    pub(super) fn parse_aliased_expr(
+        &mut self,
+        required_as: bool,
+    ) -> Result<(Expr, Option<Alias>, Span)> {
+        let expr = self.parse_expr(0)?;
+        let alias = self.parse_optional_alias_impl(required_as)?;
+        let span = expr.span().to_end_of(&alias);
+        Ok((expr, alias, span))
     }
 
     fn parse_optional_alias_impl(&mut self, requires_as: bool) -> Result<Option<Alias>> {
