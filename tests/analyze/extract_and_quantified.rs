@@ -1,9 +1,8 @@
-use super::{assert_analysis_messages, err, resolved};
-use bigquerysql::Error;
+use super::{assert_messages, assert_upstream_replies, resolved};
 
 #[test]
-fn extract_rejections_are_the_services_own_sentences() {
-    assert_analysis_messages(&[
+fn extract_rejects_invalid_date_parts() {
+    assert_messages(&[
         (
             "SELECT EXTRACT(HOUR FROM DATE '2020-01-01')",
             "EXTRACT from DATE does not support the HOUR date part",
@@ -57,24 +56,34 @@ fn extract_rejections_are_the_services_own_sentences() {
 
 #[test]
 fn extract_lists_its_five_overloads() {
-    let Error::Analysis { message, .. } = err("SELECT EXTRACT(YEAR FROM 5)") else {
-        panic!("expected an analysis error");
+    let listing = |ty: &str| {
+        format!(
+            "No matching signature for function EXTRACT for argument types: DATE_TIME_PART FROM \
+             {ty}\n  \
+             Signature: EXTRACT(DATE_TIME_PART FROM DATE)\n    \
+             Argument 1: Unable to coerce type {ty} to expected type DATE\n  \
+             Signature: EXTRACT(DATE_TIME_PART FROM TIMESTAMP [AT TIME ZONE STRING])\n    \
+             Argument 1: Unable to coerce type {ty} to expected type TIMESTAMP\n  \
+             Signature: EXTRACT(DATE_TIME_PART FROM DATETIME)\n    \
+             Argument 1: Unable to coerce type {ty} to expected type DATETIME\n  \
+             Signature: EXTRACT(DATE_TIME_PART FROM TIME)\n    \
+             Argument 1: Unable to coerce type {ty} to expected type TIME\n  \
+             Signature: EXTRACT(DATE_TIME_PART FROM INTERVAL)\n    \
+             Argument 1: Unable to coerce type {ty} to expected type INTERVAL"
+        )
     };
-    assert_eq!(
-        message,
-        "\
-No matching signature for function EXTRACT for argument types: DATE_TIME_PART FROM INT64
-  Signature: EXTRACT(DATE_TIME_PART FROM DATE)
-    Argument 1: Unable to coerce type INT64 to expected type DATE
-  Signature: EXTRACT(DATE_TIME_PART FROM TIMESTAMP [AT TIME ZONE STRING])
-    Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP
-  Signature: EXTRACT(DATE_TIME_PART FROM DATETIME)
-    Argument 1: Unable to coerce type INT64 to expected type DATETIME
-  Signature: EXTRACT(DATE_TIME_PART FROM TIME)
-    Argument 1: Unable to coerce type INT64 to expected type TIME
-  Signature: EXTRACT(DATE_TIME_PART FROM INTERVAL)
-    Argument 1: Unable to coerce type INT64 to expected type INTERVAL"
-    );
+    assert_messages(&[
+        ("SELECT EXTRACT(YEAR FROM 5)", listing("INT64").as_str()),
+        // Only a literal STRING meets the literal constraint; a cast one lists the overloads.
+        (
+            "SELECT EXTRACT(YEAR FROM CAST('2020-01-01' AS STRING))",
+            listing("STRING").as_str(),
+        ),
+    ]);
+    assert_upstream_replies(&[(
+        "SELECT EXTRACT(YEAR FROM 'abc')",
+        "ERROR: EXTRACT does not support literal STRING arguments [at 1:8]",
+    )]);
 }
 
 #[test]
@@ -112,13 +121,14 @@ fn quantified_like_lowers_to_one_of_its_eight_builtins() {
              Literal(Array([Bytes([97])])) [ARRAY<BYTES>]) [BOOL]",
         ),
     ] {
-        assert!(resolved(sql).contains(call), "{sql}\n{}", resolved(sql));
+        let dump = resolved(sql);
+        assert!(dump.contains(call), "for `{sql}`:\n{dump}");
     }
 }
 
 #[test]
-fn quantified_rejections_are_the_services_own_sentences() {
-    assert_analysis_messages(&[
+fn quantified_comparisons_and_like_subqueries_are_rejected() {
+    assert_messages(&[
         (
             "SELECT 1 = ANY (1, 2)",
             "Quantified comparisons (= ANY) are not supported",
@@ -157,8 +167,8 @@ fn quantified_rejections_are_the_services_own_sentences() {
 }
 
 #[test]
-fn quantified_like_mismatches_name_the_value_against_the_pattern_types() {
-    assert_analysis_messages(&[
+fn quantified_like_mismatches_name_the_pattern_types() {
+    assert_messages(&[
         (
             "SELECT 'a' LIKE ANY (1, 2)",
             "No matching signature for operator LIKE ANY|SOME for argument types literal STRING \
