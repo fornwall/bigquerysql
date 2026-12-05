@@ -1,0 +1,1 @@
+WITH totals AS (SELECT id, SUM(score) AS total FROM t WHERE active GROUP BY id) SELECT id, total, ROW_NUMBER() OVER (ORDER BY total DESC) AS rn FROM totals QUALIFY rn <= 10

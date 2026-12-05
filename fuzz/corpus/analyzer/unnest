@@ -1,0 +1,1 @@
+SELECT t.id, tag, offset FROM t CROSS JOIN UNNEST(t.tags) AS tag WITH OFFSET AS offset WHERE STARTS_WITH(tag, @needle)

@@ -1,0 +1,1 @@
+SELECT t.id, t.name, u.note FROM t LEFT JOIN u ON t.id = u.t_id WHERE u.id IS NULL OR t.active

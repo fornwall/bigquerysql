@@ -1,0 +1,1 @@
+SELECT id, name FROM t UNION ALL SELECT t_id, note FROM u

@@ -1,0 +1,1 @@
+SELECT ARRAY(SELECT AS STRUCT x, x * x AS square FROM UNNEST([1, 2, 3]) AS x), STRUCT(id, name), details.label FROM t

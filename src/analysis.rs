@@ -1,0 +1,261 @@
+use crate::error::{Position, Span, caret_render};
+use crate::resolved as r;
+use crate::types::Type;
+use std::collections::BTreeMap;
+
+/// Types inferred for undeclared query parameters, keyed by normalized name or positional order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndeclaredParameters {
+    Named(BTreeMap<String, Type>),
+    Positional(Vec<Type>),
+}
+
+/// A resolved statement together with inferred parameters and non-fatal warnings.
+///
+/// Analysis does not execute the statement or guarantee that an execution engine supports it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Analysis {
+    statement: r::Statement,
+    deprecation_warnings: Vec<DeprecationWarning>,
+    undeclared_parameters: Option<UndeclaredParameters>,
+}
+
+/// Selects the rules used when resolving an expression outside a statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExpressionContext {
+    /// An expression analyzed independently of a script.
+    #[default]
+    Standalone,
+    /// An expression evaluated as part of a script statement.
+    Script,
+}
+
+/// A resolved expression with inferred parameters and non-fatal warnings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExpressionAnalysis {
+    expression: r::ComputedColumn,
+    deprecation_warnings: Vec<DeprecationWarning>,
+    undeclared_parameters: Option<UndeclaredParameters>,
+}
+
+impl ExpressionAnalysis {
+    pub(crate) fn new(expression: r::ComputedColumn) -> Self {
+        Self {
+            expression,
+            deprecation_warnings: Vec::new(),
+            undeclared_parameters: None,
+        }
+    }
+
+    pub(crate) fn from_analysis(analysis: Analysis) -> Self {
+        let r::Statement::Query(query) = analysis.statement else {
+            unreachable!("expression analysis builds a query projection")
+        };
+        let r::Scan::Project(mut project) = query.query else {
+            unreachable!("expression analysis builds a query projection")
+        };
+        assert_eq!(project.exprs.len(), 1);
+        Self {
+            expression: project.exprs.pop().expect("one projected expression"),
+            deprecation_warnings: analysis.deprecation_warnings,
+            undeclared_parameters: analysis.undeclared_parameters,
+        }
+    }
+
+    /// Returns the resolved expression, including any requested assignment coercion.
+    pub fn expression(&self) -> &r::Expr {
+        &self.expression.expr
+    }
+
+    /// Returns inferred parameter types when undeclared-parameter analysis is enabled.
+    pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
+        self.undeclared_parameters.as_ref()
+    }
+
+    /// Returns non-fatal deprecation diagnostics collected during analysis.
+    pub fn deprecation_warnings(&self) -> &[DeprecationWarning] {
+        &self.deprecation_warnings
+    }
+
+    /// Wraps the expression in a single-column query over one row, preserving warnings and parameters.
+    pub fn into_query(self) -> Analysis {
+        let column = self.expression.column.clone();
+        Analysis::new(
+            r::Statement::Query(r::QueryStmt {
+                hint_list: Vec::new(),
+                output_columns: vec![r::OutputColumn {
+                    name: column.name.clone(),
+                    column: column.clone(),
+                }],
+                is_value_table: false,
+                query: crate::analyzer::project_scan(
+                    r::Scan::SingleRow,
+                    vec![self.expression],
+                    vec![column],
+                ),
+            }),
+            self.deprecation_warnings,
+            self.undeclared_parameters,
+        )
+    }
+}
+
+impl Analysis {
+    pub(crate) fn new(
+        statement: r::Statement,
+        deprecation_warnings: Vec<DeprecationWarning>,
+        undeclared_parameters: Option<UndeclaredParameters>,
+    ) -> Self {
+        Analysis {
+            statement,
+            deprecation_warnings,
+            undeclared_parameters,
+        }
+    }
+
+    /// Returns inferred parameter types when undeclared-parameter analysis is enabled.
+    pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
+        self.undeclared_parameters.as_ref()
+    }
+
+    /// Returns the resolved statement for inspection or lowering.
+    pub fn statement(&self) -> &r::Statement {
+        &self.statement
+    }
+
+    /// Consumes the result and returns its statement, discarding warnings and inferred parameters.
+    pub fn into_statement(self) -> r::Statement {
+        self.statement
+    }
+
+    /// Returns non-fatal deprecation diagnostics collected during analysis.
+    pub fn deprecation_warnings(&self) -> &[DeprecationWarning] {
+        &self.deprecation_warnings
+    }
+}
+
+/// A non-fatal diagnostic with a span and position in the original SQL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeprecationWarning {
+    kind: DeprecationKind,
+    span: Span,
+    position: Position,
+    message: String,
+}
+
+impl DeprecationWarning {
+    pub(crate) fn new(
+        kind: DeprecationKind,
+        span: Span,
+        position: Position,
+        message: &str,
+    ) -> Self {
+        DeprecationWarning {
+            kind,
+            span,
+            position,
+            message: message.to_string(),
+        }
+    }
+
+    /// Returns the warning category.
+    pub fn kind(&self) -> DeprecationKind {
+        self.kind
+    }
+
+    /// Returns the diagnostic text without source rendering.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// Returns the byte range in the original SQL.
+    pub fn span(&self) -> Span {
+        self.span
+    }
+
+    /// Returns the one-based source position.
+    pub fn position(&self) -> Position {
+        self.position
+    }
+
+    /// Renders the warning with a source line and caret; `src` must be the original SQL.
+    #[must_use]
+    pub fn caret_string(&self, src: &str) -> String {
+        caret_render(&self.message, self.position, self.span, src)
+    }
+}
+
+/// The deprecated construct responsible for a warning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeprecationKind {
+    OrdinalsInOverClause,
+    PipeWindow,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct WarningSink {
+    warnings: Vec<DeprecationWarning>,
+}
+
+impl WarningSink {
+    pub(crate) fn add(
+        &mut self,
+        kind: DeprecationKind,
+        span: Span,
+        message: &str,
+        position: impl FnOnce() -> Position,
+    ) {
+        if self
+            .warnings
+            .iter()
+            .any(|w| w.kind == kind && w.message == message)
+        {
+            return;
+        }
+        self.warnings
+            .push(DeprecationWarning::new(kind, span, position(), message));
+    }
+
+    pub(crate) fn into_warnings(self) -> Vec<DeprecationWarning> {
+        self.warnings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sink_computes_positions_only_for_distinct_kind_and_message_pairs() {
+        let positions = std::cell::Cell::new(0);
+        let mut sink = WarningSink::default();
+        let src = "-- α\r\n\tβ 1\n\t2";
+        let first = src.find('1').unwrap();
+        let later = src.find('2').unwrap();
+        for (kind, at, message) in [
+            (DeprecationKind::OrdinalsInOverClause, first, "same"),
+            (DeprecationKind::OrdinalsInOverClause, later, "same"),
+            (DeprecationKind::OrdinalsInOverClause, later, "other"),
+            (DeprecationKind::PipeWindow, later, "same"),
+        ] {
+            sink.add(kind, Span::new(at, at + 1), message, || {
+                positions.set(positions.get() + 1);
+                Position::in_source(src, at)
+            });
+        }
+        let kept = sink.into_warnings();
+        assert_eq!(positions.get(), 3);
+        assert_eq!(kept.len(), 3, "{kept:?}");
+        assert_eq!(kept[0].span(), Span::new(first, first + 1));
+        assert_eq!(
+            kept[0].position(),
+            Position {
+                line: 2,
+                column: 11
+            }
+        );
+        assert_eq!(kept[1].position(), Position { line: 3, column: 9 });
+        assert_eq!(kept[1].message(), "other");
+        assert_eq!(kept[2].kind(), DeprecationKind::PipeWindow);
+    }
+}

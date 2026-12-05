@@ -1,0 +1,20 @@
+use crate::BuiltinFunction;
+use crate::error::Error;
+
+pub(crate) fn refused_at_the_function_name(builtin: BuiltinFunction) -> Option<Error> {
+    matches!(
+        builtin,
+        BuiltinFunction::TimestampFromUnixMicros
+            | BuiltinFunction::TimestampFromUnixMillis
+            | BuiltinFunction::TimestampFromUnixSeconds
+    )
+    .then(|| {
+        Error::product_restriction(
+            None,
+            format!(
+                "Function {} is not yet implemented",
+                builtin.name().to_ascii_uppercase()
+            ),
+        )
+    })
+}

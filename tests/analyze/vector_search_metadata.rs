@@ -1,0 +1,118 @@
+use super::analyzed_against;
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, StructField, Type, analyze};
+
+fn embedding_result() -> Type {
+    Type::Struct(
+        vec![
+            StructField::named("result", Type::Array(Type::Float64.into())),
+            StructField::named("status", Type::String),
+        ]
+        .into(),
+    )
+}
+
+#[test]
+fn catalog_generation_mapping_resolves_documented_text_and_vector_query_shapes() {
+    let catalog = SimpleCatalog::new().with_table(
+        SimpleTable::new(
+            "documents",
+            vec![
+                Column::new("text", Type::String),
+                Column::new("embedding", embedding_result()),
+            ],
+        )
+        .with_vector_search_embedding("text", "embedding"),
+    );
+    for sql in [
+        "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')",
+        "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => [1.0])",
+        "SELECT query.text, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS text))",
+        "SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS prompt), query_column_to_search => 'prompt')",
+    ] {
+        analyzed_against(&catalog, sql);
+    }
+}
+
+#[test]
+fn external_object_metadata_resolves_the_original_schema_and_signed_url() {
+    let catalog = SimpleCatalog::new().with_table(
+        SimpleTable::new(
+            "objects",
+            vec![
+                Column::new("uri", Type::String),
+                Column::new("size", Type::Int64),
+            ],
+        )
+        .external_object_table(),
+    );
+    let sql = "SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])";
+    analyzed_against(&catalog, sql);
+}
+
+#[derive(Debug)]
+struct InconsistentGeneration {
+    columns: Vec<Column>,
+    target: String,
+}
+
+impl bigquerysql::Table for InconsistentGeneration {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn name(&self) -> &str {
+        "documents"
+    }
+    fn columns(&self) -> &[Column] {
+        &self.columns
+    }
+    fn primary_key(&self) -> Option<&[usize]> {
+        None
+    }
+    fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {
+        None
+    }
+    fn is_partitioned(&self) -> bool {
+        false
+    }
+    fn vector_search_embedding(
+        &self,
+        _source: &str,
+    ) -> Result<Option<bigquerysql::VectorSearchEmbedding>, bigquerysql::CatalogError> {
+        Ok(Some(bigquerysql::VectorSearchEmbedding {
+            embedding_column: self.target.clone(),
+        }))
+    }
+}
+
+struct InconsistentCatalog(std::sync::Arc<InconsistentGeneration>);
+
+impl super::catalog_stub::CatalogAnswers for InconsistentCatalog {
+    fn unanswered(&self, _path: &[&str]) -> bigquerysql::CatalogError {
+        bigquerysql::CatalogError::NotFound
+    }
+    fn find_table(
+        &self,
+        _path: &[&str],
+    ) -> Result<std::sync::Arc<dyn bigquerysql::Table>, bigquerysql::CatalogError> {
+        Ok(self.0.clone())
+    }
+}
+
+#[test]
+fn generated_embedding_metadata_must_name_a_real_embedding_result_column() {
+    for target in ["missing", "text"] {
+        let table = InconsistentGeneration {
+            columns: vec![Column::new("text", Type::String)],
+            target: target.to_owned(),
+        };
+        let catalog =
+            super::catalog_stub::StubCatalog(InconsistentCatalog(std::sync::Arc::new(table)));
+        let sql = "SELECT * FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')";
+        let error = analyze(sql, &catalog).unwrap_err();
+        assert!(
+            error.message().contains(
+                "catalog generation metadata names an absent or invalid embedding column"
+            )
+        );
+    }
+}

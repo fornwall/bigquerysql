@@ -1,0 +1,124 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "bigquerysql"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.0"
+license = "Apache-2.0"
+repository = "https://github.com/fornwall/bigquerysql"
+description = "A dependency-free Rust port of the GoogleSQL front end: parse, name-resolve and type-check BigQuery SQL into a resolved AST."
+keywords = ["sql", "googlesql", "bigquery", "parser"]
+categories = ["parser-implementations", "database"]
+autobenches = false
+
+[dependencies]
+
+[dev-dependencies]
+insta = "1.49.0"
+
+[lints]
+workspace = true
+
+[[example]]
+name = "hello"
+
+[[bench]]
+name = "lexparse"
+harness = false
+test = false
+
+[[bench]]
+name = "analyze"
+harness = false
+test = false
+
+[[bench]]
+name = "allocs"
+harness = false
+test = true
+
+[[bench]]
+name = "sizes"
+harness = false
+test = false
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+redundant_clone = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"
+assigning_clones = "warn"
+cloned_instead_of_copied = "warn"
+inefficient_to_string = "warn"
+implicit_clone = "warn"
+flat_map_option = "warn"
+filter_map_next = "warn"
+trivially_copy_pass_by_ref = "warn"
+large_types_passed_by_value = "warn"
+unnecessary_box_returns = "warn"
+string_add_assign = "warn"
+stable_sort_primitive = "warn"
+iter_over_hash_type = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
+redundant_closure_for_method_calls = "warn"
+uninlined_format_args = "warn"
+unnested_or_patterns = "warn"
+manual_string_new = "warn"
+explicit_iter_loop = "warn"
+single_char_pattern = "warn"
+equatable_if_let = "warn"
+useless_let_if_seq = "warn"
+match_bool = "warn"
+inconsistent_struct_constructor = "warn"
+elidable_lifetime_names = "warn"
+ignored_unit_patterns = "warn"
+manual_assert_eq = "warn"
+manual_ilog2 = "warn"
+manual_is_variant_and = "warn"
+match_wildcard_for_single_variants = "warn"
+non_std_lazy_statics = "warn"
+self_only_used_in_recursion = "warn"
+return_self_not_must_use = "warn"
+precedence_bits = "warn"
+large_futures = "warn"
+large_stack_arrays = "warn"
+large_stack_frames = "warn"
+unused_async_trait_impl = "warn"
+with_capacity_zero = "warn"
+
+[workspace.lints.rust]
+unnameable_types = "warn"
+unreachable_pub = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.rustdoc]
+missing_crate_level_docs = "deny"
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_rust_codeblocks = "deny"
+invalid_html_tags = "deny"
+bare_urls = "deny"
+unescaped_backticks = "deny"
+redundant_explicit_links = "deny"
+
+# Optimize dependencies without slowing recompilation of this crate.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Keep development analysis fast; CI also tests stack safety at opt-level 0.
+[profile.dev.package.bigquerysql]
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+
+# Profiles need line tables and frame pointers for useful stacks.
+[profile.bench]
+debug = "line-tables-only"
+strip = "none"

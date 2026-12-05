@@ -1,0 +1,1 @@
+UPDATE t SET score = score + 1, active = FALSE WHERE id IN (SELECT t_id FROM u WHERE note IS NOT NULL)

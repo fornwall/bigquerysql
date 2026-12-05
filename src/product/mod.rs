@@ -1,0 +1,253 @@
+pub(crate) mod data_movement;
+pub(crate) mod dcl;
+pub(crate) mod ddl_option;
+pub(crate) mod ddl_pseudo_column;
+pub(crate) mod dml;
+pub(crate) mod drop;
+pub(crate) mod entity;
+pub(crate) mod field_name;
+pub(crate) mod index;
+pub(crate) mod materialized_view_sources;
+pub(crate) mod model;
+pub(crate) mod namespace;
+pub(crate) mod option_setting;
+pub(crate) mod post_resolver;
+pub(crate) mod privacy_option;
+mod procedure;
+pub use procedure::{ProcedureStatementAnalysis, procedure_statement_analysis};
+pub(crate) mod rejection_priority;
+pub(crate) mod resource;
+pub(crate) mod routine_language;
+pub(crate) mod script_evaluation;
+pub(crate) mod statement_type;
+pub(crate) mod system_procedure;
+pub(crate) mod table_schema;
+pub(crate) mod tables_before_analysis;
+pub(crate) mod temporary_table;
+pub(crate) mod time_travel;
+pub(crate) mod type_name;
+pub(crate) mod unicode;
+pub(crate) mod unimplemented_function;
+pub(crate) mod with_recursive;
+
+use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
+
+pub const fn reserves_keyword(lower: &str) -> bool {
+    keyword::str_eq(lower, "graph_table")
+        || keyword::str_eq(lower, "match_recognize")
+        || keyword::str_eq(lower, "qualify")
+}
+
+pub fn reservable_keyword_names() -> &'static [&'static str] {
+    RESERVABLE_KEYWORDS
+}
+
+pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
+    name_path.iter().flat_map(|part| part.split('.')).collect()
+}
+
+pub(crate) fn syntax_error_hint(error: &crate::error::Error) -> &'static str {
+    if matches!(error, crate::error::Error::Parse { .. })
+        && error.message_bytes() == b"Unexpected \"[\""
+    {
+        ". If this is a table identifier, escape the name with `, e.g. `table.name` rather than [table.name]."
+    } else {
+        ""
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DdlVerb {
+    Create,
+    Alter,
+    Drop,
+}
+
+impl DdlVerb {
+    pub(crate) const fn written(self) -> &'static str {
+        match self {
+            DdlVerb::Create => "CREATE",
+            DdlVerb::Alter => "ALTER",
+            DdlVerb::Drop => "DROP",
+        }
+    }
+}
+
+pub const GENERIC_ENTITY_TYPES: &[&str] = &entity::Entity::WRITTEN;
+
+pub const GENERIC_SUB_ENTITY_TYPES: &[&str] = &["REPLICA"];
+
+pub fn supports_generic_entity_type(name: &str) -> bool {
+    entity::Entity::of(name).is_some()
+}
+
+pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
+    GENERIC_SUB_ENTITY_TYPES
+        .iter()
+        .any(|known| name.eq_ignore_ascii_case(known))
+}
+
+pub const STATEMENT_KINDS_THE_ANALYZER_LACKS: &[&str] = &[
+    "AbortBatchStatement",
+    "AlterAllRowAccessPoliciesStatement",
+    "AlterApproxViewStatement",
+    "AlterDatabaseStatement",
+    "AlterPrivilegeRestrictionStatement",
+    "AlterRowAccessPolicyStatement",
+    "AlterSequenceStatement",
+    "AnalyzeStatement",
+    "CloneDataStatement",
+    "CreateConstantStatement",
+    "CreateDatabaseStatement",
+    "CreateLiveTableStatement",
+    "CreatePrivilegeRestrictionStatement",
+    "CreatePropertyGraphTypeStatement",
+    "CreateSequenceStatement",
+    "CreateSnapshotStatement",
+    "DefineTableStatement",
+    "DescribeStatement",
+    "DropPrivilegeRestrictionStatement",
+    "ExplainStatement",
+    "ImportStatement",
+    "ModuleStatement",
+    "ParameterAssignment",
+    "RenameStatement",
+    "RunBatchStatement",
+    "SetTransactionStatement",
+    "ShowStatement",
+    "StartBatchStatement",
+];
+
+pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
+    !STATEMENT_KINDS_THE_ANALYZER_LACKS.contains(&upstream_node_kind)
+}
+
+pub(crate) fn statement_kind_the_analyzer_lacks(
+    kind: &crate::ast::StatementKind,
+    span: crate::error::Span,
+) -> Option<crate::error::Error> {
+    let name = match kind {
+        crate::ast::StatementKind::Alter(a) => a.kind.node_name(),
+        crate::ast::StatementKind::AlterAllRowAccessPolicies(_) => {
+            "AlterAllRowAccessPoliciesStatement"
+        }
+        crate::ast::StatementKind::AlterRowAccessPolicy(_) => "AlterRowAccessPolicyStatement",
+        crate::ast::StatementKind::CreateSnapshot(_) => "CreateSnapshotStatement",
+        crate::ast::StatementKind::CreateLiveTable(_) => "CreateLiveTableStatement",
+        crate::ast::StatementKind::CreatePropertyGraphType(_) => "CreatePropertyGraphTypeStatement",
+        crate::ast::StatementKind::Import(_) => "ImportStatement",
+        crate::ast::StatementKind::Module(_) => "ModuleStatement",
+        crate::ast::StatementKind::ParameterAssignment(_) => "ParameterAssignment",
+        crate::ast::StatementKind::AbortBatch(_) => "AbortBatchStatement",
+        crate::ast::StatementKind::AlterPrivilegeRestriction(_) => {
+            "AlterPrivilegeRestrictionStatement"
+        }
+        crate::ast::StatementKind::Analyze(_) => "AnalyzeStatement",
+        crate::ast::StatementKind::CloneData(_) => "CloneDataStatement",
+        crate::ast::StatementKind::CreateConstant(_) => "CreateConstantStatement",
+        crate::ast::StatementKind::CreateDatabase(_) => "CreateDatabaseStatement",
+        crate::ast::StatementKind::CreatePrivilegeRestriction(_) => {
+            "CreatePrivilegeRestrictionStatement"
+        }
+        crate::ast::StatementKind::CreateSequence(_) => "CreateSequenceStatement",
+        crate::ast::StatementKind::DefineTable(_) => "DefineTableStatement",
+        crate::ast::StatementKind::Describe(_) => "DescribeStatement",
+        crate::ast::StatementKind::DropPrivilegeRestriction(_) => {
+            "DropPrivilegeRestrictionStatement"
+        }
+        crate::ast::StatementKind::Explain(_) => "ExplainStatement",
+        crate::ast::StatementKind::Rename(_) => "RenameStatement",
+        crate::ast::StatementKind::RunBatch(_) => "RunBatchStatement",
+        crate::ast::StatementKind::SetTransaction(_) => "SetTransactionStatement",
+        crate::ast::StatementKind::Show(_) => "ShowStatement",
+        crate::ast::StatementKind::StartBatch(_) => "StartBatchStatement",
+        _ => return None,
+    };
+    if analyzes_statement_kind(name) {
+        return None;
+    }
+    Some(crate::error::Error::product_restriction(
+        Some(span),
+        format!("Statement not supported: {name}"),
+    ))
+}
+
+pub const INVALID_SELECT_WITH_MODE: &str = "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
+     AGGREGATION_THRESHOLD but got: ";
+
+pub const CREATE_APPROX_VIEW_IS_NOT_SUPPORTED: &str = "CREATE APPROX VIEW is not supported";
+
+pub const SIMPLE_PATH_MODE_IS_NOT_SUPPORTED: &str = "SIMPLE path mode not supported";
+
+pub const CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED: &str =
+    "CREATE TEMP EXTERNAL TABLE is not supported";
+
+pub const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str = "CREATE TEMP PROCEDURE is not supported";
+
+pub const ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE: &str =
+    "ANY TYPE parameter can only be used with procedure having OPTIONS(strict_mode=false): ";
+
+pub fn procedure_strict_mode_is_off(options: &[crate::resolved::ResolvedOption]) -> bool {
+    options.iter().any(|option| {
+        option.name == "strict_mode"
+            && matches!(
+                &option.value,
+                crate::resolved::Expr::Literal {
+                    value: crate::resolved::Value::Bool(false),
+                    ..
+                }
+            )
+    })
+}
+
+pub const TEMP_AGGREGATE_FUNCTION_TEMPLATE_ARGUMENT: &str =
+    "User defined aggregate function does not support template argument";
+
+pub const AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT: &str =
+    "ANY TYPE arguments are not supported for aggregate functions";
+
+pub const TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED: &str =
+    "TRUNCATE TABLE with WHERE clause is not supported.";
+
+/// The measure type rewriter's refusals of query shapes it cannot rewrite, which the service
+/// raises without a position once a statement calls AGG.
+pub const MEASURE_TYPE_REWRITER_REFUSALS: [&str; 5] = [
+    "Measure type rewriter expects argument to AGG function to be a direct column reference or \
+     a struct field access resolving to measure, or a row field access resolving to measure",
+    "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan",
+    "Measure type rewriter does not support WITH expressions emitting a measure type",
+    "Measure type rewriter does not support WITH scans emitting duplicate measure columns",
+    "Measure type rewriter does not support scalar subqueries that emit measure columns",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reservable_keywords_keep_their_upstream_class_and_bigquery_policy() {
+        let cases = [
+            ("align", false),
+            ("graph_table", true),
+            ("match_recognize", true),
+            ("per", false),
+            ("qualify", true),
+        ];
+        assert_eq!(
+            reservable_keyword_names(),
+            cases.map(|(word, _)| word),
+            "every reservable keyword needs a policy expectation"
+        );
+        for (word, reserved) in cases {
+            assert_eq!(reserves_keyword(word), reserved, "{word}");
+            for spelling in [word.to_owned(), word.to_ascii_uppercase()] {
+                let found = keyword::lookup(spelling.as_bytes()).unwrap();
+                assert_eq!(found.id.as_str(), word);
+                assert_eq!(found.reserved, reserved, "{spelling}");
+            }
+        }
+        for word in ["select", "value", "QUALIFY", "qualifyy", ""] {
+            assert!(!reserves_keyword(word), "{word}");
+        }
+    }
+}

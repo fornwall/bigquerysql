@@ -1,0 +1,12 @@
+# Upstream GoogleSQL corpus revision; no upstream code is compiled into smallquery.
+# `scripts/fetch-googlesql.sh` creates a shared worktree at
+# `${XDG_CACHE_HOME:-$HOME/.cache}/googlesql-src/googlesql-<commit>`.
+# `GOOGLESQL_DIR` overrides the corpus path. Builds do not need the corpus.
+#
+# To update, change the commit and run `scripts/fetch-googlesql.sh`, then
+# `cargo run -p smallquery-compliance -- --update`. Review the regenerated
+# `data/<tier>/cases.txt` statuses. The optional resolved-tree comparison is
+# documented in `crates/smallquery-compliance/README.md`.
+# Old cached worktrees remain available to checkouts using earlier pins.
+
+commit d48c569aebd63870ff6acecf08b6611015ef1d9d

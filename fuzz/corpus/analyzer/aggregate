@@ -1,0 +1,1 @@
+SELECT active, COUNT(*) AS n, SUM(score) AS total, AVG(amount) AS average FROM t GROUP BY active HAVING COUNT(*) > 1

@@ -1,0 +1,147 @@
+use crate::error::{Error, Result};
+use crate::function::{BuiltinFunction, Function};
+use crate::resolved::{
+    self as r,
+    visit::{Node, Visitable},
+};
+use crate::types::Type;
+
+pub fn table_snapshot_is_null(path: &str) -> String {
+    format!("'FOR SYSTEM_TIME AS OF' expression for table '{path}' is NULL.")
+}
+
+pub fn table_snapshot_failed_to_evaluate(failure: &str, path: &str) -> String {
+    format!("{failure}; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table '{path}'")
+}
+
+pub fn table_snapshot_is_not_a_timestamp(failure: &str, path: &str) -> String {
+    format!(
+        "'FOR SYSTEM_TIME AS OF' expression for table '{path}' cannot be evaluated to a valid \
+         TIMESTAMP value: {failure}"
+    )
+}
+
+pub const TABLE_SNAPSHOT_OF_A_WILDCARD: &str =
+    "FOR SYSTEM_TIME AS OF is not supported with table wildcards";
+
+pub(crate) fn invalid_snapshot_cast(path: &str, from: &Type) -> Error {
+    Error::product_restriction(
+        None,
+        table_snapshot_is_not_a_timestamp(
+            &format!(
+                "Unsupported cast from {} to TIMESTAMP",
+                from.short_type_name()
+            ),
+            path,
+        ),
+    )
+}
+
+pub(crate) fn null_snapshot(path: &str) -> Error {
+    Error::product_restriction(None, table_snapshot_is_null(path))
+}
+
+pub(crate) enum SnapshotOffence {
+    Refused(String),
+    Unmeasured(String),
+}
+
+pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<SnapshotOffence> {
+    let mut unmeasured = None;
+    for node in expression.descendants() {
+        let function = match node {
+            Node::Expr(r::Expr::SubqueryExpr(_)) => {
+                return Some(SnapshotOffence::Refused(
+                    crate::product::option_setting::NOT_A_CONSTANT_EXPRESSION.to_string(),
+                ));
+            }
+            Node::Expr(r::Expr::FunctionCall {
+                function: Function::Builtin(function),
+                ..
+            }) => *function,
+            _ => continue,
+        };
+        match evaluator_reading(function) {
+            EvaluatorReading::Evaluated => {}
+            EvaluatorReading::Refused => {
+                return Some(SnapshotOffence::Refused(
+                    crate::product::option_setting::unsupported_function_call(
+                        &function.name().to_ascii_uppercase(),
+                    ),
+                ));
+            }
+            EvaluatorReading::Unmeasured => {
+                unmeasured.get_or_insert_with(|| function.sql_name().to_ascii_uppercase());
+            }
+        }
+    }
+    unmeasured.map(SnapshotOffence::Unmeasured)
+}
+
+enum EvaluatorReading {
+    Evaluated,
+    Refused,
+    Unmeasured,
+}
+
+fn evaluator_reading(function: BuiltinFunction) -> EvaluatorReading {
+    use BuiltinFunction as F;
+    match function {
+        F::CurrentTimestamp
+        | F::CurrentTime
+        | F::CurrentDate
+        | F::CurrentDatetime
+        | F::Timestamp
+        | F::TimestampAdd
+        | F::TimestampSub
+        | F::TimestampTrunc
+        | F::TimestampSeconds
+        | F::TimestampMillis
+        | F::TimestampMicros
+        | F::ParseTimestamp
+        | F::UnixSeconds
+        | F::DateAdd
+        | F::DateSub
+        | F::DateTrunc
+        | F::DateFromUnixDate
+        | F::DatetimeSub
+        | F::Concat
+        | F::Length
+        | F::If
+        | F::Ifnull
+        | F::Coalesce
+        | F::InternalAdd
+        | F::InternalSubtract
+        | F::InternalMultiply
+        | F::InternalDivide
+        | F::InternalAnd
+        | F::InternalArrayAtOffset
+        | F::InternalCaseNoValue
+        | F::InternalInterval => EvaluatorReading::Evaluated,
+        F::Rand
+        | F::GenerateUuid
+        | F::Error
+        | F::SessionUser
+        | F::StGeogpoint
+        | F::StGeogfromtext => EvaluatorReading::Refused,
+        _ => EvaluatorReading::Unmeasured,
+    }
+}
+
+pub(crate) fn unmeasured_snapshot_call(name: &str) -> Error {
+    Error::unsupported(format!(
+        "{name} in a FOR SYSTEM_TIME AS OF expression, which the service may refuse to evaluate \
+         as a constant"
+    ))
+}
+
+pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> Result<()> {
+    match snapshot_expression_offence(expression) {
+        Some(SnapshotOffence::Refused(message)) => Err(Error::product_restriction(
+            None,
+            table_snapshot_failed_to_evaluate(&message, path),
+        )),
+        Some(SnapshotOffence::Unmeasured(name)) => Err(unmeasured_snapshot_call(&name)),
+        None => Ok(()),
+    }
+}

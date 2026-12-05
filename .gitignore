@@ -1,0 +1,15 @@
+/target
+
+# Local cargo-fuzz run logs
+/fuzz-*.txt
+
+# Python bytecode.
+__pycache__/
+
+# `cargo insta` scratch. Tests run at INSTA_UPDATE=no so they write neither,
+# but a hand-run `cargo insta test` does.
+*.pending-snap
+*.snap.new
+
+# Local agent worktrees
+/.claude/worktrees/

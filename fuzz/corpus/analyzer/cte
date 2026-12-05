@@ -1,0 +1,1 @@
+WITH filtered AS (SELECT id, score FROM t WHERE score IS NOT NULL), ranked AS (SELECT id, RANK() OVER (ORDER BY score DESC) AS r FROM filtered) SELECT * FROM ranked WHERE r < 10

@@ -1,0 +1,1 @@
+SELECT * FROM GRAPH_TABLE(g MATCH (a:Person)-[e:Knows]->(b:Person) COLUMNS (a.name AS source, b.name AS target))

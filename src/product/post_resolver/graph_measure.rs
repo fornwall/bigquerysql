@@ -1,0 +1,63 @@
+use super::{Nodes, nodes_a_rule_reads};
+use crate::error::{Error, Result};
+use crate::resolved::{self as r, visit::Node};
+use crate::{BuiltinFunction as B, Function};
+
+pub(super) fn definitions(nodes: &Nodes<'_>) -> Result<()> {
+    for node in nodes.in_the_statement() {
+        let Node::GraphPropertyDefinition(definition) = node else {
+            continue;
+        };
+        if !definition.is_measure {
+            continue;
+        }
+        let mut references_property = false;
+        for node in nodes_a_rule_reads(Node::Expr(&definition.expr)) {
+            match node.as_expr() {
+                Some(r::Expr::CatalogColumnRef { .. }) => references_property = true,
+                Some(r::Expr::AggregateFunctionCall(call)) => match call.function {
+                    Function::Builtin(B::Sum | B::Avg | B::Count | B::Min | B::Max) => {}
+                    Function::Builtin(B::InternalCountStar) => {
+                        return Err(Error::invalid_clause(
+                            None,
+                            "COUNT(*) is not allowed in a measure expression in BigQuery. Please specify a column, e.g., COUNT(<column_name>).",
+                        ));
+                    }
+                    Function::Builtin(function @ (B::ArrayAgg | B::AnyValue)) => {
+                        return Err(Error::invalid_clause(
+                            None,
+                            format!(
+                                "Aggregate function {} is not allowed in a measure expression in BigQuery.",
+                                function.name().to_ascii_lowercase()
+                            ),
+                        ));
+                    }
+                    _ => {
+                        return Err(Error::unsupported(
+                            "this aggregate function in a graph measure",
+                        ));
+                    }
+                },
+                Some(r::Expr::FunctionCall {
+                    function: Function::UserDefined(_),
+                    ..
+                }) => {
+                    return Err(Error::unsupported(
+                        "a user-defined function in a graph measure",
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if !references_property {
+            return Err(Error::invalid_clause(
+                None,
+                format!(
+                    "Invalid measure expression '{}'. A measure expression must contain at least one aggregate function referencing a graph property.",
+                    definition.property_declaration_name,
+                ),
+            ));
+        }
+    }
+    Ok(())
+}

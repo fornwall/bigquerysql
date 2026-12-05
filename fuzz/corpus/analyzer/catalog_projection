@@ -1,0 +1,1 @@
+SELECT id, name, score, active, tags, details.count, created_at, amount, payload FROM t WHERE active AND score > 0

@@ -1,0 +1,1 @@
+SELECT 1 AS i, 1.5 AS f, 'héllo' AS s, b'\x00' AS b, DATE '2024-02-29' AS d, TIMESTAMP '2024-01-01 00:00:00+00' AS ts

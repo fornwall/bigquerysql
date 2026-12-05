@@ -1,0 +1,1 @@
+SELECT id, (SELECT MAX(u.id) FROM u WHERE u.t_id = t.id) AS latest FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.t_id = t.id)

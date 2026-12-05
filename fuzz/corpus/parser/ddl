@@ -1,0 +1,1 @@
+CREATE TABLE dataset.t (id INT64 NOT NULL, name STRING, created_at TIMESTAMP) PARTITION BY DATE(created_at) CLUSTER BY id OPTIONS(description='seed')

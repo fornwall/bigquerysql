@@ -1,0 +1,2 @@
+# `Span`, two usizes, is passed by value.
+trivial-copy-size-limit = 16

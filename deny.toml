@@ -1,0 +1,24 @@
+# Keep every dependency compatible with Apache-2.0.
+
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+]
+unused-allowed-license = "allow"
+private = { ignore = true }
+
+[advisories]
+version = 2
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

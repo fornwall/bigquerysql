@@ -1,0 +1,1 @@
+SELECT ARRAY_LENGTH(active), missing, SUM(SUM(score)) FROM t WHERE COUNT(*) > 0 GROUP BY payload

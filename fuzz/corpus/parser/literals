@@ -1,0 +1,2 @@
+SELECT r'\d+', br"\x00\xff", '''multi
+line''', JSON '{"x":[1,true,null]}', DATE '2024-02-29', INTERVAL -3 DAY

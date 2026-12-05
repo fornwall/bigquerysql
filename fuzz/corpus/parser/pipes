@@ -1,0 +1,1 @@
+FROM t |> WHERE active |> EXTEND score * 2 AS doubled |> SELECT id, doubled

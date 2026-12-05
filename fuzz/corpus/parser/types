@@ -1,0 +1,1 @@
+ARRAY<STRUCT<id INT64, label STRING, nested ARRAY<BOOL>>>

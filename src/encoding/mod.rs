@@ -1,0 +1,40 @@
+pub mod civil;
+pub mod decimal;
+pub mod double;
+pub mod geography;
+pub mod hex;
+pub mod int64;
+pub mod interval;
+pub mod json;
+mod json_dtoa;
+pub mod literal;
+pub mod parse_decimal;
+pub mod project;
+pub mod range;
+pub mod rfc4648;
+pub mod temporal;
+pub mod text;
+pub mod unicode_version;
+
+use crate::ascii::is_space;
+
+fn trim_ascii_space(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let start = bytes
+        .iter()
+        .position(|&c| !is_space(c))
+        .unwrap_or(bytes.len());
+    let end = bytes
+        .iter()
+        .rposition(|&c| !is_space(c))
+        .map_or(start, |last| last + 1);
+    &text[start..end]
+}
+
+fn split_sign(bytes: &[u8]) -> (bool, &[u8]) {
+    match bytes {
+        [b'-', unsigned @ ..] => (true, unsigned),
+        [b'+', unsigned @ ..] => (false, unsigned),
+        _ => (false, bytes),
+    }
+}

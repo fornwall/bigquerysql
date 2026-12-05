@@ -1,0 +1,255 @@
+use super::*;
+use crate::{BuiltinFunction, Function};
+
+pub(super) fn a_declared_columns_default(column: &r::ColumnDefinition) -> Result<()> {
+    let Some(default) = &column.default_value else {
+        return Ok(());
+    };
+    the_unsupported_call(&column.name, default)?;
+    let (Some(annotations), r::Expr::Literal { value, .. }) =
+        (&column.annotations, &default.expression)
+    else {
+        return Ok(());
+    };
+    match the_first_overlong_value(&column.name, &column.ty, annotations, value) {
+        Some(message) => Err(Error::invalid_column_default(None, message)),
+        None => Ok(()),
+    }
+}
+
+fn the_first_overlong_value(
+    path: &str,
+    ty: &Type,
+    annotations: &r::ColumnAnnotations,
+    value: &r::Value,
+) -> Option<String> {
+    match (ty, value) {
+        (Type::String, r::Value::String(text)) => overlong(
+            path,
+            "STRING",
+            annotations.type_parameters,
+            text.chars().count(),
+        ),
+        (Type::Bytes, r::Value::Bytes(bytes)) => {
+            overlong(path, "BYTES", annotations.type_parameters, bytes.len())
+        }
+        (Type::Struct(fields), r::Value::Struct(values)) => fields
+            .iter()
+            .zip(values)
+            .zip(&annotations.child_list)
+            .find_map(|((field, value), child)| {
+                let name = field.name.as_deref().unwrap_or_default();
+                the_first_overlong_value(&format!("{path}.{name}"), &field.ty, child, value)
+            }),
+        (Type::Array(element), r::Value::Array(values)) => {
+            let child = annotations.child_list.first()?;
+            values
+                .iter()
+                .find_map(|value| the_first_overlong_value(path, element, child, value))
+        }
+        _ => None,
+    }
+}
+
+fn overlong(
+    path: &str,
+    type_name: &str,
+    parameters: TypeParameters,
+    length: usize,
+) -> Option<String> {
+    let TypeParameters::StringLength(ParameterBound::Written(max)) = parameters else {
+        return None;
+    };
+    i64::try_from(length)
+        .is_ok_and(|length| length > max)
+        .then(|| {
+            let violation = crate::a_value_over_its_maximum_length(type_name, max, length);
+            format!("Field {path}: {violation}")
+        })
+}
+
+pub(super) fn the_first_altered_columns_default(stmt: &r::Statement) -> Result<()> {
+    let r::Statement::AlterObject(alter) = stmt else {
+        return Ok(());
+    };
+    for action in &alter.alter_action_list {
+        match action {
+            r::AlterAction::AlterColumnSetDefault(set) => {
+                the_unsupported_call(&set.column, &set.default_value)?;
+            }
+            r::AlterAction::AddColumn(_)
+            | r::AlterAction::SetOptions { .. }
+            | r::AlterAction::AddConstraint(_)
+            | r::AlterAction::DropConstraint { .. }
+            | r::AlterAction::DropPrimaryKey { .. }
+            | r::AlterAction::DropColumn { .. }
+            | r::AlterAction::RenameColumn { .. }
+            | r::AlterAction::RenameTo { .. }
+            | r::AlterAction::SetCollate { .. }
+            | r::AlterAction::AlterColumnOptions { .. }
+            | r::AlterAction::AlterColumnDropNotNull { .. }
+            | r::AlterAction::AlterColumnDropGenerated { .. }
+            | r::AlterAction::AlterColumnDropDefault { .. }
+            | r::AlterAction::AlterColumnSetDataType(_)
+            | r::AlterAction::Rebuild => {}
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn an_added_columns_default(column: &r::ColumnDefinition) -> Option<String> {
+    let default = column.default_value.as_ref()?;
+    let (field, sql) = (&column.name, &default.sql);
+    Some(format!(
+        "Add field with default value to an existing table schema is not supported; Field: \
+         {field}. You can achieve the same result by executing the following 3 statements: \n1. \
+         ALTER TABLE my_table ADD COLUMN {field}; \n2. ALTER TABLE my_table ALTER COLUMN {field} \
+         SET DEFAULT {sql}; \n3. UPDATE my_table SET {field} = {sql} WHERE TRUE; \n"
+    ))
+}
+
+fn a_user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
+    use crate::ast::visit::{Node, Visitable as _};
+    r::visit::Node::Expr(&default.expression)
+        .descendants()
+        .any(|node| {
+            matches!(
+                node,
+                r::visit::Node::Expr(r::Expr::FunctionCall {
+                    function: Function::UserDefined(_),
+                    ..
+                })
+            )
+        })
+        .then_some(())?;
+    let written = crate::parser::parse_expression(&default.sql).ok()?;
+    written.as_node().descendants().find_map(|node| match node {
+        Node::Expr(crate::ast::Expr::FunctionCall { name, .. }) => {
+            let names: Vec<_> = name
+                .names
+                .iter()
+                .map(crate::ast::Identifier::as_str)
+                .collect();
+            let called = match names.as_slice() {
+                [safe, called @ ..] if safe.eq_ignore_ascii_case("SAFE") && !called.is_empty() => {
+                    called
+                }
+                names => names,
+            };
+            let builtin = match called {
+                [single] => BuiltinFunction::lookup_by_name_or_alias(single),
+                names => BuiltinFunction::lookup(names),
+            };
+            builtin
+                .is_none()
+                .then(|| name.span.text(&default.sql).to_owned())
+        }
+        _ => None,
+    })
+}
+
+fn the_unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()> {
+    if let Some(name) = a_user_defined_call(default) {
+        return Err(Error::invalid_column_default(
+            None,
+            format!(
+                "Invalid default value expression for column {column}; Function not found: {name}"
+            ),
+        ));
+    }
+    let offence = match read(&default.expression) {
+        Reading::UnsupportedCall(name) => {
+            crate::product::option_setting::unsupported_function_call(&name)
+        }
+        Reading::ATreeWithNoCallToName => {
+            crate::product::option_setting::NOT_A_CONSTANT_EXPRESSION.to_string()
+        }
+        Reading::Constant | Reading::OutsideTheRule => return Ok(()),
+    };
+    Err(Error::invalid_column_default(
+        None,
+        format!("Invalid default value expression for column {column}; {offence}"),
+    ))
+}
+
+enum Reading {
+    Constant,
+    UnsupportedCall(String),
+    ATreeWithNoCallToName,
+    OutsideTheRule,
+}
+
+fn read(expr: &r::Expr) -> Reading {
+    match expr {
+        r::Expr::Literal { .. } => Reading::Constant,
+        r::Expr::Cast { expr, format, .. } => {
+            let format = format
+                .as_deref()
+                .into_iter()
+                .flat_map(|cast| std::iter::once(&cast.format).chain(cast.time_zone.iter()));
+            read_each(std::iter::once(expr.as_ref()).chain(format))
+        }
+        r::Expr::MakeStruct { fields, .. } => read_each(fields.iter()),
+        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => read(expr),
+        r::Expr::FunctionCall { function, args, .. } => match function {
+            Function::Builtin(builtin) if builtin.allowed_in_column_default() => {
+                read_each(args.iter())
+            }
+            Function::Builtin(builtin) => read_disallowed_builtin(*builtin),
+            Function::UserDefined(_) => Reading::OutsideTheRule,
+        },
+        r::Expr::ColumnRef { .. }
+        | r::Expr::CatalogColumnRef { .. }
+        | r::Expr::ArgumentRef { .. }
+        | r::Expr::AggregateFunctionCall(_)
+        | r::Expr::ArrayAggregate(_)
+        | r::Expr::AnalyticFunctionCall(_)
+        | r::Expr::Parameter { .. }
+        | r::Expr::Constant { .. }
+        | r::Expr::SystemVariable { .. }
+        | r::Expr::MakeProto { .. }
+        | r::Expr::SubqueryExpr(_)
+        | r::Expr::GetProtoField { .. }
+        | r::Expr::WithExpr(_)
+        | r::Expr::GraphGetElementProperty(_) => Reading::OutsideTheRule,
+    }
+}
+
+fn read_each<'a>(exprs: impl Iterator<Item = &'a r::Expr>) -> Reading {
+    let mut reading = Reading::Constant;
+    for expr in exprs {
+        let read = read(expr);
+        match read {
+            Reading::OutsideTheRule => return Reading::OutsideTheRule,
+            Reading::UnsupportedCall(_) | Reading::ATreeWithNoCallToName => {
+                if matches!(reading, Reading::Constant) {
+                    reading = read;
+                }
+            }
+            Reading::Constant => {}
+        }
+    }
+    reading
+}
+
+fn read_disallowed_builtin(builtin: BuiltinFunction) -> Reading {
+    use BuiltinFunction::*;
+    match builtin {
+        Typeof => Reading::UnsupportedCall("IF".to_string()),
+        ArrayFirst
+        | ArrayLast
+        | ArraySlice
+        | ArrayIncludes
+        | ArrayIncludesAll
+        | ArrayIncludesAny
+        | InternalLikeAll
+        | InternalLikeAllArray
+        | InternalLikeAny
+        | InternalLikeAnyArray
+        | InternalNotLikeAll
+        | InternalNotLikeAllArray
+        | InternalNotLikeAny
+        | InternalNotLikeAnyArray => Reading::ATreeWithNoCallToName,
+        _ => Reading::UnsupportedCall(builtin.sql_name()),
+    }
+}

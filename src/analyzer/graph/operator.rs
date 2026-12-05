@@ -1,0 +1,472 @@
+use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::ascii::NameSet;
+use crate::ast;
+use crate::catalog::PropertyGraph;
+use crate::error::{AnalysisKind, Error, Result};
+use crate::resolved as r;
+
+use super::super::{Analyzer, NameList, NamedColumn, Scope, scope::RangeVariable, wrap_in_filter};
+
+mod extended;
+
+use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
+
+pub(super) struct WorkingTable {
+    pub(super) scan: r::Scan,
+    pub(super) names: Vec<NamedColumn>,
+    pub(super) names_span: crate::Span,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum GraphProjection {
+    Return,
+    With,
+}
+
+impl GraphProjection {
+    fn clause(self) -> &'static str {
+        match self {
+            Self::Return => "Graph RETURN operator",
+            Self::With => "Graph WITH operator",
+        }
+    }
+
+    fn distinct_clause(self) -> &'static str {
+        match self {
+            Self::Return => "RETURN DISTINCT",
+            Self::With => "WITH DISTINCT",
+        }
+    }
+
+    fn distinct_producer(self) -> &'static str {
+        match self {
+            Self::Return => GRAPH_TABLE_PRODUCER,
+            Self::With => "$distinct",
+        }
+    }
+}
+
+fn finish_graph_operator_block(
+    property_graph: Arc<dyn PropertyGraph>,
+    resolved: WorkingTable,
+) -> (r::Scan, Vec<NamedColumn>) {
+    let column_list = resolved.scan.column_list().to_vec();
+    (
+        r::Scan::GraphTable(r::GraphTableScan {
+            property_graph,
+            input_scan: Box::new(resolved.scan),
+            shape_expr_list: Vec::new(),
+            column_list,
+        }),
+        resolved.names,
+    )
+}
+
+impl Analyzer<'_> {
+    pub(super) fn resolve_graph_operator_block(
+        &mut self,
+        property_graph: Arc<dyn PropertyGraph>,
+        ops: &ast::GqlOperatorList,
+    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+        let resolved = self.resolve_graph_operator_list(
+            property_graph.as_ref(),
+            ops,
+            WorkingTable {
+                scan: r::Scan::SingleRow,
+                names: Vec::new(),
+                names_span: ops.span,
+            },
+        )?;
+        Ok(finish_graph_operator_block(property_graph, resolved))
+    }
+
+    pub(super) fn resolve_graph_operator_list(
+        &mut self,
+        property_graph: &dyn PropertyGraph,
+        ops: &ast::GqlOperatorList,
+        mut input: WorkingTable,
+    ) -> Result<WorkingTable> {
+        if ops.ops.is_empty() {
+            return Err(Error::unsupported("empty GQL operator list"));
+        }
+
+        let mut scan_list = Vec::with_capacity(ops.ops.len());
+        for op in &ops.ops {
+            let resolved = self.resolve_graph_operator(property_graph, op, input)?;
+
+            let next_columns = resolved
+                .names
+                .iter()
+                .map(|named| named.column.clone())
+                .collect();
+            scan_list.push(resolved.scan);
+            input = WorkingTable {
+                scan: r::Scan::GraphRef(r::GraphRefScan {
+                    column_list: next_columns,
+                }),
+                names: resolved.names,
+                names_span: resolved.names_span,
+            };
+        }
+
+        let column_list = scan_list
+            .last()
+            .expect("the list was checked non-empty")
+            .column_list()
+            .to_vec();
+        Ok(WorkingTable {
+            scan: r::Scan::GraphLinear(r::GraphLinearScan {
+                scan_list,
+                column_list,
+            }),
+            names: input.names,
+            names_span: input.names_span,
+        })
+    }
+
+    fn resolve_graph_operator(
+        &mut self,
+        property_graph: &dyn PropertyGraph,
+        op: &ast::GqlOperator,
+        input: WorkingTable,
+    ) -> Result<WorkingTable> {
+        match op {
+            ast::GqlOperator::List(nested) => {
+                self.resolve_graph_operator_list(property_graph, nested, input)
+            }
+            ast::GqlOperator::Return(return_op) => {
+                self.resolve_graph_return(return_op, input, GraphProjection::Return)
+            }
+            ast::GqlOperator::Match(match_op) => {
+                self.resolve_graph_match(property_graph, match_op, input)
+            }
+            ast::GqlOperator::Let(let_op) => self.resolve_graph_let(let_op, input),
+            ast::GqlOperator::Filter(filter) => self.resolve_graph_filter(filter, input),
+            ast::GqlOperator::OrderByAndPage(order_page) => {
+                self.resolve_graph_order_page(order_page, input)
+            }
+            ast::GqlOperator::With(with_op) => self.resolve_graph_with(with_op, input),
+            ast::GqlOperator::For(for_op) => self.resolve_graph_for(for_op, input),
+            ast::GqlOperator::Sample(sample) => self.resolve_graph_sample(sample, input),
+            ast::GqlOperator::InlineSubqueryCall(call) => {
+                self.resolve_graph_inline_call(call, input)
+            }
+            ast::GqlOperator::NamedCall(call) => self.resolve_graph_named_call(call, input),
+            ast::GqlOperator::SetOperation(set_op) => {
+                self.resolve_graph_set_operation(property_graph, set_op, input)
+            }
+            ast::GqlOperator::Insert(insert) => Err(Error::analysis_of(
+                AnalysisKind::FeatureNotEnabled,
+                Some(insert.span),
+                "Graph INSERT is not supported",
+            )),
+        }
+    }
+
+    fn resolve_graph_return(
+        &mut self,
+        return_op: &ast::GqlReturn,
+        input: WorkingTable,
+        projection: GraphProjection,
+    ) -> Result<WorkingTable> {
+        self.in_own_select_projects(|analyzer| {
+            analyzer.resolve_graph_return_own_projects(return_op, input, projection)
+        })
+    }
+
+    fn resolve_graph_return_own_projects(
+        &mut self,
+        return_op: &ast::GqlReturn,
+        input: WorkingTable,
+        projection: GraphProjection,
+    ) -> Result<WorkingTable> {
+        let clause = projection.clause();
+        let select = &return_op.select;
+        if select.hint.is_some() {
+            return Err(Error::unsupported(
+                "a hint on a GQL RETURN (upstream admits the syntax and resolves nothing from \
+                 it, so there is no node to carry it and dropping it is what this emulator refuses)",
+            ));
+        }
+        if select.with_modifier.is_some()
+            || select.select_as.is_some()
+            || select.from.is_some()
+            || select.where_clause.is_some()
+            || select.having.is_some()
+            || select.qualify.is_some()
+            || select.window_clause.is_some()
+        {
+            return Err(Error::unsupported(
+                "non-RETURN SELECT clause in a GQL RETURN operator",
+            ));
+        }
+        if let Some(span) = advanced_grouping_span(select) {
+            return Err(Error::invalid_clause(
+                Some(span),
+                "RETURN does not support ROLLUP, CUBE, or GROUPING SETS",
+            ));
+        }
+        let scope = self.graph_scope(&input.names);
+        self.begin_aggregation(
+            &scope,
+            None,
+            Vec::new(),
+            match projection {
+                GraphProjection::Return => {
+                    crate::analyzer::aggregate::AggregationOutput::GraphReturn
+                }
+                GraphProjection::With => crate::analyzer::aggregate::AggregationOutput::GraphWith,
+            },
+        );
+        self.begin_analytic();
+        let order_by = return_op
+            .order_by_and_page
+            .as_ref()
+            .and_then(|suffix| suffix.order_by.as_ref());
+        let resolved_items = self.resolve_select_list(
+            select,
+            &scope,
+            crate::analyzer::SelectForm {
+                clause,
+                second_pass_clause: clause,
+                ..crate::analyzer::SelectForm::query(true)
+            },
+            order_by.is_some(),
+            GRAPH_TABLE_PRODUCER,
+            true,
+        )?;
+
+        self.finish_graph_return(return_op, projection, input.scan, &scope, resolved_items)
+    }
+
+    fn finish_graph_return(
+        &mut self,
+        return_op: &ast::GqlReturn,
+        projection: GraphProjection,
+        input: r::Scan,
+        scope: &Scope,
+        resolved_items: Vec<super::super::select::SelectOutput>,
+    ) -> Result<WorkingTable> {
+        let select = &return_op.select;
+        let order_by = return_op
+            .order_by_and_page
+            .as_ref()
+            .and_then(|suffix| suffix.order_by.as_ref());
+        let (scan, names) = self.add_remaining_scans_for_select(
+            input,
+            resolved_items,
+            Vec::new(),
+            false,
+            select
+                .distinct
+                .then_some(super::super::select::SelectDistinct::Graph {
+                    clause: projection.distinct_clause(),
+                    producer: projection.distinct_producer(),
+                }),
+            None,
+            None,
+            order_by,
+            scope,
+        )?;
+        let mut resolved = WorkingTable {
+            scan,
+            names,
+            names_span: return_op.span,
+        };
+        self.reject_graph_output_capture_collisions(&resolved.names, return_op.span)?;
+        if let Some(suffix) = &return_op.order_by_and_page
+            && let Some(page) = &suffix.page
+        {
+            resolved = self.resolve_graph_page(page, resolved)?;
+        }
+        check_unambiguous(&resolved.names, select.select_list_span)?;
+        Ok(resolved)
+    }
+
+    fn resolve_graph_match(
+        &mut self,
+        property_graph: &dyn PropertyGraph,
+        match_op: &ast::GqlMatch,
+        input: WorkingTable,
+    ) -> Result<WorkingTable> {
+        let hint_list = self.resolve_hint(match_op.hint.as_deref())?;
+        let (mut scan, names) =
+            self.resolve_graph_pattern(property_graph, &match_op.pattern, &input.names)?;
+        let r::Scan::GraphPattern(pattern) = &mut scan else {
+            unreachable!("resolve_graph_pattern returns a GraphPatternScan")
+        };
+        pattern.hint_list = hint_list;
+        let names = if match_op.optional {
+            restore_multiply_declared_names(input.names, names)
+        } else {
+            names
+        };
+        let mut column_list = input.scan.column_list().to_vec();
+        column_list.extend(pattern.column_list.iter().cloned());
+        pattern.column_list = column_list;
+        pattern.input_scan = Some(Box::new(input.scan));
+        pattern.optional = match_op.optional;
+
+        Ok(WorkingTable {
+            scan,
+            names,
+            names_span: match_op.pattern.span,
+        })
+    }
+
+    fn resolve_graph_let(
+        &mut self,
+        let_op: &ast::GqlLet,
+        input: WorkingTable,
+    ) -> Result<WorkingTable> {
+        let scope = self.graph_scope(&input.names);
+        let mut names = input.names;
+        let mut column_list = input.scan.column_list().to_vec();
+        let mut exprs = Vec::with_capacity(let_op.defs.len());
+
+        for definition in &let_op.defs {
+            let resolved = self.resolve_graph_scalar_expr(&definition.value, &scope, "GQL LET")?;
+            self.reject_graph_capture_redeclaration(&definition.name.name, definition.name.span)?;
+            let name: Arc<str> = definition.name.name.as_str().into();
+            let column =
+                self.new_column_for_expr(GRAPH_TABLE_PRODUCER, Arc::clone(&name), &resolved);
+            column_list.push(column.clone());
+            exprs.push(r::ComputedColumn {
+                column: column.clone(),
+                expr: resolved,
+            });
+            names.push(NamedColumn::explicit(name, column));
+        }
+        check_unambiguous(&names, let_op.defs_span)?;
+
+        Ok(WorkingTable {
+            scan: crate::analyzer::project_scan(input.scan, exprs, column_list),
+            names,
+            names_span: let_op.span,
+        })
+    }
+
+    fn resolve_graph_filter(
+        &mut self,
+        filter: &ast::GqlFilter,
+        input: WorkingTable,
+    ) -> Result<WorkingTable> {
+        let scope = self.graph_scope(&input.names);
+        let predicate =
+            self.resolve_graph_scalar_expr(&filter.where_clause.expr, &scope, "GQL FILTER")?;
+        let predicate =
+            self.coerce_to_bool(predicate, "WHERE clause", filter.where_clause.expr.span())?;
+        Ok(WorkingTable {
+            scan: wrap_in_filter(input.scan, predicate),
+            names: input.names,
+            names_span: input.names_span,
+        })
+    }
+
+    pub(super) fn graph_scope(&self, names: &[NamedColumn]) -> Scope {
+        let mut scope = Scope {
+            columns: Rc::new(NameList::new(names.to_vec())),
+            ..Scope::empty()
+        };
+        if names.iter().any(|named| named.is_value_table_column) {
+            scope.range_vars = Rc::new(
+                names
+                    .iter()
+                    .filter(|named| {
+                        named.is_value_table_column
+                            && !super::super::scope::is_internal_alias(&named.name)
+                    })
+                    .map(|named| RangeVariable {
+                        name: named.name.to_string(),
+                        columns: Rc::new(NameList::new(vec![named.clone()])),
+                        pseudo_columns: super::super::scope::no_columns(),
+                        value_table: true,
+                        pattern_variable: false,
+                    })
+                    .collect(),
+            );
+        }
+        scope.correlated_by(self.correlation.clone())
+    }
+
+    pub(in crate::analyzer::graph) fn resolve_graph_scalar_expr(
+        &mut self,
+        expr: &ast::Expr,
+        scope: &Scope,
+        position: &'static str,
+    ) -> Result<r::Expr> {
+        let allows_analytic = matches!(position, "GQL LET" | "GQL FILTER");
+        let context = crate::analyzer::ExprContext {
+            clause: position,
+            horizontal_aggregation: crate::analyzer::HorizontalAggregationContext::Allowed,
+            analytic: if allows_analytic {
+                crate::analyzer::AnalyticContext::Allowed
+            } else {
+                crate::analyzer::AnalyticContext::Forbidden
+            },
+            ..crate::analyzer::ExprContext::default()
+        };
+        self.in_graph_context(context, |analyzer| analyzer.resolve_expr(expr, scope))
+    }
+
+    pub(in crate::analyzer::graph) fn in_graph_context<T>(
+        &mut self,
+        context: crate::analyzer::ExprContext,
+        resolve: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let position = context.clause;
+        let saved_analytic = std::mem::take(&mut self.analytic);
+        let resolved = self.in_context(context, resolve);
+        let has_analytic = self.has_analytic();
+        self.analytic = saved_analytic;
+        let resolved = resolved?;
+        if has_analytic {
+            return Err(Error::unsupported(format!(
+                "analytic expression resolution in {position}"
+            )));
+        }
+        Ok(resolved)
+    }
+}
+
+pub(super) fn check_unambiguous(names: &[NamedColumn], span: crate::Span) -> Result<()> {
+    let mut seen = NameSet::default();
+    match names.iter().find(|named| !seen.insert(&named.name)) {
+        Some(named) => Err(ambiguous_name(span, &named.name)),
+        None => Ok(()),
+    }
+}
+
+pub(super) fn advanced_grouping_span(select: &ast::Select) -> Option<crate::Span> {
+    let group_by = select.group_by.as_ref()?;
+    let ast::GroupByKind::Items(items) = &group_by.kind else {
+        return None;
+    };
+    items
+        .iter()
+        .any(|item| {
+            matches!(
+                item.kind,
+                ast::GroupingItemKind::RollupOrCube(_) | ast::GroupingItemKind::GroupingSets(_)
+            )
+        })
+        .then_some(group_by.span)
+}
+
+fn restore_multiply_declared_names(
+    mut working_names: Vec<NamedColumn>,
+    merged_names: Vec<NamedColumn>,
+) -> Vec<NamedColumn> {
+    let added: Vec<NamedColumn> = merged_names
+        .into_iter()
+        .filter(|named| {
+            !working_names
+                .iter()
+                .any(|working| working.name.eq_ignore_ascii_case(&named.name))
+        })
+        .collect();
+    working_names.extend(added);
+    working_names
+}

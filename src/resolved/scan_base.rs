@@ -1,0 +1,204 @@
+use super::{ColumnLists, NodeSource, ResolvedColumn, ResolvedOption, Scan};
+
+macro_rules! scan_base_fields {
+    ( $( $variant:ident {
+            column_list: $column_list:ident,
+            hint_list: $hint_list:ident,
+            is_ordered: $is_ordered:ident,
+            node_source: $node_source:ident $(,)?
+        } ),* $(,)? ) => {
+        impl Scan {
+            #[cfg(test)]
+            pub(crate) const VARIANT_COUNT: usize = [$(stringify!($variant)),*].len();
+
+            pub fn column_list(&self) -> &[ResolvedColumn] {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $column_list)
+                        => scan_base_fields!(@columns held, $column_list), )*
+                }
+            }
+
+            pub(crate) fn column_lists_mut(&mut self) -> ColumnLists<'_> {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $column_list)
+                        => scan_base_fields!(@columns_mut held, $column_list), )*
+                }
+            }
+
+            pub fn hint_list(&self) -> &[ResolvedOption] {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $hint_list)
+                        => scan_base_fields!(@hints held, $hint_list), )*
+                }
+            }
+
+            pub(super) fn hinted_mut(&mut self) -> Option<&mut Vec<ResolvedOption>> {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $hint_list)
+                        => scan_base_fields!(@hints_mut held, $hint_list), )*
+                }
+            }
+
+            pub fn is_ordered(&self) -> bool {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $is_ordered)
+                        => scan_base_fields!(@ordered held, $is_ordered), )*
+                }
+            }
+
+            pub(crate) fn clear_is_ordered(&mut self) {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $is_ordered)
+                        => scan_base_fields!(@clear_ordered held, $is_ordered), )*
+                }
+            }
+
+            pub fn node_source(&self) -> Option<NodeSource> {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $node_source)
+                        => scan_base_fields!(@source held, $node_source), )*
+                }
+            }
+
+            pub(crate) fn set_node_source(&mut self, source: NodeSource) {
+                match self {
+                    $( scan_base_fields!(@pattern held, $variant, $node_source)
+                        => scan_base_fields!(@set_source held, source, $node_source), )*
+                }
+            }
+        }
+    };
+
+    (@pattern $held:ident, $variant:ident, absent) => { Scan::$variant { .. } };
+    (@pattern $held:ident, $variant:ident, $marker:ident) => { Scan::$variant($held) };
+
+    (@columns $held:ident, absent) => { &[] };
+    (@columns $held:ident, in_base) => { &$held.base.column_list };
+    (@columns $held:ident, $marker:ident) => { &$held.column_list };
+
+    (@columns_mut $held:ident, absent) => { ColumnLists::Absent };
+    (@columns_mut $held:ident, shared) => { ColumnLists::Shared(&mut $held.column_list) };
+    (@columns_mut $held:ident, plain) => { ColumnLists::Plain(&mut $held.column_list) };
+    (@columns_mut $held:ident, in_base) => { ColumnLists::Plain(&mut $held.base.column_list) };
+    (@columns_mut $held:ident, indexed) => {
+        ColumnLists::Indexed(&mut $held.column_list, &mut $held.column_index_list)
+    };
+
+    (@hints $held:ident, absent) => { &[] };
+    (@hints $held:ident, present) => { &$held.hint_list };
+
+    (@hints_mut $held:ident, absent) => { None };
+    (@hints_mut $held:ident, present) => { Some(&mut $held.hint_list) };
+
+    (@ordered $held:ident, absent) => { false };
+    (@ordered $held:ident, present) => { $held.is_ordered };
+
+    (@clear_ordered $held:ident, absent) => { () };
+    (@clear_ordered $held:ident, present) => { $held.is_ordered = false };
+
+    (@source $held:ident, absent) => { None };
+    (@source $held:ident, present) => { $held.node_source };
+
+    (@set_source $held:ident, $source:ident, absent) => {
+        unreachable!("scan kind has no node_source")
+    };
+    (@set_source $held:ident, $source:ident, present) => {
+        $held.node_source = Some($source)
+    };
+}
+
+scan_base_fields! {
+    SingleRow {
+        column_list: absent, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    Table {
+        column_list: indexed, hint_list: present, is_ordered: absent, node_source: present,
+    },
+    RelationArgument {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    Tvf {
+        column_list: indexed, hint_list: present, is_ordered: absent, node_source: present,
+    },
+    Array {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    Sample {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    Filter {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    Project {
+        column_list: plain, hint_list: present, is_ordered: present, node_source: present,
+    },
+    Aggregate {
+        column_list: in_base, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    DifferentialPrivacyAggregate {
+        column_list: in_base, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    AggregationThresholdAggregate {
+        column_list: in_base, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    Pivot {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    Unpivot {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    Analytic {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    MatchRecognize {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    OrderBy {
+        column_list: plain, hint_list: present, is_ordered: present, node_source: absent,
+    },
+    LimitOffset {
+        column_list: plain, hint_list: absent, is_ordered: present, node_source: absent,
+    },
+    Join {
+        column_list: shared, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    SetOperation {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    Recursive {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    RecursiveRef {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: present,
+    },
+    With {
+        column_list: plain, hint_list: absent, is_ordered: present, node_source: absent,
+    },
+    WithRef {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: present,
+    },
+    GraphRef {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    GraphPattern {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    GraphNode {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    GraphEdge {
+        column_list: plain, hint_list: present, is_ordered: absent, node_source: absent,
+    },
+    GraphPath {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    GraphLinear {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    GraphTable {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+    GraphCall {
+        column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
+    },
+}
