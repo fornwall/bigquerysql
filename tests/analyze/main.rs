@@ -55,7 +55,6 @@ mod order_by_and_limit;
 mod partition_by;
 mod pipe;
 mod pivot;
-mod post_resolver_ordering;
 mod post_resolver_schema;
 mod privacy;
 mod property_graph;

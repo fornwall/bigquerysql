@@ -667,3 +667,30 @@ fn a_request_checks_the_schema_location_before_analysis() {
             .is_err_and(|e| e.is_unsupported())
     );
 }
+
+#[test]
+fn create_or_replace_schema_is_refused() {
+    assert_service_replies(&[
+        (
+            "CREATE OR REPLACE SCHEMA sq_scratch_probe_zz",
+            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]",
+        ),
+        (
+            "  CREATE OR REPLACE SCHEMA sq_scratch_probe_zz",
+            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:3]",
+        ),
+        (
+            "CREATE OR REPLACE SCHEMA IF NOT EXISTS sq_scratch_probe_zz",
+            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]",
+        ),
+        (
+            "CREATE OR REPLACE SCHEMA sq_scratch_probe_zz OPTIONS(zzz_not_an_option = 1)",
+            "OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]",
+        ),
+    ]);
+    assert_resolves(&[
+        "CREATE SCHEMA IF NOT EXISTS sq_scratch_probe_zz",
+        "CREATE OR REPLACE TABLE sq_scratch.opt_probe_zz (a INT64)",
+        "CREATE OR REPLACE VIEW sq_scratch.opt_probe_vzz AS SELECT 1 AS a",
+    ]);
+}

@@ -1,6 +1,8 @@
 use super::{
     ACCEPTED_OUTRIGHT, analyzed, assert_resolves, assert_service_replies, assert_upstream_replies,
+    err,
 };
+use bigquerysql::AnalysisKind;
 
 const NULLS_LAST: &str =
     "NULLS LAST not supported with ascending sort order in aggregate functions.";
@@ -967,4 +969,24 @@ fn max_by_and_min_by_carry_no_modifier_at_all() {
                  supported at [1:55]",
         ),
     ]);
+}
+
+#[test]
+fn count_star_distinct_is_refused_in_aggregate_and_analytic_calls() {
+    for sql in [
+        "SELECT COUNT(DISTINCT *) FROM UNNEST([1])",
+        "SELECT COUNT(DISTINCT *) OVER () FROM UNNEST([1])",
+    ] {
+        let error = err(sql);
+        assert_eq!(
+            error.bigquery_string(),
+            "COUNT(*) cannot be used with DISTINCT at [1:8]",
+            "for `{sql}`"
+        );
+        assert_eq!(
+            error.analysis_kind(),
+            Some(AnalysisKind::InvalidClause),
+            "for `{sql}`"
+        );
+    }
 }

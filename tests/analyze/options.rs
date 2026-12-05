@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_product_restrictions, assert_replies_against, assert_resolves,
-    assert_service_replies, err,
+    ACCEPTED_OUTRIGHT, assert_messages, assert_product_restrictions, assert_replies_against,
+    assert_resolves, assert_service_replies, err,
 };
 use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Span, Type};
 
@@ -640,4 +640,185 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
         ),
     ]);
     assert_resolves(&["ALTER TABLE IF EXISTS t SET OPTIONS(description = 'x')"]);
+}
+
+#[test]
+fn table_option_rules_answer_in_one_left_to_right_scan() {
+    assert_messages(&[
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', \
+             description='y', use_longest_match=true)",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', \
+             use_longest_match=true, description='y')",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(use_longest_match=true, \
+             description='x', description='y')",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE t1 (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED \
+             OPTIONS(description='x'), PRIMARY KEY(a) NOT ENFORCED OPTIONS(description='x'))",
+            "Primary key options are not supported",
+        ),
+        (
+            "CREATE TABLE t1 (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED \
+             OPTIONS(description='x')) OPTIONS(use_longest_match=true)",
+            "Options are not supported for FOREIGN KEY",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x')) \
+             OPTIONS(use_longest_match=true)",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x')) \
+             OPTIONS(description='x', description='y')",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x'), b INT64, c \
+             INT64 OPTIONS(labels=[('a','b')]))",
+            "Unsupported option 'labels' in OPTIONS for field c",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x'), b INT64 \
+             OPTIONS(labels=[('a','b')]), c INT64)",
+            "Unsupported option 'labels' in OPTIONS for field b",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(labels=[('a','b')], \
+             kms_key_name='x'))",
+            "Unsupported option 'labels' in OPTIONS for field a",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 \
+             OPTIONS(labels=[('a','b')])> OPTIONS(kms_key_name='x'))",
+            "Unsupported option 'kms_key_name' in OPTIONS for field a",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(kms_key_name='x'), c \
+             INT64 OPTIONS(labels=[('a','b')])>)",
+            "Unsupported option 'labels' in OPTIONS for field a.c",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a ARRAY<INT64>) CLUSTER BY a \
+             OPTIONS(use_longest_match=true)",
+            "CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>",
+        ),
+    ]);
+    assert_service_replies(&[(
+        "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_nope = 1, zzz_nope = 2)",
+        "Unknown option: zzz_nope at [1:56]",
+    )]);
+}
+
+#[test]
+fn iceberg_format_options_are_refused_by_name() {
+    // `file_format` answers whether it is written first or second.
+    assert_product_restrictions(&[
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET')",
+            "file_format is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(table_format = 'ICEBERG')",
+            "table_format is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+             table_format = 'ICEBERG')",
+            "file_format is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(table_format = 'ICEBERG', \
+             file_format = 'PARQUET')",
+            "file_format is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x OPTIONS(file_format = 'PARQUET') AS SELECT 1 AS a",
+            "file_format is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a",
+            "table_format is not supported",
+        ),
+        (
+            "ALTER TABLE sq_scratch.ff_x SET OPTIONS(file_format = 'PARQUET')",
+            "file_format is not supported",
+        ),
+        (
+            "ALTER TABLE sq_scratch.ff_x SET OPTIONS(table_format = 'ICEBERG')",
+            "table_format is not supported",
+        ),
+    ]);
+}
+
+#[test]
+fn other_table_option_rules_outrank_the_iceberg_format_refusal() {
+    // Each pair holds in both written orders.
+    assert_service_replies(&[
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(use_longest_match = true, \
+                 file_format = 'PARQUET')",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+                 use_longest_match = true)",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(require_partition_filter = true, \
+                 file_format = 'PARQUET')",
+            "require_partition_filter value in table OPTIONS is only supported for a CREATE \
+                 TABLE statement with a PARTITION BY clause",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+                 require_partition_filter = true)",
+            "require_partition_filter value in table OPTIONS is only supported for a CREATE \
+                 TABLE statement with a PARTITION BY clause",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+                 expiration_timestamp = (SELECT CURRENT_TIMESTAMP()))",
+            "Expected constant expression but found unsupported statement or clause; failed to \
+                 evaluate 'expiration_timestamp' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 1)",
+            "Expected type STRING; found INT64; failed to set 'file_format' in OPTIONS() at \
+                 [1:62]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', \
+                 nosuchtableoption = 1)",
+            "Unknown option: nosuchtableoption at [1:73]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.ff_x (a STRING OPTIONS(file_format = 'x')) \
+                 OPTIONS(table_format = 'ICEBERG')",
+            "table_format is not supported",
+        ),
+    ]);
+}
+
+#[test]
+fn with_connection_tables_admit_iceberg_format_options() {
+    // WITH CONNECTION moves the table onto BigQuery's BigLake path, which refuses neither option.
+    assert_resolves(&[
+        "CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn \
+         OPTIONS(file_format = 'PARQUET', table_format = 'ICEBERG', storage_uri = 'gs://b/')",
+        "CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn \
+         OPTIONS(file_format = 'PARQUET')",
+        "CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn \
+         OPTIONS(table_format = 'ICEBERG')",
+        "CREATE TABLE sq_scratch.ice WITH CONNECTION sq_scratch.conn \
+         OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a",
+    ]);
 }

@@ -1,6 +1,7 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_resolves, assert_service_replies,
-    assert_unsupported, assert_upstream_replies, catalog, err_with, resolved,
+    ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_product_restrictions,
+    assert_resolves, assert_service_replies, assert_unsupported, assert_upstream_replies, catalog,
+    err_with, resolved,
 };
 use bigquerysql::DeprecationKind;
 use bigquerysql::analyze;
@@ -876,4 +877,58 @@ fn is_first_and_is_last_take_a_literal_and_no_frame() {
             ),
         ],
     );
+}
+
+#[test]
+fn analytic_distinct_is_refused_by_function_name() {
+    let refused = [
+        "BIT_AND(DISTINCT x)",
+        "BIT_OR(DISTINCT x)",
+        "BIT_XOR(DISTINCT x)",
+        "COUNTIF(DISTINCT x > 1)",
+        "LOGICAL_AND(DISTINCT x > 1)",
+        "LOGICAL_OR(DISTINCT x > 1)",
+        "STDDEV_POP(DISTINCT x)",
+        "STDDEV_SAMP(DISTINCT x)",
+        "VAR_POP(DISTINCT x)",
+        "VAR_SAMP(DISTINCT x)",
+        "STDDEV(DISTINCT x)",
+        "VARIANCE(DISTINCT x)",
+    ]
+    .map(|call| {
+        let name = call[..call.find('(').expect("a call")].to_lowercase();
+        let sql = format!("SELECT {call} OVER () AS c FROM UNNEST([1,2,3]) AS x");
+        (
+            sql,
+            format!("Analytic function {name} does not support DISTINCT."),
+        )
+    });
+    assert_product_restrictions(&refused);
+    assert_resolves(&refused.map(|(sql, _)| sql.replace("DISTINCT ", "")));
+    let mut accepted = Vec::new();
+    for call in [
+        "ANY_VALUE(DISTINCT x)",
+        "AVG(DISTINCT x)",
+        "COUNT(DISTINCT x)",
+        "MAX(DISTINCT x)",
+        "MIN(DISTINCT x)",
+        "SUM(DISTINCT x)",
+    ] {
+        for window in ["OVER ()", "OVER (PARTITION BY x)"] {
+            accepted.push(format!(
+                "SELECT {call} {window} AS c FROM UNNEST([1,2,3]) AS x"
+            ));
+        }
+    }
+    assert_resolves(&accepted);
+    assert_service_replies(&[
+        (
+            "SELECT LEAD(DISTINCT x) OVER (ORDER BY x) AS c FROM UNNEST([1,2,3]) AS x",
+            "DISTINCT is not allowed for analytic function lead at [1:8]",
+        ),
+        (
+            "SELECT CORR(DISTINCT x, x) OVER () AS c FROM UNNEST([1.0,2.0]) AS x",
+            "DISTINCT is not allowed for function CORR at [1:8]",
+        ),
+    ]);
 }
