@@ -1,12 +1,17 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
+use super::{
+    ACCEPTED_OUTRIGHT, analyzed_against, assert_replies_against, assert_replies_with,
+    rejected_against,
+};
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, Type, analyze, analyze_with,
+    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, Type,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
     service::StoredBodies,
 };
 use std::cell::Cell;
 use std::sync::Arc;
 
+/// BigQuery's refusal of a read of a view whose body holds `SAFE.LENGTH('a')`.
 const BODY_REFUSAL: &str = "SAFE with function length is not supported.";
 
 #[derive(Debug)]
@@ -42,6 +47,7 @@ impl Table for View {
     }
 }
 
+/// A catalog whose view `v` refuses every read of its body.
 #[derive(Default)]
 struct RefusingView {
     reads: Cell<usize>,
@@ -77,75 +83,52 @@ impl CatalogAnswers for RefusingView {
     }
 }
 
-fn refusal(sql: &str, options: &AnalyzeOptions) -> Option<String> {
-    let catalog = StubCatalog(RefusingView::default());
-    analyze_with(sql, &catalog, options)
-        .err()
-        .map(|error| error.bigquery_string())
-}
-
 #[test]
-fn a_read_view_bodys_refusal_outranks_the_reading_statements_own_product_rules() {
-    for sql in [
-        "SELECT a FROM v",
-        "SELECT SAFE.ASCII(b'a') AS b, a FROM v",
-        "SELECT a, SAFE.ASCII(b'a') AS b FROM v",
-        "SELECT a FROM v JOIN (SELECT 1 AS k) ON EXISTS(SELECT 1)",
-    ] {
-        assert_eq!(
-            refusal(sql, &AnalyzeOptions::default()).as_deref(),
-            Some(BODY_REFUSAL),
-            "real_bigquery dry runs of 2026-09-24 over a view whose body holds \
-             SAFE.LENGTH('a') answered the body's refusal: {sql}",
-        );
-    }
-}
-
-#[test]
-fn the_reading_statements_name_resolution_outranks_a_read_view_bodys_refusal() {
-    assert_eq!(
-        refusal("SELECT missing FROM v", &AnalyzeOptions::default()).as_deref(),
-        Some("Unrecognized name: missing at [1:8]"),
-        "real_bigquery dry run of 2026-09-24 over a view whose body holds SAFE.LENGTH('a')",
+fn a_read_views_refusal_follows_name_resolution_and_precedes_product_rules() {
+    assert_replies_against(
+        &StubCatalog(RefusingView::default()),
+        &[
+            ("SELECT a FROM v", BODY_REFUSAL),
+            ("SELECT SAFE.ASCII(b'a') AS b, a FROM v", BODY_REFUSAL),
+            ("SELECT a, SAFE.ASCII(b'a') AS b FROM v", BODY_REFUSAL),
+            (
+                "SELECT a FROM v JOIN (SELECT 1 AS k) ON EXISTS(SELECT 1)",
+                BODY_REFUSAL,
+            ),
+            (
+                "SELECT missing FROM v",
+                "Unrecognized name: missing at [1:8]",
+            ),
+        ],
+        Error::bigquery_string,
     );
 }
 
 #[test]
-fn a_statement_storing_a_body_does_not_read_the_views_it_reads() {
+fn statements_that_store_or_read_no_view_never_read_its_body() {
     let catalog = StubCatalog(RefusingView::default());
     for sql in [
+        "SELECT 1 AS a",
         "CREATE VIEW w AS SELECT a FROM v",
         "CREATE TABLE FUNCTION f() AS SELECT a FROM v",
     ] {
-        analyze(sql, &catalog).unwrap_or_else(|error| {
-            panic!(
-                "real_bigquery created a view and a table function reading a view whose body \
-                 refuses its reads, 2026-09-24: {sql}: {error:?}"
-            )
-        });
+        analyzed_against(&catalog, sql);
     }
     assert_eq!(catalog.0.reads.get(), 0);
 }
 
 #[test]
-fn a_statement_that_reads_no_stored_body_asks_the_catalog_nothing() {
-    let catalog = StubCatalog(RefusingView::default());
-    analyze("SELECT 1 AS a", &catalog).expect("reads no view");
-    assert_eq!(catalog.0.reads.get(), 0);
-}
-
-#[test]
-fn a_stored_body_analyzed_as_read_answers_what_its_creation_stood_down() {
+fn a_stored_body_analyzed_as_read_answers_what_its_creation_deferred() {
     let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
-    let catalog = StubCatalog(RefusingView::default());
-    assert_eq!(
-        analyze_with("CREATE VIEW w AS SELECT a FROM v", &catalog, &as_read)
-            .err()
-            .map(|error| error.bigquery_string())
-            .as_deref(),
-        Some(BODY_REFUSAL),
+    assert_replies_with(
+        &StubCatalog(RefusingView::default()),
+        &as_read,
+        &[("CREATE VIEW w AS SELECT a FROM v", BODY_REFUSAL)],
+        Error::bigquery_string,
     );
-    for (body, read) in [
+    let mut created = Vec::new();
+    let mut read = Vec::new();
+    for (body, refusal) in [
         ("SELECT SAFE.LENGTH('a') AS a", BODY_REFUSAL),
         (
             "SELECT k FROM (SELECT 1 AS k) AS t1 JOIN (SELECT 1 AS m) AS t3 \
@@ -158,23 +141,23 @@ fn a_stored_body_analyzed_as_read_answers_what_its_creation_stood_down() {
         ),
     ] {
         for stored in ["CREATE VIEW w AS", "CREATE TABLE FUNCTION f() AS"] {
-            let sql = format!("{stored} {body}");
-            analyze(&sql, &SimpleCatalog::new())
-                .unwrap_or_else(|error| panic!("{sql} is created: {error:?}"));
-            assert_eq!(
-                analyze_with(&sql, &SimpleCatalog::new(), &as_read)
-                    .err()
-                    .map(|error| error.bigquery_string())
-                    .as_deref(),
-                Some(read),
-                "real_bigquery refused a read of this body, 2026-09-24: {sql}",
-            );
+            created.push((format!("{stored} {body}"), ACCEPTED_OUTRIGHT));
+            read.push((format!("{stored} {body}"), refusal));
         }
     }
+    assert_replies_against(&SimpleCatalog::new(), &created, Error::bigquery_string);
+    assert_replies_with(
+        &SimpleCatalog::new(),
+        &as_read,
+        &read,
+        Error::bigquery_string,
+    );
 }
 
+// BigQuery refuses a view as a history TABLE argument, at the view's creation too, and
+// answers a pipe CALL over a view with an internal error.
 #[test]
-fn a_history_call_over_a_view_is_unported_in_a_query_and_a_stored_body() {
+fn a_history_call_over_a_view_is_unsupported() {
     let catalog = StubCatalog(RefusingView::default());
     for sql in [
         "SELECT a FROM APPENDS(TABLE v, NULL, NULL)",
@@ -182,11 +165,7 @@ fn a_history_call_over_a_view_is_unported_in_a_query_and_a_stored_body() {
         "FROM v |> CALL APPENDS(NULL, NULL) |> SELECT a",
         "CREATE VIEW w AS FROM v |> CALL APPENDS(NULL, NULL) |> SELECT a",
     ] {
-        let error = analyze(sql, &catalog).expect_err(
-            "real_bigquery, 2026-09-24: a TABLE argument naming a view is refused as \
-             `Change history are not supported on <project>:<dataset>.<view>`, at a view's \
-             creation too, and a pipe CALL over a view read answers an internal error",
-        );
-        assert!(error.is_unsupported(), "{sql}: {error:?}");
+        let error = rejected_against(&catalog, sql);
+        assert!(error.is_unsupported(), "for `{sql}`: {error:?}");
     }
 }
