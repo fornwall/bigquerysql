@@ -13,7 +13,11 @@ use crate::product::tables_before_analysis::string_literal_table_answers_first;
 use crate::resolved as r;
 use std::borrow::Cow;
 
+mod assert;
+mod grant;
 mod output;
+mod procedure_call;
+mod transaction;
 
 pub(crate) fn analyze(
     stmt: &ast::Statement,

@@ -1,4 +1,4 @@
-use super::{Analyzer, ExprContext, Scope};
+use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;

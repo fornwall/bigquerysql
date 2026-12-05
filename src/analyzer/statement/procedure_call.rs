@@ -1,4 +1,4 @@
-use super::{Analyzer, ExprContext, Scope};
+use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -7,12 +7,12 @@ const CALL_ARGUMENT_CLAUSE: &str = "CALL argument";
 
 impl Analyzer<'_> {
     pub(super) fn resolve_call(&mut self, ast: &ast::CallStatement) -> Result<r::Statement> {
-        let path = super::name_strs(&ast.name);
+        let path = crate::analyzer::name_strs(&ast.name);
         if let Some(procedure) = r::SystemProcedure::from_path(&path) {
             return self.resolve_system_call(ast, procedure);
         }
         let Some(procedure) =
-            super::catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
+            crate::analyzer::catalog_hit(self.catalog.find_procedure(&path), Some(ast.name.span))?
         else {
             return Err(Error::name_not_found(
                 Some(ast.name.span),
@@ -71,7 +71,7 @@ impl Analyzer<'_> {
         let signature = procedure.signature(ast.args.len());
         let mut argument_list = Vec::with_capacity(ast.args.len());
         for (written, parameter) in ast.args.iter().zip(&signature.arguments) {
-            if let Some(name) = super::functions::named::written_argument_name(written)
+            if let Some(name) = crate::analyzer::functions::named::written_argument_name(written)
                 && !name.name.eq_ignore_ascii_case(&parameter.name)
             {
                 return Err(Error::invalid_clause(
@@ -81,7 +81,7 @@ impl Analyzer<'_> {
             }
             let mut written = written.clone();
             if let ast::TvfArgumentValue::Expr(expr) = &mut written.value {
-                *expr = super::functions::named::named_argument_value(expr).clone();
+                *expr = crate::analyzer::functions::named::named_argument_value(expr).clone();
             }
             argument_list.push(self.resolve_call_argument(&written, parameter)?);
         }

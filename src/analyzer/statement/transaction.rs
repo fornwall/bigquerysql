@@ -1,4 +1,4 @@
-use super::Analyzer;
+use crate::analyzer::Analyzer;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;

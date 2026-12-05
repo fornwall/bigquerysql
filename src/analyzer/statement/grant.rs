@@ -1,5 +1,5 @@
-use super::ddl::identifier_vector;
-use super::{Analyzer, ExprContext, Scope};
+use crate::analyzer::ddl::identifier_vector;
+use crate::analyzer::{Analyzer, ExprContext, Scope};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::dcl::{self, DCL_OBJECT_TYPE_IS_REQUIRED, DclVerb};
@@ -65,7 +65,10 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(super) fn resolve_grantees(&mut self, list: &ast::GranteeList) -> Result<Vec<r::Expr>> {
+    pub(in crate::analyzer) fn resolve_grantees(
+        &mut self,
+        list: &ast::GranteeList,
+    ) -> Result<Vec<r::Expr>> {
         list.grantees
             .iter()
             .map(|grantee| self.resolve_grantee(grantee))
