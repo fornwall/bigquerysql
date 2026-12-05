@@ -260,6 +260,14 @@ impl Analyzer<'_> {
                 "Non-nested DELETE statement does not support WITH OFFSET",
             ));
         }
+        if let Some(using) = &stmt.using {
+            return Err(self.table_missing_from_the_statement().unwrap_or_else(|| {
+                Error::feature_not_enabled(
+                    Some(using.span),
+                    "DELETE with USING clause is not supported",
+                )
+            }));
+        }
         let Some(where_ast) = &stmt.where_expr else {
             return Err(Error::invalid_clause(
                 Some(stmt.span),
@@ -283,6 +291,16 @@ impl Analyzer<'_> {
             }),
             &access,
         ))
+    }
+
+    /// BigQuery parses a DELETE's USING clause but looks up every table the statement names
+    /// before it refuses the clause.
+    pub(super) fn table_missing_from_the_statement(&self) -> Option<Error> {
+        self.prefetch
+            .root
+            .into_iter()
+            .flat_map(|root| root.catalog_table_paths(&[]))
+            .find_map(|table| self.find_table(table.path).err())
     }
 
     pub(super) fn resolve_truncate(

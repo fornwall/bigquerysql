@@ -5,8 +5,7 @@
     python3 compliance/scripts/verify_syntax_with_bigquery.py /tmp/unasked.tsv
 
 Uses the parser verifier's probe, cache and CLI options. Only statement-root
-syntax errors and the DELETE USING gate are eligible; dry runs cannot provide
-resolved trees. src/analyzer/expectations.rs defines the export's scope.
+syntax errors are eligible; dry runs cannot provide resolved trees. src/analyzer/expectations.rs defines the export's scope.
 """
 
 import os
@@ -27,7 +26,7 @@ def main():
 
 HEADER = """\
 # What real BigQuery does with the analyzer corpus cases whose recording is a
-# SYNTAX ERROR or DELETE USING resolver gate, observed rather than inferred.
+# SYNTAX ERROR, observed rather than inferred.
 #
 # Every line is a dry-run reply; request-context prefixes identify the project
 # and observation date. Unprefixed rows use bigquerytest-503519. All use the
@@ -36,10 +35,8 @@ HEADER = """\
 # writes it.
 #
 # Scope, and it is narrow on purpose: a syntax error is raised before name
-# resolution and needs no sample-catalog table. DELETE USING has a resolver
-# gate in the upstream recording, but BigQuery rejects it during parsing. No
-# other recorded resolver error is eligible. `src/analyzer/expectations.rs`
-# carries the boundary.
+# resolution and needs no sample-catalog table. No recorded resolver error is
+# eligible. `src/analyzer/expectations.rs` carries the boundary.
 #
 # One entry per line, sorted, tab-separated:
 #

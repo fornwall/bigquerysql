@@ -660,8 +660,8 @@ fn evaluate_against_recording(
             assert!(
                 matches!(recorded, Expected::Error { line, .. }
                     if recording_allows_syntax_evidence(line)),
-                "an override may only displace a recorded SYNTAX ERROR or DELETE USING \
-                 resolver gate, and {} records something else",
+                "an override may only displace a recorded SYNTAX ERROR, and {} records \
+                 something else",
                 case.key(),
             );
             assert!(

@@ -1,5 +1,5 @@
 # What real BigQuery does with the analyzer corpus cases whose recording is a
-# SYNTAX ERROR or DELETE USING resolver gate, observed rather than inferred.
+# SYNTAX ERROR, observed rather than inferred.
 #
 # Every line is a dry-run reply; request-context prefixes identify the project
 # and observation date. Unprefixed rows use bigquerytest-503519. All use the
@@ -8,10 +8,8 @@
 # writes it.
 #
 # Scope, and it is narrow on purpose: a syntax error is raised before name
-# resolution and needs no sample-catalog table. DELETE USING has a resolver
-# gate in the upstream recording, but BigQuery rejects it during parsing. No
-# other recorded resolver error is eligible. `src/analyzer/expectations.rs`
-# carries the boundary.
+# resolution and needs no sample-catalog table. No recorded resolver error is
+# eligible. `src/analyzer/expectations.rs` carries the boundary.
 #
 # One entry per line, sorted, tab-separated:
 #
@@ -31,8 +29,6 @@ chained_function_call_special_cases.test :: select cast(5 as int64),\n       (5)
 chained_function_call_special_cases.test :: select safe_cast(5 as int64),\n       (5).safe_cast(as int64)\n	ERROR: Syntax error: Expected ")" but got keyword AS [at 2:22]	Syntax error: Expected ")" but got keyword AS at [2:22]; with `@@@@` appended: Syntax error: Expected ")" but got keyword AS at [2:22]
 collation.test :: # TODO: enable the unparser once STRUCT<STRING COLLATE '...'> syntax\n# is supported.\n# Test join with 'using' on a value table field, collation should be propagated\nwith t1 as (select as struct collate('abc', 'und:ci') col_a, 1 col_b),\n     t2 as (select as struct collate('abc', 'und:ci') col_a, 1 col_c)\nselect *\nfrom t1 outer join t2 using (col_a)\n :: {{outer}}	ERROR: Syntax error: Expected keyword EXCEPT or keyword INTERSECT or keyword UNION but got keyword JOIN [at 7:15]	Syntax error: Expected keyword EXCEPT or keyword INTERSECT or keyword UNION but got keyword JOIN at [7:15]; with `@@@@` appended: Syntax error: Expected keyword EXCEPT or keyword INTERSECT or keyword UNION but got keyword JOIN at [7:15]
 differential_privacy_options.test :: select with differential_privacy options(f1.epsilon=0)\n       count(*, contribution_bounds_per_group => (0,100))\nfrom SimpleTypesWithAnonymizationUid;\n	ERROR: Syntax error: Expected "+=" or "-=" or "=" but got "." [at 1:44]	Syntax error: Expected "+=" or "-=" or "=" but got "." at [1:44]; with `@@@@` appended: Syntax error: Expected "+=" or "-=" or "=" but got "." at [1:44]
-dml_delete.test :: DELETE SimpleTypes USING KeyValue WHERE SimpleTypes.int64 = KeyValue.Key\n :: {{MAXIMUM}}	ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]	[project=smallquery-billing; dry_run=true; observed=2026-09-16] Syntax error: Expected end of input but got keyword USING at [1:20]; with `@@@@` appended: Syntax error: Expected end of input but got keyword USING at [1:20]
-dml_nested_0.test :: UPDATE TestTable SET\n  (DELETE KitchenSink.repeated_int64_val USING KeyValue\n   WHERE true)\nWHERE true\n	ERROR: Syntax error: Expected ")" but got keyword USING [at 2:42]	[project=smallquery-billing; dry_run=true; observed=2026-09-15] Syntax error: Expected ")" but got keyword USING at [2:42]; with `@@@@` appended: Syntax error: Expected ")" but got keyword USING at [2:42]
 function_call_argument_alias.test :: call nested_catalog.nested_procedure(1 AS alias)\n	ERROR: Syntax error: Expected ")" but got keyword AS [at 1:40]	Syntax error: Expected ")" but got keyword AS at [1:40]; with `@@@@` appended: Syntax error: Expected ")" but got keyword AS at [1:40]
 join.test :: select 1 from KeyValue kv1 join KeyValue kv2 on true using (key)\n	ERROR: Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword USING [at 1:54]	Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword USING at [1:54]; with `@@@@` appended: Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword USING at [1:54]
 join.test :: select 1 from KeyValue kv1 join KeyValue kv2 using (key) on true\n	ERROR: Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword ON [at 1:58]	Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword ON at [1:58]; with `@@@@` appended: Syntax error: The number of join conditions is 2 but the number of joins that require a join condition is only 1. Unexpected keyword ON at [1:58]

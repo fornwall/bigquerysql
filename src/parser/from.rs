@@ -24,7 +24,7 @@ impl Parser<'_> {
         Ok(FromClause { table, span })
     }
 
-    fn parse_from_contents(&mut self) -> Result<TableExpr> {
+    pub(super) fn parse_from_contents(&mut self) -> Result<TableExpr> {
         self.reject_parameter_in_table_position()?;
         let first = self.parse_table_primary()?;
         let mut chain = JoinChain::new(first);

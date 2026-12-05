@@ -115,10 +115,10 @@ pub use ddl::{
 };
 pub use dml::{
     AssertRowsModified, ColumnList, ConflictAction, ConflictTarget, DeleteStatement,
-    InsertColumnItem, InsertColumnList, InsertMode, InsertSource, InsertStatement, InsertValuesRow,
-    InsertValuesRowList, OnConflictClause, ReturningClause, TemporalAt, TruncateStatement,
-    UpdateItem, UpdateItemList, UpdateItemValue, UpdateSetValue, UpdateStatement,
-    VersionAwareClause, WithOffset, WithTimestamp,
+    DeleteUsingClause, InsertColumnItem, InsertColumnList, InsertMode, InsertSource,
+    InsertStatement, InsertValuesRow, InsertValuesRowList, OnConflictClause, ReturningClause,
+    TemporalAt, TruncateStatement, UpdateItem, UpdateItemList, UpdateItemValue, UpdateSetValue,
+    UpdateStatement, VersionAwareClause, WithOffset, WithTimestamp,
 };
 pub use drop::{
     DropAllRowAccessPoliciesStatement, DropMode, DropObjectStatement,

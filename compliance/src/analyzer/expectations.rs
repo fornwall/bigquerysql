@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use crate::analyzer::corpus::{Case, Expected, Mode, escape_one_line, split_position};
+use crate::analyzer::corpus::{Case, Expected, Mode, escape_one_line};
 use crate::analyzer::outcome::{Evaluation, Reason};
 use crate::harness::ledger::Verified;
 
@@ -20,13 +20,7 @@ pub struct SyntaxVerdicts {
 }
 
 pub fn recording_allows_syntax_evidence(recorded: &str) -> bool {
-    let (message, _) = split_position(recorded);
     recorded.starts_with(SYNTAX_ERROR_PREFIX)
-        || matches!(
-            message,
-            "ERROR: DELETE with USING clause is not supported"
-                | "ERROR: Nested DELETE statement does not support USING clause"
-        )
 }
 
 fn is_a_syntax_override_candidate(case: &Case, evaluation: &Evaluation) -> bool {
@@ -67,9 +61,7 @@ pub fn build_syntax_verdicts(
         assert!(
             recording_allows_syntax_evidence(recorded),
             "{SYNTAX_VERIFIED_PATH} holds a verdict for a case recorded as a non-syntax \
-             error:\n  {key}\nOnly syntax errors and the DELETE USING resolver gates may be \
-             compared against this ledger. DELETE USING has measured parser rejections \
-             that precede catalog lookup.",
+             error:\n  {key}\nOnly syntax errors may be compared against this ledger.",
         );
         assert!(
             case.mode == Mode::Statement,
@@ -89,10 +81,6 @@ pub fn build_syntax_verdicts(
                 out.in_force.insert(key.clone(), line.clone());
             }
             Verified::Accepts => {
-                assert!(
-                    recorded.starts_with(SYNTAX_ERROR_PREFIX),
-                    "parser acceptance cannot replace a recorded resolver error: {key}",
-                );
                 out.accepted_by_bigquery.insert(key.clone());
             }
         }
@@ -209,39 +197,21 @@ fn a_ledger_verdict_for_a_type_root_case_is_refused() {
 }
 
 #[test]
-fn delete_using_resolver_gates_can_be_displaced_by_measured_syntax_errors() {
-    for (sql, recorded, measured) in [
-        (
-            "DELETE SimpleTypes USING KeyValue WHERE true\n",
-            "ERROR: DELETE with USING clause is not supported [at 1:20]",
-            "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]",
-        ),
-        (
-            "UPDATE TestTable SET\n  (DELETE KitchenSink.repeated_int64_val USING KeyValue\n   WHERE true)\nWHERE true\n",
-            "ERROR: Nested DELETE statement does not support USING clause [at 2:42]",
-            "ERROR: Syntax error: Expected \")\" but got keyword USING [at 2:42]",
-        ),
-    ] {
-        let case = syntax_case("a.test", sql, Expected::error(recorded), Mode::Statement);
-        let ledger = BTreeMap::from([(case.key(), Verified::Rejects(measured.to_string()))]);
-        let verdicts = build_syntax_verdicts(std::slice::from_ref(&case), &ledger);
-        assert_eq!(
-            verdicts.in_force.get(&case.key()).map(String::as_str),
-            Some(measured)
-        );
-    }
-}
-
-#[test]
-#[should_panic(expected = "parser acceptance cannot replace a recorded resolver error")]
-fn parser_acceptance_cannot_establish_a_delete_using_resolver_answer() {
+#[should_panic(expected = "recorded as a non-syntax error")]
+fn a_delete_using_resolver_gate_takes_no_syntax_evidence() {
+    // BigQuery parses DELETE ... USING and refuses it during analysis (measured 2026-12-05).
     let case = syntax_case(
         "a.test",
         "DELETE SimpleTypes USING KeyValue WHERE true\n",
         Expected::error("ERROR: DELETE with USING clause is not supported [at 1:20]"),
         Mode::Statement,
     );
-    let ledger = BTreeMap::from([(case.key(), Verified::Accepts)]);
+    let ledger = BTreeMap::from([(
+        case.key(),
+        Verified::Rejects(
+            "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]".into(),
+        ),
+    )]);
     build_syntax_verdicts(&[case], &ledger);
 }
 

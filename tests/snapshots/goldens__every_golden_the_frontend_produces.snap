@@ -19081,6 +19081,24 @@ TruncateStmt
   table_scan:
     TableScan(KeyValue) [] column_index_list=[]
 
+== analyze::dml::a_delete_using_clause_parses_and_is_refused_at_using :: DELETE FROM t USING t AS s WHERE TRUE
+ERROR: DELETE with USING clause is not supported [at 1:15]
+
+== analyze::dml::a_delete_using_clause_is_refused_ahead_of_its_where_clause :: DELETE FROM t USING t AS s WHERE undefined_fn()
+ERROR: DELETE with USING clause is not supported [at 1:15]
+
+== analyze::dml::a_delete_with_offset_is_refused_ahead_of_its_using_clause :: DELETE FROM t WITH OFFSET USING t AS s WHERE TRUE
+ERROR: Non-nested DELETE statement does not support WITH OFFSET [at 1:15]
+
+== analyze::dml::a_table_missing_from_a_delete_using_clause_answers_first :: DELETE FROM t USING no_such_table AS s WHERE TRUE
+ERROR: Table not found: no_such_table [at 1:21]
+
+== analyze::dml::a_string_literal_in_a_delete_using_clause_answers_first :: DELETE FROM t USING 'a.csv' WHERE true
+ERROR: String literal table references are not supported [at 1:21]
+
+== analyze::dml::a_nested_delete_using_clause_is_refused_at_using :: UPDATE nested SET (DELETE arr USING t WHERE TRUE) WHERE TRUE
+ERROR: Nested DELETE statement does not support USING clause [at 1:31]
+
 == analyze::dot_star_proto_enum::an_extension_names_its_message_in_parts_and_never_its_whole_name_as_one_identifier :: SELECT p.(`pkg.missing`) FROM protos
 ERROR: Extension `pkg.missing` not found for protocol buffer pkg.TestMessage [at 1:11]
 

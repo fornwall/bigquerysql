@@ -271,6 +271,7 @@ impl Parser<'_> {
             version_aware,
             with_offset,
         } = self.parse_dml_target()?;
+        let using = self.parse_at_reserved(kw!("using"), Self::parse_delete_using_clause)?;
         let where_expr = self.parse_where_expression()?;
         let assert_rows_modified = self.parse_assert_rows_modified()?;
         let returning = self.parse_returning_clause()?;
@@ -282,12 +283,20 @@ impl Parser<'_> {
             alias,
             version_aware,
             with_offset,
+            using,
             where_expr,
             assert_rows_modified,
             returning,
             span,
         }
         .into())
+    }
+
+    fn parse_delete_using_clause(&mut self) -> Result<DeleteUsingClause> {
+        let start = self.expect_reserved(kw!("using"))?;
+        let table = self.parse_from_contents()?;
+        let span = start.to(table.span());
+        Ok(DeleteUsingClause { table, span })
     }
 
     pub(super) fn parse_update_statement(&mut self) -> Result<Statement> {

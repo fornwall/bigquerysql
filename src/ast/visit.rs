@@ -229,7 +229,7 @@ visit_nodes! {
         CreatePropertyGraphStatement, CreatePropertyGraphTypeStatement, CreateSchemaStatement,
         CreateSequenceStatement, CreateSnapshotStatement, CreateSnapshotTableStatement,
         CreateTableFunctionStatement, CreateTableStatement, CreateViewStatement,
-        DefineTableStatement, DeleteStatement, DescribeStatement, Descriptor, DescriptorColumn,
+        DefineTableStatement, DeleteStatement, DeleteUsingClause, DescribeStatement, Descriptor, DescriptorColumn,
         DescriptorColumnList, DropAllRowAccessPoliciesStatement, DropEntityStatement,
         DropObjectStatement, DropPrivilegeRestrictionStatement, DropRowAccessPolicyStatement,
         DropStatement, ElseifClause, ElseifClauseList, ExceptionHandler, ExceptionHandlerList,

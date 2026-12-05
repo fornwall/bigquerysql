@@ -122,6 +122,14 @@ impl Analyzer<'_> {
         );
         match nested {
             NestedDml::Delete(stmt) => {
+                if let Some(using) = &stmt.using {
+                    return Err(self.table_missing_from_the_statement().unwrap_or_else(|| {
+                        Error::invalid_clause(
+                            Some(using.span),
+                            "Nested DELETE statement does not support USING clause",
+                        )
+                    }));
+                }
                 if let Some(offset) = &stmt.with_offset {
                     return Err(Error::analysis_of(
                         AnalysisKind::FeatureNotEnabled,

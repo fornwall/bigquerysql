@@ -3426,31 +3426,31 @@ differential_privacy.test :: select with differential_privacy sum(), from table;
 differential_privacy.test :: select with differential_privacy sum();\n	passing	
 differential_privacy.test :: select with sum(x);\n	passing	
 dml_delete.test :: @{a=b} delete from t1\n	passing	
-dml_delete.test :: DELETE FROM target USING source WHERE target.k = source.k\n	passing(override)	
+dml_delete.test :: DELETE FROM target USING source WHERE target.k = source.k\n	passing	
 dml_delete.test :: DELETE T  a\nWHERE a.x=1\n :: {{}}	passing	
 dml_delete.test :: DELETE T AS a\nWHERE a.x=1\n :: {{AS}}	passing	
-dml_delete.test :: DELETE target AS t USING source AS s WHERE t.k = s.k\n	passing(override)	
-dml_delete.test :: DELETE target USING (SELECT 1 AS a) WHERE target.k = a\n	passing(override)	
-dml_delete.test :: DELETE target USING WHERE target.k = 1\n	passing(override)	
-dml_delete.test :: DELETE target USING source WHERE target.k = source.k\n	passing(override)	
-dml_delete.test :: DELETE target USING source s WHERE target.k = s.k\n	passing(override)	
-dml_delete.test :: DELETE target USING source1 CROSS JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{CROSS JOIN,ON source1.k = source2.k}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 CROSS JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{CROSS JOIN,USING (k)}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 FULL JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{FULL JOIN,ON source1.k = source2.k}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 FULL JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{FULL JOIN,USING (k)}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{JOIN,ON source1.k = source2.k}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{JOIN,USING (k)}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 LEFT JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{LEFT JOIN,ON source1.k = source2.k}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 LEFT JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{LEFT JOIN,USING (k)}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 RIGHT JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{RIGHT JOIN,ON source1.k = source2.k}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 RIGHT JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{RIGHT JOIN,USING (k)}}	passing(override)	
-dml_delete.test :: DELETE target USING source1 USING source2 WHERE target.k = 1\n	passing(override)	
-dml_delete.test :: DELETE target USING source1, source2 WHERE target.k = source1.k AND source1.x = source2.x\n	passing(override)	
-dml_delete.test :: DELETE target USING tvf_key_value() AS tvf WHERE target.k = tvf.k\n	passing(override)	
-dml_delete.test :: DELETE target USING tvf_key_value() WHERE target.k = tvf_key_value.k\n	passing(override)	
-dml_delete.test :: DELETE target USING\n	passing(override)	
+dml_delete.test :: DELETE target AS t USING source AS s WHERE t.k = s.k\n	passing	
+dml_delete.test :: DELETE target USING (SELECT 1 AS a) WHERE target.k = a\n	passing	
+dml_delete.test :: DELETE target USING WHERE target.k = 1\n	passing	
+dml_delete.test :: DELETE target USING source WHERE target.k = source.k\n	passing	
+dml_delete.test :: DELETE target USING source s WHERE target.k = s.k\n	passing	
+dml_delete.test :: DELETE target USING source1 CROSS JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{CROSS JOIN,ON source1.k = source2.k}}	passing	
+dml_delete.test :: DELETE target USING source1 CROSS JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{CROSS JOIN,USING (k)}}	passing	
+dml_delete.test :: DELETE target USING source1 FULL JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{FULL JOIN,ON source1.k = source2.k}}	passing	
+dml_delete.test :: DELETE target USING source1 FULL JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{FULL JOIN,USING (k)}}	passing	
+dml_delete.test :: DELETE target USING source1 JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{JOIN,ON source1.k = source2.k}}	passing	
+dml_delete.test :: DELETE target USING source1 JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{JOIN,USING (k)}}	passing	
+dml_delete.test :: DELETE target USING source1 LEFT JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{LEFT JOIN,ON source1.k = source2.k}}	passing	
+dml_delete.test :: DELETE target USING source1 LEFT JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{LEFT JOIN,USING (k)}}	passing	
+dml_delete.test :: DELETE target USING source1 RIGHT JOIN source2 ON source1.k = source2.k WHERE target.k = source1.k\n :: {{RIGHT JOIN,ON source1.k = source2.k}}	passing	
+dml_delete.test :: DELETE target USING source1 RIGHT JOIN source2 USING (k) WHERE target.k = source1.k\n :: {{RIGHT JOIN,USING (k)}}	passing	
+dml_delete.test :: DELETE target USING source1 USING source2 WHERE target.k = 1\n	failing	wrong error message (position matches): got ERROR: Syntax error: Expected end of input but got keyword USING [at 1:29] (want ERROR: Syntax error: Expected keyword JOIN but got keyword USING [at 1:29])
+dml_delete.test :: DELETE target USING source1, source2 WHERE target.k = source1.k AND source1.x = source2.x\n	passing	
+dml_delete.test :: DELETE target USING tvf_key_value() AS tvf WHERE target.k = tvf.k\n	passing	
+dml_delete.test :: DELETE target USING tvf_key_value() WHERE target.k = tvf_key_value.k\n	passing	
+dml_delete.test :: DELETE target USING\n	passing	
 dml_delete.test :: DELETE target WHERE target.k = 1 USING source\n	passing	
-dml_delete.test :: DELETE target@{hint=1} USING source@{hint=2} WHERE target.k = source.k\n	passing(override)	
+dml_delete.test :: DELETE target@{hint=1} USING source@{hint=2} WHERE target.k = source.k\n	passing	
 dml_delete.test :: delete T with offset AS offset where true\n	passing	
 dml_delete.test :: delete T.(a.b).c where true\n	passing	
 dml_delete.test :: delete T.a[0].b where true\n	passing	
@@ -3722,7 +3722,7 @@ dml_update.test :: UPDATE T SET x = 1\nFROM (T1 JOIN T2) JOIN T3\nWHERE true\n	p
 dml_update.test :: UPDATE T\nSET x = T1.y\nFROM T1\nWHERE T.a = T1.b\n	passing	
 dml_update.test :: UPDATE T\nSET x = T2.c\nFROM T1 JOIN T2 ON T1.x = T2.y\nWHERE T.a < T1.b\n	passing	
 dml_update.test :: UPDATE T\nSET x = T2.c\nFROM T1, T2\nWHERE T.a < T1.b\n	passing	
-dml_update.test :: UPDATE TestTable SET\n  (DELETE KitchenSink.repeated_int64_val USING KeyValue\n   WHERE true)\nWHERE true\n	passing(override)	
+dml_update.test :: UPDATE TestTable SET\n  (DELETE KitchenSink.repeated_int64_val USING KeyValue\n   WHERE true)\nWHERE true\n	passing	
 dml_update.test :: UPDATE TestTable SET\n  KitchenSink.int32_val = 1,\n  (INSERT  KitchenSink.repeated_int64_val\n   VALUES (1), (1 + 2), ((select 1))\n   ASSERT_ROWS_MODIFIED 1)\nWHERE true\nASSERT_ROWS_MODIFIED 1\n :: {{}}	passing	
 dml_update.test :: UPDATE TestTable SET\n  KitchenSink.int32_val = 1,\n  (INSERT OR IGNORE KitchenSink.repeated_int64_val\n   VALUES (1), (1 + 2), ((select 1))\n   ASSERT_ROWS_MODIFIED 1)\nWHERE true\nASSERT_ROWS_MODIFIED 1\n :: {{OR IGNORE}}	passing	
 dml_update.test :: UPDATE TestTable SET\n  KitchenSink.int32_val = 1,\n  (INSERT OR REPLACE KitchenSink.repeated_int64_val\n   VALUES (1), (1 + 2), ((select 1))\n   ASSERT_ROWS_MODIFIED 1)\nWHERE true\nASSERT_ROWS_MODIFIED 1\n :: {{OR REPLACE}}	passing	
@@ -8664,7 +8664,7 @@ string_literal_errors.test :: select\nrb '''a'''\n :: {{rb '''a'''}}	passing
 string_literal_errors.test :: select\nrb 'a'\n :: {{rb 'a'}}	passing	
 string_literal_table_references.test :: CALL proc(TABLE 'a.csv')\n	passing(override)	
 string_literal_table_references.test :: DELETE FROM 'a.csv' WHERE true\n :: {{DELETE FROM 'a.csv' WHERE true}}	passing	
-string_literal_table_references.test :: DELETE FROM t USING 'a.csv' WHERE true\n :: {{DELETE FROM t USING 'a.csv' WHERE true}}	failing	diverges from real BigQuery: got ERROR: Syntax error: Expected end of input but got keyword USING [at 1:15] (want DIVERGES(bigquery: accepts this input): ERROR: Syntax error: Expected end of input but…
+string_literal_table_references.test :: DELETE FROM t USING 'a.csv' WHERE true\n :: {{DELETE FROM t USING 'a.csv' WHERE true}}	passing	
 string_literal_table_references.test :: DELETE t WHERE true THEN RETURN (TABLE 'a.csv')\n	passing(override)	
 string_literal_table_references.test :: DESCRIBE 'a.csv'\n	passing	
 string_literal_table_references.test :: DROP TABLE 'a.csv'\n :: {{DROP TABLE 'a.csv'}}	passing	

@@ -481,11 +481,6 @@ pub fn needs_override(case: &Case) -> Option<OverrideReason> {
         ));
     }
 
-    if records_a_delete_using_clause(case) {
-        return Some(OverrideReason::GrammarNewerThanTheService(
-            "the DELETE USING clause",
-        ));
-    }
     if let Some(Expected::Tree(tree)) = &case.expected
         && records_table_argument_partition(tree)
     {
@@ -515,25 +510,6 @@ fn records_table_argument_partition(tree: &str) -> bool {
         }
     }
     false
-}
-
-fn records_a_delete_using_clause(case: &Case) -> bool {
-    match &case.expected {
-        Some(Expected::Tree(dump)) => dump
-            .lines()
-            .any(|line| line.trim_start().starts_with("DeleteUsingClause ")),
-        Some(Expected::Error { .. }) => {
-            let sql = case.sql.trim_start();
-            if !word_at(sql, 0, "delete") {
-                return false;
-            }
-            let before_where = (0..sql.len())
-                .find(|&at| word_at(sql, at, "where"))
-                .map_or(sql, |at| &sql[..at]);
-            uses_word(before_where, "using")
-        }
-        None => false,
-    }
 }
 
 #[cfg(test)]

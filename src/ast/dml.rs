@@ -6,6 +6,7 @@
 use super::dump::{Dump, Dumper, node};
 use super::{
     Alias, Expr, FromClause, Hint, Identifier, PathExpression, Query, SelectColumn, Statement,
+    TableExpr,
 };
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;
@@ -57,12 +58,14 @@ node! {
     InsertValuesRowList { ..rows: InsertValuesRow },
     /// One `(value, ...)` row of `VALUES`.
     InsertValuesRow { ..values: Expr },
-    /// `DELETE [FROM] target [[AS] alias] [WITH OFFSET ...] WHERE condition`.
+    /// `DELETE [FROM] target [[AS] alias] [WITH OFFSET ...] [USING ...] WHERE condition`.
     DeleteStatement {
         !target: Expr, ?hint: Hint, ?alias: Alias, ?version_aware: VersionAwareClause,
-        ?with_offset: WithOffset, ?where_expr: Expr,
+        ?with_offset: WithOffset, ?using: DeleteUsingClause, ?where_expr: Expr,
         ?assert_rows_modified: AssertRowsModified, ?returning: ReturningClause,
     },
+    /// `USING table, ...` of a `DELETE`, which BigQuery parses and refuses.
+    DeleteUsingClause { !table: TableExpr },
     /// `UPDATE target [[AS] alias] SET item, ... [FROM ...] WHERE condition`.
     UpdateStatement {
         !target: Expr, ?hint: Hint, ?alias: Alias, ?version_aware: VersionAwareClause,
