@@ -1,3 +1,8 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's resolved AST"
+)]
+
 use super::*;
 use crate::Span;
 use crate::function::ArgumentCardinality;
@@ -5,6 +10,10 @@ use crate::labelled_enum::labelled_enum;
 use crate::types::{Collation, DateTimestampPart, Type};
 use std::sync::Arc;
 
+/// Links a `FLOAT64` literal to its spelling in the analyzed SQL, so a later
+/// coercion to `NUMERIC` can use the written digits.
+///
+/// The default links no spelling. All ids compare equal.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FloatLiteralId(u32);
 
@@ -26,10 +35,13 @@ impl PartialEq for FloatLiteralId {
 
 impl Eq for FloatLiteralId {}
 
+/// One parameter of the signature a call matched.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SignatureArgument {
+    /// The parameter's concrete type; `None` when the call left it untyped.
     pub ty: Option<Type>,
     pub cardinality: ArgumentCardinality,
+    /// How many of the call's arguments this parameter matched.
     pub occurrences: usize,
     name: SignatureArgumentName,
 }
@@ -75,14 +87,17 @@ impl SignatureArgument {
         }
     }
 
+    /// A required parameter that matched one argument.
     pub fn required(ty: Type) -> SignatureArgument {
         SignatureArgument::typed(ty, ArgumentCardinality::Required, 1)
     }
 
+    /// A repeated parameter that matched `occurrences` arguments.
     pub fn repeated(ty: Type, occurrences: usize) -> SignatureArgument {
         SignatureArgument::typed(ty, ArgumentCardinality::Repeated, occurrences)
     }
 
+    /// An optional parameter that matched `occurrences` (zero or one) arguments.
     pub fn optional(ty: Type, occurrences: usize) -> SignatureArgument {
         SignatureArgument::typed(ty, ArgumentCardinality::Optional, occurrences)
     }
@@ -96,6 +111,7 @@ impl SignatureArgument {
         }
     }
 
+    /// Sets or clears the parameter's name.
     #[must_use]
     pub fn named(self, name: Option<&'static str>) -> SignatureArgument {
         SignatureArgument {
@@ -107,6 +123,7 @@ impl SignatureArgument {
         }
     }
 
+    /// Sets or clears the parameter's name from an owned string.
     #[must_use]
     pub fn named_owned(self, name: Option<String>) -> SignatureArgument {
         SignatureArgument {
@@ -115,19 +132,24 @@ impl SignatureArgument {
         }
     }
 
+    /// The parameter's name, if the signature names it.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
 
+    /// Whether the parameter has a concrete type.
     pub fn has_a_concrete_type(&self) -> bool {
         self.ty.is_some()
     }
 
+    /// Whether the parameter matched no argument of the call.
     pub fn supplies_no_argument(&self) -> bool {
         self.occurrences == 0
     }
 }
 
+/// The signature a function call matched, stored compactly when each parameter
+/// is required, unnamed and typed exactly as its argument.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallSignature(CallSignatureRepr);
 
@@ -152,10 +174,12 @@ impl CallSignature {
         CallSignature(CallSignatureRepr::Concrete(arguments.into()))
     }
 
+    /// The signature with one required parameter per argument, typed as the argument.
     pub fn each_argument_required() -> CallSignature {
         CallSignature(CallSignatureRepr::EachArgumentRequired)
     }
 
+    /// The signature's parameters, given the call's arguments.
     pub fn arguments(&self, args: &[Expr]) -> Vec<SignatureArgument> {
         match &self.0 {
             CallSignatureRepr::EachArgumentRequired => args
@@ -171,20 +195,25 @@ impl CallSignature {
     }
 }
 
+/// An ordering key's `NULLS FIRST` or `NULLS LAST`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NullOrderMode {
+    /// Neither was written.
     Unspecified,
     NullsFirst,
     NullsLast,
 }
 
+/// Whether a call returns `NULL` instead of raising an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ErrorMode {
     #[default]
     DefaultErrorMode,
+    /// The call was written with the `SAFE.` prefix.
     SafeErrorMode,
 }
 
+/// The collation a call operates under and the collation of its result.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct OperationCollation(Option<Box<CallCollation>>);
 
@@ -199,6 +228,7 @@ impl OperationCollation {
         Self(None)
     }
 
+    /// A call operating under `collation`, with an uncollated result.
     pub fn one(collation: Collation) -> Self {
         Self(Some(Box::new(CallCollation {
             operation: Some(collation),
@@ -206,6 +236,7 @@ impl OperationCollation {
         })))
     }
 
+    /// Replaces the result collation.
     #[must_use]
     pub fn with_result(mut self, collation: Collation) -> Self {
         if collation.is_specified() {
@@ -226,25 +257,31 @@ impl OperationCollation {
         self
     }
 
+    /// The collation of the call's result.
     pub fn result(&self) -> &Collation {
         self.0
             .as_deref()
             .map_or(&Collation::Unspecified, |state| &state.result)
     }
 
+    /// The collation the call compares or matches strings under, if any.
     pub fn operation(&self) -> Option<&Collation> {
         self.0.as_deref().and_then(|state| state.operation.as_ref())
     }
 }
 
+/// A resolved scalar expression; [`ty`](Expr::ty) gives its type.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
+    /// A constant; `has_explicit_type` marks a type that coercion must keep, as
+    /// for `DATE '2024-01-01'` or a folded cast, unlike a bare literal such as `1`.
     Literal {
         value: Value,
         ty: Type,
         has_explicit_type: bool,
         float_literal_id: FloatLiteralId,
     },
+    /// A column read; `is_correlated` marks a column of an enclosing query.
     ColumnRef {
         column: ResolvedColumn,
         is_correlated: bool,
@@ -254,12 +291,14 @@ pub enum Expr {
         name: Arc<str>,
         ty: Type,
     },
+    /// A read of a routine's argument, by name, inside the routine's body.
     ArgumentRef {
         name: String,
         ty: Type,
         argument_kind: ArgumentKind,
         parse_location: Option<Span>,
     },
+    /// A scalar function or operator call.
     FunctionCall {
         hint_list: Vec<ResolvedOption>,
         function: crate::Function,
@@ -273,19 +312,23 @@ pub enum Expr {
     AggregateFunctionCall(Box<AggregateCall>),
     ArrayAggregate(Box<ArrayAggregate>),
     AnalyticFunctionCall(Box<AnalyticCall>),
+    /// A query parameter (`@name` or `?`).
     Parameter {
         binding: ParameterBinding,
         ty: Type,
         declaration: ParameterDeclaration,
     },
+    /// A named constant from the catalog.
     Constant {
         constant: Arc<dyn crate::catalog::Constant>,
         ty: Type,
     },
+    /// A read of a system variable such as `@@time_zone`.
     SystemVariable {
         name_path: &'static [&'static str],
         ty: Type,
     },
+    /// `CAST`, `SAFE_CAST` (`return_null_on_error`) or a coercion the analyzer inserted.
     Cast {
         expr: Box<Expr>,
         ty: Type,
@@ -293,27 +336,33 @@ pub enum Expr {
         return_null_on_error: bool,
         format: Option<Box<CastFormat>>,
     },
+    /// A struct value built from one expression per field.
     MakeStruct {
         fields: Vec<Expr>,
         ty: Type,
     },
+    /// A protocol buffer value built from field values.
     MakeProto {
         fields: Vec<MakeProtoField>,
         ty: Type,
     },
     SubqueryExpr(Box<SubqueryExpr>),
+    /// A struct field read; `field_expr_is_positional` marks access by position
+    /// rather than by name.
     GetStructField {
         expr: Box<Expr>,
         field_idx: usize,
         ty: Type,
         field_expr_is_positional: bool,
     },
+    /// A protocol buffer field read; `get_has_bit` asks whether the field is set.
     GetProtoField {
         expr: Box<Expr>,
         field: crate::types::ProtoField,
         get_has_bit: bool,
         ty: Type,
     },
+    /// A JSON member read with field access syntax, such as `json_col.name`.
     GetJsonField {
         expr: Box<Expr>,
         field_name: String,
@@ -323,6 +372,8 @@ pub enum Expr {
     GraphGetElementProperty(Box<GraphGetElementProperty>),
 }
 
+/// The `WITH(name AS value, ..., result)` expression: computed columns visible
+/// to later assignments and to the result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WithExpr {
     pub assignment_list: Vec<ComputedColumn>,
@@ -330,6 +381,7 @@ pub struct WithExpr {
     pub ty: Type,
 }
 
+/// An aggregate function call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregateCall {
     pub hint_list: Vec<ResolvedOption>,
@@ -340,15 +392,18 @@ pub struct AggregateCall {
     pub distinct: bool,
     pub null_handling: NullHandlingModifier,
     pub where_expr: Option<Box<Expr>>,
+    /// The `HAVING MAX` or `HAVING MIN` modifier.
     pub having_modifier: Option<Box<AggregateHavingModifier>>,
     pub order_by_item_list: Box<[OrderByItem]>,
     pub limit: Option<Box<Expr>>,
+    /// The `GROUP BY` of a multi-level aggregate call.
     pub multi_level: Option<Box<AggregateGrouping>>,
     pub ty: Type,
     pub error_mode: ErrorMode,
     pub signature: CallSignature,
 }
 
+/// The grouping inside a multi-level aggregate call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregateGrouping {
     pub group_by_list: Vec<ComputedColumn>,
@@ -357,6 +412,7 @@ pub struct AggregateGrouping {
     pub having_expr: Option<Box<Expr>>,
 }
 
+/// A window function call; [`AnalyticScan`] computes it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticCall {
     pub hint_list: Vec<ResolvedOption>,
@@ -373,10 +429,13 @@ pub struct AnalyticCall {
     pub signature: CallSignature,
 }
 
+/// Which of a builtin function's names a call was written with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WrittenAlias {
+    /// The function's own name.
     #[default]
     Canonical,
+    /// The alias at this index of the function's registered aliases.
     Alias(u8),
 }
 
@@ -395,74 +454,100 @@ impl WrittenAlias {
     }
 }
 
+/// One field value of a [`Expr::MakeProto`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct MakeProtoField {
     pub field: crate::types::ProtoField,
     pub expr: Expr,
 }
 
+/// The `FORMAT` clause of a `CAST`, with its optional `AT TIME ZONE`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CastFormat {
     pub format: Expr,
     pub time_zone: Option<Expr>,
 }
 
+/// An aggregate's `HAVING MAX expr` or `HAVING MIN expr`: only rows where
+/// `expr` reaches its maximum or minimum are aggregated.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregateHavingModifier {
     pub kind: AggregateHavingModifierKind,
     pub expr: Expr,
 }
 
+/// `MAX` or `MIN` of an [`AggregateHavingModifier`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AggregateHavingModifierKind {
     Max,
     Min,
 }
 
+/// An aggregate applied to the elements of one array value, such as a
+/// horizontal aggregation like `SUM(array_column.field)`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArrayAggregate {
     pub array: Expr,
+    /// The column holding the current element inside `aggregate`.
     pub element_column: ResolvedColumn,
+    /// Columns computed from each element before aggregation.
     pub pre_aggregate_computed_column_list: Vec<ComputedColumn>,
     pub aggregate: Expr,
 }
 
+/// A subquery used as an expression.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubqueryExpr {
     pub hint_list: Vec<ResolvedOption>,
     pub subquery_type: SubqueryType,
+    /// The columns of enclosing queries the subquery reads.
     pub parameter_list: Vec<KeyColumnRef>,
+    /// The left operand of `expr IN (subquery)`.
     pub in_expr: Option<Box<Expr>>,
+    /// The collation `IN` compares under.
     pub in_collation: Collation,
     pub subquery: Box<Scan>,
     pub ty: Type,
 }
 
 labelled_enum! {
+    /// How a [`SubqueryExpr`] turns its rows into a value.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SubqueryType {
+        /// `(SELECT ...)`: the single value of at most one row.
         Scalar => "SCALAR",
+        /// `ARRAY(SELECT ...)`.
         Array => "ARRAY",
+        /// `EXISTS(SELECT ...)`.
         Exists => "EXISTS",
+        /// `expr IN (SELECT ...)`.
         In => "IN",
     }
     pub fn label(self) -> &'static str;
 }
 
+/// How a query parameter is referenced.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ParameterBinding {
+    /// `@name`.
     Name(String),
+    /// The 1-based position of a `?` placeholder.
     Position(u32),
 }
 
+/// Where a query parameter's type came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParameterDeclaration {
+    /// The analysis options declared it.
     Declared,
+    /// Undeclared, and no context determined its type.
     UndeclaredUntyped(crate::Span),
+    /// Undeclared, with a type inferred from where it is used.
     UndeclaredInferred(crate::Span),
 }
 
 impl ParameterDeclaration {
+    /// Where an undeclared parameter was written.
     pub fn span(self) -> Option<crate::Span> {
         match self {
             ParameterDeclaration::Declared => None,
@@ -471,12 +556,14 @@ impl ParameterDeclaration {
         }
     }
 
+    /// Whether the parameter is undeclared and no context inferred its type.
     pub fn is_untyped(self) -> bool {
         matches!(self, ParameterDeclaration::UndeclaredUntyped(_))
     }
 }
 
 impl Expr {
+    /// The user-defined function this expression calls, if it is such a call.
     pub fn user_defined_function(&self) -> Option<&std::sync::Arc<dyn crate::UserDefinedFunction>> {
         match self.call()?.0 {
             crate::Function::UserDefined(function) => Some(function),
@@ -524,6 +611,7 @@ impl Expr {
         )
     }
 
+    /// The expression's type.
     pub fn ty(&self) -> &Type {
         match self {
             Expr::Literal { ty, .. } => ty,
@@ -548,6 +636,8 @@ impl Expr {
         }
     }
 
+    /// The collation of the value the expression produces; struct and array
+    /// values carry one per field or element.
     pub fn value_collation(&self) -> Collation {
         match self {
             Expr::ColumnRef { column, .. } => column.collation.clone(),
@@ -599,6 +689,7 @@ impl Expr {
         }
     }
 
+    /// The aggregate call this expression is, if it is one.
     pub fn as_aggregate_call(&self) -> Option<&AggregateCall> {
         match self {
             Expr::AggregateFunctionCall(call) => Some(call),
@@ -606,6 +697,7 @@ impl Expr {
         }
     }
 
+    /// The window function call this expression is, if it is one.
     pub fn as_analytic_call(&self) -> Option<&AnalyticCall> {
         match self {
             Expr::AnalyticFunctionCall(call) => Some(call),
@@ -613,6 +705,7 @@ impl Expr {
         }
     }
 
+    /// The signature a function, aggregate or window call matched.
     pub fn signature(&self) -> Option<&CallSignature> {
         Some(self.call()?.1)
     }
@@ -647,27 +740,51 @@ impl Expr {
     }
 }
 
+/// A constant value of a [`Expr::Literal`] or an evaluated option.
+///
+/// The variant does not determine the SQL type; the expression's
+/// [`Type`] does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
+    /// Any integer type.
     Int64(i64),
+    /// `FLOAT64` or `FLOAT32`.
     Float64(f64),
+    /// A `NUMERIC` or `BIGNUMERIC` value as decimal text.
     Decimal(String),
     Bool(bool),
     String(String),
+    /// `BYTES`, or a serialized protocol buffer.
     Bytes(Vec<u8>),
     Null,
     Array(Vec<Value>),
+    /// One value per struct field, in field order.
     Struct(Vec<Value>),
+    /// Days since 1970-01-01.
     Date(i32),
+    /// Picoseconds since 1970-01-01 00:00:00 UTC.
     Timestamp(i128),
+    /// Nanoseconds since midnight.
     Time(u64),
-    Datetime { days: i32, nanos: u64 },
+    /// Days since 1970-01-01 and nanoseconds since midnight.
+    Datetime {
+        days: i32,
+        nanos: u64,
+    },
+    /// JSON text.
     Json(String),
     Geography(crate::encoding::geography::Geography),
-    Interval { months: i64, days: i64, nanos: i128 },
+    Interval {
+        months: i64,
+        days: i64,
+        nanos: i128,
+    },
     Range(crate::encoding::range::RangeValue),
+    /// A date or time part argument such as `DAY` in `DATE_TRUNC(d, DAY)`.
     DatePart(DateTimestampPart),
+    /// The mode argument of `NORMALIZE`.
     NormalizeMode(crate::types::NormalizeMode),
+    /// The number of an enum value.
     Enum(i32),
 }
 

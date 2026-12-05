@@ -1,3 +1,8 @@
+#![allow(
+    missing_docs,
+    reason = "fields and variants are named after GoogleSQL's resolved AST"
+)]
+
 use super::visit::NodeMut;
 use super::*;
 use crate::Span;
@@ -6,6 +11,8 @@ use crate::labelled_enum::labelled_enum;
 use crate::types::Collation;
 use std::sync::Arc;
 
+/// A read of a table-valued function's relation argument, by name, inside the
+/// function's SQL body.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RelationArgumentScan {
     pub hint_list: Vec<ResolvedOption>,
@@ -14,8 +21,11 @@ pub struct RelationArgumentScan {
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// A relational operator in a resolved query; each produces the columns its
+/// [`column_list`](Scan::column_list) names.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scan {
+    /// One row with no columns, the input of a `SELECT` without `FROM`.
     SingleRow,
     Table(Box<TableScan>),
     RelationArgument(RelationArgumentScan),
@@ -81,6 +91,7 @@ fn detach_scans<'a, 'b>(
 }
 
 labelled_enum! {
+    /// The unit of a `TABLESAMPLE` size.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SampleUnit {
         Rows => "ROWS",
@@ -89,30 +100,43 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
+/// `UNNEST` of one or more arrays, optionally joined to the rows of an input scan.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArrayScan {
     pub hint_list: Vec<ResolvedOption>,
+    /// The scan each row of which is joined with its unnested arrays; `None`
+    /// for an `UNNEST` that starts a `FROM` clause.
     pub input: Option<ScanSpine>,
     pub array_expr_list: Vec<Expr>,
+    /// One column per array, holding the current element.
     pub element_column_list: Vec<ResolvedColumn>,
+    /// The `WITH OFFSET` column.
     pub array_offset_column: Option<ResolvedColumn>,
+    /// The `ON` condition of a join to the unnested arrays.
     pub join_expr: Option<Expr>,
+    /// Whether input rows whose arrays are empty or `NULL` survive, as in `LEFT JOIN UNNEST`.
     pub is_outer: bool,
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// `TABLESAMPLE` over an input scan.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SampleScan {
     pub input_scan: ScanSpine,
+    /// The sampling method as written, such as `SYSTEM`.
     pub method: String,
     pub size: Expr,
     pub unit: SampleUnit,
+    /// The `REPEATABLE(...)` seed.
     pub repeatable_argument: Option<Expr>,
+    /// The `WITH WEIGHT` column.
     pub weight_column: Option<ResolvedColumn>,
     pub partition_by_list: Vec<Expr>,
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// The rows of an input scan for which a predicate is true: `WHERE`, `HAVING`
+/// and `QUALIFY`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FilterScan {
     pub input: ScanSpine,
@@ -120,19 +144,27 @@ pub struct FilterScan {
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// A read of a catalog table.
+///
+/// Equality compares the table by identity (`Arc::ptr_eq`).
 #[derive(Debug, Clone)]
 pub struct TableScan {
     pub hint_list: Vec<ResolvedOption>,
     pub table: Arc<dyn Table>,
+    /// The table path as written in the statement, rendered as SQL.
     pub written_path: Box<str>,
+    /// The `FOR SYSTEM_TIME AS OF` timestamp.
     pub for_system_time_expr: Option<Box<Expr>>,
     pub alias: Option<String>,
     pub column_list: Vec<ResolvedColumn>,
+    /// For each entry of `column_list`, the index of its column in
+    /// [`Table::columns`].
     pub column_index_list: Vec<usize>,
     pub node_source: Option<NodeSource>,
 }
 
 impl TableScan {
+    /// The catalog column behind the `i`th entry of `column_list`.
     pub fn catalog_column(&self, i: usize) -> Option<&Column> {
         self.table.columns().get(*self.column_index_list.get(i)?)
     }
@@ -171,13 +203,16 @@ impl PartialEq for TableScan {
     }
 }
 
+/// A join of two scans; a comma or `CROSS JOIN` is an inner join without a condition.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JoinScan {
     pub hint_list: Vec<ResolvedOption>,
     pub left: ScanSpine,
     pub right: Box<Scan>,
     pub join_type: JoinType,
+    /// The `ON` condition, or the equalities a `USING` clause implies.
     pub join_expr: Option<Expr>,
+    /// Whether the join was written with `USING`.
     pub has_using: bool,
     pub column_list: SharedColumns,
 }
@@ -189,6 +224,7 @@ impl Drop for JoinScan {
 }
 
 labelled_enum! {
+    /// The kind of a [`JoinScan`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum JoinType {
         Inner => "INNER",
@@ -199,41 +235,52 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
+/// Computes new columns from each input row; `column_list` selects which input
+/// and computed columns it outputs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: ScanSpine,
     pub exprs: Vec<ComputedColumn>,
     pub column_list: Vec<ResolvedColumn>,
+    /// Whether the output preserves an order its input established.
     pub is_ordered: bool,
     pub node_source: Option<NodeSource>,
 }
 
 labelled_enum! {
+    /// Marks a scan the analyzer synthesized for a construct with no scan of its own.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum NodeSource {
+        /// Reorders or pads a set operation input for `CORRESPONDING`.
         SetOperationCorresponding => "resolver_set_operation_corresponding",
+        /// Reads the table or table-valued function a `TABLE` clause names.
         TableClause => "table_clause",
     }
     pub fn label(self) -> &'static str;
 }
 
+/// A column defined by an expression.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComputedColumn {
     pub column: ResolvedColumn,
     pub expr: Expr,
 }
 
+/// The grouping and aggregation shared by the aggregate scans.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregateBase {
     pub group_by_list: Vec<ComputedColumn>,
     pub aggregate_list: Vec<ComputedColumn>,
+    /// The grouping sets of `ROLLUP`, `CUBE` or `GROUPING SETS`; empty for a plain `GROUP BY`.
     pub grouping_set_list: Vec<GroupingSet>,
+    /// The `GROUPING(...)` calls in the query.
     pub grouping_call_list: Vec<GroupingCall>,
     pub column_list: Vec<ResolvedColumn>,
 }
 
 impl AggregateBase {
+    /// The collation of each grouping key, or nothing when no key has one.
     pub fn key_collations(&self) -> impl ExactSizeIterator<Item = &Collation> {
         collations_unless_all_unspecified(&self.group_by_list, |key| &key.column.collation)
     }
@@ -251,6 +298,7 @@ fn collations_unless_all_unspecified<T>(
     keys.iter().map(collation)
 }
 
+/// Aggregation for `GROUP BY`, or for aggregate functions without one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregateScan {
     pub hint_list: Vec<ResolvedOption>,
@@ -258,25 +306,31 @@ pub struct AggregateScan {
     pub base: AggregateBase,
 }
 
+/// Aggregation under `SELECT WITH DIFFERENTIAL_PRIVACY`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DifferentialPrivacyAggregateScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: Box<Scan>,
     pub base: AggregateBase,
+    /// The `OPTIONS(...)` of the `WITH DIFFERENTIAL_PRIVACY` clause.
     pub option_list: Vec<ResolvedOption>,
 }
 
+/// Aggregation under `SELECT WITH AGGREGATION_THRESHOLD`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregationThresholdAggregateScan {
     pub hint_list: Vec<ResolvedOption>,
     pub input: Box<Scan>,
     pub base: AggregateBase,
+    /// The `OPTIONS(...)` of the `WITH AGGREGATION_THRESHOLD` clause.
     pub option_list: Vec<ResolvedOption>,
 }
 
+/// `PIVOT`: one output column per pair of pivot expression and `IN` value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotScan {
     pub input: ScanSpine,
+    /// The input columns not referenced by the pivot, which group the output rows.
     pub group_by_list: Vec<ComputedColumn>,
     pub pivot_expr_list: Vec<PivotExpr>,
     pub for_expr: PivotForExpr,
@@ -285,66 +339,85 @@ pub struct PivotScan {
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// An aggregate expression of a `PIVOT` clause.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotExpr {
     pub expr: Expr,
     pub parse_location: Span,
 }
 
+/// The `FOR` expression of a `PIVOT` clause, compared with each `IN` value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotForExpr {
     pub expr: Expr,
     pub parse_location: Span,
 }
 
+/// A value of a `PIVOT` clause's `IN` list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotValueExpr {
     pub expr: Expr,
+    /// Whether the value is an unaliased literal, whose text names its output columns.
     pub preserve_in_literal_remover: bool,
 }
 
+/// An output column of a [`PivotScan`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct PivotColumn {
     pub column: ResolvedColumn,
+    /// The index of its expression in `pivot_expr_list`.
     pub pivot_expr_index: usize,
+    /// The index of its value in `pivot_value_list`.
     pub pivot_value_index: usize,
 }
 
+/// `UNPIVOT`: one output row per input row and column group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnpivotScan {
     pub input: ScanSpine,
+    /// The columns holding each unpivoted group's values.
     pub value_column_list: Vec<ResolvedColumn>,
+    /// The column naming which group a row came from.
     pub label_column: ResolvedColumn,
+    /// The label of each group in `unpivot_arg_list`.
     pub label_list: Vec<Expr>,
     pub unpivot_arg_list: Vec<UnpivotArg>,
+    /// The input columns passed through unchanged.
     pub projected_input_column_list: Vec<ComputedColumn>,
+    /// Whether rows whose values are all `NULL` are kept (`INCLUDE NULLS`).
     pub include_nulls: bool,
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// One column group of an `UNPIVOT` clause's `IN` list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnpivotArg {
     pub column_list: Vec<Expr>,
 }
 
+/// A `GROUPING(...)` call over a grouping key.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupingCall {
     pub group_by_column: ResolvedColumn,
     pub output_column: ResolvedColumn,
 }
 
+/// One item of `GROUPING SETS`, or a `ROLLUP` or `CUBE` that expands into several.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GroupingSet {
+    /// One grouping set, given by references to grouping key columns.
     Set(Vec<Expr>),
     Rollup(Vec<GroupingSetMultiColumn>),
     Cube(Vec<GroupingSetMultiColumn>),
 }
 
+/// An item of `ROLLUP` or `CUBE`: one key column or a parenthesized group of them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupingSetMultiColumn {
     pub column_list: Vec<Expr>,
 }
 
+/// Computes window function calls over its input rows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticScan {
     pub input: ScanSpine,
@@ -352,6 +425,7 @@ pub struct AnalyticScan {
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// Window function calls that share a partitioning and ordering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticFunctionGroup {
     pub partition_by: Option<WindowPartitioning>,
@@ -359,6 +433,7 @@ pub struct AnalyticFunctionGroup {
     pub analytic_function_list: Vec<ComputedColumn>,
 }
 
+/// `MATCH_RECOGNIZE`: row pattern matching over an input scan.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchRecognizeScan {
     pub input: ScanSpine,
@@ -374,27 +449,36 @@ pub struct MatchRecognizeScan {
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// A `DEFINE` entry of `MATCH_RECOGNIZE`: a pattern variable and its predicate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchRecognizeVariableDefinition {
     pub name: String,
     pub predicate: Expr,
 }
 
+/// `MATCH_RECOGNIZE` measures aggregated over the rows of one pattern variable,
+/// or over the whole match when `pattern_variable_ref` is `None`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeasureGroup {
     pub pattern_variable_ref: Option<String>,
     pub aggregate_list: Vec<ComputedColumn>,
 }
 
+/// A `MATCH_RECOGNIZE` row pattern.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MatchRecognizePatternExpr {
+    /// The empty pattern `()`.
     Empty,
+    /// `^` or `$`.
     Anchor(MatchRecognizePatternAnchor),
+    /// A pattern variable, by name.
     VariableRef(String),
     Operation {
         op_type: MatchRecognizePatternOperationType,
         operand_list: Vec<MatchRecognizePatternExpr>,
     },
+    /// A quantified pattern such as `a{2,}` or `a*?`; `upper_bound` is `None`
+    /// when unbounded, and `is_reluctant` marks a trailing `?`.
     Quantification {
         operand: Box<MatchRecognizePatternExpr>,
         lower_bound: Box<Expr>,
@@ -403,27 +487,35 @@ pub enum MatchRecognizePatternExpr {
     },
 }
 
+/// The `^` (start) and `$` (end) anchors of a row pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchRecognizePatternAnchor {
     Start,
     End,
 }
 
+/// How a row pattern combines operands: in sequence or as alternatives (`|`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchRecognizePatternOperationType {
     Concat,
     Alternate,
 }
 
+/// `AFTER MATCH SKIP`: where matching resumes after a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AfterMatchSkipMode {
+    /// `PAST LAST ROW`.
     EndOfMatch,
+    /// `TO NEXT ROW`.
     NextRow,
 }
 
+/// A reference to a column used as a key: a partitioning or ordering column,
+/// or a subquery parameter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyColumnRef {
     pub column: ResolvedColumn,
+    /// Whether the column comes from an enclosing query.
     pub is_correlated: bool,
 }
 
@@ -436,6 +528,7 @@ impl KeyColumnRef {
     }
 }
 
+/// The `PARTITION BY` of a window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowPartitioning {
     pub hint_list: Vec<ResolvedOption>,
@@ -443,17 +536,20 @@ pub struct WindowPartitioning {
 }
 
 impl WindowPartitioning {
+    /// The collation of each partitioning key, or nothing when no key has one.
     pub fn key_collations(&self) -> impl ExactSizeIterator<Item = &Collation> {
         collations_unless_all_unspecified(&self.partition_by_list, |key| &key.column.collation)
     }
 }
 
+/// The `ORDER BY` of a window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowOrdering {
     pub hint_list: Vec<ResolvedOption>,
     pub order_by_item_list: Vec<OrderByItem>,
 }
 
+/// A window frame: `ROWS` or `RANGE` between two boundaries.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowFrame {
     pub unit: FrameUnit,
@@ -462,6 +558,7 @@ pub struct WindowFrame {
 }
 
 labelled_enum! {
+    /// Whether a window frame counts rows or ranges of ordering-key values.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum FrameUnit {
         Rows => "ROWS",
@@ -470,6 +567,7 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
+/// One boundary of a [`WindowFrame`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowFrameExpr {
     UnboundedPreceding,
@@ -480,6 +578,7 @@ pub enum WindowFrameExpr {
 }
 
 impl WindowFrameExpr {
+    /// The boundary's kind, without its offset.
     pub fn boundary_type(&self) -> BoundaryType {
         match self {
             WindowFrameExpr::UnboundedPreceding => BoundaryType::UnboundedPreceding,
@@ -490,6 +589,7 @@ impl WindowFrameExpr {
         }
     }
 
+    /// The offset expression of an `n PRECEDING` or `n FOLLOWING` boundary.
     pub fn offset(&self) -> Option<&Expr> {
         match self {
             WindowFrameExpr::OffsetPreceding(offset) | WindowFrameExpr::OffsetFollowing(offset) => {
@@ -503,6 +603,7 @@ impl WindowFrameExpr {
 }
 
 labelled_enum! {
+    /// The kind of a window frame boundary.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum BoundaryType {
         UnboundedPreceding => "UNBOUNDED PRECEDING",
@@ -515,8 +616,10 @@ labelled_enum! {
 }
 
 labelled_enum! {
+    /// An aggregate or window call's `IGNORE NULLS` or `RESPECT NULLS`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub enum NullHandlingModifier {
+        /// Neither was written.
         #[default]
         DefaultNullHandling => None,
         IgnoreNulls => Some("IGNORE_NULLS"),
@@ -525,6 +628,7 @@ labelled_enum! {
     pub fn label(self) -> Option<&'static str>;
 }
 
+/// `ORDER BY` of a query.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrderByScan {
     pub hint_list: Vec<ResolvedOption>,
@@ -534,6 +638,7 @@ pub struct OrderByScan {
     pub is_ordered: bool,
 }
 
+/// One key of an `ORDER BY`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrderByItem {
     pub column_ref: KeyColumnRef,
@@ -542,6 +647,7 @@ pub struct OrderByItem {
     pub null_order: NullOrderMode,
 }
 
+/// `LIMIT` and `OFFSET` of a query.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LimitOffsetScan {
     pub input: ScanSpine,
@@ -551,6 +657,7 @@ pub struct LimitOffsetScan {
     pub is_ordered: bool,
 }
 
+/// `UNION`, `INTERSECT` or `EXCEPT` over two or more inputs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetOperationScan {
     pub hint_list: Vec<ResolvedOption>,
@@ -561,13 +668,19 @@ pub struct SetOperationScan {
     pub column_list: Vec<ResolvedColumn>,
 }
 
+/// How a set operation matches the columns of its inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetOperationColumnMatchMode {
     ByPosition,
+    /// `CORRESPONDING`: by name.
     Corresponding,
+    /// `CORRESPONDING BY (...)`: by the listed names.
     CorrespondingBy,
 }
 
+/// Which columns a name-matched set operation keeps: `STRICT` requires every
+/// input to have the same names; `INNER`, `LEFT` and `FULL` keep the common,
+/// first input's or all names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetOperationColumnPropagationMode {
     Strict,
@@ -576,13 +689,16 @@ pub enum SetOperationColumnPropagationMode {
     Full,
 }
 
+/// One input of a set operation or recursive query.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetOperationItem {
     pub scan: ScanSpine,
+    /// The input's columns, in the order the operation combines them.
     pub output_column_list: Vec<ResolvedColumn>,
 }
 
 labelled_enum! {
+    /// The operator and quantifier of a [`SetOperationScan`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SetOperationType {
         UnionAll => "UNION_ALL",
@@ -595,6 +711,8 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
+/// The body of a recursive `WITH` entry or recursive view: a `UNION` whose
+/// recursive term reads the rows the previous iteration produced.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecursiveScan {
     pub hint_list: Vec<ResolvedOption>,
@@ -605,6 +723,7 @@ pub struct RecursiveScan {
 }
 
 labelled_enum! {
+    /// The `UNION` quantifier of a [`RecursiveScan`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum RecursiveSetOperationType {
         UnionAll => "UNION_ALL",
@@ -613,6 +732,7 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
+/// A recursive term's read of the rows the previous iteration produced.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecursiveRefScan {
     pub hint_list: Vec<ResolvedOption>,
@@ -620,21 +740,25 @@ pub struct RecursiveRefScan {
     pub node_source: Option<NodeSource>,
 }
 
+/// A query with a `WITH` clause.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WithScan {
     pub entries: Vec<WithEntry>,
     pub query: Box<Scan>,
     pub column_list: Vec<ResolvedColumn>,
     pub is_ordered: bool,
+    /// Whether the clause was written `WITH RECURSIVE`.
     pub recursive: bool,
 }
 
+/// A named subquery of a `WITH` clause.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WithEntry {
     pub name: String,
     pub subquery: Scan,
 }
 
+/// A read of a `WITH` entry by name; each read has its own columns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WithRefScan {
     pub hint_list: Vec<ResolvedOption>,

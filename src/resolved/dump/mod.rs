@@ -3,6 +3,8 @@ use crate::types::Type;
 use std::fmt;
 
 impl Statement {
+    /// Renders the tree as indented text in the style of GoogleSQL's resolved
+    /// AST debug string.
     pub fn debug_string(&self) -> String {
         let mut out = String::new();
         self.write_debug_string(&mut out)
@@ -10,6 +12,7 @@ impl Statement {
         out
     }
 
+    /// Writes [`debug_string`](Self::debug_string) to `out`.
     pub fn write_debug_string(&self, out: &mut dyn fmt::Write) -> fmt::Result {
         dump_hint_lines(out, 0, "hints", self.hint_list())?;
         self.dump_body(out, 0)

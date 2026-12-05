@@ -1,11 +1,19 @@
+/// A table-valued function BigQuery provides, such as `VECTOR_SEARCH`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinTableValuedFunction {
+    /// `RANGE_SESSIONIZE`.
     RangeSessionize,
+    /// `GAP_FILL`.
     GapFill,
+    /// `VECTOR_SEARCH`.
     VectorSearch,
+    /// `APPENDS`.
     Appends,
+    /// `CHANGES`.
     Changes,
+    /// `EXTERNAL_QUERY`.
     ExternalQuery,
+    /// `EXTERNAL_OBJECT_TRANSFORM`.
     ExternalObjectTransform,
 }
 
@@ -20,6 +28,7 @@ impl BuiltinTableValuedFunction {
         Self::ExternalObjectTransform,
     ];
 
+    /// The function's SQL name, in upper case.
     pub const fn name(self) -> &'static str {
         match self {
             Self::RangeSessionize => "RANGE_SESSIONIZE",
@@ -32,6 +41,7 @@ impl BuiltinTableValuedFunction {
         }
     }
 
+    /// The function with this name, ignoring ASCII case.
     pub fn lookup(name: &str) -> Option<Self> {
         Self::ALL
             .iter()

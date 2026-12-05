@@ -10,10 +10,15 @@ use crate::spine::{Holes, IndirectSpineField, Spine, SpineNode, spine_variants};
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 
+/// A boxed input scan that derefs to [`Scan`].
+///
+/// Dropping, cloning and comparing walk long input chains iteratively, so
+/// deeply nested queries do not overflow the stack.
 #[derive(Clone, PartialEq)]
 pub struct ScanSpine(Spine<Scan>);
 
 impl ScanSpine {
+    /// Boxes `scan`.
     pub fn new(scan: Scan) -> Self {
         ScanSpine(Spine::new(scan))
     }
@@ -24,6 +29,8 @@ impl ScanSpine {
 }
 
 impl Scan {
+    /// The input that continues this scan's chain, such as a filter's input or
+    /// a join's left input; `None` for a scan that ends one.
     pub fn spine_child(&self) -> Option<&Scan> {
         SpineNode::spine_child(self)
     }

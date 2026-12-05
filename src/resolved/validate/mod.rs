@@ -1,3 +1,19 @@
+//! Structural checks of a resolved tree.
+//!
+//! [`validate`] walks a [`Statement`] and reports each broken invariant as a
+//! [`Violation`]: a column read outside its scope, an expression whose type
+//! disagrees with its context, parallel lists of different lengths, and
+//! similar.
+//!
+//! ```
+//! use bigquerysql::resolved::validate::validate;
+//! use bigquerysql::{SimpleCatalog, analyze};
+//!
+//! let analysis = analyze("SELECT 1 AS x", &SimpleCatalog::new())?;
+//! assert_eq!(validate(analysis.statement()), []);
+//! # Ok::<(), bigquerysql::Error>(())
+//! ```
+
 use crate::labelled_enum::labelled_enum;
 use crate::resolved::{
     AggregateBase, Expr, OutputColumn, RecursiveScan, ResolvedColumn, Statement,
@@ -38,8 +54,11 @@ pub(crate) fn walked_nodes(stmt: &Statement) -> Vec<(&'static str, *const ())> {
 /// A resolved-tree invariant violation and the node where it was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
+    /// The invariant broken.
     pub kind: ViolationKind,
+    /// The kind of node where it was found, such as `FilterScan`.
     pub node: &'static str,
+    /// What is wrong, in prose.
     pub detail: String,
 }
 
@@ -53,33 +72,65 @@ labelled_enum! {
     /// The structural or semantic invariant violated by a resolved node.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     pub enum ViolationKind {
+        /// A column read where no input or enclosing scope provides it.
         ColumnNotVisible => "column not visible",
+        /// A column a node outputs or uses that its input does not produce.
         ColumnNotProduced => "column not produced",
+        /// Two columns defined with the same id.
         DuplicateColumnId => "duplicate column id",
+        /// A table definition that names the same column twice.
         DuplicateColumnName => "duplicate column name",
+        /// A column whose type disagrees with what defines or consumes it.
         InconsistentColumnType => "inconsistent column type",
+        /// A column whose collation disagrees with what defines or consumes it.
         InconsistentColumnCollation => "inconsistent column collation",
+        /// An expression whose type disagrees with its context.
         TypeMismatch => "type mismatch",
+        /// A literal whose value does not match its type.
         LiteralValueMismatch => "literal value mismatch",
+        /// Parallel lists of different lengths.
         LengthMismatch => "length mismatch",
+        /// A table or table-valued function column index that is out of range
+        /// or disagrees with the column it selects.
         TableIndexMismatch => "table index mismatch",
+        /// A `WITH` entry or reference that disagrees with its definition.
         BadWithReference => "bad WITH reference",
+        /// A recursive reference that disagrees with its recursive scan.
         BadRecursiveReference => "bad recursive reference",
+        /// A property graph element, label or property that is missing or
+        /// inconsistent.
         BadGraphReference => "bad graph reference",
+        /// An aggregate call or aggregate argument outside an aggregation.
         MisplacedAggregate => "misplaced aggregate call",
+        /// An analytic call outside an analytic scan's function list.
         MisplacedAnalytic => "misplaced analytic call",
+        /// A malformed option or hint.
         InvalidOption => "invalid option",
+        /// A window frame whose bounds are out of order or of the wrong kind.
         BadWindowFrame => "bad window frame",
+        /// A subquery's correlated columns out of id order.
         UnorderedParameterList => "unordered parameter list",
+        /// A value table query without exactly one anonymous output column.
         ValueTableShape => "value table shape",
+        /// An `ALTER` action the object kind does not admit, or one that
+        /// conflicts with another action.
         MalformedAlterAction => "malformed alter action",
+        /// A field path or index key that does not reference a column.
         MalformedFieldPath => "malformed field path",
+        /// Fields whose presence or values contradict each other.
         ContradictoryStatementModifiers => "contradictory statement modifiers",
+        /// A `CLONE` or `COPY` source that is not a table read.
         MalformedCloneSource => "malformed clone source",
+        /// A body or expression whose written SQL text is missing.
         UnrecordedWrittenSql => "unrecorded written SQL",
+        /// A node whose source position is missing or unexpected.
         MissingParseLocation => "missing parse location",
+        /// An entity or object type BigQuery does not have.
         UnknownEntityType => "unknown entity type",
+        /// A `FOR SYSTEM_TIME AS OF` expression that is not constant.
         NonConstantSnapshot => "non-constant snapshot",
+        /// Change history bounds on a call that does not read change history,
+        /// or missing from one that does.
         MisplacedHistoryBounds => "misplaced history bounds",
     }
     pub fn label(self) -> &'static str;

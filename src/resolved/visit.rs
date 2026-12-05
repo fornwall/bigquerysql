@@ -1,3 +1,25 @@
+//! Generic traversal of the resolved tree.
+//!
+//! [`Node`] borrows any resolved node and [`NodeMut`] borrows one mutably.
+//! [`Visitable::descendants`] walks a tree in depth-first preorder, and
+//! [`Descendants::skip_children`] prunes the walk below the node it last
+//! yielded. [`VisitableMut::for_each_node_mut`] rewrites a tree in place.
+//!
+//! ```
+//! use bigquerysql::resolved::visit::Visitable as _;
+//! use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
+//!
+//! let catalog = SimpleCatalog::new()
+//!     .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
+//! let analysis = analyze("SELECT x + 1 AS y FROM t", &catalog)?;
+//! let mut read = Vec::new();
+//! for node in analysis.statement().descendants() {
+//!     node.referenced_columns(&mut read);
+//! }
+//! assert!(read.iter().any(|column| &*column.name == "x"));
+//! # Ok::<(), bigquerysql::Error>(())
+//! ```
+
 use super::*;
 use crate::visit_nodes::visit_nodes;
 
@@ -606,6 +628,7 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The scan, if this node is one.
     pub fn as_scan(self) -> Option<&'a Scan> {
         match self {
             Node::Scan(scan) => Some(scan),
@@ -613,6 +636,7 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The table read, if this node is a [`TableScan`].
     pub fn base_table(self) -> Option<&'a TableScan> {
         match self {
             Node::Scan(Scan::Table(t)) => Some(t),
@@ -621,6 +645,7 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// The expression, if this node is one.
     pub fn as_expr(self) -> Option<&'a Expr> {
         match self {
             Node::Expr(expr) => Some(expr),
@@ -628,6 +653,10 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// Appends the columns this node itself reads, not those its child nodes read.
+    ///
+    /// Call it on each of a tree's [`descendants`](Self::descendants) to
+    /// collect every column the tree reads.
     pub fn referenced_columns(self, out: &mut Vec<&'a ResolvedColumn>) {
         match self {
             Node::InsertStmt(insert) => {

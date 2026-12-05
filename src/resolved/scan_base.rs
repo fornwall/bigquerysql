@@ -11,6 +11,7 @@ macro_rules! scan_base_fields {
             #[cfg(test)]
             pub(crate) const VARIANT_COUNT: usize = [$(stringify!($variant)),*].len();
 
+            /// The columns the scan produces; empty for a single-row scan.
             pub fn column_list(&self) -> &[ResolvedColumn] {
                 match self {
                     $( scan_base_fields!(@pattern held, $variant, $column_list)
@@ -25,6 +26,7 @@ macro_rules! scan_base_fields {
                 }
             }
 
+            /// The scan's hints; empty for kinds that take none.
             pub fn hint_list(&self) -> &[ResolvedOption] {
                 match self {
                     $( scan_base_fields!(@pattern held, $variant, $hint_list)
@@ -42,6 +44,7 @@ macro_rules! scan_base_fields {
                 }
             }
 
+            /// Whether the scan's rows are in a defined order, as after `ORDER BY`.
             pub fn is_ordered(&self) -> bool {
                 match self {
                     $( scan_base_fields!(@pattern held, $variant, $is_ordered)
@@ -56,6 +59,7 @@ macro_rules! scan_base_fields {
                 }
             }
 
+            /// The construct the analyzer synthesized this scan for, if any.
             pub fn node_source(&self) -> Option<NodeSource> {
                 match self {
                     $( scan_base_fields!(@pattern held, $variant, $node_source)

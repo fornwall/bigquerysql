@@ -108,6 +108,7 @@ impl SharedColumns {
         })))
     }
 
+    /// The number of columns.
     pub fn len(&self) -> usize {
         match &self.0 {
             Storage::Flat(columns) => columns.len(),
@@ -115,6 +116,7 @@ impl SharedColumns {
         }
     }
 
+    /// Whether there are no columns.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
