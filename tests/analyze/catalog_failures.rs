@@ -90,7 +90,7 @@ impl CatalogAnswers for FailingCatalog {
 }
 
 #[test]
-fn catalog_callbacks_preserve_caller_identity_through_analysis_and_cloning() {
+fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
     for (site, sql) in [
         (CallSite::Table, "SELECT * FROM t"),
         (
@@ -127,10 +127,10 @@ fn catalog_callbacks_preserve_caller_identity_through_analysis_and_cloning() {
         assert_eq!(
             first_error.analysis_kind(),
             Some(AnalysisKind::CatalogFailure),
-            "{sql}: {first_error}"
+            "for `{sql}`: {first_error}"
         );
-        assert_eq!(first_error.message(), second_error.message(), "{sql}");
-        assert_ne!(first_error, second_error, "{sql}");
+        assert_eq!(first_error.message(), second_error.message(), "for `{sql}`");
+        assert_ne!(first_error, second_error, "for `{sql}`");
         let mut clone = first_error.clone();
         drop(first_error);
         let bigquerysql::Error::Analysis { message, .. } = &mut clone else {
@@ -142,10 +142,10 @@ fn catalog_callbacks_preserve_caller_identity_through_analysis_and_cloning() {
             .unwrap()
             .downcast_ref::<Refusal>()
             .unwrap();
-        assert_eq!(cause.0, 1, "{sql}");
+        assert_eq!(cause.0, 1, "for `{sql}`");
         assert!(
             std::ptr::eq(cause, first.downcast_ref::<Refusal>().unwrap()),
-            "{sql}"
+            "for `{sql}`"
         );
         assert!(std::ptr::eq(
             cause,
@@ -165,7 +165,7 @@ fn catalog_callbacks_preserve_caller_identity_through_analysis_and_cloning() {
                 .unwrap()
                 .0,
             2,
-            "{sql}"
+            "for `{sql}`"
         );
     }
 }

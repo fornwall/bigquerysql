@@ -1,9 +1,11 @@
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
-use bigquerysql::{Column, Type, analyze, catalog::CatalogError};
+use bigquerysql::{
+    AnalyzeOptions, Column, QueryParameters, Type, analyze_with, catalog::CatalogError,
+};
 
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
-use crate::well_formed::assert_well_formed;
+use super::{analyzed_against, assert_well_formed};
 
 struct ExternalSchema;
 
@@ -37,19 +39,18 @@ fn string_value(expr: &r::Expr) -> &str {
             value: r::Value::String(value),
             ..
         } => value,
-        _ => panic!("the written string literal reaches the metadata provider unchanged"),
+        other => panic!("expected a string literal, got {other:?}"),
     }
 }
 
 #[test]
-fn external_schema_provider_receives_arguments_and_owns_the_resolved_schema() {
-    let sql = "SELECT remote_integer FROM EXTERNAL_QUERY('project.us.connection', \
-               'SELECT remote_integer FROM remote_table', \
-               '{\"default_type_for_decimal_columns\":\"numeric\"}')";
-    let statement = analyze(sql, &StubCatalog(ExternalSchema))
-        .expect("configured external schema provider answers the metadata lookup")
-        .into_statement();
-    assert_well_formed(sql, &statement);
+fn the_external_schema_provider_receives_the_arguments_and_owns_the_schema() {
+    let statement = analyzed_against(
+        &StubCatalog(ExternalSchema),
+        "SELECT remote_integer FROM EXTERNAL_QUERY('project.us.connection', \
+         'SELECT remote_integer FROM remote_table', \
+         '{\"default_type_for_decimal_columns\":\"numeric\"}')",
+    );
     let scan = statement
         .descendants()
         .find_map(|node| match node {
@@ -88,34 +89,27 @@ impl CatalogAnswers for ParameterSchema {
     }
 }
 
-#[test]
-fn external_schema_provider_receives_typed_parameters_without_forced_evaluation() {
+fn parameterized_external_query() -> r::Statement {
     let sql = "SELECT remote_parameter_result FROM EXTERNAL_QUERY(@connection, @query)";
-    let options = bigquerysql::AnalyzeOptions::default().with_query_parameters(
-        bigquerysql::QueryParameters::named([
-            ("connection", Type::String),
-            ("query", Type::String),
-        ]),
-    );
-    let statement = bigquerysql::analyze_with(sql, &StubCatalog(ParameterSchema), &options)
-        .expect("the schema provider has access to its own parameter bindings")
+    let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::named([
+        ("connection", Type::String),
+        ("query", Type::String),
+    ]));
+    let statement = analyze_with(sql, &StubCatalog(ParameterSchema), &options)
+        .expect("resolves")
         .into_statement();
     assert_well_formed(sql, &statement);
+    statement
 }
 
 #[test]
-fn builtin_optional_signature_slots_cannot_be_removed() {
-    let sql = "SELECT remote_parameter_result FROM EXTERNAL_QUERY(@connection, @query)";
-    let options = bigquerysql::AnalyzeOptions::default().with_query_parameters(
-        bigquerysql::QueryParameters::named([
-            ("connection", Type::String),
-            ("query", Type::String),
-        ]),
-    );
-    let mut statement = bigquerysql::analyze_with(sql, &StubCatalog(ParameterSchema), &options)
-        .unwrap()
-        .into_statement();
-    assert_well_formed(sql, &statement);
+fn the_external_schema_provider_receives_parameters_unevaluated() {
+    parameterized_external_query();
+}
+
+#[test]
+fn a_builtin_tvfs_omitted_optional_slot_cannot_be_removed() {
+    let mut statement = parameterized_external_query();
     statement.for_each_node_mut(|node| {
         if let NodeMut::Scan(r::Scan::Tvf(scan)) = node {
             assert!(matches!(
