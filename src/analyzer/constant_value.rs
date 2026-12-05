@@ -23,42 +23,9 @@ fn folded_constant_impl<'a>(
         r::Expr::Parameter { binding, .. } => {
             options?.query_parameter_value(binding).map(Cow::Borrowed)
         }
-        r::Expr::MakeStruct { fields, .. } => fields
-            .iter()
-            .map(|field| folded_constant_impl(field, options).map(Cow::into_owned))
-            .collect::<Option<Vec<_>>>()
+        r::Expr::MakeStruct { fields, .. } => folded_owned_values(fields, options)
             .map(r::Value::Struct)
             .map(Cow::Owned),
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::InternalMakeArray),
-            args,
-            ..
-        } => args
-            .iter()
-            .map(|element| folded_constant_impl(element, options).map(Cow::into_owned))
-            .collect::<Option<Vec<_>>>()
-            .map(r::Value::Array)
-            .map(Cow::Owned),
-        r::Expr::FunctionCall {
-            function:
-                Function::Builtin(
-                    function @ (BuiltinFunction::InternalArrayAtOffset
-                    | BuiltinFunction::InternalArrayAtOrdinal
-                    | BuiltinFunction::InternalSafeArrayAtOffset
-                    | BuiltinFunction::InternalSafeArrayAtOrdinal),
-                ),
-            args,
-            ..
-        } => {
-            let [array, index] = args.as_slice() else {
-                return None;
-            };
-            folded_array_element(
-                *function,
-                folded_constant_impl(array, options)?,
-                folded_constant_impl(index, options)?.as_ref(),
-            )
-        }
         r::Expr::GetStructField {
             expr, field_idx, ..
         } => match folded_constant_impl(expr, options)? {
@@ -76,346 +43,90 @@ fn folded_constant_impl<'a>(
         } => {
             folded_constant_impl(operand, options).filter(|value| matches!(**value, r::Value::Null))
         }
+        // A call whose value a collation decides folds only without one.
         r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Nullif),
+            function: Function::Builtin(function),
             args,
-            collation_list,
-            ..
-        } if collation_list.operation().is_none() => {
-            let [first, second] = args.as_slice() else {
-                return None;
-            };
-            if !value_equality_is_sql_equality(first.ty()) {
-                return None;
-            }
-            let first = folded_constant_impl(first, options)?;
-            let second = folded_constant_impl(second, options)?;
-            Some(if first == second {
-                Cow::Owned(r::Value::Null)
-            } else {
-                first
-            })
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Coalesce | BuiltinFunction::Ifnull),
-            args,
-            ..
-        } => {
-            for argument in args {
-                let value = folded_constant_impl(argument, options)?;
-                if !matches!(*value, r::Value::Null) {
-                    return Some(value);
-                }
-            }
-            Some(Cow::Owned(r::Value::Null))
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::If),
-            args,
-            ..
-        } => {
-            let [condition, when_true, when_false] = args.as_slice() else {
-                return None;
-            };
-            let selected = match *folded_constant_impl(condition, options)? {
-                r::Value::Bool(true) => when_true,
-                r::Value::Bool(false) | r::Value::Null => when_false,
-                _ => return None,
-            };
-            folded_constant_impl(selected, options)
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::InternalCaseNoValue),
-            args,
-            ..
-        } => {
-            let (otherwise, branches) = args.split_last()?;
-            let (pairs, remainder) = branches.as_chunks::<2>();
-            if !remainder.is_empty() {
-                return None;
-            }
-            for [condition, value] in pairs {
-                match *folded_constant_impl(condition, options)? {
-                    r::Value::Bool(true) => return folded_constant_impl(value, options),
-                    r::Value::Bool(false) | r::Value::Null => {}
-                    _ => return None,
-                }
-            }
-            folded_constant_impl(otherwise, options)
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::InternalCaseWithValue),
-            args,
-            collation_list,
-            ..
-        } if collation_list.operation().is_none() => {
-            let (base, args) = args.split_first()?;
-            if !value_equality_is_sql_equality(base.ty()) {
-                return None;
-            }
-            let base = folded_constant_impl(base, options)?;
-            let (otherwise, branches) = args.split_last()?;
-            let (pairs, remainder) = branches.as_chunks::<2>();
-            if !remainder.is_empty() {
-                return None;
-            }
-            for [when, value] in pairs {
-                let when = folded_constant_impl(when, options)?;
-                if !matches!(*base, r::Value::Null)
-                    && !matches!(*when, r::Value::Null)
-                    && base == when
-                {
-                    return folded_constant_impl(value, options);
-                }
-            }
-            folded_constant_impl(otherwise, options)
-        }
-        r::Expr::FunctionCall {
-            function:
-                Function::Builtin(
-                    function @ (BuiltinFunction::Trim
-                    | BuiltinFunction::Ltrim
-                    | BuiltinFunction::Rtrim),
-                ),
-            args,
-            ..
-        } => {
-            let values = folded_arguments(args, options)?;
-            folded_trim(*function, &values).map(Cow::Owned)
-        }
-        r::Expr::FunctionCall {
-            function:
-                Function::Builtin(function @ (BuiltinFunction::Lower | BuiltinFunction::Upper)),
-            args,
-            ..
-        } => {
-            let [argument] = args.as_slice() else {
-                return None;
-            };
-            let value = folded_constant_impl(argument, options)?;
-            let upper = *function == BuiltinFunction::Upper;
-            match value.as_ref() {
-                r::Value::Null => Some(value),
-                r::Value::String(text) => Some(Cow::Owned(r::Value::String(
-                    crate::encoding::text::case_map_str(text, upper),
-                ))),
-                r::Value::Bytes(bytes) => Some(Cow::Owned(r::Value::Bytes(
-                    crate::encoding::text::case_map_bytes(bytes, upper),
-                ))),
-                _ => None,
-            }
-        }
-        r::Expr::FunctionCall {
-            function:
-                Function::Builtin(
-                    function @ (BuiltinFunction::Reverse
-                    | BuiltinFunction::Length
-                    | BuiltinFunction::ByteLength
-                    | BuiltinFunction::CharLength),
-                ),
-            args,
-            ..
-        } => {
-            let [argument] = args.as_slice() else {
-                return None;
-            };
-            let value = folded_constant_impl(argument, options)?;
-            if matches!(*value, r::Value::Null) {
-                return Some(value);
-            }
-            if *function == BuiltinFunction::Reverse {
-                return match value.as_ref() {
-                    r::Value::String(text) => {
-                        Some(Cow::Owned(r::Value::String(text.chars().rev().collect())))
-                    }
-                    r::Value::Bytes(_) => {
-                        let r::Value::Bytes(mut bytes) = value.into_owned() else {
-                            unreachable!()
-                        };
-                        bytes.reverse();
-                        Some(Cow::Owned(r::Value::Bytes(bytes)))
-                    }
-                    _ => None,
-                };
-            }
-            let length = match &*value {
-                r::Value::String(text) if *function != BuiltinFunction::ByteLength => {
-                    text.chars().count()
-                }
-                r::Value::String(text) => text.len(),
-                r::Value::Bytes(bytes) if *function != BuiltinFunction::CharLength => bytes.len(),
-                _ => return None,
-            };
-            i64::try_from(length)
-                .ok()
-                .map(r::Value::Int64)
-                .map(Cow::Owned)
-        }
-        r::Expr::FunctionCall {
-            function:
-                Function::Builtin(
-                    function @ (BuiltinFunction::ToHex
-                    | BuiltinFunction::FromHex
-                    | BuiltinFunction::ToBase32
-                    | BuiltinFunction::FromBase32
-                    | BuiltinFunction::ToBase64
-                    | BuiltinFunction::FromBase64),
-                ),
-            args,
+            collation_list: collation,
             error_mode,
             ..
         } => {
-            let [argument] = args.as_slice() else {
-                return None;
-            };
-            let value = folded_constant_impl(argument, options)?;
-            match (*function, value.as_ref()) {
-                (_, r::Value::Null) => Some(value),
-                (
-                    BuiltinFunction::ToHex | BuiltinFunction::ToBase32 | BuiltinFunction::ToBase64,
-                    r::Value::Bytes(bytes),
-                ) => {
-                    let mut text = String::new();
-                    if *function == BuiltinFunction::ToHex {
-                        crate::encoding::hex::to_hex(&mut text, bytes);
-                    } else {
-                        crate::encoding::rfc4648::to_rfc4648(
-                            &mut text,
-                            bytes,
-                            *function == BuiltinFunction::ToBase32,
-                        );
-                    }
-                    Some(Cow::Owned(r::Value::String(text)))
-                }
-                (
-                    BuiltinFunction::FromHex
-                    | BuiltinFunction::FromBase32
-                    | BuiltinFunction::FromBase64,
-                    r::Value::String(text),
-                ) => {
-                    let mut bytes = Vec::new();
-                    let result = if *function == BuiltinFunction::FromHex {
-                        crate::encoding::hex::from_hex(&mut bytes, text)
-                    } else {
-                        crate::encoding::rfc4648::from_rfc4648(
-                            &mut bytes,
-                            text,
-                            *function == BuiltinFunction::FromBase32,
-                        )
+            use BuiltinFunction as B;
+            let (function, args, error_mode) = (*function, args.as_slice(), *error_mode);
+            match function {
+                B::InternalMakeArray => folded_owned_values(args, options)
+                    .map(r::Value::Array)
+                    .map(Cow::Owned),
+                B::InternalArrayAtOffset
+                | B::InternalArrayAtOrdinal
+                | B::InternalSafeArrayAtOffset
+                | B::InternalSafeArrayAtOrdinal => {
+                    let [array, index] = args else {
+                        return None;
                     };
-                    match result {
-                        Ok(()) => Some(Cow::Owned(r::Value::Bytes(bytes))),
-                        Err(_) if *error_mode == r::ErrorMode::SafeErrorMode => {
-                            Some(Cow::Owned(r::Value::Null))
-                        }
-                        Err(_) => None,
-                    }
+                    folded_array_element(
+                        function,
+                        folded_constant_impl(array, options)?,
+                        folded_constant_impl(index, options)?.as_ref(),
+                    )
                 }
+                B::Nullif if collation.operation().is_none() => folded_nullif(args, options),
+                B::Coalesce | B::Ifnull => folded_coalesce(args, options),
+                B::If => folded_if(args, options),
+                B::InternalCaseNoValue => folded_case(args, options),
+                B::InternalCaseWithValue if collation.operation().is_none() => {
+                    folded_case_with_value(args, options)
+                }
+                B::Trim | B::Ltrim | B::Rtrim => {
+                    folded_trim(function, &folded_arguments(args, options)?).map(Cow::Owned)
+                }
+                B::Lower | B::Upper => {
+                    folded_case_mapping(function == B::Upper, folded_only_argument(args, options)?)
+                }
+                B::Reverse => folded_reverse(folded_only_argument(args, options)?),
+                B::Length | B::ByteLength | B::CharLength => {
+                    folded_length(function, folded_only_argument(args, options)?)
+                }
+                B::ToHex
+                | B::FromHex
+                | B::ToBase32
+                | B::FromBase32
+                | B::ToBase64
+                | B::FromBase64 => {
+                    folded_encoding(function, folded_only_argument(args, options)?, error_mode)
+                }
+                B::Left | B::Right => {
+                    let [input, length] = args else {
+                        return None;
+                    };
+                    folded_left_or_right(
+                        function,
+                        folded_constant_impl(input, options)?,
+                        folded_constant_impl(length, options)?,
+                        error_mode,
+                    )
+                    .map(Cow::Owned)
+                }
+                B::Substr => {
+                    folded_substring(&folded_arguments(args, options)?, error_mode).map(Cow::Owned)
+                }
+                B::Translate => {
+                    folded_translate(&folded_arguments(args, options)?, error_mode).map(Cow::Owned)
+                }
+                B::Replace if collation.operation().is_none() => {
+                    let [input, pattern, replacement] = args else {
+                        return None;
+                    };
+                    folded_replace(
+                        folded_constant_impl(input, options)?.as_ref(),
+                        folded_constant_impl(pattern, options)?.as_ref(),
+                        folded_constant_impl(replacement, options)?.as_ref(),
+                    )
+                    .map(Cow::Owned)
+                }
+                B::Concat => folded_concat(folded_arguments(args, options)?).map(Cow::Owned),
                 _ => None,
             }
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(function @ (BuiltinFunction::Left | BuiltinFunction::Right)),
-            args,
-            error_mode,
-            ..
-        } => {
-            let [input, length] = args.as_slice() else {
-                return None;
-            };
-            let input = folded_constant_impl(input, options)?;
-            let length = folded_constant_impl(length, options)?;
-            let position = match length.as_ref() {
-                r::Value::Int64(length) if *function == BuiltinFunction::Right && *length > 0 => {
-                    -*length
-                }
-                r::Value::Int64(_) | r::Value::Null => 1,
-                _ => return None,
-            };
-            folded_substring(
-                &[input, Cow::Owned(r::Value::Int64(position)), length],
-                *error_mode,
-            )
-            .map(Cow::Owned)
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Substr),
-            args,
-            error_mode,
-            ..
-        } => {
-            let values = folded_arguments(args, options)?;
-            folded_substring(&values, *error_mode).map(Cow::Owned)
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Translate),
-            args,
-            error_mode,
-            ..
-        } => {
-            let values = folded_arguments(args, options)?;
-            folded_translate(&values, *error_mode).map(Cow::Owned)
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Replace),
-            args,
-            collation_list,
-            ..
-        } if collation_list.operation().is_none() => {
-            let [input, pattern, replacement] = args.as_slice() else {
-                return None;
-            };
-            let values = [input, pattern, replacement]
-                .map(|argument| folded_constant_impl(argument, options));
-            let [Some(input), Some(pattern), Some(replacement)] = values else {
-                return None;
-            };
-            match (input.as_ref(), pattern.as_ref(), replacement.as_ref()) {
-                (r::Value::Null, _, _) | (_, r::Value::Null, _) | (_, _, r::Value::Null) => {
-                    Some(Cow::Owned(r::Value::Null))
-                }
-                (
-                    r::Value::String(input),
-                    r::Value::String(pattern),
-                    r::Value::String(replacement),
-                ) => Some(Cow::Owned(r::Value::String(if pattern.is_empty() {
-                    input.clone()
-                } else {
-                    input.replace(pattern, replacement)
-                }))),
-                (
-                    r::Value::Bytes(input),
-                    r::Value::Bytes(pattern),
-                    r::Value::Bytes(replacement),
-                ) => {
-                    let mut remaining = input.as_slice();
-                    let mut output = Vec::new();
-                    if !pattern.is_empty() {
-                        while let Some(index) = remaining
-                            .windows(pattern.len())
-                            .position(|part| part == pattern)
-                        {
-                            output.extend_from_slice(&remaining[..index]);
-                            output.extend_from_slice(replacement);
-                            remaining = &remaining[index + pattern.len()..];
-                        }
-                    }
-                    output.extend_from_slice(remaining);
-                    Some(Cow::Owned(r::Value::Bytes(output)))
-                }
-                _ => None,
-            }
-        }
-        r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Concat),
-            args,
-            ..
-        } => {
-            let values = folded_arguments(args, options)?;
-            if any_null(&values) {
-                return Some(Cow::Owned(r::Value::Null));
-            }
-            concatenation(values).map(Cow::Owned)
         }
         _ => None,
     }
@@ -428,6 +139,25 @@ fn folded_arguments<'a>(
     args.iter()
         .map(|argument| folded_constant_impl(argument, options))
         .collect()
+}
+
+fn folded_owned_values(
+    args: &[r::Expr],
+    options: Option<&crate::AnalyzeOptions>,
+) -> Option<Vec<r::Value>> {
+    args.iter()
+        .map(|argument| folded_constant_impl(argument, options).map(Cow::into_owned))
+        .collect()
+}
+
+fn folded_only_argument<'a>(
+    args: &'a [r::Expr],
+    options: Option<&'a crate::AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
+    let [argument] = args else {
+        return None;
+    };
+    folded_constant_impl(argument, options)
 }
 
 fn any_null(values: &[Cow<'_, r::Value>]) -> bool {
@@ -446,6 +176,231 @@ fn value_equality_is_sql_equality(ty: &crate::Type) -> bool {
             | crate::Type::Time
             | crate::Type::Timestamp
     )
+}
+
+fn folded_nullif<'a>(
+    args: &'a [r::Expr],
+    options: Option<&'a crate::AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
+    let [first, second] = args else {
+        return None;
+    };
+    if !value_equality_is_sql_equality(first.ty()) {
+        return None;
+    }
+    let first = folded_constant_impl(first, options)?;
+    let second = folded_constant_impl(second, options)?;
+    Some(if first == second {
+        Cow::Owned(r::Value::Null)
+    } else {
+        first
+    })
+}
+
+fn folded_coalesce<'a>(
+    args: &'a [r::Expr],
+    options: Option<&'a crate::AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
+    for argument in args {
+        let value = folded_constant_impl(argument, options)?;
+        if !matches!(*value, r::Value::Null) {
+            return Some(value);
+        }
+    }
+    Some(Cow::Owned(r::Value::Null))
+}
+
+fn folded_if<'a>(
+    args: &'a [r::Expr],
+    options: Option<&'a crate::AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
+    let [condition, when_true, when_false] = args else {
+        return None;
+    };
+    let selected = match *folded_constant_impl(condition, options)? {
+        r::Value::Bool(true) => when_true,
+        r::Value::Bool(false) | r::Value::Null => when_false,
+        _ => return None,
+    };
+    folded_constant_impl(selected, options)
+}
+
+/// Folds `CASE WHEN condition THEN value ... ELSE otherwise END`.
+fn folded_case<'a>(
+    args: &'a [r::Expr],
+    options: Option<&'a crate::AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
+    let (otherwise, branches) = args.split_last()?;
+    let (pairs, remainder) = branches.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    for [condition, value] in pairs {
+        match *folded_constant_impl(condition, options)? {
+            r::Value::Bool(true) => return folded_constant_impl(value, options),
+            r::Value::Bool(false) | r::Value::Null => {}
+            _ => return None,
+        }
+    }
+    folded_constant_impl(otherwise, options)
+}
+
+/// Folds `CASE base WHEN when THEN value ... ELSE otherwise END`.
+fn folded_case_with_value<'a>(
+    args: &'a [r::Expr],
+    options: Option<&'a crate::AnalyzeOptions>,
+) -> Option<Cow<'a, r::Value>> {
+    let (base, args) = args.split_first()?;
+    if !value_equality_is_sql_equality(base.ty()) {
+        return None;
+    }
+    let base = folded_constant_impl(base, options)?;
+    let (otherwise, branches) = args.split_last()?;
+    let (pairs, remainder) = branches.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    for [when, value] in pairs {
+        let when = folded_constant_impl(when, options)?;
+        if !matches!(*base, r::Value::Null) && !matches!(*when, r::Value::Null) && base == when {
+            return folded_constant_impl(value, options);
+        }
+    }
+    folded_constant_impl(otherwise, options)
+}
+
+fn folded_case_mapping(upper: bool, value: Cow<'_, r::Value>) -> Option<Cow<'_, r::Value>> {
+    match value.as_ref() {
+        r::Value::Null => Some(value),
+        r::Value::String(text) => Some(Cow::Owned(r::Value::String(
+            crate::encoding::text::case_map_str(text, upper),
+        ))),
+        r::Value::Bytes(bytes) => Some(Cow::Owned(r::Value::Bytes(
+            crate::encoding::text::case_map_bytes(bytes, upper),
+        ))),
+        _ => None,
+    }
+}
+
+fn folded_reverse(value: Cow<'_, r::Value>) -> Option<Cow<'_, r::Value>> {
+    match value.as_ref() {
+        r::Value::Null => Some(value),
+        r::Value::String(text) => Some(Cow::Owned(r::Value::String(text.chars().rev().collect()))),
+        r::Value::Bytes(_) => {
+            let r::Value::Bytes(mut bytes) = value.into_owned() else {
+                unreachable!()
+            };
+            bytes.reverse();
+            Some(Cow::Owned(r::Value::Bytes(bytes)))
+        }
+        _ => None,
+    }
+}
+
+/// Folds `LENGTH`, `BYTE_LENGTH` and `CHAR_LENGTH`.
+fn folded_length(function: BuiltinFunction, value: Cow<'_, r::Value>) -> Option<Cow<'_, r::Value>> {
+    let length = match value.as_ref() {
+        r::Value::Null => return Some(value),
+        r::Value::String(text) if function != BuiltinFunction::ByteLength => text.chars().count(),
+        r::Value::String(text) => text.len(),
+        r::Value::Bytes(bytes) if function != BuiltinFunction::CharLength => bytes.len(),
+        _ => return None,
+    };
+    i64::try_from(length)
+        .ok()
+        .map(r::Value::Int64)
+        .map(Cow::Owned)
+}
+
+/// Folds the `TO_` and `FROM_` hex, base32 and base64 conversions.
+fn folded_encoding(
+    function: BuiltinFunction,
+    value: Cow<'_, r::Value>,
+    error_mode: r::ErrorMode,
+) -> Option<Cow<'_, r::Value>> {
+    use BuiltinFunction as B;
+    match (function, value.as_ref()) {
+        (_, r::Value::Null) => Some(value),
+        (B::ToHex | B::ToBase32 | B::ToBase64, r::Value::Bytes(bytes)) => {
+            let mut text = String::new();
+            if function == B::ToHex {
+                crate::encoding::hex::to_hex(&mut text, bytes);
+            } else {
+                crate::encoding::rfc4648::to_rfc4648(&mut text, bytes, function == B::ToBase32);
+            }
+            Some(Cow::Owned(r::Value::String(text)))
+        }
+        (B::FromHex | B::FromBase32 | B::FromBase64, r::Value::String(text)) => {
+            let mut bytes = Vec::new();
+            let result = if function == B::FromHex {
+                crate::encoding::hex::from_hex(&mut bytes, text)
+            } else {
+                crate::encoding::rfc4648::from_rfc4648(&mut bytes, text, function == B::FromBase32)
+            };
+            match result {
+                Ok(()) => Some(Cow::Owned(r::Value::Bytes(bytes))),
+                Err(_) if error_mode == r::ErrorMode::SafeErrorMode => {
+                    Some(Cow::Owned(r::Value::Null))
+                }
+                Err(_) => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Folds `LEFT` and `RIGHT` as the substring they select.
+fn folded_left_or_right(
+    function: BuiltinFunction,
+    input: Cow<'_, r::Value>,
+    length: Cow<'_, r::Value>,
+    error_mode: r::ErrorMode,
+) -> Option<r::Value> {
+    let position = match length.as_ref() {
+        r::Value::Int64(length) if function == BuiltinFunction::Right && *length > 0 => -*length,
+        r::Value::Int64(_) | r::Value::Null => 1,
+        _ => return None,
+    };
+    folded_substring(
+        &[input, Cow::Owned(r::Value::Int64(position)), length],
+        error_mode,
+    )
+}
+
+fn folded_replace(
+    input: &r::Value,
+    pattern: &r::Value,
+    replacement: &r::Value,
+) -> Option<r::Value> {
+    match (input, pattern, replacement) {
+        (r::Value::Null, _, _) | (_, r::Value::Null, _) | (_, _, r::Value::Null) => {
+            Some(r::Value::Null)
+        }
+        (r::Value::String(input), r::Value::String(pattern), r::Value::String(replacement)) => {
+            Some(r::Value::String(if pattern.is_empty() {
+                input.clone()
+            } else {
+                input.replace(pattern, replacement)
+            }))
+        }
+        (r::Value::Bytes(input), r::Value::Bytes(pattern), r::Value::Bytes(replacement)) => {
+            let mut remaining = input.as_slice();
+            let mut output = Vec::new();
+            if !pattern.is_empty() {
+                while let Some(index) = remaining
+                    .windows(pattern.len())
+                    .position(|part| part == pattern)
+                {
+                    output.extend_from_slice(&remaining[..index]);
+                    output.extend_from_slice(replacement);
+                    remaining = &remaining[index + pattern.len()..];
+                }
+            }
+            output.extend_from_slice(remaining);
+            Some(r::Value::Bytes(output))
+        }
+        _ => None,
+    }
 }
 
 fn folded_translate(values: &[Cow<'_, r::Value>], error_mode: r::ErrorMode) -> Option<r::Value> {
@@ -592,7 +547,10 @@ fn folded_array_element<'a>(
     selected.or_else(|| safe.then_some(Cow::Owned(r::Value::Null)))
 }
 
-fn concatenation(values: Vec<Cow<'_, r::Value>>) -> Option<r::Value> {
+fn folded_concat(values: Vec<Cow<'_, r::Value>>) -> Option<r::Value> {
+    if any_null(&values) {
+        return Some(r::Value::Null);
+    }
     let mut values = values.into_iter();
     let first = values.next()?;
     if !matches!(&*first, r::Value::String(_) | r::Value::Bytes(_)) {
@@ -1094,7 +1052,7 @@ mod tests {
         let mut buffer = String::with_capacity(16);
         buffer.push_str("first");
         let string_address = buffer.as_ptr();
-        let joined = concatenation(vec![
+        let joined = folded_concat(vec![
             Cow::Owned(r::Value::String(buffer)),
             Cow::Borrowed(&r::Value::String("last".into())),
         ]);
@@ -1107,7 +1065,7 @@ mod tests {
         let mut buffer = Vec::with_capacity(16);
         buffer.extend_from_slice(b"first");
         let bytes_address = buffer.as_ptr();
-        let joined = concatenation(vec![
+        let joined = folded_concat(vec![
             Cow::Owned(r::Value::Bytes(buffer)),
             Cow::Borrowed(&r::Value::Bytes(b"last".to_vec())),
         ]);
