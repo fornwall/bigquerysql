@@ -21,7 +21,6 @@ mod from;
 mod function;
 mod grant;
 mod graph;
-mod graph_pattern;
 mod group_by;
 mod hint;
 mod index;

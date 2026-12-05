@@ -123,19 +123,19 @@ const CHARGE_SITES: &[(&str, &str)] = &[
         "graph::subquery::parse_exists_graph_subquery (operation block)",
     ),
     (
-        "graph_pattern/label.rs::parse_graph_label_primary#1",
+        "graph/label.rs::parse_graph_label_primary#1",
         "graph::parse_graph_label_primary",
     ),
     (
-        "graph_pattern/label.rs::parse_graph_label_primary#2",
+        "graph/label.rs::parse_graph_label_primary#2",
         "graph::parse_graph_label_expr (parenthesized)",
     ),
     (
-        "graph_pattern/path.rs::parse_graph_path_pattern",
+        "graph/path.rs::parse_graph_path_pattern",
         "graph::parse_graph_path_pattern_expr / parse_graph_parenthesized_path_pattern",
     ),
     (
-        "graph_pattern/path.rs::parse_graph_parenthesized_path_pattern",
+        "graph/path.rs::parse_graph_parenthesized_path_pattern",
         "graph::parse_graph_path_pattern_expr / parse_graph_parenthesized_path_pattern",
     ),
     (
