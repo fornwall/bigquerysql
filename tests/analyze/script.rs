@@ -409,9 +409,7 @@ fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
             "IF TRUE THEN DESCRIBE foo; END IF",
             "Statement not supported: DescribeStatement at [1:14]",
         ),
-        // A procedure body is not scanned: BigQuery's own analysis of this CREATE PROCEDURE
-        // answers `Query parameter is not allowed in the body of procedure 'sq_scratch.p_setp':
-        // @p at [1:48]`.
+        // The script pass leaves a procedure body to the statement's own analysis.
         (
             "CREATE PROCEDURE sq_scratch.p_setp() BEGIN SET @p = 1; END",
             ACCEPTED_OUTRIGHT,
@@ -425,6 +423,11 @@ fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
             ACCEPTED_OUTRIGHT,
         ),
     ]);
+    assert_service_replies(&[(
+        "CREATE PROCEDURE sq_scratch.p_setp() BEGIN SET @p = 1; END",
+        "Query parameter is not allowed in the body of procedure 'sq_scratch.p_setp': @p at \
+         [1:48]",
+    )]);
 }
 
 #[test]
