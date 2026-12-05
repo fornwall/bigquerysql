@@ -2235,6 +2235,9 @@ DropStmt EXTERNAL TABLE et
 == analyze::drop_target_kind::every_target_type_the_service_analyzes_still_resolves :: DROP PROPERTY GRAPH g
 DropStmt PROPERTY GRAPH g
 
+== analyze::drop_target_kind::a_property_graph_type_is_an_unsupported_drop_target :: DROP PROPERTY GRAPH TYPE g
+ERROR: Unsupported target type PROPERTY GRAPH TYPE in DROP statement [at 1:1]
+
 == parse::entity::the_entity_type_is_matched_case_insensitively :: CREATE reSERVAtion a.b
 CreateEntityStatement [0-22] [CREATE reSERVAtion a.b]
   Identifier(reSERVAtion) [7-18] [reSERVAtion]

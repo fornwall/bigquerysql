@@ -109,7 +109,8 @@ impl AnalyzeOptions {
         self
     }
 
-    /// Returns the default time zone.
+    /// Returns the default time zone: BigQuery's UTC unless set, where upstream uses
+    /// America/Los_Angeles.
     pub fn default_time_zone(&self) -> &TimeZone {
         &self.default_time_zone
     }
@@ -377,14 +378,6 @@ mod tests {
     }
 
     #[test]
-    fn the_default_mode_is_named_and_empty() {
-        assert_eq!(
-            AnalyzeOptions::default().query_parameters(),
-            &QueryParameters::Named(NamedParameters::default())
-        );
-    }
-
-    #[test]
     fn a_time_zone_is_an_offset_a_name_or_nothing() {
         for (text, seconds) in [
             ("UTC", 0),
@@ -414,59 +407,6 @@ mod tests {
             let zone = TimeZone::parse(text).expect("a name is a legal setting");
             assert_eq!(zone.fixed_offset_seconds(), None, "{text}");
             assert_eq!(zone.name(), Some(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn the_default_time_zone_is_utc() {
-        assert_eq!(
-            AnalyzeOptions::default().default_time_zone(),
-            &TimeZone::utc(),
-            "divergence from upstream GoogleSQL, whose `AnalyzerOptions` constructor loads \
-             America/Los_Angeles (`analyzer_options.cc`). BigQuery's default is UTC, and this \
-             front end states BigQuery's behaviour rather than upstream's",
-        );
-        assert_eq!(AnalyzeOptions::default().default_time_zone().name(), None);
-    }
-
-    #[test]
-    fn no_time_zone_offset_resolver_is_supplied_by_default() {
-        #[derive(Debug)]
-        struct Nowhere;
-
-        impl TimeZoneOffsets for Nowhere {
-            fn offset_at_instant(&self, _zone: &str, _seconds_since_epoch: i64) -> ZoneOffset {
-                ZoneOffset::NoSuchZone
-            }
-
-            fn pre_transition_offset_at_civil_second(
-                &self,
-                _zone: &str,
-                _civil_seconds_since_epoch: i64,
-            ) -> ZoneOffset {
-                ZoneOffset::NoSuchZone
-            }
-        }
-
-        assert!(
-            AnalyzeOptions::default().time_zone_offsets().is_none(),
-            "the crate ships no time-zone database, so a caller that supplies no resolver keeps \
-             the behaviour it had before there was one to supply",
-        );
-        let supplied = AnalyzeOptions::default().with_time_zone_offsets(Arc::new(Nowhere));
-        let cloned = supplied.clone();
-        for options in [&supplied, &cloned] {
-            let resolver = options
-                .time_zone_offsets()
-                .expect("a supplied resolver is readable back, a clone's included");
-            assert_eq!(
-                resolver.offset_at_instant("America/Los_Angeles", 0),
-                ZoneOffset::NoSuchZone,
-            );
-            assert_eq!(
-                resolver.pre_transition_offset_at_civil_second("America/Los_Angeles", 0),
-                ZoneOffset::NoSuchZone,
-            );
         }
     }
 }

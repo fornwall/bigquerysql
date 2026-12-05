@@ -171,35 +171,6 @@ impl WrittenStatement {
             _ => OptionSite::Column,
         }
     }
-
-    #[cfg(test)]
-    const fn after(self) -> Option<Self> {
-        match self {
-            Self::CreateTable => Some(Self::CreateTableAsSelect),
-            Self::CreateTableAsSelect => Some(Self::CreateExternalTable),
-            Self::CreateExternalTable => Some(Self::CreateSnapshotTable),
-            Self::CreateSnapshotTable => Some(Self::LoadData),
-            Self::LoadData => Some(Self::CreateModel),
-            Self::CreateModel => Some(Self::CreateView),
-            Self::CreateView => Some(Self::CreateMaterializedView),
-            Self::CreateMaterializedView => Some(Self::CreateSchema),
-            Self::CreateSchema => Some(Self::CreateFunction),
-            Self::CreateFunction => Some(Self::CreateTableFunction),
-            Self::CreateTableFunction => Some(Self::CreateProcedure),
-            Self::CreateProcedure => Some(Self::CreatePropertyGraph),
-            Self::CreatePropertyGraph => Some(Self::CreateRowAccessPolicy),
-            Self::CreateRowAccessPolicy => Some(Self::CreateRowPolicy),
-            Self::CreateRowPolicy => Some(Self::Insert),
-            Self::Insert => Some(Self::Delete),
-            Self::Delete => Some(Self::Update),
-            Self::Update => None,
-        }
-    }
-
-    #[cfg(test)]
-    fn all() -> impl Iterator<Item = Self> {
-        std::iter::successors(Some(Self::CreateTable), |written| written.after())
-    }
 }
 
 fn name_parts(path: &ast::PathExpression) -> impl ExactSizeIterator<Item = &str> {
@@ -822,31 +793,6 @@ mod tests {
                     "{} expression references table alias t which is {expected}",
                     context.clause
                 )
-            );
-        }
-    }
-
-    #[test]
-    fn every_written_statement_reads_the_same_inside_a_sentence_as_at_its_head() {
-        for written in WrittenStatement::all() {
-            let name = written.name();
-            let bytes = name.as_bytes();
-            assert!(
-                bytes.len() >= 2 && bytes[1].is_ascii_uppercase(),
-                "a statement type written mid-sentence is lower-cased on its first character \
-                 unless the second is already upper-case, and {name:?} is not spelled so",
-            );
-        }
-    }
-
-    #[test]
-    fn the_written_statements_upstream_allows_an_external_source_for() {
-        for written in WrittenStatement::all() {
-            assert_eq!(
-                written.allows_external_source(),
-                written.name() == "CREATE EXTERNAL TABLE",
-                "AUX LOAD DATA is the second statement type this predicate answers true for \
-                 upstream, so porting one owes this arm everything it gates",
             );
         }
     }

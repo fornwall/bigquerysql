@@ -233,6 +233,7 @@ const CASES: &[(&str, Render, &str)] = &[
     ("parse::drop::undrop_dumps_its_clauses_and_keeps_if_not_exists_out_of_the_label", Render::ParseTree, "UNDROP SCHEMA IF NOT EXISTS s.t FOR SYSTEM_TIME AS OF x OPTIONS(a=1)"),
     ("analyze::drop_target_kind::every_target_type_the_service_analyzes_still_resolves", Render::ResolvedTree, "DROP EXTERNAL TABLE et"),
     ("analyze::drop_target_kind::every_target_type_the_service_analyzes_still_resolves", Render::ResolvedTree, "DROP PROPERTY GRAPH g"),
+    ("analyze::drop_target_kind::a_property_graph_type_is_an_unsupported_drop_target", Render::PositionedRejection, "DROP PROPERTY GRAPH TYPE g"),
     ("parse::entity::the_entity_type_is_matched_case_insensitively", Render::ParseTree, "CREATE reSERVAtion a.b"),
     ("parse::entity::create_entity_takes_every_modifier_an_options_list_and_a_body", Render::ParseTree, "CREATE OR REPLACE RESERVATION IF NOT EXISTS a.b\nOPTIONS(x=y)\nAS JSON '{}'"),
     ("parse::entity::alter_entity_takes_the_object_name_or_leaves_it_out", Render::ParseTree, "ALTER PROJECT SET OPTIONS (a=b)"),

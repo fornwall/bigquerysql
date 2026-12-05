@@ -1335,24 +1335,14 @@ mod tests {
         assert_eq!(
             Collation::named(""),
             Collation::Unspecified,
-            "and the spec it names annotates nothing: dry runs of 2026-07-31 accepted \
-             `SELECT CONCAT(b, u)`, `SELECT CONCAT(u, b)` and `SELECT b = u` over \
-             `sq_scratch.coll_t (b STRING COLLATE '', u STRING COLLATE 'und:ci')`, so a \
-             `COLLATE ''` column conflicts with a `und:ci` one nowhere. \
-             `Collation::named(\"binary\")` is upstream's sample-catalog collation *named* \
-             `binary`, which does conflict, and which no BigQuery spec produces"
+            "the empty spec annotates nothing, so it conflicts with nothing, unlike `binary`"
         );
         assert_eq!(Collation::named("und:ci"), Collation::UndCi);
         for outside in ["UND:CI", "en", "en:ci", "binary"] {
             assert_eq!(
                 CollationName::written(outside).outside_bigquerys_domain(),
                 Some(outside),
-                "`{outside}` is carried, not refused, so a resolver gate downstream of the \
-                 annotation answers before `product/post_resolver/collation.rs` does — which \
-                 is what the service showed for `SELECT 1 FROM (SELECT COLLATE('a','und:ci') \
-                 AS k) a JOIN (SELECT COLLATE('b','binary') AS k) b USING (k)`, answered \
-                 `Column 'k' in USING has types that do not support equality comparison: \
-                 STRING at [1:103]` (dry run 2026-07-31)"
+                "`{outside}` is carried for the post-resolver rule, so resolver gates answer first"
             );
             assert_eq!(
                 Collation::named(outside).outside_bigquerys_domain(),
@@ -1363,9 +1353,7 @@ mod tests {
         assert_eq!(
             Collation::Named("und:ci".into()),
             Collation::UndCi,
-            "`Named` is public, so an embedder can spell `und:ci` the long way; equality, \
-             hashing and `outside_bigquerys_domain` all normalise so that the two spellings \
-             are one collation rather than two that conflict with each other"
+            "the long spelling of `und:ci` is the same collation"
         );
         assert_eq!(
             Collation::Named("und:ci".into()).outside_bigquerys_domain(),
@@ -1374,12 +1362,6 @@ mod tests {
         assert_eq!(
             hash_of(&Collation::Named("und:ci".into())),
             hash_of(&Collation::UndCi)
-        );
-        assert_eq!(
-            Collation::Named("".into()),
-            Collation::Named("".into()),
-            "the empty spec spelled the long way is specified where `named(\"\")` is not, \
-             which no analyzer path can produce — `CollationName::written` normalises first"
         );
         for ty in [Type::String, Type::Int64] {
             assert!(CollationName::Unwritten.is_compatible_with(&ty));

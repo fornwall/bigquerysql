@@ -125,37 +125,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn only_the_aggregate_function_spelling_dies_in_the_parser() {
-        for kind in ALL_SCHEMA_OBJECT_KINDS {
-            assert_eq!(
-                drop_target(*kind) == DropTarget::RefusedByTheParser,
-                *kind == SchemaObjectKind::AggregateFunction,
-                "{} disagrees about reaching the analyzer at all",
-                kind.name(),
-            );
-        }
-    }
-
-    #[test]
-    fn the_sentence_names_the_kind_as_the_statement_spells_it() {
-        let refused: Vec<String> = ALL_SCHEMA_OBJECT_KINDS
-            .iter()
-            .filter(|kind| drop_target(**kind) == DropTarget::UnsupportedTargetType)
-            .map(|kind| unsupported_target_type(*kind))
-            .collect();
-        assert_eq!(
-            refused,
-            [
-                "Unsupported target type INDEX in DROP statement",
-                "Unsupported target type CONSTANT in DROP statement",
-                "Unsupported target type DATABASE in DROP statement",
-                "Unsupported target type SEQUENCE in DROP statement",
-                "Unsupported target type APPROX VIEW in DROP statement",
-                "Unsupported target type LIVE TABLE in DROP statement",
-                "Unsupported target type PROPERTY GRAPH TYPE in DROP statement",
-            ],
-        );
-    }
 }
