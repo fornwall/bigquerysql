@@ -22,10 +22,13 @@ not establish whether a particular call succeeds or which overload it selects.
 """
 
 import argparse
+import pathlib
 import re
 import sys
 
-from bq_oracle import unescape
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from bq_oracle import unescape  # noqa: E402
 
 
 def read(path):

@@ -14,6 +14,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -323,6 +324,24 @@ class TheEscapeCodecIsOneFunction(unittest.TestCase):
     def test_diff_signatures_reads_the_same_codec_the_oracle_writes(self):
         for s in self.NASTY:
             self.assertEqual(diff_signatures.unescape(oracle.escape(s)), s, repr(s))
+
+    def test_diff_signatures_finds_the_oracle_when_run_isolated(self):
+        # `-I` leaves the script's own directory off `sys.path`.
+        sql = "SELECT ABS('a')"
+        with tempfile.TemporaryDirectory() as directory:
+            port, service = pathlib.Path(directory, "port.tsv"), pathlib.Path(directory, "bq.tsv")
+            for path, overloads in ((port, ["INT64"]), (service, ["INT64", "FLOAT64"])):
+                listing = "No matching signature for function ABS\n  Argument types: STRING" + "".join(
+                    f"\n  Signature: ABS({overload})" for overload in overloads
+                )
+                path.write_text(f"{sql}\tERROR\t{oracle.escape(listing)}\n")
+            script = pathlib.Path(__file__).resolve().parent / "diff_signatures.py"
+            run = subprocess.run(
+                [sys.executable, "-I", str(script), str(port), str(service)],
+                capture_output=True, text=True, cwd=directory,
+            )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout, f"DIFFER   {sql}\n  ONLY BQ   ABS(FLOAT64)\n")
 
 
 class AWriteIsFencedBeforeItIsSent(unittest.TestCase):
