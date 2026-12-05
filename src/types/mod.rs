@@ -50,7 +50,7 @@ impl CollationName {
         }
     }
 
-    pub fn outside_bigquerys_domain(&self) -> Option<&str> {
+    pub(crate) fn outside_bigquerys_domain(&self) -> Option<&str> {
         match self {
             Self::Unwritten | Self::Empty | Self::UndCi => None,
             Self::Other(spec) => Some(spec),
@@ -158,7 +158,7 @@ impl TypeParameters {
         self != Self::Unwritten
     }
 
-    pub fn holds_the_max_keyword(self) -> bool {
+    pub(crate) fn holds_the_max_keyword(self) -> bool {
         matches!(
             self,
             Self::StringLength(ParameterBound::MaxKeyword)
@@ -275,7 +275,7 @@ impl Collation {
         CollationName::written(spec).into_collation()
     }
 
-    pub fn outside_bigquerys_domain(&self) -> Option<&str> {
+    pub(crate) fn outside_bigquerys_domain(&self) -> Option<&str> {
         match self {
             Self::Named(spec) => CollationName::known(spec).is_none().then_some(&**spec),
             Self::Unspecified | Self::UndCi | Self::Children(_) => None,
@@ -425,7 +425,7 @@ impl EnumType {
         }
     }
 
-    pub fn descriptor_name(&self) -> &str {
+    pub(crate) fn descriptor_name(&self) -> &str {
         &self.descriptor_name
     }
 
@@ -433,11 +433,11 @@ impl EnumType {
         &self.values
     }
 
-    pub fn is_opaque(&self) -> bool {
+    pub(crate) fn is_opaque(&self) -> bool {
         self.opaque
     }
 
-    pub fn find_number(&self, name: &str) -> Option<i32> {
+    pub(crate) fn find_number(&self, name: &str) -> Option<i32> {
         self.values
             .iter()
             .find(|value| value.name == name)
@@ -503,7 +503,7 @@ impl ProtoType {
         }
     }
 
-    pub fn descriptor_name(&self) -> &str {
+    pub(crate) fn descriptor_name(&self) -> &str {
         &self.descriptor_name
     }
 
@@ -511,13 +511,13 @@ impl ProtoType {
         &self.fields
     }
 
-    pub fn find_field(&self, name: &str) -> Option<&ProtoField> {
+    pub(crate) fn find_field(&self, name: &str) -> Option<&ProtoField> {
         self.fields
             .iter()
             .find(|field| field.extension.is_none() && field.name.eq_ignore_ascii_case(name))
     }
 
-    pub fn find_extension(&self, path: &[&str]) -> ExtensionLookup<'_> {
+    pub(crate) fn find_extension(&self, path: &[&str]) -> ExtensionLookup<'_> {
         if let Some(field) = self.fields.iter().find(|field| {
             field
                 .extension
@@ -541,7 +541,7 @@ impl ProtoType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExtensionLookup<'a> {
+pub(crate) enum ExtensionLookup<'a> {
     Found(&'a ProtoField),
     WholeNameAsOneIdentifier,
     NotFound,
@@ -690,7 +690,7 @@ impl ProtoField {
         self.cardinality
     }
 
-    pub fn extension_name_path(&self) -> Option<&[String]> {
+    pub(crate) fn extension_name_path(&self) -> Option<&[String]> {
         self.extension
             .as_deref()
             .map(|extension| extension.name_path.as_slice())

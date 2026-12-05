@@ -8,7 +8,7 @@ use crate::labelled_enum::labelled_enum;
 node!(TableElementList { ..elements: TableElement });
 
 impl TableElementList {
-    pub fn has_constraints(&self) -> bool {
+    pub(crate) fn has_constraints(&self) -> bool {
         self.elements
             .iter()
             .any(|e| matches!(e, TableElement::Constraint(_)))

@@ -24,7 +24,7 @@ pub const NANOS_IN_HOUR: i128 = 60 * NANOS_IN_MINUTE;
 const MAX_YEARS: i64 = 10000;
 pub const MAX_MONTHS: i64 = 12 * MAX_YEARS;
 pub const MAX_DAYS: i64 = 366 * MAX_YEARS;
-pub const MAX_MICROS: i64 = 86_400 * MICROS_IN_SECOND * MAX_DAYS;
+pub(crate) const MAX_MICROS: i64 = 86_400 * MICROS_IN_SECOND * MAX_DAYS;
 pub const MAX_NANOS: i128 = 1000 * MAX_MICROS as i128;
 
 fn parsing_error(input: &str) -> String {
@@ -135,7 +135,7 @@ fn nanos_from_fraction_digits(input: &str, digits: &str) -> Result<i128, String>
     Ok(i128::from(nano_fractions) * 10i128.pow(widen as u32))
 }
 
-pub fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<Interval, String> {
+pub(crate) fn parse_from_string(input: &str, part: DateTimestampPart) -> Result<Interval, String> {
     use DateTimestampPart::{
         Day, Hour, Microsecond, Millisecond, Minute, Month, Quarter, Second, Week, Year,
     };

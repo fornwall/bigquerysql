@@ -533,7 +533,7 @@ pub fn numeric_coefficient_to_double(coefficient: i128) -> f64 {
     if coefficient >= 0 { result } else { -result }
 }
 
-pub fn image_to_double(image: &str, kind: DecimalKind) -> Option<f64> {
+pub(crate) fn image_to_double(image: &str, kind: DecimalKind) -> Option<f64> {
     match kind {
         DecimalKind::Numeric => Some(numeric_coefficient_to_double(image_to_numeric_coefficient(
             image,

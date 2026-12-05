@@ -18,7 +18,7 @@ impl ScanSpine {
         ScanSpine(Spine::new(scan))
     }
 
-    pub fn into_scan(mut self) -> Scan {
+    pub(crate) fn into_scan(mut self) -> Scan {
         std::mem::replace(&mut *self.0, Scan::SingleRow)
     }
 }

@@ -98,7 +98,7 @@ impl AnalyzeOptions {
     }
 
     /// Looks up a supplied value; named bindings must already be ASCII lowercase.
-    pub fn query_parameter_value(&self, binding: &ParameterBinding) -> Option<&Value> {
+    pub(crate) fn query_parameter_value(&self, binding: &ParameterBinding) -> Option<&Value> {
         self.parameter_values.as_ref()?.get(binding)
     }
 
@@ -123,7 +123,7 @@ impl AnalyzeOptions {
     }
 
     /// Returns the caller-provided named-zone lookup, if configured.
-    pub fn time_zone_offsets(&self) -> Option<&dyn TimeZoneOffsets> {
+    pub(crate) fn time_zone_offsets(&self) -> Option<&dyn TimeZoneOffsets> {
         self.time_zone_offsets.as_deref()
     }
 
@@ -135,7 +135,7 @@ impl AnalyzeOptions {
     }
 
     /// Returns the configured temporary-table context.
-    pub fn temporary_table_holder(&self) -> TemporaryTableHolder {
+    pub(crate) fn temporary_table_holder(&self) -> TemporaryTableHolder {
         self.temporary_table_holder
     }
 
@@ -147,20 +147,20 @@ impl AnalyzeOptions {
     }
 
     /// Returns the configured phase for stored-body validation.
-    pub fn stored_bodies(&self) -> StoredBodies {
+    pub(crate) fn stored_bodies(&self) -> StoredBodies {
         self.stored_bodies
     }
 
     /// Reads a stored property graph's definition rather than creating it: an edge whose key type
     /// has drifted from its node's stays a valid graph, and simply matches nothing.
     #[must_use]
-    pub fn reading_a_stored_property_graph(mut self) -> Self {
+    pub(crate) fn reading_a_stored_property_graph(mut self) -> Self {
         self.reads_a_stored_property_graph = true;
         self
     }
 
     /// Whether this analysis reads a stored property graph's definition.
-    pub fn reads_a_stored_property_graph(&self) -> bool {
+    pub(crate) fn reads_a_stored_property_graph(&self) -> bool {
         self.reads_a_stored_property_graph
     }
 }

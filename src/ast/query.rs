@@ -35,7 +35,7 @@ pub struct WithClause {
 }
 
 impl WithClause {
-    pub fn aliased_queries(&self) -> impl DoubleEndedIterator<Item = &AliasedQuery> {
+    pub(crate) fn aliased_queries(&self) -> impl DoubleEndedIterator<Item = &AliasedQuery> {
         self.entries.iter().filter_map(|entry| match entry {
             WithClauseEntry::Query(query) => Some(query),
             WithClauseEntry::GroupRows(_) => None,

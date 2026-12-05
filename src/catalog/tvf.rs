@@ -25,7 +25,7 @@ impl TableValuedFunctionArgumentKind {
         matches!(self, Self::AnyRelation | Self::RelationWithSchema { .. })
     }
 
-    pub fn scalar_type(&self) -> Option<&Type> {
+    pub(crate) fn scalar_type(&self) -> Option<&Type> {
         match self {
             Self::Scalar(ty) => Some(ty),
             Self::AnyScalar

@@ -11,7 +11,7 @@ pub enum SystemProcedure {
 
 impl SystemProcedure {
     /// Matches `BQ.NAME` written as one identifier or as two, ignoring case.
-    pub fn from_path(path: &[&str]) -> Option<Self> {
+    pub(crate) fn from_path(path: &[&str]) -> Option<Self> {
         let written = || path.iter().flat_map(|part| part.split('.'));
         [Self::AbortSession, Self::RefreshMaterializedView]
             .into_iter()
@@ -25,14 +25,14 @@ impl SystemProcedure {
         }
     }
 
-    pub fn accepts_arity(self, count: usize) -> bool {
+    pub(crate) fn accepts_arity(self, count: usize) -> bool {
         match self {
             Self::AbortSession => count <= 1,
             Self::RefreshMaterializedView => count == 1,
         }
     }
 
-    pub fn expected_arity(self) -> &'static str {
+    pub(crate) fn expected_arity(self) -> &'static str {
         match self {
             Self::AbortSession => "0 or 1",
             Self::RefreshMaterializedView => "1",

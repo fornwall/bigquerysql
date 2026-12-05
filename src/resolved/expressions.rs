@@ -87,7 +87,7 @@ impl SignatureArgument {
         SignatureArgument::typed(ty, ArgumentCardinality::Optional, occurrences)
     }
 
-    pub fn any_type(cardinality: ArgumentCardinality) -> SignatureArgument {
+    pub(crate) fn any_type(cardinality: ArgumentCardinality) -> SignatureArgument {
         SignatureArgument {
             ty: None,
             cardinality,

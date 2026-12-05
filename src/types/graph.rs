@@ -84,7 +84,7 @@ impl GraphElementType {
         )
     }
 
-    pub fn new_with_element_tables(
+    pub(crate) fn new_with_element_tables(
         graph_reference: impl IntoIterator<Item = impl Into<String>>,
         element_kind: GraphElementKind,
         element_table_names: impl IntoIterator<Item = impl Into<String>>,
@@ -130,7 +130,7 @@ impl GraphElementType {
         &self.graph_reference
     }
 
-    pub fn element_kind(&self) -> GraphElementKind {
+    pub(crate) fn element_kind(&self) -> GraphElementKind {
         self.element_kind
     }
 
@@ -150,7 +150,7 @@ impl GraphElementType {
         &self.property_types
     }
 
-    pub fn find_property_type(&self, name: &str) -> Option<&GraphPropertyType> {
+    pub(crate) fn find_property_type(&self, name: &str) -> Option<&GraphPropertyType> {
         self.property_types
             .binary_search_by(|property| {
                 CaseInsensitiveName(property.name()).cmp(&CaseInsensitiveName(name))

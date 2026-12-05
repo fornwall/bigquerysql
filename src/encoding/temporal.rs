@@ -98,7 +98,7 @@ pub fn timestamp_fields_in_range(parts: TimestampParts<'_>) -> bool {
     date_fields_in_range(parts.date) && time_fields_in_range(parts.time)
 }
 
-pub fn parse_timestamp(text: &str) -> Option<TimestampParts<'_>> {
+pub(crate) fn parse_timestamp(text: &str) -> Option<TimestampParts<'_>> {
     let parts = scan_timestamp(text)?;
     timestamp_fields_in_range(parts).then_some(parts)
 }
@@ -239,9 +239,9 @@ fn time_fields_in_range(time: TimeParts) -> bool {
         && (0..=60).contains(&time.second)
 }
 
-pub const NANOS_PER_DAY: i128 = 86_400 * 1_000_000_000;
+pub(crate) const NANOS_PER_DAY: i128 = 86_400 * 1_000_000_000;
 
-pub const PICOS_PER_SECOND: i128 = 1_000_000_000_000;
+pub(crate) const PICOS_PER_SECOND: i128 = 1_000_000_000_000;
 
 const PICOS_PER_DAY: i128 = 86_400 * PICOS_PER_SECOND;
 
@@ -258,7 +258,7 @@ pub fn civil_seconds(date: DateParts, time: TimeParts) -> i64 {
     i64::from(days_from_civil(date.year, date.month, date.day)) * 86_400 + seconds_of_day(time)
 }
 
-pub fn subsecond_nanos(time: TimeParts) -> i64 {
+pub(crate) fn subsecond_nanos(time: TimeParts) -> i64 {
     if time.second == 60 {
         0
     } else {
@@ -273,13 +273,13 @@ pub fn datetime_civil_nanos(text: &str) -> Option<i128> {
     civil_nanos_epoch_day(nanos).map(|_| nanos)
 }
 
-pub fn civil_nanos_epoch_day(nanos: i128) -> Option<i32> {
+pub(crate) fn civil_nanos_epoch_day(nanos: i128) -> Option<i32> {
     i32::try_from(nanos.div_euclid(NANOS_PER_DAY))
         .ok()
         .filter(|days| (MIN_EPOCH_DAY..=MAX_EPOCH_DAY).contains(days))
 }
 
-pub fn civil_nanos_parts(nanos: i128) -> (i32, u64) {
+pub(crate) fn civil_nanos_parts(nanos: i128) -> (i32, u64) {
     let days = nanos.div_euclid(NANOS_PER_DAY);
     (
         i32::try_from(days).expect("a DATETIME value's day number is inside the DATE domain"),
@@ -331,7 +331,7 @@ fn push_time(out: &mut String, nanos_of_day: u64) {
     push_fraction(out, i128::from(nanos / 1000), SUBSECOND_DIGITS);
 }
 
-pub fn render_datetime(days: i32, nanos_of_day: u64, separator: char) -> String {
+pub(crate) fn render_datetime(days: i32, nanos_of_day: u64, separator: char) -> String {
     let mut out = String::with_capacity(26);
     push_date(&mut out, days);
     out.push(separator);
@@ -339,7 +339,7 @@ pub fn render_datetime(days: i32, nanos_of_day: u64, separator: char) -> String 
     out
 }
 
-pub fn normalized_zone_offset(offset_seconds: i32) -> i32 {
+pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
     offset_seconds - offset_seconds % 60
 }
 
@@ -368,7 +368,7 @@ pub fn render_timestamp(picos: i128, offset_seconds: i32) -> String {
     out
 }
 
-pub fn render_civil_picos(civil_picos: i128, separator: char) -> String {
+pub(crate) fn render_civil_picos(civil_picos: i128, separator: char) -> String {
     let seconds = civil_picos.div_euclid(PICOS_PER_SECOND);
     let days = seconds.div_euclid(86_400);
     let second_of_day = seconds.rem_euclid(86_400);

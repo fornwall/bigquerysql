@@ -21,7 +21,7 @@ impl MeasureType {
         }
     }
 
-    pub fn result_type(&self) -> &Type {
+    pub(crate) fn result_type(&self) -> &Type {
         &self.result_type
     }
 }

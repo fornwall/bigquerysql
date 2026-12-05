@@ -21,7 +21,7 @@ const ASSIGNED_AFTER_UNICODE_17: &[(u32, u32)] = &[
     (0x1FAEB, 0x1FAEB), (0x1FAF9, 0x1FAFA), (0x2B81E, 0x2B81E), (0x3D000, 0x3FC3F),
 ];
 
-pub fn assigned_after_unicode_17(c: char) -> bool {
+pub(crate) fn assigned_after_unicode_17(c: char) -> bool {
     let code = u32::from(c);
     ASSIGNED_AFTER_UNICODE_17
         .binary_search_by(|&(start, end)| {

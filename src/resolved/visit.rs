@@ -910,7 +910,7 @@ impl<'a> Iterator for Descendants<'a> {
 
 impl NodeMut<'_> {
     /// Visits this node before its children, traversing children after the callback mutates it.
-    pub fn for_each_mut(self, mut f: impl FnMut(&mut NodeMut<'_>)) {
+    pub(crate) fn for_each_mut(self, mut f: impl FnMut(&mut NodeMut<'_>)) {
         let mut stack = vec![self];
         while let Some(mut node) = stack.pop() {
             f(&mut node);

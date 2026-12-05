@@ -120,7 +120,7 @@ labelled_enum! {
 
 impl ObjectAccess {
     #[must_use]
-    pub fn union_with(self, other: ObjectAccess) -> ObjectAccess {
+    pub(crate) fn union_with(self, other: ObjectAccess) -> ObjectAccess {
         use ObjectAccess::{None, Read, ReadWrite, Write};
         match (self, other) {
             (None, a) | (a, None) => a,

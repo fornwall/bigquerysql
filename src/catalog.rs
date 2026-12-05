@@ -506,7 +506,7 @@ impl Column {
         self
     }
 
-    pub fn can_update_unwritable_to_default(&self) -> bool {
+    pub(crate) fn can_update_unwritable_to_default(&self) -> bool {
         self.can_update_unwritable_to_default
     }
 
