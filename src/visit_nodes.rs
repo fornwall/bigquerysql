@@ -247,10 +247,10 @@ macro_rules! visit_nodes {
         $( $var:ident { $( $field:ident : $slot:tt ),* $(,)? } ),* $(,)?
     }) => {
         impl $ty {
-            pub fn span(&self) -> Span {
+            pub fn span(&self) -> $crate::error::Span {
                 match self {
                     $( $ty::$wrap(wrapped) =>
-                        visit_nodes!(@span_of wrapped, $wrap_slot), )*
+                        $crate::visit_nodes::visit_nodes!(@span_of wrapped, $wrap_slot), )*
                     $( $ty::$var { span, .. } => *span, )*
                 }
             }
@@ -263,15 +263,17 @@ macro_rules! visit_nodes {
             }
         }
 
-        impl NodeSpan for $ty {
-            fn node_span(&self) -> Span {
+        impl $crate::ast::visit::NodeSpan for $ty {
+            fn node_span(&self) -> $crate::error::Span {
                 self.span()
             }
         }
     };
 
     (@span_of $wrapped:ident, _) => { *$wrapped };
-    (@span_of $wrapped:ident, $slot:ident) => { $wrapped.node_span() };
+    (@span_of $wrapped:ident, $slot:tt) => {
+        $crate::ast::visit::NodeSpan::node_span($wrapped)
+    };
 
     (@span_impl $ty:ident { $( $field:ident : $slot:tt ),* $(,)? }) => {
         impl NodeSpan for $ty {

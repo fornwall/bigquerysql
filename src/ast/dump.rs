@@ -103,31 +103,13 @@ macro_rules! node {
             }
         }
 
-        impl $ty {
-            pub fn span(&self) -> $crate::error::Span {
-                match self {
-                    $($ty::$v(inner) => $crate::ast::visit::NodeSpan::node_span(inner),)*
-                }
-            }
-
-            pub fn kind_name(&self) -> &'static str {
-                match self {
-                    $($ty::$v(_) => stringify!($v),)*
-                }
-            }
-        }
+        $crate::visit_nodes::visit_nodes!(@span_impl $ty { [$($v($t)),*] });
 
         impl<'a> $crate::ast::visit::Children<'a> for &'a $ty {
             fn push_children(self, out: &mut Vec<$crate::ast::visit::Node<'a>>) {
                 out.push(match self {
                     $($ty::$v(inner) => $crate::ast::visit::Node::$t(inner),)*
                 });
-            }
-        }
-
-        impl $crate::ast::visit::NodeSpan for $ty {
-            fn node_span(&self) -> $crate::error::Span {
-                self.span()
             }
         }
 
