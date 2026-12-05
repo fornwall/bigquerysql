@@ -1,7 +1,10 @@
 use super::Parser;
+use super::list::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
+use crate::lexer::token::TokenKind;
+use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_statement(&mut self) -> Result<Statement> {
@@ -146,5 +149,94 @@ impl Parser<'_> {
             span,
         }
         .into())
+    }
+}
+
+impl Parser<'_> {
+    pub(super) fn parse_assert_statement(&mut self) -> Result<Statement> {
+        let start = self.bump();
+        let expr = self.parse_expr(0)?;
+        let mut end = expr.span();
+
+        let description = if self.eat_reserved(kw!("as")) {
+            let description = self.expect_string_literal()?;
+            end = description.span();
+            Some(description)
+        } else {
+            None
+        };
+
+        let span = start.to(end);
+        Ok(AssertStatement {
+            expr,
+            description,
+            span,
+        }
+        .into())
+    }
+
+    pub(super) fn parse_call_statement(&mut self) -> Result<Statement> {
+        let start = self.bump();
+        let name = self.parse_path_expression()?;
+
+        if !self.eat_token(&TokenKind::LParen) {
+            return Err(self.expected_dot_or(Expectation::Token("(")));
+        }
+        let args =
+            self.comma_separated_until_naming_closer(&TokenKind::RParen, Self::parse_tvf_argument)?;
+        let end = self.expect_token(&TokenKind::RParen)?;
+
+        let span = start.to(end);
+        Ok(CallStatement { name, args, span }.into())
+    }
+
+    pub(super) fn parse_execute_immediate_statement(&mut self) -> Result<Statement> {
+        let start = self.bump();
+        self.expect_unreserved(kw!("immediate"))?;
+        let sql = self.parse_expr(0)?;
+        let mut end = sql.span();
+
+        let into_clause = if let Some(into_start) = self.eat_reserved_span(kw!("into")) {
+            let first = self.parse_identifier()?;
+            let identifiers = self.continue_identifier_list(first)?;
+            let span = into_start.to(identifiers.span);
+            end = span;
+            Some(ExecuteIntoClause { identifiers, span })
+        } else {
+            None
+        };
+
+        let using_clause = if self.eat_reserved(kw!("using")) {
+            let args = self.comma_separated(Self::parse_execute_using_argument)?;
+            let span = list_span(&args, |a| a.span);
+            end = span;
+            Some(ExecuteUsingClause { args, span })
+        } else {
+            None
+        };
+
+        let span = start.to(end);
+        Ok(ExecuteImmediateStatement {
+            sql,
+            into_clause,
+            using_clause,
+            span,
+        }
+        .into())
+    }
+
+    fn parse_execute_using_argument(&mut self) -> Result<ExecuteUsingArgument> {
+        let expr = self.parse_expr(0)?;
+        let alias = if self.eat_reserved(kw!("as")) {
+            let name = self.parse_identifier()?;
+            Some(Alias {
+                span: name.span,
+                name,
+            })
+        } else {
+            None
+        };
+        let span = expr.span().to_end_of(&alias);
+        Ok(ExecuteUsingArgument { expr, alias, span })
     }
 }
