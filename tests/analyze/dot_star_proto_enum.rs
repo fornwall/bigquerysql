@@ -1,4 +1,5 @@
-use super::{assert_analysis_error, assert_upstream_replies, err, resolved};
+use super::{assert_service_replies, assert_upstream_replies, err, resolved};
+use bigquerysql::AnalysisKind;
 
 #[test]
 fn dot_star_expands_a_range_variable_to_its_columns() {
@@ -29,26 +30,27 @@ fn dot_star_expands_a_struct_value_through_get_struct_field() {
         "{dump}"
     );
 
+    // A dot-star source that is not a column is computed once, in a $preproject scan below the
+    // select's own projection.
     let computed = resolved("SELECT STRUCT(1 AS a, 'x' AS b).*");
     assert!(
         computed.contains("ColumnRef($preproject.$struct#1)")
             && computed.contains("ProjectScan [$preproject.$struct#1]"),
-        "a dot-star source that is not a column is computed once, in a $preproject scan \
-         below the select's own projection, exactly as upstream records it:\n{computed}"
+        "{computed}"
     );
 
+    // A later source's subquery must not take an earlier source's pending column into its own
+    // scan chain, so both land in one $preproject scan.
     let two = resolved("SELECT STRUCT(1 AS a).*, (SELECT AS STRUCT 2 AS b, 3 AS c).*");
     assert!(
         two.contains("ProjectScan [$preproject.$struct#1, $preproject.$struct#5]"),
-        "both sources land in one $preproject scan on the select's own spine; a later source's \
-         subquery resolving must not steal an earlier source's pending computed column into its \
-         own scan chain:\n{two}"
+        "{two}"
     );
 }
 
 #[test]
-fn dot_star_rejections_match_the_service_word_for_word() {
-    for (sql, want) in [
+fn dot_star_rejections_match_bigquery() {
+    assert_service_replies(&[
         (
             "SELECT key.* FROM (SELECT 1 AS key)",
             "Dot-star is not supported for type INT64 at [1:8]",
@@ -61,44 +63,52 @@ fn dot_star_rejections_match_the_service_word_for_word() {
             "SELECT STRUCT(8 AS a).* EXCEPT (a)",
             "SELECT .* expands to zero columns after applying EXCEPT at [1:8]",
         ),
-    ] {
-        assert_eq!(
-            err(sql).bigquery_string(),
-            want,
-            "the service's own words for {sql} (dry runs, 2026-07-31; dot-star EXCEPT remeasured 2026-09-15)"
-        );
-    }
+    ]);
 }
 
 #[test]
-fn bigquery_rejects_braced_constructors_at_the_analyzer_feature_gate() {
-    for sql in [
-        "SELECT {a: 1}",
-        "SELECT NEW x {a: 1}",
-        "SELECT STRUCT {a: 1}",
-        "SELECT STRUCT<x INT64> {x: 1}",
-        "SELECT UPDATE(x) {a: 1}",
-    ] {
-        assert_eq!(
-            err(sql).upstream_string(),
+fn braced_constructors_are_refused_at_the_feature_gate() {
+    assert_upstream_replies(&[
+        (
+            "SELECT {a: 1}",
             "ERROR: Braced constructors are not supported [at 1:8]",
-            "{sql}",
-        );
-    }
-    assert_analysis_error(&["SELECT NEW x(1)", "SELECT NEW a.b(1 AS x)"]);
+        ),
+        (
+            "SELECT NEW x {a: 1}",
+            "ERROR: Braced constructors are not supported [at 1:8]",
+        ),
+        (
+            "SELECT STRUCT {a: 1}",
+            "ERROR: Braced constructors are not supported [at 1:8]",
+        ),
+        (
+            "SELECT STRUCT<x INT64> {x: 1}",
+            "ERROR: Braced constructors are not supported [at 1:8]",
+        ),
+        (
+            "SELECT UPDATE(x) {a: 1}",
+            "ERROR: Braced constructors are not supported [at 1:8]",
+        ),
+        ("SELECT NEW x(1)", "ERROR: Type not found: x [at 1:12]"),
+        (
+            "SELECT NEW a.b(1 AS x)",
+            "ERROR: Type not found: a.b [at 1:12]",
+        ),
+    ]);
 }
 
 #[test]
-fn unexpected_braced_suffix_is_an_analysis_error_after_parsing() {
+fn an_unexpected_braced_suffix_is_refused_after_parsing() {
     let sql = "SELECT (STRUCT(1 AS x)){x: 2}";
     bigquerysql::parse(sql).unwrap();
-    assert!(matches!(
-        err(sql),
-        bigquerysql::Error::Analysis {
-            kind: bigquerysql::AnalysisKind::InvalidClauseArgument,
-            ..
-        }
-    ));
+    assert_upstream_replies(&[(
+        sql,
+        "ERROR: Syntax error: Unexpected braced constructor [at 1:24]",
+    )]);
+    assert_eq!(
+        err(sql).analysis_kind(),
+        Some(AnalysisKind::InvalidClauseArgument)
+    );
 }
 
 #[test]
@@ -125,31 +135,32 @@ fn new_constructs_catalog_proto_fields_and_checks_the_descriptor_contract() {
     );
     assert!(dump.contains("[`pkg.TestMessage`]"), "{dump}");
 
-    for (sql, message) in [
+    assert_upstream_replies(&[
         (
             "SELECT NEW TestMessage('x' AS label)",
-            "Cannot construct proto pkg.TestMessage because required field key is missing",
+            "ERROR: Cannot construct proto pkg.TestMessage because required field key is \
+             missing [at 1:12]",
         ),
         (
             "SELECT NEW TestMessage(1 AS key, 2 AS KEY)",
-            "Constructor has duplicate column name `key`",
+            "ERROR: Constructor has duplicate column name `key` so constructing proto field \
+             pkg.TestMessage.key is ambiguous [at 1:34]",
         ),
         (
             "SELECT NEW TestMessage(1 AS key, 2 AS nope)",
-            "Argument 2 has name nope which is not a field in proto pkg.TestMessage",
+            "ERROR: Argument 2 has name nope which is not a field in proto pkg.TestMessage \
+             [at 1:34]",
         ),
         (
             "SELECT NEW TestMessage(1 + 2, 3 AS key)",
-            "Cannot construct proto because argument 1 does not have an alias",
+            "ERROR: Cannot construct proto because argument 1 does not have an alias to match \
+             to a field name [at 1:24]",
         ),
         (
             "SELECT NEW INT64(1 AS key)",
-            "NEW constructors are not allowed for type INT64",
+            "ERROR: NEW constructors are not allowed for type INT64 [at 1:12]",
         ),
-    ] {
-        let error = err(sql);
-        assert!(error.message().contains(message), "{sql}: {error:?}");
-    }
+    ]);
 }
 
 #[test]
@@ -167,27 +178,23 @@ fn proto_field_access_retains_regular_extension_and_presence_descriptors() {
     assert!(dump.contains(", label, has_bit) [BOOL]"), "{dump}");
     assert!(dump.contains(", ext) [STRING]"), "{dump}");
 
-    let error = err("SELECT (NEW TestMessage(1 AS key)).missing");
-    assert!(
-        error
-            .message()
-            .contains("Protocol buffer pkg.TestMessage does not have a field called missing"),
-        "{error:?}"
-    );
-    let error = err("SELECT (NEW TestMessage(1 AS key)).(pkg.missing)");
-    assert!(
-        error
-            .message()
-            .contains("Extension pkg.missing not found for protocol buffer pkg.TestMessage"),
-        "{error:?}"
-    );
-    let error = err("SELECT (NEW TestMessage(1 AS key)).has_values");
-    assert!(
-        error
-            .message()
-            .contains("field values is repeated, so has_values is not allowed"),
-        "{error:?}"
-    );
+    assert_upstream_replies(&[
+        (
+            "SELECT (NEW TestMessage(1 AS key)).missing",
+            "ERROR: Protocol buffer pkg.TestMessage does not have a field called missing \
+             [at 1:36]",
+        ),
+        (
+            "SELECT (NEW TestMessage(1 AS key)).(pkg.missing)",
+            "ERROR: Extension pkg.missing not found for protocol buffer pkg.TestMessage \
+             [at 1:37]",
+        ),
+        (
+            "SELECT (NEW TestMessage(1 AS key)).has_values",
+            "ERROR: Protocol buffer pkg.TestMessage field values is repeated, so has_values is \
+             not allowed [at 1:36]",
+        ),
+    ]);
 }
 
 #[test]
@@ -220,13 +227,11 @@ fn catalog_enum_literals_resolve_from_names_and_numbers() {
         dump.contains("Literal(Null, has_explicit_type) [`googlesql_test.TestEnum`]"),
         "{dump}"
     );
-    assert_eq!(
-        err("SELECT ARRAY<TestEnum>[2]").bigquery_string(),
-        "Could not cast literal 2 to type googlesql_test.TestEnum at [1:24]",
-        "an enum number the descriptor does not hold is upstream's own coercion failure, placed at \
-         the array element the written type coerces, and the target is spelled unbackticked. \
-         BigQuery has no proto enums, so upstream is the only reference for this row"
-    );
+    // An enum number the descriptor lacks fails at the element, its type spelled unbackticked.
+    assert_upstream_replies(&[(
+        "SELECT ARRAY<TestEnum>[2]",
+        "ERROR: Could not cast literal 2 to type googlesql_test.TestEnum [at 1:24]",
+    )]);
 
     let invalid = resolved("SELECT CAST('testenum1' AS TestEnum)");
     assert!(
@@ -237,42 +242,41 @@ fn catalog_enum_literals_resolve_from_names_and_numbers() {
 }
 
 #[test]
-fn bigquery_rejects_replace_fields_at_the_analyzer_feature_gate() {
-    for sql in [
-        "SELECT REPLACE_FIELDS(p, 1 AS a)",
-        "SELECT REPLACE_FIELDS(p, 1 AS a.b, 2 AS c.(d.e))",
-        "SELECT REPLACE_FIELDS(p, 1 AS (a.b).c)",
-        "SELECT REPLACE_FIELDS(p, 1 AS a[OFFSET(0)])",
-    ] {
-        assert_eq!(
-            err(sql).upstream_string(),
+fn replace_fields_is_refused_at_the_feature_gate() {
+    assert_upstream_replies(&[
+        (
+            "SELECT REPLACE_FIELDS(p, 1 AS a)",
             "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
-            "{sql}",
-        );
-    }
+        ),
+        (
+            "SELECT REPLACE_FIELDS(p, 1 AS a.b, 2 AS c.(d.e))",
+            "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
+        ),
+        (
+            "SELECT REPLACE_FIELDS(p, 1 AS (a.b).c)",
+            "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
+        ),
+        (
+            "SELECT REPLACE_FIELDS(p, 1 AS a[OFFSET(0)])",
+            "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
+        ),
+    ]);
 }
 
+// Every identifier written separately, or the declaring message quoted whole with the field
+// apart, names an extension; the whole name as one quoted identifier does not.
 #[test]
-fn an_extension_names_its_message_in_parts_and_never_its_whole_name_as_one_identifier() {
+fn an_extension_path_is_written_in_parts() {
     for sql in [
         "SELECT p.(pkg.ext) FROM protos",
         "SELECT p.(`pkg`.ext) FROM protos",
         "SELECT p.(pkg.Holder.scoped) FROM protos",
         "SELECT p.(`pkg.Holder`.scoped) FROM protos",
     ] {
-        assert!(
-            resolved(sql).contains("GetProtoField"),
-            "{sql} names an extension the way upstream's FindExtensionFieldDescriptor accepts: \
-             every identifier written separately, or the declaring message quoted whole and the \
-             field name written apart from it"
-        );
+        let dump = resolved(sql);
+        assert!(dump.contains("GetProtoField"), "{sql}:\n{dump}");
     }
 
-    // upstream refuses the whole extension name written as one quoted identifier, in this sentence
-    // and at the path's own position: `googlesql-frontend` under `CATALOG_SAMPLE` answers
-    // `Specifying the fully qualified extension name as a quoted identifier is disallowed:
-    // `googlesql_test.int_top_level_extension` [at 1:21]` for SELECT
-    // KitchenSink.(`googlesql_test.int_top_level_extension`) FROM TestTable
     assert_upstream_replies(&[
         (
             "SELECT p.(`pkg.ext`) FROM protos",
