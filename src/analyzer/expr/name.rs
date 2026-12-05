@@ -1,6 +1,6 @@
 use crate::analyzer::expr::suggestion::closest_name;
 use crate::analyzer::scope::{FieldHit, value_table_field};
-use crate::analyzer::{Analyzer, Lookup, MAX_EXPR_RESOLUTION_DEPTH, Scope, lookup_with_pseudo};
+use crate::analyzer::{Analyzer, Lookup, Scope, lookup_with_pseudo};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
@@ -178,7 +178,10 @@ impl Analyzer<'_> {
         };
         expr = self.horizontal_aggregate_column(expr, path.span)?;
         let tail = &path.names[consumed..];
-        if self.expr_depth + tail.len() >= MAX_EXPR_RESOLUTION_DEPTH || !self.stack.has_room() {
+        if !self
+            .recursion
+            .has_room_at(self.recursion.expr_depth + tail.len())
+        {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
         for name in tail {
@@ -261,7 +264,7 @@ impl Analyzer<'_> {
                 }
             },
         };
-        if self.expr_depth >= MAX_EXPR_RESOLUTION_DEPTH || !self.stack.has_room() {
+        if !self.recursion.has_room_at(self.recursion.expr_depth) {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
         Ok(expr)

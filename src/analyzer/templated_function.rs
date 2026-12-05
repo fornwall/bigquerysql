@@ -225,8 +225,7 @@ impl Analyzer<'_> {
             callers.extend(self.prefetch.root);
         }
         analyzer.prefetch.root = Some(crate::ast::visit::Node::Expr(template.expression));
-        analyzer.stack = self.stack.clone();
-        analyzer.expr_depth = self.expr_depth;
+        analyzer.recursion = self.recursion.clone();
         analyzer.column_ids.0 = self.column_ids.0;
         let resolving = &mut analyzer.templated_functions.resolving;
         resolving.clone_from(&self.templated_functions.resolving);

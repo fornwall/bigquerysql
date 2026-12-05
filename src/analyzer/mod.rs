@@ -196,8 +196,7 @@ struct Analyzer<'a> {
     named_subqueries: NamedSubqueries,
     recursive_ref_info: Vec<RecursiveRefInfo>,
     unique_with_aliases: UniqueWithAliases,
-    expr_depth: usize,
-    stack: crate::stack::StackRoom,
+    recursion: Recursion,
     expr_context: ExprContext,
     with_expression_columns: Vec<WithExpressionColumn>,
     aggregation: Option<Aggregation>,
@@ -274,8 +273,10 @@ impl<'a> Analyzer<'a> {
             named_subqueries: NamedSubqueries::default(),
             unique_with_aliases: UniqueWithAliases::default(),
             recursive_ref_info: Vec::new(),
-            expr_depth: 0,
-            stack: crate::stack::StackRoom::of_this_thread(),
+            recursion: Recursion {
+                expr_depth: 0,
+                stack: crate::stack::StackRoom::of_this_thread(),
+            },
             expr_context: ExprContext::default(),
             with_expression_columns: Vec::new(),
             aggregation: None,
@@ -470,6 +471,19 @@ enum AnalyticContext {
 
 const MAX_EXPR_RESOLUTION_DEPTH: usize = 150;
 
+/// How deep expression resolution has recursed.
+#[derive(Clone)]
+struct Recursion {
+    expr_depth: usize,
+    stack: crate::stack::StackRoom,
+}
+
+impl Recursion {
+    fn has_room_at(&self, depth: usize) -> bool {
+        depth < MAX_EXPR_RESOLUTION_DEPTH && self.stack.has_room()
+    }
+}
+
 const QUERY_PRODUCER: &str = "$query";
 
 const PRE_PROJECT_PRODUCER: &str = "$preproject";
@@ -569,12 +583,12 @@ impl Analyzer<'_> {
     }
 
     fn one_level_deeper<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        if self.expr_depth >= MAX_EXPR_RESOLUTION_DEPTH || !self.stack.has_room() {
+        if !self.recursion.has_room_at(self.recursion.expr_depth) {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
-        self.expr_depth += 1;
+        self.recursion.expr_depth += 1;
         let out = f(self);
-        self.expr_depth -= 1;
+        self.recursion.expr_depth -= 1;
         out
     }
 

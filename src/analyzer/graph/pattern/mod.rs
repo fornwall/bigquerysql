@@ -5,7 +5,7 @@ use crate::catalog::PropertyGraph;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 
-use super::super::{Analyzer, MAX_EXPR_RESOLUTION_DEPTH, NamedColumn};
+use super::super::{Analyzer, NamedColumn};
 use crate::analyzer::expr::literal::{invalid_int_literal, parse_int_literal};
 
 mod cost;
@@ -391,7 +391,7 @@ impl Analyzer<'_> {
         in_cheapest: bool,
         depth: usize,
     ) -> Result<PathInfo> {
-        if depth >= MAX_EXPR_RESOLUTION_DEPTH || !self.stack.has_room() {
+        if !self.recursion.has_room_at(depth) {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
 
@@ -474,7 +474,7 @@ impl Analyzer<'_> {
         path: &ast::GraphPathPattern,
         depth: usize,
     ) -> Result<()> {
-        if depth >= MAX_EXPR_RESOLUTION_DEPTH || !self.stack.has_room() {
+        if !self.recursion.has_room_at(depth) {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
         if let Some(name) = &path.path_name
