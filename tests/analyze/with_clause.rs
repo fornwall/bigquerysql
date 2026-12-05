@@ -1,26 +1,19 @@
-use super::{ACCEPTED_OUTRIGHT, assert_upstream_replies, assert_well_formed, catalog, err};
-use bigquerysql::analyze;
+use super::{ACCEPTED_OUTRIGHT, assert_service_replies, assert_upstream_replies};
 
 #[test]
-fn with_recursive_owns_upstreams_rejections() {
-    assert_eq!(
-        err(
-            "WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q) \
-             WITH DEPTH AS d BETWEEN 1 AND 3 SELECT * FROM q"
-        )
-        .upstream_string(),
+fn with_recursive_refuses_a_depth_modifier() {
+    assert_upstream_replies(&[(
+        "WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q) \
+         WITH DEPTH AS d BETWEEN 1 AND 3 SELECT * FROM q",
         "ERROR: Recursion depth modifier is not supported [at 1:67]",
-        "naming the depth column and bounding it does not buy the modifier a BigQuery \
-         feature, so the resolved tree has no recursion depth modifier",
-    );
+    )]);
 }
 
+// The enclosure ranked first in set_op.rs's IN_REFUSAL_PRIORITY answers, not the one the walk
+// reaches first. These are the adjacent pairs BigQuery can adjudicate: NestedWithEntry over
+// SubqueryExpr, and OrderBy over Limit.
 #[test]
-fn one_enclosure_answers_for_a_recursive_reference_nested_inside_two_of_them() {
-    // the enclosure ranked first in set_op.rs's IN_REFUSAL_PRIORITY answers, not the one the walk
-    // reached first; each reply here is what the live service said on 2026-08-03. Both pairs
-    // adjacent in that table are here, which is every adjacent pair the service can adjudicate:
-    // NestedWithEntry over SubqueryExpr, and OrderBy over Limit
+fn the_highest_ranked_enclosure_answers_for_a_nested_recursive_reference() {
     assert_upstream_replies(&[
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
@@ -64,12 +57,16 @@ fn one_enclosure_answers_for_a_recursive_reference_nested_inside_two_of_them() {
     ]);
 }
 
+// GoogleSQL resolves a recursive UNION DISTINCT; BigQuery refuses it unpositioned. A term that
+// never references itself and a UNION DISTINCT inside the seed build no RecursiveScan; a stored
+// view body is exempt where a CTAS is not; the nesting refusal outranks this one, and this one
+// outranks the TABLESAMPLE, SAFE-aggregate and null-order rules.
 #[test]
-fn a_recursive_union_distinct_is_refused_in_the_services_own_words() {
+fn a_recursive_union_distinct_is_refused() {
     const ONLY_UNION_ALL: &str = "Only UNION ALL is supported for WITH RECURSIVE.";
     const NESTED: &str = "WITH RECURSIVE is only allowed at the top level of the SELECT, \
         CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.";
-    for (sql, reply) in [
+    assert_service_replies(&[
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) \
              SELECT * FROM t",
@@ -145,25 +142,5 @@ fn a_recursive_union_distinct_is_refused_in_the_services_own_words() {
              SELECT ARRAY_AGG(n ORDER BY n NULLS LAST) FROM t",
             "NULLS LAST not supported with ascending sort order in aggregate functions.",
         ),
-    ] {
-        let got = match analyze(sql, &catalog()) {
-            Ok(analysis) => {
-                assert_well_formed(sql, analysis.statement());
-                ACCEPTED_OUTRIGHT.to_string()
-            }
-            Err(error) => error.bigquery_string(),
-        };
-        assert_eq!(
-            got, reply,
-            "GoogleSQL resolves a recursive UNION DISTINCT and real BigQuery refuses it with a \
-             sentence carrying no `at [L:C]` position, which is what puts the rule in \
-             product/post_resolver/with_recursive.rs rather than in analyzer/. Every row is a dry \
-             run on bigquerytest-503519, 2026-08-07. The rows that are not the plain refusal are \
-             what bound it: a term that never references itself and a UNION DISTINCT nested inside \
-             the seed build no RecursiveScan and are accepted; a stored view body is exempt where \
-             a CTAS is not; the nesting sentence outranks this one; and this rule outranks the \
-             TABLESAMPLE, SAFE-aggregate and null-order rules that sit later in `validate`\nfor \
-             `{sql}`",
-        );
-    }
+    ]);
 }

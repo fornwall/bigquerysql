@@ -1,4 +1,4 @@
-use super::{analyzed, assert_analysis_messages, assert_upstream_replies, catalog, err};
+use super::{analyzed, assert_service_replies, assert_upstream_replies, catalog};
 use bigquerysql::analyze;
 use bigquerysql::resolved as r;
 use bigquerysql::resolved::visit::{Node, Visitable};
@@ -68,7 +68,7 @@ fn a_long_from_list_resolves_without_recursing_per_operand() {
 }
 
 #[test]
-fn a_value_tables_using_exclusions_survive_the_remap_pipe_distinct_makes() {
+fn pipe_distinct_keeps_a_value_tables_using_exclusions() {
     let output_names = |sql: &str| {
         let r::Statement::Query(query) = analyzed(sql) else {
             panic!("{sql} is a query statement")
@@ -83,15 +83,13 @@ fn a_value_tables_using_exclusions_survive_the_remap_pipe_distinct_makes() {
                   JOIN UNNEST([STRUCT(1 AS b, 3 AS d)]) y USING (b)";
     assert_eq!(
         output_names(&format!("{joined} |> SELECT *")),
-        ["b", "c", "d"],
-        "USING keeps the joined-away field out of each side's star expansion"
+        ["b", "c", "d"]
     );
+    // DISTINCT rebuilds every name over fresh grouping columns; without the USING exclusions
+    // the star would expand `b` once per side.
     assert_eq!(
         output_names(&format!("{joined} |> DISTINCT |> SELECT *")),
-        ["b", "c", "d"],
-        "DISTINCT rebuilds every name over a fresh grouping column, and a value table's USING \
-         exclusions are part of what it rebuilds: drop them and the later star re-expands the \
-         joined-away `b` once per side. The service accepts this query outright, dry run 2026-08-03"
+        ["b", "c", "d"]
     );
 }
 
@@ -136,76 +134,43 @@ fn join_using_reports_each_side_and_type_failure_at_the_identifier() {
     ]);
 }
 
+// Upstream quotes the key with ToIdentifierLiteral only in the two `Column '...' in USING has
+// ... types` sentences; the others print it raw.
 #[test]
-fn join_using_quotes_the_key_only_where_upstream_calls_to_identifier_literal() {
-    let cases = [
+fn join_using_quotes_the_key_only_in_the_type_sentences() {
+    assert_service_replies(&[
         (
             "SELECT 1 FROM (SELECT 1 AS x) a JOIN (SELECT 2 AS y) b USING (`a b`)",
             "Column a b in USING clause not found on left side of join at [1:63]",
-            "resolver_query.cc ResolveColumnInUsing, the !name_found arm: streams `key_name` \
-             raw, no ToIdentifierLiteral, so the key is unquoted however it was spelled",
         ),
         (
             "SELECT 1 FROM (SELECT 1 AS `a b`) k JOIN (SELECT * FROM (SELECT 1 AS `a b`) p, \
              (SELECT 2 AS `a b`) q) r USING (`a b`)",
             "Column a b in USING clause is ambiguous on right side of join at [1:112]",
-            "resolver_query.cc ResolveColumnInUsing, the NameTarget::AMBIGUOUS arm: streams \
-             `key_name` raw, no ToIdentifierLiteral",
         ),
         (
             "SELECT 1 FROM (SELECT 1 AS x) `a b` JOIN (SELECT 2 AS `a b`) t USING (`a b`)",
             "Name a b in USING clause is a table alias, not a column name, on left side of join \
              at [1:71]",
-            "resolver_query.cc ResolveColumnInUsing, the NameTarget::RANGE_VARIABLE non-value-table \
-             arm: streams `key_name` raw, no ToIdentifierLiteral",
         ),
         (
             "SELECT 1 FROM (SELECT [1] AS `a b`) x JOIN (SELECT [2] AS `a b`) y USING (`a b`)",
             "Column '`a b`' in USING has types that do not support equality comparison: \
              ARRAY<INT64> at [1:75]",
-            "resolver_query.cc ResolveUsing, the Equivalent() arm: ToIdentifierLiteral(key_name) \
-             inside single quotes, so a key needing backquotes carries them",
         ),
         (
             "SELECT 1 FROM (SELECT 1 AS `a b`) x JOIN (SELECT \"z\" AS `a b`) y USING (`a b`)",
             "Column '`a b`' in USING has incompatible types that cannot be directly compared \
              using equality on either side of the join: INT64 and STRING at [1:73]",
-            "resolver_query.cc ResolveUsing, the incompatible-types arm: \
-             ToIdentifierLiteral(key_name) inside single quotes",
         ),
-    ];
-    for (sql, service_reply, upstream_site) in cases {
-        let (message, bracketed) = service_reply
-            .rsplit_once(" at ")
-            .expect("every recorded reply is positioned");
-        let position = bracketed
-            .strip_prefix('[')
-            .and_then(|inside| inside.strip_suffix(']'))
-            .expect(
-                "a recorded reply keeps the service's own `at [L:C]` spelling, brackets included",
-            );
-        let expected = format!("ERROR: {message} [at {position}]");
-        assert_eq!(
-            err(sql).upstream_string(),
-            expected,
-            "the reply is real BigQuery's, dry run 2026-07-31, through scripts/bq_oracle.py, \
-             recorded byte for byte. Two of these five sentences quote the key — the \
-             `Column '…' in USING has …types` pair, which upstream builds with \
-             ToIdentifierLiteral — and the other three stream it raw, so which is which is \
-             upstream's choice per call site, not a rule about USING: {upstream_site}. \
-             Query: {sql}"
-        );
-    }
+    ]);
 }
 
+// An array-scan USING words an equality failure as a plain one does. The sentence follows type
+// equivalence: structs differing only in field names do not support equality and print the left
+// spelling; structs differing in field types are incompatible and print both.
 #[test]
-fn join_using_words_an_equality_failure_the_same_on_both_join_shapes() {
-    // three claims, and every sentence here is a dry run of 2026-07-31 against bigquerytest-503519.
-    // One: an array-scan USING resolves its equality through the same implementation as a plain
-    // one, so both shapes word a failure identically. Two: the arm is chosen by type *equivalence*,
-    // so two structs differing only in field name take the do-not-support-equality sentence and
-    // print the left spelling, while structs differing in field type stay incompatible and print
-    // both. Three: a backquoted key keeps its backquotes inside the single quotes.
+fn join_using_words_an_equality_failure_alike_on_both_join_shapes() {
     assert_upstream_replies(&[
         (
             "SELECT 1 FROM (SELECT [true] AS k) a JOIN (SELECT [false] AS k) b USING (k)",
@@ -263,34 +228,26 @@ fn join_using_words_an_equality_failure_the_same_on_both_join_shapes() {
 }
 
 #[test]
-fn stacked_on_clauses_before_an_unqualified_join_reject_its_condition_the_same_way() {
-    assert_analysis_messages(&[
-        (
-            "SELECT 1 FROM KeyValue kv1 CROSS JOIN KeyValue kv2 ON TRUE",
-            "ON clause cannot be used with CROSS JOIN",
-        ),
+fn stacked_on_clauses_leave_a_later_join_its_own_condition_check() {
+    assert_upstream_replies(&[
         (
             "SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 JOIN KeyValue kv3 ON TRUE ON TRUE \
              CROSS JOIN KeyValue kv4 ON TRUE",
-            "ON clause cannot be used with CROSS JOIN",
-        ),
-        (
-            "SELECT 1 FROM KeyValue kv1 CROSS JOIN KeyValue kv2 USING (Key)",
-            "USING clause cannot be used with CROSS JOIN",
+            "ERROR: ON clause cannot be used with CROSS JOIN [at 1:104]",
         ),
         (
             "SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 JOIN KeyValue kv3 ON TRUE ON TRUE \
              CROSS JOIN KeyValue kv4 USING (Key)",
-            "USING clause cannot be used with CROSS JOIN",
+            "ERROR: USING clause cannot be used with CROSS JOIN [at 1:104]",
         ),
         (
             "SELECT 1 FROM KeyValue kv1 NATURAL JOIN KeyValue kv2 ON TRUE",
-            "Natural join not supported",
+            "ERROR: Natural join not supported [at 1:28]",
         ),
         (
             "SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 JOIN KeyValue kv3 ON TRUE ON TRUE \
              NATURAL JOIN KeyValue kv4 ON TRUE",
-            "Natural join not supported",
+            "ERROR: Natural join not supported [at 1:80]",
         ),
     ]);
 }

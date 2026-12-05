@@ -1,9 +1,9 @@
-use super::{catalog, err};
+use super::{ACCEPTED_OUTRIGHT, assert_service_replies, err};
 use bigquerysql::AnalysisKind;
-use bigquerysql::analyze;
 
+// The sentences are pinned in smallquery's spectests (testdata/query/value_table.yml).
 #[test]
-fn a_value_table_is_refused_where_bigquery_has_no_value_tables() {
+fn a_value_table_is_refused_unpositioned() {
     for sql in [
         "SELECT AS VALUE 5",
         "SELECT AS VALUE [STRUCT(1 AS a, 2)]",
@@ -21,36 +21,31 @@ fn a_value_table_is_refused_where_bigquery_has_no_value_tables() {
             Some(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );
-        assert_eq!(
-            error.span(),
-            None,
-            "for `{sql}` — the service's reply carries no position; the sentences are pinned \
-             in smallquery-spectests' testdata/query/value_table.yml"
-        );
-    }
-
-    for sql in [
-        "SELECT AS STRUCT 1 AS a, 2 AS b",
-        "SELECT AS VALUE STRUCT(1 AS a)",
-        "SELECT AS STRUCT 1 AS a, 2 AS a",
-        "SELECT AS STRUCT 1 AS `a b`",
-        "SELECT AS STRUCT 1 AS _partition_date",
-        "SELECT AS VALUE STRUCT(STRUCT(1) AS a)",
-        "SELECT AS VALUE STRUCT([STRUCT(1)] AS a)",
-    ] {
-        assert!(
-            analyze(sql, &catalog()).is_ok(),
-            "`{sql}` is one the live service accepts (dry-run 2026-07-31): the nesting and the \
-             duplicate and reserved field names are all outside these rules' reach"
-        );
+        assert_eq!(error.span(), None, "for `{sql}`");
     }
 }
 
+// Nesting and duplicate or reserved field names are outside the value-table rules.
 #[test]
-fn a_column_definition_list_over_a_value_table_is_refused_by_the_resolver() {
-    assert_eq!(
-        err("CREATE TABLE tt (a INT64) AS SELECT AS STRUCT 1 AS a").bigquery_string(),
+fn a_named_struct_row_is_accepted() {
+    assert_service_replies(&[
+        ("SELECT AS STRUCT 1 AS a, 2 AS b", ACCEPTED_OUTRIGHT),
+        ("SELECT AS VALUE STRUCT(1 AS a)", ACCEPTED_OUTRIGHT),
+        ("SELECT AS STRUCT 1 AS a, 2 AS a", ACCEPTED_OUTRIGHT),
+        ("SELECT AS STRUCT 1 AS `a b`", ACCEPTED_OUTRIGHT),
+        ("SELECT AS STRUCT 1 AS _partition_date", ACCEPTED_OUTRIGHT),
+        ("SELECT AS VALUE STRUCT(STRUCT(1) AS a)", ACCEPTED_OUTRIGHT),
+        (
+            "SELECT AS VALUE STRUCT([STRUCT(1)] AS a)",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
+}
+
+#[test]
+fn a_column_definition_list_over_a_value_table_is_refused() {
+    assert_service_replies(&[(
+        "CREATE TABLE tt (a INT64) AS SELECT AS STRUCT 1 AS a",
         "Column definition list cannot be specified when creating a value table at [1:17]",
-        "this one carries a position, so it is upstream's own gate and not a service rule"
-    );
+    )]);
 }
