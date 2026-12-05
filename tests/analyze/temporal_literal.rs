@@ -1,49 +1,60 @@
-use super::{assert_analysis_messages, assert_unsupported, err, err_with, resolved, resolved_with};
+use super::{
+    ACCEPTED_OUTRIGHT, assert_messages, assert_replies_with, assert_unsupported, err, err_with,
+    message, resolved, resolved_with,
+};
 use bigquerysql::{
     AnalyzeOptions, Column, Error, SimpleCatalog, SimpleTable, TimeZone, Type, ZoneOffset,
 };
-use bigquerysql::{analyze, analyze_with};
 use std::sync::Arc;
 
+fn los_angeles() -> AnalyzeOptions {
+    AnalyzeOptions::default()
+        .with_default_time_zone(TimeZone::parse("America/Los_Angeles").expect("a legal zone"))
+}
+
+fn offset_zone(offset: &str) -> AnalyzeOptions {
+    AnalyzeOptions::default()
+        .with_default_time_zone(TimeZone::parse(offset).expect("an offset zone"))
+}
+
 #[test]
-fn a_date_literal_resolves_and_the_rest_of_the_family_is_beside_it() {
-    assert!(
-        resolved("SELECT DATE '2014-01-01' AS d")
-            .contains("d#1 := Literal(Date(16071), has_explicit_type) [DATE]")
-    );
+fn a_date_literal_resolves_to_its_day_number() {
     for (sql, days) in [
+        ("SELECT DATE '2014-01-01' AS d", 16_071),
         ("SELECT DATE '1970-01-01' AS d", 0),
         ("SELECT DATE '0001-01-01' AS d", -719_162),
         ("SELECT DATE '9999-12-31' AS d", 2_932_896),
         ("SELECT DATE '2020-1-1' AS d", 18_262),
         ("SELECT DATE '2020-02-29' AS d", 18_321),
     ] {
+        let dump = resolved(sql);
         assert!(
-            resolved(sql).contains(&format!("Literal(Date({days}), has_explicit_type) [DATE]")),
-            "{sql}"
+            dump.contains(&format!(
+                "d#1 := Literal(Date({days}), has_explicit_type) [DATE]"
+            )),
+            "for `{sql}`:\n{dump}"
         );
     }
-    for sql in [
-        "SELECT DATE '2020-13-01'",
-        "SELECT DATE 'garbage'",
-        "SELECT DATE '2020-01-01 12:00:00'",
-        "SELECT DATE '2021-02-29'",
-        "SELECT DATE '999-01-01'",
-        "SELECT DATE ' 2020-01-01'",
-        "SELECT DATE '2020-01-01 '",
-        "SELECT DATE '0000-12-31'",
-    ] {
-        let e = err(sql);
-        assert!(
-            matches!(&e, Error::Analysis { message, .. } if message == "Invalid DATE literal"),
-            "{sql}: {e:?}"
-        );
-    }
+    let invalid = "Invalid DATE literal";
+    assert_messages(&[
+        ("SELECT DATE '2020-13-01'", invalid),
+        ("SELECT DATE 'garbage'", invalid),
+        ("SELECT DATE '2020-01-01 12:00:00'", invalid),
+        ("SELECT DATE '2021-02-29'", invalid),
+        ("SELECT DATE '999-01-01'", invalid),
+        ("SELECT DATE ' 2020-01-01'", invalid),
+        ("SELECT DATE '2020-01-01 '", invalid),
+        ("SELECT DATE '0000-12-31'", invalid),
+    ]);
     assert_eq!(
         resolved("SELECT CAST('2014-01-01' AS DATE) AS d"),
         resolved("SELECT DATE '2014-01-01' AS d")
     );
     assert!(resolved("SELECT CAST('garbage' AS DATE) AS d").contains("Cast(Literal(String("));
+}
+
+#[test]
+fn a_json_literal_resolves_to_its_normalized_image() {
     assert!(resolved(
         r#"SELECT JSON '{"b":1,"a":2,"nested":{"z":0,"y":1},"a":9}' AS j"#
     )
@@ -62,14 +73,15 @@ fn a_date_literal_resolves_and_the_rest_of_the_family_is_beside_it() {
         ("SELECT JSON '-0' AS j", "0"),
         ("SELECT JSON '-0.0' AS j", "-0.0"),
     ] {
+        let dump = resolved(sql);
         assert!(
-            resolved(sql).contains(&format!(
+            dump.contains(&format!(
                 "Literal(Json(\"{normalized}\"), has_explicit_type)"
             )),
-            "{sql}"
+            "for `{sql}`:\n{dump}"
         );
     }
-    for (sql, message) in [
+    assert_messages(&[
         (
             "SELECT JSON 't'",
             "Invalid JSON literal: syntax error while parsing value - invalid literal; last read: \
@@ -105,13 +117,7 @@ fn a_date_literal_resolves_and_the_rest_of_the_family_is_beside_it() {
             "Invalid JSON literal: attempting to parse an empty input; check that your input \
              string or stream contains the expected JSON",
         ),
-    ] {
-        let e = err(sql);
-        assert!(
-            matches!(&e, Error::Analysis { message: actual, .. } if actual == message),
-            "{sql}: {e:?}"
-        );
-    }
+    ]);
 }
 
 #[test]
@@ -169,109 +175,88 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
             253_402_300_800 * P - 1_000_000,
         ),
     ] {
-        assert!(resolved(sql).contains(&at(picos)), "{sql}");
-    }
-
-    for sql in [
-        "SELECT TIMESTAMP '2020-01-01 00:00:00.1234567'",
-        "SELECT TIMESTAMP '2020-01-01 UTC'",
-        "SELECT TIMESTAMP '2020-01-01 00:00:00 +05:30'",
-        "SELECT TIMESTAMP '2020-01-01 00:00:00Z '",
-        "SELECT TIMESTAMP '10000-01-01 00:00:00Z'",
-        "SELECT TIMESTAMP '0000-12-31 23:59:59Z'",
-        "SELECT TIMESTAMP '2020-01-01 00:00:00+15:00'",
-        "SELECT TIMESTAMP '2020-01-01 00:00:00+14:01'",
-        "SELECT TIMESTAMP '2020-13-01 00:00:00Z'",
-        "SELECT TIMESTAMP 'garbage'",
-    ] {
-        let e = err(sql);
-        assert!(
-            matches!(&e, Error::Analysis { message, .. } if message == "Invalid TIMESTAMP literal"),
-            "{sql}: {e:?}"
-        );
+        let dump = resolved(sql);
+        assert!(dump.contains(&at(picos)), "for `{sql}`:\n{dump}");
     }
     assert!(
         resolved("SELECT TIMESTAMP '2020-01-01 00:00:00+14:00'")
             .contains(&at(NEW_YEAR_2020 - 14 * 3600 * P))
     );
+    let invalid = "Invalid TIMESTAMP literal";
+    assert_messages(&[
+        ("SELECT TIMESTAMP '2020-01-01 00:00:00.1234567'", invalid),
+        ("SELECT TIMESTAMP '2020-01-01 UTC'", invalid),
+        ("SELECT TIMESTAMP '2020-01-01 00:00:00 +05:30'", invalid),
+        ("SELECT TIMESTAMP '2020-01-01 00:00:00Z '", invalid),
+        ("SELECT TIMESTAMP '10000-01-01 00:00:00Z'", invalid),
+        ("SELECT TIMESTAMP '0000-12-31 23:59:59Z'", invalid),
+        ("SELECT TIMESTAMP '2020-01-01 00:00:00+15:00'", invalid),
+        ("SELECT TIMESTAMP '2020-01-01 00:00:00+14:01'", invalid),
+        ("SELECT TIMESTAMP '2020-13-01 00:00:00Z'", invalid),
+        ("SELECT TIMESTAMP 'garbage'", invalid),
+    ]);
 
-    assert_unsupported(&["SELECT TIMESTAMP '2020-01-01 00:00:00 America/Los_Angeles'"]);
-    let la = AnalyzeOptions::default()
-        .with_default_time_zone(TimeZone::parse("America/Los_Angeles").expect("a legal setting"));
-    let e = analyze_with("SELECT TIMESTAMP '2020-01-01'", &SimpleCatalog::new(), &la)
-        .expect_err("a named default zone cannot be computed");
-    assert!(matches!(e, Error::Unsupported { .. }), "{e:?}");
-    assert!(
-        analyze_with(
-            "SELECT TIMESTAMP '2020-01-01 00:00:00Z' AS t",
-            &SimpleCatalog::new(),
-            &la
-        )
-        .expect("a written zone needs no default")
-        .into_statement()
-        .debug_string()
-        .contains(&at(NEW_YEAR_2020))
-    );
-    let plus_two = AnalyzeOptions::default()
-        .with_default_time_zone(TimeZone::parse("+02:00").expect("an offset zone"));
-    assert!(
-        analyze_with(
-            "SELECT TIMESTAMP '2020-01-01' AS t",
-            &SimpleCatalog::new(),
-            &plus_two
-        )
-        .expect("a fixed default computes")
-        .into_statement()
-        .debug_string()
-        .contains(&at(NEW_YEAR_2020 - 2 * 3600 * P))
-    );
-
-    for (options, expect) in [
-        (&plus_two, NEW_YEAR_2020 - 2 * 3600 * P),
-        (&AnalyzeOptions::default(), NEW_YEAR_2020),
-    ] {
-        assert!(
-            analyze_with(
-                "SELECT CAST('2020-01-01' AS TIMESTAMP) AS t",
-                &SimpleCatalog::new(),
-                options
-            )
-            .expect("a fixed default computes")
-            .into_statement()
-            .debug_string()
-            .contains(&at(expect))
-        );
-    }
-    let e = analyze_with(
+    // Without a zone database only UTC and fixed offsets fold.
+    assert_unsupported(&[
+        "SELECT TIMESTAMP '2020-01-01 00:00:00 America/Los_Angeles'",
+        "SELECT CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)",
+    ]);
+    let la = los_angeles();
+    let plus_two = offset_zone("+02:00");
+    for sql in [
+        "SELECT TIMESTAMP '2020-01-01'",
         "SELECT CAST('2020-01-01' AS TIMESTAMP)",
-        &SimpleCatalog::new(),
-        &la,
-    )
-    .expect_err("a named default zone cannot be computed");
-    assert!(matches!(e, Error::Unsupported { .. }), "{e:?}");
-    assert_unsupported(&["SELECT CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)"]);
+    ] {
+        assert!(err_with(sql, &la).is_unsupported(), "for `{sql}`");
+    }
+    for (sql, options, picos) in [
+        (
+            "SELECT TIMESTAMP '2020-01-01 00:00:00Z' AS t",
+            &la,
+            NEW_YEAR_2020,
+        ),
+        (
+            "SELECT TIMESTAMP '2020-01-01' AS t",
+            &plus_two,
+            NEW_YEAR_2020 - 2 * 3600 * P,
+        ),
+        (
+            "SELECT CAST('2020-01-01' AS TIMESTAMP) AS t",
+            &plus_two,
+            NEW_YEAR_2020 - 2 * 3600 * P,
+        ),
+        (
+            "SELECT CAST('2020-01-01' AS TIMESTAMP) AS t",
+            &AnalyzeOptions::default(),
+            NEW_YEAR_2020,
+        ),
+    ] {
+        let dump = resolved_with(sql, options);
+        assert!(dump.contains(&at(picos)), "for `{sql}`:\n{dump}");
+    }
 
+    // The implicit STRING-literal coercion reaches the same zone refusal as a written CAST.
     let instants = SimpleCatalog::new().with_table(SimpleTable::new(
         "instants",
         vec![Column::new("ts", Type::Timestamp)],
     ));
     let sql = "SELECT ts = '2020-01-01' FROM instants";
-    let e = analyze_with(sql, &instants, &la).expect_err("a named default zone cannot be computed");
-    assert_eq!(
-        e,
-        Error::Unsupported {
-            feature: "a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` (a \
-                      named zone's offsets are the IANA database's, which this emulator ships \
-                      none of; `UTC` and every fixed offset fold)"
-                .into()
-        },
-        "`{sql}` reaches the fold through the implicit STRING-literal coercion `$equal` unifies \
-         to, not through a written CAST, and a declined fold there is the zone-database refusal \
-         rather than a cast failure",
+    assert_replies_with(
+        &instants,
+        &la,
+        &[(
+            sql,
+            "unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` \
+             (a named zone's offsets are the IANA database's, which this emulator ships none of; \
+             `UTC` and every fixed offset fold)",
+        )],
+        Error::bigquery_string,
     );
-    assert!(
-        analyze_with(sql, &instants, &plus_two).is_ok(),
-        "`{sql}` folds under a fixed offset",
+    assert_replies_with(
+        &instants,
+        &plus_two,
+        &[(sql, ACCEPTED_OUTRIGHT)],
+        Error::bigquery_string,
     );
 }
 
@@ -319,14 +304,11 @@ impl bigquerysql::TimeZoneOffsets for LosAngelesOnly {
 }
 
 #[test]
-fn a_supplied_resolver_folds_the_named_zone_this_crate_ships_no_database_for() {
+fn a_supplied_zone_resolver_folds_named_zones() {
     const P: i128 = 1_000_000_000_000;
-    let la = || {
-        AnalyzeOptions::default()
-            .with_default_time_zone(TimeZone::parse("America/Los_Angeles").expect("a legal zone"))
-    };
-    let resolved_la = la().with_time_zone_offsets(Arc::new(LosAngelesOnly));
+    let resolved_la = los_angeles().with_time_zone_offsets(Arc::new(LosAngelesOnly));
 
+    // BigQuery's documented example: 15:30 in Los Angeles is 23:30 UTC.
     let christmas = format!(
         "Literal(Timestamp({}), has_explicit_type) [TIMESTAMP]",
         1_230_247_800 * P
@@ -335,72 +317,54 @@ fn a_supplied_resolver_folds_the_named_zone_this_crate_ships_no_database_for() {
         "SELECT CAST('2008-12-25 15:30:00' AS TIMESTAMP) AS t",
         "SELECT TIMESTAMP '2008-12-25 15:30:00' AS t",
     ] {
+        let dump = resolved_with(sql, &resolved_la);
+        assert!(dump.contains(&christmas), "for `{sql}`:\n{dump}");
         assert!(
-            resolved_with(sql, &resolved_la).contains(&christmas),
-            "{sql}: `2008-12-25 15:30:00` in America/Los_Angeles is 2008-12-25 23:30:00 UTC, \
-             BigQuery's own documented example",
-        );
-        assert!(
-            matches!(err_with(sql, &la()), Error::Unsupported { .. }),
-            "{sql}: with no resolver supplied the answer is still the porting frontier",
+            err_with(sql, &los_angeles()).is_unsupported(),
+            "for `{sql}`"
         );
     }
 
-    for options in [&resolved_la, &la()] {
-        assert!(
-            resolved_with("SELECT TIMESTAMP('2008-12-25 15:30:00') AS t", options).contains(
-                r#"t#1 := timestamp(Literal(String("2008-12-25 15:30:00")) [STRING]) [TIMESTAMP]"#
-            ),
-            "`TIMESTAMP(STRING)` is a signature match with no coercion, so it reaches no fold \
-             and reads no zone at analysis whatever the default is",
-        );
-    }
-
-    assert!(
-        resolved_with(
-            "SELECT CAST(TIMESTAMP '2024-07-01 12:00:00-07' AS STRING) AS t",
-            &resolved_la,
-        )
-        .contains(r#"Literal(String("2024-07-01 12:00:00-07"), has_explicit_type) [STRING]"#),
-        "a TIMESTAMP renders in the offset the zone was in at that instant, daylight saving \
-         included",
-    );
-
-    let safe = resolved_with(
-        "SELECT SAFE_CAST('2024-01-05 09:30:00 Bad/Zone' AS TIMESTAMP) AS t",
-        &resolved_la,
-    );
-    assert!(
-        safe.contains("t#1 := Literal(Null, has_explicit_type) [TIMESTAMP]"),
-        "a zone name the host has never heard of is an ordinary cast failure, which SAFE_CAST \
-         answers with NULL:\n{safe}",
-    );
-    let hard_cast = resolved_with(
-        "SELECT CAST('2024-01-05 09:30:00 Bad/Zone' AS TIMESTAMP) AS t",
-        &resolved_la,
-    );
-    assert!(
-        hard_cast.contains("Cast(Literal(String(\"2024-01-05 09:30:00 Bad/Zone\")) [STRING])"),
-        "the same failure leaves a plain CAST for the executor to raise `Invalid time zone` \
-         over, rather than being decided here:\n{hard_cast}",
-    );
-    let e = err_with(
-        "SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'",
-        &resolved_la,
-    );
-    assert!(
-        matches!(&e, Error::Analysis { message, .. } if message == "Invalid TIMESTAMP literal"),
-        "a literal the host cannot place is an analysis rejection in the reference's words, \
-         never `Unsupported`: {e:?}",
-    );
-    assert!(
-        matches!(
-            err_with("SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'", &la()),
-            Error::Unsupported { .. }
+    let cases = [
+        // TIMESTAMP(STRING) matches a signature without coercion, so no fold reads the zone.
+        (
+            "SELECT TIMESTAMP('2008-12-25 15:30:00') AS t",
+            r#"t#1 := timestamp(Literal(String("2008-12-25 15:30:00")) [STRING]) [TIMESTAMP]"#,
         ),
-        "and with no resolver the same literal is still the porting frontier, because nothing \
-         here can tell a real name from a bogus one",
+        // A TIMESTAMP renders in the offset in force at that instant.
+        (
+            "SELECT CAST(TIMESTAMP '2024-07-01 12:00:00-07' AS STRING) AS t",
+            r#"Literal(String("2024-07-01 12:00:00-07"), has_explicit_type) [STRING]"#,
+        ),
+        // An unknown zone name is an ordinary cast failure, left to execution without SAFE.
+        (
+            "SELECT SAFE_CAST('2024-01-05 09:30:00 Bad/Zone' AS TIMESTAMP) AS t",
+            "t#1 := Literal(Null, has_explicit_type) [TIMESTAMP]",
+        ),
+        (
+            "SELECT CAST('2024-01-05 09:30:00 Bad/Zone' AS TIMESTAMP) AS t",
+            "Cast(Literal(String(\"2024-01-05 09:30:00 Bad/Zone\")) [STRING])",
+        ),
+    ];
+    for (sql, expected) in cases {
+        let dump = resolved_with(sql, &resolved_la);
+        assert!(dump.contains(expected), "for `{sql}`:\n{dump}");
+    }
+    assert!(
+        resolved_with(cases[0].0, &los_angeles()).contains(cases[0].1),
+        "for `{}`",
+        cases[0].0
     );
+
+    // Only a resolver can tell a bogus zone name from a real one.
+    let bogus = "SELECT TIMESTAMP '2024-01-05 09:30:00 Bad/Zone'";
+    assert_replies_with(
+        &super::catalog(),
+        &resolved_la,
+        &[(bogus, "Invalid TIMESTAMP literal")],
+        message,
+    );
+    assert!(err_with(bogus, &los_angeles()).is_unsupported());
 }
 
 #[test]
@@ -444,42 +408,35 @@ fn a_temporal_literal_renders_into_a_string_through_a_cast() {
         ),
     ] {
         let sql = format!("SELECT {sql}");
-        assert!(resolved(&sql).contains(&image(expected)), "{sql}");
+        let dump = resolved(&sql);
+        assert!(dump.contains(&image(expected)), "for `{sql}`:\n{dump}");
     }
 
     for sql in [
         "SELECT SAFE_CAST(DATE '2020-01-01' AS STRING)",
         "SELECT SAFE_CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)",
     ] {
-        assert!(!resolved(sql).contains("Cast("), "{sql}");
+        assert!(!resolved(sql).contains("Cast("), "for `{sql}`");
     }
 
-    let la = AnalyzeOptions::default()
-        .with_default_time_zone(TimeZone::parse("America/Los_Angeles").expect("a legal setting"));
-    let e = analyze_with(
-        "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)",
-        &SimpleCatalog::new(),
-        &la,
-    )
-    .expect_err("a named zone has no offsets here");
-    assert!(matches!(e, Error::Unsupported { .. }), "{e:?}");
+    // Only a TIMESTAMP rendering needs the default zone.
+    let la = los_angeles();
+    assert!(
+        err_with(
+            "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)",
+            &la
+        )
+        .is_unsupported()
+    );
     for sql in [
         "SELECT CAST(DATE '2020-01-01' AS STRING) AS c",
         "SELECT CAST(TIME '12:34:56' AS STRING) AS c",
         "SELECT CAST(DATETIME '2020-01-01 12:34:56' AS STRING) AS c",
     ] {
-        assert!(
-            !analyze_with(sql, &SimpleCatalog::new(), &la)
-                .expect("a civil rendering takes no zone")
-                .into_statement()
-                .debug_string()
-                .contains("Cast("),
-            "{sql}"
-        );
+        assert!(!resolved_with(sql, &la).contains("Cast("), "for `{sql}`");
     }
 
-    let minus_eight = AnalyzeOptions::default()
-        .with_default_time_zone(TimeZone::parse("-08:00").expect("an offset zone"));
+    let minus_eight = offset_zone("-08:00");
     for (written, expected) in [
         ("01:23:45", "01:23:45-08"),
         ("01:23:45.1", "01:23:45.100-08"),
@@ -497,9 +454,10 @@ fn a_temporal_literal_renders_into_a_string_through_a_cast() {
         ("01:23:45.000000", "01:23:45-08"),
     ] {
         let sql = format!("SELECT CAST(TIMESTAMP '2012-02-29 {written}' AS STRING)");
+        let dump = resolved_with(&sql, &minus_eight);
         assert!(
-            resolved_with(&sql, &minus_eight).contains(&image(&format!("2012-02-29 {expected}"))),
-            "{sql}"
+            dump.contains(&image(&format!("2012-02-29 {expected}"))),
+            "for `{sql}`:\n{dump}"
         );
     }
     assert!(
@@ -509,42 +467,45 @@ fn a_temporal_literal_renders_into_a_string_through_a_cast() {
 }
 
 #[test]
-fn the_fold_environment_reads_the_configured_language_and_not_a_hardcoded_one() {
-    for (sql, ty) in [
+fn casts_fold_only_at_microsecond_precision() {
+    for (sql, folds) in [
         (
             "SELECT CAST('2020-01-01 00:00:00.1234567890+00' AS TIMESTAMP)",
-            "TIMESTAMP",
+            false,
         ),
         (
             "SELECT CAST('2020-01-01 00:00:00.1234567' AS DATETIME)",
-            "DATETIME",
+            false,
         ),
-        ("SELECT CAST('00:00:00.1234567' AS TIME)", "TIME"),
+        ("SELECT CAST('00:00:00.1234567' AS TIME)", false),
+        (
+            "SELECT CAST('2020-01-01 00:00:00.123456+00' AS TIMESTAMP)",
+            true,
+        ),
+        (
+            "SELECT CAST('2020-01-01 00:00:00.123456' AS DATETIME)",
+            true,
+        ),
+        ("SELECT CAST('00:00:00.123456' AS TIME)", true),
     ] {
-        let bigquery = resolved(sql);
-        assert!(
-            bigquery.contains("Cast(Literal(String("),
-            "{ty} should keep its Cast: {bigquery}"
-        );
+        let dump = resolved(sql);
+        let as_expected = if folds {
+            !dump.contains("Cast(")
+        } else {
+            dump.contains("Cast(Literal(String(")
+        };
+        assert!(as_expected, "for `{sql}`:\n{dump}");
     }
-    for sql in [
-        "SELECT CAST('2020-01-01 00:00:00.123456+00' AS TIMESTAMP)",
-        "SELECT CAST('2020-01-01 00:00:00.123456' AS DATETIME)",
-        "SELECT CAST('00:00:00.123456' AS TIME)",
-    ] {
-        let bigquery = resolved(sql);
-        assert!(!bigquery.contains("Cast("), "{sql}: {bigquery}");
-    }
+}
+
+#[test]
+fn arrays_are_not_orderable() {
     for sql in [
         "SELECT MIN(a) FROM (SELECT [1,2] AS a)",
         "SELECT RANK() OVER (ORDER BY a) FROM (SELECT [1,2] AS a)",
     ] {
-        let refused =
-            analyze(sql, &SimpleCatalog::new()).expect_err("BigQuery has no ARRAY_ORDERING");
-        assert!(
-            matches!(&refused, Error::Analysis { message, .. } if message.contains("ARRAY")),
-            "{sql}: {refused:?}"
-        );
+        let refused = message(&err(sql));
+        assert!(refused.contains("ARRAY"), "for `{sql}`: {refused}");
     }
 }
 
@@ -565,9 +526,10 @@ fn the_civil_time_literals_resolve_at_microsecond_scale() {
         ("SELECT TIME '23:59:60.5'", 0),
         ("SELECT TIME '00:00:60'", 60 * N),
     ] {
+        let dump = resolved(sql);
         assert!(
-            resolved(sql).contains(&format!("Literal(Time({nanos}), has_explicit_type) [TIME]")),
-            "{sql}"
+            dump.contains(&format!("Literal(Time({nanos}), has_explicit_type) [TIME]")),
+            "for `{sql}`:\n{dump}"
         );
     }
 
@@ -587,33 +549,30 @@ fn the_civil_time_literals_resolve_at_microsecond_scale() {
             86_399 * N + 999_999_000,
         ),
     ] {
+        let dump = resolved(sql);
         assert!(
-            resolved(sql).contains(&format!(
+            dump.contains(&format!(
                 "Literal(Datetime {{ days: {days}, nanos: {nanos} }}, has_explicit_type) [DATETIME]"
             )),
-            "{sql}"
+            "for `{sql}`:\n{dump}"
         );
     }
 
-    for (sql, spelling) in [
-        ("SELECT TIME '00:00:00.1234567'", "TIME"),
-        ("SELECT DATETIME '2020-01-01 00:00:00.1234567'", "DATETIME"),
-        ("SELECT DATETIME '2020-01-01 00:00:00 UTC'", "DATETIME"),
-        ("SELECT DATETIME '2020-01-01 00:00:00Z'", "DATETIME"),
-        ("SELECT DATETIME '02020-01-01 00:00:00'", "DATETIME"),
-        ("SELECT DATETIME '9999-12-31 23:59:60'", "DATETIME"),
-        ("SELECT TIME '24:00:00'", "TIME"),
-        ("SELECT TIME '12:34'", "TIME"),
-        ("SELECT TIME '12:34:56 '", "TIME"),
-        ("SELECT DATETIME '2020-02-30 00:00:00'", "DATETIME"),
-        ("SELECT TIME 'garbage'", "TIME"),
-    ] {
-        let e = err(sql);
-        assert!(
-            matches!(&e, Error::Analysis { message, .. } if *message == format!("Invalid {spelling} literal")),
-            "{sql}: {e:?}"
-        );
-    }
+    let time = "Invalid TIME literal";
+    let datetime = "Invalid DATETIME literal";
+    assert_messages(&[
+        ("SELECT TIME '00:00:00.1234567'", time),
+        ("SELECT DATETIME '2020-01-01 00:00:00.1234567'", datetime),
+        ("SELECT DATETIME '2020-01-01 00:00:00 UTC'", datetime),
+        ("SELECT DATETIME '2020-01-01 00:00:00Z'", datetime),
+        ("SELECT DATETIME '02020-01-01 00:00:00'", datetime),
+        ("SELECT DATETIME '9999-12-31 23:59:60'", datetime),
+        ("SELECT TIME '24:00:00'", time),
+        ("SELECT TIME '12:34'", time),
+        ("SELECT TIME '12:34:56 '", time),
+        ("SELECT DATETIME '2020-02-30 00:00:00'", datetime),
+        ("SELECT TIME 'garbage'", time),
+    ]);
 }
 
 #[test]
@@ -655,17 +614,17 @@ fn a_decimal_literal_resolves_to_its_canonical_image() {
         ("SELECT BIGDECIMAL '2.50'", "2.5"),
         ("SELECT DECIMAL '1.10'", "1.1"),
     ] {
+        let dump = resolved(sql);
         assert!(
-            resolved(sql).contains(&format!("Literal(Decimal({image:?}), has_explicit_type)")),
-            "{sql}\n{}",
-            resolved(sql)
+            dump.contains(&format!("Literal(Decimal({image:?}), has_explicit_type)")),
+            "for `{sql}`:\n{dump}"
         );
     }
 }
 
 #[test]
 fn a_decimal_literal_names_the_word_the_query_wrote() {
-    assert_analysis_messages(&[
+    assert_messages(&[
         ("SELECT NUMERIC 'abc'", r#"Invalid NUMERIC literal: "abc""#),
         ("SELECT DECIMAL 'abc'", r#"Invalid DECIMAL literal: "abc""#),
         (

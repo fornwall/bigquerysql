@@ -1,5 +1,4 @@
-use super::{assert_analysis_messages, err, resolved};
-use bigquerysql::Error;
+use super::{assert_messages, err, message, resolved};
 
 #[test]
 fn interval_literals_over_strings_and_integers_resolve() {
@@ -61,19 +60,19 @@ fn interval_literals_over_strings_and_integers_resolve() {
             -3_723_456_000_000,
         ),
     ] {
+        let dump = resolved(sql);
         assert!(
-            resolved(sql).contains(&format!(
+            dump.contains(&format!(
                 "Literal(Interval {{ months: {months}, days: {days}, nanos: {nanos} }}) [INTERVAL]"
             )),
-            "{sql}\n{}",
-            resolved(sql)
+            "for `{sql}`:\n{dump}"
         );
     }
     assert!(
         resolved("SELECT INTERVAL CAST(NULL AS STRING) YEAR").contains("Literal(Null) [INTERVAL]")
     );
 
-    assert_analysis_messages(&[
+    assert_messages(&[
         ("SELECT INTERVAL '1-2' DAY", "Invalid INTERVAL value '1-2'"),
         (
             "SELECT INTERVAL 'Long' YEAR",
@@ -146,7 +145,7 @@ fn interval_literals_over_strings_and_integers_resolve() {
 }
 
 #[test]
-fn date_time_arithmetic_resolves_as_the_registered_add_and_subtract_overloads() {
+fn date_time_arithmetic_resolves_to_add_and_subtract_overloads() {
     for (sql, call) in [
         (
             "SELECT DATE '2020-01-01' + 1",
@@ -183,14 +182,11 @@ fn date_time_arithmetic_resolves_as_the_registered_add_and_subtract_overloads() 
              Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]) [INTERVAL]",
         ),
     ] {
-        let out = resolved(sql);
-        assert!(
-            out.contains(call),
-            "{sql}: BigQuery accepts this (dry run 2026-08-01) and resolves it to\n  {call}\ngot\n{out}"
-        );
+        let dump = resolved(sql);
+        assert!(dump.contains(call), "for `{sql}`:\n{dump}");
     }
 
-    for (sql, message) in [
+    for (sql, head) in [
         (
             "SELECT TIME '10:00:00' + INTERVAL 1 HOUR",
             "No matching signature for operator +\n  Argument types: TIME, INTERVAL",
@@ -232,19 +228,14 @@ fn date_time_arithmetic_resolves_as_the_registered_add_and_subtract_overloads() 
             "No matching signature for operator *\n  Argument types: INTERVAL, FLOAT64",
         ),
     ] {
-        let e = err(sql);
-        let Error::Analysis { message: got, .. } = &e else {
-            panic!("{sql}: BigQuery rejects this (dry run 2026-08-01), got {e:?}");
-        };
-        assert!(
-            got.starts_with(message),
-            "{sql}: the service opens its rejection with\n  {message}\ngot\n  {got}"
-        );
+        let got = message(&err(sql));
+        assert!(got.starts_with(head), "for `{sql}`: {got}");
     }
 }
 
 #[test]
-fn a_date_literal_widening_to_datetime_keeps_the_value_upstream_drops() {
+fn a_date_literal_widened_to_datetime_keeps_its_value() {
+    // Upstream widens to the epoch instead (https://github.com/google/googlesql/issues/170).
     for (sql, call) in [
         (
             "SELECT DATE '2020-01-01' = DATETIME '2020-01-01 00:00:00'",
@@ -260,16 +251,7 @@ fn a_date_literal_widening_to_datetime_keeps_the_value_upstream_drops() {
             "Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]",
         ),
     ] {
-        let out = resolved(sql);
-        assert!(
-            out.contains(call),
-            "{sql}: this port widens the DATE literal by folding its value, so 2020-01-01 \
-             arrives as day 18262. `execute_query` dropped it — measured 2026-08-01 it built \
-             `Literal(type=DATETIME, value=1970-01-01 00:00:00, has_explicit_type=TRUE)`, the \
-             epoch rather than the written date \
-             (<https://github.com/google/googlesql/issues/170>); `googlesql-frontend` answers \
-             the written date. Only a metered query settles which one BigQuery \
-             computes.\ngot\n{out}"
-        );
+        let dump = resolved(sql);
+        assert!(dump.contains(call), "for `{sql}`:\n{dump}");
     }
 }
