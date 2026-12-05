@@ -1,0 +1,1962 @@
+# Cases for `tests/upstream_analyze.rs`: one statement per line against the
+# sample catalog in `src/reference/catalog.rs`. Blank lines and # comments are ignored.
+# Both sides use BigQuery's feature list, UTC, and the same declared parameter types.
+#
+# `KNOWN <VERDICT> <reason>: ` records an expected divergence. The harness fails
+# on new divergences, matching KNOWN rows, or a changed divergence verdict.
+# Reasons must not contain the `: ` delimiter. Matching rejections are reported
+# separately from matching trees; product restrictions are also identified.
+# `IDS-DIFFER` predicts trees that become equal once each side's column ids are
+# renumbered in order of first appearance; any other difference is `TREE-DIFFERS`.
+#
+# Comparison is byte-for-byte after removing upstream's `float_literal_id`.
+# Normalization must leave this implementation's output unchanged.
+#
+# The FLOAT64-to-FLOAT32 literal conversion below remains unimplemented.
+SELECT int64 > uint64 FROM SimpleTypes
+SELECT ARRAY_CONCAT([1.5], [CAST(1 AS NUMERIC)])
+KNOWN UNPORTED a FLOAT64 to FLOAT32 literal conversion this port lacks: SELECT float > 1.0 FROM SimpleTypes
+SELECT int32 > 3000000000 FROM SimpleTypes
+# The sample catalog's builtin signatures follow the requested BigQuery
+# language options, including unsupported unsigned arithmetic and comparisons.
+SELECT uint32 + 1 FROM SimpleTypes
+SELECT uint32 > int64 FROM SimpleTypes
+SELECT uint64 > 1 FROM SimpleTypes
+# Literal arguments coerce to the nonliteral column's type when possible,
+# rather than widening that column.
+SELECT uint32 > 1 FROM SimpleTypes
+SELECT int32 > 1 FROM SimpleTypes
+SELECT uint32 IN (1, 2) FROM SimpleTypes
+# `+` has no fixed-width rows on either side, so the *signed* face agrees.
+SELECT int32 + 1 FROM SimpleTypes
+# PRODUCT_EXTERNAL excludes UINT64 overloads before signature matching.
+# Equality therefore uses the templated common-supertype path for these mixed
+# pairs, like ordering comparisons (upstream measurement 2026-08-03).
+SELECT int32 = uint32 FROM SimpleTypes
+SELECT int64 = uint32 FROM SimpleTypes
+SELECT uint32 = int32 FROM SimpleTypes
+SELECT uint32 = int64 FROM SimpleTypes
+SELECT uint64 = 1 FROM SimpleTypes
+SELECT uint64 = 3000000000 FROM SimpleTypes
+SELECT int64 = uint64 FROM SimpleTypes
+SELECT uint64 != int64 FROM SimpleTypes
+
+# Dumper shapes normalization does not touch, kept measured rather than
+# filtered: a signature's *interleaving* of two repeated blocks, and a DOUBLE's
+# digits.
+SELECT CASE 1 WHEN 1 THEN 'a' WHEN 2 THEN 'b' ELSE 'c' END
+SELECT 1e15
+
+# --- literals and operators --------------------------------------------------
+SELECT 1
+SELECT 1, 'two', 3.5, true, NULL
+SELECT b'abc', DATE '2020-01-01', TIMESTAMP '2020-01-01 00:00:00+00'
+SELECT NUMERIC '1.5', BIGNUMERIC '2.5'
+SELECT 1 + 2 * 3 - 4 / 8
+SELECT MOD(5, 2), -1, +1
+SELECT 1 | 2, 1 & 2, 1 ^ 2, ~1, 1 << 2, 1 >> 2
+SELECT 'a' || 'b'
+SELECT 1 = 1, 1 != 2, 1 < 2, 1 >= 2, 1 <> 2
+SELECT true AND false, true OR false, NOT true
+SELECT 1 IS NULL, 1 IS NOT NULL, true IS TRUE, NULL IS NOT FALSE
+# `IS [NOT] UNKNOWN` lowers to the *same* `$is_null` builtin, which is the half
+# of it only a tree comparison can settle: the literal picks up a
+# `has_explicit_type` the `IS NULL` row above does not, and the negated form is
+# a `$not` wrapper rather than a builtin of its own.
+SELECT true IS UNKNOWN, NULL IS NOT UNKNOWN, (true IS UNKNOWN) IS UNKNOWN
+SELECT bool IS UNKNOWN, bool IS NOT UNKNOWN FROM SimpleTypes
+SELECT 3 BETWEEN 1 AND 5, 3 NOT BETWEEN 1 AND 5
+SELECT 'abc' LIKE 'a%', 'abc' NOT LIKE '%z'
+SELECT 1 IN (1, 2, 3), 1 NOT IN (2, 3)
+# STRUCT supertyping preserves dominant field names, coerces fields separately,
+# and strips nested aliases when the dominant field is untyped NULL.
+SELECT STRUCT(1 AS a) = STRUCT(1.5 AS b)
+SELECT IF(TRUE, STRUCT(x AS a), STRUCT(1.5 AS b)) FROM (SELECT 1 AS x)
+SELECT [STRUCT(NULL AS x), STRUCT(STRUCT(1 AS leaked) AS x)]
+SELECT CAST(1 AS STRING), CAST('1' AS INT64), SAFE_CAST('x' AS INT64)
+SELECT CAST(1 AS FLOAT64), CAST(1 AS NUMERIC), CAST(NULL AS BYTES)
+SELECT CAST(NULL AS ARRAY<INT64>)
+# STRING-to-decimal folding covers both scales, rounding, failed SAFE_CAST,
+# and chained NUMERIC-to-DOUBLE coercion in percentile calls.
+SELECT CAST('5e-10' AS NUMERIC), CAST('-0.0000000005' AS NUMERIC), CAST('5e-39' AS BIGNUMERIC), SAFE_CAST('abc' AS NUMERIC)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST('0.5' AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+# Decimal-to-STRING folding drops trailing fractional zeros and negative zero,
+# and renders both scales without exponent notation.
+SELECT CAST(NUMERIC '1.50' AS STRING), CAST(NUMERIC '-0.0' AS STRING), CAST(NUMERIC '1e-9' AS STRING)
+SELECT CAST(NUMERIC '99999999999999999999999999999.999999999' AS STRING), CAST(NUMERIC '-99999999999999999999999999999.999999999' AS STRING)
+SELECT CAST(BIGNUMERIC '1.50' AS STRING), CAST(BIGNUMERIC '-0.0' AS STRING), CAST(BIGNUMERIC '1e-38' AS STRING)
+SELECT CAST(BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819967' AS STRING), CAST(BIGNUMERIC '-578960446186580977117854925043439539266.34992332820282019728792003956564819968' AS STRING)
+# Decimal-to-INT64 folding rounds half away from zero, then checks the range.
+# A failed ordinary cast retains its Cast node; negative values rounding to zero
+# produce an unsigned zero.
+SELECT CAST(NUMERIC '1.5' AS INT64), CAST(NUMERIC '2.5' AS INT64), CAST(NUMERIC '-1.5' AS INT64), CAST(NUMERIC '-2.5' AS INT64)
+SELECT CAST(NUMERIC '0.5' AS INT64), CAST(NUMERIC '-0.5' AS INT64), CAST(NUMERIC '0.4' AS INT64), CAST(NUMERIC '-0.4' AS INT64)
+SELECT CAST(NUMERIC '9223372036854775807.4' AS INT64), CAST(NUMERIC '-9223372036854775808.4' AS INT64)
+SELECT CAST(BIGNUMERIC '2.5' AS INT64), CAST(BIGNUMERIC '-2.5' AS INT64), CAST(BIGNUMERIC '0.49999999999999999999999999999999999999' AS INT64), CAST(BIGNUMERIC '0.5' AS INT64)
+SELECT CAST(BIGNUMERIC '1.5' AS INT64), CAST(BIGNUMERIC '-1.5' AS INT64), CAST(BIGNUMERIC '0.5' AS INT64), CAST(BIGNUMERIC '-0.5' AS INT64), CAST(BIGNUMERIC '0.4' AS INT64), CAST(BIGNUMERIC '-0.4' AS INT64)
+SELECT CAST(BIGNUMERIC '9.999999999' AS INT64), CAST(BIGNUMERIC '9223372036854775807.4' AS INT64), CAST(BIGNUMERIC '-9223372036854775808.4' AS INT64), CAST(BIGNUMERIC '-9223372036854775808.5' AS INT64)
+# The carry running off the end of the fraction and off the end of the number.
+SELECT CAST(NUMERIC '9.999999999' AS INT64), CAST(NUMERIC '0.999999999' AS INT64)
+SELECT CAST(NUMERIC '9223372036854775807.5' AS INT64), CAST(NUMERIC '-9223372036854775808.5' AS INT64), CAST(BIGNUMERIC '9223372036854775807.5' AS INT64)
+# Folded decimal arguments also reach value constraints, window frame bounds,
+# and LIMIT operands.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(NUMERIC '2' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN CAST(NUMERIC '1' AS INT64) PRECEDING AND CURRENT ROW) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(NUMERIC '1.5' AS STRING)) OVER (ORDER BY Key) FROM KeyValue
+SELECT Key FROM KeyValue LIMIT CAST(NUMERIC '2' AS INT64)
+# A chain of two folded decimal pairs, and the identity/widening pair beside it.
+SELECT CAST(CAST(NUMERIC '1' AS STRING) AS INT64), CAST(NUMERIC '1.5' AS BIGNUMERIC), CAST(BIGNUMERIC '1.0000000005' AS NUMERIC)
+# A failed SAFE_CAST folds to typed NULL; an unmodeled conversion retains its
+# Cast node. Ordinary CAST retains the node for either outcome.
+SELECT SAFE_CAST(NUMERIC '1.5' AS INT64), SAFE_CAST(NUMERIC '1.5' AS STRING), SAFE_CAST(NUMERIC '9223372036854775807.5' AS INT64), SAFE_CAST(BIGNUMERIC '-9223372036854775808.5' AS INT64)
+# FLOAT64-to-STRING uses RoundTripDoubleToString: 15 significant digits if they
+# round-trip, otherwise 17, with C %g formatting. This differs from Rust Display
+# for exponent notation and subnormal values.
+SELECT CAST(1e14 AS STRING), CAST(1e15 AS STRING), CAST(1e16 AS STRING), CAST(1e20 AS STRING)
+SELECT CAST(1e-4 AS STRING), CAST(1e-5 AS STRING), CAST(1e100 AS STRING), CAST(1e300 AS STRING), CAST(1e-300 AS STRING)
+SELECT CAST(0.1 AS STRING), CAST(0.3 AS STRING), CAST(1.5 AS STRING), CAST(2.0 AS STRING), CAST(0.5 AS STRING)
+SELECT CAST(0.33333333333333331 AS STRING), CAST(1.7976931348623157e308 AS STRING), CAST(4.94065645841247e-324 AS STRING), CAST(9007199254740993.0 AS STRING)
+# Literal FLOAT64-to-STRING folding canonicalizes -0.0 to "0"; BigQuery's
+# runtime cast preserves the sign as "-0".
+SELECT CAST(0.0 AS STRING), CAST(-0.0 AS STRING), CAST(-1.0 AS STRING), CAST(1.0 AS STRING)
+# Infinity and NaN render from either numeric literals or folded STRING casts.
+# NaN loses its sign. This conversion cannot fail, so SAFE_CAST equals CAST.
+SELECT CAST(1e400 AS STRING), SAFE_CAST(1e400 AS STRING), CAST(CAST('-inf' AS FLOAT64) AS STRING), CAST(CAST('-nan' AS FLOAT64) AS STRING)
+# Chains, where the image decides the *outer* fold: `"1e+15"` is a text
+# `STRING → INT64` fails on, so upstream's `Cast` stands over the STRING literal,
+# where `Display`'s `1000000000000000` would have folded to an INT64.
+SELECT CAST(CAST(1e15 AS STRING) AS INT64), CAST(CAST(2.0 AS STRING) AS INT64), CAST(CAST(1e2 AS STRING) AS INT64)
+# Folded strings reach argument-value constraints, frame bounds, LIMIT, and
+# must_be_non_null slots.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(CAST(2.0 AS STRING) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN CAST(CAST(1.0 AS STRING) AS INT64) PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT Key FROM KeyValue LIMIT CAST(CAST(2.0 AS STRING) AS INT64)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(1.5 AS STRING)) OVER (ORDER BY Key) FROM KeyValue
+# FLOAT64 literals cast to decimal from their written image to preserve
+# precision (ConvertLiteralToType). An inner cast consumes that image, so a
+# subsequent decimal cast reads the rounded binary value instead.
+SELECT CAST(2.0 AS NUMERIC), CAST(-2.0 AS NUMERIC), CAST(2.0 AS BIGNUMERIC), CAST((2.0) AS NUMERIC), CAST((-2.0) AS NUMERIC)
+SELECT CAST(1.5e2 AS BIGNUMERIC), CAST(.5 AS NUMERIC), CAST(-0.0 AS NUMERIC), CAST(5e-39 AS BIGNUMERIC), CAST(1e-39 AS BIGNUMERIC)
+SELECT CAST(0.00000000049 AS NUMERIC), CAST(0.0000000005 AS NUMERIC), CAST(-0.0000000005 AS NUMERIC)
+SELECT CAST(12345678901234567890.123456789 AS NUMERIC), CAST(9223372036854775807.5 AS NUMERIC)
+# A `-` outside parentheses is **not** folded into the image
+# (`ResolveUnaryExpr`'s `!parenthesized()` guard), so this is a `$unary_minus`
+# call with no literal for either side to fold.
+SELECT CAST(-(2.0) AS NUMERIC)
+# Unary + preserves the operand and its cached float image through nested +
+# operators. Unary - only folds an unparenthesized literal AST child.
+SELECT CAST(+2.0 AS NUMERIC), CAST(+ +2.0 AS NUMERIC), CAST(+(2.0) AS NUMERIC), CAST(+(-2.0) AS NUMERIC), CAST(+2.0 AS BIGNUMERIC)
+SELECT CAST(- +2.0 AS NUMERIC), SAFE_CAST(+1e29 AS NUMERIC)
+# An out-of-range decimal image abandons folding before return_null_on_error,
+# so SAFE_CAST also retains its Cast node. This differs from a failed STRING
+# conversion, which folds SAFE_CAST to typed NULL.
+SELECT CAST(1e29 AS NUMERIC), SAFE_CAST(1e29 AS NUMERIC), CAST(1e400 AS NUMERIC), SAFE_CAST(1e400 AS NUMERIC), CAST(1e39 AS BIGNUMERIC)
+# Decimal-image folding reaches argument-value constraints, frame bounds,
+# LIMIT, and must_be_non_null slots.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST(0.5 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(CAST(2.0 AS NUMERIC) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CURRENT ROW AND CAST(1.5 AS NUMERIC) FOLLOWING) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER w FROM KeyValue WINDOW w AS (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW)
+SELECT Key FROM KeyValue LIMIT CAST(CAST(2.0 AS NUMERIC) AS INT64)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(1.5 AS NUMERIC)) OVER (ORDER BY Key) FROM KeyValue
+# Without a cached literal image, NumericValue::FromDouble and
+# BigNumericValue::FromDouble convert the binary value. The 0.1 and 5e-39 rows
+# expose its difference from decimal-image conversion.
+SELECT CAST(CAST(12345678901234567890.123456789 AS FLOAT64) AS NUMERIC)
+SELECT CAST(CAST(0.1 AS FLOAT64) AS BIGNUMERIC), CAST(0.1 AS BIGNUMERIC)
+SELECT CAST(CAST(5e-39 AS FLOAT64) AS BIGNUMERIC), CAST(5e-39 AS BIGNUMERIC)
+SELECT CAST(CAST(2.0 AS FLOAT64) AS NUMERIC), CAST(CAST(-2.0 AS FLOAT64) AS BIGNUMERIC)
+SELECT CAST(CAST(0.0000000005 AS FLOAT64) AS NUMERIC), CAST(CAST(0.00000000049 AS FLOAT64) AS NUMERIC)
+SELECT CAST(CAST(-0.0 AS FLOAT64) AS NUMERIC), CAST(CAST(1e-40 AS FLOAT64) AS BIGNUMERIC), CAST(CAST(-1e-40 AS FLOAT64) AS NUMERIC)
+# 1e29 exceeds NUMERIC as a decimal image but its rounded double is in range.
+# The image branch retains SAFE_CAST; a failed binary-value conversion produces
+# typed NULL instead.
+SELECT CAST(CAST(1e29 AS FLOAT64) AS NUMERIC), SAFE_CAST(1e29 AS NUMERIC)
+SELECT CAST(CAST(-1e29 AS FLOAT64) AS NUMERIC), SAFE_CAST(CAST(-1.0000000000000001e29 AS FLOAT64) AS NUMERIC)
+SELECT SAFE_CAST(CAST(1.0000000000000001e29 AS FLOAT64) AS NUMERIC)
+SELECT CAST(CAST(1.0000000000000001e29 AS FLOAT64) AS NUMERIC)
+SELECT CAST(CAST(5.7896044618658096e38 AS FLOAT64) AS BIGNUMERIC)
+SELECT SAFE_CAST(CAST(5.78960446186581e38 AS FLOAT64) AS BIGNUMERIC)
+SELECT CAST(CAST(-5.7896044618658096e38 AS FLOAT64) AS BIGNUMERIC), SAFE_CAST(CAST(-5.78960446186581e38 AS FLOAT64) AS BIGNUMERIC)
+# Non-finite is the earlier of `FromDouble`'s two failures and is reachable:
+# `CAST('inf' AS FLOAT64)` folds, so the double is an infinity before the decimal
+# cast is reached. A plain `CAST` keeps its node; `SAFE_CAST` folds to NULL.
+SELECT CAST(CAST('inf' AS FLOAT64) AS NUMERIC), SAFE_CAST(CAST('nan' AS FLOAT64) AS NUMERIC)
+# Binary-value decimal folding reaches argument constraints, frame bounds,
+# LIMIT and NTILE. A retained Cast keeps value checks deferred.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST(1e29 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST(CAST(0.5 AS FLOAT64) AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(CAST(1.5 AS FLOAT64) AS NUMERIC) PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT Key FROM KeyValue LIMIT CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(CAST(1.5 AS FLOAT64) AS NUMERIC)) OVER (ORDER BY Key) FROM KeyValue
+# CONCAT coerces FLOAT64 with the same STRING encoder; 1e15 exposes its
+# exponent formatting.
+SELECT CONCAT(1.5, 'a'), CONCAT(1e15, 'a'), CONCAT(-0.0, 'a'), 1.5 || 'a'
+# IsCastNoop elides equal-type casts, including STRUCT types whose field names
+# differ only in ASCII case. The adjacent differing-type row keeps its cast.
+SELECT CAST(Key AS INT64) AS n FROM KeyValue
+SELECT CAST(COUNT(*) AS INT64) AS n FROM KeyValue
+SELECT CAST(COUNT(*) AS STRING) AS n FROM KeyValue
+SELECT SAFE_CAST(Key AS INT64) AS n FROM KeyValue
+SELECT CAST(1 AS INT64)
+SELECT CAST(s AS STRUCT<X INT64>) FROM (SELECT STRUCT(Key AS x) AS s FROM KeyValue)
+SELECT CAST(s AS STRUCT<a STRUCT<B INT64>>) FROM (SELECT STRUCT(STRUCT(Key AS b) AS a) AS s FROM KeyValue)
+SELECT CAST(s AS STRUCT<a ARRAY<STRUCT<B INT64>>>) FROM (SELECT STRUCT([STRUCT(Key AS b)] AS a) AS s FROM KeyValue)
+SELECT CAST(CAST(Key AS STRING) AS STRING) FROM KeyValue
+SELECT CAST(Key AS INT64) + 1 FROM KeyValue
+SELECT CAST(arr AS ARRAY<INT64>) FROM (SELECT [1,2] AS arr)
+SELECT CASE WHEN 1 = 1 THEN 'a' ELSE 'b' END
+SELECT IF(1 > 0, 'y', 'n'), IFNULL(NULL, 1), COALESCE(NULL, NULL, 3), NULLIF(1, 1)
+SELECT SAFE_DIVIDE(1, 0), IEEE_DIVIDE(1, 0), GREATEST(1, 2), LEAST(1, 2)
+
+# --- the builtin library -----------------------------------------------------
+SELECT CONCAT('a', 'b'), LENGTH('abc'), UPPER('a'), LOWER('A'), TRIM('  a  ')
+SELECT SUBSTR('abcdef', 2, 3), STARTS_WITH('abc', 'a'), ENDS_WITH('abc', 'c')
+SELECT REPLACE('aaa', 'a', 'b'), SPLIT('a,b', ','), LPAD('a', 3, 'x'), REPEAT('a', 3)
+SELECT CHAR_LENGTH('abc'), BYTE_LENGTH(b'abc'), STRPOS('abc', 'b'), REVERSE('abc')
+SELECT LTRIM(' a'), RTRIM('a '), RIGHT('abc', 1), LEFT('abc', 1), INSTR('abc', 'b')
+SELECT TO_HEX(b'ab'), FROM_HEX('6162'), TO_BASE64(b'ab'), FROM_BASE64('YWI=')
+SELECT FROM_BASE32('MFRGG===')
+KNOWN TREE-DIFFERS upstream materializes the registered INT64_MAX default into the omitted named-only tail and this port leaves the 2-argument call as written (the engine reads that arity as max_distance unset, the same cap INT64_MAX clamps to): SELECT EDIT_DISTANCE('kitten', 'sitting')
+# The EDIT_DISTANCE concrete signature includes the optional named-only
+# max_distance slot.
+SELECT EDIT_DISTANCE('abcdefg', 'a', max_distance => 2)
+KNOWN TREE-DIFFERS upstream materializes the registered INT64_MAX default into the omitted named-only tail and this port leaves the 2-argument call as written (the engine reads that arity as max_distance unset, the same cap INT64_MAX clamps to): SELECT EDIT_DISTANCE(b'ab', b'cd')
+SELECT REGEXP_CONTAINS('abc', 'b'), REGEXP_EXTRACT('abc', 'b'), REGEXP_REPLACE('abc', 'b', 'x')
+SELECT ABS(-1), CEIL(1.5), FLOOR(1.5), ROUND(1.55, 1), SQRT(4.0), POW(2, 3)
+SELECT LN(1.0), LOG(1.0), LOG10(1.0), EXP(1.0), SIGN(-1), TRUNC(1.5)
+SELECT CURRENT_DATE(), CURRENT_TIMESTAMP(), CURRENT_DATETIME()
+SELECT DATE(2020, 1, 1), DATETIME(2020, 1, 1, 0, 0, 0), TIME(0, 0, 0)
+SELECT DATE_ADD(DATE '2020-01-01', INTERVAL 1 DAY), DATE_SUB(DATE '2020-01-01', INTERVAL 1 MONTH)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL ' +2 ' DAY), DATE_SUB(DATE '2024-01-03', INTERVAL '0x2' DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL CAST(2 AS STRING) DAY), DATE_ADD(DATE '2024-01-01', INTERVAL CAST(NULL AS STRING) DAY)
+SELECT GENERATE_TIMESTAMP_ARRAY(TIMESTAMP '2017-01-01', TIMESTAMP '2017-01-02', INTERVAL '1' HOUR)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL @test_param_string DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL 'x' DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL '1.5' DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL '9223372036854775808' DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL CONCAT('1','') DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL x DAY) FROM UNNEST(['1']) x
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL '\n' DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL 'a"b' DAY)
+SELECT DATE_ADD(DATE '2024-01-01', INTERVAL '\\' DAY)
+SELECT DATE_DIFF(DATE '2020-01-02', DATE '2020-01-01', DAY), DATE_TRUNC(DATE '2020-01-05', MONTH)
+SELECT EXTRACT(YEAR FROM DATE '2020-01-01'), EXTRACT(DAY FROM TIMESTAMP '2020-01-01 00:00:00+00')
+SELECT TIMESTAMP_ADD(TIMESTAMP '2020-01-01 00:00:00+00', INTERVAL 1 HOUR)
+SELECT TIMESTAMP_DIFF(TIMESTAMP '2020-01-02 00:00:00+00', TIMESTAMP '2020-01-01 00:00:00+00', HOUR)
+SELECT TIMESTAMP_TRUNC(TIMESTAMP '2020-01-01 00:00:00+00', DAY)
+# The `*_DIFF` whitelist reads the argument's `InputArgumentType`, so an untyped
+# NULL is INT64 there and every calendar part is admitted — even though the
+# templated slot coerced it to TIMESTAMP, which the tree below shows.
+SELECT TIMESTAMP_DIFF(NULL, NULL, YEAR)
+SELECT TIMESTAMP_DIFF(NULL, NULL, ISOWEEK)
+SELECT TIMESTAMP_DIFF(NULL, NULL, WEEK(MONDAY))
+SELECT TIMESTAMP_DIFF(NULL, TIMESTAMP '2020-01-01 00:00:00+00', YEAR)
+SELECT DATETIME_DIFF(NULL, TIMESTAMP '2020-01-01 00:00:00+00', YEAR)
+SELECT DATETIME_DIFF(NULL, NULL, YEAR)
+SELECT FORMAT_DATE('%Y', DATE '2020-01-01'), PARSE_DATE('%Y-%m-%d', '2020-01-01')
+SELECT UNIX_DATE(DATE '2020-01-01'), DATE_FROM_UNIX_DATE(1)
+# DATE and TIMESTAMP arithmetic overloads without INTERVAL operands.
+# INTERVAL-bearing overloads are covered above.
+SELECT DATE '2020-03-01' - DATE '2020-01-01'
+SELECT DATE '2020-01-01' + 1, 1 + DATE '2020-01-01', DATE '2020-01-01' - 1
+SELECT TIMESTAMP '2020-01-01 00:00:00+00' - TIMESTAMP '2020-01-02 00:00:00+00'
+SELECT date + 1, date - 1, date - date FROM SimpleTypes
+SELECT date + int64, int64 + date, date - int64 FROM SimpleTypes
+SELECT date + int32, int32 + date FROM SimpleTypes
+SELECT timestamp - timestamp FROM SimpleTypes
+SELECT date - DATETIME '2020-01-01 00:00:00' FROM SimpleTypes
+SELECT @test_param_timestamp - @test_param_timestamp
+SELECT EXTRACT(DAY FROM DATE '2020-03-01' - DATE '2020-01-01')
+SELECT (date - date) + INTERVAL 1 DAY FROM SimpleTypes
+SELECT IF(bool, date + 1, date - 1) FROM SimpleTypes
+SELECT SUM(int64) FROM SimpleTypes GROUP BY date - date
+# STRING literals match temporal slots by type, then fold to typed literals
+# without a Cast node. Both sides use UTC for images without a zone.
+SELECT '2020-01-01' + 1, 1 + '2020-01-01', '2020-01-01' - 1
+SELECT '2020-03-01' - '2020-01-01'
+SELECT '2020-01-01' = DATE '2020-01-01', '2020-1-1' = DATE '2020-01-01'
+SELECT '0001-01-01' = DATE '2020-01-01', '9999-12-31' = DATE '2020-01-01'
+SELECT '2020-01-01 10:00:00' = DATETIME '2020-01-01 10:00:00'
+SELECT '2020-01-01T00:00:00' = DATETIME '2020-01-01 00:00:00'
+SELECT '10:00:00' = TIME '10:00:00'
+SELECT '2020-01-01 00:00:00+00' = TIMESTAMP '2020-01-01 00:00:00+00'
+SELECT date = '2020-01-01', date IN ('2020-01-01') FROM SimpleTypes
+SELECT timestamp = '2020-01-01 00:00:00+00' FROM SimpleTypes
+SELECT [date, '2020-01-01'], IFNULL(date, '2020-01-01') FROM SimpleTypes
+SELECT CASE WHEN true THEN date ELSE '2020-01-01' END FROM SimpleTypes
+SELECT CASE date WHEN '2020-01-01' THEN 1 END FROM SimpleTypes
+SELECT COALESCE(DATE '2020-01-01', '2020-01-02'), GREATEST(DATE '2020-01-01', '2020-01-02')
+SELECT IF(TRUE, DATE '2020-01-01', '2020-01-02'), [DATE '2020-01-01', '2020-01-02']
+SELECT DATE '2020-01-01' BETWEEN '2020-01-01' AND '2020-12-31'
+SELECT ARRAY<DATE>['2020-01-01'], STRUCT<DATE>('2020-01-01')
+SELECT DATE_ADD('2020-01-01', INTERVAL 1 DAY), DATE_DIFF('2023-01-01', '2024-01-01', YEAR)
+SELECT LAST_DAY('2023-03-04', YEAR), GENERATE_DATE_ARRAY('2022-01-01', '2023-01-01', INTERVAL 1 MONTH)
+SELECT TIMESTAMP_ADD('2020-01-01 00:00:00+00', INTERVAL 1 HOUR)
+SELECT DATE('2020-01-01 00:00:00+00')
+SELECT DATETIME('2020-01-01 10:00:00')
+INSERT INTO SimpleTypes (date) VALUES ('2020-01-01')
+UPDATE SimpleTypes SET date = '2020-01-01' WHERE true
+# Temporal STRING coercion across interval overloads, date-part calls,
+# supertyping, IN, set operations and STRUCT fields, including lenient images.
+SELECT '2020-01-01' + INTERVAL 1 DAY, INTERVAL 1 DAY + '2020-01-01', '2020-01-01' - INTERVAL 1 DAY
+SELECT DATE_TRUNC('2020-01-01', MONTH)
+SELECT FORMAT_DATE('%Y', '2020-01-01'), FORMAT_TIME('%H', '10:00:00')
+SELECT LEAST(DATE '2020-01-01', '2020-01-02'), NULLIF(DATE '2020-01-01', '2020-01-02')
+SELECT DATE '2020-01-01' IN ('2020-01-01', '2020-01-02')
+SELECT '1:00:00' = TIME '10:00:00', '2020-02-29' = DATE '2020-01-01'
+SELECT '2020-01-01 00:00:00 UTC' = TIMESTAMP '2020-01-01 00:00:00+00'
+SELECT '0001-01-01 00:00:00+00' = TIMESTAMP '2020-01-01 00:00:00+00'
+SELECT DATE '2020-01-01' UNION DISTINCT SELECT '2020-01-02'
+SELECT STRUCT(DATE '2020-01-01' AS a) = STRUCT('2020-01-02' AS a)
+SELECT '2020-01-01' = CAST('x' AS DATE), SAFE_CAST('2020-01-01' AS DATE) = '2020-01-01'
+
+# --- scans, projection and filtering -----------------------------------------
+SELECT Key, Value FROM KeyValue
+SELECT * FROM KeyValue
+SELECT Value FROM KeyValue TABLESAMPLE SYSTEM (5 PERCENT)
+SELECT kv.Key AS k, kv.Value AS v FROM KeyValue AS kv
+SELECT * EXCEPT (Key) FROM KeyValue
+SELECT * REPLACE ('x' AS Value) FROM KeyValue
+SELECT Key FROM KeyValue WHERE Value = 'a' AND Key > 10
+SELECT Key FROM KeyValue WHERE Value IS NULL OR Key BETWEEN 1 AND 5
+SELECT Key, Value FROM KeyValue WHERE Value LIKE 'a%' ORDER BY Key LIMIT 5
+SELECT Value LIKE ANY ('a%', 'b%') FROM KeyValue
+
+# --- aggregation -------------------------------------------------------------
+SELECT COUNT(*) FROM KeyValue
+SELECT COUNT(*), COUNT(DISTINCT Key), SUM(Key), AVG(Key), MIN(Key), MAX(Value) FROM KeyValue
+SELECT COUNTIF(Key > 0), LOGICAL_AND(Key > 0), LOGICAL_OR(Key > 0), ANY_VALUE(Value) FROM KeyValue
+SELECT MAX(Key) - MIN(Key) FROM KeyValue
+SELECT Value, COUNT(*) AS n FROM KeyValue GROUP BY Value
+SELECT Value, SUM(Key) AS s FROM KeyValue GROUP BY Value HAVING SUM(Key) > 10
+SELECT SUM(Key) AS s FROM KeyValue GROUP BY Value HAVING s > 1
+SELECT Value, COUNT(*) FROM KeyValue GROUP BY 1 ORDER BY 2 DESC
+SELECT Value, COUNT(*) AS n FROM KeyValue WHERE Key > 0 GROUP BY Value HAVING COUNT(*) > 2 ORDER BY n DESC LIMIT 10
+SELECT COUNT(DISTINCT Value) FROM KeyValue
+# HAVING, QUALIFY and ORDER BY resolve select aliases to post-grouping columns,
+# including expressions computed over grouping keys or aggregate results.
+SELECT a + 1 AS z FROM (SELECT 1 AS a, 3 AS c) GROUP BY a ORDER BY z
+SELECT COUNT(*) + 1 AS n FROM (SELECT 1 AS a) GROUP BY a HAVING n > 1
+SELECT MIN(c) + 1 AS m FROM (SELECT 1 AS a, 3 AS c) GROUP BY a HAVING m > 1
+SELECT IF(MIN(c) > 0,1,2) AS m FROM (SELECT 1 AS a, 3 AS c) GROUP BY a HAVING m > 1
+# The same layer where the alias *shadows* something: a same-named FROM column,
+# and a same-named range variable (which upstream's copy inverts the usual
+# precedence for — see `a_select_alias_is_invisible_outside_the_three_clauses…`).
+SELECT a + 1 AS b FROM (SELECT 1 AS a, 'x' AS b) GROUP BY a ORDER BY b
+SELECT a + 1 AS t FROM (SELECT 1 AS a, 'x' AS b) t GROUP BY a ORDER BY t
+SELECT Key + 1 AS KeyValue FROM KeyValue GROUP BY Key ORDER BY KeyValue
+# An analytic item read back where the clause allows one, and through a
+# correlated reference the guard deliberately does not reach.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () AS r FROM KeyValue ORDER BY r
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () AS r FROM KeyValue ORDER BY (SELECT r)
+# `GetColumnAliasForTopLevelExpression`: the item's alias names the aggregate's
+# or the analytic call's column only when that call *is* the whole item, and
+# parentheses do not stop it being one.
+SELECT COUNT(*) + 1 AS n FROM (SELECT 1 AS a)
+SELECT (COUNT(*)) AS n FROM (SELECT 1 AS a)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () + 1 AS rn FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (ROW_NUMBER() OVER ()) AS rn FROM KeyValue
+
+# --- ordering and limits -----------------------------------------------------
+SELECT Key FROM KeyValue ORDER BY Key ASC, Value DESC
+SELECT Key FROM KeyValue ORDER BY Key DESC NULLS FIRST LIMIT 5
+SELECT Value, COUNT(*) FROM KeyValue GROUP BY Value ORDER BY Value NULLS LAST
+SELECT Key FROM KeyValue ORDER BY Key LIMIT 10 OFFSET 5
+SELECT Key FROM KeyValue LIMIT 1
+SELECT CAST(Key AS STRING) AS s FROM KeyValue ORDER BY s
+
+# --- joins -------------------------------------------------------------------
+SELECT a.a, b.c FROM abTable AS a JOIN bcTable AS b ON a.a = b.b
+SELECT a.a FROM abTable AS a LEFT JOIN bcTable AS b ON a.a = b.b
+SELECT a.a FROM abTable AS a RIGHT OUTER JOIN bcTable AS b ON a.a = b.b
+SELECT a.a FROM abTable AS a FULL OUTER JOIN bcTable AS b ON a.a = b.b
+SELECT a.a FROM abTable AS a CROSS JOIN bcTable AS b
+SELECT * FROM abTable a JOIN bcTable b ON a.a = b.b WHERE a.b > 'x'
+SELECT kv1.Key, kv2.Value2 FROM KeyValue kv1, KeyValue2 kv2 WHERE kv1.Key = kv2.Key
+SELECT p.name, a.balance FROM Person p JOIN PersonOwnAccount o ON p.id = o.personId JOIN Account a ON a.id = o.accountId
+# USING removes matching range variables and pseudo-columns from both input
+# scopes before duplicate-alias checks. Aliased value-table columns take their
+# range variable's name; RIGHT and FULL joins must expose the USING output key.
+# Catalog-free rows were accepted by BigQuery dry runs on 2026-07-31;
+# KeyValue/KeyValue2 rows use the upstream sample catalog.
+SELECT 1 FROM (SELECT AS VALUE 1) k JOIN (SELECT 2 AS k) t USING (k)
+SELECT 1 FROM (SELECT 2 AS k) t JOIN (SELECT AS VALUE 1) k USING (k)
+SELECT k FROM (SELECT AS VALUE 1) k JOIN (SELECT 2 AS k) t USING (k)
+SELECT k FROM (SELECT AS VALUE 1) k LEFT JOIN (SELECT 2 AS k) t USING (k)
+SELECT k FROM (SELECT AS VALUE 1) k RIGHT JOIN (SELECT 2 AS k) t USING (k)
+SELECT k FROM (SELECT AS VALUE 1) k FULL JOIN (SELECT 2 AS k) t USING (k)
+SELECT t.k FROM (SELECT AS VALUE 1) k RIGHT JOIN (SELECT 2 AS k) t USING (k)
+SELECT * FROM (SELECT AS VALUE 1) k JOIN (SELECT 2 AS k) t USING (k)
+SELECT * FROM (SELECT AS VALUE 1) k LEFT JOIN (SELECT 2 AS k) t USING (k)
+SELECT * FROM (SELECT AS VALUE 1) k RIGHT JOIN (SELECT 2 AS k) t USING (k)
+SELECT * FROM (SELECT AS VALUE 1) k FULL JOIN (SELECT 2 AS k) t USING (k)
+SELECT * FROM (SELECT AS VALUE 1) k
+WITH q AS (SELECT AS VALUE 1) SELECT * FROM q JOIN (SELECT 2 AS q) t USING (q)
+WITH q AS (SELECT AS VALUE 1) SELECT q FROM q RIGHT JOIN (SELECT 2 AS q) t USING (q)
+# Value tables with the same range-variable name resolve after USING removes
+# that name from both input scopes.
+SELECT 1 FROM (SELECT AS VALUE 1) k JOIN (SELECT AS VALUE 2) k USING (k)
+SELECT k FROM (SELECT AS VALUE 1) k JOIN (SELECT AS VALUE 2) k USING (k)
+SELECT * FROM (SELECT AS VALUE 1) k JOIN (SELECT AS VALUE 2) k USING (k)
+# UNNEST elements and WITH OFFSET columns also act as value-table range
+# variables and follow the same USING exclusion rule.
+SELECT 1 FROM (SELECT 2 AS k) t JOIN UNNEST([1]) k USING (k) CROSS JOIN (SELECT 3 AS z) k
+SELECT x FROM (SELECT 2 AS x) t JOIN UNNEST([1]) x USING (x)
+SELECT o FROM (SELECT 2 AS o) t JOIN UNNEST([1]) x WITH OFFSET o USING (o)
+# Controls ensure USING removes only the range variables named by its keys.
+SELECT 1 FROM (SELECT 2 AS x) t JOIN UNNEST([1]) x USING (x)
+SELECT * FROM (SELECT 2 AS x) t JOIN UNNEST([1]) x USING (x)
+SELECT * FROM (SELECT 2 AS x) t LEFT JOIN UNNEST([1]) x USING (x)
+SELECT 1 FROM (SELECT 2 AS o) t JOIN UNNEST([1]) x WITH OFFSET o USING (o)
+SELECT * FROM (SELECT 2 AS o) t JOIN UNNEST([1]) x WITH OFFSET o USING (o)
+# A USING key that names no range variable at all: the ordinary case, and the one
+# the exclusion must leave alone.
+SELECT 1 FROM KeyValue a JOIN KeyValue b USING (Key)
+SELECT Key FROM KeyValue a JOIN KeyValue b USING (Key)
+SELECT * FROM KeyValue a JOIN KeyValue b USING (Key)
+SELECT a.Key FROM KeyValue a JOIN KeyValue b USING (Key)
+SELECT * FROM KeyValue a FULL JOIN KeyValue b USING (Key, Value)
+SELECT * FROM KeyValue a JOIN KeyValue2 b USING (Key) JOIN KeyValue c USING (Key)
+# An unaliased value-table column keeps $value_column; an aliased scalar
+# value-table column takes its alias.
+SELECT * FROM (SELECT AS VALUE 1)
+SELECT k FROM (SELECT AS VALUE 1) k
+SELECT * FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS b)) k
+SELECT * FROM (SELECT AS STRUCT 1 AS a, 2 AS b) k
+SELECT * FROM (SELECT AS STRUCT 1 AS a, 2 AS b)
+SELECT * FROM UNNEST([1]) AS x
+SELECT * FROM UNNEST([1])
+SELECT * FROM (SELECT AS VALUE 1 UNION ALL SELECT AS VALUE 2) k
+SELECT * FROM (SELECT AS VALUE 1) k, (SELECT AS VALUE 2) t
+SELECT * FROM (SELECT AS VALUE 1) k WHERE k > 0
+SELECT * FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS b)) k JOIN (SELECT 1 AS a) t USING (a)
+SELECT a FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS b)) k JOIN (SELECT 1 AS a) t USING (a)
+SELECT k FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS b)) k JOIN (SELECT 1 AS a) t USING (a)
+WITH q AS (SELECT AS VALUE 1) SELECT * FROM q
+WITH q AS (SELECT AS VALUE 1) SELECT * FROM q k
+# A USING key hides a same-named pseudo-column on both sides. BigQuery agrees
+# for ingestion-time partitioned tables; frontend tests preserve that evidence.
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x LEFT JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x RIGHT JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x FULL JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT b, _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (b, _PSEUDO)
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO, _PSEUDO)
+SELECT x._PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT y._PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO) JOIN PassthroughTableWithPseudoColumn z USING (_PSEUDO)
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO) JOIN KeyValue z ON z.Key = x.b
+SELECT _PSEUDO FROM (SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)) s
+SELECT Key FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)
+SELECT Value FROM AllPseudoColumnsWithRepeated x JOIN AllPseudoColumnsWithRepeated y USING (Key, Value)
+SELECT timestamp FROM TimeseriesTableWithTimestampPseudoColumn x JOIN TimeseriesTableWithTimestampPseudoColumn y USING (timestamp)
+# The key is matched case-insensitively, as upstream's `IdStringSetCase` is.
+# Every other row here spells the key exactly as the pseudo-column, so byte
+# equality would pass them all; these two are where it fails.
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_pseudo)
+SELECT Key FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (key)
+# One side alone carries the pseudo-column: the left row is the one no
+# exclusion applied to the right operand alone can reach.
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN (SELECT 1 AS _PSEUDO) y USING (_PSEUDO)
+SELECT _PSEUDO FROM (SELECT 1 AS _PSEUDO) x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+# SELECT * skips source pseudo-columns but includes the USING output key.
+# BigQuery accepts _PARTITIONTIME through a star over USING (_PARTITIONTIME),
+# while a star over the bare table does not expose that pseudo-column.
+SELECT * FROM PassthroughTableWithPseudoColumn x JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT * FROM PassthroughTableWithPseudoColumn x FULL JOIN PassthroughTableWithPseudoColumn y USING (_PSEUDO)
+SELECT * FROM PassthroughTableWithPseudoColumn x JOIN (SELECT 1 AS _PSEUDO) y USING (_PSEUDO)
+SELECT * FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)
+SELECT * FROM PassthroughTableWithPseudoColumn x JOIN UNNEST([1]) AS _PSEUDO USING (_PSEUDO)
+SELECT * FROM KeyValue x JOIN KeyValue y USING (Key)
+# Array paths apply both range-variable and pseudo-column exclusions so a
+# bare USING key resolves to the joined output column.
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x JOIN UNNEST([1]) AS _PSEUDO USING (_PSEUDO)
+SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x LEFT JOIN UNNEST([1]) AS _PSEUDO USING (_PSEUDO)
+
+# --- set operations and WITH -------------------------------------------------
+SELECT Key FROM KeyValue UNION ALL SELECT Key FROM KeyValue2
+SELECT Key FROM KeyValue UNION DISTINCT SELECT Key FROM KeyValue2
+SELECT Key FROM KeyValue INTERSECT DISTINCT SELECT Key FROM KeyValue2
+SELECT Key FROM KeyValue EXCEPT DISTINCT SELECT Key FROM KeyValue2
+SELECT COUNT(*) FROM (SELECT Key FROM KeyValue UNION ALL SELECT Key FROM KeyValue2)
+WITH q AS (SELECT Key FROM KeyValue) SELECT Key FROM q
+WITH q AS (SELECT Key, Value FROM KeyValue), r AS (SELECT Key FROM q WHERE Key > 0) SELECT * FROM r
+WITH q AS (SELECT Key, Value FROM KeyValue) SELECT q.Value, COUNT(*) FROM q GROUP BY q.Value
+WITH RECURSIVE q AS (SELECT 1 AS a) SELECT * FROM q
+WITH RECURSIVE r AS (SELECT a FROM s), s AS (SELECT 2 AS a) SELECT a FROM r
+WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q WHERE a < 3) SELECT * FROM q
+WITH RECURSIVE q AS (SELECT 1 AS a UNION DISTINCT SELECT a + 1 FROM q WHERE a < 3) SELECT * FROM q
+WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT 2 UNION ALL SELECT a + 1 FROM q WHERE a < 3) SELECT * FROM q
+WITH RECURSIVE a AS (WITH RECURSIVE b AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM b WHERE n < 5) (SELECT n FROM b) UNION ALL (SELECT a.n + 1 FROM a CROSS JOIN b)) SELECT * FROM a
+# BY NAME tree comparisons check branch projections, output order, dropped
+# columns, and NULL padding; acceptance alone cannot distinguish these plans.
+SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING SELECT 3 AS a, 4 AS b
+SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING SELECT 3 AS b, 4 AS a
+SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a
+SELECT 1 AS a EXCEPT DISTINCT CORRESPONDING SELECT 2 AS a
+SELECT 1 AS a, 2 AS b UNION ALL CORRESPONDING BY (B) SELECT 3 AS b, 4 AS a
+SELECT 1 AS a FULL UNION ALL BY NAME ON (a) SELECT 2 AS a, 3 AS b
+# The cast wrapper is computed against the branch's own column order and before
+# anything is reordered, so `b`, which the operation drops, is never cast.
+SELECT 1 AS a, 'x' AS b UNION ALL CORRESPONDING SELECT 2.5 AS a, 3 AS c
+# LEFT and FULL are the two modes that mint a padded NULL.
+SELECT 1 AS a, 2 AS b LEFT UNION ALL CORRESPONDING SELECT 3 AS b
+SELECT 1 AS a FULL UNION ALL CORRESPONDING SELECT 'x' AS b
+SELECT 1 AS a, 2 AS b FULL UNION ALL BY NAME SELECT 3 AS b, 4 AS c
+
+# --- subqueries --------------------------------------------------------------
+SELECT (SELECT MAX(Key) FROM KeyValue) AS m
+SELECT Key FROM KeyValue WHERE Key IN (SELECT Key FROM KeyValue2)
+SELECT Key FROM KeyValue WHERE Key NOT IN (SELECT Key FROM KeyValue2)
+SELECT Key FROM KeyValue kv WHERE EXISTS (SELECT 1 FROM KeyValue2 k2 WHERE k2.Key = kv.Key)
+SELECT Key FROM KeyValue kv WHERE NOT EXISTS (SELECT 1 FROM KeyValue2 k2 WHERE k2.Key = kv.Key)
+SELECT Key FROM KeyValue AS kv1 WHERE Key = (SELECT MIN(Key) FROM KeyValue AS kv2 WHERE kv2.Value = kv1.Value)
+SELECT ARRAY(SELECT Key FROM KeyValue) AS a
+SELECT * FROM (SELECT Key AS k FROM KeyValue) t WHERE t.k > 0
+SELECT k FROM (SELECT Key AS k FROM KeyValue) ORDER BY k
+# Correlated subqueries above aggregation read the enclosing post-grouping
+# scope. WHERE subqueries read the pre-grouping scope instead.
+SELECT Key, (SELECT Key) FROM KeyValue kv GROUP BY Key
+SELECT Key, (SELECT kv.Key) FROM KeyValue kv GROUP BY Key
+SELECT Key, 1 + (SELECT Key) FROM KeyValue kv GROUP BY Key
+SELECT Key FROM KeyValue kv WHERE (SELECT kv.Value) = 'x' GROUP BY Key
+SELECT Key FROM KeyValue kv GROUP BY Key HAVING (SELECT Key) > 0
+SELECT Key FROM KeyValue kv GROUP BY Key ORDER BY (SELECT Key)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves three unused column ids before a scalar subquery in an aggregating select list, likely a discarded first resolution of the subquery, and the port does not; allocating its columns that way clears this row: SELECT SUM(Key), (SELECT COUNT(*) FROM KeyValue) FROM KeyValue
+SELECT Key, EXISTS(SELECT 1 FROM KeyValue2 k2 WHERE k2.Key = kv.Key) FROM KeyValue kv GROUP BY Key
+SELECT Key, ARRAY(SELECT Key) FROM KeyValue kv GROUP BY Key
+SELECT Key, (SELECT (SELECT Key)) FROM KeyValue kv GROUP BY Key
+# A GROUP BY inside the subquery over a column correlated to the enclosing query:
+# the key is a correlated reference, and the subquery's own body still reads the
+# outer column rather than the key it just made.
+SELECT ARRAY(SELECT MAX(k.Key) FROM KeyValue k GROUP BY k.Key, kv.Key) FROM KeyValue kv GROUP BY Key
+SELECT ARRAY(SELECT Key + 1 FROM (SELECT 1) GROUP BY Key) FROM KeyValue kv
+
+# --- arrays, UNNEST and structs ----------------------------------------------
+SELECT x FROM UNNEST([1, 2, 3]) AS x
+SELECT x, o FROM UNNEST([1, 2, 3]) AS x WITH OFFSET o
+SELECT e FROM TableWithSingleInt64ArrayCol, UNNEST(array_col) AS e
+SELECT o, e FROM TableWithSingleInt64ArrayCol, UNNEST(array_col) AS e WITH OFFSET o
+SELECT Key FROM KeyValue WHERE Key IN UNNEST([1, 2, 3])
+SELECT ARRAY_LENGTH([1, 2, 3]), [1, 2, 3][OFFSET(0)], ARRAY_CONCAT([1], [2])
+SELECT ARRAY_LENGTH(array_col) FROM TableWithSingleInt64ArrayCol
+SELECT STRUCT(1 AS a, 'x' AS b) AS s
+SELECT STRUCT<a INT64, b STRING>(1, 'x')
+SELECT STRUCT(1 AS a, 2 AS b).a
+SELECT STRUCT(Key AS k, Value AS v) FROM KeyValue
+SELECT [STRUCT(1 AS a), STRUCT(2 AS a)]
+SELECT s.x FROM (SELECT STRUCT(1 AS x) AS s)
+SELECT StructOfArrayOfStruct.x FROM MoreComplexTypes
+SELECT ArrayOfStruct FROM MoreComplexTypes
+SELECT s.a FROM MoreComplexTypes, UNNEST(ArrayOfStruct) AS s
+SELECT doubly_nested_struct.f.d.b FROM DoublyNestedStructTable
+# A value table's fields are unqualified names in their own right, including
+# under every grouping reading of the same query.
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
+SELECT a.b FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a)]) x
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY a
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY x
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY x.a
+# `alias.name` on a value table is a field of it even when the field is spelled
+# like the alias: upstream's range-variable namelist holds that one column
+# anonymously, so only the field hits decide, and one hit is not ambiguous.
+SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) x
+SELECT x.x FROM UNNEST([STRUCT(1 AS x)]) x
+# GROUP BY aliases and ordinals preserve the select item's field path through
+# pre-grouping projections. A grouped child path does not expose its parent.
+SELECT StructOfArrayOfStruct.x AS x FROM MoreComplexTypes GROUP BY x ORDER BY StructOfArrayOfStruct.x
+SELECT a FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY a ORDER BY x.a
+SELECT a AS a2 FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY a2 ORDER BY x.a
+SELECT x.s FROM UNNEST([STRUCT(STRUCT(1 AS b) AS s)]) x GROUP BY 1 ORDER BY x.s.b
+SELECT (SELECT a) FROM UNNEST([STRUCT(1 AS a)]) x
+SELECT SUM(a) FROM UNNEST([STRUCT(1 AS a)]) x
+SELECT 1 AS a FROM UNNEST([STRUCT(2 AS a)]) x ORDER BY a
+SELECT a FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY x HAVING a > 0
+# Post-grouping remapping applies only to local FROM columns. Correlated
+# columns retain their enclosing scope even if their ids occur in the local
+# field-path map.
+SELECT (SELECT o.s.a AS c FROM KeyValue GROUP BY c ORDER BY o.s.a LIMIT 1) FROM (SELECT STRUCT(1 AS a) s) o
+SELECT (SELECT o.s.a AS c FROM KeyValue GROUP BY 1 ORDER BY o.s.a LIMIT 1) FROM (SELECT STRUCT(1 AS a) s) o
+SELECT (SELECT o.s.a AS c FROM KeyValue GROUP BY c HAVING o.s.a > 0 LIMIT 1) FROM (SELECT STRUCT(1 AS a) s) o
+SELECT (SELECT COUNT(*) AS n FROM KeyValue GROUP BY o.s.a ORDER BY o.s.a LIMIT 1) FROM (SELECT STRUCT(1 AS a) s) o
+# A bare correlated column reference is reused directly by both the
+# pre-aggregation and analytic-window passes.
+SELECT (SELECT o.x AS c FROM KeyValue GROUP BY c ORDER BY o.x LIMIT 1) FROM (SELECT 1 AS x) o
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (SELECT COUNT(*) OVER (ORDER BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
+SELECT (SELECT m FROM KeyValue MATCH_RECOGNIZE(ORDER BY o.x MEASURES MAX(Key) AS m PATTERN (a) DEFINE a AS TRUE)) FROM (SELECT 1 AS x) o
+# A value table with fields expands to those **fields**, so the star's own
+# columns are `GetStructField`s and `EXCEPT`/`REPLACE` land on a field name.
+# A value table with no fields expands to the value itself.
+SELECT * FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
+SELECT * FROM UNNEST([1,2,3]) x
+SELECT * FROM UNNEST([STRUCT(1 AS a)]) x, KeyValue
+SELECT * EXCEPT (a) FROM UNNEST([STRUCT(1 AS a, 2 AS b)])
+SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a, 2 AS b)])
+CREATE TABLE u AS SELECT * FROM UNNEST([STRUCT(1 AS a)])
+SELECT * FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY a
+# A value table's column access is recorded *before* the modifiers are applied
+# and a plain column's after (`resolver_query.cc:6179-6190`), so the first three
+# keep `$array.x#1` on the `ArrayScan` and the last prunes `KeyValue.Key`.
+SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a)]) x
+SELECT * REPLACE (5 AS a, 6 AS b) FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x
+SELECT * REPLACE (5 AS x), 1 AS z FROM UNNEST([1,2,3]) x
+SELECT * REPLACE (5 AS Key) FROM KeyValue
+
+# STRUCT supertyping is field-wise. The dominant argument determines field
+# names and nested-name stripping, so reversing arguments can change the type
+# or eliminate the common supertype.
+SELECT [STRUCT(5.0 AS x, 1.0 AS y), STRUCT(5.0, 2.0)]
+SELECT [STRUCT(1 AS a), STRUCT(1.5 AS b)]
+SELECT [STRUCT(1 AS a), STRUCT(2 AS b)]
+SELECT [STRUCT(2 AS b), STRUCT(1 AS a)]
+SELECT [STRUCT(STRUCT(1 AS i) AS s), STRUCT(STRUCT(2 AS j))]
+SELECT [STRUCT(1 AS k, 10 AS v), STRUCT(1, NULL), STRUCT(2, 20)]
+SELECT [STRUCT(NULL AS q), STRUCT(1 AS b)]
+SELECT [STRUCT(1 AS a, 'x' AS b), STRUCT(NULL, NULL)]
+SELECT [STRUCT(NULL AS s, 1 AS k), STRUCT(STRUCT(2 AS j), 2)]
+SELECT IF(true, STRUCT(1 AS a), STRUCT(1.5 AS a))
+SELECT COALESCE(NULL, STRUCT(1 AS a), STRUCT(2.5 AS b))
+
+# --- PIVOT -------------------------------------------------------------------
+# Direct-table inputs, explicit/implicit aliases, and value-major output order.
+SELECT * FROM KeyValue PIVOT(COUNT(Value) FOR Key IN (0, 1 AS one))
+SELECT * FROM KeyValue PIVOT(COUNT(Value) AS c, MAX(Value) AS m FOR Key IN (0 AS zero, 1 AS one))
+# A PIVOT input query materializes even bare references into fresh subquery
+# columns; the flag on ASTQuery is therefore visible in both ids and producers.
+SELECT * FROM (SELECT Key, Value FROM KeyValue) PIVOT(COUNT(Value) FOR Key IN (0))
+# `g` is referenced by neither the aggregate nor FOR expression and becomes the
+# implicit grouping column before the generated pivot columns.
+SELECT * FROM (SELECT Key, Value, Key + 1 AS g FROM KeyValue) PIVOT(COUNT(Value) FOR Key IN (0, 1))
+# An aggregate ORDER BY key counts as an input reference for PIVOT grouping.
+# The frontend stores that key as a ResolvedColumn, so reference collection must
+# read the list explicitly.
+SELECT * FROM (SELECT Key, Value, Key + 1 AS g FROM KeyValue) PIVOT(STRING_AGG(Value ORDER BY g) FOR Key IN (0))
+# PIVOT IN values coerce to the FOR expression's type, not a common supertype.
+# Nonliteral widening creates a Cast; untyped NULL retypes in place.
+SELECT * FROM (SELECT Key, Value, Key * 1.5 AS d FROM KeyValue) PIVOT(COUNT(Value) FOR d IN (LENGTH('ab') AS a))
+SELECT * FROM KeyValue PIVOT(COUNT(Value) FOR Key IN (NULL AS a))
+# PIVOT literal and parameter coercions can narrow to catalog INT32 columns.
+# These are reference-catalog checks: BigQuery tables cannot expose INT32.
+SELECT * FROM (SELECT int32, int64 FROM SimpleTypes) PIVOT(COUNT(int64) FOR int32 IN (1 AS a))
+SELECT * FROM (SELECT date, int64 FROM SimpleTypes) PIVOT(COUNT(int64) FOR date IN (@test_param_string AS a))
+# A nonliteral INT64-to-INT32 PIVOT coercion is rejected; literal and parameter
+# narrowing use separate coercion rules.
+
+# --- UNPIVOT -----------------------------------------------------------------
+# Passthrough columns, labels, positional groups, null policy, and pruning.
+SELECT * FROM KeyValue UNPIVOT(v FOR label IN (Value))
+SELECT * FROM (SELECT Key AS a, Key + 1 AS b, Key + 2 AS c, Key + 3 AS d, Value AS keep FROM KeyValue) UNPIVOT INCLUDE NULLS ((v1, v2) FOR k IN ((a, b) AS 1, (c, d) AS 2))
+SELECT * FROM (SELECT Key AS a, Key + 1 AS b FROM KeyValue) UNPIVOT(v FOR k IN (a, b))
+SELECT k FROM (SELECT Key AS a, Key + 1 AS b, Value AS keep FROM KeyValue) UNPIVOT(v FOR k IN (a AS 'A', b AS 'B'))
+
+# --- analytic functions and QUALIFY ------------------------------------------
+# Analytic calls above aggregation resolve against post-grouping columns.
+SELECT Key, RANK() OVER (ORDER BY SUM(Key)) FROM KeyValue GROUP BY Key
+SELECT Key, SUM(Key) OVER () FROM KeyValue GROUP BY Key
+SELECT COUNT(*), RANK() OVER (ORDER BY COUNT(*)) FROM KeyValue
+SELECT Value, SUM(Key), RANK() OVER (PARTITION BY Value ORDER BY SUM(Key) DESC) FROM KeyValue GROUP BY Value
+SELECT Value, SUM(Key) FROM KeyValue GROUP BY Value QUALIFY RANK() OVER (ORDER BY SUM(Key)) = 1
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT RANK() OVER (PARTITION BY Value ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT DENSE_RANK() OVER (PARTITION BY Value ORDER BY Key DESC) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(4) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENT_RANK() OVER (ORDER BY Key), CUME_DIST() OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (PARTITION BY Value) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT AVG(Key) OVER (ORDER BY Key RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY Value ORDER BY Key ROWS UNBOUNDED PRECEDING) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key) OVER (ORDER BY Key), LEAD(Key, 1) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(Key) OVER (ORDER BY Key), LAST_VALUE(Key) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key, COUNT(*) OVER w FROM KeyValue WINDOW w AS (PARTITION BY Value)
+# Nonanalytic select expressions project below the analytic scan; expressions
+# using analytic results project above it. Written select order determines the
+# interleaving of query and analytic column ids.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () AS rn, 1 AS c FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key+1 AS c, ROW_NUMBER() OVER (ORDER BY Key) AS rn FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, ROW_NUMBER() OVER () + 1 AS rn FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key, ROW_NUMBER() OVER (PARTITION BY Value) AS rn, Key*2 AS d FROM KeyValue
+SELECT Key+1 AS c FROM KeyValue QUALIFY ROW_NUMBER() OVER (ORDER BY Key) = 1
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM KeyValue ORDER BY c
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, SUM(Key) OVER () AS s FROM KeyValue LIMIT 3
+# Both halves of the analytic projection split preserve expression order.
+# The wrapper sorts column_list by id, but does not sort expr_list.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key + 1 AS a, ROW_NUMBER() OVER () + 1 AS r1, Key + 2 AS b, RANK() OVER (ORDER BY Key) + 3 AS r2, Key + 4 AS c FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT RANK() OVER (ORDER BY Key) + 3 AS r2, Key + 4 AS c, ROW_NUMBER() OVER () + 1 AS r1, Key + 1 AS a, Key + 2 AS b FROM KeyValue
+# Window-clause ordinals remain constant partition/order keys, rather than
+# select-list references. BigQuery accepted both shapes on 2026-07-29.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY 1) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (PARTITION BY 1) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (PARTITION BY 1 ORDER BY 2) FROM KeyValue
+# `has_explicit_type` is what upstream's ordinal test excludes, and the tree is
+# the same constant key either way.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(1 AS INT64)) FROM KeyValue
+# Window expressions use their path alias when available, otherwise
+# $partitionbycol<N> or $orderbycol<N>. The counter advances for every item.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY s.a DESC) FROM (SELECT STRUCT(1 AS a) AS s)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY Key, MOD(Key, 2)) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY Key + 1) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY s.a, s.b) FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY (s.a)) FROM (SELECT STRUCT(1 AS a) AS s)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY t.s.a) FROM (SELECT STRUCT(1 AS a) AS s) t
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY s.a ORDER BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER w, SUM(Key) OVER w FROM KeyValue WINDOW w AS (PARTITION BY LENGTH(Value))
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY CAST(Key AS STRING)) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY s.a), SUM(Key) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s, 2 AS Key)
+SELECT Key FROM KeyValue QUALIFY ROW_NUMBER() OVER (PARTITION BY Value ORDER BY Key) = 1
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key, RANK() OVER (ORDER BY Key) AS r FROM KeyValue QUALIFY r <= 3
+# RemoveWrappingCasts treats an argument as literal through retained casts.
+# These compare upstream trees; the live service's internal errors provide no
+# semantic evidence for these cases.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LEAD(Key, CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST('2' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+
+# STRING-to-FLOAT64 success produces a typed literal. Failed CAST retains its
+# node, while failed SAFE_CAST produces NULL.
+SELECT CAST('0.5' AS FLOAT64), CAST('inf' AS FLOAT64), CAST('-inf' AS FLOAT64)
+SELECT CAST('nan' AS FLOAT64), CAST('nan(1_a)' AS FLOAT64), CAST('1e400' AS FLOAT64)
+SELECT CAST('1.' AS FLOAT64), CAST('.5' AS FLOAT64), CAST('  -2.5e-3  ' AS FLOAT64)
+SELECT CAST('1e-400' AS FLOAT64), CAST('-0' AS FLOAT64), CAST('Infinity' AS FLOAT64)
+SELECT CAST('abc' AS FLOAT64), CAST('' AS FLOAT64), CAST('+-0' AS FLOAT64)
+# Repeated leading signs and non-ASCII numeric images fail SimpleAtod parsing
+# and keep their Cast nodes. Rust's float parser alone is not equivalent.
+SELECT CAST('++1' AS FLOAT64), CAST('+++1' AS FLOAT64), CAST('++inf' AS FLOAT64)
+SELECT CAST('ab€' AS FLOAT64), CAST('1.é' AS FLOAT64), CAST('日本語' AS FLOAT64)
+SELECT SAFE_CAST('abc' AS FLOAT64), SAFE_CAST('0.5' AS FLOAT64)
+SELECT [CAST('1' AS FLOAT64), 2.0]
+# Folded casts in argument constraints, frame boundaries, and LIMIT.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT MIN(Key) OVER (ORDER BY CAST(Key AS FLOAT64) RANGE BETWEEN CAST('inf' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(Key, CAST('0.5' AS FLOAT64)) OVER () FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST('0.5' AS FLOAT64)) OVER (ORDER BY Key) FROM KeyValue
+
+# STRING-to-TIMESTAMP/DATETIME/TIME folding retains explicit zones where
+# written and uses the shared UTC default otherwise.
+SELECT CAST('2020-01-01 00:00:00+00' AS TIMESTAMP), CAST('2020-01-01 00:00:00.123456+00' AS TIMESTAMP)
+SELECT CAST('2020-01-01 12:34:56' AS DATETIME), CAST('2020-01-01' AS DATETIME)
+SELECT CAST('12:34:56' AS TIME), CAST('12:34:56.123456' AS TIME)
+# Failed temporal CAST retains its node; failed SAFE_CAST becomes typed NULL.
+# This is distinct from an abandoned fold, which retains SAFE_CAST too.
+SELECT CAST('abc' AS TIMESTAMP), CAST('abc' AS DATETIME), CAST('abc' AS TIME)
+SELECT SAFE_CAST('abc' AS TIMESTAMP), SAFE_CAST('abc' AS DATETIME), SAFE_CAST('abc' AS TIME)
+# Out of range is the same `Failed`, reached past a well-formed parse: a year of
+# 10000 leaves `PicoTime`'s range, and the seventh sub-second digit is refused by
+# the scale rather than truncated.
+SELECT SAFE_CAST('10000-01-01 00:00:00+00' AS TIMESTAMP), CAST('10000-01-01 00:00:00+00' AS TIMESTAMP)
+# Temporal folds reach must_be_non_null constraints: a folded NULL is checked,
+# while a retained Cast defers the value check. FoldEnv tests cover temporal
+# precision policies separately.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST('2020-01-01 00:00:00+00' AS TIMESTAMP)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST('abc' AS TIMESTAMP)) OVER (ORDER BY Key) FROM KeyValue
+# Temporal frame-boundary refusals are covered in frontend tests. LIMIT's
+# literal-folding path requires INT64, so temporal casts cannot reach it.
+
+# Temporal-to-STRING folding preserves fractional groups of three digits.
+# Civil types are zone-independent; TIMESTAMP uses the shared UTC default.
+# FoldEnv tests cover nanosecond rendering independently of BigQuery's type limits.
+SELECT CAST(DATE '2020-01-01' AS STRING), CAST(DATE '0001-01-01' AS STRING), CAST(DATE '9999-12-31' AS STRING)
+SELECT CAST(TIME '12:34:56' AS STRING), CAST(TIME '12:34:56.123' AS STRING), CAST(TIME '12:34:56.123456' AS STRING), CAST(TIME '00:00:00' AS STRING)
+SELECT CAST(DATETIME '2020-01-01 12:34:56' AS STRING), CAST(DATETIME '2020-01-01 12:34:56.123' AS STRING), CAST(DATETIME '2020-01-01' AS STRING)
+SELECT CAST(DATETIME '0001-01-01 00:00:00.000001' AS STRING), CAST(TIME '12:34:56.120000' AS STRING), CAST(TIME '23:59:59.999999' AS STRING)
+# The round trip, which is the pair of arms meeting: a STRING decoded into a
+# temporal value and rendered back out. The DATETIME row is not the identity —
+# `'2020-01-01'` gains its zero time half.
+SELECT CAST(CAST('2020-01-01' AS DATE) AS STRING), CAST(CAST('12:34:56' AS TIME) AS STRING), CAST(CAST('2020-01-01' AS DATETIME) AS STRING)
+# CONCAT and || coerce temporal arguments to STRING through CastValue,
+# producing STRING literals for folded arguments.
+SELECT CONCAT(DATE '2020-01-01', 'a'), CONCAT(CAST('12:34:56' AS TIME), 'a'), CONCAT(DATETIME '2020-01-01 12:34:56', 'b')
+SELECT CAST('2020-01-01' AS DATE) || 'a', DATETIME '2020-01-01 12:34:56' || 'b'
+# A folded temporal literal inside a composite, where the array constructor
+# folds the whole thing into one array literal exactly when its elements are
+# literals — so this row says the fold happened at the level below too.
+SELECT [CAST('2020-01-01 00:00:00+00' AS TIMESTAMP), TIMESTAMP '2020-01-02 00:00:00+00']
+
+# Cross-temporal casts compare all eight supported folding pairs with UTC as
+# the shared default zone. Frontend tests separately pin live DATE-to-DATETIME
+# values; these rows compare resolved trees.
+SELECT CAST(DATE '2006-01-02' AS DATETIME)
+SELECT CAST(DATE '2020-01-01' AS TIMESTAMP)
+SELECT CAST(DATETIME '2020-01-01 12:00:00' AS TIMESTAMP)
+SELECT CAST(DATETIME '2006-01-02 03:04:05.123456' AS DATE), CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME)
+SELECT CAST(TIMESTAMP '2006-01-02 03:04:05.123456+00' AS DATE), CAST(TIMESTAMP '2006-01-02 03:04:05.123456+00' AS TIME)
+SELECT CAST(TIMESTAMP '2006-01-02 03:04:05.123456+00' AS DATETIME)
+# Chained casts compare temporal values through STRING rendering as well as
+# through their resolved-tree literal spelling.
+SELECT CAST(CAST(DATETIME '2006-01-02 03:04:05.123456' AS DATE) AS STRING), CAST(CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME) AS STRING)
+# Cross-temporal SAFE_CAST folding exposes NULL to must_be_non_null checks;
+# a retained Cast keeps the value unknown during analysis.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST(DATETIME '2006-01-02 03:04:05.123456' AS DATE)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME)) OVER (ORDER BY Key) FROM KeyValue
+
+# STRING-to-INTERVAL selects ISO 8601 only for a leading P; other inputs use
+# field inference from spaces, colons, and dashes. Neither conversion direction
+# uses a time zone.
+SELECT CAST('1-2 3 4:5:6.789' AS INTERVAL), CAST('P1Y2M3DT4H5M6.789S' AS INTERVAL), SAFE_CAST('abc' AS INTERVAL), CAST('abc' AS INTERVAL)
+# The whole part-inference table, one image per row of it. The signs are the
+# reason `Fields` keeps three of them: the year-month group, the day and the
+# time run each carry their own, so `-1-2 -3 +4:5:6` is legal.
+SELECT CAST('1-2' AS INTERVAL), CAST('1-2 3' AS INTERVAL), CAST('1-2 3 4' AS INTERVAL), CAST('1-2 3 4:5' AS INTERVAL)
+SELECT CAST('1 2 3' AS INTERVAL), CAST('1 2 3:4' AS INTERVAL), CAST('1 2 3:4:5.6' AS INTERVAL), CAST('-1 -2:3' AS INTERVAL)
+SELECT CAST('-1 2:3:4.5678' AS INTERVAL), CAST('-1:2:3' AS INTERVAL), CAST('-1-2 -3 +4:5:6.78900' AS INTERVAL), CAST('+1-2' AS INTERVAL)
+# Ambiguous component counts and malformed interval images fail conversion.
+# SAFE_CAST makes the outcome visible as typed NULL instead of a retained Cast.
+SELECT SAFE_CAST('10' AS INTERVAL), SAFE_CAST('1 2' AS INTERVAL), SAFE_CAST('1:2' AS INTERVAL), SAFE_CAST('  1-2  ' AS INTERVAL), SAFE_CAST('1-2-3' AS INTERVAL)
+# Interval numeric captures can fail lexical INT64 parsing or field-range
+# validation. Boundary rows distinguish the two checks.
+SELECT SAFE_CAST('99999999999999999999-0' AS INTERVAL), SAFE_CAST('10001-0' AS INTERVAL), CAST('10000-0' AS INTERVAL), CAST('-10000-0' AS INTERVAL)
+# INTERVAL accepts nine fractional digits and rejects ten; TIME and DATETIME
+# under BigQuery's language settings stop at six.
+SELECT CAST('0:0:0.123456789' AS INTERVAL), SAFE_CAST('0:0:0.1234567890' AS INTERVAL), SAFE_CAST('0:0:0.' AS INTERVAL)
+# ISO 8601 interval parts may repeat or change order; W denotes weeks and
+# comma is a decimal separator. Validation checks the accumulated total.
+SELECT CAST('PT' AS INTERVAL), CAST('P-1Y2Y-1Y' AS INTERVAL), CAST('P25M' AS INTERVAL), CAST('P10W' AS INTERVAL), CAST('PT3H60M' AS INTERVAL)
+SELECT CAST('PT5M-10M' AS INTERVAL), CAST('PT-0,1S' AS INTERVAL), CAST('P3D2M1YT6,789S5M4H' AS INTERVAL), CAST('P-3D-2M-1YT-6.789S-5M-4H' AS INTERVAL)
+SELECT CAST('P10000Y100Y-200Y' AS INTERVAL), CAST('P-3660000D-1D2D' AS INTERVAL), CAST('PT10,987654321S' AS INTERVAL)
+SELECT SAFE_CAST('P' AS INTERVAL), SAFE_CAST('P--1Y' AS INTERVAL), SAFE_CAST('P1' AS INTERVAL), SAFE_CAST('PTT' AS INTERVAL), SAFE_CAST('P1YM' AS INTERVAL)
+SELECT SAFE_CAST('P1M ' AS INTERVAL), SAFE_CAST('PT.1S' AS INTERVAL), SAFE_CAST('P-1S' AS INTERVAL), SAFE_CAST('PT1D' AS INTERVAL), SAFE_CAST('PT1.S' AS INTERVAL)
+SELECT SAFE_CAST('P9223372036854775807Y' AS INTERVAL), SAFE_CAST('PT99999999999999999999999999999H' AS INTERVAL), SAFE_CAST('P-10001Y' AS INTERVAL), SAFE_CAST('PT0.1234567890S' AS INTERVAL), SAFE_CAST('P1.Y' AS INTERVAL)
+# The sniff is `StartsWith("P")` and nothing more — case-sensitive, untrimmed —
+# so a lowercase `p` and a leading space take the other branch.
+SELECT SAFE_CAST('p1Y' AS INTERVAL), SAFE_CAST(' P1Y' AS INTERVAL), SAFE_CAST('P1Y2M<3D' AS INTERVAL)
+# The ISO interval parser treats a NUL byte as EOF, including within an image.
+SELECT CAST('P\x001Y' AS INTERVAL), CAST('P1Y\x00' AS INTERVAL), SAFE_CAST('\x00P1Y' AS INTERVAL)
+# INTERVAL rendering uses unpadded components with independent signs and
+# fractional groups of three digits. It does not normalize across components,
+# so 720 hours remains 720 hours. Rendering cannot fail.
+SELECT CAST(INTERVAL '1-2 3 4:5:6.789' YEAR TO SECOND AS STRING), CAST(INTERVAL '0' MONTH AS STRING), CAST(INTERVAL '-1' MONTH AS STRING), CAST(INTERVAL '12' MONTH AS STRING)
+SELECT CAST(INTERVAL '12345' MONTH AS STRING), CAST(INTERVAL '-100000' DAY AS STRING), CAST(INTERVAL '0.000000001' SECOND AS STRING), CAST(INTERVAL '-0.000000999' SECOND AS STRING)
+SELECT CAST(INTERVAL '0.000001' SECOND AS STRING), CAST(INTERVAL '0.000001001' SECOND AS STRING), CAST(INTERVAL '0.0001' SECOND AS STRING), CAST(INTERVAL '0.001' SECOND AS STRING)
+SELECT CAST(INTERVAL '601' MINUTE AS STRING), CAST(INTERVAL '-100' HOUR AS STRING), CAST(INTERVAL '10000' YEAR AS STRING), CAST(INTERVAL '-10000' MINUTE AS STRING)
+SELECT CAST(INTERVAL '10-3 4567 89:12:34.000056789' YEAR TO SECOND AS STRING), CAST(INTERVAL '10-3 -4567 89:12:34.000056789' YEAR TO SECOND AS STRING), CAST(INTERVAL '-10-3 4567 -89:12:34.000056789' YEAR TO SECOND AS STRING)
+SELECT CAST(CAST('1-2 3 4:5:6.789' AS INTERVAL) AS STRING), CAST(CAST('P1Y' AS INTERVAL) AS STRING), CAST(CAST(INTERVAL '-1 -2:3' DAY TO MINUTE AS STRING) AS INTERVAL)
+# Folded INTERVAL values reach FIRST_VALUE's must_be_non_null constraint;
+# rendered STRING values reach STRING_AGG's delimiter constraints. INTERVAL
+# cannot serve as a frame offset, NTILE argument, or LIMIT operand.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST('1-2' AS INTERVAL)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST('abc' AS INTERVAL)) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST(CAST('1-2' AS INTERVAL) AS STRING)) OVER (ORDER BY Key) FROM KeyValue
+SELECT STRING_AGG(Value, CAST(INTERVAL '1' DAY AS STRING)) FROM KeyValue
+SELECT STRING_AGG(Value, CAST(CAST('1-2' AS INTERVAL) AS STRING)) FROM KeyValue
+# INTERVAL <int> <part> is a function call and retains an enclosing STRING
+# cast. INTERVAL '<image>' <part> is a literal and folds that cast.
+SELECT CONCAT(INTERVAL 1 DAY, 'a'), CONCAT(INTERVAL '1' DAY, 'b'), INTERVAL 1 DAY
+
+# STRUCT coercion is positional, independent of field names, including inside
+# arrays. Values keep their fields while types acquire target names. BigQuery
+# accepted all four dry runs on 2026-07-29.
+SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1)]
+SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1, 'a')]
+SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1 AS X)]
+SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1 AS y, 'a' AS x)]
+# Positional STRUCT coercion also applies when both sides have different
+# explicit field names.
+SELECT STRUCT<x STRUCT<a INT64>>(STRUCT(1 AS b))
+SELECT ARRAY<STRUCT<a INT64>>[STRUCT(1 AS b)]
+SELECT STRUCT<ARRAY<STRUCT<a INT64>>>([STRUCT(1 AS b)])
+# `ArrayCoercesTo`'s own arm rather than a per-element one: the operand is a
+# whole `ARRAY<STRUCT<INT64>>` put against a written `ARRAY<STRUCT<x INT64>>`.
+SELECT STRUCT<a ARRAY<STRUCT<x INT64>>>([STRUCT(1)])
+# The non-literal half of the same rule, which takes a `Cast` node instead.
+SELECT ARRAY<STRUCT<x INT64>>[s] FROM (SELECT STRUCT(Key) AS s FROM KeyValue)
+# The sample catalog's unicode_column_table.a exposes STRUCT coercion through
+# DML. ASCII case folding must leave its non-ASCII field name unchanged.
+INSERT INTO unicode_column_table (a) VALUES (STRUCT('x'))
+# Equal STRUCT types need no Cast when field names differ only in ASCII case,
+# including in DML and constructors.
+SELECT STRUCT<p STRUCT<Q INT64>>(s) FROM (SELECT STRUCT(Key AS q) AS s FROM KeyValue)
+INSERT INTO unicode_column_table (a) VALUES (STRUCT('x' AS `1𐌰:Aô`))
+UPDATE unicode_column_table SET a = STRUCT('y' AS `1𐌰:Aô`) WHERE true
+# Nested equivalent composite fields use type-only coercion, independently of
+# values. BigQuery accepted all four dry runs on 2026-07-29.
+SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[STRUCT(STRUCT(1))]
+SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[STRUCT(STRUCT(1 AS b))]
+SELECT STRUCT<p STRUCT<q STRUCT<r INT64>>>(STRUCT(STRUCT(1)))
+SELECT ARRAY<STRUCT<x ARRAY<STRUCT<a INT64>>>>[STRUCT([STRUCT(1)])]
+SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[s] FROM (SELECT STRUCT(STRUCT(Key)) AS s FROM KeyValue)
+# What the no-op leaves behind: `$make_array`'s `ARRAY<T>` is templated, so its
+# result is spelled from the dominant post-coercion argument rather than from
+# the written element type. Only an `Equals`-but-unequal pair can tell them apart.
+SELECT ARRAY<STRUCT<x INT64>>[s] FROM (SELECT STRUCT(Key AS X) AS s FROM KeyValue)
+
+# --- the wider type domain ---------------------------------------------------
+SELECT int64, string, bool, double, date, timestamp FROM SimpleTypes
+SELECT int32 + int64, uint32, uint64, numeric, bignumeric, json FROM SimpleTypes
+SELECT numeric + bignumeric FROM SimpleTypes
+SELECT float, double FROM SimpleTypes ORDER BY float
+SELECT uuid FROM SimpleTypes
+SELECT * FROM SimpleTypes WHERE bool AND double > 1.0
+SELECT int64 FROM SimpleTypes WHERE string IS NOT NULL AND date > DATE '2020-01-01'
+SELECT key, value FROM TwoIntegers WHERE value > key
+SELECT key1, value1, key2, value2 FROM FourIntegers ORDER BY key1
+SELECT int_a, string_a FROM MultipleColumns WHERE int_b = 1
+SELECT ts_col FROM TableWithTimestampColumn WHERE ts_col > TIMESTAMP '2020-01-01 00:00:00+00'
+SELECT borg_job, SUM(gcu) FROM TimeseriesTable GROUP BY borg_job
+SELECT id, name FROM Person WHERE age > 18
+SELECT numeric_col + 1 FROM NumericTypeTable
+SELECT json_col FROM JSONTable
+# PERCENTILE_CONT's decimal constraint examines all arguments;
+# PERCENTILE_DISC's examines only the percentile argument.
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS NUMERIC), 1) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(CAST(x AS NUMERIC), 1) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS NUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(CAST(x AS NUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS BIGNUMERIC), CAST(1 AS BIGNUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(CAST(x AS BIGNUMERIC), CAST(1 AS BIGNUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS BIGNUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(x, CAST(1 AS NUMERIC)) OVER () FROM (SELECT 'a' AS x)
+# Every JSON field or subscript access returns JSON. JSON grouping and ordering
+# are rejected under BigQuery's feature list.
+SELECT CAST(NULL AS JSON).a
+SELECT json_col.field FROM JSONTable
+SELECT json_col.field.field2 FROM JSONTable
+SELECT json_col.`a b` FROM JSONTable
+# Explicit aliases avoid BigQuery's output-schema rejection of the field name
+# é😀 (dry runs on bigquerytest-503519, 2026-07-29). This isolates field access.
+SELECT CAST(NULL AS JSON).`é😀` AS ok_name
+# An explicit alias likewise prevents the field name a"b from becoming an
+# invalid output column name.
+SELECT CAST(NULL AS JSON).`a\"b` AS ok_name
+SELECT json_col['x'].a FROM JSONTable
+SELECT json_col.a['x'] FROM JSONTable
+SELECT JSONTable.json_col.a FROM JSONTable
+SELECT j.json_col.a FROM JSONTable j
+SELECT json_col.a FROM JSONTable WHERE json_col.b IS NULL
+SELECT (SELECT json_col.a) FROM JSONTable
+SELECT geo1 FROM GeographyTable
+SELECT id, embedding FROM base_table
+SELECT current_date FROM KeywordTable
+SELECT COALESCE(Value, 'x'), Key IS NULL FROM KeyValue
+
+# --- query parameters --------------------------------------------------------
+# Both sides declare types from src/reference/parameters.rs. The harness excludes
+# PARAMETERS_THE_REQUESTED_LANGUAGE_REFUSES and sends upstream types as TypeProto JSON.
+SELECT @test_param_bool, @test_param_int64, @test_param_double, @test_param_numeric, @test_param_bignumeric, @test_param_bytes, @test_param_string, @test_param_timestamp, @test_param_MixEdCaSe, @test_param_empty_struct, @test_param_struct_two_int64, @test_param_json, @test_param_array_int64, @test_param_array_double, @test_param_array_string, @test_param_array_struct_int64, @`select`, @_p3_StrinG, @_P4_string
+# STRING parameters coerce to temporal slots without an analysis-time value,
+# so the resolved expression is a Cast rather than a folded literal.
+SELECT ARRAY<DATE>[@test_param_string]
+SELECT STRUCT<d DATE>(@test_param_string)
+SELECT DATE(@test_param_string)
+SELECT date FROM SimpleTypes WHERE date = @test_param_string
+INSERT INTO SimpleTypes (date) VALUES (@test_param_string)
+UPDATE SimpleTypes SET date = @test_param_string WHERE true
+# A parameter in the ordinary positions, so the coercion rows above are read
+# against a control rather than alone.
+SELECT CAST(@test_param_string AS DATE)
+SELECT @test_param_int64 + 1
+SELECT @test_param_array_int64[OFFSET(0)]
+SELECT @test_param_timestamp, EXTRACT(YEAR FROM @test_param_timestamp)
+SELECT @test_param_string LIKE 'a%'
+SELECT COUNT(*) FROM KeyValue GROUP BY @test_param_int64
+
+# TVFs accept TABLE t, parenthesized queries, and TABLE <with alias> as relation
+# arguments (BigQuery dry runs, 2026-07-31). These rows compare TVF signatures,
+# FunctionArgument children, and node_source="table_clause" on input scans.
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue)
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue) AS t
+SELECT column_bool FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue)
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue) WHERE column_bool
+SELECT * FROM tvf_one_relation_arg_with_fixed_output((SELECT 1 AS a))
+SELECT * FROM tvf_one_relation_arg_with_fixed_output((SELECT * FROM KeyValue))
+WITH q AS (SELECT 1 AS a) SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE q)
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE tvf_one_relation_arg_with_fixed_output(TABLE KeyValue))
+SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue) t1, tvf_one_relation_arg_with_fixed_output(TABLE KeyValue) t2
+SELECT (SELECT COUNT(*) FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue))
+# A forwarding TVF appends result columns after its input schema; an empty
+# appended list preserves that schema. Frontend TVF tests cover argument and
+# column-collision rejections.
+SELECT * FROM tvf_append_columns(TABLE KeyValue)
+SELECT * FROM tvf_append_columns((SELECT 12 AS key))
+SELECT append_col_uuid, append_col_float, key FROM tvf_append_columns(TABLE KeyValue)
+SELECT * FROM tvf_append_no_column(TABLE KeyValue)
+SELECT * FROM tvf_append_columns_any_relation_arg((SELECT 1 AS key))
+SELECT * FROM tvf_append_columns(TABLE tvf_append_no_column(TABLE KeyValue))
+# TVF scalar signatures distinguish resolved literals from other expressions.
+# InputArgumentType prints null <TYPE>, literal <TYPE> for simple literals, and
+# bare types otherwise; nonverbose parameter signatures also omit a prefix.
+SELECT * FROM tvf_exactly_1_int64_arg(1)
+SELECT * FROM tvf_exactly_1_int64_arg(CAST(1 AS INT64))
+SELECT * FROM tvf_exactly_1_int64_arg(NULL)
+SELECT * FROM tvf_exactly_1_int64_arg(1 + 1)
+SELECT * FROM tvf_exactly_2_int64_args(1, @test_param_int64)
+# Descriptor arguments resolve against a sibling relation's columns, regardless
+# of argument order. These rows compare descriptor children, ANY DESCRIPTOR
+# signatures, the concrete INT64 placeholder, and sample-catalog MODEL arguments.
+SELECT * FROM tvf_one_relation_arg_one_descriptor((SELECT CAST(42 AS INT64) AS int64a), DESCRIPTOR(test_col))
+SELECT * FROM tvf_one_relation_arg_one_descriptor_resolved_names((SELECT CAST(42 AS INT64) AS int64a), DESCRIPTOR(int64a))
+SELECT * FROM tvf_one_descriptor_resolved_names_one_relation_arg(DESCRIPTOR(int64a, int64b), (SELECT key AS int64a, key AS int64b FROM KeyValue))
+SELECT * FROM tvf_one_relation_one_model_arg_with_fixed_output(TABLE KeyValue, MODEL OneDoubleModel)
+# ResolvedOption retains its assignment operator. Non-default operators print
+# as name<op> above a value child, rather than the default name := value line.
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold += 10, privacy_unit_column = Value) COUNT(*) AS c FROM KeyValue
+# Graph hints exercise qualified ResolvedOption names and identifier quoting.
+# Edge-side hints use lhs_hint_list/rhs_hint_list; element hints use the scan's
+# base hint_list, printed after column_list.
+GRAPH aml MATCH (a) -[e]->(b) RETURN 1 AS x
+GRAPH aml MATCH (a) @{engine.key=1} -[e]->(b) RETURN 1 AS x
+GRAPH aml MATCH (a) @{key=1} -[e]->(b) RETURN 1 AS x
+GRAPH aml MATCH (a) @{`hash`.`proto`=1} -[e]->(b) RETURN 1 AS x
+GRAPH aml MATCH (@{engine.key=1} a) -[e]->(b) RETURN 1 AS x
+GRAPH aml MATCH (a) -[@{a.b=1, c=2} e]->(b) RETURN 1 AS x
+# Written graph label filters retain their source location before node fields;
+# synthesized absent filters have none. Named-label rendering also depends on
+# graph qualification and dynamic-element language features.
+GRAPH aml MATCH (a:%) RETURN 1 AS x
+GRAPH aml MATCH (a:!%) RETURN 1 AS x
+GRAPH aml MATCH (a:%|!%) RETURN 1 AS x
+GRAPH aml MATCH (a:%&%) RETURN 1 AS x
+GRAPH aml MATCH (a:%)-[e:%]->(b:%) RETURN 1 AS x
+# ASSERT resolves against an empty name scope. Its description stores the
+# string literal's decoded value.
+ASSERT TRUE
+ASSERT NULL
+ASSERT "123" IN ("123", "456") AS "test description"
+ASSERT (SELECT COUNT(*) FROM KeyValue) > 0
+ASSERT NOT EXISTS(SELECT Key FROM KeyValue WHERE Key IN (123, 456))
+ASSERT (SELECT TRUE) AS "a\"quoted\" description"
+# Concrete signatures print each repeated or optional slot once, with its
+# argument count. Cases cover interleaved CASE slots, empty/supplied optionals,
+# and synthesized $make_array calls.
+SELECT CONCAT('a', 'b', 'c')
+SELECT CONCAT('a')
+SELECT COALESCE(1, 2, 3)
+SELECT GREATEST(1, 2, 3)
+SELECT LEAST(1)
+SELECT [1, 2, 3]
+SELECT ARRAY<INT64>[]
+SELECT CASE WHEN TRUE THEN 'a' WHEN FALSE THEN 'b' ELSE 'c' END
+SELECT CASE WHEN TRUE THEN 'a' END
+SELECT CASE 1 WHEN 1 THEN 'a' END
+SELECT 1 IN (1, 2, 3)
+SELECT 1 IN (1)
+SELECT TRUE AND FALSE AND TRUE AND FALSE
+SELECT TRUE OR FALSE OR TRUE
+SELECT SUBSTR('abc', 1)
+SELECT SUBSTR('abc', 1, 2)
+SELECT CURRENT_DATETIME()
+SELECT CURRENT_TIMESTAMP()
+SELECT ARRAY_CONCAT([1], [2], [3])
+SELECT FORMAT('%d', 1)
+SELECT STRING_AGG(Value) FROM KeyValue
+SELECT STRING_AGG(Value, ',') FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key, 1) OVER (ORDER BY Key) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key, 1, 0) OVER (ORDER BY Key) FROM KeyValue
+SELECT SAFE.SUBSTR('abc', 1)
+SELECT * FROM KeyValue a JOIN KeyValue b USING (Key, Key, Value, Key)
+SELECT FORMAT('%%')
+SELECT FORMAT('%d %d', 1, 2)
+SELECT FORMAT('%d %s', 1, 'a')
+
+# --- struct-to-struct casts ---------------------------------------------------
+# Constant STRUCT casts fold field by field, inferring untyped NULLs from target
+# fields. Float fields use binary values, not their source images. Failed
+# SAFE_CAST fields become NULL while siblings fold; ordinary failures retain Cast.
+# BigQuery's feature list also rejects incompatible ARRAY element casts.
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(-0.0 AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y STRING>>)
+SELECT CAST(STRUCT(STRUCT(-0.0 AS x) AS a) AS STRUCT<b STRUCT<y STRING>>)
+SELECT CAST(STRUCT(-0.0 AS a, [STRUCT(1 AS x)] AS c) AS STRUCT<b STRING, d ARRAY<STRUCT<y INT64>>>)
+SELECT CAST(STRUCT(CAST('nan' AS FLOAT64) AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(1.5 AS a) AS STRUCT<b INT64>)
+SELECT CAST(STRUCT(1e20 AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(1e400 AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(9007199254740993.0 AS a) AS STRUCT<b NUMERIC>)
+SELECT CAST(STRUCT(TIMESTAMP '2020-01-01 00:00:00+00' AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(NUMERIC '1.10' AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(TRUE AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT('2020-01-01' AS a) AS STRUCT<b DATE>)
+SELECT CAST(STRUCT('x' AS a) AS STRUCT<b INT64>)
+SELECT CAST(STRUCT(CAST('inf' AS FLOAT64) AS a) AS STRUCT<b INT64>)
+SELECT SAFE_CAST(STRUCT('x' AS a) AS STRUCT<b INT64>)
+SELECT SAFE_CAST(STRUCT(-0.0 AS a, 'x' AS c) AS STRUCT<b STRING, d INT64>)
+SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<STRING>>)
+SELECT CAST(STRUCT(1 AS a, 'x' AS b) AS STRUCT<c STRING, d DATE>)
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b GEOGRAPHY>)
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b ARRAY<INT64>>)
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b STRUCT<c INT64>>)
+SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<INT64>>)
+SELECT CAST(s AS STRUCT<b STRING>) FROM (SELECT STRUCT(-0.0 AS a) AS s)
+SELECT CAST(s AS STRUCT<STRING>) FROM (SELECT STRUCT(-0.0 AS a) AS s)
+
+# Written STRUCT constructors decompose casts by field, through parentheses
+# and no-op casts; range-variable MakeStruct expressions retain a struct Cast.
+# A failed field conversion abandons decomposition at the outermost cast,
+# keeping already converted fields and leaving the remainder as written.
+SELECT CAST((1, Key) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST(((1, Key)) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST(STRUCT(1 AS a, Key AS b) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST(STRUCT<a INT64, b INT64>(1, Key) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST(CAST((1, Key) AS STRUCT<c INT64, d INT64>) AS STRUCT<e STRING, f STRING>) FROM KeyValue
+SELECT SAFE_CAST(STRUCT(1 AS a, Key AS b) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST((LENGTH(Value), Key) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST(((SELECT 1), Key) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST(STRUCT(NULL AS a, Key AS b) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST(STRUCT(ERROR('x') AS a, Key AS b) AS STRUCT<c STRING, d STRING>) FROM KeyValue
+SELECT CAST((CAST(1 AS INT64), 'a') AS STRUCT<c STRING, d STRING>)
+SELECT CAST(kv AS STRUCT<c STRING, d STRING>) FROM KeyValue kv
+SELECT CAST((kv) AS STRUCT<c STRING, d STRING>) FROM KeyValue kv
+SELECT CAST(kv AS STRUCT<c INT64, d STRING>) FROM KeyValue kv
+SELECT CAST(STRUCT(kv AS a) AS STRUCT<c STRUCT<x STRING, y STRING>>) FROM KeyValue kv
+SELECT CAST(((kv), 1) AS STRUCT<c STRUCT<x STRING, y STRING>, d STRING>) FROM KeyValue kv
+SELECT CAST(CAST(kv AS STRUCT<c INT64, d STRING>) AS STRUCT<e STRING, f STRING>) FROM KeyValue kv
+SELECT CAST(('abc', Key) AS STRUCT<c DATE, d INT64>) FROM KeyValue
+SELECT CAST((TIMESTAMP '1678-01-01', 'abc') AS STRUCT<STRING, DATE>)
+SELECT CAST(STRUCT(STRUCT(TIMESTAMP '1678-01-01' AS x, 'abc' AS y) AS a, Key AS b) AS STRUCT<c STRUCT<p STRING, q DATE>, d STRING>) FROM KeyValue
+SELECT CAST((STRUCT(TIMESTAMP '1678-01-01' AS x, 'b' AS y), Key) AS STRUCT<c STRUCT<p STRING, q BYTES>, d STRING>) FROM KeyValue
+
+# Skipping a no-op inner CAST can expose a range-variable MakeStruct without
+# written field expressions. Upstream and BigQuery return an internal error
+# (live measurement 2026-08-05); smallquery retains a struct Cast instead.
+# The intentional divergence is tracked by fornwall/smallquery#197.
+KNOWN SPURIOUS-ACCEPT upstream and the service both answer an internal error here and this port answers a struct Cast: SELECT CAST(CAST(kv AS STRUCT<Key INT64, Value STRING>) AS STRUCT<c STRING, d STRING>) FROM KeyValue kv
+
+# --- pipe operators and the standalone FROM query -----------------------------
+# Resolved trees for supported pipe operators, chains, and standalone FROM.
+FROM KeyValue
+FROM (SELECT 1 AS x, 2 AS y)
+FROM KeyValue |> WHERE Key > 10
+SELECT Key FROM KeyValue |> WHERE Key > 10
+FROM KeyValue |> SELECT Key
+FROM KeyValue |> SELECT Key AS k, Value
+FROM KeyValue |> SELECT *
+FROM KeyValue |> SELECT DISTINCT Key
+FROM KeyValue |> SELECT AS STRUCT Key
+FROM KeyValue |> EXTEND Key + 1 AS k1
+FROM KeyValue |> EXTEND Key + 1 AS k1 |> EXTEND k1 + 1 AS k2
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW COUNT(*) OVER () AS c
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW SUM(Key) OVER (ORDER BY Value) AS running
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW SUM(Key) OVER () + 1 AS s
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW COUNT(*) OVER () AS c, ROW_NUMBER() OVER (ORDER BY Key) AS r
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW SUM(Key) OVER (PARTITION BY Value)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW COUNT(*) OVER () AS c |> WHERE c > 1
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> EXTEND COUNT(*) OVER () AS c
+FROM KeyValue |> SET Key = Key + 1
+FROM KeyValue |> SET Key = Key + 1, Value = 'x'
+FROM KeyValue |> DROP Value
+FROM KeyValue |> RENAME Key AS k
+FROM KeyValue |> RENAME Key AS k, Value AS v
+FROM KeyValue |> AS t |> SELECT t.Key
+FROM KeyValue |> AS t1 |> AS t2 |> SELECT t2.Key, Value
+FROM KeyValue |> ORDER BY Key
+FROM KeyValue |> ORDER BY Key DESC, Value
+FROM KeyValue |> ORDER BY Key + 1
+FROM KeyValue |> ORDER BY 1
+FROM KeyValue |> LIMIT 3
+FROM KeyValue |> LIMIT 3 OFFSET 1
+FROM KeyValue |> DISTINCT
+FROM KeyValue |> JOIN KeyValue AS kv2 ON KeyValue.Key = kv2.Key
+FROM KeyValue |> CROSS JOIN KeyValue AS kv2
+FROM KeyValue |> LEFT JOIN KeyValue AS kv2 USING (Key)
+FROM KeyValue |> WHERE Key > 1 |> DROP Value |> RENAME Key AS k |> SELECT k
+FROM KeyValue |> WHERE Key > 1 |> ORDER BY Key |> LIMIT 2
+SELECT 1 AS x UNION ALL SELECT 2 |> WHERE x > 1
+WITH q AS (SELECT 1 AS n) FROM q |> WHERE n > 0
+SELECT * FROM (SELECT 1 AS x |> WHERE x > 0)
+(SELECT 1 AS x) AS a |> SELECT a.x
+(SELECT * FROM KeyValue) AS kv |> WHERE kv.Value IS NULL
+(FROM KeyValue) AS kv |> SELECT kv.Key
+(SELECT 1 AS x, 2 AS y) AS a
+(SELECT 1 AS x) AS a |> EXTEND a.x + 1 AS z
+FROM KeyValue |> AGGREGATE GROUP BY Key
+FROM KeyValue |> AGGREGATE COUNT(*) AS c GROUP BY Key
+FROM KeyValue |> AGGREGATE SUM(Key) AS s
+FROM KeyValue |> AGGREGATE COUNT(*) GROUP BY Key, Value
+FROM KeyValue |> AGGREGATE SUM(Key) AS s, COUNT(*) AS c GROUP BY Value
+FROM KeyValue |> AGGREGATE SUM(Key) + 1 AS s GROUP BY Value
+FROM KeyValue |> AGGREGATE COUNT(*) GROUP BY Key, Key
+FROM KeyValue |> AGGREGATE COUNT(*) GROUP BY Key + 1
+FROM KeyValue |> AGGREGATE COUNT(*) GROUP BY ()
+FROM KeyValue |> AGGREGATE ANY_VALUE(Value) AS v
+FROM KeyValue |> AGGREGATE COUNT(*) AS c GROUP BY Key |> WHERE c > 0
+FROM KeyValue |> AGGREGATE COUNT(*) AS c GROUP BY Key |> SELECT Key, c
+SELECT 1 x, 2 y |> AGGREGATE GROUP BY x, y
+SELECT 1 x, 2 y, STRUCT(3 AS z) st |> AGGREGATE GROUP BY x, y, x, x, st.z, (st).z, 1+x, 2+x, 1+x
+FROM (SELECT 1 x, 2 y) AS t |> AGGREGATE SUM(y), SUM(t.y) GROUP BY x, t.x
+FROM KeyValue |> WHERE ROW_NUMBER() OVER (ORDER BY Key) = 1
+FROM KeyValue |> AS kv |> DISTINCT |> SELECT kv.Key
+FROM KeyValue |> AGGREGATE COUNT(*) AS c GROUP BY MOD(Key, 2) AS parity
+FROM KeyValue |> AGGREGATE COUNT(*) AS c GROUP AND ORDER BY Key
+FROM KeyValue |> AGGREGATE COUNT(*) AS c DESC GROUP BY Key ASC
+FROM KeyValue |> AGGREGATE COUNT(*) AS c GROUP BY ROLLUP(Key)
+
+# A pipe set operation preserves its input columns as branch zero. Argument
+# aliases count from the written arguments; cast wrappers count all branches.
+FROM KeyValue |> UNION ALL (FROM KeyValue)
+FROM KeyValue |> UNION ALL (FROM KeyValue), (FROM KeyValue)
+FROM KeyValue |> UNION DISTINCT (FROM KeyValue)
+FROM KeyValue |> INTERSECT DISTINCT (FROM KeyValue)
+FROM KeyValue |> EXCEPT DISTINCT (FROM KeyValue)
+SELECT 1 AS x |> UNION ALL (SELECT 1.5)
+SELECT 1 AS x |> UNION ALL (SELECT 2 AS y) |> UNION ALL (SELECT 3 AS z)
+SELECT 1 AS x, 2 AS y |> UNION ALL CORRESPONDING (SELECT 3 AS y, 4 AS x)
+SELECT 1 AS x, 2 AS y |> UNION ALL BY NAME (SELECT 3 AS y, 4 AS x)
+SELECT 1 AS x, 2 AS y |> UNION ALL CORRESPONDING BY (x) (SELECT 3 AS y, 4 AS x)
+SELECT 1 AS x, 2 AS y |> UNION ALL BY NAME ON (x) (SELECT 3 AS y, 4 AS x)
+SELECT 1 AS x |> FULL UNION ALL BY NAME (SELECT 2 AS z)
+SELECT 1 AS x, 2 AS y |> LEFT UNION ALL BY NAME (SELECT 2 AS x)
+SELECT 1 AS x, 2 AS y |> INNER UNION ALL BY NAME (SELECT 2 AS x, 3 AS q)
+SELECT AS STRUCT 1 a, 2 b |> UNION ALL (SELECT AS STRUCT 3 c, 4 d)
+FROM KeyValue |> WHERE Key > 1 |> UNION ALL (FROM KeyValue) |> WHERE Key > 2
+FROM KeyValue |> UNION ALL (FROM KeyValue |> WHERE Key > 1)
+
+# External-language function signatures print rejects_collation upstream,
+# but BigQuery accepts collated arguments to JavaScript UDFs (dry run 2026-08-28).
+# Frontend collation tests preserve that evidence; KNOWN rows track the tree difference.
+#
+# SQL function arguments become ArgumentRefs, relation arguments become
+# RelationArgumentScans, and templated bodies remain unresolved. Scalar argument
+# names render from the signature; table functions retain their explicit name list.
+create function myfunc(x int64) as (x + 1)
+create or replace table function tvf() as (select 1 as x)
+create table function tvf() options(a=1) as (select 1 as x)
+# A CONNECTION argument, bare and qualified — `Connection::Name()` either way.
+SELECT * FROM tvf_one_connection_arg_with_fixed_output(CONNECTION connection1)
+SELECT * FROM tvf_one_connection_arg_with_fixed_output(CONNECTION nested_catalog.NestedConnection)
+# A named TVF argument in the not-a-model sentence: the sample catalog names both
+# arguments, as the pin does (`sample_catalog_impl.cc:9479,9483`).
+SELECT * FROM tvf_one_relation_one_model_arg_with_fixed_output(TABLE KeyValue, 5, 6)
+# A CreateTableStmt carrying a type-parameter annotation.
+CREATE TABLE t (a NUMERIC(5, 2), b STRING)
+create function myfunc(x int64) returns float64 as (x + 1)
+create function myfunc() as ((select 1))
+create or replace temp function myfunc(a int64, b string) as (concat(b, cast(a as string)))
+create function myfunc(s struct<a int64>) as (s.a)
+create function mypackage.myfunc() as (42) options (a=b, bruce=lee)
+create function myfunc() returns string language testlang
+create function myfunc(x int64) returns string language testlang as "return 'a';"
+KNOWN TREE-DIFFERS upstream stamps rejects_collation on a non-SQL function's signature under FEATURE_COLLATION_SUPPORT and BigQuery does not enforce it on a call, so this port does not model the flag: create temp function jsf(x float64) returns float64 not deterministic language js as "return x+1;"
+create function myfunc() returns int64 sql security invoker as (1)
+create function anyf(x any type) as (x)
+create function anyf(x any type) returns int64 as (x)
+create aggregate function agg(x string) returns bytes language java as "test program"
+create temp aggregate function if not exists agg(x string, y int64 not aggregate) returns bytes language something
+create table function tf() returns table<x string>
+create table function tf() returns table<x int64> as select 1 x
+create table function tf(n int64) returns table<c int64> as select n as c
+create table function tf(n int64) as select n as c
+create table function tf(t table<a int64>) as select a as c from t
+create table function tf(t table<a int64, b string>) returns table<b string, a int64> as select a, b from t
+create table function tf(t table<int64>) as select * from t
+create table function tf() as select as value 5
+create table function tf(x any type) as select 1 as c
+create table function tf(t any table) returns table<x string>
+create table function mypackage.tf(n int64) as select n as c
+create function f(x array<struct<a int64>>) returns bool as (array_length(x) > 0)
+create function f() sql security definer as (1)
+create table function tf(n int64) sql security invoker as select n as c
+create table function tf() as with q as (select 1 as c) select * from q
+create table function tf(n int64) as (select n as c union all select 2)
+create table function tf(t any table, n any type) as select * from t
+KNOWN TREE-DIFFERS upstream stamps rejects_collation on a non-SQL function's signature under FEATURE_COLLATION_SUPPORT and BigQuery does not enforce it on a call, so this port does not model the flag: create function f(x int64) returns int64 deterministic language js as "return x;"
+create table function tf(t table<a int64, b string>) returns table<a int64> as select a from t
+create table function tf(t table<a int64, b string>) returns table<b string, a int64> as select * from t
+create function f(x int64) as (case when x > 0 then 'a' else 'b' end)
+
+# --- subqueries, pipes, and table functions -----------------------------------
+# Expression subqueries inside pipes, pipe bodies in table functions, and
+# relation arguments flowing into pipe operators.
+FROM KeyValue |> SELECT (SELECT 1) AS one
+FROM KeyValue |> EXTEND (SELECT COUNT(*) FROM KeyValue) AS n
+FROM KeyValue |> WHERE (SELECT TRUE)
+FROM KeyValue |> AGGREGATE SUM(Key) AS s GROUP BY Value |> SELECT Value, (SELECT Value)
+FROM KeyValue |> AGGREGATE COUNT(*) AS c GROUP BY Value |> EXTEND (SELECT Value) AS v
+FROM KeyValue |> AGGREGATE SUM((SELECT 1)) AS s GROUP BY Value
+SELECT (SELECT SUM(Key) FROM KeyValue) AS s FROM KeyValue |> WHERE TRUE
+FROM KeyValue |> AGGREGATE SUM(Key) AS s GROUP BY Value |> WHERE (SELECT TRUE)
+create table function tf() as from KeyValue |> where Key > 1
+create table function tf(n int64) as from KeyValue |> where Key > n
+create table function tf(t table<a int64>) as from t |> select a
+create table function tf(t table<a int64>) as from t |> aggregate count(*) as c group by a
+create table function tf(n int64) as select n as c |> extend c + 1 as d
+FROM KeyValue kv |> DROP Value |> SELECT kv.Value
+FROM KeyValue kv |> DROP Value |> SELECT kv.Key, Key
+FROM KeyValue kv |> SET Key = 5 |> SELECT kv.Key, Key
+FROM KeyValue kv |> SET Value = 'x' |> SELECT kv.Value, Value
+FROM KeyValue kv |> RENAME Key AS k |> SELECT kv.Key, k
+FROM KeyValue kv1 JOIN KeyValue kv2 USING (Key) |> DROP Value
+
+# --- ALTER TABLE actions ------------------------------------------------------
+ALTER TABLE KeyValue ADD COLUMN bar STRING
+ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS bar STRING, ADD COLUMN baz INT64
+ALTER TABLE KeyValue DROP COLUMN key
+ALTER TABLE KeyValue DROP COLUMN IF EXISTS nope
+ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN key STRING
+ALTER TABLE KeyValue RENAME TO foo.bar
+ALTER TABLE KeyValue RENAME COLUMN Key TO k2
+ALTER TABLE KeyValue RENAME COLUMN IF EXISTS nope TO k2
+ALTER TABLE KeyValue RENAME COLUMN Key TO k2, RENAME COLUMN Value TO v2
+ALTER TABLE KeyValue ALTER COLUMN key SET OPTIONS(description="d")
+ALTER TABLE KeyValue ALTER COLUMN IF EXISTS nope SET OPTIONS(description="d")
+ALTER TABLE KeyValue ALTER COLUMN key DROP NOT NULL
+ALTER TABLE KeyValue ALTER COLUMN IF EXISTS nope DROP NOT NULL
+ALTER TABLE KeyValue ALTER COLUMN key DROP DEFAULT
+ALTER TABLE KeyValue ALTER COLUMN IF EXISTS nope DROP DEFAULT
+
+# --- ALTER of an object other than a table ------------------------------------
+ALTER VIEW KeyValue SET OPTIONS(description = "d")
+ALTER VIEW IF EXISTS nope SET OPTIONS()
+ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = "d")
+ALTER VIEW KeyValue ALTER COLUMN IF EXISTS nope SET OPTIONS(description = "d")
+ALTER VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description = "d")
+ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = "d")
+ALTER MATERIALIZED VIEW IF EXISTS a.b.mv SET OPTIONS()
+ALTER SCHEMA s SET OPTIONS(description = "d")
+ALTER SCHEMA IF EXISTS a.b.s SET OPTIONS()
+ALTER EXTERNAL SCHEMA es SET OPTIONS(description = "d")
+ALTER EXTERNAL SCHEMA IF EXISTS a.b.es SET OPTIONS()
+ALTER CONNECTION c SET OPTIONS(description = "d")
+ALTER CONNECTION IF EXISTS a.b.c SET OPTIONS()
+ALTER MODEL m SET OPTIONS(description = "d")
+ALTER MODEL IF EXISTS a.b.m SET OPTIONS()
+
+# --- chained function calls ---------------------------------------------------
+# x.f(y) and f(x, y) resolve identically. Frontend tests also pin diagnostics
+# against the chained spelling.
+SELECT (1-5).abs()
+SELECT (123).sqrt().(sqrt)()
+SELECT "abc".concat("def").substr(2,2)
+SELECT (null).concat("def")
+SELECT "abcdef".left(3).upper().right(2)
+SELECT true.if(1,4)
+SELECT "2023-01-01".date_add(interval 1 year)
+SELECT "2023-01-01".date_diff("2024-01-01", YEAR)
+SELECT 'abc'.normalize(NFC)
+SELECT (Key).sum() FROM KeyValue
+SELECT (Value).count(distinct) FROM KeyValue
+SELECT (Key).sum(), (Value).count().abs() FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (Key).sum() OVER () FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (Key).sum() OVER ().abs() FROM KeyValue
+SELECT (Key).array_agg(RESPECT NULLS) FROM KeyValue
+
+# --- row access policies ------------------------------------------------------
+# Grantees resolve into grantee_expr_list. predicate_str unparses the original
+# parse tree, retaining literal quoting and unary +.
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("foo@google.com") FILTER USING (Key = 321)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a", "b") FILTER USING (abs(Key) = 321)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO (@test_param_string) FILTER USING (NULL)
+CREATE OR REPLACE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Value = @test_param_string)
+CREATE ROW ACCESS POLICY IF NOT EXISTS p1 ON KeyValue GRANT TO ("a") FILTER USING (Key = +321 and KeyValue.Value = 'abc')
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Key > 1 or Key < -1)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (not (Value is null))
+DROP ROW ACCESS POLICY foo ON bar
+DROP ROW ACCESS POLICY IF EXISTS `IF EXISTS foo` ON bar
+DROP ALL ROW ACCESS POLICIES ON namespace.`all table`
+# Parenthesization is a flag per node: ((1)) unparses as 1, while ((Key))
+# unparses as (Key).
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Key = ((1)))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (((Key)) = 1)
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Key = ((1 + 2)))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (((Key = 1)))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Key = ((abs(1))))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Value = ('x'))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING ((NULL))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING ((@test_param_bool))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING (Key = (-1))
+CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ("a") FILTER USING ((Key = 1) AND ((Value = 'a')))
+# Column DEFAULT sql clips the expression's original byte span, preserving
+# comments, spacing, quoting, and Unicode. Parentheses are AST flags, so the
+# recorded span excludes surrounding parentheses.
+CREATE TABLE t (a INT64 DEFAULT 1)
+CREATE TABLE t (a INT64 DEFAULT CAST(1 as INT64))
+CREATE TABLE t (a STRING DEFAULT "")
+CREATE TABLE t (a STRING DEFAULT 'a' || "b")
+CREATE TABLE t (a INT64 DEFAULT (1))
+CREATE TABLE t (a INT64 DEFAULT ((1 + 2)))
+CREATE TABLE t (a INT64 DEFAULT ( 1 + 2 ))
+CREATE TABLE t (a INT64 DEFAULT 1 /* c */ + 2)
+CREATE TABLE t (a INT64 DEFAULT /* c */ 1 + 2)
+CREATE TABLE t (a STRING DEFAULT 'a\'b')
+CREATE TABLE t (a STRING DEFAULT r'a\b')
+CREATE TABLE t (a STRING DEFAULT '''triple''')
+CREATE TABLE t (a STRING DEFAULT 'ü€')
+CREATE TABLE t (a INT64 DEFAULT `abs`(-1))
+CREATE TABLE t (a STRING DEFAULT CONCAT('a' ,   'b'))
+CREATE TABLE t (a INT64 DEFAULT 1, b INT64 DEFAULT 2, c INT64, d INT64 DEFAULT 3)
+CREATE TABLE t (a ARRAY<INT64> DEFAULT [1, 2])
+CREATE TABLE t (a INT64 DEFAULT NULL)
+CREATE TABLE t (a INT64 DEFAULT -1)
+CREATE TABLE t (a BYTES DEFAULT b"abc")
+CREATE TABLE t (a INT64 DEFAULT abs(-1), b STRING)
+CREATE TABLE t (a STRING, b INT64 DEFAULT 1, c INT64)
+CREATE TABLE t (a INT64 DEFAULT 1, b INT64 DEFAULT 2)
+CREATE TABLE t (a STRING DEFAULT "x" OPTIONS(description = "d"))
+CREATE TABLE t (a INT64 DEFAULT 1) OPTIONS(description = "d")
+ALTER TABLE KeyValue ALTER COLUMN value SET DEFAULT 'banana'
+ALTER TABLE KeyValue ALTER COLUMN ValuE SET DEFAULT 'banana'
+ALTER TABLE KeyValue ALTER COLUMN value SET DEFAULT NULL
+ALTER TABLE KeyValue ALTER COLUMN value SET DEFAULT concat("prefix_", generate_uuid())
+ALTER TABLE KeyValue ALTER COLUMN IF EXISTS key SET DEFAULT 123
+ALTER TABLE KeyValue ALTER COLUMN IF EXISTS non_exist_column SET DEFAULT 'abc'
+ALTER TABLE IF EXISTS not_a_table ALTER COLUMN key SET DEFAULT 'abcdefg'
+ALTER TABLE KeyValue ADD COLUMN foo STRING DEFAULT 'abc'
+# Column annotations cover top-level/nested type parameters, NOT NULL,
+# and per-column OPTIONS.
+CREATE TABLE u (a NUMERIC(5, 2), b STRING(3), c BYTES(3))
+CREATE TABLE u (a STRUCT<x STRING(3), y NUMERIC(5, 2)>)
+CREATE TABLE u (a ARRAY<STRING(3)>)
+CREATE TABLE u (a STRING NOT NULL, b INT64)
+CREATE TABLE u (a STRING OPTIONS(description = "d"))
+CREATE TABLE u (a STRING(MAX))
+
+# View sql clips the defining query's source range, including for materialized
+# views. Token-boundary cases check the stored text.
+CREATE VIEW v OPTIONS(description = "x") AS SELECT 1 AS a
+CREATE VIEW v (col) AS SELECT Key FROM KeyValue
+CREATE OR REPLACE VIEW v AS (SELECT Key AS k FROM KeyValue)
+CREATE VIEW v SQL SECURITY INVOKER AS SELECT Key AS k FROM KeyValue
+CREATE MATERIALIZED VIEW mv AS SELECT Key AS k FROM KeyValue
+CREATE MATERIALIZED VIEW mv OPTIONS(description = "x") AS SELECT Key AS k FROM KeyValue
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv AS (SELECT Key AS k FROM KeyValue LIMIT 5)
+CREATE MATERIALIZED VIEW mv PARTITION BY d CLUSTER BY s AS SELECT date AS d, string AS s FROM SimpleTypes
+CREATE MATERIALIZED VIEW mv PARTITION BY DATE_TRUNC(d, MONTH) AS SELECT date AS d FROM SimpleTypes
+CREATE MATERIALIZED VIEW mv AS REPLICA OF KeyValue
+
+# The awkward inputs for that clip, one per way a span can be off by a token:
+# a comment before the query and after it, doubled parentheses, repeated inner
+# spacing, and a body whose bytes are not its characters.
+CREATE VIEW v AS /* lead */ SELECT 1 AS a
+CREATE VIEW v AS SELECT 1 AS a /* trail */
+CREATE VIEW v AS  (  ( SELECT  Key   AS  k FROM   KeyValue )  )
+CREATE VIEW v AS SELECT 'é☃ was here' AS a
+CREATE MATERIALIZED VIEW mv AS /* lead */ (SELECT Key AS k FROM KeyValue)
+CREATE MATERIALIZED VIEW mv AS SELECT 'é☃' AS a /* trail */
+
+# The one view kind BigQuery refuses before it resolves anything, so upstream
+# builds a tree where this port answers the service's own sentence.
+CREATE APPROX VIEW v AS SELECT Key AS k FROM KeyValue
+
+# CREATE EXTERNAL TABLE and CREATE MODEL trees, including sample-catalog
+# connections and the $connection_default spelling.
+CREATE EXTERNAL TABLE et (x INT64, y STRING) OPTIONS(a = 1, b = "two")
+CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL OPTIONS(description = "d")) OPTIONS(a = 1)
+CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS()
+CREATE EXTERNAL TABLE et WITH CONNECTION connection1 OPTIONS(a = 1)
+CREATE EXTERNAL TABLE et WITH CONNECTION nested_catalog.NestedConnection OPTIONS()
+CREATE EXTERNAL TABLE et (x INT64) WITH CONNECTION DEFAULT OPTIONS()
+CREATE MODEL m OPTIONS(model_type = "linear_reg") AS SELECT 1 AS label, 2 AS f
+CREATE MODEL m OPTIONS() AS SELECT Key AS k, Value AS v FROM KeyValue
+CREATE MODEL IF NOT EXISTS m INPUT (a INT64, b STRING) OUTPUT (c BOOL) OPTIONS()
+CREATE MODEL m REMOTE OPTIONS(endpoint = "e")
+CREATE MODEL m AS (training_data AS (SELECT 1 AS a), custom_holiday AS (SELECT 2 AS b))
+CREATE MODEL m AS (training_data AS (SELECT Key AS k FROM KeyValue))
+
+# CREATE TEMP EXTERNAL TABLE reaches BigQuery's statement-level rejection
+# before other validation.
+CREATE TEMP EXTERNAL TABLE et (x INT64) OPTIONS(a = 1)
+
+# --- UPDATE ... SET on a struct field path ------------------------------------
+# A nested field update marks its target column READ_WRITE. Sibling paths merge
+# into one column-access entry.
+UPDATE DoublyNestedStructTable SET doubly_nested_struct.e = 1 WHERE true
+UPDATE DoublyNestedStructTable SET doubly_nested_struct.f.d.b = 'x' WHERE key = 1
+UPDATE MoreComplexTypes SET StructOfArrayOfStruct.x = 1, StructOfArrayOfStruct.y.b = 'x' WHERE true
+MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = S.Key WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.f.c = 1
+UPDATE DoublyNestedStructTable SET doubly_nested_struct.e = 1, doubly_nested_struct.f.c = 2 WHERE true
+
+# UPDATE path overlap is checked within each WHEN clause's item list.
+# The same path in a separate UPDATE clause is independent.
+MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = S.Key WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.doubly_nested_struct.e = 1 WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.e = 2
+MERGE DoublyNestedStructTable T USING KeyValue S ON T.key = S.Key WHEN MATCHED THEN UPDATE SET T.doubly_nested_struct.e = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.doubly_nested_struct.f.c = 2
+
+# --- a bare range variable is the FROM row -----------------------------------
+# Row references preserve table/subquery fields, value-table identity, join-side
+# scope, and correlation. CreateStructFromNameList consumes a column id even
+# though the resulting MakeStruct does not retain that column.
+SELECT kv FROM KeyValue kv
+SELECT KeyValue FROM KeyValue
+SELECT t FROM (SELECT 1 AS a, 'x' AS b) AS t
+SELECT t FROM (SELECT 1) AS t
+SELECT kv, kv.Key, Key FROM KeyValue kv
+SELECT a, b FROM KeyValue a JOIN KeyValue b ON a.Key = b.Key
+SELECT m FROM UNNEST([1, 2, 3]) m
+SELECT m FROM UNNEST([STRUCT(1 AS x)]) m
+SELECT (SELECT kv) FROM KeyValue kv
+SELECT ARRAY(SELECT AS STRUCT kv.Key) FROM KeyValue kv
+SELECT kv FROM KeyValue kv UNION ALL SELECT kv FROM KeyValue kv
+SELECT AS STRUCT kv FROM KeyValue kv
+SELECT t FROM AllPseudoColumns t
+SELECT t FROM PassthroughTableWithPseudoColumn t
+SELECT t FROM DuplicateColumns t
+# The id is spent per *resolution*, not per written reference: the second row
+# carries an analytic call, so the select list's second pass re-resolves `kv`
+# and burns a second id before the one the tree keeps.
+SELECT kv, kv FROM KeyValue kv
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT kv, ROW_NUMBER() OVER () FROM KeyValue kv
+
+# Pattern-variable columns are visible in MEASURES aggregates, but the
+# pattern variable itself is not a row value.
+SELECT * FROM KeyValue MATCH_RECOGNIZE( ORDER BY Key MEASURES MAX(a.Key) AS m PATTERN ( a+ ) DEFINE a AS Key > 0 )
+
+# A FROM-clause MATCH_RECOGNIZE reads the outer query's names, and a pipe
+# operator after MATCH_RECOGNIZE, PIVOT or UNPIVOT still reads them. In DEFINE
+# and inside MEASURES aggregates a partitioning column's implicit name
+# overrides a range variable or a pseudo-column of that name.
+SELECT (SELECT y + LENGTH(m) FROM KeyValue MATCH_RECOGNIZE(PARTITION BY outer_t.y, x, x ORDER BY value MEASURES min(value) AS m, max(value) AS x PATTERN (a a) DEFINE A AS length(value) < 10)) FROM (SELECT 1 AS x, 2 AS y) AS outer_t
+SELECT (FROM KeyValue |> MATCH_RECOGNIZE(PARTITION BY Key ORDER BY Value MEASURES max(Value) AS m PATTERN (a) DEFINE a AS TRUE) |> WHERE Key = o.Key |> SELECT m) FROM KeyValue2 AS o
+SELECT (FROM KeyValue |> PIVOT(SUM(Key) FOR Value IN ('a' AS a, 'b' AS b)) |> WHERE a = o.Key |> SELECT b) FROM KeyValue2 AS o
+SELECT (FROM KeyValue |> UNPIVOT(v FOR c IN (Key)) |> WHERE v = o.Key |> SELECT Value) FROM KeyValue2 AS o
+FROM KeyValue AS Key |> MATCH_RECOGNIZE(PARTITION BY Key.Key ORDER BY Value MEASURES max(Key) AS m PATTERN (a) DEFINE a AS Key = 1)
+FROM PassthroughTableWithPseudoColumn |> MATCH_RECOGNIZE(PARTITION BY _PSEUDO ORDER BY b MEASURES max(_PSEUDO) AS m PATTERN (a) DEFINE a AS _PSEUDO > 0)
+# An inner MATCH_RECOGNIZE computes the enclosing one's partitioning column
+# from a correlated reference. A subquery in DEFINE or in a MEASURES aggregate
+# is refused the enclosing input's range variables, a shadowing name included,
+# and its pseudo-columns, and an aggregate cannot range over a pseudo-column
+# and a pattern variable's column.
+SELECT (SELECT COUNT(*) FROM (SELECT Value2 FROM KeyValue2) MATCH_RECOGNIZE(PARTITION BY Key ORDER BY Value2 MEASURES MAX(Value2) AS m PATTERN (b) DEFINE b AS TRUE)) AS c FROM KeyValue MATCH_RECOGNIZE(PARTITION BY Key ORDER BY Value MEASURES MAX(Value) AS mm PATTERN (a) DEFINE a AS TRUE)
+SELECT * FROM KeyValue AS t MATCH_RECOGNIZE(ORDER BY Key MEASURES max(Value) AS m PATTERN (a) DEFINE a AS (SELECT t).Key > 0)
+SELECT * FROM KeyValue AS t MATCH_RECOGNIZE(ORDER BY Key MEASURES max((SELECT t).Key) AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT (SELECT m FROM KeyValue AS o MATCH_RECOGNIZE(ORDER BY Key MEASURES max(Value) AS m PATTERN (a) DEFINE a AS (SELECT o.Value2) IS NOT NULL)) FROM KeyValue2 AS o
+SELECT * FROM PassthroughTableWithPseudoColumn MATCH_RECOGNIZE(ORDER BY b MEASURES max(b) AS m PATTERN (a) DEFINE a AS (SELECT _PSEUDO) > 0)
+SELECT * FROM PassthroughTableWithPseudoColumn MATCH_RECOGNIZE(ORDER BY b MEASURES max(a.b + _PSEUDO) AS m PATTERN (a) DEFINE a AS TRUE)
+
+# CTAS assignment coercion adds $create_as_cast above the query. Each converted
+# column consumes an id and keeps the query column's name. Literal producers
+# retype in place; other producers get Cast(ColumnRef).
+CREATE TABLE t1 (x FLOAT64) AS SELECT 1 AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT CAST(1 AS INT64) AS x
+CREATE TABLE t1 (x NUMERIC, y BIGNUMERIC, z FLOAT64) AS SELECT 1 AS x, 2 AS y, 3 AS z
+CREATE TABLE t1 (x FLOAT64, y STRING) AS SELECT 1 AS x, 'a' AS y
+CREATE TABLE t1 (x STRING, y FLOAT64) AS SELECT 'a' AS x, 1 AS y
+CREATE TABLE t1 (x FLOAT64) AS SELECT 1
+CREATE TABLE t1 (x FLOAT64, y INT64) AS SELECT Key, Key FROM KeyValue
+CREATE TABLE t1 (x FLOAT64, y INT64, z FLOAT64) AS SELECT Key, Key, Key FROM KeyValue
+CREATE TABLE t1 (x FLOAT64, y FLOAT64) AS SELECT n AS x, n AS y FROM UNNEST([1]) AS n
+CREATE TABLE t1 (x STRING) AS SELECT NULL AS x
+CREATE TABLE t1 (x ARRAY<STRING>) AS SELECT [] AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT ERROR('x') AS x
+CREATE TABLE t1 (x STRUCT<a INT64>) AS SELECT STRUCT(1 AS b) AS x
+CREATE TABLE t1 (x STRUCT<a INT64>) AS SELECT (SELECT AS STRUCT 1 AS b) AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT SUM(n) AS x FROM UNNEST([1]) AS n
+CREATE TABLE t1 (x FLOAT64) AS SELECT 1 AS x UNION ALL SELECT 2
+CREATE TABLE t1 (x FLOAT64) AS SELECT * FROM UNNEST([1, 2]) AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT CAST(NULL AS INT64) AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT NUMERIC '1' AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT @test_param_int64 AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT (SELECT Key FROM KeyValue LIMIT 1) AS x
+CREATE TABLE t1 (x FLOAT64) AS WITH q AS (SELECT 1 AS x) SELECT * FROM q
+CREATE TABLE t1 (x FLOAT64) AS SELECT DISTINCT Key FROM KeyValue
+# NOT NULL, column OPTIONS, DEFAULT, and type parameters do not alter CTAS
+# assignment casts. BigQuery accepted sq_scratch.cac_k/cac_ah/cac_aj/cac_l
+# on 2026-08-02.
+CREATE TABLE t1 (x FLOAT64 NOT NULL) AS SELECT 1 AS x
+CREATE TABLE t1 (x FLOAT64 OPTIONS(description='d')) AS SELECT 1 AS x
+CREATE TABLE t1 (x FLOAT64 DEFAULT 1.5) AS SELECT 1 AS x
+CREATE TABLE t1 (x NUMERIC(5, 2)) AS SELECT 1 AS x
+# The wrapper sits under the statement's other clauses, so the ids it spends
+# come before the pseudo-columns a PARTITION BY or CLUSTER BY allocates.
+CREATE TABLE t1 (x STRING, y FLOAT64) CLUSTER BY x AS SELECT 'a' AS x, 1 AS y
+CREATE TABLE t1 (x FLOAT64, PRIMARY KEY(x) NOT ENFORCED) AS SELECT 1 AS x
+CREATE TEMP TABLE t1 (x FLOAT64) AS SELECT 1 AS x
+CREATE OR REPLACE TABLE t1 (x FLOAT64) AS SELECT 1 AS x
+# Alternating unchanged and coerced columns check assignment projection order.
+# BigQuery accepted sq_scratch.cac_ca through cac_cj on 2026-08-02.
+CREATE TABLE t1 (a INT64, b FLOAT64, c INT64, d FLOAT64) AS SELECT 1 AS a, 1 AS b, 1 AS c, 1 AS d
+CREATE TABLE t1 (x BIGNUMERIC) AS SELECT NUMERIC '1' AS x
+CREATE TABLE t1 (x FLOAT64) AS SELECT BIGNUMERIC '1' AS x
+CREATE TABLE t1 (x JSON) AS SELECT NULL AS x
+CREATE TABLE t1 (x INTERVAL) AS SELECT NULL AS x
+CREATE TABLE t1 (x GEOGRAPHY) AS SELECT NULL AS x
+CREATE TABLE t1 (x STRUCT<a INT64, b STRING>) AS SELECT NULL AS x
+CREATE TABLE t1 (x ARRAY<STRUCT<a INT64>>) AS SELECT [] AS x
+
+# --- hints -------------------------------------------------------------------
+# Product validation rejects retained query hints. View definitions defer that
+# rule, allowing scan-level tree comparison (BigQuery dry run 2026-08-02).
+CREATE VIEW v AS SELECT @{ key=1, db1.key='x', `db2`.key=y } 123 AS x
+CREATE VIEW v AS SELECT @{ h='value', k=5.0, h='h2', neg=-5 } Key FROM KeyValue
+CREATE VIEW v AS SELECT @{ h=v, h='v' } 123 AS x
+CREATE VIEW v AS SELECT @{ key=1+2, key2=concat('a','b') } 5 AS x
+CREATE VIEW v AS SELECT 1 AS x FROM KeyValue @{hint=kv1}, KeyValue @{hint=kv2} AS kv2, KeyValue @3 AS kv3
+CREATE VIEW v AS SELECT 1 AS x FROM KeyValue kv1 JOIN @{a=b} KeyValue kv2 USING (Key)
+CREATE VIEW v AS SELECT 1 AS x FROM KeyValue kv1 LEFT JOIN @{c=d} KeyValue kv2 ON true
+CREATE VIEW v AS SELECT Key FROM KeyValue GROUP @123 BY Key
+CREATE VIEW v AS SELECT Key FROM KeyValue ORDER @{a=1} BY Key
+CREATE VIEW v AS SELECT 1 AS x UNION @5 ALL SELECT 2
+CREATE VIEW v AS SELECT y FROM UNNEST([1,2]) @{a=1} AS y
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: CREATE VIEW v AS SELECT SUM(Key) OVER (PARTITION @123 @{a=1, b=2} BY Value ORDER @567 @{c=3, d=4} BY Key) AS y FROM KeyValue
+SELECT LENGTH(Value) @{a=1} FROM KeyValue
+SELECT COUNT(*) @{a=1} FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) @{a=1} OVER () FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) @{a=@bad_param} OVER () FROM KeyValue
+SELECT EXISTS @{a=1} (SELECT 1)
+SELECT 1 IN @{a=1} (SELECT 1)
+WITH w AS (SELECT 1 AS x) SELECT * FROM w @{a=1}
+
+# FROM paths into preceding array fields cover aliases, WITH OFFSET, LEFT joins,
+# nested structs, unaliased subqueries, and correlated references.
+SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
+SELECT * FROM (SELECT [1,2] AS arr) AS tt, tt.arr
+SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS o
+SELECT e FROM (SELECT [1,2] AS arr) AS tt LEFT JOIN tt.arr AS e ON true
+SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s) AS tt, tt.s.a AS e
+SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s), s.a AS e
+SELECT (SELECT SUM(e) FROM tt.arr AS e) FROM (SELECT [1,2] AS arr) AS tt
+# Explicit select items can head array paths where star-expanded columns cannot.
+# Value-table fields remain reachable through their range variables; frontend
+# tests cover the rejecting counterparts.
+SELECT 1 FROM (SELECT s.sq_scratch FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), sq_scratch.sweep
+SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt, vt.sq_scratch.sweep
+# Array-path controls across operators that preserve or replace explicit names.
+# Frontend tests cover pipe RENAME's measured divergence from upstream.
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) AS t, t.sq_scratch.sweep
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), UNNEST(sq_scratch.sweep)
+SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt, UNNEST(sq_scratch.sweep)
+SELECT 1 FROM (SELECT STRUCT([1,2] AS sweep) AS sq_scratch UNION ALL SELECT STRUCT([3] AS sweep)), sq_scratch.sweep
+WITH q AS (SELECT STRUCT([1,2] AS sweep) AS sq_scratch) SELECT 1 FROM q, sq_scratch.sweep
+FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) |> SET sq_scratch = STRUCT([3,4] AS sweep) |> JOIN sq_scratch.sweep ON TRUE
+# An ARRAY<T1> slot coerces its element modulo struct field names.
+SELECT struct<a int64>(1) IN UNNEST([struct<c int64>(1)])
+SELECT struct<a int64>(1) IN UNNEST(x) FROM (SELECT [struct<c int64>(1)] AS x)
+SELECT struct<a int64>(1) IN UNNEST([struct<c float64>(1.0)])
+SELECT ARRAY_CONCAT([struct<a int64>(1)], [struct<c int64>(2)])
+SELECT [struct<a int64>(1)] || [struct<c int64>(2)]
+# IsSameFieldPath matches repeated ArgumentRefs for GROUP BY. Aggregate
+# DISTINCT + ORDER BY uses TestIsSameExpressionForGroupBy, which returns unknown
+# for ArgumentRef; that counterpart is rejected.
+create table function tf(n int64) as select count(*) as c from KeyValue group by n, n
+create table function tf(n int64) as select array_agg(distinct n order by n) as c from KeyValue
+# CAST FORMAT checks the source/target pair and suppresses literal folding,
+# so literal operands retain Cast nodes. These rows also check ignored formats.
+SELECT CAST('a' AS BYTES FORMAT 'hex')
+SELECT SAFE_CAST('a' AS BYTES FORMAT 'hex')
+SELECT CAST(b'ab' AS STRING FORMAT 'hex')
+SELECT CAST(1 AS STRING FORMAT '9')
+SELECT CAST(1.5 AS STRING FORMAT '9')
+SELECT CAST(NUMERIC '1' AS STRING FORMAT '9')
+SELECT CAST(DATE '2020-01-01' AS STRING FORMAT 'YYYY')
+SELECT CAST(DATETIME '2020-01-01 00:00:00' AS STRING FORMAT 'YYYY')
+SELECT CAST(TIME '00:00:00' AS STRING FORMAT 'HH24')
+SELECT CAST(TIMESTAMP '2020-01-01 00:00:00' AS STRING FORMAT 'YYYY' AT TIME ZONE 'UTC')
+SELECT CAST('2020' AS TIMESTAMP FORMAT 'YYYY' AT TIME ZONE 'UTC')
+SELECT CAST('2020-01-01' AS DATE FORMAT 'YYYY-MM-DD')
+SELECT CAST('2020-01-01 00:00:00' AS DATETIME FORMAT 'YYYY-MM-DD HH24:MI:SS')
+SELECT CAST('00:00:00' AS TIME FORMAT 'HH24:MI:SS')
+SELECT CAST(Key AS STRING FORMAT Value) FROM KeyValue
+SELECT CAST(1 AS STRING FORMAT CONCAT('9', '9'))
+SELECT CAST('a' AS BYTES FORMAT NULL)
+SELECT CAST('a' AS BYTES FORMAT CAST(NULL AS STRING))
+SELECT CAST(NULL AS STRING FORMAT '9')
+SELECT CAST(int32 AS STRING FORMAT '9') FROM SimpleTypes
+SELECT CAST(uint32 AS STRING FORMAT '9') FROM SimpleTypes
+SELECT CAST(float AS STRING FORMAT '9') FROM SimpleTypes
+SELECT CAST('a' AS BOOL FORMAT 'hex')
+SELECT CAST('a' AS BYTES FORMAT 123)
+SELECT CAST('a' AS BYTES FORMAT 'hex' AT TIME ZONE 'UTC')
+SELECT CAST('a' AS TIMESTAMP FORMAT 'abc' AT TIME ZONE 1)
+SELECT CAST('a' AS STRING FORMAT 'hex')
+SELECT CAST(TRUE AS STRING FORMAT '9')
+# Format expressions resolve in the cast's scope, including aggregates,
+# subqueries, parameters, nested casts, and GROUP BY matching.
+SELECT CAST(MIN(Key) AS STRING FORMAT MAX(Value)) FROM KeyValue
+SELECT CAST(Key AS STRING FORMAT (SELECT 'x')) FROM KeyValue
+SELECT CAST(Key AS STRING FORMAT @test_param_string) FROM KeyValue
+SELECT CAST(Key AS STRING FORMAT ?) FROM KeyValue
+SELECT SUM(CAST(Key AS STRING FORMAT '9') IS NULL) FROM KeyValue
+SELECT CAST(Key AS STRING FORMAT Value) FROM KeyValue GROUP BY CAST(Key AS STRING FORMAT Value)
+SELECT CAST(CAST(Key AS STRING FORMAT '9') AS BYTES FORMAT 'hex') FROM KeyValue
+SELECT CAST(Value AS TIMESTAMP FORMAT 'YYYY' AT TIME ZONE Value) FROM KeyValue
+
+# Approximate aggregate result types are computed from their arguments.
+# Rows check ARRAY<STRUCT<value, count|sum>>, count coercion, and supported weight
+# types. BigQuery excludes the UINT64 weight signature.
+SELECT APPROX_QUANTILES(Key, 2) FROM KeyValue
+SELECT APPROX_QUANTILES(NULL, 2) FROM KeyValue
+SELECT APPROX_QUANTILES(Key, CAST(2 AS INT32)) FROM KeyValue
+SELECT APPROX_QUANTILES(Key, CAST(CAST(2 AS INT32) AS INT64)) FROM KeyValue
+SELECT APPROX_QUANTILES(Key, @test_param_int32) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT APPROX_QUANTILES(Key, 2 RESPECT NULLS) OVER () FROM KeyValue
+SELECT APPROX_TOP_COUNT(Value, 2)[OFFSET(0)].value FROM KeyValue
+SELECT APPROX_TOP_COUNT(Value, 2)[OFFSET(0)].count FROM KeyValue
+SELECT APPROX_TOP_SUM(Value, Key, 2)[OFFSET(0)].sum FROM KeyValue
+SELECT APPROX_TOP_SUM(Value, CAST(1 AS INT32), 2) FROM KeyValue
+SELECT APPROX_TOP_SUM(Value, 1.5, 2) FROM KeyValue
+SELECT APPROX_TOP_SUM(Value, CAST(1 AS NUMERIC), 2) FROM KeyValue
+SELECT APPROX_TOP_SUM(Value, CAST(1 AS BIGNUMERIC), 2) FROM KeyValue
+SELECT APPROX_TOP_SUM(Value, NULL, 2) FROM KeyValue
+SELECT q[OFFSET(1)] FROM (SELECT APPROX_QUANTILES(Key, 2) AS q FROM KeyValue)
+
+# Query-expression ordering resolves against the completed input and its output names.
+(SELECT Key AS x FROM KeyValue) ORDER BY x DESC LIMIT 3 OFFSET 1
+(SELECT Key AS x FROM KeyValue) ORDER BY x + 1
+(SELECT Key AS x FROM KeyValue ORDER BY x) LIMIT 2
+(SELECT Key AS x FROM KeyValue ORDER BY x LIMIT 2) ORDER BY x DESC LIMIT 1
+(SELECT Key AS x FROM KeyValue) AS q ORDER BY q.x + 1 LIMIT 2
+(SELECT Key AS x FROM KeyValue) AS q ORDER BY x
+(SELECT Key AS x FROM KeyValue) ORDER BY ROW_NUMBER() OVER (ORDER BY x DESC)
+(SELECT Key AS x FROM KeyValue) AS q ORDER BY ROW_NUMBER() OVER (ORDER BY q.x DESC)
+(SELECT Key AS x FROM KeyValue) ORDER BY SUM(x)
+(SELECT Key AS x FROM KeyValue WINDOW w AS (ORDER BY Key)) ORDER BY ROW_NUMBER() OVER w
+(SELECT Key AS x FROM KeyValue) ORDER BY Key
+(SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) ORDER BY x
+(SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) AS q ORDER BY q.x
+SELECT ARRAY((SELECT x FROM UNNEST([1,2]) x) ORDER BY x + outer_x LIMIT 1) FROM UNNEST([3]) outer_x
+(SELECT 2 AS x, 1 AS y) ORDER BY 2 DESC, 1
+(SELECT 1 AS x, 2 AS x) ORDER BY 1
+((SELECT 1 AS x) AS q) ORDER BY q.x
+(SELECT 1 AS x) AS q ORDER BY q.x LIMIT 1 |> SELECT q.x
+(SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) AS q ORDER BY x
+(SELECT AS STRUCT 1 AS x, 2 AS y) ORDER BY x
+(SELECT 1 AS x UNION ALL SELECT 2) ORDER BY ROW_NUMBER() OVER (ORDER BY x) + 1
+SELECT 1 AS x UNION ALL SELECT 2 ORDER BY ROW_NUMBER() OVER (ORDER BY x) + 1
+(SELECT 1 AS x) ORDER BY ROW_NUMBER() OVER w
+(SELECT 1 AS x) AS q ORDER BY ROW_NUMBER() OVER w
+(SELECT 1 AS x, 2 AS x) ORDER BY x
+(SELECT 1 AS x) ORDER BY 2
+(SELECT 1 AS x) ORDER BY 0
+(SELECT 1 AS x) ORDER BY 1.0
+(SELECT 1 AS x) LIMIT x
+(SELECT 1 AS x) LIMIT -1
+(SELECT 1 AS x) ORDER BY STRUCT(x)
+(SELECT 1 AS x) ORDER BY x COLLATE 'und:ci'
+(SELECT COLLATE('a', 'und:ci') AS x) ORDER BY x
+WITH q AS (SELECT 1 AS x) (SELECT x FROM q) ORDER BY x LIMIT 1
+SELECT ARRAY(((SELECT 1 AS x) ORDER BY x LIMIT 1) ORDER BY x + outer_x LIMIT 1) FROM UNNEST([3]) outer_x
+(SELECT 1 AS x) ORDER BY ROW_NUMBER() OVER (ORDER BY x + 1) + 1
+(SELECT 1 AS x) ORDER BY SUM(x) OVER (PARTITION BY x + 1 ORDER BY x * 2) + 1
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: (SELECT ROW_NUMBER() OVER w AS x FROM KeyValue WINDOW w AS (ORDER BY Key)) ORDER BY ROW_NUMBER() OVER (ORDER BY x + 1)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ARRAY((SELECT x FROM UNNEST([1, 2]) x) ORDER BY (SELECT ROW_NUMBER() OVER w FROM KeyValue WINDOW w AS (ORDER BY Key) LIMIT 1), ROW_NUMBER() OVER (ORDER BY x)) FROM UNNEST([3]) y
+((SELECT 1 AS x) AS a) AS b ORDER BY a.x
+((SELECT 1 AS x) AS a) AS b ORDER BY b.x
+(FROM PassthroughTableWithPseudoColumn) AS q ORDER BY q._PSEUDO
+(FROM (SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) a JOIN (SELECT 1 AS x) b USING(x)) AS q ORDER BY y
+(FROM (SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) a JOIN (SELECT 1 AS x) b USING(x)) AS q ORDER BY q.a.y
+(FROM (SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) a JOIN (SELECT 1 AS x) b USING(x)) AS q ORDER BY q.a.y |> SELECT *
+(FROM (SELECT AS VALUE STRUCT(1 AS x, 2 AS y)) a JOIN (SELECT 1 AS x) b USING(x)) AS q ORDER BY q.a.y |> SELECT q.*
+
+# SELECT ordering windows and aggregate/window dot-star sources; BigQuery measured 2026-09-15.
+SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DESC LIMIT 2
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT x, ROW_NUMBER() OVER w AS n FROM UNNEST([3,1,2]) x WINDOW w AS (ORDER BY x) ORDER BY ROW_NUMBER() OVER (ORDER BY x DESC)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([3,1,2]) x ORDER BY n DESC
+SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* EXCEPT (n) REPLACE (7 AS s) FROM UNNEST([1,2]) x
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s, x AS n).* REPLACE (9 AS s) FROM UNNEST([1,2]) x ORDER BY n
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([1,2]) x QUALIFY n=1
+SELECT STRUCT(SUM(t.x) AS s, t.k AS k).* FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t GROUP BY t.k ORDER BY ROW_NUMBER() OVER (ORDER BY s DESC)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT DISTINCT STRUCT(SUM(x) OVER () AS s).* FROM UNNEST([1,2]) x ORDER BY s
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s).*, (SELECT AS STRUCT 7 AS n).* FROM UNNEST([1,2]) x
+SELECT STRUCT(ANY_VALUE(SUM(t.x)) OVER () AS s, t.k AS k).* FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,4)]) t GROUP BY t.k ORDER BY k
+FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t |> AGGREGATE STRUCT(SUM(t.x) AS s, COUNT(*) AS n).*, MAX(t.x) AS m DESC GROUP BY t.k
+FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t |> AGGREGATE STRUCT(SUM(t.x) AS s, COUNT(*) AS n).* GROUP AND ORDER BY t.k DESC
+SELECT STRUCT(SUM(x) AS s, x AS k).* REPLACE (1 AS s, 2 AS k) FROM UNNEST([1,2]) x
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(FIRST_VALUE(STRUCT(x AS a)) OVER (ORDER BY x DESC) AS nested, x AS k).nested.* FROM UNNEST([1,2]) x
+SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (MAX(x) AS n) FROM UNNEST([1,2]) x
+SELECT ROW_NUMBER() OVER (ORDER BY x) AS n FROM UNNEST([1,2]) x ORDER BY SUM(n) OVER ()
+SELECT x FROM UNNEST([1,2]) x WINDOW w AS (ORDER BY x) ORDER BY ROW_NUMBER() OVER w
+SELECT DISTINCT x FROM UNNEST([1,2]) x ORDER BY ROW_NUMBER() OVER (ORDER BY x)
+SELECT x FROM UNNEST([1,2]) x ORDER BY SUM(SUM(x)) OVER ()
+SELECT STRUCT(SUM(x) AS s).* FROM UNNEST([1,2]) x GROUP BY s
+SELECT STRUCT(SUM(x) OVER () AS s).* FROM UNNEST([1,2]) x GROUP BY s
+SELECT STRUCT(SUM(x) OVER () AS s).* FROM UNNEST([1,2]) x HAVING s > 0
+SELECT STRUCT(SUM(x) AS s).* EXCEPT (s) FROM UNNEST([1,2]) x
+FROM UNNEST([1,2]) x |> SELECT STRUCT(SUM(x) AS s).*
+SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (ROW_NUMBER() OVER () AS n) FROM UNNEST([1,2]) x
+SELECT STRUCT(SUM(SUM(x)) OVER () AS s).* FROM UNNEST([1,2]) x GROUP BY s
+SELECT STRUCT(SUM(x) OVER () AS s).* FROM UNNEST([1,2]) x ORDER BY SUM(s) OVER ()
+SELECT STRUCT(ROW_NUMBER() OVER (ORDER BY SUM(x)) AS s).* FROM UNNEST([1,2]) x GROUP BY s
+FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (7 AS n)
+FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (x AS n)
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s, COUNT(*) OVER () AS n).* REPLACE (7 AS n)
+FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(1 AS s).* REPLACE (SUM(x) AS s)
+KNOWN UNPORTED-REJECTED removing every window result makes upstream fail an internal scan assertion and BigQuery returned an unpositioned internal error on 2026-09-15: FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s).* REPLACE (7 AS s)
+
+# INSERT assignment casts retain source columns and fold direct literals.
+INSERT INTO SimpleTypes (double) SELECT 1
+INSERT INTO SimpleTypes (double) SELECT Key FROM KeyValue
+INSERT INTO SimpleTypes (numeric) SELECT 1
+INSERT INTO SimpleTypes (bignumeric) SELECT NUMERIC '1'
+INSERT INTO KeyValue SELECT 1, NULL
+INSERT INTO SimpleTypes (double) SELECT 1 UNION ALL SELECT 2
+INSERT INTO SimpleTypes (double) SELECT Key FROM KeyValue ORDER BY Key
+INSERT INTO SimpleTypes (double) SELECT @test_param_int64
+INSERT INTO SimpleTypes (json) SELECT []
+INSERT INTO SimpleTypes (json) VALUES ([])
+UPDATE SimpleTypes SET json=[] WHERE FALSE
+INSERT INTO MoreComplexTypes (ArrayOfStruct) SELECT []
+INSERT INTO MoreComplexTypes (StructOfArrayOfStruct) SELECT NULL
+INSERT INTO CollatedTable (string_ci, array_with_string_ci) SELECT 'x', []
+INSERT INTO CollatedTable (array_with_string_ci) SELECT []
+INSERT INTO SimpleTypes (double, string) SELECT 1, string_ci FROM CollatedTable
+INSERT INTO CollatedTable (array_with_string_ci) SELECT NULL
+
+SELECT * FROM tvf_overload_positional_or_named_args(arg_d => 2, arg_c => 1)
+SELECT * FROM tvf_overload_positional_or_named_args(1, 2)
+
+# Aggregate WHERE filters: live behavior is in spectests/functions/aggregate/where-modifier.yml.
+SELECT COUNT(* WHERE NULL) FROM KeyValue
+SELECT ARRAY_AGG(DISTINCT Key IGNORE NULLS WHERE Value = 'yes') FROM KeyValue
+SELECT SUM(Key WHERE Key IN (1, 2)), COUNT(* WHERE Value IS NOT NULL) FROM KeyValue
+SELECT Value, COUNT(* WHERE Key > 1) FROM KeyValue GROUP BY Value
+SELECT SUM(x WHERE EXISTS(SELECT 1 FROM UNNEST([2,3]) y WHERE y = x)) FROM UNNEST([1,2,3]) x
+SELECT SUM(Key WHERE TRUE) OVER () FROM KeyValue
+SELECT SUM(Key WHERE Key > 1) OVER (PARTITION BY Value) FROM KeyValue
+SELECT ARRAY_AGG(Key IGNORE NULLS WHERE Key > 1 ORDER BY Value LIMIT 2) FROM KeyValue
+SELECT ANY_VALUE(Key WHERE Key > 1 HAVING MAX Value) FROM KeyValue
+SELECT SUM(Key WHERE 1) FROM KeyValue
+SELECT SUM(Key WHERE SUM(Key) > 0) FROM KeyValue
+
+# Recursive BY NAME follows the first seed names, casts before reordering, and preserves query labels.
+WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT CONCAT(b, 'y') AS b, a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL STRICT CORRESPONDING SELECT CONCAT(b, 'y') AS b, a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION DISTINCT BY NAME SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a + 1 AS b FROM t WHERE a < 3) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a AS a, 1 AS b FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a AS a, 1 AS a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a + 1 FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT 'x' AS A FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL BY NAME SELECT 'x' AS a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL BY NAME SELECT a AS b FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT AS VALUE 1 UNION ALL BY NAME SELECT * FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT AS VALUE a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL CORRESPONDING SELECT a FROM t UNION DISTINCT BY NAME SELECT a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a AS b FROM t LIMIT 1) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'z' AS b, 2 AS a UNION ALL BY NAME SELECT CONCAT(b, 'y') AS b, a + 2 AS a FROM t WHERE a < 3) SELECT * FROM t
+WITH RECURSIVE t AS ((SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'z' AS b, 2 AS a) UNION ALL BY NAME (SELECT CONCAT(b, 'y') AS b, a + 2 AS a FROM t WHERE a < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT NUMERIC '1' AS a, 'x' AS b UNION ALL BY NAME SELECT b, 2 AS a FROM t WHERE a < 2) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'y' AS b, 2.5 AS a UNION ALL BY NAME SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a, 'x' AS b UNION ALL BY NAME SELECT 'y' AS b, 'bad' AS a UNION ALL BY NAME SELECT * FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a, 2 AS a UNION ALL BY NAME SELECT a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 + 1 UNION ALL BY NAME SELECT * FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT a AS b FROM t JOIN t AS other ON TRUE) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION DISTINCT BY NAME SELECT 'x' AS a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL STRICT CORRESPONDING SELECT a AS b FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a FULL UNION ALL BY NAME SELECT a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL STRICT CORRESPONDING BY (a) SELECT a FROM t) SELECT * FROM t
+KNOWN SPURIOUS-ACCEPT BigQuery dry-run 2026-09-16 supports recursive collation while the reference feature set gates it: WITH RECURSIVE t AS (SELECT 1 AS a, COLLATE('x', 'und:ci') AS b UNION ALL BY NAME SELECT b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
+KNOWN ERROR-DIFFERS BigQuery dry-run 2026-09-16 supports recursive collation while the reference feature set gates it: WITH RECURSIVE t AS (SELECT 1 AS a, COLLATE('x', 'und:ci') AS b UNION ALL BY NAME SELECT COLLATE(b, '') AS b, a + 1 AS a FROM t WHERE a < 2) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a, COLLATE('x', 'und:ci') AS b UNION ALL BY NAME SELECT COLLATE('x', 'und:cs') AS b, 2 AS a UNION ALL BY NAME SELECT * FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL BY NAME SELECT a AS a, a AS a FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL BY NAME SELECT a + 1 FROM t) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL BY NAME SELECT AS VALUE a FROM t) SELECT * FROM t
+
+# Query snapshots measured with BigQuery on 2026-09-16.
+SELECT Key FROM KeyValue FOR SYSTEM TIME AS OF CURRENT_TIMESTAMP()
+SELECT * FROM KeyValue AS historical FOR SYSTEM_TIME AS OF '2026-09-15 00:00:00+00'
+SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)
+SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP() TABLESAMPLE SYSTEM (10 PERCENT)
+SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF @test_param_timestamp
+WITH t AS (SELECT 1 x) SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+SELECT * FROM UNNEST(missing) FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+SELECT * FROM (SELECT [1] arr) t, t.arr FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF DATE '2026-09-15'
+# BigQuery reads a snapshot before checking its type: this is the type error
+# against a table older than the time (sq_scratch.zz_lcc_plain) and the read's
+# own failure against a younger one (sq_scratch.zz_w2ev_person, 2026-10-14).
+# The sample catalog reads no snapshot, so the type check answers it here.
+SELECT * FROM KeyValue FOR SYSTEM_TIME AS OF CONCAT('2026-','09-15')
+
+# Recursive pipe UNION keeps seed scope, diagnostic order, and recursive cast producers.
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL STRICT CORRESPONDING (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3), (SELECT 3 AS n)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT 2 AS n) |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> INTERSECT DISTINCT (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n ORDER BY n LIMIT 1 |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3) |> WHERE n < 4) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3), (SELECT missing)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n, 0 AS extra FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT 'x' AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL BY NAME (SELECT n + 1 FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL BY NAME (SELECT n + 1 AS other FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> LEFT UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT 2 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3) |> UNION ALL (SELECT 3 AS n)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT missing AS n |> UNION ALL (SELECT n FROM t), (SELECT 1 AS n)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT missing AS n |> LEFT UNION ALL BY NAME (SELECT n FROM t)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> ORDER BY n |> LIMIT 1 |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n LIMIT 1 |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL BY NAME (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
+WITH RECURSIVE t AS (SELECT 1 AS n, 'seed' AS label |> UNION ALL STRICT CORRESPONDING (SELECT CONCAT(label, '!') AS label, n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t ORDER BY n
+WITH RECURSIVE t AS (SELECT 1 AS n |> UNION ALL (SELECT 2 AS n) |> UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT n FROM t ORDER BY n
+WITH RECURSIVE t AS (WITH seed AS (SELECT 1 AS n) SELECT * FROM seed |> UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS ((WITH seed AS (SELECT 1 AS n) SELECT * FROM seed) |> UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT 1 AS n |> WITH seed AS (SELECT 2 AS n) |> UNION ALL BY NAME (SELECT t.n + seed.n AS n FROM t, seed WHERE t.n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT CAST(1 AS FLOAT64) AS n |> UNION ALL (SELECT CAST(n + 1 AS INT64) AS n FROM t WHERE n < 3)) SELECT * FROM t
+WITH RECURSIVE t AS (SELECT CAST(1 AS FLOAT64) AS n |> UNION ALL BY NAME (SELECT CAST(n + 1 AS INT64) AS n FROM t WHERE n < 3)) SELECT * FROM t
+
+# Aliased set-operation operands retain their own scope and column producers.
+(SELECT 1 AS x) AS q1 UNION ALL (SELECT 2 AS x) AS q2
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL BY NAME (SELECT n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL STRICT CORRESPONDING (SELECT n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL (SELECT n + 1 AS n FROM t WHERE n < 3) AS step) SELECT * FROM t
+(SELECT 1 AS x) AS q1 UNION ALL (SELECT 2 AS x) AS q2 |> SELECT q1.x
+(SELECT 1 AS x) AS q1 UNION ALL (SELECT 2 AS x) AS q2 |> SELECT q2.x
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL BY NAME (SELECT n + 1 FROM t WHERE n < 3) AS step) SELECT * FROM t
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL BY NAME (SELECT n + 1 AS other FROM t WHERE n < 3) AS step) SELECT * FROM t
+WITH RECURSIVE t AS ((SELECT 1 AS n) AS seed UNION ALL (SELECT n + 1 AS n, 0 AS extra FROM t WHERE n < 3) AS step) SELECT * FROM t
+WITH RECURSIVE t AS ((SELECT AS VALUE 1) AS seed UNION ALL BY NAME (SELECT * FROM t) AS step) SELECT * FROM t
+
+SELECT COLLATE('a', 'und:ci') LIKE ANY UNNEST(['a', 'A'])
+SELECT COLLATE('und:ci', '')
+# Nested aliases keep KeyValue identity and the written range variable.
+SELECT NestedKeyValue.Key FROM nested_catalog.NestedKeyValue
+SELECT k.Key FROM nested_catalog.NestedKeyValue AS k
+SELECT KeyValue.Key FROM nested_catalog.NestedKeyValue
+SELECT NestedKeyValue.Key FROM recursive_catalog.recursive_catalog.nested_catalog.NestedKeyValue
+SELECT * FROM `nested_catalog.NestedKeyValue`
+SELECT Key FROM other_catalog.NestedKeyValue
+SELECT Key FROM recursive_catalog.`bad name`.NestedKeyValue
+DELETE nested_catalog.NestedKeyValue WHERE Key = 1
+INSERT nested_catalog.NestedKeyValue (Key, Value) VALUES (1, 'one')
+UPDATE nested_catalog.NestedKeyValue SET Value = 'one' WHERE Key = 1
+
+# Anonymous pseudo-columns are inaccessible and absent from ordinary projections.
+SELECT key FROM AnonymousPseudoColumn
+SELECT * FROM AnonymousPseudoColumn
+SELECT p.* FROM AnonymousPseudoColumn AS p
+SELECT p FROM AnonymousPseudoColumn AS p
+SELECT COUNT(*) FROM AnonymousPseudoColumn
+SELECT `$col2` FROM AnonymousPseudoColumn
+SELECT p.`$col2` FROM AnonymousPseudoColumn AS p
+DELETE AnonymousPseudoColumn WHERE key = 1
+INSERT AnonymousPseudoColumn (key) VALUES (1)
+UPDATE AnonymousPseudoColumn SET key = 1 WHERE key = 2
+SELECT FloorDiv(6, 2)
+SELECT FloorDiv(d => 2, n => 6)
+SELECT UnaryIncrement(6)
+SELECT UnaryIncrementRefArg(1)
+SELECT ReferencesArgsInsideSubquery(1, 2)
+SELECT fn_three_named_args_two_signatures('a', 'b', format_string => 'c')
+SELECT fn_three_named_args_two_signatures('a', 'b', date_string => 'c')
+SELECT FN_THREE_NAMED_ARGS_TWO_SIGNATURES('a', 'b', FORMAT_STRING => 'c')
+SELECT fn_three_named_args_two_signatures('a', 'b', 'c')
+SELECT fn_three_named_args_two_signatures('a', 'b', invalid_arg_name => 'c')
+SELECT fn_three_named_args_two_signatures('a', format_string => 'c')
+SELECT fn_three_named_args_two_signatures(string_ci, string_ci, format_string => string_ci) FROM CollatedTable
+SELECT fn_three_named_args_two_signatures(string_binary, string_ci, format_string => string_binary) FROM CollatedTable
+SELECT fn_three_named_args_two_signatures(string_ci, string_binary, date_string => string_ci) FROM CollatedTable
+
+# SQL aggregate declarations reject annotations before ordinary modifiers.
+SELECT UdaWithHavingMax(string_ci, 1) FROM CollatedTable
+SELECT UdaWithHavingMax(another_agg_arg => 1, agg_arg => string_ci) FROM CollatedTable
+SELECT UdaWithMultilevelAggMultiArg(1, 2, string_ci, CAST(NULL AS BYTES)) FROM CollatedTable
+SELECT UdaWithMultilevelAggMultiArg(arg4 => b'x', arg3 => string_ci, arg2 => 2, arg1 => 1) FROM CollatedTable
+SELECT UdaWithHavingMax(DISTINCT string_ci, 1) FROM CollatedTable
+SELECT UdaWithHavingMax(string_ci, 1 HAVING MAX 1) FROM CollatedTable
+SELECT UdaWithHavingMax(string_ci, 1 ORDER BY string_ci) FROM CollatedTable
+SELECT UdaWithHavingMax(string_ci, 1 LIMIT 1) FROM CollatedTable
+SELECT UdaWithHavingMax(string_ci, 1 IGNORE NULLS) FROM CollatedTable
+SELECT UdaWithHavingMax(string_ci, 1 WHERE TRUE) FROM CollatedTable
+SELECT UdaWithHavingMax(string_ci, 1 GROUP BY string_ci) FROM CollatedTable
+SELECT UdaWithHavingMax(COLLATE(string_ci,''), 1) FROM CollatedTable
+
+# Catalog diagnostic SQL names, full names, and signature names have separate spelling.
+SELECT FN_THREE_NAMED_ARGS_TWO_SIGNATURES('a', 'b', INVALID_ARG_NAME => 'c')
+SELECT fn_three_named_args_two_signatures('a', format_string => 'b', format_string => 'c')
+SELECT fn_three_named_args_two_signatures(format_string => 'a', 'b', 'c')
+SELECT fn_on_bytes('foo')
+SELECT fn_on_bool(1)
+SELECT fn_overloaded_bytes_and_string(1)
+SELECT fn_named_args(format_string => 'x', date_string => 1)
+SELECT fn_named_args(format_string => 'x', 'y')
+SELECT FloorDiv(n => 1, n => 2)
+SELECT FloorDiv(n => 1, 'x')
+SELECT FloorDiv('x', 2)
+SELECT UdaWithHavingMax('x', 'wrong') FROM KeyValue

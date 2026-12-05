@@ -1,4 +1,5 @@
 [workspace]
+members = ["compliance"]
 resolver = "3"
 
 [package]
