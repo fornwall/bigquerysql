@@ -575,7 +575,7 @@ impl ParameterDeclaration {
 impl Expr {
     /// The user-defined function this expression calls, if it is such a call.
     pub fn user_defined_function(&self) -> Option<&std::sync::Arc<dyn crate::UserDefinedFunction>> {
-        match self.call()?.0 {
+        match self.called_function()? {
             crate::Function::UserDefined(function) => Some(function),
             crate::Function::Builtin(_) => None,
         }
@@ -715,20 +715,11 @@ impl Expr {
         }
     }
 
-    /// The signature a function, aggregate or window call matched.
-    pub fn signature(&self) -> Option<&CallSignature> {
-        Some(self.call()?.1)
-    }
-
-    fn call(&self) -> Option<(&crate::Function, &CallSignature)> {
+    fn called_function(&self) -> Option<&crate::Function> {
         match self {
-            Expr::FunctionCall {
-                function,
-                signature,
-                ..
-            } => Some((function, signature)),
-            Expr::AggregateFunctionCall(call) => Some((&call.function, &call.signature)),
-            Expr::AnalyticFunctionCall(call) => Some((&call.function, &call.signature)),
+            Expr::FunctionCall { function, .. } => Some(function),
+            Expr::AggregateFunctionCall(call) => Some(&call.function),
+            Expr::AnalyticFunctionCall(call) => Some(&call.function),
             Expr::Literal { .. }
             | Expr::ColumnRef { .. }
             | Expr::CatalogColumnRef { .. }
