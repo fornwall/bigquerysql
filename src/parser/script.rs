@@ -173,13 +173,7 @@ impl Parser<'_> {
         } else {
             self.parse_labelled_begin_end_block(label)?
         };
-        let label = match &statement.kind {
-            StatementKind::BeginEndBlock(block) => block.label.as_ref(),
-            StatementKind::While(loop_) => loop_.label.as_ref(),
-            StatementKind::Repeat(loop_) => loop_.label.as_ref(),
-            StatementKind::ForIn(loop_) => loop_.label.as_ref(),
-            _ => unreachable!("only a labellable statement was parsed"),
-        };
+        let (label, inner_span) = labelled_parts(&mut statement.kind);
         let label = label.expect("a labelled statement retains its label");
 
         let closing = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
@@ -197,7 +191,7 @@ impl Parser<'_> {
             None => statement.span,
         };
         statement.span = start.to(end);
-        self.set_statement_span(&mut statement);
+        *inner_span = statement.span;
         Ok(statement)
     }
 
@@ -284,15 +278,15 @@ impl Parser<'_> {
         }
         .into())
     }
+}
 
-    fn set_statement_span(&self, statement: &mut Statement) {
-        match &mut statement.kind {
-            StatementKind::BeginEndBlock(s) => s.span = statement.span,
-            StatementKind::While(s) => s.span = statement.span,
-            StatementKind::Repeat(s) => s.span = statement.span,
-            StatementKind::ForIn(s) => s.span = statement.span,
-            _ => unreachable!("only a labellable statement is relabelled"),
-        }
+fn labelled_parts(kind: &mut StatementKind) -> (Option<&Label>, &mut Span) {
+    match kind {
+        StatementKind::BeginEndBlock(s) => (s.label.as_ref(), &mut s.span),
+        StatementKind::While(s) => (s.label.as_ref(), &mut s.span),
+        StatementKind::Repeat(s) => (s.label.as_ref(), &mut s.span),
+        StatementKind::ForIn(s) => (s.label.as_ref(), &mut s.span),
+        _ => unreachable!("only a labellable statement was parsed"),
     }
 }
 
