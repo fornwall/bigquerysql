@@ -15,12 +15,7 @@ class LedgerWriteTests(unittest.TestCase):
         self.golden = verifier.parser_verifier
 
     def write_ledger(self, rows):
-        self.golden.write_ledger(
-            rows,
-            path=self.path,
-            header=verifier.HEADER,
-            temporary_prefix=".test-ledger.",
-        )
+        self.golden.write_ledger(rows, self.path, verifier.HEADER)
 
     def test_success_preserves_format_order_mode_and_readback(self):
         with open(self.path, "w") as f:

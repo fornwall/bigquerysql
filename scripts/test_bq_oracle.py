@@ -294,7 +294,7 @@ class OutputRowsAreOneLine(unittest.TestCase):
             path = os.path.join(directory, "ledger.txt")
             oracle.write_ledger(path, [(sql, "POST_PARSE ERROR: x", evidence, "2026-08-24")])
             with open(path) as f:
-                rows = [l for l in f if not l.startswith("#") and l.strip()]
+                rows = [line for line in f if not line.startswith("#") and line.strip()]
         self.assertEqual(len(rows), 1)
         fields = rows[0].rstrip("\n").split("\t")
         self.assertEqual(len(fields), 4)
@@ -336,7 +336,7 @@ class AWriteIsFencedBeforeItIsSent(unittest.TestCase):
             ("PATCH", f"{self.TABLES}/zz", {"schema": {"fields": []}}),
             ("DELETE", f"{self.TABLES}/zz", None),
             ("DELETE", "projects/smallquery-billing/datasets/sq_run_ab12", None),
-            ("POST", "projects/smallquery-billing/datasets", 
+            ("POST", "projects/smallquery-billing/datasets",
              {"datasetReference": {"datasetId": "sq_run_ab12"}}),
         ):
             self.assertIsNone(oracle.write_refusal(method, path, body), (method, path))

@@ -37,7 +37,7 @@ def with_request_context(evidence, project, observed):
     return f"[project={project}; dry_run=true; observed={observed}] {evidence}"
 
 
-def read_ledger(path=LEDGER):
+def read_ledger(path):
     rows = {}
     try:
         with open(path) as source:
@@ -77,19 +77,12 @@ def read_input(path):
     return rows
 
 
-def write_ledger(
-    ledger,
-    path=LEDGER,
-    header=None,
-    temporary_prefix=".bigquery_verified.",
-):
+def write_ledger(ledger, path, header):
     """Written to a temporary file and renamed over the ledger: a
     truncate-in-place interrupted half-way would lose answers already paid for.
     `mkstemp` opens at 0600, so the ledger's existing mode is put back."""
-    if header is None:
-        header = HEADER
     handle, temporary = tempfile.mkstemp(
-        dir=os.path.dirname(path), prefix=temporary_prefix
+        dir=os.path.dirname(path), prefix=f".{os.path.basename(path)}."
     )
     try:
         with os.fdopen(handle, "w") as f:
@@ -153,7 +146,7 @@ def verify_ledger(path, header):
             ):
                 raise ValueError(f"{key}: inconclusive probe; existing evidence preserved")
             ledger[key] = f"{key}\t{answer}\t{oracle.escape(evidence)}"
-        write_ledger(ledger, path=path, header=header)
+        write_ledger(ledger, path, header)
         unconfirmed = sum(answer == "UNCONFIRMED" for answer, _ in results)
         print(f"{path}: {len(ledger)} cases; {len(rows)} probed, {unconfirmed} unconfirmed", file=sys.stderr)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:

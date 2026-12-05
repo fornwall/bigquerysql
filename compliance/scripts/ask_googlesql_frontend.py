@@ -289,9 +289,8 @@ def refuse_to_write(unsettled):
 def write_ledger(rows, derived):
     parser_verifier.write_ledger(
         {key: f"{key}\t{tree}\t{root}" for key, (tree, root) in rows.items()},
-        path=LEDGER,
-        header=f"{HEADER}{REQUEST_HEADER}{derived}\n",
-        temporary_prefix=".upstream_trees.",
+        LEDGER,
+        f"{HEADER}{REQUEST_HEADER}{derived}\n",
     )
 
 

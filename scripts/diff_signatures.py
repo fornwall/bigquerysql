@@ -21,6 +21,7 @@ not establish whether a particular call succeeds or which overload it selects.
     python3 scripts/diff_signatures.py listing.port.tsv listing.bq.tsv
 """
 
+import argparse
 import re
 import sys
 
@@ -44,7 +45,11 @@ def signatures(message):
 
 
 def main():
-    port, service = read(sys.argv[1]), read(sys.argv[2])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("port", help="`port_answers` TSV")
+    parser.add_argument("service", help="`bq_oracle.py` TSV for the same case file")
+    args = parser.parse_args()
+    port, service = read(args.port), read(args.service)
     findings = 0
     for sql, (_, port_message) in port.items():
         if sql not in service:
