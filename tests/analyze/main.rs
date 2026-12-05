@@ -257,36 +257,3 @@ fn assert_analysis_error(sqls: &[&str]) {
         );
     }
 }
-
-#[track_caller]
-fn assert_analysis_grows_linearly(
-    label: &str,
-    width: usize,
-    sql_of_width: impl Fn(usize) -> String,
-) {
-    let fastest = |width: usize| {
-        let sql = sql_of_width(width);
-        (0..3)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                let analyzed = bigquerysql::analyze(&sql, &catalog());
-                let elapsed = started.elapsed();
-                assert!(
-                    analyzed.is_ok(),
-                    "{label} at width {width}: {:?}",
-                    analyzed.err()
-                );
-                elapsed
-            })
-            .min()
-            .expect("three runs")
-    };
-    let narrow = fastest(width);
-    let wide = fastest(width * 10);
-    let ratio = wide.as_secs_f64() / narrow.as_secs_f64().max(1e-6);
-    assert!(
-        ratio < 40.0,
-        "{label}: ten times the width took {ratio:.0} times as long ({narrow:?} -> {wide:?}); \
-         linear work grows about tenfold and quadratic work about a hundredfold"
-    );
-}

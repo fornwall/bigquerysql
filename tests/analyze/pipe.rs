@@ -667,24 +667,3 @@ fn a_table_statement_is_refused_at_its_position() {
         ),
     ]);
 }
-
-#[test]
-fn wide_pipe_drop_rename_and_set_lists_resolve_in_linear_time() {
-    let list = |count: usize, item: &dyn Fn(usize) -> String| {
-        (0..count).map(item).collect::<Vec<_>>().join(", ")
-    };
-    let operators: [(&str, &dyn Fn(usize) -> String); 3] = [
-        ("DROP", &|i| format!("c{i}")),
-        ("RENAME", &|i| format!("c{i} AS r{i}")),
-        ("SET", &|i| format!("c{i} = 1")),
-    ];
-    for (operator, item) in operators {
-        super::assert_analysis_grows_linearly(operator, 4_000, |width| {
-            format!(
-                "SELECT {} |> {operator} {}",
-                list(width, &|i| format!("{i} AS c{i}")),
-                list(width / 2, item)
-            )
-        });
-    }
-}

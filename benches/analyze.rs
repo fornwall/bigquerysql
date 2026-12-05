@@ -53,6 +53,13 @@ fn main() {
         return set_operation_scale(n, secs);
     }
 
+    if let Some(n) = flag(&args, "--pipe-list-scale") {
+        let n = n
+            .parse()
+            .unwrap_or_else(|_| panic!("--pipe-list-scale needs a positive integer, got {n:?}"));
+        return pipe_list_scale(n, secs);
+    }
+
     if let Some(name) = flag(&args, "--profile") {
         return profile(&name, secs);
     }
@@ -165,6 +172,20 @@ fn set_operation_scale(n: usize, secs: f64) {
         ("union_corresponding_width", "UNION ALL CORRESPONDING"),
     ] {
         let sql = analyze_workloads::reversed_set_operation(operator, n);
+        scale_row(&catalog, name, sql, Expect::Resolves, secs);
+    }
+}
+
+/// Pipe column lists should stay linear: compare a run at `n` with one at `10 * n`.
+fn pipe_list_scale(n: usize, secs: f64) {
+    assert!(n > 1, "--pipe-list-scale must be greater than one");
+    let catalog = fixtures();
+    for (name, operator) in [
+        ("pipe_drop_width", "DROP"),
+        ("pipe_rename_width", "RENAME"),
+        ("pipe_set_width", "SET"),
+    ] {
+        let sql = analyze_workloads::pipe_column_list(operator, n);
         scale_row(&catalog, name, sql, Expect::Resolves, secs);
     }
 }

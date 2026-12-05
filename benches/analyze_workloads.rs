@@ -377,6 +377,18 @@ pub(crate) fn reversed_set_operation(operator: &str, n: usize) -> String {
     )
 }
 
+/// An `n`-column projection piped into an `operator` list over half its columns.
+pub(crate) fn pipe_column_list(operator: &str, n: usize) -> String {
+    let item = |i: usize| match operator {
+        "DROP" => format!("c{i}"),
+        "RENAME" => format!("c{i} AS r{i}"),
+        "SET" => format!("c{i} = 1"),
+        _ => panic!("no column list for pipe {operator}"),
+    };
+    let items = (0..n / 2).map(item).collect::<Vec<_>>().join(", ");
+    format!("{} |> {operator} {items}", numbered_projection(n))
+}
+
 pub(crate) fn with_chain(n: usize) -> String {
     assert!(n > 0);
     let mut sql = String::from("WITH q0 AS (SELECT 0 AS x, 0 AS y)");
