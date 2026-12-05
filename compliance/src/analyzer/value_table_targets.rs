@@ -72,19 +72,9 @@ pub(super) fn bigquery_cannot_pose(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyzer::corpus::Config;
 
     fn case(sql: &str) -> Case {
-        Case {
-            file: "value_table_targets.test".into(),
-            sql: sql.into(),
-            substitution: None,
-            occurrence: 0,
-            mode: Mode::Statement,
-            config: Config::default(),
-            expected: None,
-            recorded_group: true,
-        }
+        Case::statement("value_table_targets.test", sql, None)
     }
 
     fn fires(sql: &str) -> bool {

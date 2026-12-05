@@ -125,6 +125,23 @@ impl Case {
     }
 }
 
+#[cfg(test)]
+impl Case {
+    /// A statement case under the corpus defaults, as a rule's tests pose one.
+    pub(crate) fn statement(file: &str, sql: &str, expected: Option<Expected>) -> Case {
+        Case {
+            file: file.to_owned(),
+            sql: sql.to_owned(),
+            substitution: None,
+            occurrence: 1,
+            mode: Mode::Statement,
+            config: Config::default(),
+            expected,
+            recorded_group: true,
+        }
+    }
+}
+
 pub fn read(dir: &Path) -> Vec<Case> {
     let mut cases = Vec::new();
     for path in test_files(dir) {

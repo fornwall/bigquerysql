@@ -291,20 +291,15 @@ fn synthetic_registry(case: &Case, evaluation: &Evaluation) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyzer::corpus::{Config, Expected, Mode};
+    use crate::analyzer::corpus::{Expected, Mode};
     use crate::analyzer::outcome::Reason;
 
     fn case(sql: &str) -> Case {
-        Case {
-            file: "configuration.test".into(),
-            sql: sql.into(),
-            substitution: None,
-            occurrence: 0,
-            mode: Mode::Statement,
-            config: Config::default(),
-            expected: Some(Expected::Tree("recorded tree".into())),
-            recorded_group: true,
-        }
+        Case::statement(
+            "configuration.test",
+            sql,
+            Some(Expected::Tree("recorded tree".into())),
+        )
     }
 
     fn mismatch(actual: &str) -> Evaluation {

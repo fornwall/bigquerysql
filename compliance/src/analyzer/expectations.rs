@@ -124,14 +124,8 @@ pub fn write_verify_sql(run: &crate::analyzer::Run, out_path: &str) {
 #[cfg(test)]
 fn syntax_case(file: &str, sql: &str, recorded: Expected, mode: Mode) -> Case {
     Case {
-        file: file.to_string(),
-        sql: sql.to_string(),
-        substitution: None,
-        occurrence: 1,
         mode,
-        config: crate::analyzer::corpus::Config::default(),
-        expected: Some(recorded),
-        recorded_group: true,
+        ..Case::statement(file, sql, Some(recorded))
     }
 }
 

@@ -307,16 +307,7 @@ mod tests {
     use crate::analyzer::outcome::Reason;
 
     fn case(sql: &str) -> Case {
-        Case {
-            file: "test".to_string(),
-            sql: sql.to_string(),
-            substitution: None,
-            occurrence: 1,
-            mode: crate::analyzer::corpus::Mode::Statement,
-            config: crate::analyzer::corpus::Config::default(),
-            expected: None,
-            recorded_group: true,
-        }
+        Case::statement("test", sql, None)
     }
 
     fn evaluation(expected: &str, actual: &str) -> Evaluation {

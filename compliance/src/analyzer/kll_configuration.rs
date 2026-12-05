@@ -62,20 +62,15 @@ pub(super) fn unavailable_builtin(case: &Case, evaluation: &Evaluation) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyzer::corpus::{Config, Expected};
+    use crate::analyzer::corpus::Expected;
     use crate::analyzer::outcome::Reason;
 
     fn case(sql: &str) -> Case {
-        Case {
-            file: "approx_aggregate_functions.test".into(),
-            sql: sql.into(),
-            substitution: None,
-            occurrence: 0,
-            mode: Mode::Statement,
-            config: Config::default(),
-            expected: Some(Expected::Tree("recorded tree".into())),
-            recorded_group: true,
-        }
+        Case::statement(
+            "approx_aggregate_functions.test",
+            sql,
+            Some(Expected::Tree("recorded tree".into())),
+        )
     }
 
     fn mismatch(actual: &str) -> Evaluation {

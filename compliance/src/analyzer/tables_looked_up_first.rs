@@ -49,19 +49,14 @@ pub(super) fn bigquery_cannot_pose(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analyzer::corpus::{Config, Expected};
+    use crate::analyzer::corpus::Expected;
 
     fn case(sql: &str) -> Case {
-        Case {
-            file: "tables_looked_up_first.test".into(),
-            sql: sql.into(),
-            substitution: None,
-            occurrence: 0,
-            mode: Mode::Statement,
-            config: Config::default(),
-            expected: Some(Expected::Tree("QueryStmt".into())),
-            recorded_group: true,
-        }
+        Case::statement(
+            "tables_looked_up_first.test",
+            sql,
+            Some(Expected::Tree("QueryStmt".into())),
+        )
     }
 
     #[test]

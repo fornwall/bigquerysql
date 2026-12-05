@@ -2309,14 +2309,8 @@ fn case_for(sql: &str, expected: Expected, mode: ProductMode) -> Case {
         ..Default::default()
     };
     Case {
-        file: "test".to_string(),
-        sql: sql.to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode: crate::analyzer::corpus::Mode::Statement,
         config,
-        expected: Some(expected),
-        recorded_group: true,
+        ..Case::statement("test", sql, Some(expected))
     }
 }
 

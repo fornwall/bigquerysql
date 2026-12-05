@@ -1477,16 +1477,7 @@ fn erasing_column_ids_keeps_the_producer_and_the_name() {
 
 #[cfg(test)]
 fn a_syntax_error_case(sql: &str, recorded: &str) -> Case {
-    Case {
-        file: "synthetic.test".to_string(),
-        sql: sql.to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode: Mode::Statement,
-        config: crate::analyzer::corpus::Config::default(),
-        expected: Some(Expected::error(recorded)),
-        recorded_group: true,
-    }
+    Case::statement("synthetic.test", sql, Some(Expected::error(recorded)))
 }
 
 #[test]
@@ -1535,14 +1526,8 @@ fn a_parse_multiple_case(sql: &str) -> Case {
         ..Default::default()
     };
     Case {
-        file: "synthetic.test".to_string(),
-        sql: sql.to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode: Mode::Statement,
         config,
-        expected: None,
-        recorded_group: true,
+        ..Case::statement("synthetic.test", sql, None)
     }
 }
 
@@ -2010,17 +1995,11 @@ fn a_failed_table_lookup_asks_the_fixture_and_not_the_message() {
 #[test]
 fn the_pseudo_column_rule_reads_the_directive_and_only_the_directive() {
     let case_in = |mode: ddl_pseudo_columns::Mode, expected: Expected| Case {
-        file: "create_table.test".to_string(),
-        sql: "select 1".to_string(),
-        substitution: None,
-        occurrence: 1,
-        mode: Mode::Statement,
         config: crate::analyzer::corpus::Config {
             ddl_pseudo_column_mode: mode,
             ..crate::analyzer::corpus::Config::default()
         },
-        expected: Some(expected),
-        recorded_group: true,
+        ..Case::statement("create_table.test", "select 1", Some(expected))
     };
     let catalog = crate::reference::catalog::sample_catalog();
     let reason_for = |mode, expected| evaluate(&case_in(mode, expected), &catalog, None).reason;
