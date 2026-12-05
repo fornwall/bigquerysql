@@ -5,7 +5,7 @@ use super::{
 const PARTITION_SHAPE_PREFIX: &str = "PARTITION BY expression must be _PARTITIONDATE";
 
 #[test]
-fn a_ddl_pseudo_column_resolves_only_in_the_partitioning_clauses() {
+fn a_ddl_pseudo_column_resolves_only_in_partitioning_clauses() {
     assert_upstream_replies(&[
         (
             "SELECT _PARTITIONTIME FROM t",

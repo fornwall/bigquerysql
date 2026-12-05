@@ -68,7 +68,7 @@ fn a_column_default_expression_sees_no_column_and_no_query() {
 }
 
 #[test]
-fn column_definitions_resolve_plain_then_defaulted_then_generated() {
+fn columns_resolve_plain_then_defaulted_then_generated() {
     // The written list is walked once for repeated names; each row would answer for another
     // column under another order.
     assert_upstream_replies(&[

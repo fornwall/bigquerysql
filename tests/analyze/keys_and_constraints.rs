@@ -241,7 +241,7 @@ fn key_errors_found_while_resolving_are_positioned() {
 }
 
 #[test]
-fn a_foreign_key_may_not_carry_a_match_mode_or_a_referential_action() {
+fn a_foreign_key_may_not_carry_match_or_referential_actions() {
     const MATCH: &str = "MATCH is not supported for FOREIGN KEY";
     const ON_UPDATE: &str = "ON UPDATE is not supported for FOREIGN KEY";
     const ON_DELETE: &str = "ON DELETE is not supported for FOREIGN KEY";
@@ -897,19 +897,19 @@ fn a_primary_key_breaking_the_contract_stands_the_rule_down() {
 
 #[test]
 #[should_panic(expected = "a stated primary key has at least one column")]
-fn a_simple_table_may_not_state_an_empty_primary_key() {
+fn simple_table_refuses_an_empty_primary_key() {
     let _ = SimpleTable::new("t", vec![Column::new("a", Type::Int64)]).with_primary_key(vec![]);
 }
 
 #[test]
 #[should_panic(expected = "primary key offset out of range")]
-fn a_simple_table_may_not_state_a_primary_key_offset_past_its_columns() {
+fn simple_table_refuses_a_primary_key_offset_past_its_columns() {
     let _ = SimpleTable::new("t", vec![Column::new("a", Type::Int64)]).with_primary_key(vec![1]);
 }
 
 #[test]
 #[should_panic(expected = "primary key names a column twice")]
-fn a_simple_table_may_not_state_a_primary_key_naming_a_column_twice() {
+fn simple_table_refuses_a_primary_key_naming_a_column_twice() {
     let _ = SimpleTable::new("t", vec![Column::new("a", Type::Int64)]).with_primary_key(vec![0, 0]);
 }
 
