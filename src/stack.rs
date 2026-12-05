@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use crate::error::Error;
 
-pub(crate) const RECURSION_BUDGET: usize = 7 * 256 * 1024;
+const RECURSION_BUDGET: usize = 7 * 256 * 1024;
 
-pub(crate) const RESERVE_PAST_THE_LAST_CHARGE: usize = 256 * 1024;
+const RESERVE_PAST_THE_LAST_CHARGE: usize = 256 * 1024;
 
 /// Required stack size in bytes for each thread that parses or analyzes SQL.
 ///
@@ -16,7 +16,7 @@ pub(crate) const RESERVE_PAST_THE_LAST_CHARGE: usize = 256 * 1024;
 /// Callers must account separately for their own stack use and recursive catalog callbacks.
 pub const REQUIRED_STACK_SIZE: usize = RECURSION_BUDGET + RESERVE_PAST_THE_LAST_CHARGE;
 
-fn address_of_a_local_in_this_frame() -> usize {
+fn stack_address() -> usize {
     let anchor = 0u8;
     std::ptr::from_ref(&anchor) as usize
 }
@@ -25,7 +25,8 @@ fn address_of_a_local_in_this_frame() -> usize {
 pub(crate) struct StackRoom {
     base: usize,
     budget: usize,
-    a_base_is_only_meaningful_on_the_thread_that_captured_it: PhantomData<*const ()>,
+    // The base address is meaningless on any other thread.
+    not_send: PhantomData<*const ()>,
 }
 
 impl StackRoom {
@@ -35,14 +36,14 @@ impl StackRoom {
 
     fn of_this_thread_within(budget: usize) -> Self {
         StackRoom {
-            base: address_of_a_local_in_this_frame(),
+            base: stack_address(),
             budget,
-            a_base_is_only_meaningful_on_the_thread_that_captured_it: PhantomData,
+            not_send: PhantomData,
         }
     }
 
     pub(crate) fn has_room(&self) -> bool {
-        self.base.abs_diff(address_of_a_local_in_this_frame()) < self.budget
+        self.base.abs_diff(stack_address()) < self.budget
     }
 }
 
@@ -90,7 +91,7 @@ mod tests {
         assert!(
             deep > shallow && shallow > 0,
             "a sixteen-fold budget admitted {deep} levels against {shallow}, so \
-             `address_of_a_local_in_this_frame` is not observing the stack pointer",
+             `stack_address` is not observing the stack pointer",
         );
     }
 
