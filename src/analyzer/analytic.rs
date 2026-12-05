@@ -365,7 +365,7 @@ impl Analyzer<'_> {
         let call_span = super::expr::call_error_span(base, name, *call_span);
         let span = super::expr::call_error_span(base, name, span);
         let args = super::expr::WrittenArguments::of(base, args);
-        if self.in_a_column_default_expression {
+        if self.in_column_default {
             return Err(Error::invalid_clause(
                 Some(span),
                 super::column_default::AN_ANALYTIC_CALL,

@@ -624,7 +624,7 @@ impl Analyzer<'_> {
             .aggregation
             .as_ref()
             .is_some_and(|agg| agg.output == AggregationOutput::Pivot);
-        if self.defers_a_body || in_a_pivot {
+        if self.defers_body || in_a_pivot {
             return Ok(());
         }
         reject_struct_group_by_key(key)

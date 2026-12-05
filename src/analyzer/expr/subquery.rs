@@ -93,7 +93,7 @@ impl Analyzer<'_> {
         span: crate::Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if self.in_a_column_default_expression {
+        if self.in_column_default {
             return Err(Error::invalid_clause(
                 Some(span),
                 crate::analyzer::column_default::A_SUBQUERY,

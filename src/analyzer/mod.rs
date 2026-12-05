@@ -260,18 +260,18 @@ struct Analyzer<'a> {
     analyzing_partition_by: Option<PartitioningClause>,
     prefetch_root: Option<ast::visit::Node<'a>>,
     prefetch_callers: Vec<ast::visit::Node<'a>>,
-    clauses_left_out_of_the_prefetch: Vec<Span>,
-    in_a_column_default_expression: bool,
-    query_parameters_refused_because: Option<&'static str>,
+    clauses_left_out_of_prefetch: Vec<Span>,
+    in_column_default: bool,
+    query_parameter_refusal_reason: Option<&'static str>,
     resolving_query_snapshot: bool,
     resolving_request_option: bool,
     history_timestamps: r::HistoryBoundsEvaluation,
     script_expression: bool,
     script_function_refusal: Option<Error>,
-    reads_a_stored_body: bool,
+    reads_stored_body: bool,
     with_recursive_placed_before_resolution: bool,
-    resolves_the_measure_aggregate: bool,
-    defers_a_body: bool,
+    resolves_measure_aggregate: bool,
+    defers_body: bool,
     reads_privacy_policy: bool,
     privacy_policy_entries: Vec<String>,
     analytic: AnalyticState,
@@ -346,18 +346,18 @@ impl<'a> Analyzer<'a> {
             analyzing_partition_by: None,
             prefetch_root: None,
             prefetch_callers: Vec::new(),
-            clauses_left_out_of_the_prefetch: Vec::new(),
-            in_a_column_default_expression: false,
-            query_parameters_refused_because: None,
+            clauses_left_out_of_prefetch: Vec::new(),
+            in_column_default: false,
+            query_parameter_refusal_reason: None,
             resolving_query_snapshot: false,
             resolving_request_option: false,
             history_timestamps: r::HistoryBoundsEvaluation::Unmeasured,
             script_expression: false,
             script_function_refusal: None,
-            reads_a_stored_body: false,
+            reads_stored_body: false,
             with_recursive_placed_before_resolution: false,
-            resolves_the_measure_aggregate: false,
-            defers_a_body: false,
+            resolves_measure_aggregate: false,
+            defers_body: false,
             reads_privacy_policy: false,
             privacy_policy_entries: Vec::new(),
             analytic: AnalyticState::default(),
@@ -376,7 +376,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn defer_body(&mut self) {
-        self.defers_a_body =
+        self.defers_body =
             self.analyze_options.stored_bodies() == crate::service::StoredBodies::AsCreated;
     }
 

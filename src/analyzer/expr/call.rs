@@ -341,7 +341,7 @@ impl Analyzer<'_> {
             }
         };
         if let Some(function) = &user_defined {
-            self.reads_a_stored_body = true;
+            self.reads_stored_body = true;
             self.catalog
                 .read_stored_body(crate::catalog::StoredBodyRead::CalledFunction(&**function))?;
         }

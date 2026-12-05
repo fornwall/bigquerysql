@@ -70,9 +70,9 @@ impl Analyzer<'_> {
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let saved = std::mem::replace(&mut self.in_a_column_default_expression, true);
+        let saved = std::mem::replace(&mut self.in_column_default, true);
         let out = self.while_query_parameters_are_refused(A_QUERY_PARAMETER, f);
-        self.in_a_column_default_expression = saved;
+        self.in_column_default = saved;
         out
     }
 
@@ -81,9 +81,9 @@ impl Analyzer<'_> {
         reason: &'static str,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let saved = self.query_parameters_refused_because.replace(reason);
+        let saved = self.query_parameter_refusal_reason.replace(reason);
         let out = f(self);
-        self.query_parameters_refused_because = saved;
+        self.query_parameter_refusal_reason = saved;
         out
     }
 }

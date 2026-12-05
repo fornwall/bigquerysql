@@ -58,7 +58,7 @@ pub(crate) struct StatementReads<'a> {
     pub(crate) stored_body_catalog: Option<&'a dyn crate::catalog::Catalog>,
     pub(crate) stored_bodies: crate::service::StoredBodies,
     pub(crate) with_recursive_placed: bool,
-    pub(crate) resolves_the_measure_aggregate: bool,
+    pub(crate) resolves_measure_aggregate: bool,
 }
 
 pub(crate) fn validate(
@@ -79,7 +79,7 @@ pub(crate) fn validate(
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unmodelled_language(stmt)?;
     let checking = Checking::of(stmt, reads.stored_bodies);
-    if !checking.defers_a_body() {
+    if !checking.defers_body() {
         stored_body::stored_body_reads(stmt, reads.stored_body_catalog)?;
     }
     hints::statement_hint_on_a_ddl_job(stmt)?;
@@ -97,7 +97,7 @@ pub(crate) fn validate(
         checking,
         reads.with_recursive_placed,
     )?;
-    if reads.resolves_the_measure_aggregate {
+    if reads.resolves_measure_aggregate {
         measure_rewriter::refused_shape(stmt)?;
     }
     collected.raise_at(RejectionPriority::MaterializedViewExplicitColumns)?;
@@ -186,7 +186,7 @@ fn rules_after_column_walk(
     schema_option_values::schema_table_expiration_then_time_travel(stmt)?;
     option_constant_expression::materialized_view_option_values(stmt)?;
     materialized_view::evaluate_options(stmt, request_catalog)?;
-    let following = if checking.defers_a_body() {
+    let following = if checking.defers_body() {
         Following::NoCall
     } else {
         Following::EveryCall
@@ -238,7 +238,7 @@ fn rules_after_column_walk(
     if checking != Checking::UnansweredForeignKey {
         cluster_by::cluster_by_repeat(stmt)?;
     }
-    if !checking.defers_a_body() {
+    if !checking.defers_body() {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
     if call_checks.encryption {
@@ -344,7 +344,7 @@ impl Checking {
         }
     }
 
-    fn defers_a_body(self) -> bool {
+    fn defers_body(self) -> bool {
         matches!(
             self,
             Checking::ViewBodyOnRead | Checking::FunctionBodyOnCall

@@ -98,9 +98,9 @@ pub(super) fn finish_analysis(
         .finish(analyze_options.query_parameters())
         .map_err(|e| e.with_source(src))?;
     let reads = post_resolver::StatementReads {
-        stored_body_catalog: analyzer.reads_a_stored_body.then_some(analyzer.catalog),
+        stored_body_catalog: analyzer.reads_stored_body.then_some(analyzer.catalog),
         with_recursive_placed: analyzer.with_recursive_placed_before_resolution,
-        resolves_the_measure_aggregate: analyzer.resolves_the_measure_aggregate,
+        resolves_measure_aggregate: analyzer.resolves_measure_aggregate,
         stored_bodies: analyze_options.stored_bodies(),
     };
     post_resolver::validate(

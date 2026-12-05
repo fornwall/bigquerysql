@@ -204,7 +204,7 @@ impl Analyzer<'_> {
             .templated_body()
             .expect("the caller selected a SQL template");
         let mut analyzer = Analyzer::new(self.catalog, template.source, self.analyze_options);
-        analyzer.defers_a_body = true;
+        analyzer.defers_body = true;
         analyzer.templated_function_project = template.default_project;
         if template.default_project.is_none() {
             analyzer.prefetch_callers.clone_from(&self.prefetch_callers);

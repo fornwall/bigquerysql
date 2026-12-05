@@ -24,7 +24,7 @@ impl Analyzer<'_> {
         reference: Reference<'_>,
         span: Span,
     ) -> Result<r::Expr> {
-        if let Some(reason) = self.query_parameters_refused_because
+        if let Some(reason) = self.query_parameter_refusal_reason
             && !self.resolving_query_snapshot
         {
             return Err(Error::parameter_not_allowed(Some(span), reason));

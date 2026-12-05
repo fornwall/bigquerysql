@@ -119,7 +119,7 @@ pub(super) fn aggregate_call_restrictions(
                 privacy_unit =
                     privacy_unit.or_else(|| missing_privacy_unit_column(scan, reads_a_policy));
             }
-            if !checking.defers_a_body() {
+            if !checking.defers_body() {
                 differential_privacy_value = differential_privacy_value
                     .or_else(|| refused_differential_privacy_value(scan, reads_a_policy));
             }

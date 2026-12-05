@@ -167,7 +167,7 @@ impl Analyzer<'_> {
             let result_schema = function
                 .resolve(&bound.signature, &bound.concrete)
                 .map_err(|_| Error::catalog_failure(Some(tvf.span), invalid_tvf_sentence(&name)))?;
-            self.reads_a_stored_body = true;
+            self.reads_stored_body = true;
             (
                 r::TableValuedFunctionIdentity::Catalog(function),
                 bound,

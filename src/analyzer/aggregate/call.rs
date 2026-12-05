@@ -244,7 +244,7 @@ impl Analyzer<'_> {
             distinct,
             error_mode,
         )?;
-        self.resolves_the_measure_aggregate |= function == BuiltinFunction::Agg;
+        self.resolves_measure_aggregate |= function == BuiltinFunction::Agg;
 
         let has_analytic_argument = self.num_analytic_functions() > analytic_before;
         if !self.expr_context.allows_aggregation && !has_analytic_argument {

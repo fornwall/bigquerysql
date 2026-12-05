@@ -331,11 +331,10 @@ impl Analyzer<'_> {
     #[inline(never)]
     pub(super) fn leave_out_of_prefetch(&mut self, select: &ast::Select) {
         if let Some(qualify) = &select.qualify {
-            self.clauses_left_out_of_the_prefetch.push(qualify.span);
+            self.clauses_left_out_of_prefetch.push(qualify.span);
         }
         if let Some(window_clause) = &select.window_clause {
-            self.clauses_left_out_of_the_prefetch
-                .push(window_clause.span);
+            self.clauses_left_out_of_prefetch.push(window_clause.span);
         }
     }
 
@@ -344,7 +343,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
     ) -> Result<()> {
         let written_in_a_clause_left_out = self
-            .clauses_left_out_of_the_prefetch
+            .clauses_left_out_of_prefetch
             .iter()
             .any(|clause| clause.start <= path.span.start && path.span.end <= clause.end);
         if !written_in_a_clause_left_out
