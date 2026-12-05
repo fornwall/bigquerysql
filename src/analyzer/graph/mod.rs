@@ -5,6 +5,16 @@ use crate::resolved as r;
 
 pub(super) const GRAPH_TABLE_PRODUCER: &str = "$graph_table";
 
+/// The graph query being resolved.
+#[derive(Default)]
+pub(super) struct GraphQuery {
+    property_graph: Option<std::sync::Arc<dyn crate::catalog::PropertyGraph>>,
+    /// How many anonymous pattern elements have been named `$element<n>`.
+    anonymous_element_count: usize,
+    /// The input columns an inline CALL subquery captures.
+    call_captures: Vec<NamedColumn>,
+}
+
 pub(super) fn ambiguous_name(span: Span, name: &str) -> Error {
     Error::name_ambiguous(
         Some(span),
@@ -52,7 +62,8 @@ mod tvf;
 impl Analyzer<'_> {
     fn reject_graph_capture_redeclaration(&self, name: &str, span: Span) -> Result<()> {
         if self
-            .graph_call_captures
+            .graph
+            .call_captures
             .iter()
             .any(|captured| captured.name.eq_ignore_ascii_case(name))
         {
@@ -131,7 +142,7 @@ impl Analyzer<'_> {
             .as_ref()
             .map(|graph| self.find_property_graph(graph))
             .transpose()?;
-        let property_graph = explicit_graph.or_else(|| self.active_property_graph.clone());
+        let property_graph = explicit_graph.or_else(|| self.graph.property_graph.clone());
 
         if let ast::GraphTableBody::Block(ops) = &query.body {
             refuse_graph_insert(ops)?;

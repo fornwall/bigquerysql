@@ -161,7 +161,7 @@ impl Analyzer<'_> {
         };
         if working_names
             .iter()
-            .chain(&self.graph_call_captures)
+            .chain(&self.graph.call_captures)
             .any(|existing| existing.name.eq_ignore_ascii_case(&name.name))
         {
             return Ok(());
@@ -198,8 +198,8 @@ impl Analyzer<'_> {
         let id = self.new_column_id();
         let name: Arc<str> = explicit_name.map_or_else(
             || {
-                self.graph_anonymous_element_count += 1;
-                Arc::<str>::from(format!("$element{}", self.graph_anonymous_element_count))
+                self.graph.anonymous_element_count += 1;
+                Arc::<str>::from(format!("$element{}", self.graph.anonymous_element_count))
             },
             |name| Arc::<str>::from(name.name.as_str()),
         );

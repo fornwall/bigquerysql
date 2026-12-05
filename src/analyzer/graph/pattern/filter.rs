@@ -16,7 +16,8 @@ impl Analyzer<'_> {
     ) -> Scope {
         let mut scope = self.graph_scope(names);
         let blocked: Vec<_> = self
-            .graph_call_captures
+            .graph
+            .call_captures
             .iter()
             .chain(working_names)
             .filter(|previous| {
@@ -73,12 +74,12 @@ impl Analyzer<'_> {
         working_names: &[NamedColumn],
         span: Span,
     ) -> Result<(Vec<NamedColumn>, Option<r::Expr>)> {
-        let mut declared = self.graph_call_captures.clone();
+        let mut declared = self.graph.call_captures.clone();
         declared.extend(pattern_names.into_iter().rev());
         declared.extend(working_names.iter().rev().cloned());
         let (mut names, filter) = self.resolve_multiply_declared_graph_names(
             &declared,
-            self.graph_call_captures.len(),
+            self.graph.call_captures.len(),
             span,
             "GraphPattern",
         )?;

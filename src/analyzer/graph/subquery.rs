@@ -18,13 +18,15 @@ impl Analyzer<'_> {
         graph: Arc<dyn PropertyGraph>,
         resolve: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let outer = self.active_property_graph.replace(graph);
-        let outer_element_count = std::mem::take(&mut self.graph_anonymous_element_count);
-        let outer_captures = std::mem::take(&mut self.graph_call_captures);
+        let mut outer = std::mem::replace(
+            &mut self.graph,
+            super::GraphQuery {
+                property_graph: Some(graph),
+                ..super::GraphQuery::default()
+            },
+        );
         let result = resolve(self);
-        self.active_property_graph = outer;
-        self.graph_anonymous_element_count = outer_element_count;
-        self.graph_call_captures = outer_captures;
+        std::mem::swap(&mut self.graph, &mut outer);
         result
     }
 
@@ -35,7 +37,7 @@ impl Analyzer<'_> {
         if let Some(path) = explicit {
             return self.find_property_graph(path);
         }
-        self.active_property_graph.clone().ok_or_else(|| {
+        self.graph.property_graph.clone().ok_or_else(|| {
             Error::unsupported("graph-less GQL subquery outside an active property graph")
         })
     }
@@ -163,7 +165,7 @@ impl Analyzer<'_> {
                 "OPTIONAL CALL is not supported on an input with no columns defined",
             ));
         }
-        let graph = self.active_property_graph.clone().ok_or_else(|| {
+        let graph = self.graph.property_graph.clone().ok_or_else(|| {
             Error::unsupported("inline graph CALL outside an active property graph")
         })?;
 
@@ -221,7 +223,7 @@ impl Analyzer<'_> {
         let outer_correlation = self
             .correlation
             .replace(Rc::new(CorrelationScope::new(capture_scope)));
-        let outer_captures = std::mem::replace(&mut self.graph_call_captures, captures);
+        let outer_captures = std::mem::replace(&mut self.graph.call_captures, captures);
         let resolved = self.resolve_graph_operator_list(
             graph.as_ref(),
             ops,
@@ -232,7 +234,7 @@ impl Analyzer<'_> {
             },
         );
         self.correlation = outer_correlation;
-        self.graph_call_captures = outer_captures;
+        self.graph.call_captures = outer_captures;
         let resolved = resolved?;
 
         let mut names = input.names;
