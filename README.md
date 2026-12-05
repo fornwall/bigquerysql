@@ -82,7 +82,7 @@ cargo run -p bigquerysql-compliance # score both tiers against their statuses
 | `examples/` | `hello` prints trees; `stack_probe` measures stack use per phase |
 | `compliance/` | The `bigquerysql-compliance` crate and its status files |
 | `fuzz/` | `cargo-fuzz` targets and seed corpus, driven by `scripts/fuzz.sh` |
-| `scripts/` | The local gate, the BigQuery oracle, signature sweeps, and the corpus fetcher |
+| `scripts/` | The local gate, the BigQuery oracle, signature sweeps, the corpus fetcher, and the benchmark harness |
 
 ## Development
 
