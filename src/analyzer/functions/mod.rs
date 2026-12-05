@@ -1,6 +1,5 @@
 mod argument_check;
 mod argument_set;
-mod bigquery;
 pub(crate) mod builtins;
 mod collation;
 mod constraint;
@@ -10,12 +9,10 @@ mod matcher;
 pub(in crate::analyzer) mod message;
 pub(crate) mod named;
 mod product_builtins;
-mod resolved_signature;
 mod safe;
 mod signature;
 mod slot;
 
-pub(super) use bigquery::{is_bigquery_routine, is_table_valued_routine};
 pub(in crate::analyzer) use collation::{
     annotation_map_debug, array_element_collation, collation_debug, merge_collation,
     reject_sql_argument_annotations, scalar_collation_name,
@@ -32,7 +29,6 @@ pub(in crate::analyzer) use named::{
     does_not_exist_in_signature, duplicate_or_trailing_positional, misplaced_argument,
     not_found_in_signature, slot_of_declared_name,
 };
-pub(crate) use resolved_signature::matches_fixed_signature;
 pub(super) use safe::{resolver_refuses_safe_error_mode, safe_error_mode_not_supported};
 pub(in crate::analyzer) use signature::{CallInput, accepts_at_most, requires_at_least};
 pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
@@ -105,6 +101,15 @@ pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Sp
     )
 }
 
+pub(super) fn is_bigquery_routine(name: &str) -> bool {
+    BuiltinFunction::lookup_by_name_or_alias(name).is_some() || is_table_valued_routine(name)
+}
+
+pub(super) fn is_table_valued_routine(name: &str) -> bool {
+    r::BuiltinTableValuedFunction::lookup(name).is_some()
+        || name.eq_ignore_ascii_case("graph_expand")
+}
+
 pub(super) fn function_not_found(
     name: &str,
     written_name: &str,
@@ -114,7 +119,10 @@ pub(super) fn function_not_found(
     let lookup_name = ascii::lower(name);
     let suggestion = crate::analyzer::expr::suggestion::closest_function_name(
         lookup_name.as_str(),
-        bigquery::function_suggestion_names(),
+        BuiltinFunction::ALL
+            .iter()
+            .filter(|function| function.is_suggestible())
+            .map(|function| function.name()),
     );
     let mut message = format!("Function not found: {written_name}");
     if let Some(suggestion) = suggestion {
@@ -452,6 +460,39 @@ pub(super) fn resolve_operator(
 
 pub(super) fn no_operand_spans(_: usize) -> Option<Span> {
     None
+}
+
+/// Whether a call of `function` with `args` returning `result` matches one of
+/// its signatures, or `None` when a signature is not fixed enough to tell.
+pub(crate) fn matches_fixed_signature(
+    function: BuiltinFunction,
+    args: &[r::Expr],
+    result: &Type,
+) -> Option<bool> {
+    let signatures = function.signatures();
+    if signatures.is_empty() || function == BuiltinFunction::Error {
+        return None;
+    }
+    let mut matched = false;
+    for signature in signatures {
+        let slot::SlotKind::Concrete(return_type) = signature.ret.kind() else {
+            return None;
+        };
+        let mut matches = result.equals(&return_type) && args.len() == signature.params.len();
+        for (index, param) in signature.params.iter().enumerate() {
+            if param.cardinality != crate::function::ArgumentCardinality::Required
+                || param.argument_name().is_some()
+            {
+                return None;
+            }
+            let slot::SlotKind::Concrete(ty) = param.slot.kind() else {
+                return None;
+            };
+            matches &= args.get(index).is_some_and(|arg| arg.ty().equals(&ty));
+        }
+        matched |= matches;
+    }
+    Some(matched)
 }
 
 #[cfg(test)]
