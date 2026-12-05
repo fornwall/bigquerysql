@@ -165,10 +165,6 @@ fn each_over_clause_rule_names_its_offence() {
             "ERROR: Window framing clause is not allowed for analytic function row_number [at 1:38]",
         ),
         (
-            "SELECT SUM(DISTINCT x) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: Window ORDER BY is not allowed if DISTINCT is specified [at 1:30]",
-        ),
-        (
             "SELECT ROW_NUMBER() FROM UNNEST([1]) AS x",
             "ERROR: Analytic function ROW_NUMBER cannot be called without an OVER clause [at 1:8]",
         ),

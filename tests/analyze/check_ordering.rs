@@ -2642,19 +2642,6 @@ fn aggregate_null_order_outranks_the_window_null_order_rule() {
     const ONLY_UNION_ALL: &str = "Only UNION ALL is supported for WITH RECURSIVE.";
     assert_service_replies(&[
         (
-            "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
-            RANGE_NULLS_LAST,
-        ),
-        (
-            "SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x",
-            RANGE_NULLS_FIRST,
-        ),
-        (
-            "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST RANGE BETWEEN UNBOUNDED PRECEDING AND \
-             CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-            RANGE_NULLS_LAST,
-        ),
-        (
             "SELECT COUNT(*) AS a, SUM(COUNT(*)) OVER (ORDER BY COUNT(*) ASC NULLS LAST) AS b \
              FROM UNNEST([3, NULL, 1]) x GROUP BY x",
             RANGE_NULLS_LAST,

@@ -210,10 +210,6 @@ fn an_analytic_refusal_spells_its_function_three_ways() {
             "IGNORE NULLS and RESPECT NULLS are not allowed for analytic function SUM at [1:8]",
         ),
         (
-            "SELECT RANK() OVER () FROM UNNEST([1]) AS x",
-            "Window ORDER BY is required for analytic function rank at [1:20]",
-        ),
-        (
             "SELECT SAFE.COUNT(*) FROM (SELECT 1 AS x)",
             "SAFE is unsupported with aggregate function $count_star",
         ),

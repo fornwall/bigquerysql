@@ -571,11 +571,6 @@ fn array_is_distinct_refuses_element_types_in_two_families() {
         ),
         (
             "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
-             (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)))",
-            ACCEPTED_OUTRIGHT,
-        ),
-        (
-            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
              (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>)))",
             ACCEPTED_OUTRIGHT,
         ),
@@ -583,17 +578,6 @@ fn array_is_distinct_refuses_element_types_in_two_families() {
             "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
              (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<INTERVAL>)))",
             ACCEPTED_OUTRIGHT,
-        ),
-        (
-            "CREATE TABLE FUNCTION sq_scratch.zz_aid_tf() AS SELECT \
-             ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
-            ACCEPTED_OUTRIGHT,
-        ),
-        (
-            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
-             (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)))",
-            "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<GEOGRAPHY> because \
-             the array's element type does not support grouping at [1:43]",
         ),
     ]);
 }

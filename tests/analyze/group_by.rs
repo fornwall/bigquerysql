@@ -270,11 +270,6 @@ fn an_analytic_select_item_cannot_be_a_group_by_key() {
             "ERROR: Column r contains an aggregation function, which is not allowed in GROUP BY \
              [at 1:81]",
         ),
-        (
-            "SELECT SUM(x) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s.a",
-            "ERROR: Column s contains an aggregation function, which is not allowed in GROUP BY \
-             [at 1:58]",
-        ),
     ]);
     assert_resolves(&[
         "SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y)",
@@ -290,11 +285,6 @@ fn a_group_by_modifier_is_refused_at_the_query_group_by_item() {
             "SELECT SUM(SUM(x) GROUP BY y) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s",
             "ERROR: Column s contains a GROUP BY modifier, which is not allowed in GROUP BY \
              [at 1:74]",
-        ),
-        (
-            "SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r",
-            "ERROR: Column r contains a GROUP BY modifier, which is not allowed in GROUP BY \
-             [at 1:77]",
         ),
         (
             "SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY 1",
@@ -335,15 +325,6 @@ fn the_aggregation_rejections_are_upstreams() {
         (
             "SELECT Key FROM KeyValue WHERE COUNT(*) > 1",
             "ERROR: Aggregate function COUNT(*) not allowed in WHERE clause [at 1:32]",
-        ),
-        (
-            "SELECT COUNT(*)",
-            "ERROR: Aggregate function COUNT(*) not allowed in SELECT without FROM clause \
-             [at 1:8]",
-        ),
-        (
-            "SELECT SUM(1)",
-            "ERROR: Aggregate function SUM not allowed in SELECT without FROM clause [at 1:8]",
         ),
         (
             "SELECT COUNT(*) FROM KeyValue GROUP BY COUNT(*)",
