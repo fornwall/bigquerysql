@@ -213,20 +213,6 @@ impl DdlOption {
     pub(crate) fn fails_to_set_at(&self, site: OptionSite) -> bool {
         self.failed_to_set_at.contains(&site)
     }
-
-    pub(crate) fn message(&self, site: OptionSite) -> OptionMessage {
-        if self.fails_to_set_at(site) {
-            OptionMessage::FailedToSet
-        } else {
-            OptionMessage::Coerce
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OptionMessage {
-    Coerce,
-    FailedToSet,
 }
 
 pub(crate) fn lookup(site: OptionSite, name: &str) -> Option<&'static DdlOption> {
@@ -1167,28 +1153,20 @@ mod tests {
             for row in options(OptionScope::LoadDataFromFiles) {
                 assert!(lookup(OptionSite::Table, row.name).is_none());
                 assert!(lookup(OptionSite::Column, row.name).is_none());
-                assert_eq!(
-                    lookup(site, row.name).unwrap().message(site),
-                    OptionMessage::Coerce
-                );
+                assert!(!lookup(site, row.name).unwrap().fails_to_set_at(site));
             }
-            assert_eq!(
-                lookup(site, "description").unwrap().message(site),
-                OptionMessage::Coerce
-            );
+            assert!(!lookup(site, "description").unwrap().fails_to_set_at(site));
         }
         assert!(lookup(OptionSite::LoadDataFromFiles, "description").is_none());
-        assert_eq!(
+        assert!(
             lookup(OptionSite::LoadDataTable, "kms_key_name")
                 .unwrap()
-                .message(OptionSite::LoadDataTable),
-            OptionMessage::FailedToSet
+                .fails_to_set_at(OptionSite::LoadDataTable)
         );
-        assert_eq!(
-            lookup(OptionSite::LoadDataColumn, "kms_key_name")
+        assert!(
+            !lookup(OptionSite::LoadDataColumn, "kms_key_name")
                 .unwrap()
-                .message(OptionSite::LoadDataColumn),
-            OptionMessage::Coerce
+                .fails_to_set_at(OptionSite::LoadDataColumn)
         );
     }
 
@@ -1258,17 +1236,15 @@ mod tests {
 
     #[test]
     fn export_data_words_a_uri_mismatch_and_a_format_mismatch_differently() {
-        assert_eq!(
+        assert!(
             lookup(OptionSite::ExportData, "uri")
                 .unwrap()
-                .message(OptionSite::ExportData),
-            OptionMessage::FailedToSet
+                .fails_to_set_at(OptionSite::ExportData)
         );
-        assert_eq!(
-            lookup(OptionSite::ExportData, "format")
+        assert!(
+            !lookup(OptionSite::ExportData, "format")
                 .unwrap()
-                .message(OptionSite::ExportData),
-            OptionMessage::Coerce
+                .fails_to_set_at(OptionSite::ExportData)
         );
         assert!(lookup(OptionSite::ExportData, "uris").is_none());
         assert!(lookup(OptionSite::ExportData, "description").is_none());
@@ -1336,35 +1312,27 @@ mod tests {
     #[test]
     fn only_location_fails_to_set_in_the_namespace_lists() {
         for site in [OptionSite::ExternalSchema, OptionSite::UndropSchema] {
-            assert_eq!(
-                lookup(site, "location").unwrap().message(site),
-                OptionMessage::FailedToSet
-            );
+            assert!(lookup(site, "location").unwrap().fails_to_set_at(site));
         }
-        assert_eq!(
-            lookup(OptionSite::ExternalSchema, "external_source")
+        assert!(
+            !lookup(OptionSite::ExternalSchema, "external_source")
                 .unwrap()
-                .message(OptionSite::ExternalSchema),
-            OptionMessage::Coerce
+                .fails_to_set_at(OptionSite::ExternalSchema)
         );
-        assert_eq!(
-            lookup(OptionSite::Connection, "connection_type")
+        assert!(
+            !lookup(OptionSite::Connection, "connection_type")
                 .unwrap()
-                .message(OptionSite::Connection),
-            OptionMessage::Coerce
+                .fails_to_set_at(OptionSite::Connection)
         );
     }
 
     #[test]
     fn the_two_sentences_are_measured_per_pair() {
         let kms = lookup(OptionSite::Table, "kms_key_name").unwrap();
-        assert_eq!(kms.message(OptionSite::Table), OptionMessage::FailedToSet);
-        assert_eq!(kms.message(OptionSite::Column), OptionMessage::Coerce);
+        assert!(kms.fails_to_set_at(OptionSite::Table));
+        assert!(!kms.fails_to_set_at(OptionSite::Column));
         let exp = lookup(OptionSite::Table, "expiration_timestamp").unwrap();
-        assert_eq!(exp.message(OptionSite::Table), OptionMessage::Coerce);
-        assert_eq!(
-            exp.message(OptionSite::AlterTableSetOptions),
-            OptionMessage::FailedToSet
-        );
+        assert!(!exp.fails_to_set_at(OptionSite::Table));
+        assert!(exp.fails_to_set_at(OptionSite::AlterTableSetOptions));
     }
 }

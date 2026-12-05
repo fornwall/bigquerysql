@@ -4,7 +4,7 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
-use crate::product::ddl_option::{self, DdlOption, OptionMessage, OptionSite};
+use crate::product::ddl_option::{self, DdlOption, OptionSite};
 use crate::product::option_setting::failed_to_set;
 use crate::product::rejection_priority::RejectionPriority;
 use crate::product::routine_language::library_is_mistyped;
@@ -269,14 +269,15 @@ impl Analyzer<'_> {
             types::CoercionMode::ImplicitCoercion,
             Some(ast_value.span()),
             AnalysisKind::TypeMismatch,
-            &|expected, found| match option.message(site) {
-                OptionMessage::Coerce => format!(
-                    "Option {} value has type {found} which cannot be coerced to expected type \
-                     {expected}",
-                    name.name
-                ),
-                OptionMessage::FailedToSet => {
+            &|expected, found| {
+                if option.fails_to_set_at(site) {
                     expected_type_failed_to_set(expected, found, option.name)
+                } else {
+                    format!(
+                        "Option {} value has type {found} which cannot be coerced to expected \
+                         type {expected}",
+                        name.name
+                    )
                 }
             },
         )
