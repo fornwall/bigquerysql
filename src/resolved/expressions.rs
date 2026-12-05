@@ -207,6 +207,7 @@ pub enum NullOrderMode {
 /// Whether a call returns `NULL` instead of raising an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ErrorMode {
+    /// The call raises its errors.
     #[default]
     DefaultErrorMode,
     /// The call was written with the `SAFE.` prefix.
@@ -224,6 +225,7 @@ struct CallCollation {
 }
 
 impl OperationCollation {
+    /// A call with no collation, as most calls are.
     pub const fn new() -> Self {
         Self(None)
     }
