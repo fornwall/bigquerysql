@@ -1,21 +1,20 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{
-    assert_messages, assert_product_restrictions, assert_resolves, assert_service_replies,
-    assert_unpositioned_messages, err,
+    analyzed_against, assert_messages, assert_product_restrictions, assert_resolves,
+    assert_service_replies, assert_upstream_replies, err, resolved,
 };
-use bigquerysql::analyze;
 use bigquerysql::{
-    Column, SimpleTable, Type,
+    Column, SimpleCatalog, SimpleTable, Type,
     catalog::{CatalogError, Table},
 };
 use std::sync::Arc;
 
 #[test]
-fn bigquery_does_not_enforce_keys() {
+fn enforced_keys_are_refused() {
     const PRIMARY: &str = "Enforcement of primary keys is not supported";
     const FOREIGN: &str = "Enforcement of foreign keys is not supported yet";
     #[rustfmt::skip]
-    assert_unpositioned_messages(&[
+    assert_service_replies(&[
         ("CREATE TABLE t1 (a INT64, PRIMARY KEY (a))", PRIMARY),
         ("CREATE TABLE t1 (a INT64, PRIMARY KEY (a) ENFORCED)", PRIMARY),
         ("CREATE TABLE t1 (a INT64 PRIMARY KEY)", PRIMARY),
@@ -122,7 +121,10 @@ fn bigquery_does_not_enforce_keys() {
              OPTIONS actions",
         ),
     ]);
-
+    assert_messages(&[(
+        "CREATE TABLE t1 (a INT64, s STRUCT<q INT64>, PRIMARY KEY (a)) CLUSTER BY s.q",
+        "Entries in the CLUSTER BY clause must be column names",
+    )]);
     assert_resolves(&[
         "CREATE TABLE t1 (a INT64, PRIMARY KEY (a) NOT ENFORCED)",
         "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED)",
@@ -132,6 +134,10 @@ fn bigquery_does_not_enforce_keys() {
         "ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED, ADD FOREIGN KEY (x) REFERENCES t(x) NOT \
          ENFORCED",
     ]);
+}
+
+#[test]
+fn an_unenforced_keys_options_answer_in_written_order() {
     assert_messages(&[
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY (a) NOT ENFORCED) OPTIONS(description = 'x', \
@@ -179,23 +185,10 @@ fn bigquery_does_not_enforce_keys() {
             "Options are not supported for FOREIGN KEY",
         ),
     ]);
+}
 
-    assert_resolves(&[
-        "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED, \
-         FOREIGN KEY (b) REFERENCES t(x))",
-        "CREATE TABLE t1 (a INT64 REFERENCES t(x) NOT ENFORCED, b INT64, FOREIGN KEY (b) \
-         REFERENCES t(x))",
-        "ALTER TABLE t ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED, ADD PRIMARY KEY (x)",
-        "ALTER TABLE t DROP CONSTRAINT IF EXISTS c, ADD CONSTRAINT c1 FOREIGN KEY (x) REFERENCES \
-         t(x) NOT ENFORCED, ADD CONSTRAINT c2 FOREIGN KEY (label) REFERENCES t(label), ADD \
-         PRIMARY KEY (x)",
-    ]);
-    assert_eq!(
-        err("CREATE TABLE t1 (a INT64, s STRUCT<q INT64>, PRIMARY KEY (a)) CLUSTER BY s.q")
-            .message(),
-        "Entries in the CLUSTER BY clause must be column names"
-    );
-
+#[test]
+fn key_errors_found_while_resolving_are_positioned() {
     assert_service_replies(&[
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY (zznosuch))",
@@ -253,7 +246,7 @@ fn a_foreign_key_may_not_carry_a_match_mode_or_a_referential_action() {
     const ON_UPDATE: &str = "ON UPDATE is not supported for FOREIGN KEY";
     const ON_DELETE: &str = "ON DELETE is not supported for FOREIGN KEY";
     #[rustfmt::skip]
-    assert_unpositioned_messages(&[
+    assert_service_replies(&[
         (
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) MATCH FULL NOT ENFORCED)",
             MATCH,
@@ -373,15 +366,12 @@ fn a_foreign_key_may_not_carry_a_match_mode_or_a_referential_action() {
         "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) ON DELETE NO ACTION NOT \
          ENFORCED)",
     ]);
-
-    assert_eq!(
-        err(
-            "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) ON UPDATE CASCADE MATCH \
-             FULL NOT ENFORCED)"
-        )
-        .bigquery_string(),
+    // MATCH must precede the referential actions.
+    assert_service_replies(&[(
+        "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) ON UPDATE CASCADE MATCH FULL \
+         NOT ENFORCED)",
         "Syntax error: Expected \")\" or \",\" but got keyword MATCH at [1:77]",
-    );
+    )]);
 }
 
 #[test]
@@ -423,11 +413,6 @@ fn a_primary_key_may_not_be_named_or_empty() {
         (
             "ALTER TABLE t ADD PRIMARY KEY ()",
             "Enforcement of primary keys is not supported",
-        ),
-        (
-            "CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY () NOT ENFORCED, FOREIGN KEY (b) \
-             REFERENCES t(x))",
-            "Enforcement of foreign keys is not supported yet",
         ),
         (
             "ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED, ADD CONSTRAINT c2 \
@@ -491,14 +476,11 @@ fn a_primary_key_may_not_be_named_or_empty() {
          ENFORCED",
     ]);
 
-    assert_eq!(
-        err(
-            "ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED, ADD CONSTRAINT c PRIMARY KEY \
-             (label) NOT ENFORCED"
-        )
-        .bigquery_string(),
+    assert_service_replies(&[(
+        "ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED, ADD CONSTRAINT c PRIMARY KEY (label) \
+         NOT ENFORCED",
         "ALTER TABLE only supports one ADD PRIMARY KEY action at [1:49]",
-    );
+    )]);
 }
 
 #[test]
@@ -506,6 +488,12 @@ fn the_constraint_scan_stops_after_an_unenforced_foreign_key() {
     assert_resolves(&[
         "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED, \
          FOREIGN KEY (b) REFERENCES t(x))",
+        "CREATE TABLE t1 (a INT64 REFERENCES t(x) NOT ENFORCED, b INT64, FOREIGN KEY (b) \
+         REFERENCES t(x))",
+        "ALTER TABLE t ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED, ADD PRIMARY KEY (x)",
+        "ALTER TABLE t DROP CONSTRAINT IF EXISTS c, ADD CONSTRAINT c1 FOREIGN KEY (x) REFERENCES \
+         t(x) NOT ENFORCED, ADD CONSTRAINT c2 FOREIGN KEY (label) REFERENCES t(label), ADD \
+         PRIMARY KEY (x)",
         "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED, \
          FOREIGN KEY (b) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x'))",
         "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) \
@@ -525,18 +513,9 @@ fn the_constraint_scan_stops_after_an_unenforced_foreign_key() {
             "Options are not supported for FOREIGN KEY",
         ),
         (
-            "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) MATCH FULL NOT ENFORCED)",
-            "MATCH is not supported for FOREIGN KEY",
-        ),
-        (
             "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED, \
              PRIMARY KEY (b) NOT ENFORCED OPTIONS(description = 'x'))",
             "Primary key options are not supported",
-        ),
-        (
-            "CREATE TABLE t1 (a INT64 OPTIONS(kms_key_name = 'x'), b INT64, PRIMARY KEY (b) NOT \
-             ENFORCED)",
-            "Unsupported option 'kms_key_name' in OPTIONS for field a",
         ),
         (
             "ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED, ADD FOREIGN KEY (x) REFERENCES t(x) \
@@ -548,6 +527,8 @@ fn the_constraint_scan_stops_after_an_unenforced_foreign_key() {
 
 #[test]
 fn a_foreign_key_must_reference_exactly_the_primary_key() {
+    const COUNT: &str = "Foreign Key constraint references 1 column, but the referenced table \
+                         sq_scratch.pk_t has 2 primary keys";
     assert_resolves(&[
         "CREATE TABLE t1 (a INT64, b STRING, FOREIGN KEY (a, b) REFERENCES `sq_scratch.pk_t`(id, \
          sub) NOT ENFORCED)",
@@ -560,12 +541,11 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
         "ALTER TABLE t ADD FOREIGN KEY (x, label) REFERENCES `sq_scratch.pk_t`(id, sub) NOT \
          ENFORCED",
     ]);
-    assert_unpositioned_messages(&[
+    assert_service_replies(&[
         (
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_t`(id) NOT \
              ENFORCED)",
-            "Foreign Key constraint references 1 column, but the referenced table \
-             sq_scratch.pk_t has 2 primary keys",
+            COUNT,
         ),
         (
             "CREATE TABLE t1 (a INT64, b STRING, c INT64, FOREIGN KEY (a, b, c) REFERENCES \
@@ -629,19 +609,16 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
         ),
         (
             "CREATE TABLE t1 (a INT64 REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED)",
-            "Foreign Key constraint references 1 column, but the referenced table \
-             sq_scratch.pk_t has 2 primary keys",
+            COUNT,
         ),
         (
             "CREATE OR REPLACE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES \
              `sq_scratch.pk_t`(id) NOT ENFORCED)",
-            "Foreign Key constraint references 1 column, but the referenced table \
-             sq_scratch.pk_t has 2 primary keys",
+            COUNT,
         ),
         (
             "ALTER TABLE t ADD FOREIGN KEY (x) REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED",
-            "Foreign Key constraint references 1 column, but the referenced table \
-             sq_scratch.pk_t has 2 primary keys",
+            COUNT,
         ),
         (
             "ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES `sq_scratch.pk_t`(id) NOT \
@@ -653,8 +630,7 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
             "CREATE TABLE t1 (a INT64, b INT64, c INT64, FOREIGN KEY (a) REFERENCES \
              `sq_scratch.pk_t`(id) NOT ENFORCED, FOREIGN KEY (b, c) REFERENCES \
              `sq_scratch.pk_t`(other, id) NOT ENFORCED)",
-            "Foreign Key constraint references 1 column, but the referenced table \
-             sq_scratch.pk_t has 2 primary keys",
+            COUNT,
         ),
         (
             "CREATE TABLE t1 (a INT64, b INT64, c INT64, FOREIGN KEY (b, c) REFERENCES \
@@ -666,32 +642,44 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
         (
             "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_t`(id) \
              NOT ENFORCED, FOREIGN KEY (b) REFERENCES t(x))",
-            "Foreign Key constraint references 1 column, but the referenced table \
-             sq_scratch.pk_t has 2 primary keys",
+            COUNT,
         ),
-    ]);
-    const COUNT: &str = "Foreign Key constraint references 1 column, but the referenced table \
-                         sq_scratch.pk_t has 2 primary keys";
-    for sql in [
-        "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (b) REFERENCES `sq_scratch.pk_t`(id) NOT \
-         ENFORCED) OPTIONS(description = 'x', description = 'y')",
-        "CREATE TABLE t1 (a INT64 OPTIONS(kms_key_name = 'x'), b INT64, FOREIGN KEY (b) \
-         REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED)",
-        "CREATE TABLE t1 (x INT64, y INT64, b INT64, FOREIGN KEY (b) REFERENCES \
-         `sq_scratch.pk_t`(id) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, \
-         1 AS b FROM UNNEST([1,2]) AS n",
-        "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (b) REFERENCES `sq_scratch.pk_t`(id) NOT \
-         ENFORCED) CLUSTER BY a, a",
-        "CREATE TABLE t1 (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) \
-         REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED) CLUSTER BY a, b, c, d, e",
-        "CREATE TABLE t1 (a INT64, b STRING, PRIMARY KEY () NOT ENFORCED, FOREIGN KEY (a) \
-         REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED)",
-        "ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED, ADD FOREIGN KEY (x) \
-         REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED",
-    ] {
-        assert_eq!(err(sql).message(), COUNT, "for `{sql}`");
-    }
-    assert_messages(&[
+        (
+            "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (b) REFERENCES `sq_scratch.pk_t`(id) NOT \
+             ENFORCED) OPTIONS(description = 'x', description = 'y')",
+            COUNT,
+        ),
+        (
+            "CREATE TABLE t1 (a INT64 OPTIONS(kms_key_name = 'x'), b INT64, FOREIGN KEY (b) \
+             REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED)",
+            COUNT,
+        ),
+        (
+            "CREATE TABLE t1 (x INT64, y INT64, b INT64, FOREIGN KEY (b) REFERENCES \
+             `sq_scratch.pk_t`(id) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, \
+             1 AS b FROM UNNEST([1,2]) AS n",
+            COUNT,
+        ),
+        (
+            "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (b) REFERENCES `sq_scratch.pk_t`(id) NOT \
+             ENFORCED) CLUSTER BY a, a",
+            COUNT,
+        ),
+        (
+            "CREATE TABLE t1 (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) \
+             REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED) CLUSTER BY a, b, c, d, e",
+            COUNT,
+        ),
+        (
+            "CREATE TABLE t1 (a INT64, b STRING, PRIMARY KEY () NOT ENFORCED, FOREIGN KEY (a) \
+             REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED)",
+            COUNT,
+        ),
+        (
+            "ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED, ADD FOREIGN KEY (x) \
+             REFERENCES `sq_scratch.pk_t`(id) NOT ENFORCED",
+            COUNT,
+        ),
         (
             "CREATE TABLE t1 (a ARRAY<INT64>, b INT64, FOREIGN KEY (b) REFERENCES \
              `sq_scratch.pk_t`(id) NOT ENFORCED) CLUSTER BY a",
@@ -733,8 +721,6 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
             "ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | \
              PRIMARY KEY} actions",
         ),
-    ]);
-    assert_messages(&[
         (
             "CREATE TABLE t1 (a INT64, b STRING, c INT64, FOREIGN KEY (a, b) REFERENCES \
              `sq_scratch.pk_t`(id, sub) MATCH FULL NOT ENFORCED, FOREIGN KEY (c) REFERENCES \
@@ -759,8 +745,6 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
              `sq_scratch.pk_t`(id, sub) ON UPDATE CASCADE NOT ENFORCED)",
             COUNT,
         ),
-    ]);
-    assert_messages(&[
         (
             "CREATE TABLE t1 (a INT64, b STRING, FOREIGN KEY (a, b) REFERENCES \
              `sq_scratch.pk_t`(id, sub) NOT ENFORCED, FOREIGN KEY (a) REFERENCES t(x))",
@@ -830,7 +814,6 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
         ),
     ]);
     assert_resolves(&[
-        "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED)",
         "CREATE TABLE t1 (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) \
          REFERENCES t(x) NOT ENFORCED) CLUSTER BY a, b, c, d, e",
     ]);
@@ -900,16 +883,15 @@ fn a_primary_key_breaking_the_contract_stands_the_rule_down() {
             columns: vec![Column::new("k", Type::Int64), Column::new("j", Type::Int64)],
             key,
         })));
-        for sql in [
+        analyzed_against(
+            &catalog,
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES odd(k) NOT ENFORCED)",
+        );
+        analyzed_against(
+            &catalog,
             "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a, b) REFERENCES odd(k, j) NOT \
              ENFORCED)",
-        ] {
-            assert!(
-                analyze(sql, &catalog).is_ok(),
-                "should stand down and resolve: `{sql}`"
-            );
-        }
+        );
     }
 }
 
@@ -932,7 +914,7 @@ fn a_simple_table_may_not_state_a_primary_key_naming_a_column_twice() {
 }
 
 #[test]
-fn a_partitioning_column_is_refused_before_the_foreign_keys_match_mode_is() {
+fn a_partitioning_column_answers_before_a_match_mode() {
     assert!(
         err(
             "CREATE TABLE t1 (a INT64, b STRING, PRIMARY KEY (A) NOT ENFORCED, FOREIGN KEY (a, \
@@ -940,9 +922,85 @@ fn a_partitioning_column_is_refused_before_the_foreign_keys_match_mode_is() {
              PARTITION BY a"
         )
         .message()
-        .starts_with("PARTITION BY expression must be _PARTITIONDATE"),
-        "match_mode=FULL, update_action=CASCADE and an INT64 partitioning column all resolve, \
-         so which refusal the statement gets is an ordering claim: the partitioning column is \
-         answered first, and `MATCH is not supported for FOREIGN KEY` never reached",
+        .starts_with("PARTITION BY expression must be _PARTITIONDATE")
     );
+}
+
+#[test]
+fn create_table_resolves_its_keys() {
+    assert!(
+        resolved(
+            "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES KeyValue (Key) NOT ENFORCED)"
+        )
+        .contains(
+            "foreign_key: [a] REFERENCES KeyValue [0] MATCH SIMPLE ON UPDATE NO_ACTION ON \
+             DELETE NO_ACTION NOT ENFORCED"
+        )
+    );
+    assert!(
+        resolved("CREATE TABLE t1 (x INT64, PRIMARY KEY(x) NOT ENFORCED)")
+            .contains("primary_key: [x] NOT ENFORCED")
+    );
+}
+
+#[test]
+fn a_foreign_key_column_type_must_support_equality() {
+    assert_upstream_replies(&[
+        (
+            "CREATE TABLE tt (x GEOGRAPHY, FOREIGN KEY (x) REFERENCES GeographyTable (geo1))",
+            "ERROR: The type of the referencing column x does not support equality ('=') and \
+             therefore is not compatible with foreign keys [at 1:44]",
+        ),
+        (
+            "CREATE TABLE tt (x GEOGRAPHY REFERENCES GeographyTable (geo1))",
+            "ERROR: The type of the referencing column x does not support equality ('=') and \
+             therefore is not compatible with foreign keys [at 1:18]",
+        ),
+        (
+            "CREATE TABLE tt (x JSON, FOREIGN KEY (x) REFERENCES JSONTable (json_col))",
+            "ERROR: The type of the referencing column x does not support equality ('=') and \
+             therefore is not compatible with foreign keys [at 1:39]",
+        ),
+        (
+            "CREATE TABLE tt (x STRING, FOREIGN KEY (x) REFERENCES KeyValue (Key))",
+            "ERROR: Referenced column Key from KeyValue is not compatible with the referencing \
+             column x [at 1:65]",
+        ),
+    ]);
+    assert!(
+        resolved(
+            "CREATE TABLE tt (x FLOAT64, FOREIGN KEY (x) REFERENCES KeyValue (Key) NOT ENFORCED)"
+        )
+        .contains("foreign_key: [x] REFERENCES KeyValue [0]")
+    );
+    // INT64 and UINT64 compare without a common supertype.
+    let narrow = SimpleCatalog::new().with_table(SimpleTable::new(
+        "narrow",
+        vec![Column::new("u64", Type::Uint64)],
+    ));
+    let dump = analyzed_against(
+        &narrow,
+        "CREATE TABLE tt (x INT64, FOREIGN KEY (x) REFERENCES narrow (u64) NOT ENFORCED)",
+    )
+    .debug_string();
+    assert!(
+        dump.contains("foreign_key: [x] REFERENCES narrow [0]"),
+        "{dump}"
+    );
+}
+
+#[test]
+fn a_ctas_key_needs_explicit_column_definitions() {
+    assert_upstream_replies(&[
+        (
+            "CREATE TABLE tt (PRIMARY KEY (x)) AS SELECT 1 AS x",
+            "ERROR: Primary key definition is only allowed with explicit column definitions in \
+             CREATE TABLE AS SELECT [at 1:1]",
+        ),
+        (
+            "CREATE TABLE tt (FOREIGN KEY (x) REFERENCES KeyValue (Key)) AS SELECT 1 AS x",
+            "ERROR: Foreign key definition is only allowed with explicit column definitions in \
+             CREATE TABLE AS SELECT [at 1:1]",
+        ),
+    ]);
 }

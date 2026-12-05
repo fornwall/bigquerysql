@@ -3,7 +3,10 @@
 //! ARRAY, the MAX type parameter, OPTIONS on an ARRAY element, column OPTIONS (names and values
 //! in written order), then COLLATE; a field is judged before its own subfields.
 
-use super::{assert_diverging_replies, assert_replies_against, assert_service_replies, catalog};
+use super::{
+    assert_diverging_replies, assert_replies_against, assert_service_replies,
+    assert_upstream_replies, catalog, resolved,
+};
 use bigquerysql::Error;
 
 #[test]
@@ -406,4 +409,22 @@ fn a_refusal_behind_an_unevaluated_option_value_is_unsupported() {
         ],
         Error::bigquery_string,
     );
+}
+
+#[test]
+fn a_bare_identifier_option_value_is_a_string_literal() {
+    assert!(
+        resolved("CREATE TABLE tt (x INT64 OPTIONS(description = abc))")
+            .contains("description := Literal(String(\"abc\")) [STRING]")
+    );
+    assert_upstream_replies(&[
+        (
+            "CREATE TABLE tt (x INT64) OPTIONS (description = (abc))",
+            "ERROR: Unrecognized name: abc [at 1:51]",
+        ),
+        (
+            "CREATE TABLE tt (x INT64) OPTIONS (description = abc.def)",
+            "ERROR: Unrecognized name: abc [at 1:50]",
+        ),
+    ]);
 }
