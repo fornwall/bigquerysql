@@ -478,29 +478,7 @@ impl ParameterDeclaration {
 
 impl Expr {
     pub fn user_defined_function(&self) -> Option<&std::sync::Arc<dyn crate::UserDefinedFunction>> {
-        let function = match self {
-            Expr::FunctionCall { function, .. } => function,
-            Expr::AggregateFunctionCall(call) => &call.function,
-            Expr::AnalyticFunctionCall(call) => &call.function,
-            Expr::Literal { .. }
-            | Expr::ColumnRef { .. }
-            | Expr::CatalogColumnRef { .. }
-            | Expr::ArgumentRef { .. }
-            | Expr::Parameter { .. }
-            | Expr::Constant { .. }
-            | Expr::SystemVariable { .. }
-            | Expr::Cast { .. }
-            | Expr::MakeStruct { .. }
-            | Expr::MakeProto { .. }
-            | Expr::GetStructField { .. }
-            | Expr::GetProtoField { .. }
-            | Expr::GetJsonField { .. }
-            | Expr::ArrayAggregate(_)
-            | Expr::SubqueryExpr(_)
-            | Expr::WithExpr(_)
-            | Expr::GraphGetElementProperty(_) => return None,
-        };
-        match function {
+        match self.call()?.0 {
             crate::Function::UserDefined(function) => Some(function),
             crate::Function::Builtin(_) => None,
         }
@@ -636,10 +614,18 @@ impl Expr {
     }
 
     pub fn signature(&self) -> Option<&CallSignature> {
+        Some(self.call()?.1)
+    }
+
+    fn call(&self) -> Option<(&crate::Function, &CallSignature)> {
         match self {
-            Expr::FunctionCall { signature, .. } => Some(signature),
-            Expr::AggregateFunctionCall(call) => Some(&call.signature),
-            Expr::AnalyticFunctionCall(call) => Some(&call.signature),
+            Expr::FunctionCall {
+                function,
+                signature,
+                ..
+            } => Some((function, signature)),
+            Expr::AggregateFunctionCall(call) => Some((&call.function, &call.signature)),
+            Expr::AnalyticFunctionCall(call) => Some((&call.function, &call.signature)),
             Expr::Literal { .. }
             | Expr::ColumnRef { .. }
             | Expr::CatalogColumnRef { .. }
