@@ -190,8 +190,7 @@ struct Analyzer<'a> {
     src: &'a str,
     analyze_options: &'a AnalyzeOptions,
     column_ids: ColumnIds,
-    next_subquery_id: usize,
-    next_unnest_id: usize,
+    generated_aliases: GeneratedAliases,
     recorded_column_access: prune::ColumnIdSet,
     with_clauses: WithClauses,
     recursion: Recursion,
@@ -213,11 +212,8 @@ struct Analyzer<'a> {
     resolving_query_snapshot: bool,
     resolving_request_option: bool,
     history_timestamps: r::HistoryBoundsEvaluation,
-    script_expression: bool,
-    script_function_refusal: Option<Error>,
-    reads_stored_body: bool,
-    with_recursive_placed_before_resolution: bool,
-    resolves_measure_aggregate: bool,
+    function_name_refusals: FunctionNameRefusals,
+    facts: StatementFacts,
     defers_body: bool,
     privacy_policy: privacy::PrivacyPolicyReads,
     analytic: AnalyticState,
@@ -264,8 +260,7 @@ impl<'a> Analyzer<'a> {
             src,
             analyze_options,
             column_ids: ColumnIds(1),
-            next_subquery_id: 1,
-            next_unnest_id: 1,
+            generated_aliases: GeneratedAliases::default(),
             recorded_column_access: prune::ColumnIdSet::default(),
             with_clauses: WithClauses::default(),
             recursion: Recursion {
@@ -290,11 +285,8 @@ impl<'a> Analyzer<'a> {
             resolving_query_snapshot: false,
             resolving_request_option: false,
             history_timestamps: r::HistoryBoundsEvaluation::Unmeasured,
-            script_expression: false,
-            script_function_refusal: None,
-            reads_stored_body: false,
-            with_recursive_placed_before_resolution: false,
-            resolves_measure_aggregate: false,
+            function_name_refusals: FunctionNameRefusals::Immediate,
+            facts: StatementFacts::default(),
             defers_body: false,
             privacy_policy: privacy::PrivacyPolicyReads::default(),
             analytic: AnalyticState::default(),
@@ -609,15 +601,55 @@ impl Analyzer<'_> {
     }
 
     fn new_subquery_producer(&mut self) -> String {
-        let id = self.next_subquery_id;
-        self.next_subquery_id += 1;
-        format!("$subquery{id}")
+        self.generated_aliases.subqueries += 1;
+        format!("$subquery{}", self.generated_aliases.subqueries)
     }
 
     fn new_unnest_alias(&mut self) -> String {
-        let id = self.next_unnest_id;
-        self.next_unnest_id += 1;
-        format!("$unnest{id}")
+        self.generated_aliases.unnests += 1;
+        format!("$unnest{}", self.generated_aliases.unnests)
+    }
+}
+
+/// How many `$subquery` producers and `$unnest` aliases a statement has named.
+#[derive(Default)]
+struct GeneratedAliases {
+    subqueries: usize,
+    unnests: usize,
+}
+
+/// What resolution learns about a statement that post-resolver rules read.
+#[derive(Default)]
+struct StatementFacts {
+    reads_stored_body: bool,
+    with_recursive_placed_before_resolution: bool,
+    resolves_measure_aggregate: bool,
+}
+
+/// When a builtin refused by its name is reported.
+enum FunctionNameRefusals {
+    Immediate,
+    /// Held, the first one kept, until a script expression is known not to
+    /// fold to a constant.
+    Deferred(Option<Error>),
+}
+
+impl FunctionNameRefusals {
+    fn refuse(&mut self, refusal: Error) -> Result<()> {
+        match self {
+            FunctionNameRefusals::Immediate => Err(refusal),
+            FunctionNameRefusals::Deferred(held) => {
+                held.get_or_insert(refusal);
+                Ok(())
+            }
+        }
+    }
+
+    fn take(&mut self) -> Option<Error> {
+        match self {
+            FunctionNameRefusals::Immediate => None,
+            FunctionNameRefusals::Deferred(held) => held.take(),
+        }
     }
 }
 

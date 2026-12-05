@@ -115,9 +115,9 @@ pub(super) fn finish_analysis(
         .finish(analyze_options.query_parameters())
         .map_err(|e| e.with_source(src))?;
     let reads = post_resolver::StatementReads {
-        stored_body_catalog: analyzer.reads_stored_body.then_some(analyzer.catalog),
-        with_recursive_placed: analyzer.with_recursive_placed_before_resolution,
-        resolves_measure_aggregate: analyzer.resolves_measure_aggregate,
+        stored_body_catalog: analyzer.facts.reads_stored_body.then_some(analyzer.catalog),
+        with_recursive_placed: analyzer.facts.with_recursive_placed_before_resolution,
+        resolves_measure_aggregate: analyzer.facts.resolves_measure_aggregate,
         stored_bodies: analyze_options.stored_bodies(),
     };
     post_resolver::validate(
@@ -152,7 +152,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         analyzer.src,
         analyzer.analyze_options.temporary_table_holder(),
     );
-    analyzer.with_recursive_placed_before_resolution = true;
+    analyzer.facts.with_recursive_placed_before_resolution = true;
     let held_until_tables_resolve = match placement {
         Ok(()) => None,
         Err(refusal) if all_named_tables_found(analyzer, stmt) => return Err(refusal),

@@ -18,7 +18,9 @@ pub(crate) fn analyze_expression(
 ) -> Result<ExpressionAnalysis> {
     let mut analyzer = super::Analyzer::new(catalog, src, options);
     analyzer.prefetch.root = Some(ast::visit::Node::Expr(expr));
-    analyzer.script_expression = context == ExpressionContext::Script;
+    if context == ExpressionContext::Script {
+        analyzer.function_name_refusals = super::FunctionNameRefusals::Deferred(None);
+    }
     analyzer.expr_context = super::ExprContext::clause(match context {
         ExpressionContext::Standalone => "standalone expression",
         ExpressionContext::Script => "SELECT without FROM clause",
@@ -40,13 +42,13 @@ pub(crate) fn analyze_expression(
         })
         .map_err(|error| {
             analyzer
-                .script_function_refusal
+                .function_name_refusals
                 .take()
                 .unwrap_or(error)
                 .with_source(src)
         })?;
     let folded_script = context == ExpressionContext::Script && fold(&resolved);
-    if !folded_script && let Some(error) = analyzer.script_function_refusal.take() {
+    if !folded_script && let Some(error) = analyzer.function_name_refusals.take() {
         return Err(error.with_source(src));
     }
     let column = analyzer.new_column_for_expr("$query", "$col1", &resolved);

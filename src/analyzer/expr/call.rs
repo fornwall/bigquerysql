@@ -515,7 +515,7 @@ impl Analyzer<'_> {
             }
         };
         if let Some(function) = &user_defined {
-            self.reads_stored_body = true;
+            self.facts.reads_stored_body = true;
             self.catalog
                 .read_stored_body(crate::catalog::StoredBodyRead::CalledFunction(&**function))?;
         }
@@ -555,10 +555,7 @@ impl Analyzer<'_> {
             .builtin
             .and_then(crate::product::unimplemented_function::refused_at_the_function_name)
         {
-            if !self.script_expression {
-                return Err(refusal);
-            }
-            self.script_function_refusal.get_or_insert(refusal);
+            self.function_name_refusals.refuse(refusal)?;
         }
         if let Some(n) = found.single {
             self.reject_chained_grouping(base, n, scope, call.span)?;
