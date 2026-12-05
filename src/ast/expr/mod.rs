@@ -20,7 +20,6 @@ use super::dump::{Dump, Dumper};
 use super::{Alias, Hint, Identifier, PathExpression, Query};
 use crate::error::Span;
 use crate::spine::{Spine, SpineNode};
-use spine::{spine_head_pattern, spine_head_variant_pattern};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Expr {
@@ -377,7 +376,19 @@ impl Dump for Expr {
             }
             Expr::Path(p) => p.dump(d),
             Expr::Parenthesized { inner, .. } => inner.dump(d),
-            spine_head_pattern!() => {
+            Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::BitwiseShift { .. }
+            | Expr::GraphIsLabeled { .. }
+            | Expr::ArrayElement { .. }
+            | Expr::CastOperator { .. }
+            | Expr::DotIdentifier { .. }
+            | Expr::DotGeneralizedField { .. }
+            | Expr::BracedConstructorExtendedExpr { .. }
+            | Expr::FunctionCall {
+                chained_base: Some(_),
+                ..
+            } => {
                 d.spine(
                     self,
                     Expr::spine_next,

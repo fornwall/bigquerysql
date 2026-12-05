@@ -2,7 +2,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 
 use super::Expr;
-use crate::spine::{Holes, Spine, SpineHash, SpineNode};
+use crate::spine::{Holes, Spine, SpineHash, SpineNode, spine_variants};
 
 impl Drop for Expr {
     fn drop(&mut self) {
@@ -14,143 +14,19 @@ impl Drop for Expr {
     }
 }
 
-macro_rules! spine_head_variant_pattern {
-    ($variant:ident,) => { Expr::$variant { .. } };
-    ($variant:ident, $field:ident : spine_opt, $($rest:tt)*) => {
-        Expr::$variant { $field: Some(_), .. }
-    };
-    ($variant:ident, $field:ident : $slot:ident, $($rest:tt)*) => {
-        spine_head_variant_pattern!($variant, $($rest)*)
-    };
-}
-
-pub(crate) use spine_head_variant_pattern;
-
-macro_rules! spine_variants {
-    (
-        chaining {
-            $( $variant:ident { $( $field:ident : $slot:ident ),* $(,)? } ),* $(,)?
-        }
-        terminal {
-            $( $leaf:ident : $leaf_shape:ident $( {
-                $( $leaf_field:ident ),* $(,)?
-            } )? ),* $(,)?
-        }
-    ) => {
-        impl SpineNode for Expr {
-            #[expect(unused_variables)]
-            fn spine_child(&self) -> Option<&Expr> {
-                match self {
-                    $(
-                        Expr::$variant { $($field),* } => {
-                            Option::<&Expr>::None
-                                $( .or($crate::spine::spine_slot!(link $field, $slot)) )*
-                        }
-                    )*
-                    $(
-                        spine_variants!(@terminal_pattern
-                            $leaf, $leaf_shape $( { $($leaf_field),* } )?
-                        ) => None,
-                    )*
-                }
-            }
-
-            #[expect(unused_variables)]
-            fn clone_with_spine_child(&self, child: Expr) -> Expr {
-                match self {
-                    $(
-                        Expr::$variant { $($field),* } => Expr::$variant {
-                            $( $field: $crate::spine::spine_slot!(
-                                rebuild $field, child, $slot, Spine
-                            ), )*
-                        },
-                    )*
-                    _ => unreachable!("only the ten spine variants have a spine child"),
-                }
-            }
-
-            #[expect(unused_variables)]
-            fn eq_without_spine_child(&self, other: &Expr) -> bool {
-                match self {
-                    $(
-                        Expr::$variant { $($field),* } => {
-                            let shell = ( $( $crate::spine::spine_slot!(shell $field, $slot), )* );
-                            match other {
-                                Expr::$variant { $($field),* } => {
-                                    shell
-                                        == ($( $crate::spine::spine_slot!(shell $field, $slot), )*)
-                                }
-                                _ => false,
-                            }
-                        }
-                    )*
-                    _ => false,
-                }
-            }
-
-            #[expect(unused_variables)]
-            fn fmt_spine_shell<'a>(
-                &'a self,
-                f: &mut fmt::Formatter<'_>,
-                h: &Holes<'a>,
-            ) -> fmt::Result {
-                match self {
-                    $(
-                        Expr::$variant { $($field),* } => f
-                            .debug_struct(stringify!($variant))
-                            $( .field(
-                                stringify!($field),
-                                $crate::spine::spine_slot!(debug $field, h, $slot),
-                            ) )*
-                            .finish(),
-                    )*
-                    _ => unreachable!("only the ten spine variants have a spine child"),
-                }
-            }
-        }
-
-        impl SpineHash for Expr {
-            #[expect(unused_variables)]
-            fn hash_without_spine_child<H: Hasher>(&self, state: &mut H) {
-                std::mem::discriminant(self).hash(state);
-                match self {
-                    $(
-                        Expr::$variant { $($field),* } => {
-                            $( $crate::spine::spine_slot!(hash $field, state, $slot); )*
-                        }
-                    )*
-                    _ => unreachable!("only the ten spine variants have a spine child"),
-                }
-            }
-        }
-
-        macro_rules! spine_head_pattern {
-            () => {
-                $( spine_head_variant_pattern!($variant, $($field : $slot,)*) )|*
-            };
-        }
-
-        pub(crate) use spine_head_pattern;
-    };
-
-    (@terminal_pattern $leaf:ident, tuple) => { Expr::$leaf(_) };
-    (@terminal_pattern $leaf:ident, record { $( $field:ident ),* }) => {
-        Expr::$leaf { $( $field: _, )* }
-    };
-}
-
 spine_variants! {
+    enum Expr, wrapper Spine, hashed,
     chaining {
-        Unary { op: copy, operand: spine, span: copy },
-        Binary { op: copy, left: spine, right: clone, span: copy },
-        BitwiseShift { op: copy, left: spine, right: clone, shift_loc: copy, span: copy },
-        GraphIsLabeled { expr: spine, is_not: copy, label: clone, span: copy },
-        ArrayElement { array: spine, position: clone, bracket_loc: copy, span: copy },
-        CastOperator { operand: spine, type_name: clone, is_safe: copy, span: copy },
-        DotIdentifier { expr: spine, name: clone, span: copy },
-        DotGeneralizedField { expr: spine, path: clone, span: copy },
-        BracedConstructorExtendedExpr { expr: spine, ctor: clone, span: copy },
-        FunctionCall {
+        Unary: record { op: copy, operand: spine, span: copy },
+        Binary: record { op: copy, left: spine, right: clone, span: copy },
+        BitwiseShift: record { op: copy, left: spine, right: clone, shift_loc: copy, span: copy },
+        GraphIsLabeled: record { expr: spine, is_not: copy, label: clone, span: copy },
+        ArrayElement: record { array: spine, position: clone, bracket_loc: copy, span: copy },
+        CastOperator: record { operand: spine, type_name: clone, is_safe: copy, span: copy },
+        DotIdentifier: record { expr: spine, name: clone, span: copy },
+        DotGeneralizedField: record { expr: spine, path: clone, span: copy },
+        BracedConstructorExtendedExpr: record { expr: spine, ctor: clone, span: copy },
+        FunctionCall: record {
             name: clone,
             chained_base: spine_opt,
             args: clone,

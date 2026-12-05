@@ -341,27 +341,26 @@ impl<F: Fn(&mut fmt::Formatter<'_>) -> fmt::Result> fmt::Debug for HeldShell<F> 
     }
 }
 
-macro_rules! held_spine_variants {
+macro_rules! spine_variants {
     (enum $enum:ident, wrapper $wrapper:ident, hashed, $($rest:tt)*) => {
-        held_spine_variants!(@node $enum, $wrapper, $($rest)*);
-        held_spine_variants!(@hash $enum, $($rest)*);
+        spine_variants!(@node $enum, $wrapper, $($rest)*);
+        spine_variants!(@hash $enum, $($rest)*);
     };
 
     (enum $enum:ident, wrapper $wrapper:ident, $($rest:tt)*) => {
-        held_spine_variants!(@node $enum, $wrapper, $($rest)*);
+        spine_variants!(@node $enum, $wrapper, $($rest)*);
     };
 
     (
         @node $enum:ident, $wrapper:ident,
         chaining {
-            $( $variant:ident : $held:ident $struct:ident {
+            $( $variant:ident : $held:ident $($struct:ident)? {
                 $( $field:ident : $slot:ident ),* $(,)?
             } ),* $(,)?
         }
         terminal {
-            $( $leaf:ident : $leaf_storage:ident $( ( $leaf_value:ident ) )? $( $leaf_struct:ident {
-                $( $leaf_field:ident ),* $(,)?
-            } )? ),* $(,)?
+            $( $leaf:ident : $leaf_storage:ident $( ( $leaf_value:ident ) )? $( $leaf_struct:ident )?
+                $( { $( $leaf_field:ident ),* $(,)? } )? ),* $(,)?
         }
     ) => {
         impl SpineNode for $enum {
@@ -369,21 +368,21 @@ macro_rules! held_spine_variants {
             fn spine_child(&self) -> Option<&$enum> {
                 match self {
                     $(
-                        $enum::$variant(held) => {
-                            let $struct { $($field),* } =
-                                held_spine_variants!(@borrow $held, held);
+                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
+                            { $($field),* }) => {
+                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
                             Option::<&$enum>::None
                                 $( .or($crate::spine::spine_slot!(link $field, $slot)) )*
                         }
                     )*
                     $(
-                        held_spine_variants!(@terminal_pattern
-                            $enum, $leaf, $leaf_storage $(, $leaf_value)?
-                            $(, $leaf_struct { $($leaf_field),* })?
+                        spine_variants!(@terminal_pattern
+                            $enum, $leaf, $leaf_storage $(, $leaf_value)? $(, $leaf_struct)?
+                            $(, { $($leaf_field),* })?
                         ) => {
-                            held_spine_variants!(@terminal_fields
-                                $leaf_storage $(, $leaf_value)?
-                                $(, $leaf_struct { $($leaf_field),* })?
+                            spine_variants!(@terminal_fields
+                                $leaf_storage $(, $leaf_value)? $(, $leaf_struct)?
+                                $(, { $($leaf_field),* })?
                             );
                             None
                         }
@@ -395,17 +394,17 @@ macro_rules! held_spine_variants {
             fn clone_with_spine_child(&self, child: $enum) -> $enum {
                 match self {
                     $(
-                        $enum::$variant(held) => {
-                            let $struct { $($field),* } =
-                                held_spine_variants!(@borrow $held, held);
-                            $enum::$variant(held_spine_variants!(@rewrap $held, $struct {
+                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
+                            { $($field),* }) => {
+                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
+                            spine_variants!(@build $enum, $variant, $held $(, $struct)?, {
                                 $( $field: $crate::spine::spine_slot!(rebuild
                                     $field, child, $slot, $wrapper
                                 ), )*
-                            }))
+                            })
                         }
                     )*
-                    _ => held_spine_variants!(@not_a_chain_head $enum),
+                    _ => spine_variants!(@not_a_chain_head $enum),
                 }
             }
 
@@ -413,14 +412,15 @@ macro_rules! held_spine_variants {
             fn eq_without_spine_child(&self, other: &$enum) -> bool {
                 match self {
                     $(
-                        $enum::$variant(held) => {
-                            let $struct { $($field),* } =
-                                held_spine_variants!(@borrow $held, held);
+                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
+                            { $($field),* }) => {
+                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
                             let shell = ( $( $crate::spine::spine_slot!(shell $field, $slot), )* );
                             match other {
-                                $enum::$variant(held) => {
-                                    let $struct { $($field),* } =
-                                        held_spine_variants!(@borrow $held, held);
+                                spine_variants!(@pattern $enum, $variant, $held, held
+                                    $(, $struct)?, { $($field),* }) => {
+                                    spine_variants!(@bind $held, held $(, $struct)?,
+                                        { $($field),* });
                                     shell
                                         == ($( $crate::spine::spine_slot!(shell $field, $slot), )*)
                                 }
@@ -440,24 +440,18 @@ macro_rules! held_spine_variants {
             ) -> fmt::Result {
                 match self {
                     $(
-                        $enum::$variant(held) => {
-                            let $struct { $($field),* } =
-                                held_spine_variants!(@borrow $held, held);
-                            f.debug_tuple(stringify!($variant))
-                                .field(&$crate::spine::HeldShell(
-                                    |f: &mut fmt::Formatter<'_>| {
-                                        f.debug_struct(stringify!($struct))
-                                            $( .field(
-                                                stringify!($field),
-                                                $crate::spine::spine_slot!(debug $field, h, $slot),
-                                            ) )*
-                                            .finish()
-                                    },
-                                ))
-                                .finish()
+                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
+                            { $($field),* }) => {
+                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
+                            spine_variants!(@fmt_shell f, $variant, $held $(, $struct)?, [
+                                $( .field(
+                                    stringify!($field),
+                                    $crate::spine::spine_slot!(debug $field, h, $slot),
+                                ) )*
+                            ])
                         }
                     )*
-                    _ => held_spine_variants!(@not_a_chain_head $enum),
+                    _ => spine_variants!(@not_a_chain_head $enum),
                 }
             }
         }
@@ -466,7 +460,7 @@ macro_rules! held_spine_variants {
     (
         @hash $enum:ident,
         chaining {
-            $( $variant:ident : $held:ident $struct:ident {
+            $( $variant:ident : $held:ident $($struct:ident)? {
                 $( $field:ident : $slot:ident ),* $(,)?
             } ),* $(,)?
         }
@@ -478,48 +472,82 @@ macro_rules! held_spine_variants {
                 std::mem::discriminant(self).hash(state);
                 match self {
                     $(
-                        $enum::$variant(held) => {
-                            let $struct { $($field),* } =
-                                held_spine_variants!(@borrow $held, held);
+                        spine_variants!(@pattern $enum, $variant, $held, held $(, $struct)?,
+                            { $($field),* }) => {
+                            spine_variants!(@bind $held, held $(, $struct)?, { $($field),* });
                             $( $crate::spine::spine_slot!(hash $field, state, $slot); )*
                         }
                     )*
-                    _ => held_spine_variants!(@not_a_chain_head $enum),
+                    _ => spine_variants!(@not_a_chain_head $enum),
                 }
             }
         }
     };
 
+    (@pattern $enum:ident, $variant:ident, record, $held:ident, { $( $field:ident ),* }) => {
+        $enum::$variant { $( $field ),* }
+    };
+    (
+        @pattern $enum:ident, $variant:ident, $storage:ident, $held:ident, $struct:ident,
+        { $( $field:ident ),* }
+    ) => {
+        $enum::$variant($held)
+    };
+
+    (@bind record, $held:ident, { $( $field:ident ),* }) => {};
+    (@bind inline, $held:ident, $struct:ident, { $( $field:ident ),* }) => {
+        let $struct { $( $field ),* } = $held;
+    };
+    (@bind boxed, $held:ident, $struct:ident, { $( $field:ident ),* }) => {
+        let $struct { $( $field ),* } = &**$held;
+    };
+
+    (@build $enum:ident, $variant:ident, record, { $($fields:tt)* }) => {
+        $enum::$variant { $($fields)* }
+    };
+    (@build $enum:ident, $variant:ident, inline, $struct:ident, { $($fields:tt)* }) => {
+        $enum::$variant($struct { $($fields)* })
+    };
+    (@build $enum:ident, $variant:ident, boxed, $struct:ident, { $($fields:tt)* }) => {
+        $enum::$variant(Box::new($struct { $($fields)* }))
+    };
+
+    (@fmt_shell $f:ident, $variant:ident, record, [$($fields:tt)*]) => {
+        $f.debug_struct(stringify!($variant)) $($fields)* .finish()
+    };
+    (@fmt_shell $f:ident, $variant:ident, $storage:ident, $struct:ident, [$($fields:tt)*]) => {
+        $f.debug_tuple(stringify!($variant))
+            .field(&$crate::spine::HeldShell(|$f: &mut fmt::Formatter<'_>| {
+                $f.debug_struct(stringify!($struct)) $($fields)* .finish()
+            }))
+            .finish()
+    };
+
     (@terminal_pattern $enum:ident, $leaf:ident, unit) => { $enum::$leaf };
     (@terminal_pattern $enum:ident, $leaf:ident, tuple) => { $enum::$leaf(_) };
+    (@terminal_pattern $enum:ident, $leaf:ident, record, { $( $field:ident ),* }) => {
+        $enum::$leaf { $( $field: _, )* }
+    };
     (
-        @terminal_pattern $enum:ident, $leaf:ident, inline,
-        $struct:ident { $( $field:ident ),* }
+        @terminal_pattern $enum:ident, $leaf:ident, inline, $struct:ident,
+        { $( $field:ident ),* }
     ) => {
         $enum::$leaf($struct { $( $field: _, )* })
     };
     (
-        @terminal_pattern $enum:ident, $leaf:ident, boxed, $value:ident,
-        $struct:ident { $( $field:ident ),* }
+        @terminal_pattern $enum:ident, $leaf:ident, boxed, $value:ident, $struct:ident,
+        { $( $field:ident ),* }
     ) => {
         $enum::$leaf($value)
     };
 
-    (@terminal_fields unit) => {};
-    (@terminal_fields tuple) => {};
-    (@terminal_fields inline, $struct:ident { $( $field:ident ),* }) => {};
     (
-        @terminal_fields boxed, $value:ident,
-        $struct:ident { $( $field:ident ),* }
+        @terminal_fields boxed, $value:ident, $struct:ident,
+        { $( $field:ident ),* }
     ) => {
         let $struct { $( $field: _, )* } = &**$value;
     };
-
-    (@borrow inline, $held:ident) => { $held };
-    (@borrow boxed, $held:ident) => { &**$held };
-
-    (@rewrap inline, $built:expr) => { $built };
-    (@rewrap boxed, $built:expr) => { Box::new($built) };
+    (@terminal_fields $($shape:tt)*) => {};
 
     (@not_a_chain_head $enum:ident) => {
         unreachable!(
@@ -531,7 +559,7 @@ macro_rules! held_spine_variants {
     };
 }
 
-pub(crate) use held_spine_variants;
+pub(crate) use spine_variants;
 
 #[rustfmt::skip]
 macro_rules! spine_slot {

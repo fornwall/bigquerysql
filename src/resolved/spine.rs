@@ -6,7 +6,7 @@ use super::{
     RecursiveScan, RelationArgument, RelationArgumentScan, SampleScan, Scan, SetOperationItem,
     SetOperationScan, TableScan, TvfArgument, TvfScan, UnpivotScan, WithRefScan, WithScan,
 };
-use crate::spine::{Holes, IndirectSpineField, Spine, SpineNode, held_spine_variants};
+use crate::spine::{Holes, IndirectSpineField, Spine, SpineNode, spine_variants};
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 
@@ -55,7 +55,7 @@ impl fmt::Debug for ScanSpine {
     }
 }
 
-held_spine_variants! {
+spine_variants! {
     enum Scan, wrapper ScanSpine,
     chaining {
         Array: boxed ArrayScan {

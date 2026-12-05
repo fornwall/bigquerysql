@@ -9,7 +9,7 @@ use super::{
     PostfixTableOperator, Query, Tvf, UnnestExpression, WithOffset,
 };
 use crate::error::Span;
-use crate::spine::{Holes, Spine, SpineHash, SpineNode, held_spine_variants};
+use crate::spine::{Holes, Spine, SpineHash, SpineNode, spine_variants};
 
 node!(FromClause { !table: TableExpr });
 
@@ -120,7 +120,7 @@ impl Drop for TableExpr {
     }
 }
 
-held_spine_variants! {
+spine_variants! {
     enum TableExpr, wrapper Spine, hashed,
     chaining {
         Join: boxed Join {
