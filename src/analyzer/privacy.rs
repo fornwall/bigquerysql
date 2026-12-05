@@ -42,6 +42,21 @@ pub(super) fn reject_privacy_query_without_grouping(
     Ok(())
 }
 
+/// The privacy-policy tables the statement reads, directly or through WITH entries.
+#[derive(Default)]
+pub(super) struct PrivacyPolicyReads {
+    /// Whether a table scanned so far carries a privacy policy.
+    pub(super) any_table: bool,
+    /// The WITH entries whose bodies read such a table.
+    pub(super) with_entries: Vec<String>,
+}
+
+impl PrivacyPolicyReads {
+    pub(super) fn read_by(&self, scan: &r::Scan) -> bool {
+        self.any_table && privacy_option::reads_privacy_policy(scan, &self.with_entries)
+    }
+}
+
 impl Analyzer<'_> {
     pub(super) fn resolve_select_with_mode(
         &self,
@@ -203,11 +218,6 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(super) fn reads_privacy_policy(&self, scan: &r::Scan) -> bool {
-        self.reads_privacy_policy
-            && privacy_option::reads_privacy_policy(scan, &self.privacy_policy_entries)
-    }
-
     pub(super) fn note_privacy_option_refusal(
         &mut self,
         mode: PrivacyMode,
@@ -218,7 +228,7 @@ impl Analyzer<'_> {
         if mode != PrivacyMode::DifferentialPrivacy {
             return;
         }
-        let refusal = if self.reads_privacy_policy(input) {
+        let refusal = if self.privacy_policy.read_by(input) {
             options
                 .resolved
                 .iter()

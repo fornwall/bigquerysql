@@ -227,7 +227,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::TableScan, TableNames)> {
         let table = self.find_table(path)?;
         self.reads_stored_body |= table.kind() == Some(crate::catalog::TableKind::View);
-        self.reads_privacy_policy |= table.anonymization_user_id_column_name_path().is_some();
+        self.privacy_policy.any_table |= table.anonymization_user_id_column_name_path().is_some();
 
         let table_name: Arc<str> = table.name().into();
         let columns: Vec<r::ResolvedColumn> = table
