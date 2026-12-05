@@ -113,19 +113,35 @@ fn nested_line(
     out.write_char('\n')
 }
 
-fn node_source_suffix(out: &mut dyn fmt::Write, source: Option<NodeSource>) -> fmt::Result {
-    match source {
-        Some(source) => write!(out, " node_source={}", source.label()),
-        None => Ok(()),
+struct Def<'a>(&'a ResolvedColumn);
+
+impl fmt::Display for Def<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}#{}", self.0.name, self.0.id)
     }
 }
 
-fn dump_null_order(out: &mut dyn fmt::Write, mode: NullOrderMode) -> fmt::Result {
-    out.write_str(match mode {
+struct Source(Option<NodeSource>);
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(source) => write!(f, " node_source={}", source.label()),
+            None => Ok(()),
+        }
+    }
+}
+
+fn null_order(mode: NullOrderMode) -> &'static str {
+    match mode {
         NullOrderMode::Unspecified => "",
         NullOrderMode::NullsFirst => " NULLS FIRST",
         NullOrderMode::NullsLast => " NULLS LAST",
-    })
+    }
+}
+
+fn if_exists(is_if_exists: bool) -> &'static str {
+    if is_if_exists { " IF EXISTS" } else { "" }
 }
 
 fn computed_column_line(
@@ -138,7 +154,7 @@ fn computed_column_line(
     if let Some(label) = label {
         write!(out, "{label}: ")?;
     }
-    write!(out, "{}#{} := ", cc.column.name, cc.column.id)?;
+    write!(out, "{} := ", Def(&cc.column))?;
     cc.expr.dump(out, depth)?;
     out.write_char('\n')
 }
@@ -150,14 +166,13 @@ impl TableScan {
         if let Some(alias) = &self.alias {
             write!(out, " AS {alias}")?;
         }
-        write!(
+        writeln!(
             out,
-            ") [{}] column_index_list={:?}",
+            ") [{}] column_index_list={:?}{}",
             Columns(&self.column_list),
-            self.column_index_list
+            self.column_index_list,
+            Source(self.node_source),
         )?;
-        node_source_suffix(out, self.node_source)?;
-        out.write_char('\n')?;
         match &self.for_system_time_expr {
             None => Ok(()),
             Some(expr) => expr_block(

@@ -57,9 +57,8 @@ fn dump_aggregate_scan(
         write_line!(
             out,
             depth + 1,
-            "grouping_call: {}#{} := GROUPING({})",
-            call.output_column.name,
-            call.output_column.id,
+            "grouping_call: {} := GROUPING({})",
+            Def(&call.output_column),
             Col(&call.group_by_column),
         )?;
     }
@@ -128,11 +127,11 @@ impl Scan {
                 }
                 write!(
                     out,
-                    ") [{}] column_index_list={:?}",
+                    ") [{}] column_index_list={:?}{}",
                     Columns(&tvf.column_list),
-                    tvf.column_index_list
+                    tvf.column_index_list,
+                    Source(tvf.node_source),
                 )?;
-                node_source_suffix(out, tvf.node_source)?;
                 if let Some(bounds) = tvf.history_bounds {
                     write!(
                         out,
@@ -180,12 +179,12 @@ impl Scan {
                 write_line!(out, depth, "ArrayScan [{}]", Columns(&a.column_list))?;
                 for (column, expr) in a.element_column_list.iter().zip(&a.array_expr_list) {
                     indent(out, depth + 1)?;
-                    write!(out, "element: {}#{} := ", column.name, column.id)?;
+                    write!(out, "element: {} := ", Def(column))?;
                     expr.dump(out, depth + 1)?;
                     out.write_char('\n')?;
                 }
                 if let Some(offset) = &a.array_offset_column {
-                    write_line!(out, depth + 1, "offset: {}#{}", offset.name, offset.id)?;
+                    write_line!(out, depth + 1, "offset: {}", Def(offset))?;
                 }
                 if let Some(expr) = &a.join_expr {
                     nested_line(out, depth + 1, "join_expr", expr)?;
@@ -224,10 +223,13 @@ impl Scan {
                 stack.push(DumpItem::Scan(&fs.input, depth + 1));
             }
             Scan::Project(p) => {
-                indent(out, depth)?;
-                write!(out, "ProjectScan [{}]", Columns(&p.column_list))?;
-                node_source_suffix(out, p.node_source)?;
-                out.write_char('\n')?;
+                write_line!(
+                    out,
+                    depth,
+                    "ProjectScan [{}]{}",
+                    Columns(&p.column_list),
+                    Source(p.node_source)
+                )?;
                 for cc in &p.exprs {
                     computed_column_line(out, depth + 1, None, cc)?;
                 }
@@ -390,7 +392,7 @@ impl Scan {
                         key.column.ty
                     )?;
                     out.write_str(if item.is_descending { " DESC" } else { " ASC" })?;
-                    dump_null_order(out, item.null_order)?;
+                    out.write_str(null_order(item.null_order))?;
                     out.write_char('\n')?;
                 }
                 stack.push(DumpItem::Scan(&o.input, depth + 1));
@@ -478,10 +480,13 @@ impl Scan {
                 ));
             }
             Scan::RecursiveRef(r) => {
-                indent(out, depth)?;
-                write!(out, "RecursiveRefScan [{}]", Columns(&r.column_list))?;
-                node_source_suffix(out, r.node_source)?;
-                out.write_char('\n')?;
+                write_line!(
+                    out,
+                    depth,
+                    "RecursiveRefScan [{}]{}",
+                    Columns(&r.column_list),
+                    Source(r.node_source)
+                )?;
             }
             Scan::With(w) => {
                 indent(out, depth)?;
@@ -498,15 +503,14 @@ impl Scan {
                 }
             }
             Scan::WithRef(w) => {
-                indent(out, depth)?;
-                write!(
+                write_line!(
                     out,
-                    "WithRefScan({}) [{}]",
+                    depth,
+                    "WithRefScan({}) [{}]{}",
                     w.with_query_name,
-                    Columns(&w.column_list)
+                    Columns(&w.column_list),
+                    Source(w.node_source)
                 )?;
-                node_source_suffix(out, w.node_source)?;
-                out.write_char('\n')?;
             }
             Scan::GraphRef(r) => {
                 write_line!(out, depth, "GraphRefScan [{}]", Columns(&r.column_list))?;
@@ -699,7 +703,7 @@ fn order_by_items_inline(
     separated(out, items, ", ", |out, item| {
         write!(out, "{}", Key(&item.column_ref))?;
         out.write_str(if item.is_descending { " DESC" } else { " ASC" })?;
-        dump_null_order(out, item.null_order)?;
+        out.write_str(null_order(item.null_order))?;
         if with_collation && item.collation.is_specified() {
             write!(out, " COLLATE {}", DumpCollation(&item.collation))?;
         }

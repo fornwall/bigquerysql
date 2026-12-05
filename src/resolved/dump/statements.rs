@@ -765,9 +765,7 @@ impl DropRowAccessPolicyStmt {
             write!(out, "DropRowAccessPolicyStmt {}", self.name)?;
         }
         write!(out, " ON {}", self.target_name_path.join("."))?;
-        if self.is_if_exists {
-            out.write_str(" IF EXISTS")?;
-        }
+        out.write_str(if_exists(self.is_if_exists))?;
         out.write_char('\n')
     }
 }
@@ -839,9 +837,7 @@ impl DropStmt {
             self.object_type,
             self.name_path.join(".")
         )?;
-        if self.is_if_exists {
-            out.write_str(" IF EXISTS")?;
-        }
+        out.write_str(if_exists(self.is_if_exists))?;
         if self.drop_mode != DropMode::Unspecified {
             write!(out, " {}", self.drop_mode.label())?;
         }
@@ -864,9 +860,7 @@ impl DropFunctionStmt {
                     .join(", ")
             )?;
         }
-        if self.is_if_exists {
-            out.write_str(" IF EXISTS")?;
-        }
+        out.write_str(if_exists(self.is_if_exists))?;
         out.write_char('\n')
     }
 }
@@ -880,9 +874,7 @@ fn name_path_line(
 ) -> fmt::Result {
     indent(out, depth)?;
     write!(out, "{node_name} {}", name_path.join("."))?;
-    if is_if_exists {
-        out.write_str(" IF EXISTS")?;
-    }
+    out.write_str(if_exists(is_if_exists))?;
     out.write_char('\n')
 }
 
@@ -987,9 +979,7 @@ impl AlterIndexStmt {
             write!(out, " ON {}", self.table_name_path.join("."))?;
         }
         write!(out, " {}", self.index_type.label())?;
-        if self.is_if_exists {
-            out.write_str(" IF EXISTS")?;
-        }
+        out.write_str(if_exists(self.is_if_exists))?;
         out.write_char('\n')?;
         if let Some(table_scan) = &self.table_scan {
             table_block(out, depth + 1, "table_scan", table_scan)?;
@@ -1009,9 +999,7 @@ impl DropIndexStmt {
             write!(out, " ON {}", self.table_name_path.join("."))?;
         }
         write!(out, " {}", self.index_type.label())?;
-        if self.is_if_exists {
-            out.write_str(" IF EXISTS")?;
-        }
+        out.write_str(if_exists(self.is_if_exists))?;
         out.write_char('\n')
     }
 }
@@ -1105,7 +1093,6 @@ impl AlterObjectStmt {
 
 impl AlterAction {
     pub(in crate::resolved) fn dump(&self, out: &mut dyn fmt::Write, depth: usize) -> fmt::Result {
-        let if_exists = |flag: &bool| if *flag { " IF EXISTS" } else { "" };
         match self {
             AlterAction::SetOptions { option_list } => {
                 write_line!(out, depth, "SetOptionsAction")?;
@@ -1128,12 +1115,12 @@ impl AlterAction {
                     out,
                     depth,
                     "DropConstraintAction {name}{}",
-                    if_exists(is_if_exists)
+                    if_exists(*is_if_exists)
                 )
             }
             AlterAction::DropPrimaryKey { is_if_exists } => {
                 indent(out, depth)?;
-                writeln!(out, "DropPrimaryKeyAction{}", if_exists(is_if_exists))
+                writeln!(out, "DropPrimaryKeyAction{}", if_exists(*is_if_exists))
             }
             AlterAction::AddColumn(a) => {
                 write_line!(
@@ -1150,7 +1137,7 @@ impl AlterAction {
             }
             AlterAction::DropColumn { is_if_exists, name } => {
                 indent(out, depth)?;
-                writeln!(out, "DropColumnAction {name}{}", if_exists(is_if_exists))
+                writeln!(out, "DropColumnAction {name}{}", if_exists(*is_if_exists))
             }
             AlterAction::RenameColumn {
                 is_if_exists,
@@ -1161,7 +1148,7 @@ impl AlterAction {
                     out,
                     depth,
                     "RenameColumnAction {name} TO {new_name}{}",
-                    if_exists(is_if_exists)
+                    if_exists(*is_if_exists)
                 )
             }
             AlterAction::RenameTo { new_path } => {
@@ -1185,7 +1172,7 @@ impl AlterAction {
                     out,
                     depth,
                     "AlterColumnOptionsAction {column}{}",
-                    if_exists(is_if_exists)
+                    if_exists(*is_if_exists)
                 )?;
                 options_block(out, depth + 1, "option_list", option_list)
             }
@@ -1197,7 +1184,7 @@ impl AlterAction {
                     out,
                     depth,
                     "AlterColumnDropNotNullAction {column}{}",
-                    if_exists(is_if_exists)
+                    if_exists(*is_if_exists)
                 )
             }
             AlterAction::AlterColumnDropDefault {
@@ -1208,7 +1195,7 @@ impl AlterAction {
                     out,
                     depth,
                     "AlterColumnDropDefaultAction {column}{}",
-                    if_exists(is_if_exists)
+                    if_exists(*is_if_exists)
                 )
             }
             AlterAction::AlterColumnDropGenerated {
@@ -1219,7 +1206,7 @@ impl AlterAction {
                     out,
                     depth,
                     "AlterColumnDropGeneratedAction {column}{}",
-                    if_exists(is_if_exists)
+                    if_exists(*is_if_exists)
                 )
             }
             AlterAction::AlterColumnSetDataType(a) => {
@@ -1229,7 +1216,7 @@ impl AlterAction {
                     "AlterColumnSetDataTypeAction {} [{}]{}",
                     a.column,
                     a.updated_type,
-                    if_exists(&a.is_if_exists)
+                    if_exists(a.is_if_exists)
                 )?;
                 match &a.updated_annotations {
                     Some(annotations) => annotations.dump(out, depth + 1),
@@ -1242,7 +1229,7 @@ impl AlterAction {
                     depth,
                     "AlterColumnSetDefaultAction {}{}",
                     a.column,
-                    if_exists(&a.is_if_exists)
+                    if_exists(a.is_if_exists)
                 )?;
                 a.default_value.dump(out, depth + 1)
             }

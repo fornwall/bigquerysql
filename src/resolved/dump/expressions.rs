@@ -80,7 +80,7 @@ impl Expr {
                         if item.is_descending {
                             out.write_str(" DESC")?;
                         }
-                        dump_null_order(out, item.null_order)
+                        out.write_str(null_order(item.null_order))
                     })?;
                 }
                 if let Some(limit) = limit {
@@ -259,11 +259,7 @@ impl Expr {
             Expr::WithExpr(with_expr) => {
                 out.write_str("WithExpr(")?;
                 for assignment in &with_expr.assignment_list {
-                    write!(
-                        out,
-                        "{}#{} := ",
-                        assignment.column.name, assignment.column.id
-                    )?;
+                    write!(out, "{} := ", Def(&assignment.column))?;
                     assignment.expr.dump(out, depth)?;
                     out.write_str(", ")?;
                 }
