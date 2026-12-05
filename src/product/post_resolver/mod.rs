@@ -157,26 +157,7 @@ fn rules_from_table_option_values(
     if checking != Checking::UnansweredForeignKey {
         column_walk::first_refused_column(stmt, values)?;
     }
-    rules_after_column_walk(
-        stmt,
-        checking,
-        collected,
-        options,
-        folded_script,
-        values.request_catalog(),
-        catalog,
-    )
-}
-
-fn rules_after_column_walk(
-    stmt: &mut r::Statement,
-    checking: Checking,
-    collected: &mut CollectedRejections,
-    options: &crate::AnalyzeOptions,
-    folded_script: bool,
-    request_catalog: Option<&dyn crate::Catalog>,
-    catalog: &dyn crate::Catalog,
-) -> Result<()> {
+    let request_catalog = values.request_catalog();
     option_constant_expression::view_option_values(stmt)?;
     collected.raise_at(RejectionPriority::BuiltinTvf)?;
     partition_by::clone_or_copy_partition_options(stmt)?;
