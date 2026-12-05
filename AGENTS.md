@@ -31,9 +31,12 @@ scripts/fuzz.sh [seconds]
   Verify outdated claims before changing code.
 - Follow the boy scout principle: continuously clean up and simplify things as
   you find them, even if unrelated to the task at hand.
-- Express intent through names, types, assertions, and behavior tests. Rust
-  source carries only brief public API contract comments; elsewhere, comments
-  explain non-obvious rationale.
+- Express intent through names, types, assertions, and behavior tests. Every
+  public item carries a brief contract doc (`missing_docs` is enforced); parse
+  and resolved node files may leave fields and variants named after GoogleSQL
+  undocumented. Elsewhere, comments explain non-obvious rationale.
+- Write public docs for readers who know BigQuery but not this repository:
+  no internal vocabulary, and module overviews in `//!`, not on `mod` lines.
 - Keep each `AGENTS.md` under 200 lines and limited to durable guidance, not
   history or facts already visible in code/tests.
 
