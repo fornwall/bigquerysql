@@ -14,17 +14,17 @@ pub(super) fn ddl_field_names(stmt: &r::Statement) -> Result<()> {
     };
     columns
         .iter()
-        .find_map(|column| the_first_refused_field(&column.name, &column.ty))
+        .find_map(|column| first_refused_field(&column.name, &column.ty))
         .map_or(Ok(()), refuse)
 }
 
-pub(super) fn the_first_refused_field(column: &str, ty: &Type) -> Option<String> {
-    an_illegal_declared_field_name(column).or_else(|| a_field_refused_below(column, ty))
+pub(super) fn first_refused_field(column: &str, ty: &Type) -> Option<String> {
+    an_illegal_declared_field_name(column).or_else(|| field_refused_below(column, ty))
 }
 
-fn a_field_refused_below(path: &str, ty: &Type) -> Option<String> {
+fn field_refused_below(path: &str, ty: &Type) -> Option<String> {
     let fields = match ty {
-        Type::Array(element) => return a_field_refused_below(path, element),
+        Type::Array(element) => return field_refused_below(path, element),
         Type::Struct(fields) => fields,
         _ => return None,
     };
@@ -43,7 +43,7 @@ fn a_field_refused_below(path: &str, ty: &Type) -> Option<String> {
             return Some(format!("Duplicate field name = {name}"));
         }
         if nests_fields(&field.ty)
-            && let Some(refusal) = a_field_refused_below(&format!("{path}.{name}"), &field.ty)
+            && let Some(refusal) = field_refused_below(&format!("{path}.{name}"), &field.ty)
         {
             return Some(refusal);
         }
@@ -51,14 +51,14 @@ fn a_field_refused_below(path: &str, ty: &Type) -> Option<String> {
     None
 }
 
-pub(super) fn a_field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> {
+pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> {
     if let r::Statement::AlterObject(alter) = stmt {
         return alter
             .alter_action_list
             .iter()
             .find_map(|action| match action {
                 r::AlterAction::AddColumn(add) => {
-                    a_field_repeated_below(None, &add.column_definition.ty)
+                    field_repeated_below(None, &add.column_definition.ty)
                 }
                 _ => None,
             })
@@ -72,16 +72,16 @@ pub(super) fn a_field_repeated_in_another_case(stmt: &r::Statement) -> Result<()
         if !earlier.insert(UpperCaseless(&column.name)) {
             return refuse(already_exists(&column.name));
         }
-        if let Some(refusal) = a_field_repeated_below(Some(&column.name), &column.ty) {
+        if let Some(refusal) = field_repeated_below(Some(&column.name), &column.ty) {
             return refuse(refusal);
         }
     }
     Ok(())
 }
 
-fn a_field_repeated_below(parent: Option<&str>, ty: &Type) -> Option<String> {
+fn field_repeated_below(parent: Option<&str>, ty: &Type) -> Option<String> {
     let fields = match ty {
-        Type::Array(element) => return a_field_repeated_below(parent, element),
+        Type::Array(element) => return field_repeated_below(parent, element),
         Type::Struct(fields) => fields,
         _ => return None,
     };
@@ -96,7 +96,7 @@ fn a_field_repeated_below(parent: Option<&str>, ty: &Type) -> Option<String> {
             return Some(already_exists(&path));
         }
         if nests_fields(&field.ty)
-            && let Some(refusal) = a_field_repeated_below(Some(&path), &field.ty)
+            && let Some(refusal) = field_repeated_below(Some(&path), &field.ty)
         {
             return Some(refusal);
         }
@@ -156,18 +156,18 @@ pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> 
         && let [output] = &columns[..]
         && let Type::Struct(fields) = &output.column.ty
     {
-        return a_published_field_repeated(fields).map_or(Ok(()), unanswerable);
+        return published_field_repeated(fields).map_or(Ok(()), unanswerable);
     }
-    a_published_column_repeated(columns)
+    published_column_repeated(columns)
         .or_else(|| {
             columns
                 .iter()
-                .find_map(|output| a_published_field_repeated_below(&output.column.ty))
+                .find_map(|output| published_field_repeated_below(&output.column.ty))
         })
         .map_or(Ok(()), unanswerable)
 }
 
-fn a_published_column_repeated(columns: &[r::OutputColumn]) -> Option<String> {
+fn published_column_repeated(columns: &[r::OutputColumn]) -> Option<String> {
     let could_repeat = columns
         .iter()
         .any(|output| !output.name.is_ascii() || output.name.starts_with(GENERATED_FIELD_PREFIX));
@@ -201,7 +201,7 @@ fn field_name_of(field: &crate::types::StructField) -> &str {
     field.name.as_deref().unwrap_or_default()
 }
 
-fn a_published_field_repeated(fields: &[crate::types::StructField]) -> Option<String> {
+fn published_field_repeated(fields: &[crate::types::StructField]) -> Option<String> {
     let could_repeat = fields.iter().map(field_name_of).any(|name| {
         !name.is_ascii()
             || name
@@ -221,13 +221,13 @@ fn a_published_field_repeated(fields: &[crate::types::StructField]) -> Option<St
     }
     fields
         .iter()
-        .find_map(|field| a_published_field_repeated_below(&field.ty))
+        .find_map(|field| published_field_repeated_below(&field.ty))
 }
 
-fn a_published_field_repeated_below(ty: &Type) -> Option<String> {
+fn published_field_repeated_below(ty: &Type) -> Option<String> {
     match ty {
-        Type::Array(element) => a_published_field_repeated_below(element),
-        Type::Struct(fields) => a_published_field_repeated(fields),
+        Type::Array(element) => published_field_repeated_below(element),
+        Type::Struct(fields) => published_field_repeated(fields),
         _ => None,
     }
 }
@@ -245,11 +245,11 @@ fn unanswerable(refusal: String) -> Result<()> {
 
 pub(super) fn reserved_field_name_then_column_default(stmt: &r::Statement) -> Result<()> {
     let Some(columns) = declared_columns(stmt) else {
-        return column_default::the_first_altered_columns_default(stmt);
+        return column_default::first_altered_column_default(stmt);
     };
     for column in columns {
         the_first_reserved_field_name(&column.name, &column.ty).map_or(Ok(()), refuse)?;
-        column_default::a_declared_columns_default(column)?;
+        column_default::declared_column_default(column)?;
     }
     Ok(())
 }

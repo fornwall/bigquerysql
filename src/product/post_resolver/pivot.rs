@@ -16,7 +16,7 @@ pub(super) fn pivot_expression_restrictions(nodes: &Nodes<'_>) -> Result<()> {
             let Some(call) = pivot_expr.expr.as_aggregate_call() else {
                 continue;
             };
-            if let Some(message) = the_rewriters_refusal_of(call) {
+            if let Some(message) = rewriter_refusal(call) {
                 return Err(Error::product_restriction(
                     Some(pivot_expr.parse_location),
                     message,
@@ -27,11 +27,11 @@ pub(super) fn pivot_expression_restrictions(nodes: &Nodes<'_>) -> Result<()> {
     Ok(())
 }
 
-fn the_rewriters_refusal_of(call: &r::AggregateCall) -> Option<String> {
+fn rewriter_refusal(call: &r::AggregateCall) -> Option<String> {
     if call.collation_list.operation().is_some() {
         return Some(CLAUSE_COLLATION.to_string());
     }
-    if let Some(message) = the_unsupported_aggregate_refusal_of(call) {
+    if let Some(message) = unsupported_aggregate_refusal(call) {
         return Some(message);
     }
     call.args.iter().enumerate().find_map(|(index, arg)| {
@@ -41,7 +41,7 @@ fn the_rewriters_refusal_of(call: &r::AggregateCall) -> Option<String> {
     })
 }
 
-fn the_unsupported_aggregate_refusal_of(call: &r::AggregateCall) -> Option<String> {
+fn unsupported_aggregate_refusal(call: &r::AggregateCall) -> Option<String> {
     if call.having_modifier.is_some() {
         return Some(HAVING_MODIFIER.to_string());
     }

@@ -28,7 +28,7 @@ fn connection_name_path(stmt: &r::Statement) -> Option<&[String]> {
     }
 }
 
-pub(super) fn a_namespace_statement_the_service_refuses(stmt: &r::Statement) -> Result<()> {
+pub(super) fn refused_statement(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateConnection(create)
             if create.create_mode == r::CreateMode::CreateOrReplace =>
@@ -44,7 +44,7 @@ pub(super) fn a_namespace_statement_the_service_refuses(stmt: &r::Statement) -> 
     }
 }
 
-pub(super) fn an_undrop_snapshot_the_service_cannot_evaluate(stmt: &r::Statement) -> Result<()> {
+pub(super) fn undrop_snapshot(stmt: &r::Statement) -> Result<()> {
     let r::Statement::Undrop(undrop) = stmt else {
         return Ok(());
     };
@@ -60,14 +60,14 @@ pub(super) fn an_undrop_snapshot_the_service_cannot_evaluate(stmt: &r::Statement
     }
 }
 
-pub(super) fn a_connection_name_the_service_cannot_place(stmt: &r::Statement) -> Result<()> {
+pub(super) fn unplaceable_connection_name(stmt: &r::Statement) -> Result<()> {
     let Some(name_path) = connection_name_path(stmt) else {
         return Ok(());
     };
     connection_name_refusal(name_path).map_or(Ok(()), refuse)
 }
 
-pub(super) fn a_namespace_option_the_service_requires(stmt: &r::Statement) -> Result<()> {
+pub(super) fn required_option(stmt: &r::Statement) -> Result<()> {
     let Some((namespace, options)) = namespace_of(stmt) else {
         return Ok(());
     };

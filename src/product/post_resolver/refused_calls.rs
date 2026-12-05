@@ -25,7 +25,7 @@ impl CallChecks {
     }
 }
 
-pub(super) fn the_first_refused_function_call(nodes: &Nodes<'_>) -> Result<CallChecks> {
+pub(super) fn first_refused_function_call(nodes: &Nodes<'_>) -> Result<CallChecks> {
     let mut checks = CallChecks::default();
     let mut the_call_refusal = None;
     let mut the_aggregate_form_refusal = None;
@@ -41,7 +41,7 @@ pub(super) fn the_first_refused_function_call(nodes: &Nodes<'_>) -> Result<CallC
             the_call_refusal = builtin_call(node).and_then(|call| call.refusal());
         }
         if the_aggregate_form_refusal.is_none() {
-            the_aggregate_form_refusal = the_aggregate_form_refusal_of(node);
+            the_aggregate_form_refusal = aggregate_form_refusal(node);
         }
         if nearest_neighbor_argument_refusal.is_none() {
             nearest_neighbor_argument_refusal = nearest_neighbor_analytic_argument_refusal(node);
@@ -97,7 +97,7 @@ fn nearest_neighbor_analytic_argument_refusal(node: r::visit::Node<'_>) -> Optio
     ))
 }
 
-fn the_aggregate_form_refusal_of(node: r::visit::Node<'_>) -> Option<String> {
+fn aggregate_form_refusal(node: r::visit::Node<'_>) -> Option<String> {
     let r::Expr::AggregateFunctionCall(call) = node.as_expr()? else {
         return None;
     };

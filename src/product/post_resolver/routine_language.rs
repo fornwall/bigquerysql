@@ -5,7 +5,7 @@ use crate::product::routine_language::{
     language_is_unsupported_for_an_aggregate,
 };
 
-pub(super) fn a_temporary_function_language(stmt: &r::Statement) -> Result<()> {
+pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };
@@ -26,7 +26,7 @@ pub(super) fn a_temporary_function_language(stmt: &r::Statement) -> Result<()> {
     Err(Error::script_step_restriction(None, refusal))
 }
 
-pub(super) fn a_language_not_modelled(stmt: &r::Statement) -> Result<()> {
+pub(super) fn unmodelled_language(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };
@@ -46,7 +46,7 @@ pub(super) fn a_language_not_modelled(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn a_language_refused_before_option_values(stmt: &r::Statement) -> Result<()> {
+pub(super) fn language_refused_before_option_values(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp
@@ -67,7 +67,7 @@ pub(super) fn a_language_refused_before_option_values(stmt: &r::Statement) -> Re
     }
 }
 
-pub(super) fn a_language_refused_after_option_values(stmt: &r::Statement) -> Result<()> {
+pub(super) fn language_refused_after_option_values(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp

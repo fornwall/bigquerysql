@@ -10,7 +10,7 @@ const WITH_EXPRESSION: &str = SENTENCES[2];
 const WITH_SCAN_DUPLICATE: &str = SENTENCES[3];
 const SCALAR_SUBQUERY: &str = SENTENCES[4];
 
-pub(super) fn a_shape_the_measure_rewriter_refuses(stmt: &r::Statement) -> Result<()> {
+pub(super) fn refused_shape(stmt: &r::Statement) -> Result<()> {
     let root = Node::Statement(stmt);
     if !nodes_a_rule_reads(root).any(|node| is_agg(node.as_expr())) {
         return Ok(());

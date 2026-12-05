@@ -23,7 +23,7 @@ fn stored_body(stmt: &r::Statement) -> Option<StoredBody> {
     }
 }
 
-pub(super) fn a_stored_body_reading_a_temporary_table(stmt: &r::Statement) -> Result<()> {
+pub(super) fn stored_body_reading_a_temporary_table(stmt: &r::Statement) -> Result<()> {
     let Some(body) = stored_body(stmt) else {
         return Ok(());
     };

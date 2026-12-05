@@ -3,7 +3,7 @@ use crate::error::Result;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 
-pub(super) fn a_stored_body_the_statement_reads(
+pub(super) fn stored_body_reads(
     stmt: &r::Statement,
     catalog: Option<&dyn crate::catalog::Catalog>,
 ) -> Result<()> {

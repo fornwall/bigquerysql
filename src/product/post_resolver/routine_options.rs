@@ -1,7 +1,7 @@
 use super::*;
 use crate::product::routine_language::SQL;
 
-pub(super) fn a_temporary_function_option(stmt: &r::Statement) -> Result<()> {
+pub(super) fn temporary_function_option(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };

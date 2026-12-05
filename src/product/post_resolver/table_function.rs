@@ -1,7 +1,7 @@
 use super::*;
 use crate::ascii::NameSet;
 
-pub(super) fn a_duplicate_output_column(stmt: &r::Statement) -> Result<()> {
+pub(super) fn duplicate_output_column(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateTableFunction(function) = stmt else {
         return Ok(());
     };

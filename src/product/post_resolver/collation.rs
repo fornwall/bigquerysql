@@ -11,7 +11,7 @@ pub(super) fn collation_name_of_a_schema_or_a_view_column(stmt: &r::Statement) -
         .map_or(Ok(()), |spec| refuse(unsupported_collation(spec)))
 }
 
-pub(super) fn a_collation_the_service_refuses(
+pub(super) fn refused_collation(
     nodes: &Nodes<'_>,
     checking: Checking,
     folded_script: bool,
@@ -150,7 +150,7 @@ fn schema_or_view_collation_outside_the_domain(stmt: &r::Statement) -> Option<&s
     if let Some(view) = view_base(stmt) {
         let written = specs_written_by_a_collate_call(stmt);
         return view.output_column_list.iter().rev().find_map(|output| {
-            a_written_spec_reached_the_column(&output.column.collation, &written)
+            written_spec_reaching_the_column(&output.column.collation, &written)
         });
     }
     match stmt {
@@ -168,7 +168,7 @@ fn schema_or_view_collation_outside_the_domain(stmt: &r::Statement) -> Option<&s
     }
 }
 
-pub(super) fn a_written_spec_reached_the_column<'a>(
+pub(super) fn written_spec_reaching_the_column<'a>(
     collation: &'a Collation,
     written: &[&str],
 ) -> Option<&'a str> {
@@ -176,7 +176,7 @@ pub(super) fn a_written_spec_reached_the_column<'a>(
         Collation::Children(children) => children
             .iter()
             .rev()
-            .find_map(|child| a_written_spec_reached_the_column(child, written)),
+            .find_map(|child| written_spec_reaching_the_column(child, written)),
         scalar => scalar
             .outside_bigquerys_domain()
             .filter(|spec| written.contains(spec)),

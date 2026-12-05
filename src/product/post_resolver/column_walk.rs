@@ -1,15 +1,15 @@
 use super::collation::{
-    a_written_spec_reached_the_column, specs_written_by_a_collate_call, unsupported_collation,
+    specs_written_by_a_collate_call, unsupported_collation, written_spec_reaching_the_column,
 };
-use super::column_default::an_added_columns_default;
-use super::fields::the_first_refused_field;
+use super::column_default::added_column_default;
+use super::fields::first_refused_field;
 use super::option_constant_expression::{
-    OptionValueJudge, a_rounding_mode_verdict, ordered_option_values,
+    OptionValueJudge, ordered_option_values, rounding_mode_value,
 };
 use super::*;
 use crate::product::option_setting::OptionList;
 
-pub(super) fn the_first_refused_column(
+pub(super) fn first_refused_column(
     stmt: &r::Statement,
     values: &mut OptionValueJudge<'_>,
 ) -> Result<()> {
@@ -60,7 +60,7 @@ impl ColumnWalk<'_, '_> {
                 self.annotated_field(&column.name, &column.ty, annotations)?;
             }
             refused(
-                a_written_spec_reached_the_column(&column.column.collation, &written)
+                written_spec_reaching_the_column(&column.column.collation, &written)
                     .map(unsupported_collation),
             )?;
         }
@@ -108,7 +108,7 @@ impl ColumnWalk<'_, '_> {
         if let Some(annotations) = &column.annotations {
             self.annotated_field(&column.name, &column.ty, annotations)?;
         }
-        refused(the_first_refused_field(&column.name, &column.ty))?;
+        refused(first_refused_field(&column.name, &column.ty))?;
         refused(
             column
                 .annotations
@@ -121,7 +121,7 @@ impl ColumnWalk<'_, '_> {
                     )
                 }),
         )?;
-        refused(an_added_columns_default(column))
+        refused(added_column_default(column))
     }
 
     fn annotated_field(
@@ -131,10 +131,10 @@ impl ColumnWalk<'_, '_> {
         annotations: &r::ColumnAnnotations,
     ) -> Result<()> {
         refused(not_null_on_an_array(path, ty, annotations))?;
-        refused(a_max_type_parameter(path, annotations))?;
+        refused(max_type_parameter(path, annotations))?;
         refused(options_on_an_array_element(path, ty, annotations))?;
         let deferred = self.field_options(path, &annotations.option_list)?;
-        refused(a_collation_outside_the_domain(annotations))?;
+        refused(collation_outside_the_domain(annotations))?;
         if let Some(error) = deferred {
             return Err(error);
         }
@@ -156,7 +156,7 @@ impl ColumnWalk<'_, '_> {
             if option.name.eq_ignore_ascii_case("rounding_mode")
                 && let Some(value) = &value
             {
-                a_rounding_mode_verdict(value, "rounding_mode", OptionList::Field(path))?;
+                rounding_mode_value(value, "rounding_mode", OptionList::Field(path))?;
             }
             let folded = crate::ascii::lower(&option.name);
             if let Some(refusal) = refused_at_site(&site, folded.as_str(), &option.name)
@@ -193,7 +193,7 @@ fn not_null_on_an_array(
     })
 }
 
-fn a_max_type_parameter(path: &str, annotations: &r::ColumnAnnotations) -> Option<String> {
+fn max_type_parameter(path: &str, annotations: &r::ColumnAnnotations) -> Option<String> {
     annotations
         .type_parameters
         .holds_the_max_keyword()
@@ -218,7 +218,7 @@ fn options_on_an_array_element(
     })
 }
 
-fn a_collation_outside_the_domain(annotations: &r::ColumnAnnotations) -> Option<String> {
+fn collation_outside_the_domain(annotations: &r::ColumnAnnotations) -> Option<String> {
     annotations
         .collation_name
         .outside_bigquerys_domain()

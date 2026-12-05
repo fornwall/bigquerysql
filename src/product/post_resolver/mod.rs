@@ -72,33 +72,33 @@ pub(crate) fn validate(
 ) -> Result<()> {
     collected.raise_at(RejectionPriority::PrivacyPolicyOption)?;
     collected.raise_at(RejectionPriority::DifferentialPrivacyOptionValue)?;
-    routine_options::a_temporary_function_option(stmt)?;
+    routine_options::temporary_function_option(stmt)?;
     if creates_a_temporary_view(stmt) {
         return Ok(());
     }
-    temporary_table::a_stored_body_reading_a_temporary_table(stmt)?;
-    routine_language::a_language_not_modelled(stmt)?;
+    temporary_table::stored_body_reading_a_temporary_table(stmt)?;
+    routine_language::unmodelled_language(stmt)?;
     let checking = Checking::of(stmt, reads.stored_bodies);
     if !checking.defers_a_body() {
-        stored_body::a_stored_body_the_statement_reads(stmt, reads.stored_body_catalog)?;
+        stored_body::stored_body_reads(stmt, reads.stored_body_catalog)?;
     }
-    hints::a_statement_hint_on_a_ddl_job(stmt)?;
+    hints::statement_hint_on_a_ddl_job(stmt)?;
     body_variable::variable_in_a_stored_body(stmt)?;
-    entity::a_generic_entity_verb_the_service_refuses(stmt)?;
-    entity::a_generic_entity_modifier_the_service_refuses(stmt)?;
-    namespace::a_namespace_statement_the_service_refuses(stmt)?;
+    entity::refused_verb(stmt)?;
+    entity::refused_modifier(stmt)?;
+    namespace::refused_statement(stmt)?;
     option_constant_expression::entity_option_values(stmt)?;
     option_constant_expression::namespace_option_values(stmt)?;
-    namespace::an_undrop_snapshot_the_service_cannot_evaluate(stmt)?;
-    entity::an_alter_the_entity_grammar_takes_only_one_action_for(stmt)?;
-    entity::a_generic_entity_name_the_service_refuses(stmt)?;
+    namespace::undrop_snapshot(stmt)?;
+    entity::single_action_alter(stmt)?;
+    entity::refused_name(stmt)?;
     with_recursive::with_recursive_nesting_then_set_operation(
         stmt,
         checking,
         reads.with_recursive_placed,
     )?;
     if reads.resolves_the_measure_aggregate {
-        measure_rewriter::a_shape_the_measure_rewriter_refuses(stmt)?;
+        measure_rewriter::refused_shape(stmt)?;
     }
     collected.raise_at(RejectionPriority::MaterializedViewExplicitColumns)?;
     collected.raise_at(RejectionPriority::DdlValueTable)?;
@@ -111,12 +111,12 @@ pub(crate) fn validate(
     alter::alter_object_mixed_actions(stmt)?;
     option_constant_expression::alter_schema_options(stmt)?;
     alter::alter_object_set_options_order(stmt)?;
-    namespace::a_connection_name_the_service_cannot_place(stmt)?;
-    namespace::a_namespace_option_the_service_requires(stmt)?;
+    namespace::unplaceable_connection_name(stmt)?;
+    namespace::required_option(stmt)?;
     cluster_by::cluster_by_unsupported_shapes(stmt)?;
     constraints::key_constraints(stmt)?;
     let mut values = option_constant_expression::OptionValueJudge::new(request_catalog);
-    let outcome = the_rules_from_the_table_option_values(
+    let outcome = rules_from_table_option_values(
         stmt,
         checking,
         &mut collected,
@@ -128,7 +128,7 @@ pub(crate) fn validate(
     values.settle(outcome)
 }
 
-fn the_rules_from_the_table_option_values(
+fn rules_from_table_option_values(
     stmt: &mut r::Statement,
     checking: Checking,
     collected: &mut CollectedRejections,
@@ -142,22 +142,22 @@ fn the_rules_from_the_table_option_values(
         partition_by::partition_only_table_options(stmt)?;
     }
     collected.raise_at(RejectionPriority::RoutineOptionName)?;
-    routine_language::a_temporary_function_language(stmt)?;
-    routine_language::a_language_refused_before_option_values(stmt)?;
-    table_function::a_duplicate_output_column(stmt)?;
+    routine_language::temporary_function_language(stmt)?;
+    routine_language::language_refused_before_option_values(stmt)?;
+    table_function::duplicate_output_column(stmt)?;
     if checking != Checking::UnansweredForeignKey {
         option_constant_expression::option_values(stmt)?;
     }
     schema_option_values::schema_expirations_are_positive(stmt, values)?;
-    routine_language::a_language_refused_after_option_values(stmt)?;
+    routine_language::language_refused_after_option_values(stmt)?;
     collected.raise_at(RejectionPriority::RoutineBody)?;
     iceberg_options::file_format_and_table_format(stmt)?;
     collected.raise_at(RejectionPriority::CloneOrCopyFromPartition)?;
     option_constant_expression::snapshot_table_option_values(stmt)?;
     if checking != Checking::UnansweredForeignKey {
-        column_walk::the_first_refused_column(stmt, values)?;
+        column_walk::first_refused_column(stmt, values)?;
     }
-    the_rules_after_the_column_walk(
+    rules_after_column_walk(
         stmt,
         checking,
         collected,
@@ -168,7 +168,7 @@ fn the_rules_from_the_table_option_values(
     )
 }
 
-fn the_rules_after_the_column_walk(
+fn rules_after_column_walk(
     stmt: &mut r::Statement,
     checking: Checking,
     collected: &mut CollectedRejections,
@@ -204,7 +204,7 @@ fn the_rules_after_the_column_walk(
     }
     graph_measure::definitions(&nodes)?;
     pivot::pivot_expression_restrictions(&nodes)?;
-    aggregate::a_templated_argument_on_an_aggregate_declaration(stmt)?;
+    aggregate::templated_aggregate_argument(stmt)?;
     collected.raise_at(RejectionPriority::AggregateWhereInlining)?;
     let multilevel_rewrite = if checking == Checking::UnansweredForeignKey {
         collected.raise_at(RejectionPriority::DifferentialPrivacyFunction)?;
@@ -215,7 +215,7 @@ fn the_rules_after_the_column_walk(
     let call_checks = if matches!(checking, Checking::Ordinary | Checking::Dml | Checking::Dcl)
         && !folded_script
     {
-        refused_calls::the_first_refused_function_call(&nodes)?
+        refused_calls::first_refused_function_call(&nodes)?
     } else {
         refused_calls::CallChecks::default()
     };
@@ -225,7 +225,7 @@ fn the_rules_after_the_column_walk(
     }
     constraints::view_option_list(stmt)?;
     if checking != Checking::ViewBodyOnRead && checking != Checking::UnansweredForeignKey {
-        collation::a_collation_the_service_refuses(&nodes, checking, folded_script)?;
+        collation::refused_collation(&nodes, checking, folded_script)?;
         composite_grouping::distinct_from_then_partition_by_composite(&nodes, folded_script)?;
         grouping_sets::grouping_set_size_limits(&nodes)?;
         analytic::analytic_distinct_null_order_then_is_first_count(
@@ -233,7 +233,7 @@ fn the_rules_after_the_column_walk(
         )?;
     }
     if checking == Checking::Ordinary || checking == Checking::UnansweredForeignKey {
-        hints::a_hint_the_query_plan_keeps(stmt)?;
+        hints::hint_kept_by_the_query_plan(stmt)?;
     }
     if checking != Checking::UnansweredForeignKey {
         cluster_by::cluster_by_repeat(stmt)?;
@@ -245,7 +245,7 @@ fn the_rules_after_the_column_walk(
         encryption::validate(stmt, &nodes, options)?;
     }
     if checking != Checking::UnansweredForeignKey {
-        fields::a_field_repeated_in_another_case(stmt)?;
+        fields::field_repeated_in_another_case(stmt)?;
         if !creates_a_materialized_view {
             fields::reserved_field_name_then_column_default(stmt)?;
         }

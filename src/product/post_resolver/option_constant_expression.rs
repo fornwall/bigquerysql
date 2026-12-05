@@ -76,7 +76,7 @@ impl<'c> OptionValueJudge<'c> {
     }
 }
 
-pub(super) fn a_rounding_mode_verdict(
+pub(super) fn rounding_mode_value(
     value: &r::Value,
     option: &str,
     list: OptionList<'_>,
@@ -104,11 +104,11 @@ pub(super) fn a_rounding_mode_verdict(
         | r::Value::Geography(_)
         | r::Value::DatePart(_)
         | r::Value::NormalizeMode(_)
-        | r::Value::Enum(_) => Err(an_incompatible_value()),
+        | r::Value::Enum(_) => Err(incompatible_value()),
     }
 }
 
-fn a_positive_partition_expiration(days: &r::Value) -> Result<()> {
+fn positive_partition_expiration(days: &r::Value) -> Result<()> {
     match days {
         r::Value::Null => Ok(()),
         r::Value::Float64(days) if *days > 0.0 => Ok(()),
@@ -130,11 +130,11 @@ fn a_positive_partition_expiration(days: &r::Value) -> Result<()> {
         | r::Value::Geography(_)
         | r::Value::DatePart(_)
         | r::Value::NormalizeMode(_)
-        | r::Value::Enum(_) => Err(an_incompatible_value()),
+        | r::Value::Enum(_) => Err(incompatible_value()),
     }
 }
 
-fn an_incompatible_value() -> Error {
+fn incompatible_value() -> Error {
     Error::catalog_failure(
         None,
         "The DDL option evaluator returned a value with an incompatible type",
@@ -200,7 +200,7 @@ pub(super) fn table_option_values(
         };
         match crate::ascii::lower(&option.name).as_str() {
             folded @ ("rounding_mode" | "default_rounding_mode") => {
-                a_rounding_mode_verdict(&value, folded, OptionList::Table)
+                rounding_mode_value(&value, folded, OptionList::Table)
             }
             "partition_expiration_days" => {
                 expiration_days = Some(value.into_owned());
@@ -210,9 +210,7 @@ pub(super) fn table_option_values(
         }
     })?;
     match expiration_days {
-        Some(days) if !table.partition_by_list().is_empty() => {
-            a_positive_partition_expiration(&days)
-        }
+        Some(days) if !table.partition_by_list().is_empty() => positive_partition_expiration(&days),
         Some(_) | None => Ok(()),
     }
 }
@@ -233,9 +231,9 @@ pub(super) fn option_values(stmt: &r::Statement) -> Result<()> {
             ordered_option_values(
                 &schema.option_list,
                 &ListSite::Schema,
-                schema_option_values::a_setting_the_service_refuses,
+                schema_option_values::refused_setting,
             )?;
-            schema_option_values::an_option_create_schema_refuses(&schema.option_list)?;
+            schema_option_values::refused_create_schema_option(&schema.option_list)?;
         }
         r::Statement::CreateFunction(function) => ordered_option_values(
             &function.option_list,
@@ -453,7 +451,7 @@ fn altered_option_values(alter: &r::AlterObjectStmt) -> Result<()> {
                 r::AlterObject::Schema => ordered_option_values(
                     option_list,
                     &ListSite::AlterSchema,
-                    schema_option_values::a_setting_the_service_refuses,
+                    schema_option_values::refused_setting,
                 )?,
                 r::AlterObject::ExternalSchema => option_values_of(
                     option_list,

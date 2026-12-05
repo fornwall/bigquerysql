@@ -1,7 +1,6 @@
 use super::aggregation_threshold::{
-    a_differential_privacy_value_bigquery_refuses, a_missing_privacy_unit_column,
-    aggregation_threshold_error, an_aggregation_threshold_value_that_is_not_a_literal,
-    privacy_policy_entries,
+    aggregation_threshold_error, missing_privacy_unit_column, non_literal_threshold_value,
+    privacy_policy_entries, refused_differential_privacy_value,
 };
 use super::null_order::{AGGREGATE_SITE, first_offending_key};
 use super::*;
@@ -16,7 +15,7 @@ fn safe_error_name(written_alias: r::WrittenAlias, function: &crate::Function) -
     }
 }
 
-pub(super) fn a_templated_argument_on_an_aggregate_declaration(stmt: &r::Statement) -> Result<()> {
+pub(super) fn templated_aggregate_argument(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(create) = stmt else {
         return Ok(());
     };
@@ -112,19 +111,17 @@ pub(super) fn aggregate_call_restrictions(
             && let r::visit::Node::Scan(r::Scan::AggregationThresholdAggregate(scan)) = node
         {
             aggregation_threshold = aggregation_threshold_error(scan, reads_a_policy(&scan.input));
-            threshold_literal = threshold_literal
-                .or_else(|| an_aggregation_threshold_value_that_is_not_a_literal(scan));
+            threshold_literal = threshold_literal.or_else(|| non_literal_threshold_value(scan));
         }
         if let r::visit::Node::Scan(r::Scan::DifferentialPrivacyAggregate(scan)) = node {
             let reads_a_policy = reads_a_policy(&scan.input);
             if !called_body {
                 privacy_unit =
-                    privacy_unit.or_else(|| a_missing_privacy_unit_column(scan, reads_a_policy));
+                    privacy_unit.or_else(|| missing_privacy_unit_column(scan, reads_a_policy));
             }
             if !checking.defers_a_body() {
-                differential_privacy_value = differential_privacy_value.or_else(|| {
-                    a_differential_privacy_value_bigquery_refuses(scan, reads_a_policy)
-                });
+                differential_privacy_value = differential_privacy_value
+                    .or_else(|| refused_differential_privacy_value(scan, reads_a_policy));
             }
         }
         if checking == Checking::ViewBodyOnRead {
@@ -172,11 +169,8 @@ pub(super) fn aggregate_call_restrictions(
                     safe = Some(("aggregate", safe_error_name(*written_alias, function)));
                 }
                 if unsupported_argument_type.is_none() {
-                    unsupported_argument_type = an_argument_type_the_executor_has_no_sketch_for(
-                        function,
-                        *written_alias,
-                        args.as_slice(),
-                    );
+                    unsupported_argument_type =
+                        argument_type_without_a_sketch(function, *written_alias, args.as_slice());
                 }
                 if composite_distinct.is_none() && *distinct {
                     composite_distinct = composite_argument("Aggregate functions", args.as_slice());
@@ -357,7 +351,7 @@ fn composite_argument<'a>(
         .map(|arg| (subject, arg.ty()))
 }
 
-fn an_argument_type_the_executor_has_no_sketch_for<'a>(
+fn argument_type_without_a_sketch<'a>(
     function: &'a crate::Function,
     written_alias: r::WrittenAlias,
     args: &'a [r::Expr],

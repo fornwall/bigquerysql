@@ -23,7 +23,7 @@ pub(super) fn aggregation_threshold_error(
     })
 }
 
-pub(super) fn a_missing_privacy_unit_column(
+pub(super) fn missing_privacy_unit_column(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
@@ -36,7 +36,7 @@ pub(super) fn a_missing_privacy_unit_column(
     })
 }
 
-pub(super) fn a_differential_privacy_value_bigquery_refuses(
+pub(super) fn refused_differential_privacy_value(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
@@ -56,7 +56,7 @@ pub(super) fn a_differential_privacy_value_bigquery_refuses(
     Some(Error::product_restriction(None, refusal))
 }
 
-pub(super) fn an_aggregation_threshold_value_that_is_not_a_literal(
+pub(super) fn non_literal_threshold_value(
     scan: &r::AggregationThresholdAggregateScan,
 ) -> Option<Error> {
     scan.option_list

@@ -1,23 +1,23 @@
 use super::*;
 use crate::{BuiltinFunction, Function};
 
-pub(super) fn a_declared_columns_default(column: &r::ColumnDefinition) -> Result<()> {
+pub(super) fn declared_column_default(column: &r::ColumnDefinition) -> Result<()> {
     let Some(default) = &column.default_value else {
         return Ok(());
     };
-    the_unsupported_call(&column.name, default)?;
+    unsupported_call(&column.name, default)?;
     let (Some(annotations), r::Expr::Literal { value, .. }) =
         (&column.annotations, &default.expression)
     else {
         return Ok(());
     };
-    match the_first_overlong_value(&column.name, &column.ty, annotations, value) {
+    match first_overlong_value(&column.name, &column.ty, annotations, value) {
         Some(message) => Err(Error::invalid_column_default(None, message)),
         None => Ok(()),
     }
 }
 
-fn the_first_overlong_value(
+fn first_overlong_value(
     path: &str,
     ty: &Type,
     annotations: &r::ColumnAnnotations,
@@ -39,13 +39,13 @@ fn the_first_overlong_value(
             .zip(&annotations.child_list)
             .find_map(|((field, value), child)| {
                 let name = field.name.as_deref().unwrap_or_default();
-                the_first_overlong_value(&format!("{path}.{name}"), &field.ty, child, value)
+                first_overlong_value(&format!("{path}.{name}"), &field.ty, child, value)
             }),
         (Type::Array(element), r::Value::Array(values)) => {
             let child = annotations.child_list.first()?;
             values
                 .iter()
-                .find_map(|value| the_first_overlong_value(path, element, child, value))
+                .find_map(|value| first_overlong_value(path, element, child, value))
         }
         _ => None,
     }
@@ -68,14 +68,14 @@ fn overlong(
         })
 }
 
-pub(super) fn the_first_altered_columns_default(stmt: &r::Statement) -> Result<()> {
+pub(super) fn first_altered_column_default(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
     for action in &alter.alter_action_list {
         match action {
             r::AlterAction::AlterColumnSetDefault(set) => {
-                the_unsupported_call(&set.column, &set.default_value)?;
+                unsupported_call(&set.column, &set.default_value)?;
             }
             r::AlterAction::AddColumn(_)
             | r::AlterAction::SetOptions { .. }
@@ -97,7 +97,7 @@ pub(super) fn the_first_altered_columns_default(stmt: &r::Statement) -> Result<(
     Ok(())
 }
 
-pub(super) fn an_added_columns_default(column: &r::ColumnDefinition) -> Option<String> {
+pub(super) fn added_column_default(column: &r::ColumnDefinition) -> Option<String> {
     let default = column.default_value.as_ref()?;
     let (field, sql) = (&column.name, &default.sql);
     Some(format!(
@@ -108,7 +108,7 @@ pub(super) fn an_added_columns_default(column: &r::ColumnDefinition) -> Option<S
     ))
 }
 
-fn a_user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
+fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
     use crate::ast::visit::{Node, Visitable as _};
     r::visit::Node::Expr(&default.expression)
         .descendants()
@@ -148,8 +148,8 @@ fn a_user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
     })
 }
 
-fn the_unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()> {
-    if let Some(name) = a_user_defined_call(default) {
+fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()> {
+    if let Some(name) = user_defined_call(default) {
         return Err(Error::invalid_column_default(
             None,
             format!(

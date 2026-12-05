@@ -49,7 +49,7 @@ fn written(stmt: &r::Statement) -> Option<Written<'_>> {
     }
 }
 
-pub(super) fn a_generic_entity_verb_the_service_refuses(stmt: &r::Statement) -> Result<()> {
+pub(super) fn refused_verb(stmt: &r::Statement) -> Result<()> {
     let Some(written) = written(stmt) else {
         return Ok(());
     };
@@ -63,7 +63,7 @@ pub(super) fn a_generic_entity_verb_the_service_refuses(stmt: &r::Statement) -> 
     Ok(())
 }
 
-pub(super) fn a_generic_entity_modifier_the_service_refuses(stmt: &r::Statement) -> Result<()> {
+pub(super) fn refused_modifier(stmt: &r::Statement) -> Result<()> {
     let Some(written) = written(stmt) else {
         return Ok(());
     };
@@ -73,9 +73,7 @@ pub(super) fn a_generic_entity_modifier_the_service_refuses(stmt: &r::Statement)
     modifier_refusal(written.entity, modifier).map_or(Ok(()), refuse)
 }
 
-pub(super) fn an_alter_the_entity_grammar_takes_only_one_action_for(
-    stmt: &r::Statement,
-) -> Result<()> {
+pub(super) fn single_action_alter(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterEntity(alter) = stmt else {
         return Ok(());
     };
@@ -91,7 +89,7 @@ pub(super) fn an_alter_the_entity_grammar_takes_only_one_action_for(
     ))
 }
 
-pub(super) fn a_generic_entity_name_the_service_refuses(stmt: &r::Statement) -> Result<()> {
+pub(super) fn refused_name(stmt: &r::Statement) -> Result<()> {
     let Some(written) = written(stmt) else {
         return Ok(());
     };

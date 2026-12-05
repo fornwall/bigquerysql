@@ -1,20 +1,20 @@
 use super::*;
 
-pub(super) fn a_statement_hint_on_a_ddl_job(stmt: &r::Statement) -> Result<()> {
+pub(super) fn statement_hint_on_a_ddl_job(stmt: &r::Statement) -> Result<()> {
     if stmt.hint_list().is_empty() || !runs_as_a_ddl_job(stmt) {
         return Ok(());
     }
     refuse("Hints (@{...}) are unsupported.")
 }
 
-pub(super) fn a_hint_the_query_plan_keeps(stmt: &r::Statement) -> Result<()> {
-    let Some(name) = the_hint_the_service_answers_with(stmt) else {
+pub(super) fn hint_kept_by_the_query_plan(stmt: &r::Statement) -> Result<()> {
+    let Some(name) = answered_hint(stmt) else {
         return Ok(());
     };
     refuse(format!("Unexpected identifier \"{name}\""))
 }
 
-fn the_hint_the_service_answers_with(stmt: &r::Statement) -> Option<&str> {
+fn answered_hint(stmt: &r::Statement) -> Option<&str> {
     let mut stack = vec![r::visit::Node::Statement(stmt)];
     let mut answer = None;
     while let Some(node) = stack.pop() {

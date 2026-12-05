@@ -15,7 +15,7 @@ const EXPIRATIONS: [&str; 2] = [
     "default_partition_expiration_days",
 ];
 
-pub(super) fn a_setting_the_service_refuses(option: &r::ResolvedOption) -> Result<()> {
+pub(super) fn refused_setting(option: &r::ResolvedOption) -> Result<()> {
     let names_a_value: fn(&str) -> bool = match crate::ascii::lower(&option.name).as_str() {
         "default_rounding_mode" => |written| rounding_mode_named(written).is_some(),
         "storage_billing_model" => names_a_storage_billing_model,
@@ -31,7 +31,7 @@ pub(super) fn a_setting_the_service_refuses(option: &r::ResolvedOption) -> Resul
     }
 }
 
-pub(super) fn an_option_create_schema_refuses(options: &[r::ResolvedOption]) -> Result<()> {
+pub(super) fn refused_create_schema_option(options: &[r::ResolvedOption]) -> Result<()> {
     match OPTIONS_CREATE_SCHEMA_REFUSES
         .iter()
         .find(|name| names_it(options, name))

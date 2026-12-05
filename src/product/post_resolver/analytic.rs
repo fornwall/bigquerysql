@@ -27,7 +27,7 @@ pub(super) fn analytic_distinct_null_order_then_is_first_count(
             && checking != Checking::FunctionBodyOnCall
             && let r::visit::Node::AnalyticFunctionGroup(group) = node
             && let Some(ordering) = &group.order_by
-            && a_call_frames_by_range(&group.analytic_function_list)
+            && frames_by_range(&group.analytic_function_list)
         {
             null_order = first_offending_key(&ordering.order_by_item_list);
         }
@@ -100,7 +100,7 @@ fn is_first_count_on_a_read_column(
     ))
 }
 
-fn a_call_frames_by_range(calls: &[r::ComputedColumn]) -> bool {
+fn frames_by_range(calls: &[r::ComputedColumn]) -> bool {
     calls.iter().any(|computed| {
         computed
             .expr
