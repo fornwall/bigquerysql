@@ -16,29 +16,16 @@ use bigquerysql::{
     resolved as r,
     resolved::{ArgumentCardinality, Function},
 };
+use std::any::Any;
 use std::sync::Arc;
-
-const TABLE_SERIAL: u64 = 8_101;
-const CONSTANT_SERIAL: u64 = 8_102;
-const PROPERTY_GRAPH_SERIAL: u64 = 8_103;
-const MODEL_SERIAL: u64 = 8_104;
-const CONNECTION_SERIAL: u64 = 8_105;
-const TABLE_VALUED_FUNCTION_SERIAL: u64 = 8_106;
-const USER_DEFINED_FUNCTION_SERIAL: u64 = 8_107;
-
-const WHY_HOST_OBJECT_IS_RECOVERABLE: &str = "the analyzer puts the very object the host registered into the resolved tree, so a host \
-     recovers it by naming its own type again rather than resolving the name a second time; \
-     every call is `node.field.as_any()` on the `Arc<dyn _>` the resolved node holds, because \
-     an `as_any` on the smart pointer would win the autoderef probe and answer `None`";
 
 #[derive(Debug)]
 struct HostTable {
-    serial: u64,
     columns: Vec<Column>,
 }
 
 impl Table for HostTable {
-    fn as_any(&self) -> &dyn std::any::Any {
+    fn as_any(&self) -> &dyn Any {
         self
     }
 
@@ -65,9 +52,7 @@ impl Table for HostTable {
 
 #[derive(Debug)]
 struct HostConstant {
-    serial: u64,
     name_path: Vec<String>,
-    ty: Type,
     value: Value,
 }
 
@@ -75,7 +60,8 @@ impl Constant for HostConstant {
     fn is_script_variable(&self) -> bool {
         false
     }
-    fn as_any(&self) -> &dyn std::any::Any {
+
+    fn as_any(&self) -> &dyn Any {
         self
     }
 
@@ -84,7 +70,7 @@ impl Constant for HostConstant {
     }
 
     fn ty(&self) -> &Type {
-        &self.ty
+        &Type::Int64
     }
 
     fn value(&self) -> Option<&Value> {
@@ -94,12 +80,11 @@ impl Constant for HostConstant {
 
 #[derive(Debug)]
 struct HostPropertyGraph {
-    serial: u64,
     name_path: Vec<String>,
 }
 
 impl PropertyGraph for HostPropertyGraph {
-    fn as_any(&self) -> &dyn std::any::Any {
+    fn as_any(&self) -> &dyn Any {
         self
     }
 
@@ -124,18 +109,17 @@ impl PropertyGraph for HostPropertyGraph {
     }
 
     fn label_not_found(&self, name: &str) -> String {
-        format!("host catalog {} has no label {name}", self.serial)
+        format!("no label {name}")
     }
 }
 
 #[derive(Debug)]
 struct HostModel {
-    serial: u64,
     name_path: Vec<String>,
 }
 
 impl Model for HostModel {
-    fn as_any(&self) -> &dyn std::any::Any {
+    fn as_any(&self) -> &dyn Any {
         self
     }
 
@@ -146,12 +130,11 @@ impl Model for HostModel {
 
 #[derive(Debug)]
 struct HostConnection {
-    serial: u64,
     name_path: Vec<String>,
 }
 
 impl Connection for HostConnection {
-    fn as_any(&self) -> &dyn std::any::Any {
+    fn as_any(&self) -> &dyn Any {
         self
     }
 
@@ -162,13 +145,12 @@ impl Connection for HostConnection {
 
 #[derive(Debug)]
 struct HostTableValuedFunction {
-    serial: u64,
     name_path: Vec<String>,
     signatures: Vec<TableValuedFunctionSignature>,
 }
 
 impl TableValuedFunction for HostTableValuedFunction {
-    fn as_any(&self) -> &dyn std::any::Any {
+    fn as_any(&self) -> &dyn Any {
         self
     }
 
@@ -195,22 +177,19 @@ impl TableValuedFunction for HostTableValuedFunction {
     ) -> Result<Vec<Column>, String> {
         match &matched_signature.result {
             TableValuedFunctionResult::RelationWithSchema(columns) => Ok(columns.clone()),
-            TableValuedFunctionResult::AnyRelation => {
-                unreachable!("the only signature this fixture registers declares its schema")
-            }
+            TableValuedFunctionResult::AnyRelation => unreachable!("the signature has a schema"),
         }
     }
 }
 
 #[derive(Debug)]
 struct HostUserDefinedFunction {
-    serial: u64,
     name_path: Vec<String>,
     signatures: Vec<UserDefinedFunctionSignature>,
 }
 
 impl UserDefinedFunction for HostUserDefinedFunction {
-    fn as_any(&self) -> &dyn std::any::Any {
+    fn as_any(&self) -> &dyn Any {
         self
     }
 
@@ -242,29 +221,22 @@ impl HostCatalog {
     fn new() -> Self {
         HostCatalog {
             table: Arc::new(HostTable {
-                serial: TABLE_SERIAL,
                 columns: vec![Column::new("entry", Type::Int64)],
             }),
             constant: Arc::new(HostConstant {
-                serial: CONSTANT_SERIAL,
                 name_path: vec!["ledger_epoch".to_owned()],
-                ty: Type::Int64,
                 value: Value::Int64(1978),
             }),
             property_graph: Arc::new(HostPropertyGraph {
-                serial: PROPERTY_GRAPH_SERIAL,
                 name_path: vec!["ledger_graph".to_owned()],
             }),
             model: Arc::new(HostModel {
-                serial: MODEL_SERIAL,
                 name_path: vec!["ledger_model".to_owned()],
             }),
             connection: Arc::new(HostConnection {
-                serial: CONNECTION_SERIAL,
                 name_path: vec!["ledger_connection".to_owned()],
             }),
             table_valued_function: Arc::new(HostTableValuedFunction {
-                serial: TABLE_VALUED_FUNCTION_SERIAL,
                 name_path: vec!["ledger_rows".to_owned()],
                 signatures: vec![TableValuedFunctionSignature {
                     arguments: vec![
@@ -278,7 +250,6 @@ impl HostCatalog {
                 }],
             }),
             user_defined_function: Arc::new(HostUserDefinedFunction {
-                serial: USER_DEFINED_FUNCTION_SERIAL,
                 name_path: vec!["ledger_ns".to_owned(), "ledger_double".to_owned()],
                 signatures: vec![UserDefinedFunctionSignature {
                     arguments: vec![UserDefinedArgumentInfo {
@@ -333,8 +304,18 @@ impl Catalog for HostCatalog {
     }
 }
 
+/// Asserts that `object`, reached through a resolved node's `Arc<dyn _>` as
+/// `node.field.as_any()`, is the very allocation the host registered.
+#[track_caller]
+fn assert_registered<T: Any>(object: &dyn Any, registered: &Arc<T>) {
+    let recovered = object
+        .downcast_ref::<T>()
+        .expect("the resolved tree holds the host's own object");
+    assert!(std::ptr::eq(recovered, &**registered));
+}
+
 #[test]
-fn a_resolved_table_scan_carries_the_hosts_own_table_object() {
+fn a_table_scan_holds_the_hosts_table() {
     let catalog = HostCatalog::new();
     let statement = analyzed_against(&catalog, "SELECT entry FROM ledger");
     let scan = statement
@@ -343,28 +324,12 @@ fn a_resolved_table_scan_carries_the_hosts_own_table_object() {
             Node::Scan(r::Scan::Table(scan)) => Some(scan),
             _ => None,
         })
-        .expect("`FROM ledger` resolves to a table scan");
-
-    let recovered = scan
-        .table
-        .as_any()
-        .downcast_ref::<HostTable>()
-        .expect(WHY_HOST_OBJECT_IS_RECOVERABLE);
-    assert_eq!(
-        recovered.serial, TABLE_SERIAL,
-        "`serial` is state no method of `Table` can report, so reading it back proves the \
-         resolved scan holds the registered object itself rather than something rebuilt from its \
-         name"
-    );
-    assert!(
-        std::ptr::eq(recovered, &*catalog.table),
-        "and the same allocation, which is the identity `impl PartialEq for dyn Constant` \
-         already assumes when it compares catalog objects by address"
-    );
+        .expect("a table scan");
+    assert_registered(scan.table.as_any(), &catalog.table);
 }
 
 #[test]
-fn a_resolved_constant_reference_carries_the_hosts_own_constant_object() {
+fn a_constant_reference_holds_the_hosts_constant() {
     let catalog = HostCatalog::new();
     let statement = analyzed_against(&catalog, "SELECT ledger_epoch");
     let constant = statement
@@ -373,25 +338,12 @@ fn a_resolved_constant_reference_carries_the_hosts_own_constant_object() {
             Node::Expr(r::Expr::Constant { constant, .. }) => Some(constant),
             _ => None,
         })
-        .expect("a bare name the catalog answers for resolves to a constant reference");
-
-    let recovered = constant
-        .as_any()
-        .downcast_ref::<HostConstant>()
-        .expect(WHY_HOST_OBJECT_IS_RECOVERABLE);
-    assert_eq!(
-        recovered.serial, CONSTANT_SERIAL,
-        "`Constant` reports a name path, a type and a value and nothing else, so a serial read \
-         back through the resolved tree can only have come from the registered object"
-    );
-    assert!(
-        std::ptr::eq(recovered, &*catalog.constant),
-        "and from that object's own allocation"
-    );
+        .expect("a constant reference");
+    assert_registered(constant.as_any(), &catalog.constant);
 }
 
 #[test]
-fn a_resolved_graph_table_scan_carries_the_hosts_own_property_graph_object() {
+fn a_graph_table_scan_holds_the_hosts_property_graph() {
     let catalog = HostCatalog::new();
     let statement = analyzed_against(
         &catalog,
@@ -403,19 +355,12 @@ fn a_resolved_graph_table_scan_carries_the_hosts_own_property_graph_object() {
             Node::Scan(r::Scan::GraphTable(scan)) => Some(scan),
             _ => None,
         })
-        .expect("GRAPH_TABLE resolves to a graph table scan");
-
-    let recovered = scan
-        .property_graph
-        .as_any()
-        .downcast_ref::<HostPropertyGraph>()
-        .expect(WHY_HOST_OBJECT_IS_RECOVERABLE);
-    assert_eq!(recovered.serial, PROPERTY_GRAPH_SERIAL);
-    assert!(std::ptr::eq(recovered, &*catalog.property_graph));
+        .expect("a graph table scan");
+    assert_registered(scan.property_graph.as_any(), &catalog.property_graph);
 }
 
 #[test]
-fn a_resolved_tvf_scan_carries_the_hosts_own_function_model_and_connection_objects() {
+fn a_tvf_scan_holds_the_hosts_function_model_and_connection() {
     let catalog = HostCatalog::new();
     let statement = analyzed_against(
         &catalog,
@@ -427,41 +372,24 @@ fn a_resolved_tvf_scan_carries_the_hosts_own_function_model_and_connection_objec
             Node::Scan(r::Scan::Tvf(scan)) => Some(scan.as_ref()),
             _ => None,
         })
-        .expect("a table-valued function call resolves to a TVF scan");
-
+        .expect("a TVF scan");
     let r::TableValuedFunctionIdentity::Catalog(function) = &scan.tvf else {
-        panic!("a call the catalog answered for carries the catalog's own identity")
+        panic!("a catalog function identity: {:?}", scan.tvf)
     };
-    let recovered = function
-        .as_any()
-        .downcast_ref::<HostTableValuedFunction>()
-        .expect(WHY_HOST_OBJECT_IS_RECOVERABLE);
-    assert_eq!(recovered.serial, TABLE_VALUED_FUNCTION_SERIAL);
-    assert!(std::ptr::eq(recovered, &*catalog.table_valued_function));
-
-    let r::TvfArgument::Model(model) = &scan.argument_list[0] else {
-        panic!("MODEL <path> fills the first slot")
+    assert_registered(function.as_any(), &catalog.table_valued_function);
+    let [
+        r::TvfArgument::Model(model),
+        r::TvfArgument::Connection(connection),
+    ] = &scan.argument_list[..]
+    else {
+        panic!("a model and a connection argument")
     };
-    let recovered = model
-        .as_any()
-        .downcast_ref::<HostModel>()
-        .expect(WHY_HOST_OBJECT_IS_RECOVERABLE);
-    assert_eq!(recovered.serial, MODEL_SERIAL);
-    assert!(std::ptr::eq(recovered, &*catalog.model));
-
-    let r::TvfArgument::Connection(connection) = &scan.argument_list[1] else {
-        panic!("CONNECTION <path> fills the second slot")
-    };
-    let recovered = connection
-        .as_any()
-        .downcast_ref::<HostConnection>()
-        .expect(WHY_HOST_OBJECT_IS_RECOVERABLE);
-    assert_eq!(recovered.serial, CONNECTION_SERIAL);
-    assert!(std::ptr::eq(recovered, &*catalog.connection));
+    assert_registered(model.as_any(), &catalog.model);
+    assert_registered(connection.as_any(), &catalog.connection);
 }
 
 #[test]
-fn a_resolved_call_of_a_catalog_function_carries_the_hosts_own_function_object() {
+fn a_function_call_holds_the_hosts_function() {
     let catalog = HostCatalog::new();
     let statement = analyzed_against(&catalog, "SELECT ledger_ns.ledger_double(21)");
     let function = statement
@@ -470,23 +398,15 @@ fn a_resolved_call_of_a_catalog_function_carries_the_hosts_own_function_object()
             Node::Expr(r::Expr::FunctionCall { function, .. }) => Some(function),
             _ => None,
         })
-        .expect("a name the catalog answers for resolves to a function call");
-
+        .expect("a function call");
     let Function::UserDefined(function) = function else {
-        panic!(
-            "`ledger_ns.ledger_double` is no builtin, so the call carries the catalog's own handle"
-        )
+        panic!("a user-defined function: {function:?}")
     };
-    let recovered = function
-        .as_any()
-        .downcast_ref::<HostUserDefinedFunction>()
-        .expect(WHY_HOST_OBJECT_IS_RECOVERABLE);
-    assert_eq!(recovered.serial, USER_DEFINED_FUNCTION_SERIAL);
-    assert!(std::ptr::eq(recovered, &*catalog.user_defined_function));
+    assert_registered(function.as_any(), &catalog.user_defined_function);
 }
 
 #[test]
-fn the_shipped_catalog_objects_recover_their_own_concrete_types_too() {
+fn the_simple_catalog_objects_downcast_to_their_own_types() {
     let catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]))
         .with_constant(SimpleConstant::new(["c"], Type::Int64, Value::Int64(1)))
@@ -505,49 +425,30 @@ fn the_shipped_catalog_objects_recover_their_own_concrete_types_too() {
             TableValuedFunctionOutput::Fixed(vec![Column::new("out", Type::Int64)]),
         ));
 
-    let table = catalog.find_table(&["t"]).expect("registered");
-    assert!(
-        table.as_any().downcast_ref::<SimpleTable>().is_some(),
-        "the affordance is the trait's, so every implementor the crate ships answers through it \
-         as well — and reaching each object through the `Arc<dyn _>` the catalog returns is the \
-         other half of what a host does"
-    );
-    let (constant, _) = catalog.find_constant(&["c"]).expect("registered");
-    assert!(constant.as_any().downcast_ref::<SimpleConstant>().is_some());
-    let graph = catalog.find_property_graph(&["g"]).expect("registered");
-    assert!(
-        graph
-            .as_any()
-            .downcast_ref::<SimplePropertyGraph>()
-            .is_some()
-    );
-    let model = catalog.find_model(&["m"]).expect("registered");
-    assert!(model.as_any().downcast_ref::<SimpleModel>().is_some());
-    let connection = catalog.find_connection(&["conn"]).expect("registered");
-    assert!(
-        connection
-            .as_any()
-            .downcast_ref::<SimpleConnection>()
-            .is_some()
-    );
-    let function = catalog
-        .find_table_valued_function(&["tvf"])
-        .expect("registered");
-    assert!(
-        function
-            .as_any()
-            .downcast_ref::<SimpleTableValuedFunction>()
-            .is_some()
-    );
+    let table = catalog.find_table(&["t"]).unwrap();
+    assert!(table.as_any().is::<SimpleTable>());
+    let (constant, _) = catalog.find_constant(&["c"]).unwrap();
+    assert!(constant.as_any().is::<SimpleConstant>());
+    let graph = catalog.find_property_graph(&["g"]).unwrap();
+    assert!(graph.as_any().is::<SimplePropertyGraph>());
+    let model = catalog.find_model(&["m"]).unwrap();
+    assert!(model.as_any().is::<SimpleModel>());
+    let connection = catalog.find_connection(&["conn"]).unwrap();
+    assert!(connection.as_any().is::<SimpleConnection>());
+    let function = catalog.find_table_valued_function(&["tvf"]).unwrap();
+    assert!(function.as_any().is::<SimpleTableValuedFunction>());
 }
 
-mod a_host_that_imports_the_whole_crate {
-    use super::{HostCatalog, HostTable, TABLE_SERIAL, analyzed_against};
+// `as_any` is a required method of each catalog trait rather than a blanket
+// `impl<T: Any> AsAny for T`: such a blanket would also cover `Arc<dyn Table>`, and once a glob
+// import brought it into scope, `scan.table.as_any()` would answer the `Arc` instead.
+mod with_a_glob_import {
+    use super::{HostCatalog, analyzed_against, assert_registered};
     use bigquerysql::resolved::visit::{Node, Visitable};
     use bigquerysql::*;
 
     #[test]
-    fn still_reaches_the_object_and_not_the_arc_around_it() {
+    fn as_any_still_reaches_the_object_inside_the_arc() {
         let catalog = HostCatalog::new();
         let statement = analyzed_against(&catalog, "SELECT entry FROM ledger");
         let scan = statement
@@ -556,21 +457,7 @@ mod a_host_that_imports_the_whole_crate {
                 Node::Scan(resolved::Scan::Table(scan)) => Some(scan),
                 _ => None,
             })
-            .expect("`FROM ledger` resolves to a table scan");
-
-        let recovered = scan
-            .table
-            .as_any()
-            .downcast_ref::<HostTable>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "`as_any` is a required method of each of the seven traits rather than \
-                     one blanket `impl<T: Any> AsAny for T`, because that blanket also \
-                     implements `AsAny` for `Arc<dyn Table>` and wins the probe at autoderef \
-                     depth 0, answering `None` rather than an error once a glob import brings \
-                     the supertrait into scope"
-                )
-            });
-        assert_eq!(recovered.serial, TABLE_SERIAL);
+            .expect("a table scan");
+        assert_registered(scan.table.as_any(), &catalog.table);
     }
 }
