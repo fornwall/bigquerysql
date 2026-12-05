@@ -234,15 +234,15 @@ pub trait Catalog {
     }
 
     /// Evaluates a `FOR SYSTEM_TIME AS OF` expression and, when
-    /// [`SnapshotReading::TimeAndTable`] asks for it, checks that the table existed then.
+    /// [`SnapshotChecks::TimeAndTable`] asks for it, checks that the table existed then.
     ///
     /// Analysis has no clock or storage, so these checks belong to the caller; return `Err` to
     /// reject the read. The default leaves the snapshot unevaluated.
     fn read_table_snapshot(
         &self,
         _snapshot: &TableSnapshot<'_>,
-    ) -> Result<TableSnapshotReading, CatalogError> {
-        Ok(TableSnapshotReading::NotEvaluated)
+    ) -> Result<SnapshotEvaluation, CatalogError> {
+        Ok(SnapshotEvaluation::NotEvaluated)
     }
 
     /// The default time zone for resolving options evaluated before analysis, overriding the
@@ -405,12 +405,12 @@ pub struct TableSnapshot<'a> {
     /// The expression cast to `TIMESTAMP`, or `None` when no explicit cast allows it.
     pub as_timestamp: Option<&'a crate::resolved::Expr>,
     /// Which checks the analyzer asks for.
-    pub reading: SnapshotReading,
+    pub checks: SnapshotChecks,
 }
 
 /// The checks [`Catalog::read_table_snapshot`] is asked to perform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SnapshotReading {
+pub enum SnapshotChecks {
     /// Evaluate the snapshot time only.
     TimeOnly,
     /// Evaluate the snapshot time and check that the table existed at that time.
@@ -419,7 +419,7 @@ pub enum SnapshotReading {
 
 /// Whether [`Catalog::read_table_snapshot`] performed the requested checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TableSnapshotReading {
+pub enum SnapshotEvaluation {
     /// The catalog did not evaluate the snapshot.
     NotEvaluated,
     /// The catalog evaluated the snapshot and found it valid.

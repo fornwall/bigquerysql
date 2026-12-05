@@ -1,7 +1,7 @@
 use super::{Analyzer, ExprContext, Scope, types, value};
 use crate::ast;
 use crate::ast::visit::Visitable;
-use crate::catalog::{CatalogError, SnapshotReading, TableSnapshot, TableSnapshotReading};
+use crate::catalog::{CatalogError, SnapshotChecks, SnapshotEvaluation, TableSnapshot};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
@@ -49,7 +49,7 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         self.refuse_table_left_out_of_prefetch(path)?;
         let expression = self.resolve_query_snapshot_expression(clause)?;
-        self.read_table_snapshot_before_type(path, &expression, SnapshotReading::TimeAndTable)?;
+        self.read_table_snapshot_before_type(path, &expression, SnapshotChecks::TimeAndTable)?;
         self.table_snapshot_as_timestamp(expression, clause.expr.span())
     }
 
@@ -59,14 +59,14 @@ impl Analyzer<'_> {
         clause: &ast::ForVersionClause,
     ) -> Result<()> {
         let expression = self.resolve_query_snapshot_expression(clause)?;
-        self.read_table_snapshot_before_type(path, &expression, SnapshotReading::TimeOnly)
+        self.read_table_snapshot_before_type(path, &expression, SnapshotChecks::TimeOnly)
     }
 
     pub(super) fn read_table_snapshot_before_type(
         &self,
         source: &ast::PathExpression,
         expression: &r::Expr,
-        reading: SnapshotReading,
+        checks: SnapshotChecks,
     ) -> Result<()> {
         let written = source.written_path();
         crate::product::time_travel::validate_snapshot_expression(&written, expression)?;
@@ -77,13 +77,13 @@ impl Analyzer<'_> {
             table_path: &table_path,
             expression,
             as_timestamp: as_timestamp.as_ref(),
-            reading,
+            checks,
         });
         match reading {
-            Ok(TableSnapshotReading::NotEvaluated) if expression.is_null_literal() => {
+            Ok(SnapshotEvaluation::NotEvaluated) if expression.is_null_literal() => {
                 Err(crate::product::time_travel::null_snapshot(&written))
             }
-            Ok(TableSnapshotReading::NotEvaluated | TableSnapshotReading::Evaluated)
+            Ok(SnapshotEvaluation::NotEvaluated | SnapshotEvaluation::Evaluated)
             | Err(CatalogError::NotFound) => match as_timestamp {
                 Some(_) => Ok(()),
                 None => Err(crate::product::time_travel::invalid_snapshot_cast(

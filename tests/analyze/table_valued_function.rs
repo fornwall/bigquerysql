@@ -230,7 +230,7 @@ impl TableValuedFunction for AppendsAnOffsetColumn {
         false
     }
 
-    fn body_instantiation_not_ported(&self) -> Option<String> {
+    fn unsupported_call_reason(&self) -> Option<String> {
         None
     }
 
@@ -238,10 +238,10 @@ impl TableValuedFunction for AppendsAnOffsetColumn {
         &self,
         _matched_signature: &TableValuedFunctionSignature,
         actual_arguments: &[r::ConcreteTvfArgument],
-    ) -> Result<Vec<Column>, String> {
+    ) -> Option<Vec<Column>> {
         let mut schema = concrete_relation(&actual_arguments[0]).clone();
         schema.push(Column::new("offset", Type::Int64));
-        Ok(schema)
+        Some(schema)
     }
 }
 
@@ -1692,7 +1692,7 @@ impl TableValuedFunction for RefusesWithoutAReason {
         false
     }
 
-    fn body_instantiation_not_ported(&self) -> Option<String> {
+    fn unsupported_call_reason(&self) -> Option<String> {
         None
     }
 
@@ -1700,8 +1700,8 @@ impl TableValuedFunction for RefusesWithoutAReason {
         &self,
         _matched_signature: &TableValuedFunctionSignature,
         _actual_arguments: &[r::ConcreteTvfArgument],
-    ) -> Result<Vec<Column>, String> {
-        Err(String::new())
+    ) -> Option<Vec<Column>> {
+        None
     }
 }
 

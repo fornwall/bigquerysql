@@ -418,12 +418,8 @@ pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
 
 /// The text `CAST(ts AS STRING)` returns for `picos` since the Unix epoch at
 /// a UTC offset: `YYYY-MM-DD HH:MM:SS[.F]±HH[:MM]`, the minutes omitted when
-/// zero.
-///
-/// # Panics
-///
-/// When `offset_seconds` has a seconds part; drop it first, as BigQuery does
-/// when it applies an offset to a timestamp.
+/// zero. An offset's seconds are dropped, as BigQuery drops them when it
+/// applies an offset to a timestamp.
 ///
 /// ```
 /// use bigquerysql::encoding::temporal::render_timestamp;
@@ -431,17 +427,13 @@ pub(crate) fn normalized_zone_offset(offset_seconds: i32) -> i32 {
 /// let noon = 43_200 * 1_000_000_000_000;
 /// assert_eq!(render_timestamp(noon, 0), "1970-01-01 12:00:00+00");
 /// assert_eq!(render_timestamp(noon, 19_800), "1970-01-01 17:30:00+05:30");
+/// assert_eq!(render_timestamp(noon, 19_859), "1970-01-01 17:30:00+05:30");
 /// ```
 pub fn render_timestamp(picos: i128, offset_seconds: i32) -> String {
-    assert_eq!(
-        offset_seconds % 60,
-        0,
-        "GoogleSQL normalizes the zone to a whole minute before reading the civil fields \
-         (GetNormalizedTimeZone, date_time_util.cc), so an offset with a seconds part must be \
-         passed through normalized_zone_offset first: rendering the offset truncated while \
-         shifting the instant by the exact one puts the civil time seconds off, which is a \
-         wrong answer rather than a rounding"
-    );
+    // GoogleSQL normalizes the zone to a whole minute before reading the civil fields
+    // (GetNormalizedTimeZone, date_time_util.cc); shifting the instant by the exact offset
+    // while rendering the truncated one would put the civil seconds off.
+    let offset_seconds = normalized_zone_offset(offset_seconds);
     let mut out = render_civil_picos(picos + i128::from(offset_seconds) * PICOS_PER_SECOND, ' ');
     let magnitude = offset_seconds.unsigned_abs();
     let _ = write!(
@@ -505,13 +497,9 @@ pub fn render_datetime_micros(micros: i64, separator: char) -> String {
     render_datetime(days, micros_of_day_to_nanos(micros), separator)
 }
 
-/// [`render_timestamp`] for microseconds since the Unix epoch, normalizing
-/// the offset first.
+/// [`render_timestamp`] for microseconds since the Unix epoch.
 pub fn render_timestamp_micros(micros: i64, offset_seconds: i32) -> String {
-    render_timestamp(
-        i128::from(micros) * PICOS_PER_MICRO,
-        normalized_zone_offset(offset_seconds),
-    )
+    render_timestamp(i128::from(micros) * PICOS_PER_MICRO, offset_seconds)
 }
 
 #[cfg(test)]

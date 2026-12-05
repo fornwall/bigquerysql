@@ -636,7 +636,8 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// The table read, if this node is a [`TableScan`].
+    /// The table read or targeted, if this node is a [`TableScan`] either as a
+    /// [`Scan::Table`] or as a statement's target.
     pub fn base_table(self) -> Option<&'a TableScan> {
         match self {
             Node::Scan(Scan::Table(t)) => Some(t),

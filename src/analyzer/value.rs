@@ -374,10 +374,7 @@ fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Fol
         }
         (r::Value::Timestamp(picos), Type::String) => {
             in_default_zone_offset(env, instant_reading(*picos), |offset| {
-                To(r::Value::String(render_timestamp(
-                    *picos,
-                    normalized_zone_offset(offset),
-                )))
+                To(r::Value::String(render_timestamp(*picos, offset)))
             })
         }
         (r::Value::Date(days), Type::Timestamp) => in_default_zone_offset(

@@ -1,7 +1,7 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use bigquerysql::{
     AnalyzeOptions, Catalog, Column, ParsedIn, SimpleCatalog, SimpleTable, Type,
-    catalog::{CatalogError, SnapshotReading, Table, TableSnapshot, TableSnapshotReading},
+    catalog::{CatalogError, SnapshotChecks, SnapshotEvaluation, Table, TableSnapshot},
     resolved as r,
 };
 use std::cell::RefCell;
@@ -48,16 +48,16 @@ impl CatalogAnswers for RequestCatalog {
     fn read_table_snapshot(
         &self,
         snapshot: &TableSnapshot<'_>,
-    ) -> Result<TableSnapshotReading, CatalogError> {
+    ) -> Result<SnapshotEvaluation, CatalogError> {
         self.events
             .borrow_mut()
-            .push(format!("{:?}:{}", snapshot.reading, snapshot.written_path));
-        if self.reject_windows && snapshot.reading == SnapshotReading::TimeAndTable {
+            .push(format!("{:?}:{}", snapshot.checks, snapshot.written_path));
+        if self.reject_windows && snapshot.checks == SnapshotChecks::TimeAndTable {
             return Err(CatalogError::Failed(
                 format!("window:{}", snapshot.written_path).into(),
             ));
         }
-        Ok(TableSnapshotReading::Evaluated)
+        Ok(SnapshotEvaluation::Evaluated)
     }
 
     fn evaluate_request_option(

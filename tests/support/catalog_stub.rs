@@ -1,8 +1,8 @@
 use bigquerysql::{
     Catalog, Type,
     catalog::{
-        CatalogError, Connection, Constant, Model, PropertyGraph, StoredBodyRead, Table,
-        TableSnapshot, TableSnapshotReading, TableValuedFunction, UserDefinedFunction,
+        CatalogError, Connection, Constant, Model, PropertyGraph, SnapshotEvaluation,
+        StoredBodyRead, Table, TableSnapshot, TableValuedFunction, UserDefinedFunction,
     },
 };
 use std::sync::Arc;
@@ -34,8 +34,8 @@ pub(crate) trait CatalogAnswers {
     fn read_table_snapshot(
         &self,
         _snapshot: &TableSnapshot<'_>,
-    ) -> Result<TableSnapshotReading, CatalogError> {
-        Ok(TableSnapshotReading::NotEvaluated)
+    ) -> Result<SnapshotEvaluation, CatalogError> {
+        Ok(SnapshotEvaluation::NotEvaluated)
     }
 
     fn request_option_time_zone(&self) -> Option<bigquerysql::TimeZone> {
@@ -112,7 +112,7 @@ impl<T: CatalogAnswers> Catalog for StubCatalog<T> {
     fn read_table_snapshot(
         &self,
         snapshot: &TableSnapshot<'_>,
-    ) -> Result<TableSnapshotReading, CatalogError> {
+    ) -> Result<SnapshotEvaluation, CatalogError> {
         self.0.read_table_snapshot(snapshot)
     }
 

@@ -216,15 +216,16 @@ pub trait TableValuedFunction: fmt::Debug + Send + Sync {
     fn uses_upper_case_sql_name(&self) -> bool;
     /// Why calls cannot be analyzed, which analysis reports as unsupported; `None` when they
     /// can.
-    fn body_instantiation_not_ported(&self) -> Option<String>;
+    fn unsupported_call_reason(&self) -> Option<String>;
 
     /// Computes the output columns of a call that matched `matched_signature` with
-    /// `actual_arguments`. Analysis reports `Err` as an invalid call without its message.
+    /// `actual_arguments`; `None` when the arguments admit no output, which analysis reports
+    /// as an invalid call.
     fn resolve(
         &self,
         matched_signature: &TableValuedFunctionSignature,
         actual_arguments: &[ConcreteTvfArgument],
-    ) -> Result<Vec<Column>, String>;
+    ) -> Option<Vec<Column>>;
 }
 
 /// How a [`SimpleTableValuedFunction`] computes its output columns.
@@ -398,7 +399,7 @@ impl TableValuedFunction for SimpleTableValuedFunction {
         self.uses_upper_case_sql_name
     }
 
-    fn body_instantiation_not_ported(&self) -> Option<String> {
+    fn unsupported_call_reason(&self) -> Option<String> {
         None
     }
 
@@ -406,9 +407,9 @@ impl TableValuedFunction for SimpleTableValuedFunction {
         &self,
         _matched_signature: &TableValuedFunctionSignature,
         actual_arguments: &[ConcreteTvfArgument],
-    ) -> Result<Vec<Column>, String> {
+    ) -> Option<Vec<Column>> {
         let appended_columns = match &self.output {
-            TableValuedFunctionOutput::Fixed(output_schema) => return Ok(output_schema.clone()),
+            TableValuedFunctionOutput::Fixed(output_schema) => return Some(output_schema.clone()),
             TableValuedFunctionOutput::ForwardInput => &[][..],
             TableValuedFunctionOutput::ForwardInputWithAppendedColumns(columns) => columns,
         };
@@ -421,13 +422,10 @@ impl TableValuedFunction for SimpleTableValuedFunction {
         let mut schema = input.clone();
         for appended in appended_columns {
             if input.iter().any(|column| column.name() == appended.name()) {
-                return Err(format!(
-                    "Column name is duplicated between extra column and input schema: {}",
-                    appended.name()
-                ));
+                return None;
             }
             schema.push(appended.clone());
         }
-        Ok(schema)
+        Some(schema)
     }
 }

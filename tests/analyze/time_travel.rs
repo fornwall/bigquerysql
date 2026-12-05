@@ -454,14 +454,14 @@ fn a_non_catalog_operand_refuses_a_snapshot_first() {
 
 struct SnapshotReadingCatalog {
     table: std::sync::Arc<dyn bigquerysql::catalog::Table>,
-    reading: Result<bigquerysql::catalog::TableSnapshotReading, bigquerysql::catalog::CatalogError>,
+    reading: Result<bigquerysql::catalog::SnapshotEvaluation, bigquerysql::catalog::CatalogError>,
     read: std::cell::RefCell<Vec<(String, Type, Option<Type>)>>,
 }
 
 impl SnapshotReadingCatalog {
     fn answering(
         reading: Result<
-            bigquerysql::catalog::TableSnapshotReading,
+            bigquerysql::catalog::SnapshotEvaluation,
             bigquerysql::catalog::CatalogError,
         >,
     ) -> super::catalog_stub::StubCatalog<Self> {
@@ -492,8 +492,7 @@ impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
     fn read_table_snapshot(
         &self,
         snapshot: &bigquerysql::catalog::TableSnapshot<'_>,
-    ) -> Result<bigquerysql::catalog::TableSnapshotReading, bigquerysql::catalog::CatalogError>
-    {
+    ) -> Result<bigquerysql::catalog::SnapshotEvaluation, bigquerysql::catalog::CatalogError> {
         assert_eq!(snapshot.table_path, [snapshot.written_path]);
         self.read.borrow_mut().push((
             snapshot.written_path.to_owned(),
@@ -506,7 +505,7 @@ impl super::catalog_stub::CatalogAnswers for SnapshotReadingCatalog {
 
 #[test]
 fn a_catalog_reads_a_snapshot_before_the_type_rules() {
-    use bigquerysql::catalog::{CatalogError, TableSnapshotReading};
+    use bigquerysql::catalog::{CatalogError, SnapshotEvaluation};
 
     // The catalog's refusal is unpositioned and outranks every rule after it.
     let refused = "the value the catalog refused";
@@ -543,7 +542,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
 
     // A catalog that evaluated the snapshot owns the NULL rule, leaving the missing cast and the
     // type rule.
-    let evaluated = SnapshotReadingCatalog::answering(Ok(TableSnapshotReading::Evaluated));
+    let evaluated = SnapshotReadingCatalog::answering(Ok(SnapshotEvaluation::Evaluated));
     assert_replies_against(
         &evaluated,
         &[

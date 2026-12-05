@@ -117,9 +117,7 @@ impl RangeValue {
                 let (days, nanos) = temporal::civil_nanos_parts(value);
                 temporal::render_datetime(days, nanos, ' ')
             }
-            RangeElement::Timestamp => {
-                temporal::render_timestamp(value, temporal::normalized_zone_offset(offset_seconds))
-            }
+            RangeElement::Timestamp => temporal::render_timestamp(value, offset_seconds),
         }
     }
 

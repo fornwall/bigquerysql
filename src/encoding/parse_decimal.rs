@@ -10,7 +10,7 @@ use crate::ascii::is_space;
 /// Returns `None` when `input` has characters `PARSE_NUMERIC` refuses
 /// whatever their position. The result may still not be a number (`"."`
 /// becomes `" ."`); the decimal parser decides that.
-pub fn filter(input: &str) -> Option<String> {
+pub fn plain_form(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 1);
 
@@ -88,7 +88,7 @@ fn skip_whitespace(bytes: &[u8], index: &mut usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::filter;
+    use super::plain_form;
 
     #[test]
     fn rewrites_what_from_string_can_read_and_refuses_the_rest() {
@@ -107,7 +107,11 @@ mod tests {
             ("\u{a0}1.5", None),
             ("1.5\u{a0}", None),
         ] {
-            assert_eq!(filter(input).as_deref(), expected, "filter({input:?})");
+            assert_eq!(
+                plain_form(input).as_deref(),
+                expected,
+                "plain_form({input:?})"
+            );
         }
     }
 }

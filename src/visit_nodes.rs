@@ -29,6 +29,10 @@ macro_rules! visit_nodes {
             [Node] [Children] [as_ref] [as_deref] [iter] []
             [
                 /// A borrowed resolved tree node of any type, for generic traversal.
+                ///
+                /// A table a query reads arrives as `Node::Scan(Scan::Table(_))`, and a table
+                /// a statement targets, such as a DML or `CREATE INDEX` table, as
+                /// `Node::TableScan`. [`Node::base_table`] answers both.
                 #[derive(Debug, Clone, Copy)]
             ]
             declared []

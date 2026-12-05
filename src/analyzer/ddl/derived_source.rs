@@ -57,7 +57,7 @@ impl Analyzer<'_> {
         self.read_table_snapshot_before_type(
             path,
             &resolved,
-            crate::catalog::SnapshotReading::TimeAndTable,
+            crate::catalog::SnapshotChecks::TimeAndTable,
         )?;
         Ok(Some(resolved))
     }

@@ -216,7 +216,7 @@ fn read_snapshot_times(
                 .read_table_snapshot_before_type(
                     path,
                     &expression,
-                    crate::catalog::SnapshotReading::TimeOnly,
+                    crate::catalog::SnapshotChecks::TimeOnly,
                 )
                 .map_err(|error| error.with_source(src))?;
         }

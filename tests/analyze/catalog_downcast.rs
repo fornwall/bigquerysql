@@ -166,7 +166,7 @@ impl TableValuedFunction for HostTableValuedFunction {
         false
     }
 
-    fn body_instantiation_not_ported(&self) -> Option<String> {
+    fn unsupported_call_reason(&self) -> Option<String> {
         None
     }
 
@@ -174,9 +174,9 @@ impl TableValuedFunction for HostTableValuedFunction {
         &self,
         matched_signature: &TableValuedFunctionSignature,
         _actual_arguments: &[r::ConcreteTvfArgument],
-    ) -> Result<Vec<Column>, String> {
+    ) -> Option<Vec<Column>> {
         match &matched_signature.result {
-            TableValuedFunctionResult::RelationWithSchema(columns) => Ok(columns.clone()),
+            TableValuedFunctionResult::RelationWithSchema(columns) => Some(columns.clone()),
             TableValuedFunctionResult::AnyRelation => unreachable!("the signature has a schema"),
         }
     }

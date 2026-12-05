@@ -2,8 +2,8 @@ use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Column, ParsedIn, SimpleTable, Type,
     catalog::{
-        CatalogError, CatalogFailure, DdlOptionEvaluation, MaterializedViewPredicate, Table,
-        TableSnapshot, TableSnapshotReading,
+        CatalogError, CatalogFailure, DdlOptionEvaluation, MaterializedViewPredicate,
+        SnapshotEvaluation, Table, TableSnapshot,
     },
     resolved as r,
 };
@@ -62,9 +62,9 @@ impl CatalogAnswers for FailingCatalog {
     fn read_table_snapshot(
         &self,
         _snapshot: &TableSnapshot<'_>,
-    ) -> Result<TableSnapshotReading, CatalogError> {
+    ) -> Result<SnapshotEvaluation, CatalogError> {
         self.check(CallSite::Snapshot)?;
-        Ok(TableSnapshotReading::NotEvaluated)
+        Ok(SnapshotEvaluation::NotEvaluated)
     }
 
     fn evaluate_request_option(

@@ -158,12 +158,14 @@ impl Analyzer<'_> {
                 .read_stored_body(crate::catalog::StoredBodyRead::CalledTableFunction(
                     &*function,
                 ))?;
-            if let Some(reason) = function.body_instantiation_not_ported() {
+            if let Some(reason) = function.unsupported_call_reason() {
                 return Err(Error::unsupported(reason));
             }
             let result_schema = function
                 .resolve(&bound.signature, &bound.concrete)
-                .map_err(|_| Error::catalog_failure(Some(tvf.span), invalid_tvf_sentence(&name)))?;
+                .ok_or_else(|| {
+                    Error::catalog_failure(Some(tvf.span), invalid_tvf_sentence(&name))
+                })?;
             self.reads_stored_body = true;
             (
                 r::TableValuedFunctionIdentity::Catalog(function),

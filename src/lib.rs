@@ -172,3 +172,37 @@ pub fn analyze_type(ty: ParsedIn<'_, ast::Type>, catalog: &dyn Catalog) -> Resul
     analyzer::types::resolve_standalone_type(ty.node, catalog, ty.sql)
         .map_err(|error| error.with_source(ty.sql))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    /// Every label written as ``[`label`]`` in `text`, as a link or a link definition.
+    fn code_link_labels(text: &str) -> BTreeSet<&str> {
+        text.split("[`")
+            .skip(1)
+            .filter_map(|rest| rest.split_once("`]").map(|(label, _)| label))
+            .collect()
+    }
+
+    #[test]
+    fn every_readme_api_link_has_a_rustdoc_target_and_no_target_is_stale() {
+        let readme = code_link_labels(include_str!("../README.md"));
+        let header: String = include_str!("lib.rs")
+            .lines()
+            .take_while(|line| !line.starts_with("#![doc"))
+            .filter(|line| line.starts_with("//! [`"))
+            .collect();
+        let targets = code_link_labels(&header);
+        let untargeted: Vec<_> = readme.difference(&targets).collect();
+        let stale: Vec<_> = targets.difference(&readme).collect();
+        assert!(
+            untargeted.is_empty(),
+            "README links without a rustdoc target in lib.rs's header: {untargeted:?}"
+        );
+        assert!(
+            stale.is_empty(),
+            "lib.rs header targets the README no longer links: {stale:?}"
+        );
+    }
+}
