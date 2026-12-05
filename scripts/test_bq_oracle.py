@@ -742,6 +742,16 @@ class CachedRepliesStayHits(RecordedRun):
                            "rest", "projects/%s/jobs/j")
 
 
+class QueryFlagsBindOnlyTheModesThatSendThem(RecordedRun):
+    def test_a_malformed_value_does_not_stop_a_mode_that_ignores_it(self):
+        for flag in (["--use-legacy-sql", "nope"], ["--query-config", "{bad"]):
+            for argv in (["ask", "SELECT 1"], ["rest", "projects/%s/jobs/j"], ["fixture-ddl"]):
+                with self.subTest(flag=flag[0], mode=argv[0]):
+                    refusal, stdout = self.main(*argv, *flag)
+                    self.assertIsNone(refusal)
+                    self.assertTrue(stdout)
+
+
 class AStateChangeIsNeverReplayed(RecordedRun):
     """A cached answer to a question is served again; a cached record of an
     executed CREATE, DROP, DML or write is refused, since serving it would

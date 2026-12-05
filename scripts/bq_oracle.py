@@ -1189,8 +1189,10 @@ def main():
     args = parser.parse_args()
     use_project(args.project)
     default_dataset = canonical_default_dataset(args.default_dataset)
-    legacy = ABSENT if args.use_legacy_sql == "absent" else json.loads(args.use_legacy_sql)
-    query_config = None if args.query_config is None else json.loads(args.query_config)
+    # Read only by the modes that send them; every other mode ignores the flags.
+    if args.mode in ("job", "raw"):
+        legacy = ABSENT if args.use_legacy_sql == "absent" else json.loads(args.use_legacy_sql)
+        query_config = None if args.query_config is None else json.loads(args.query_config)
 
     def open_cache():
         return Cache(args.cache, enabled=not args.no_cache, refresh=args.refresh)
