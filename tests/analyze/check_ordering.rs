@@ -1,6 +1,7 @@
 use super::{ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_service_replies};
+
 #[test]
-fn a_composite_pair_with_no_supertype_reaches_the_signature_rejection() {
+fn composite_arguments_without_a_supertype_match_no_signature() {
     assert_service_replies(&[
         (
             "SELECT IF(true, CAST(NULL AS ARRAY<INT64>), \
@@ -43,7 +44,7 @@ fn a_composite_pair_with_no_supertype_reaches_the_signature_rejection() {
 }
 
 #[test]
-fn the_qualify_pre_pass_matches_upstreams_guard_scope_and_cleanup_order() {
+fn qualify_checks_grouping_before_requiring_an_analytic() {
     assert_service_replies(&[
         (
             "SELECT x FROM (SELECT 1 AS x, 2 AS y) t GROUP BY x QUALIFY t.y > 0",
@@ -86,7 +87,7 @@ macro_rules! sum_two_arguments_at {
 }
 
 #[test]
-fn an_aggregate_in_a_forbidden_clause_answers_its_argument_first() {
+fn aggregate_arguments_resolve_before_the_clause_check() {
     assert_service_replies(&[
         ("SELECT MAX(nosuch)", "Unrecognized name: nosuch at [1:12]"),
         (
@@ -131,7 +132,7 @@ const SUM_NO_ARGUMENTS: &str = "No matching signature for aggregate function SUM
      arguments at [1:8]";
 
 #[test]
-fn safe_on_an_aggregate_is_refused_only_after_the_call_resolves() {
+fn safe_aggregate_refusal_follows_call_resolution() {
     assert_service_replies(&[
         (
             "SELECT SAFE.SUM(nosuch) FROM (SELECT 1 AS x)",
@@ -197,7 +198,7 @@ fn safe_on_an_aggregate_is_refused_only_after_the_call_resolves() {
 }
 
 #[test]
-fn a_nested_aggregate_in_a_forbidden_clause_answers_at_the_inner_call() {
+fn forbidden_nested_aggregate_answers_at_the_inner_call() {
     assert_service_replies(&[
         (
             "SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(SUM(x)) = 1",
@@ -219,7 +220,7 @@ fn a_nested_aggregate_in_a_forbidden_clause_answers_at_the_inner_call() {
 }
 
 #[test]
-fn a_well_formed_aggregate_in_a_forbidden_clause_agrees_already() {
+fn aggregates_are_refused_in_forbidden_clauses() {
     assert_service_replies(&[
         (
             "SELECT SUM(1)",
@@ -262,7 +263,7 @@ fn a_well_formed_aggregate_in_a_forbidden_clause_agrees_already() {
 }
 
 #[test]
-fn an_analytic_in_a_forbidden_clause_answers_the_clause_first() {
+fn forbidden_analytic_answers_before_its_arguments_resolve() {
     assert_service_replies(&[
         (
             "SELECT nosuchfn() OVER ()",
@@ -288,7 +289,7 @@ fn an_analytic_in_a_forbidden_clause_answers_the_clause_first() {
 }
 
 #[test]
-fn an_analytic_inside_an_aggregate_argument_answers_the_clause_first() {
+fn analytic_inside_an_aggregate_answers_the_clause_first() {
     assert_service_replies(&[
         (
             "SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(ROW_NUMBER() OVER ()) = 1",
@@ -375,7 +376,7 @@ fn an_analytic_inside_an_aggregate_argument_answers_the_clause_first() {
 }
 
 #[test]
-fn an_analytic_window_check_answers_after_the_signature_match() {
+fn analytic_signature_mismatch_precedes_window_checks() {
     assert_service_replies(&[
         (
             "SELECT RANK(1) OVER () FROM UNNEST([1]) AS x",
@@ -469,7 +470,7 @@ const PERCENTILE_CONT_STRING: &str = "No matching signature for aggregate functi
      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC at [1:8]";
 
 #[test]
-fn a_window_rule_still_answers_when_the_signature_matches() {
+fn window_rules_apply_once_the_signature_matches() {
     assert_service_replies(&[
         (
             "SELECT RANK() OVER () FROM UNNEST([1]) AS x",
@@ -508,7 +509,7 @@ fn a_window_rule_still_answers_when_the_signature_matches() {
 }
 
 #[test]
-fn an_options_entry_checks_its_name_then_its_value_then_the_operator() {
+fn option_checks_name_then_value_then_operator() {
     assert_service_replies(&[
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) \
@@ -547,7 +548,7 @@ macro_rules! mr {
 }
 
 #[test]
-fn a_match_recognize_option_clears_the_shared_funnel_before_its_own_checks_run() {
+fn match_recognize_option_value_precedes_its_own_rules() {
     assert_service_replies(&[
         (
             mr!("use_longest_match += 1"),
@@ -659,7 +660,7 @@ fn a_match_recognize_option_clears_the_shared_funnel_before_its_own_checks_run()
 // unknown name answers `Unknown option:` and a non-BOOL value the coercion sentence, so
 // upstream's `Unrecognized MATCH_RECOGNIZE option` and `requires a boolean value` never answer.
 #[test]
-fn a_match_recognize_option_is_checked_as_a_declared_bool_option() {
+fn match_recognize_option_is_a_declared_bool_option() {
     assert_service_replies(&[
         (mr!("nosuchopt = 1"), "Unknown option: nosuchopt at [1:119]"),
         (
@@ -699,7 +700,7 @@ fn a_match_recognize_option_is_checked_as_a_declared_bool_option() {
 }
 
 #[test]
-fn a_group_by_item_naming_a_select_alias_validates_before_it_reads_the_path() {
+fn group_by_alias_is_validated_before_its_field_path() {
     assert_service_replies(&[
         (
             "SELECT SUM(x) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s.a",
@@ -730,19 +731,15 @@ fn a_group_by_item_naming_a_select_alias_validates_before_it_reads_the_path() {
 }
 
 #[test]
-fn a_struct_constructor_grouping_key_answers_where_the_key_resolves() {
-    // the service raises its unpositioned struct grouping refusal only once the rest of the query
-    // has resolved, so every positioned error outranks it; this analyzer raises it where the key
-    // resolves.
+fn struct_constructor_group_key_refused_where_it_resolves() {
     const STRUCT_KEY: &str =
         "Struct constructors are not supported within group by keys of type STRUCT.";
     assert_service_replies(&[(
         "SELECT k FROM (SELECT 1 k) GROUP BY STRUCT(k AS f), k",
         STRUCT_KEY,
     )]);
-    // the service answers the struct grouping refusal and a SAFE call in written order, as it does
-    // for a key in a called function's body; this analyzer raises the struct refusal where the key
-    // resolves, and for a called body ahead of every SAFE call.
+    // BigQuery raises this unpositioned refusal once the whole query has resolved, so any
+    // positioned error, and a SAFE call written before the key, outranks it.
     assert_diverging_replies(&[
         (
             "SELECT STRUCT(k AS f) FROM (SELECT 1 k) GROUP BY STRUCT(k AS f)",
@@ -778,7 +775,7 @@ fn a_struct_constructor_grouping_key_answers_where_the_key_resolves() {
 }
 
 #[test]
-fn a_value_table_rule_stands_behind_the_call_rules_and_ahead_of_the_ddl_field_rule() {
+fn value_table_rule_follows_call_rules_and_precedes_ddl_rules() {
     assert_service_replies(&[
         (
             "SELECT AS VALUE SAFE.SUM(x) FROM t",
@@ -813,7 +810,7 @@ const DDL_COLLATION: &str = "Collation 'binary' is unsupported.";
 const CALL_COLLATION: &str = "Collation 'binary' in collate function is not supported.";
 
 #[test]
-fn a_ddl_collation_name_answers_after_six_shape_rules_and_before_five_naming_ones() {
+fn ddl_collation_name_ranks_between_shape_and_naming_rules() {
     assert_service_replies(&[
         (
             "CREATE TABLE sq_scratch.zz_w39 AS SELECT AS VALUE COLLATE('a','binary')",
@@ -900,7 +897,7 @@ fn a_ddl_collation_name_answers_after_six_shape_rules_and_before_five_naming_one
 }
 
 #[test]
-fn a_collate_calls_name_answers_after_the_ddl_rules_and_before_the_query_naming_rules() {
+fn collate_call_name_ranks_between_ddl_and_naming_rules() {
     assert_service_replies(&[
         (
             "SELECT COLLATE(name,'binary') FROM sq_scratch.gt_person \
@@ -968,7 +965,7 @@ const AGGREGATION_THRESHOLD: &str = "SELECT WITH AGGREGATION_THRESHOLD must quer
     table with privacy policy or specify threshold and privacy_unit_column options.";
 
 #[test]
-fn a_collate_call_reaching_no_output_column_is_exempt_inside_a_stored_view_body() {
+fn view_body_exempts_collate_calls_off_the_output() {
     assert_service_replies(&[
         (
             "SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)",
@@ -1048,15 +1045,12 @@ fn a_collate_call_reaching_no_output_column_is_exempt_inside_a_stored_view_body(
 }
 
 #[test]
-fn inside_a_stored_view_body_only_reservoir_is_an_unsupported_sampling_method() {
+fn view_body_refuses_only_the_reservoir_sampling_method() {
     const BERNOULLI: &str = "Unsupported sampling method BERNOULLI for TABLESAMPLE.";
     const ZZBOGUS: &str = "Unsupported sampling method ZZBOGUS for TABLESAMPLE.";
     const POISSON: &str = "Unsupported sampling method POISSON for TABLESAMPLE.";
-    // the service refuses RESERVOIR ahead of the DDL value-table sentence and every other sampling
-    // method behind it, while `validate` runs `ddl_value_table` before the single
-    // `tablesample_method`. At POISSON the same statement answers `CREATE TABLE AS SELECT AS
-    // [VALUE|STRUCT] is unsupported`. On a materialized view the service answers `Materialized view
-    // query cannot use TABLESAMPLE operator.`, so a materialized view body is exempt from nothing.
+    // A materialized view body is exempt from nothing: BigQuery answers `Materialized view query
+    // cannot use TABLESAMPLE operator.` there.
     assert_service_replies(&[
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
@@ -1203,6 +1197,8 @@ fn inside_a_stored_view_body_only_reservoir_is_an_unsupported_sampling_method() 
             RESERVOIR,
         ),
     ]);
+    // BigQuery refuses RESERVOIR ahead of the value-table rule and every other method behind
+    // it; this analyzer checks the value table first.
     assert_diverging_replies(&[
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(name AS a) \
@@ -1220,11 +1216,8 @@ fn inside_a_stored_view_body_only_reservoir_is_an_unsupported_sampling_method() 
 }
 
 #[test]
-fn a_temp_view_body_is_exempt_from_the_whole_pass_and_from_nothing_at_the_service() {
-    // `validate` returns early for `creates_a_temporary_object`, so a temp view body reaches no
-    // rule of the pass, and the service exempts it from none: RESERVOIR answers `Unsupported
-    // sampling method RESERVOIR for TABLESAMPLE.` while SYSTEM and BERNOULLI answer `CREATE TEMP
-    // VIEW is unsupported`.
+fn temp_view_body_skips_the_post_resolver_pass() {
+    // BigQuery exempts a temporary view body from none of the rules.
     assert_diverging_replies(&[
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x \
@@ -1248,7 +1241,7 @@ fn a_temp_view_body_is_exempt_from_the_whole_pass_and_from_nothing_at_the_servic
 }
 
 #[test]
-fn all_four_tablesample_shape_sentences_stand_down_in_a_stored_view_body() {
+fn view_body_exempts_tablesample_shape_rules() {
     const UNITS: &str = "Units for SYSTEM sampling must be PERCENT.";
     const REPEATABLE: &str = "REPEATABLE clause is unsupported.";
     const WEIGHT: &str = "WITH WEIGHT is unsupported with TABLESAMPLE.";
@@ -1350,7 +1343,7 @@ fn all_four_tablesample_shape_sentences_stand_down_in_a_stored_view_body() {
 }
 
 #[test]
-fn a_resolver_gate_reading_the_annotation_answers_before_the_collation_name_does() {
+fn resolver_collation_gates_precede_the_collation_name_rule() {
     assert_service_replies(&[
         (
             "SELECT 1 FROM (SELECT COLLATE('a','und:ci') AS k) a \
@@ -1418,7 +1411,7 @@ fn a_resolver_gate_reading_the_annotation_answers_before_the_collation_name_does
 }
 
 #[test]
-fn the_last_collation_name_a_ddl_statement_writes_is_the_one_it_names() {
+fn ddl_names_its_last_written_unsupported_collation() {
     assert_service_replies(&[
         (
             "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa', y STRING COLLATE 'bb', \
@@ -1485,7 +1478,7 @@ fn the_last_collation_name_a_ddl_statement_writes_is_the_one_it_names() {
 }
 
 #[test]
-fn tablesamples_method_leads_the_pass_and_its_four_shape_refusals_trail_the_ddl_rules() {
+fn tablesample_method_leads_and_shape_rules_trail_ddl_rules() {
     const UNITS: &str = "Units for SYSTEM sampling must be PERCENT.";
     assert_service_replies(&[
         (
@@ -1598,7 +1591,7 @@ fn tablesamples_method_leads_the_pass_and_its_four_shape_refusals_trail_the_ddl_
 }
 
 #[test]
-fn the_array_is_distinct_rule_trails_the_sampling_and_aggregate_rules_and_leads_the_naming_ones() {
+fn array_is_distinct_rule_ranks_between_aggregate_and_naming_rules() {
     const REFUSED: &str = "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.";
     const DISTINCT_ARRAY: &str = "Aggregate functions with DISTINCT cannot be used with \
         arguments of type ARRAY";
@@ -1661,10 +1654,8 @@ fn the_array_is_distinct_rule_trails_the_sampling_and_aggregate_rules_and_leads_
 }
 
 #[test]
-fn alter_schema_list_refusals_answer_ahead_of_every_option_value() {
-    // the service judges an ALTER SCHEMA option's value, location's included, ahead of `Unknown
-    // option: location` and ahead of a later repeated name, use_longest_match or replica_kms_key;
-    // the port answers those list refusals first
+fn alter_schema_option_list_refusals_precede_values() {
+    // BigQuery judges each option's value before the list refusals this analyzer answers first.
     const LOCATION: &str = "Unknown option: location";
     const UUID_LOCATION: &str = "Found unsupported function call 'GENERATE_UUID'; failed to set \
          'location' in OPTIONS()";
@@ -1714,7 +1705,7 @@ fn alter_schema_list_refusals_answer_ahead_of_every_option_value() {
 }
 
 #[test]
-fn the_safe_ascii_bytes_refusal_shares_array_is_distincts_walk_and_trails_the_aggregate_rules() {
+fn safe_and_array_is_distinct_refusals_answer_in_tree_order() {
     const ASCII: &str = "SAFE with function ascii is not supported.";
     const ARRAY: &str = "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.";
     const LENGTH: &str = "SAFE with function length is not supported.";
@@ -1723,9 +1714,6 @@ fn the_safe_ascii_bytes_refusal_shares_array_is_distincts_walk_and_trails_the_ag
     const STRUCT: &str =
         "Type ARRAY<STRUCT<a INT64>> is not supported by ARRAY_IS_DISTINCT function.";
     const INCLUDES: &str = "Function ARRAY_INCLUDES is not yet implemented.";
-    // the service reads the SAFE prefix on entering a call and the ARRAY_IS_DISTINCT element type
-    // or ARRAY_INCLUDES on leaving it, so a refused call nested inside such a call answers first;
-    // the port answers the first refused call of the resolved tree in pre-order
     assert_service_replies(&[
         (
             "SELECT SAFE.ASCII(b'a') AS a, SAFE.SUM(x) AS b FROM UNNEST([1]) x",
@@ -1781,6 +1769,9 @@ fn the_safe_ascii_bytes_refusal_shares_array_is_distincts_walk_and_trails_the_ag
             ARRAY,
         ),
     ]);
+    // BigQuery checks SAFE on entering a call and the ARRAY_IS_DISTINCT element type or
+    // ARRAY_INCLUDES on leaving it, so a refused call nested inside answers first; this analyzer
+    // answers the first refused call of the resolved tree in pre-order.
     assert_diverging_replies(&[
         (
             "SELECT ARRAY_IS_DISTINCT([CAST(SAFE.ASCII(b'a') AS FLOAT64)])",
@@ -1806,13 +1797,10 @@ fn the_safe_ascii_bytes_refusal_shares_array_is_distincts_walk_and_trails_the_ag
 }
 
 #[test]
-fn an_array_is_distinct_element_refusal_stands_down_where_the_whole_pass_does() {
+fn array_is_distinct_refusal_skips_stored_bodies() {
     const REFUSED: &str = "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.";
     const UNGROUPABLE: &str = "ARRAY_IS_DISTINCT cannot be used on argument of type \
         ARRAY<GEOGRAPHY> because the array's element type does not support grouping at [1:43]";
-    // an unenforced foreign key the port answers nothing about outranks this rule at the service.
-    // Dry runs 2026-08-02: with `true AS b` in place of the call, the same CREATE TABLE answers
-    // `Table sq_scratch.gt_person does not have Primary Key constraints` either way.
     assert_service_replies(&[
         (
             "CREATE VIEW sq_scratch.zz_aid_v AS SELECT \
@@ -1866,6 +1854,8 @@ fn an_array_is_distinct_element_refusal_stands_down_where_the_whole_pass_does() 
             A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT,
         ),
     ]);
+    // BigQuery checks the referenced table's primary key, which this catalog cannot answer,
+    // before this rule.
     assert_diverging_replies(&[(
         "CREATE TABLE sq_scratch.zz_aid_fk2 (a INT64, b BOOL, FOREIGN KEY (a) \
                 REFERENCES sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT 1 AS a, \
@@ -1876,7 +1866,7 @@ fn an_array_is_distinct_element_refusal_stands_down_where_the_whole_pass_does() 
 }
 
 #[test]
-fn a_views_option_list_answers_five_rules_later_than_a_tables_does() {
+fn view_options_rank_later_than_table_options() {
     const OPTION: &str = "Unsupported option 'use_longest_match' in table OPTIONS";
     const DUPLICATE: &str = "'friendly_name' is specified more than once in table OPTIONS";
     assert_service_replies(&[
@@ -2003,22 +1993,11 @@ fn a_views_option_list_answers_five_rules_later_than_a_tables_does() {
 const NESTED_RECURSIVE: &str = "WITH RECURSIVE is only allowed at the top level of the SELECT, \
     CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.";
 
-// the layer that answers agrees - table metadata ahead of this pass - and only the wording differs,
-// BigQuery's `Not found: Table ...` against upstream's `Table not found: ...`.
-
 const A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT: &str =
     "Use of CREATE TEMPORARY TABLE requires a script or session";
 
-// the service folds an accepted integer-range partition's bounds and refuses the *value* -- `The
-// number of possible partitions for range partitioning is 1000000, exceeding the limit of 10000.`
-// -- ahead of the repeated clustering field, while the neighbouring `GENERATE_ARRAY(0, 100, -10)`
-// row holds `Interval must be larger than 0 for range partition.` back behind it. Closing this
-// needs constant folding in this port, not a reordering.
-
 #[test]
-fn the_statement_kinds_the_with_recursive_sentence_names_are_the_ones_that_accept_one() {
-    const WITH_RECURSIVE_NOT_AT_A_TOP_LEVEL: &str = "WITH RECURSIVE is only allowed at the top \
-        level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.";
+fn with_recursive_is_accepted_atop_the_statements_it_names() {
     assert_service_replies(&[
         (
             "WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) SELECT n \
@@ -2073,7 +2052,7 @@ fn the_statement_kinds_the_with_recursive_sentence_names_are_the_ones_that_accep
         (
             "CREATE MATERIALIZED VIEW sq_scratch.zz_wr_mv AS WITH RECURSIVE r AS (SELECT 1 AS n \
                 UNION ALL SELECT n FROM r WHERE false) SELECT n FROM r",
-            WITH_RECURSIVE_NOT_AT_A_TOP_LEVEL,
+            NESTED_RECURSIVE,
         ),
         (
             "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV') AS WITH RECURSIVE r AS \
@@ -2084,7 +2063,7 @@ fn the_statement_kinds_the_with_recursive_sentence_names_are_the_ones_that_accep
 }
 
 #[test]
-fn no_nesting_site_the_service_refuses_a_with_recursive_in_is_accepted_here() {
+fn nested_with_recursive_is_refused() {
     assert_service_replies(&[
         (
             "SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) \
@@ -2158,6 +2137,17 @@ fn no_nesting_site_the_service_refuses_a_with_recursive_in_is_accepted_here() {
             NESTED_RECURSIVE,
         ),
         (
+            "WITH RECURSIVE t1 AS (SELECT * FROM t2), t2 AS (WITH RECURSIVE t2 AS (SELECT 1) \
+                SELECT * FROM t2) SELECT * FROM t1",
+            NESTED_RECURSIVE,
+        ),
+        (
+            "WITH RECURSIVE t1 AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE t2 AS (SELECT 1 AS n \
+                UNION ALL SELECT n + 1 FROM t2) SELECT t1.n FROM t1 CROSS JOIN t2)) SELECT * FROM \
+                t1",
+            NESTED_RECURSIVE,
+        ),
+        (
             "SELECT (WITH r AS (SELECT 1 AS n) SELECT n FROM r LIMIT 1) AS x",
             ACCEPTED_OUTRIGHT,
         ),
@@ -2171,7 +2161,7 @@ fn no_nesting_site_the_service_refuses_a_with_recursive_in_is_accepted_here() {
 const PIPE_RECURSIVE: &str = "WITH RECURSIVE is not supported in pipe syntax.";
 
 #[test]
-fn a_pipe_with_recursive_is_refused_ahead_of_resolution_in_written_order() {
+fn pipe_with_recursive_is_refused_before_resolution() {
     assert_service_replies(&[
         ("SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)", PIPE_RECURSIVE),
         (
@@ -2304,6 +2294,7 @@ fn a_pipe_with_recursive_is_refused_ahead_of_resolution_in_written_order() {
             "CREATE APPROX VIEW is not supported",
         ),
     ]);
+    // The table lookup answers first in both; only the not-found wording differs.
     assert_diverging_replies(&[
         (
             "SELECT * FROM sq_scratch.no_such_table_rv |> WITH RECURSIVE t AS (SELECT 5)",
@@ -2322,7 +2313,7 @@ fn a_pipe_with_recursive_is_refused_ahead_of_resolution_in_written_order() {
 }
 
 #[test]
-fn a_persistent_routine_body_refuses_both_placements_and_a_temporary_one_neither() {
+fn only_persistent_routine_bodies_refuse_with_recursive() {
     assert_service_replies(&[
         (
             "CREATE FUNCTION sq_scratch.f_pwr_rv() AS ((SELECT 1 |> WITH RECURSIVE t AS \
@@ -2364,26 +2355,24 @@ fn a_persistent_routine_body_refuses_both_placements_and_a_temporary_one_neither
                 x) SELECT nosuch FROM q)",
             NESTED_RECURSIVE,
         ),
+        (
+            "CREATE TEMP FUNCTION f() AS ((SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE TEMP FUNCTION f() AS ((SELECT * FROM (WITH RECURSIVE q AS (SELECT 1) \
+             SELECT 1)))",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE TEMP TABLE FUNCTION tf() AS (SELECT 1 AS x |> WITH RECURSIVE t AS (SELECT 5))",
+            ACCEPTED_OUTRIGHT,
+        ),
     ]);
-    for temporary in [
-        "CREATE TEMP FUNCTION f() AS ((SELECT 1 |> WITH RECURSIVE t AS (SELECT 5)))",
-        "CREATE TEMP FUNCTION f() AS ((SELECT * FROM (WITH RECURSIVE q AS (SELECT 1) SELECT 1)))",
-        "CREATE TEMP TABLE FUNCTION tf() AS (SELECT 1 AS x |> WITH RECURSIVE t AS (SELECT 5))",
-    ] {
-        if let Err(error) = bigquerysql::analyze(temporary, &crate::catalog()) {
-            assert!(
-                !error.message().contains("WITH RECURSIVE"),
-                "`{temporary}`: the service runs a temporary routine whose body holds either \
-                 placement (`CREATE TEMP FUNCTION f() AS ((SELECT 1 |> WITH RECURSIVE t AS \
-                 (SELECT 5))); SELECT f()` executes to 1, 2026-11-07), so neither refusal may \
-                 reach its body; got {error}",
-            );
-        }
-    }
 }
 
 #[test]
-fn which_with_recursive_a_statement_places_at_its_top_level() {
+fn with_recursive_top_level_depends_on_the_statement() {
     assert_service_replies(&[
         (
             "(WITH RECURSIVE q AS (SELECT 1 AS x) SELECT x FROM q) |> WHERE true",
@@ -2454,13 +2443,11 @@ fn which_with_recursive_a_statement_places_at_its_top_level() {
 }
 
 #[test]
-fn an_accepted_integer_range_partition_stands_down_to_every_rule_behind_it() {
+fn range_bucket_partition_leaves_later_rules_to_answer() {
     const CLUSTER_REPEAT: &str = "Field can only appear once in clustering fields. \
         Invalid field: x.";
     const PORT_CLUSTER_REPEAT: &str =
         "Same column cannot be used multiple times as clustering column: 'x'";
-    // the service words a schema creation's repeated clustering column apart from an AS SELECT one;
-    // the port words every repeat the AS SELECT way
     const SCHEMA_PARTITION: &str = "PARTITION BY expression must be _PARTITIONDATE, \
         DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), \
         DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
@@ -2523,6 +2510,8 @@ fn an_accepted_integer_range_partition_stands_down_to_every_rule_behind_it() {
             SCHEMA_PARTITION,
         ),
     ]);
+    // BigQuery words a repeated clustering column of a schema-defined table apart from an
+    // AS SELECT one, and folds the partition bounds to refuse too many partitions first.
     assert_diverging_replies(&[
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
@@ -2547,7 +2536,7 @@ fn an_accepted_integer_range_partition_stands_down_to_every_rule_behind_it() {
 }
 
 #[test]
-fn the_nesting_refusal_follows_parsing_and_leads_every_positioned_gate() {
+fn nested_with_recursive_refusal_precedes_resolver_errors() {
     const PARSE: &str = "Syntax error: Expected end of input but got \")\" at [1:114]";
     const NO_FROM: &str = "Query without FROM clause cannot have a WHERE clause at [1:15]";
     const LOWER_SIGNATURE: &str = "No matching signature for function LOWER\n  \
@@ -2636,6 +2625,7 @@ fn the_nesting_refusal_follows_parsing_and_leads_every_positioned_gate() {
             NESTED_RECURSIVE,
         ),
     ]);
+    // The table lookup answers first in both; only the not-found wording differs.
     assert_diverging_replies(&[(
         "SELECT (WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n FROM r WHERE false) \
                 SELECT n FROM r LIMIT 1) AS x FROM sq_scratch.no_such_table_zz",
@@ -2643,33 +2633,6 @@ fn the_nesting_refusal_follows_parsing_and_leads_every_positioned_gate() {
         "Not found: Table bigquerytest-503519:sq_scratch.no_such_table_zz was not found in \
              location US",
     )]);
-}
-
-#[test]
-fn the_corpus_cases_this_rule_costs_are_four_sites_the_service_was_asked_about() {
-    assert_service_replies(&[
-        (
-            "SELECT (WITH RECURSIVE t1 AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t1 WHERE n < \
-                5) SELECT ARRAY_AGG(n) FROM t1) AS n_arr, x FROM (SELECT 1 AS x)",
-            NESTED_RECURSIVE,
-        ),
-        (
-            "WITH t AS (WITH RECURSIVE t1 AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t1 WHERE n \
-                < 5) SELECT * FROM t1) SELECT * FROM t",
-            NESTED_RECURSIVE,
-        ),
-        (
-            "WITH RECURSIVE t1 AS (SELECT * FROM t2), t2 AS (WITH RECURSIVE t2 AS (SELECT 1) \
-                SELECT * FROM t2) SELECT * FROM t1",
-            NESTED_RECURSIVE,
-        ),
-        (
-            "WITH RECURSIVE t1 AS (SELECT 1 AS n UNION ALL (WITH RECURSIVE t2 AS (SELECT 1 AS n \
-                UNION ALL SELECT n + 1 FROM t2) SELECT t1.n FROM t1 CROSS JOIN t2)) SELECT * FROM \
-                t1",
-            NESTED_RECURSIVE,
-        ),
-    ]);
 }
 
 const RANGE_NULLS_LAST: &str =
@@ -2682,7 +2645,7 @@ const AGGREGATE_NULLS_FIRST: &str =
     "NULLS FIRST not supported with descending sort order in aggregate functions.";
 
 #[test]
-fn an_aggregates_null_order_outranks_the_range_clause_rule_whichever_call_is_written_first() {
+fn aggregate_null_order_outranks_the_window_null_order_rule() {
     const ONLY_UNION_ALL: &str = "Only UNION ALL is supported for WITH RECURSIVE.";
     assert_service_replies(&[
         (
@@ -2735,7 +2698,7 @@ fn an_aggregates_null_order_outranks_the_range_clause_rule_whichever_call_is_wri
 }
 
 #[test]
-fn the_range_clause_sentence_trails_twenty_rules_measured_one_at_a_time() {
+fn window_null_order_rule_trails_earlier_rules() {
     assert_service_replies(&[
         (
             "SELECT SAFE.SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
@@ -2847,7 +2810,7 @@ fn the_range_clause_sentence_trails_twenty_rules_measured_one_at_a_time() {
 }
 
 #[test]
-fn the_range_clause_sentence_leads_nine_rules_measured_one_at_a_time() {
+fn window_null_order_rule_leads_later_rules() {
     assert_service_replies(&[
         (
             "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS `bad!name` \
@@ -2904,9 +2867,7 @@ fn the_range_clause_sentence_leads_nine_rules_measured_one_at_a_time() {
 }
 
 #[test]
-fn the_range_clause_rule_takes_each_checking_kind_from_its_own_measurement() {
-    // an unenforced foreign key the port answers nothing about outranks this rule at the service --
-    // `Checking::UnansweredForeignKey`.
+fn window_null_order_rule_by_statement_kind() {
     assert_service_replies(&[
         (
             "CREATE OR REPLACE VIEW sq_scratch.anz_v AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS \
@@ -2939,6 +2900,8 @@ fn the_range_clause_rule_takes_each_checking_kind_from_its_own_measurement() {
             A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT,
         ),
     ]);
+    // BigQuery checks the referenced table's primary key, which this catalog cannot answer,
+    // before this rule.
     assert_diverging_replies(&[(
         "CREATE TABLE sq_scratch.zz_anz_ctas (a INT64, b INT64, FOREIGN KEY (b) REFERENCES \
              sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT SUM(x) OVER (ORDER BY x ASC NULLS \
@@ -2949,7 +2912,7 @@ fn the_range_clause_rule_takes_each_checking_kind_from_its_own_measurement() {
 }
 
 #[test]
-fn the_range_clause_rule_reads_the_frame_of_every_call_sharing_one_window() {
+fn window_null_order_rule_reads_each_calls_frame() {
     assert_service_replies(&[
         (
             "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, SUM(x) OVER (ORDER BY x DESC \
@@ -3007,13 +2970,7 @@ fn the_range_clause_rule_reads_the_frame_of_every_call_sharing_one_window() {
 }
 
 #[test]
-fn the_range_clause_rule_answers_across_depths_the_way_its_neighbours_do() {
-    // the service answers the *innermost* query block's violation - here the analytic call in the
-    // first set-operation arm - while `validate` reaches set_operation_composite_column first. The
-    // row below swaps the depths and the two agree.
-    // the service answers the innermost block's violation -- the analytic call in the subquery --
-    // and this pass answers the aggregate, which leads it. The row above swaps the depths and the
-    // two agree.
+fn window_null_order_rule_across_query_blocks() {
     assert_service_replies(&[
         (
             "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a FROM (SELECT [STRUCT(1 AS b)] AS \
@@ -3031,6 +2988,8 @@ fn the_range_clause_rule_answers_across_depths_the_way_its_neighbours_do() {
             AGGREGATE_NULLS_FIRST,
         ),
     ]);
+    // BigQuery answers the innermost query block's violation; this analyzer answers the outer
+    // block's when the inner one is a set-operation arm or a subquery.
     assert_diverging_replies(&[
         (
             "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, [STRUCT(1 AS b)] AS c \
