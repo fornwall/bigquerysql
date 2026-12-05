@@ -251,7 +251,7 @@ fn a_predicate_too_deep_for_the_parser_never_reaches_the_unparser() {
 }
 
 #[test]
-fn altering_a_row_access_policy_is_a_positioned_product_restriction() {
+fn alter_row_access_policy_is_refused_at_the_statement() {
     let cases = [
         (
             "ALTER ROW ACCESS POLICY p1 ON KeyValue RENAME TO p2",

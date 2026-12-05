@@ -440,7 +440,7 @@ fn an_undrop_snapshot_must_be_a_timestamp() {
 }
 
 #[test]
-fn an_undrop_snapshot_is_read_for_constness_after_the_option_map() {
+fn an_undrop_snapshot_constness_is_read_after_the_option_map() {
     // The sentence lacks the tail a table snapshot's carries.
     assert_service_replies(&[
         (
@@ -539,7 +539,7 @@ fn an_external_source_is_never_validated() {
 }
 
 #[test]
-fn a_public_or_private_external_schema_is_refused_at_the_statement() {
+fn a_public_or_private_external_schema_is_refused() {
     const REFUSED: &str =
         "CREATE EXTERNAL SCHEMA with PUBLIC or PRIVATE modifiers is not supported at [1:1]";
     assert_service_replies(&[
@@ -629,7 +629,7 @@ fn requested(sql: &str) -> Result<(), bigquerysql::Error> {
 }
 
 #[test]
-fn a_request_reads_the_schema_location_before_it_analyzes_the_statement() {
+fn a_request_checks_the_schema_location_before_analysis() {
     for (sql, reply) in [
         (
             "  CREATE SCHEMA sq_zz_s OPTIONS(location='nowhere')",

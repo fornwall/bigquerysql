@@ -206,7 +206,7 @@ fn a_snapshot_must_be_constant_and_the_refusal_names_the_source() {
 }
 
 #[test]
-fn a_snapshot_constness_refusal_outranks_the_statements_other_rules() {
+fn a_snapshot_constness_refusal_outranks_other_rules() {
     // Only a rejection raised inside the snapshot expression outranks it.
     assert_service_replies(&[
         (
@@ -252,7 +252,7 @@ fn a_snapshot_constness_refusal_outranks_the_statements_other_rules() {
 }
 
 #[test]
-fn a_snapshot_type_without_a_cast_to_timestamp_is_refused_unpositioned() {
+fn a_snapshot_type_lacking_a_timestamp_cast_is_unpositioned() {
     // Whether a cast to TIMESTAMP exists decides the sentence, not whether the expression is a
     // literal: a cast-less type answers the unpositioned cast sentence, DATETIME and STRING the
     // positioned type rule.
@@ -365,7 +365,7 @@ fn a_snapshot_type_without_a_cast_to_timestamp_is_refused_unpositioned() {
 }
 
 #[test]
-fn a_snapshots_missing_cast_outranks_the_statements_other_rules() {
+fn a_snapshots_missing_cast_outranks_other_rules() {
     // Only the constness refusal and a rejection inside the snapshot expression outrank it.
     assert_service_replies(&[
         (
@@ -457,7 +457,7 @@ fn a_snapshot_with_a_cast_to_timestamp_must_be_a_string_literal() {
 }
 
 #[test]
-fn a_null_snapshot_is_refused_before_the_statements_other_rules() {
+fn a_null_snapshot_is_refused_before_other_rules() {
     // The NULL sentence outranks the cast rule and the TIMESTAMP acceptance.
     assert_service_replies(&[
         ("CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF NULL", NULL),
@@ -481,7 +481,7 @@ fn a_null_snapshot_is_refused_before_the_statements_other_rules() {
 }
 
 #[test]
-fn a_snapshots_positioned_type_rule_trails_the_statements_other_rules() {
+fn a_snapshots_positioned_type_rule_answers_last() {
     // Unlike the cast and NULL rules, the type rule is read at the source scan: it outranks only
     // the partition WHERE.
     assert_service_replies(&[

@@ -4,7 +4,7 @@ use super::{
 };
 
 #[test]
-fn create_model_refuses_the_clause_combinations_upstream_refuses() {
+fn create_model_refuses_upstreams_clause_combinations() {
     assert_messages(&[
         (
             "CREATE MODEL m REMOTE OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))",

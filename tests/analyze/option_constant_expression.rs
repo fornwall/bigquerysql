@@ -1076,7 +1076,7 @@ fn a_query_rule_still_answers_beside_an_option_value_it_skips() {
 }
 
 #[test]
-fn an_added_columns_keyset_answers_in_written_order_against_a_rounding_mode() {
+fn added_column_options_answer_in_written_order() {
     const KEYSET: &str =
         "ADD COLUMN zq_c STRING OPTIONS(description = TO_HEX(KEYS.NEW_KEYSET('AEAD_AES_GCM_256')))";
     const KEYSET_REFUSED: &str = "Found unsupported function call 'KEYS.NEW_KEYSET'; failed to \
