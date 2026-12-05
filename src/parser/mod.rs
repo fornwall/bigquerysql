@@ -15,7 +15,6 @@ mod dml;
 mod drop;
 mod entity;
 mod expected;
-mod explain;
 mod export;
 mod expr;
 mod from;

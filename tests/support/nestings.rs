@@ -614,7 +614,7 @@ pub(crate) const NESTINGS: &[Nesting] = &[
     Nesting {
         name: "explain",
         depth: 126,
-        guard: "explain::parse_explain_statement",
+        guard: "stmt::parse_explain_statement",
         root: ParseRoot::Statement,
         nest: |n| format!("{}SELECT 1", "EXPLAIN ".repeat(n)),
     },

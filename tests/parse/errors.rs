@@ -94,8 +94,8 @@ const CHARGE_SITES: &[(&str, &str)] = &[
         "entity::parse_alter_sub_entity_action",
     ),
     (
-        "explain.rs::parse_explain_statement",
-        "explain::parse_explain_statement",
+        "stmt.rs::parse_explain_statement",
+        "stmt::parse_explain_statement",
     ),
     (
         "expr/braced.rs::parse_braced_constructor_field_after_omitted_comma",
