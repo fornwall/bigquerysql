@@ -1,19 +1,5 @@
-use super::assert_well_formed;
-use bigquerysql as fe;
-use bigquerysql::{
-    AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
-};
-use bigquerysql_compliance::reference::dump::upstream_debug_string;
-
-fn catalog() -> SimpleCatalog {
-    SimpleCatalog::new().with_table(SimpleTable::new(
-        "t",
-        vec![
-            Column::new("x", Type::Int64),
-            Column::new("label", Type::String),
-        ],
-    ))
-}
+use super::{catalog, upstream_against};
+use bigquerysql::{AnalyzeOptions, NamedParameters, QueryParameters, Type};
 
 fn undeclared_named() -> AnalyzeOptions {
     AnalyzeOptions::default()
@@ -21,11 +7,7 @@ fn undeclared_named() -> AnalyzeOptions {
 }
 
 fn tree(sql: &str, options: &AnalyzeOptions) -> String {
-    let statement = fe::analyze_with(sql, &catalog(), options)
-        .unwrap_or_else(|e| panic!("{sql}: {}", e.upstream_string()))
-        .into_statement();
-    assert_well_formed(sql, &statement);
-    upstream_debug_string(&statement)
+    upstream_against(&catalog(), options, sql)
 }
 
 #[test]

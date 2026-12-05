@@ -27,12 +27,11 @@ fn measure_columns_render_the_result_type_in_upstream_spelling() {
 }
 
 fn graph_query_dump(sql: &str) -> String {
-    let catalog = bigquerysql_compliance::reference::catalog::sample_catalog();
-    let statement = bigquerysql::analyze(sql, &catalog)
-        .expect("the sample graph query resolves")
-        .into_statement();
-    super::assert_well_formed(sql, &statement);
-    upstream_dump::upstream_debug_string(&statement)
+    super::upstream_against(
+        &bigquerysql_compliance::reference::catalog::sample_catalog(),
+        &bigquerysql::AnalyzeOptions::default(),
+        sql,
+    )
 }
 
 #[test]

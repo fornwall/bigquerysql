@@ -137,22 +137,7 @@ CreateRowAccessPolicyStmt
 |   +-Literal(type=INT64, value=1)
 +-predicate_str=\"Key = 1\"
 ",
-        "FEATURE_PARAMETERS_IN_GRANTEE_LIST is on for BigQuery: `CREATE ROW ACCESS POLICY p1 ON \
-         sq_scratch.rap_kv GRANT TO (@@project_id) FILTER USING (key = 321)` is accepted \
-         outright by the service (2026-08-02), where the feature-off branch of \
-         resolver_stmt.cc's AddGranteeToList answers `The GRANTEE list only supports string \
-         literals, not system variables`",
-    );
-    let wrong_type = AnalyzeOptions::default()
-        .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
-    assert_eq!(
-        fe::analyze_with(
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO (@p) FILTER USING (Key = 1)",
-            &catalog(),
-            &wrong_type,
-        )
-        .unwrap_err()
-        .upstream_string(),
-        "ERROR: Query parameters in the GRANTEE list must be STRING type [at 1:51]",
+        "FEATURE_PARAMETERS_IN_GRANTEE_LIST is on: BigQuery accepted `GRANT TO (@@project_id)` \
+         outright on 2026-08-02",
     );
 }

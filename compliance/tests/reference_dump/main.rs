@@ -71,14 +71,6 @@ fn catalog() -> SimpleCatalog {
         ))
 }
 
-fn analyzed(sql: &str) -> r::Statement {
-    let stmt = fe::analyze(sql, &catalog())
-        .expect("should analyze")
-        .into_statement();
-    assert_well_formed(sql, &stmt);
-    stmt
-}
-
 fn assert_well_formed(sql: &str, stmt: &r::Statement) {
     let violations = r::validate::validate(stmt);
     assert!(
@@ -93,16 +85,20 @@ fn assert_well_formed(sql: &str, stmt: &r::Statement) {
     );
 }
 
+fn upstream_against(catalog: &dyn fe::Catalog, options: &fe::AnalyzeOptions, sql: &str) -> String {
+    let stmt = fe::analyze_with(sql, catalog, options)
+        .unwrap_or_else(|e| panic!("`{sql}`: {}", e.upstream_string()))
+        .into_statement();
+    assert_well_formed(sql, &stmt);
+    upstream_dump::upstream_debug_string(&stmt)
+}
+
 fn upstream(sql: &str) -> String {
-    upstream_dump::upstream_debug_string(&analyzed(sql))
+    upstream_against(&catalog(), &fe::AnalyzeOptions::default(), sql)
 }
 
 fn upstream_in_a_script(sql: &str) -> String {
     let options = fe::AnalyzeOptions::default()
         .with_temporary_table_holder(fe::service::session::TemporaryTableHolder::ScriptOrSession);
-    let stmt = fe::analyze_with(sql, &catalog(), &options)
-        .expect("should analyze in a script")
-        .into_statement();
-    assert_well_formed(sql, &stmt);
-    upstream_dump::upstream_debug_string(&stmt)
+    upstream_against(&catalog(), &options, sql)
 }

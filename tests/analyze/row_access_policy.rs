@@ -279,3 +279,19 @@ fn alter_row_access_policy_is_refused_at_the_statement() {
         );
     }
 }
+
+#[test]
+fn a_grantee_parameter_of_a_non_string_type_is_refused() {
+    let declared = AnalyzeOptions::default()
+        .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
+    assert_eq!(
+        analyze_with(
+            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO (@p) FILTER USING (Key = 1)",
+            &catalog(),
+            &declared,
+        )
+        .unwrap_err()
+        .upstream_string(),
+        "ERROR: Query parameters in the GRANTEE list must be STRING type [at 1:51]",
+    );
+}

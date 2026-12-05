@@ -1,14 +1,12 @@
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use bigquerysql_compliance::analyzer::{
     self, applicability, corpus::Expected, corpus::split_position, outcome::Evaluation,
     outcome::RESOLVED_SUCCESSFULLY,
 };
 use bigquerysql_compliance::feature::{self, LanguageFeature};
-
-const MEASURED_ACCEPTANCES_BESIDE_AN_UNLISTED_GATE: &[(&str, &str)] = &[];
 
 fn is_a_gate_sentence_of_a_feature_bigquery_has(recorded: &str) -> bool {
     let (message, _) = split_position(recorded);
@@ -38,7 +36,6 @@ fn a_gate_override_never_stands_where_the_feature_on_recording_refuses_for_anoth
     }
     let mut compared = 0;
     let mut unexplained = Vec::new();
-    let mut excused = BTreeSet::new();
     for case in &run.cases {
         let evaluation = &run.evaluations[&case.key()];
         if !evaluation.actual.starts_with(RESOLVED_SUCCESSFULLY) {
@@ -72,19 +69,12 @@ fn a_gate_override_never_stands_where_the_feature_on_recording_refuses_for_anoth
             if is_a_gate_sentence_of_a_feature_bigquery_has(line) {
                 continue;
             }
-            if MEASURED_ACCEPTANCES_BESIDE_AN_UNLISTED_GATE
-                .iter()
-                .any(|(key, _)| *key == case.key())
-            {
-                excused.insert(case.key());
-            } else {
-                unexplained.push(format!(
-                    "{} (FEATURE_{}) beside {}: {line:?}",
-                    case.key(),
-                    gated.upstream_name(),
-                    sibling.key(),
-                ));
-            }
+            unexplained.push(format!(
+                "{} (FEATURE_{}) beside {}: {line:?}",
+                case.key(),
+                gated.upstream_name(),
+                sibling.key(),
+            ));
         }
     }
     assert!(
@@ -94,17 +84,6 @@ fn a_gate_override_never_stands_where_the_feature_on_recording_refuses_for_anoth
          explains, so the gate is not the input's only refusal and nothing establishes that \
          BigQuery accepts it:\n{}",
         unexplained.join("\n"),
-    );
-    let stale: Vec<String> = MEASURED_ACCEPTANCES_BESIDE_AN_UNLISTED_GATE
-        .iter()
-        .filter(|(key, _)| !excused.contains(*key))
-        .map(|(key, evidence)| format!("{key} ({evidence})"))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "these listed acceptances no longer stand beside an unlisted gate, so their entries \
-         are stale:\n{}",
-        stale.join("\n"),
     );
     assert!(
         compared >= 100,
