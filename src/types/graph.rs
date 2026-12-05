@@ -105,9 +105,10 @@ impl GraphElementType {
             element_table_names.iter().all(|name| !name.is_empty()),
             "a graph element table name is never empty"
         );
-        element_table_names
-            .sort_by(|left, right| CaseInsensitiveName(left).cmp(&CaseInsensitiveName(right)));
-        property_types.sort_by(|left, right| {
+        element_table_names.sort_unstable_by(|left, right| {
+            CaseInsensitiveName(left).cmp(&CaseInsensitiveName(right))
+        });
+        property_types.sort_unstable_by(|left, right| {
             CaseInsensitiveName(left.name()).cmp(&CaseInsensitiveName(right.name()))
         });
         assert!(

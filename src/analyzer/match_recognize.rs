@@ -943,13 +943,8 @@ impl Analyzer<'_> {
                 });
             }
         }
-        measure_groups.sort_by(|left, right| {
-            match (&left.pattern_variable_ref, &right.pattern_variable_ref) {
-                (None, None) => std::cmp::Ordering::Equal,
-                (None, Some(_)) => std::cmp::Ordering::Less,
-                (Some(_), None) => std::cmp::Ordering::Greater,
-                (Some(left), Some(right)) => left.cmp(right),
-            }
+        measure_groups.sort_unstable_by(|left, right| {
+            left.pattern_variable_ref.cmp(&right.pattern_variable_ref)
         });
 
         let mut state = self

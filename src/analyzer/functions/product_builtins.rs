@@ -477,7 +477,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                 ));
             }
         }
-        fields.sort_by(|left, right| left.name.cmp(&right.name));
+        fields.sort_unstable_by(|left, right| left.name.cmp(&right.name));
         Ok(())
     }
     let mut fields = Vec::new();

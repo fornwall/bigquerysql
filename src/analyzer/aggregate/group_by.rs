@@ -277,7 +277,7 @@ impl Analyzer<'_> {
                     .map(|(column, names)| (*index, column.id, names.clone()))
             })
             .collect();
-        paths.sort_by_key(|(index, _, names)| (names.len(), *index));
+        paths.sort_unstable_by_key(|(index, _, names)| (names.len(), *index));
         let mut selected = Vec::new();
         let mut selected_paths: Vec<(usize, Vec<String>)> = Vec::new();
         for (index, column, names) in paths {
