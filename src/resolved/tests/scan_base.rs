@@ -464,14 +464,10 @@ fn recursive_query_whose_reference_is(node_source: Option<NodeSource>) -> Statem
         })),
     };
 
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        is_value_table: false,
-        output_columns: vec![OutputColumn {
-            name: "x".into(),
-            column: selected.clone(),
-        }],
-        query: Scan::With(WithScan {
+    query_of(
+        "x",
+        selected.clone(),
+        Scan::With(WithScan {
             entries: vec![entry],
             query: Box::new(Scan::Project(ProjectScan {
                 hint_list: Vec::new(),
@@ -490,7 +486,8 @@ fn recursive_query_whose_reference_is(node_source: Option<NodeSource>) -> Statem
             is_ordered: false,
             recursive: true,
         }),
-    })
+        false,
+    )
 }
 
 #[test]

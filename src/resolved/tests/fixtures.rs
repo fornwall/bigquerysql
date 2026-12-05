@@ -77,14 +77,10 @@ pub(super) fn graph_query_fixture() -> Statement {
         scan_list: vec![first, second],
         column_list: vec![a.clone(), b.clone()],
     });
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        is_value_table: false,
-        output_columns: vec![OutputColumn {
-            name: "c".into(),
-            column: c.clone(),
-        }],
-        query: Scan::GraphTable(GraphTableScan {
+    query_of(
+        "c",
+        c.clone(),
+        Scan::GraphTable(GraphTableScan {
             property_graph: Arc::new(SimplePropertyGraph::new(["catalog", "graph"])),
             input_scan: Box::new(linear),
             shape_expr_list: vec![ComputedColumn {
@@ -93,7 +89,8 @@ pub(super) fn graph_query_fixture() -> Statement {
             }],
             column_list: vec![a, c],
         }),
-    })
+        false,
+    )
 }
 
 pub(super) fn one_of_everything() -> Statement {
@@ -347,15 +344,7 @@ pub(super) fn one_of_everything() -> Statement {
         is_ordered: true,
         recursive: false,
     });
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        is_value_table: false,
-        output_columns: vec![OutputColumn {
-            name: "c".into(),
-            column: column(3, "c"),
-        }],
-        query: with,
-    })
+    query_of("c", column(3, "c"), with, false)
 }
 
 pub(super) fn one_of_every_dml_node() -> Vec<Statement> {
@@ -1030,14 +1019,10 @@ fn grouping_sets_fixture() -> Statement {
     let other = ResolvedColumn::new(3, "$groupby", "d", Type::Int64);
     let key_ref = || Expr::local_column_ref(key.clone());
     let other_ref = || Expr::local_column_ref(other.clone());
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        is_value_table: false,
-        output_columns: vec![OutputColumn {
-            name: "c".into(),
-            column: key.clone(),
-        }],
-        query: Scan::Aggregate(Box::new(AggregateScan {
+    query_of(
+        "c",
+        key.clone(),
+        Scan::Aggregate(Box::new(AggregateScan {
             hint_list: Vec::new(),
             input: ScanSpine::new(Scan::Table(Box::new(table_scan_over(vec![source.clone()])))),
             base: AggregateBase {
@@ -1070,7 +1055,8 @@ fn grouping_sets_fixture() -> Statement {
                 column_list: vec![key, other],
             },
         })),
-    })
+        false,
+    )
 }
 
 pub(super) fn every_fixture() -> impl Iterator<Item = Statement> {
@@ -1210,14 +1196,10 @@ fn tvf_relation_argument_fixture() -> Statement {
             Type::Int64,
         )]),
     };
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        is_value_table: false,
-        output_columns: vec![OutputColumn {
-            name: "out".into(),
-            column: produced.clone(),
-        }],
-        query: Scan::Tvf(Box::new(TvfScan {
+    query_of(
+        "out",
+        produced.clone(),
+        Scan::Tvf(Box::new(TvfScan {
             hint_list: Vec::new(),
             tvf: TableValuedFunctionIdentity::Catalog(Arc::new(
                 crate::catalog::SimpleTableValuedFunction::new(
@@ -1256,7 +1238,8 @@ fn tvf_relation_argument_fixture() -> Statement {
             history_bounds: None,
             column_list: vec![produced],
         })),
-    })
+        false,
+    )
 }
 
 struct GraphSchema {
@@ -1483,14 +1466,10 @@ pub(super) fn graph_pattern_fixture() -> Statement {
         node_source: None,
     });
 
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        is_value_table: false,
-        output_columns: vec![OutputColumn {
-            name: "weight".into(),
-            column: weight.clone(),
-        }],
-        query: Scan::GraphTable(GraphTableScan {
+    query_of(
+        "weight",
+        weight.clone(),
+        Scan::GraphTable(GraphTableScan {
             property_graph: Arc::new(SimplePropertyGraph::new(["catalog", "graph"])),
             input_scan: Box::new(Scan::GraphLinear(GraphLinearScan {
                 scan_list: vec![preceding, pattern],
@@ -1506,7 +1485,8 @@ pub(super) fn graph_pattern_fixture() -> Statement {
             }],
             column_list: vec![head, weight],
         }),
-    })
+        false,
+    )
 }
 
 pub(super) fn match_recognize_fixture() -> Statement {
@@ -1515,14 +1495,10 @@ pub(super) fn match_recognize_fixture() -> Statement {
     let match_row_number =
         ResolvedColumn::new(3, "$match_recognize", "$match_row_number", Type::Int64);
     let classifier = ResolvedColumn::new(4, "$match_recognize", "$classifier", Type::String);
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        is_value_table: false,
-        output_columns: vec![OutputColumn {
-            name: "m".into(),
-            column: measure.clone(),
-        }],
-        query: Scan::MatchRecognize(Box::new(MatchRecognizeScan {
+    query_of(
+        "m",
+        measure.clone(),
+        Scan::MatchRecognize(Box::new(MatchRecognizeScan {
             input: ScanSpine::new(Scan::SingleRow),
             option_list: Vec::new(),
             analytic_function_group_list: vec![AnalyticFunctionGroup {
@@ -1553,7 +1529,8 @@ pub(super) fn match_recognize_fixture() -> Statement {
             classifier_column: classifier.clone(),
             column_list: vec![measure, match_number, match_row_number, classifier],
         })),
-    })
+        false,
+    )
 }
 
 fn recursive_fixture() -> Statement {
@@ -1592,14 +1569,10 @@ fn recursive_fixture() -> Statement {
 
 pub(super) fn cast_with_a_format(format: Expr, time_zone: Option<Expr>) -> Statement {
     let column = ResolvedColumn::new(1, "$query", "$col1", Type::Bytes);
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        output_columns: vec![OutputColumn {
-            name: "$col1".into(),
-            column: column.clone(),
-        }],
-        is_value_table: false,
-        query: Scan::Project(ProjectScan {
+    query_of(
+        "$col1",
+        column.clone(),
+        Scan::Project(ProjectScan {
             hint_list: Vec::new(),
             is_ordered: false,
             input: ScanSpine::new(Scan::SingleRow),
@@ -1616,5 +1589,6 @@ pub(super) fn cast_with_a_format(format: Expr, time_zone: Option<Expr>) -> State
             column_list: vec![column],
             node_source: None,
         }),
-    })
+        false,
+    )
 }

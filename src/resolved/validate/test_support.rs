@@ -125,7 +125,7 @@ pub(super) fn fabricated(id: usize, ty: Type) -> ResolvedColumn {
     ResolvedColumn::new(id, "$fabricated", "ghost", ty)
 }
 
-pub(super) fn query_of(
+pub(in crate::resolved) fn query_of(
     name: &str,
     column: ResolvedColumn,
     query: Scan,

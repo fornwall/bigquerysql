@@ -1,4 +1,4 @@
-use super::validate::test_support::int64;
+use super::validate::test_support::{int64, query_of};
 use super::visit::{Descendants, Node, Visitable, VisitableMut};
 use super::*;
 use crate::catalog::{Column, Table};

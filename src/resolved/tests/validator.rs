@@ -173,14 +173,10 @@ fn tvf_query_fixture_carrying(argument_type: Type, argument_value: Value) -> Sta
             Type::Int64,
         )]),
     };
-    Statement::Query(QueryStmt {
-        hint_list: Vec::new(),
-        output_columns: vec![OutputColumn {
-            name: "value".into(),
-            column: value.clone(),
-        }],
-        is_value_table: false,
-        query: Scan::Tvf(Box::new(TvfScan {
+    query_of(
+        "value",
+        value.clone(),
+        Scan::Tvf(Box::new(TvfScan {
             hint_list: Vec::new(),
             tvf: TableValuedFunctionIdentity::Catalog(Arc::new(SimpleTableValuedFunction::new(
                 ["emit"],
@@ -207,7 +203,8 @@ fn tvf_query_fixture_carrying(argument_type: Type, argument_value: Value) -> Sta
             history_bounds: None,
             column_list: vec![value],
         })),
-    })
+        false,
+    )
 }
 
 fn perturbed_tvf_scan(stmt: &mut Statement) -> &mut TvfScan {
