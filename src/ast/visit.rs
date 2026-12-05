@@ -501,8 +501,12 @@ pub trait Visitable {
     }
 
     /// Renders the parse tree with source snippets from the original SQL.
-    fn debug_string(&self, src: &str) -> String;
+    fn debug_string(&self, src: &str) -> String {
+        super::dump::dump_root(&self.as_node(), src)
+    }
 
     /// Renders the parse tree without inline source snippets.
-    fn debug_string_without_snippets(&self, src: &str) -> String;
+    fn debug_string_without_snippets(&self, src: &str) -> String {
+        super::dump::dump_root_without_snippets(&self.as_node(), src)
+    }
 }

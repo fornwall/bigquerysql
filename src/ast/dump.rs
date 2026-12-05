@@ -218,14 +218,6 @@ macro_rules! node {
             fn as_node(&self) -> $crate::ast::visit::Node<'_> {
                 $crate::ast::visit::Node::$ty(self)
             }
-
-            fn debug_string(&self, src: &str) -> String {
-                $crate::ast::dump::dump_root(self, src)
-            }
-
-            fn debug_string_without_snippets(&self, src: &str) -> String {
-                $crate::ast::dump::dump_root_without_snippets(self, src)
-            }
         }
     };
 

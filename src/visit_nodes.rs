@@ -12,7 +12,8 @@ macro_rules! visit_nodes {
             nodes { $($nodes)* }
             flattened { $($flattened)* }
         );
-        visit_nodes!(@visitable [dumped] $($nodes)*);
+        visit_nodes!(@visitable $($nodes)*);
+        visit_nodes!(@dump [$($declared),*] $($nodes)*);
         visit_nodes!(@span [$($declared),*] $($nodes)*);
     };
 
@@ -35,7 +36,7 @@ macro_rules! visit_nodes {
             nodes { $($nodes)* }
             flattened { $($flattened)* }
         );
-        visit_nodes!(@visitable [plain] $($nodes)*);
+        visit_nodes!(@visitable $($nodes)*);
         visit_nodes!(@visitable_mut $($nodes)*);
         visit_nodes!(@variants $($nodes)*);
     };
@@ -280,10 +281,25 @@ macro_rules! visit_nodes {
         }
     };
 
-    (@visitable [$flavour:ident] $( $ty:ident $body:tt ),* $(,)?) => {
+    (@visitable $( $ty:ident $body:tt ),* $(,)?) => {
         $(
-            visit_nodes!(@visitable_impl [$flavour] $ty);
+            impl Visitable for $ty {
+                fn as_node(&self) -> Node<'_> {
+                    Node::$ty(self)
+                }
+            }
         )*
+    };
+
+    (@dump [$($dec:ident),* $(,)?] $( $ty:ident $body:tt ),* $(,)?) => {
+        impl super::dump::Dump for Node<'_> {
+            fn dump(&self, d: &mut super::dump::Dumper) {
+                match *self {
+                    $( Node::$ty(node) => node.dump(d), )*
+                    $( Node::$dec(node) => node.dump(d), )*
+                }
+            }
+        }
     };
 
     (@visitable_mut $( $ty:ident $body:tt ),* $(,)?) => {
@@ -296,29 +312,6 @@ macro_rules! visit_nodes {
         )*
     };
 
-    (@visitable_impl [dumped] $ty:ident) => {
-        impl Visitable for $ty {
-            fn as_node(&self) -> Node<'_> {
-                Node::$ty(self)
-            }
-
-            fn debug_string(&self, src: &str) -> String {
-                super::dump::dump_root(self, src)
-            }
-
-            fn debug_string_without_snippets(&self, src: &str) -> String {
-                super::dump::dump_root_without_snippets(self, src)
-            }
-        }
-    };
-
-    (@visitable_impl [plain] $ty:ident) => {
-        impl Visitable for $ty {
-            fn as_node(&self) -> Node<'_> {
-                Node::$ty(self)
-            }
-        }
-    };
 }
 
 pub(crate) use visit_nodes;
