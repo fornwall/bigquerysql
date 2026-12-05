@@ -193,7 +193,7 @@ const LACKED_KINDS: &[(&str, &str)] = &[
         "CREATE SNAPSHOT SCHEMA s CLONE u FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'",
         "Statement not supported: CreateSnapshotStatement at [1:1]",
     ),
-    // BigQuery runs every other SET form, which this analyzer has not ported.
+    // BigQuery runs every other SET form; those are unsupported here.
     (
         "SET @p = 1",
         "Statement not supported: ParameterAssignment at [1:1]",
@@ -263,8 +263,8 @@ fn unported_statements_and_clauses_are_unsupported() {
     ]);
 }
 
-// BigQuery's resolver accepts the clause; its dry run fails later with `BigLake config must
-// have storage_uri specified`.
+// BigQuery's resolver accepts the clause, which fails later with `BigLake config must have
+// storage_uri specified`.
 #[test]
 fn create_table_with_connection_records_the_connection() {
     assert!(
