@@ -32,10 +32,13 @@ macro_rules! scan_base_fields {
                 }
             }
 
-            pub(super) fn hinted_mut(&mut self) -> Option<&mut Vec<ResolvedOption>> {
+            pub(crate) fn set_hint_list(&mut self, hints: Vec<ResolvedOption>) {
+                if hints.is_empty() {
+                    return;
+                }
                 match self {
                     $( scan_base_fields!(@pattern held, $variant, $hint_list)
-                        => scan_base_fields!(@hints_mut held, $hint_list), )*
+                        => scan_base_fields!(@set_hints held, hints, $hint_list), )*
                 }
             }
 
@@ -87,8 +90,10 @@ macro_rules! scan_base_fields {
     (@hints $held:ident, absent) => { &[] };
     (@hints $held:ident, present) => { &$held.hint_list };
 
-    (@hints_mut $held:ident, absent) => { None };
-    (@hints_mut $held:ident, present) => { Some(&mut $held.hint_list) };
+    (@set_hints $held:ident, $hints:ident, absent) => {
+        unreachable!("scan kind has no hint_list")
+    };
+    (@set_hints $held:ident, $hints:ident, present) => { $held.hint_list = $hints };
 
     (@ordered $held:ident, absent) => { false };
     (@ordered $held:ident, present) => { $held.is_ordered };

@@ -653,7 +653,7 @@ fn every_base_field_a_scan_carries_reads_back_through_the_row_that_generated_its
             assert_eq!(
                 scan.hint_list(),
                 replacement.as_slice(),
-                "{kind} carries a hint_list, so `hinted_mut` hands its slot out rather than \
+                "{kind} carries a hint_list, so `set_hint_list` stores into it rather than \
                  raising the refusal that defends the hintless kinds"
             );
         }

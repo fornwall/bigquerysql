@@ -57,15 +57,6 @@ pub(crate) enum ColumnLists<'a> {
     Indexed(&'a mut Vec<ResolvedColumn>, &'a mut Vec<usize>),
 }
 
-impl Scan {
-    pub(crate) fn set_hint_list(&mut self, hints: Vec<ResolvedOption>) {
-        if hints.is_empty() {
-            return;
-        }
-        *self.hinted_mut().expect("scan kind has no hint_list") = hints;
-    }
-}
-
 pub(super) fn drop_scans(root: &mut Scan) {
     let mut owned = Vec::new();
     let mut spare = detach_scans(root, Vec::new(), &mut owned);
