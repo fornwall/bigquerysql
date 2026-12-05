@@ -563,10 +563,8 @@ fn every_spine_variant_is_a_dressed_level() {
     for head in &spined {
         assert!(
             heads.contains(head),
-            "a Scan variant with a spine child owes `dressed_levels` an entry: it is what \
-             `debug_renders_a_chain_exactly_as_the_derive_does` and \
-             `a_deep_chain_of_every_spine_variant_clones_compares_renders_and_drops` read the \
-             variant set off, and a variant missing here is a field list nothing checks"
+            "a Scan variant with a spine child needs a `dressed_levels` entry, the variant set \
+             the deep-chain tests check"
         );
     }
     assert_eq!(heads.len(), spined.len(), "one level per spine variant");
@@ -574,23 +572,6 @@ fn every_spine_variant_is_a_dressed_level() {
 
 #[test]
 fn a_deep_chain_of_every_spine_variant_clones_compares_renders_and_drops() {
-    for (name, level) in dressed_levels() {
-        let mut chain = Scan::SingleRow;
-        for _ in 0..DEEP {
-            chain = level(chain);
-        }
-        let copy = chain.clone();
-        assert!(
-            chain == copy,
-            "a clone of a deep {name} chain differs from it"
-        );
-        drop(copy);
-        drop(chain);
-    }
-}
-
-#[test]
-fn a_deep_chain_of_every_spine_variant_clones_compares_renders_and_drops_on_a_small_stack() {
     let plain = 2_000;
     let mut trees = Vec::new();
     for (name, level) in dressed_levels() {
