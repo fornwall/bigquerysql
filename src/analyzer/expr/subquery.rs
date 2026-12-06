@@ -14,6 +14,13 @@ use std::sync::Arc;
 
 const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 
+/// The uncorrelated expression subqueries that the first pass over an aggregating SELECT list
+/// resolved, for the second pass to reuse.
+///
+/// Resolving them again would make the work exponential in how deeply aggregating SELECTs
+/// nest. A subquery is known by its address: the analyzer neither builds nor copies parse
+/// nodes, so both passes resolve subqueries of the borrowed parse tree, where each keeps one
+/// address.
 #[derive(Default)]
 pub(in crate::analyzer) struct SelectSubqueries {
     recording: bool,
@@ -22,7 +29,7 @@ pub(in crate::analyzer) struct SelectSubqueries {
 }
 
 struct ResolvedSubquery {
-    query: ast::Query,
+    span: crate::Span,
     scan: r::Scan,
     names: Vec<NamedColumn>,
 }
@@ -65,17 +72,17 @@ impl SelectSubqueries {
         if !self.replaying {
             return None;
         }
-        let key = std::ptr::from_ref(query) as usize;
-        let resolved = self.queries.remove(&key)?;
-        (resolved.query == *query).then_some((resolved.scan, resolved.names))
+        let resolved = self.queries.remove(&std::ptr::from_ref(query).addr())?;
+        debug_assert_eq!(resolved.span, query.span, "one address holds one subquery");
+        Some((resolved.scan, resolved.names))
     }
 
     fn record(&mut self, query: &ast::Query, scan: &r::Scan, names: &[NamedColumn]) {
         if self.recording && free_columns(scan).is_empty() {
             self.queries.insert(
-                std::ptr::from_ref(query) as usize,
+                std::ptr::from_ref(query).addr(),
                 ResolvedSubquery {
-                    query: query.clone(),
+                    span: query.span,
                     scan: scan.clone(),
                     names: names.to_vec(),
                 },
