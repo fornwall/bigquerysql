@@ -40,7 +40,11 @@ impl Analyzer<'_> {
         }
         let mut argument_list = Vec::with_capacity(expected);
         for (written, parameter) in ast.args.iter().zip(&signature.arguments) {
-            argument_list.push(self.resolve_call_argument(written, parameter)?);
+            argument_list.push(self.resolve_call_argument(
+                argument_expression(written),
+                written.span,
+                parameter,
+            )?);
         }
         Ok(r::Statement::Call(r::CallStmt {
             hint_list: Vec::new(),
@@ -79,11 +83,10 @@ impl Analyzer<'_> {
                     format!("Unrecognized procedure argument: {}", name.name),
                 ));
             }
-            let mut written = written.clone();
-            if let ast::TvfArgumentValue::Expr(expr) = &mut written.value {
-                *expr = crate::analyzer::functions::named::named_argument_value(expr).clone();
-            }
-            argument_list.push(self.resolve_call_argument(&written, parameter)?);
+            let value = crate::analyzer::functions::named::named_argument_value(
+                argument_expression(written),
+            );
+            argument_list.push(self.resolve_call_argument(value, written.span, parameter)?);
         }
         Ok(r::Statement::Call(r::CallStmt {
             hint_list: Vec::new(),
@@ -100,12 +103,10 @@ impl Analyzer<'_> {
 
     fn resolve_call_argument(
         &mut self,
-        written: &ast::TvfArgument,
+        expr: &ast::Expr,
+        span: crate::Span,
         parameter: &r::ProcedureSignatureArgument,
     ) -> Result<r::CallArgument> {
-        let ast::TvfArgumentValue::Expr(expr) = &written.value else {
-            unreachable!("CALL argument kinds were checked before expression resolution");
-        };
         let variable = written_variable_name(expr);
         let written_back = matches!(
             parameter.mode,
@@ -113,7 +114,7 @@ impl Analyzer<'_> {
         );
         if written_back && variable.is_none() {
             return Err(Error::invalid_clause(
-                Some(written.span),
+                Some(span),
                 "Procedure OUT/INOUT argument must be a variable",
             ));
         }
@@ -151,6 +152,13 @@ fn check_call_argument_kinds(arguments: &[ast::TvfArgument]) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+fn argument_expression(argument: &ast::TvfArgument) -> &ast::Expr {
+    let ast::TvfArgumentValue::Expr(expr) = &argument.value else {
+        unreachable!("CALL argument kinds were checked before expression resolution");
+    };
+    expr
 }
 
 fn written_variable_name(expr: &ast::Expr) -> Option<String> {
