@@ -20,7 +20,28 @@ pub struct CallModifiers {
 impl CallModifiers {
     /// Whether no modifier is written.
     pub fn is_empty(&self) -> bool {
-        *self == Self::default()
+        // Checking each field, rather than comparing with `Self::default()`, keeps the
+        // recursive equality of expressions out of binaries that never compare trees.
+        let Self {
+            null_handling,
+            where_clause,
+            having_modifier,
+            group_by,
+            having,
+            clamped_between,
+            with_report,
+            order_by,
+            limit_offset,
+        } = self;
+        null_handling.is_none()
+            && where_clause.is_none()
+            && having_modifier.is_none()
+            && group_by.is_none()
+            && having.is_none()
+            && clamped_between.is_none()
+            && with_report.is_none()
+            && order_by.is_none()
+            && limit_offset.is_none()
     }
 }
 
