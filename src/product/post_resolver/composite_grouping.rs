@@ -56,7 +56,7 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
     }
 }
 
-/// IS [NOT] DISTINCT FROM between composite values, which BigQuery refuses once it has read
+/// `IS [NOT] DISTINCT FROM` between composite values, which BigQuery refuses once it has read
 /// the arguments.
 pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
     let r::Expr::FunctionCall { function, args, .. } = expr else {
