@@ -11,7 +11,6 @@ use crate::function::{
 };
 use crate::resolved as r;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 const ANALYTIC_PRODUCER: &str = "$analytic";
@@ -23,19 +22,51 @@ const PARTITION_BY_CLAUSE: &str = "PARTITION BY";
 const WINDOW_ORDER_BY_CLAUSE: &str = "Window ORDER BY";
 
 #[derive(Default)]
-pub(super) struct AnalyticState {
+pub(super) struct AnalyticState<'a> {
     groups: Vec<Group>,
-    named_windows: Vec<NamedWindow>,
+    named_windows: Vec<NamedWindow<'a>>,
     named_windows_disabled_in: Option<&'static str>,
     windows: Vec<WindowClauseInfo>,
     num_analytic: usize,
     aggregate_dependent_columns: Vec<usize>,
-    syntax: HashMap<usize, WindowSyntax>,
 }
 
-struct WindowSyntax {
-    written: ast::WindowSpecification,
-    flattened: Rc<Flattened>,
+/// The `WINDOW` clauses of the parse tree an analyzer resolves, found by address.
+///
+/// Named windows are defined in one place and read wherever a call names them, so the
+/// analyzer keeps their definitions across the select they belong to. The analyzer neither
+/// builds nor copies parse nodes, so every `WINDOW` clause it resolves is one of the tree's,
+/// and looking it up there borrows it for the whole analysis.
+pub(super) struct WindowClauses<'a> {
+    tree: ast::visit::Node<'a>,
+    by_address: Option<HashMap<usize, &'a ast::WindowClause>>,
+}
+
+impl<'a> WindowClauses<'a> {
+    pub(super) fn of(tree: ast::visit::Node<'a>) -> Self {
+        Self {
+            tree,
+            by_address: None,
+        }
+    }
+
+    fn find(&mut self, clause: &ast::WindowClause) -> &'a ast::WindowClause {
+        let tree = self.tree;
+        let by_address = self.by_address.get_or_insert_with(|| {
+            tree.descendants()
+                .filter_map(|node| match node {
+                    ast::visit::Node::WindowClause(clause) => {
+                        Some((std::ptr::from_ref(clause).addr(), clause))
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        by_address
+            .get(&std::ptr::from_ref(clause).addr())
+            .copied()
+            .expect("the analyzer resolves only the WINDOW clauses of its own parse tree")
+    }
 }
 
 pub(super) struct AnalyticCheckpoint {
@@ -65,19 +96,21 @@ struct WindowExpr {
     null_order: r::NullOrderMode,
 }
 
-struct NamedWindow {
+struct NamedWindow<'a> {
     name: String,
-    window: Rc<Flattened>,
+    window: Flattened<'a>,
 }
 
-struct Flattened {
-    partition_by: Option<Rc<ast::PartitionBy>>,
-    order_by: Option<Rc<ast::OrderBy>>,
-    frame: Option<Rc<ast::WindowFrame>>,
+/// A window with the clauses it inherits from the named window it references.
+#[derive(Clone, Copy)]
+struct Flattened<'a> {
+    partition_by: Option<&'a ast::PartitionBy>,
+    order_by: Option<&'a ast::OrderBy>,
+    frame: Option<&'a ast::WindowFrame>,
     grouping: Option<Span>,
 }
 
-impl AnalyticState {
+impl AnalyticState<'_> {
     pub(super) fn checkpoint(&self) -> AnalyticCheckpoint {
         AnalyticCheckpoint {
             group_calls: self.groups.iter().map(|group| group.calls.len()).collect(),
@@ -125,7 +158,7 @@ impl AnalyticState {
     }
 }
 
-impl Analyzer<'_> {
+impl<'a> Analyzer<'a> {
     fn resolve_analytic_arguments(
         &mut self,
         args: super::expr::WrittenArguments<'_>,
@@ -188,7 +221,6 @@ impl Analyzer<'_> {
         self.analytic = AnalyticState {
             named_windows: std::mem::take(&mut self.analytic.named_windows),
             named_windows_disabled_in: self.analytic.named_windows_disabled_in,
-            syntax: std::mem::take(&mut self.analytic.syntax),
             ..AnalyticState::default()
         };
     }
@@ -215,8 +247,8 @@ impl Analyzer<'_> {
         }
         self.resolve_window_order_by(order_by, "MATCH_RECOGNIZE ORDER BY clause", false, scope)?;
         let flattened = Flattened {
-            partition_by: partition_by.cloned().map(Rc::new),
-            order_by: Some(Rc::new(order_by.clone())),
+            partition_by,
+            order_by: Some(order_by),
             frame: None,
             grouping: Some(partition_by.map_or(order_by.span, |partition_by| {
                 partition_by.span.to(order_by.span)
@@ -243,6 +275,7 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn set_window_clause(&mut self, clause: &ast::WindowClause) -> Result<()> {
+        let clause = self.window_clauses.find(clause);
         for definition in &clause.definitions {
             let window = self.flatten_window(&definition.window)?;
             let name = definition.name.name.to_ascii_lowercase();
@@ -259,30 +292,14 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    fn flatten_window(&mut self, spec: &ast::WindowSpecification) -> Result<Rc<Flattened>> {
-        let identity = std::ptr::from_ref(spec) as usize;
-        if self.analytic.named_windows_disabled_in.is_none()
-            && let Some(syntax) = self.analytic.syntax.get(&identity)
-            && syntax.written == *spec
-        {
-            return Ok(Rc::clone(&syntax.flattened));
-        }
-        let flattened = Rc::new(self.flatten_window_uncached(spec)?);
-        self.analytic.syntax.insert(
-            identity,
-            WindowSyntax {
-                written: spec.clone(),
-                flattened: Rc::clone(&flattened),
-            },
-        );
-        Ok(flattened)
-    }
-
-    fn flatten_window_uncached(&self, spec: &ast::WindowSpecification) -> Result<Flattened> {
+    fn flatten_window<'w>(&self, spec: &'w ast::WindowSpecification) -> Result<Flattened<'w>>
+    where
+        'a: 'w,
+    {
         let mut out = Flattened {
-            partition_by: spec.partition_by.clone().map(Rc::new),
-            order_by: spec.order_by.clone().map(Rc::new),
-            frame: spec.frame.clone().map(Rc::new),
+            partition_by: spec.partition_by.as_ref(),
+            order_by: spec.order_by.as_ref(),
+            frame: spec.frame.as_ref(),
             grouping: (spec.partition_by.is_some() || spec.order_by.is_some()).then_some(spec.span),
         };
         let Some(base) = &spec.name else {
@@ -331,15 +348,9 @@ impl Analyzer<'_> {
         if out.partition_by.is_none() && out.order_by.is_none() {
             out.grouping = referenced.grouping;
         }
-        if out.partition_by.is_none() {
-            out.partition_by.clone_from(&referenced.partition_by);
-        }
-        if out.order_by.is_none() {
-            out.order_by.clone_from(&referenced.order_by);
-        }
-        if out.frame.is_none() {
-            out.frame.clone_from(&referenced.frame);
-        }
+        out.partition_by = out.partition_by.or(referenced.partition_by);
+        out.order_by = out.order_by.or(referenced.order_by);
+        out.frame = out.frame.or(referenced.frame);
         Ok(out)
     }
 
@@ -652,10 +663,10 @@ impl Analyzer<'_> {
             window.span,
         )?;
 
-        if let Some(partition_by) = &flattened.partition_by {
+        if let Some(partition_by) = flattened.partition_by {
             self.resolve_window_partition_by(partition_by, PARTITION_BY_CLAUSE, true, scope)?;
         }
-        let ordering_type = match &flattened.order_by {
+        let ordering_type = match flattened.order_by {
             None => None,
             Some(order_by) => {
                 self.resolve_window_order_by(order_by, WINDOW_ORDER_BY_CLAUSE, true, scope)?;
@@ -667,10 +678,10 @@ impl Analyzer<'_> {
             }
         };
 
-        let window_frame = match &flattened.frame {
+        let window_frame = match flattened.frame {
             Some(frame) => Some(self.resolve_window_frame(
                 frame,
-                flattened.order_by.as_deref(),
+                flattened.order_by,
                 ordering_type.as_ref(),
                 scope,
             )?),
@@ -709,8 +720,8 @@ impl Analyzer<'_> {
         let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &call);
         let has_aggregation = self.expr_findings(&call).0
             || [
-                flattened.partition_by.as_ref().map(|clause| clause.span),
-                flattened.order_by.as_ref().map(|clause| clause.span),
+                flattened.partition_by.map(|clause| clause.span),
+                flattened.order_by.map(|clause| clause.span),
             ]
             .into_iter()
             .flatten()
@@ -767,7 +778,7 @@ impl Analyzer<'_> {
         Ok(null_handling_modifier(modifiers.null_handling))
     }
 
-    fn group_for(&mut self, flattened: &Flattened) -> usize {
+    fn group_for(&mut self, flattened: &Flattened<'_>) -> usize {
         let grouping = flattened.grouping;
         if let Some(at) = self
             .analytic
@@ -779,8 +790,8 @@ impl Analyzer<'_> {
         }
         self.analytic.groups.push(Group {
             grouping,
-            partition_by: flattened.partition_by.as_ref().map(|p| p.span),
-            order_by: flattened.order_by.as_ref().map(|o| o.span),
+            partition_by: flattened.partition_by.map(|p| p.span),
+            order_by: flattened.order_by.map(|o| o.span),
             calls: Vec::new(),
         });
         self.analytic.groups.len() - 1
@@ -1355,7 +1366,7 @@ struct WindowedCall<'a> {
 fn check_window_support(
     function: &WindowedFunction<'_>,
     support: WindowSupport,
-    window: &Flattened,
+    window: &Flattened<'_>,
     distinct: bool,
     args: &[r::Expr],
     span: Span,

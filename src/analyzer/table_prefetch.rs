@@ -35,7 +35,7 @@ pub(crate) fn look_up_tables_before_analysis(
     let Some(reads) = tables_looked_up_before_analysis(stmt) else {
         return Ok(());
     };
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.history_timestamps = match reads.statement {
         ReadingStatement::View => analyzer.stored_body_history_timestamps(),
         ReadingStatement::Query
@@ -84,7 +84,7 @@ pub(crate) fn read_routines_before_analysis(
     {
         return Ok(());
     }
-    Analyzer::new(catalog, src, analyze_options)
+    Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options)
         .read_stored_bodies(Vec::new(), Node::Statement(stmt))
         .map_err(|error| error.with_source(src))
 }
@@ -102,7 +102,7 @@ pub(crate) fn look_up_routine_reads(
         }
         _ => Vec::new(),
     };
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     let tables = Node::Statement(stmt).catalog_table_paths(&relation_arguments);
     let views = analyzer
         .find_views_among(tables)
@@ -121,7 +121,7 @@ pub(crate) fn read_snapshot_windows_before_analysis(
     let Some(reads) = tables_looked_up_before_analysis(stmt) else {
         return Ok(());
     };
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
     let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);
     sort_tables_in_path_order(&mut tables);
@@ -158,7 +158,7 @@ fn read_statement_snapshot_times(
         super::ddl::refuse_malformed_created_table_name(create)
             .map_err(|error| error.with_source(src))?;
     }
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     let tables = statement_catalog_tables(stmt);
     read_snapshot_times(Node::Statement(stmt), &tables, src, &mut analyzer)
 }
@@ -191,7 +191,7 @@ pub(crate) fn read_expression_snapshot_times_before_ids(
     analyze_options: &AnalyzeOptions,
 ) -> Result<()> {
     let node = Node::Expr(expression);
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, node, analyze_options);
     let tables = node.catalog_table_paths(&[]);
     read_snapshot_times(node, &tables, src, &mut analyzer)
 }

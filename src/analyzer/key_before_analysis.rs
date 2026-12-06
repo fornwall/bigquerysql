@@ -30,7 +30,7 @@ pub(crate) fn evaluate_kms_keys(
     entries
         .into_iter()
         .map(|entry| {
-            let mut analyzer = Analyzer::new(catalog, src, &option_options);
+            let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), &option_options);
             let option = analyzer
                 .resolve_request_option(entry, OptionSite::Table)
                 .map_err(|error| error.with_source(src))?;
@@ -133,7 +133,7 @@ pub(crate) fn read_location_before_analysis(
         )
         .with_source(src));
     }
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     let option = analyzer
         .resolve_evaluated_option(entry, site)
         .map_err(|error| match error {

@@ -217,7 +217,12 @@ impl Analyzer<'_> {
         let template = function
             .templated_body()
             .expect("the caller selected a SQL template");
-        let mut analyzer = Analyzer::new(self.catalog, template.source, self.analyze_options);
+        let mut analyzer = Analyzer::new(
+            self.catalog,
+            template.source,
+            crate::ast::visit::Node::Expr(template.expression),
+            self.analyze_options,
+        );
         analyzer.defers_body = true;
         analyzer.templated_functions.default_project = template.default_project;
         if template.default_project.is_none() {

@@ -1297,7 +1297,12 @@ mod tests {
             crate::parse(sql).expect("the refusals below are the analyzer's, not the parser's");
         let catalog = SimpleCatalog::new();
         let analyze_options = AnalyzeOptions::default();
-        let mut analyzer = Analyzer::new(&catalog, sql, &analyze_options);
+        let mut analyzer = Analyzer::new(
+            &catalog,
+            sql,
+            crate::ast::visit::Node::Statement(&stmt),
+            &analyze_options,
+        );
         let error = resolve(&mut analyzer, &stmt).expect_err("the statement is refused");
         (
             error.message().to_string(),

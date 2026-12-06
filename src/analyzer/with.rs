@@ -701,7 +701,12 @@ mod tests {
             };
             let catalog = SimpleCatalog::new();
             let options = AnalyzeOptions::default();
-            let mut analyzer = Analyzer::new(&catalog, sql, &options);
+            let mut analyzer = Analyzer::new(
+                &catalog,
+                sql,
+                ast::visit::Node::Query(&statement.query),
+                &options,
+            );
             analyzer
                 .with_clauses
                 .subqueries

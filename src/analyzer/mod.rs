@@ -63,7 +63,7 @@ pub use functions::is_report_format_refusal;
 pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
 
 use aggregate::{Aggregation, EnclosingQuery, PrivacyMode};
-use analytic::AnalyticState;
+use analytic::{AnalyticState, WindowClauses};
 use limit::LimitOperandClause;
 use match_recognize::MatchRecognizeContext;
 use order_by::{
@@ -216,7 +216,8 @@ struct Analyzer<'a> {
     facts: StatementFacts,
     defers_body: bool,
     privacy_policy: privacy::PrivacyPolicyReads,
-    analytic: AnalyticState,
+    analytic: AnalyticState<'a>,
+    window_clauses: WindowClauses<'a>,
     select_findings: Vec<SelectFinding>,
     select_projects: SelectProjects,
     function_arguments: Vec<ddl::function::FunctionArgument>,
@@ -254,7 +255,13 @@ impl LiteralColumnSpans {
 }
 
 impl<'a> Analyzer<'a> {
-    fn new(catalog: &'a dyn Catalog, src: &'a str, analyze_options: &'a AnalyzeOptions) -> Self {
+    /// An analyzer of `tree`, the statement or expression written in `src`.
+    fn new(
+        catalog: &'a dyn Catalog,
+        src: &'a str,
+        tree: ast::visit::Node<'a>,
+        analyze_options: &'a AnalyzeOptions,
+    ) -> Self {
         Analyzer {
             catalog,
             src,
@@ -290,6 +297,7 @@ impl<'a> Analyzer<'a> {
             defers_body: false,
             privacy_policy: privacy::PrivacyPolicyReads::default(),
             analytic: AnalyticState::default(),
+            window_clauses: WindowClauses::of(tree),
             select_findings: Vec::new(),
             select_projects: SelectProjects::default(),
             function_arguments: Vec::new(),

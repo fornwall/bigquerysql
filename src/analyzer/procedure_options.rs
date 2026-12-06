@@ -434,11 +434,16 @@ pub(crate) fn validate_procedure_options(
     catalog: &dyn crate::Catalog,
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
-    Analyzer::new(catalog, statement.sql, options)
-        .refuse_procedure_options(
-            statement.node,
-            &resolved.code,
-            &mut resolved.option_list.clone(),
-        )
-        .map_err(|error| error.with_source(statement.sql))
+    Analyzer::new(
+        catalog,
+        statement.sql,
+        ast::visit::Node::CreateProcedureStatement(statement.node),
+        options,
+    )
+    .refuse_procedure_options(
+        statement.node,
+        &resolved.code,
+        &mut resolved.option_list.clone(),
+    )
+    .map_err(|error| error.with_source(statement.sql))
 }

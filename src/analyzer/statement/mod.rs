@@ -25,7 +25,7 @@ pub(crate) fn analyze(
     catalog: &dyn Catalog,
     analyze_options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.prefetch.root = Some(Node::Statement(stmt));
     let resolved = resolve(&mut analyzer, stmt)
         .map_err(|e| string_literal_table_answers_first(stmt, src, e.with_source(src)))?;
@@ -71,7 +71,7 @@ fn analyze_request_in_service_order(
     if !materialized_view {
         key_before_analysis::validate_kms_keys(&keys)?;
     }
-    let mut analyzer = Analyzer::new(catalog, src, analyze_options);
+    let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.prefetch.root = Some(Node::Statement(stmt));
     let mut resolved = resolve(&mut analyzer, stmt).map_err(|e| e.with_source(src))?;
     if !keys.is_empty() {
@@ -328,7 +328,12 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
 }
 
 fn all_named_tables_found(analyzer: &Analyzer, stmt: &ast::Statement) -> bool {
-    let probe = Analyzer::new(analyzer.catalog, analyzer.src, analyzer.analyze_options);
+    let probe = Analyzer::new(
+        analyzer.catalog,
+        analyzer.src,
+        Node::Statement(stmt),
+        analyzer.analyze_options,
+    );
     table_prefetch::statement_catalog_tables(stmt)
         .iter()
         .all(|table| probe.find_table(table.path).is_ok())
