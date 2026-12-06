@@ -27,15 +27,7 @@ impl Analyzer<'_> {
             ));
         }
 
-        self.resolve_graph_return(
-            &ast::GqlReturn {
-                select: with_op.select.clone(),
-                order_by_and_page: None,
-                span: with_op.span,
-            },
-            input,
-            GraphProjection::With,
-        )
+        self.resolve_graph_return(GraphProjection::With(with_op), input)
     }
 
     pub(super) fn resolve_graph_for(

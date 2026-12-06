@@ -19,31 +19,53 @@ pub(super) struct WorkingTable {
     pub(super) names_span: crate::Span,
 }
 
+/// A graph RETURN or WITH operator; WITH projects like a RETURN without ORDER BY or paging.
 #[derive(Clone, Copy)]
-pub(super) enum GraphProjection {
-    Return,
-    With,
+pub(super) enum GraphProjection<'a> {
+    Return(&'a ast::GqlReturn),
+    With(&'a ast::GqlWith),
 }
 
-impl GraphProjection {
+impl<'a> GraphProjection<'a> {
+    fn select(self) -> &'a ast::Select {
+        match self {
+            Self::Return(return_op) => &return_op.select,
+            Self::With(with_op) => &with_op.select,
+        }
+    }
+
+    fn order_by_and_page(self) -> Option<&'a ast::GqlOrderByAndPage> {
+        match self {
+            Self::Return(return_op) => return_op.order_by_and_page.as_ref(),
+            Self::With(_) => None,
+        }
+    }
+
+    fn span(self) -> crate::Span {
+        match self {
+            Self::Return(return_op) => return_op.span,
+            Self::With(with_op) => with_op.span,
+        }
+    }
+
     fn clause(self) -> &'static str {
         match self {
-            Self::Return => "Graph RETURN operator",
-            Self::With => "Graph WITH operator",
+            Self::Return(_) => "Graph RETURN operator",
+            Self::With(_) => "Graph WITH operator",
         }
     }
 
     fn distinct_clause(self) -> &'static str {
         match self {
-            Self::Return => "RETURN DISTINCT",
-            Self::With => "WITH DISTINCT",
+            Self::Return(_) => "RETURN DISTINCT",
+            Self::With(_) => "WITH DISTINCT",
         }
     }
 
     fn distinct_producer(self) -> &'static str {
         match self {
-            Self::Return => GRAPH_TABLE_PRODUCER,
-            Self::With => "$distinct",
+            Self::Return(_) => GRAPH_TABLE_PRODUCER,
+            Self::With(_) => "$distinct",
         }
     }
 }
@@ -137,7 +159,7 @@ impl Analyzer<'_> {
                 self.resolve_graph_operator_list(property_graph, nested, input)
             }
             ast::GqlOperator::Return(return_op) => {
-                self.resolve_graph_return(return_op, input, GraphProjection::Return)
+                self.resolve_graph_return(GraphProjection::Return(return_op), input)
             }
             ast::GqlOperator::Match(match_op) => {
                 self.resolve_graph_match(property_graph, match_op, input)
@@ -167,23 +189,21 @@ impl Analyzer<'_> {
 
     fn resolve_graph_return(
         &mut self,
-        return_op: &ast::GqlReturn,
+        projection: GraphProjection<'_>,
         input: WorkingTable,
-        projection: GraphProjection,
     ) -> Result<WorkingTable> {
         self.in_own_select_projects(|analyzer| {
-            analyzer.resolve_graph_return_own_projects(return_op, input, projection)
+            analyzer.resolve_graph_return_own_projects(projection, input)
         })
     }
 
     fn resolve_graph_return_own_projects(
         &mut self,
-        return_op: &ast::GqlReturn,
+        projection: GraphProjection<'_>,
         input: WorkingTable,
-        projection: GraphProjection,
     ) -> Result<WorkingTable> {
         let clause = projection.clause();
-        let select = &return_op.select;
+        let select = projection.select();
         if select.hint.is_some() {
             return Err(Error::unsupported(
                 "a hint on a GQL RETURN (upstream admits the syntax and resolves nothing from \
@@ -214,16 +234,17 @@ impl Analyzer<'_> {
             None,
             Vec::new(),
             match projection {
-                GraphProjection::Return => {
+                GraphProjection::Return(_) => {
                     crate::analyzer::aggregate::AggregationOutput::GraphReturn
                 }
-                GraphProjection::With => crate::analyzer::aggregate::AggregationOutput::GraphWith,
+                GraphProjection::With(_) => {
+                    crate::analyzer::aggregate::AggregationOutput::GraphWith
+                }
             },
         );
         self.begin_analytic();
-        let order_by = return_op
-            .order_by_and_page
-            .as_ref()
+        let order_by = projection
+            .order_by_and_page()
             .and_then(|suffix| suffix.order_by.as_ref());
         let resolved_items = self.resolve_select_list(
             select,
@@ -240,21 +261,19 @@ impl Analyzer<'_> {
             },
         )?;
 
-        self.finish_graph_return(return_op, projection, input.scan, &scope, resolved_items)
+        self.finish_graph_return(projection, input.scan, &scope, resolved_items)
     }
 
     fn finish_graph_return(
         &mut self,
-        return_op: &ast::GqlReturn,
-        projection: GraphProjection,
+        projection: GraphProjection<'_>,
         input: r::Scan,
         scope: &Scope,
         resolved_items: Vec<super::super::select::SelectOutput>,
     ) -> Result<WorkingTable> {
-        let select = &return_op.select;
-        let order_by = return_op
-            .order_by_and_page
-            .as_ref()
+        let select = projection.select();
+        let order_by = projection
+            .order_by_and_page()
             .and_then(|suffix| suffix.order_by.as_ref());
         let (scan, names) = self.add_remaining_scans_for_select(
             input,
@@ -276,10 +295,10 @@ impl Analyzer<'_> {
         let mut resolved = WorkingTable {
             scan,
             names,
-            names_span: return_op.span,
+            names_span: projection.span(),
         };
-        self.reject_graph_output_capture_collisions(&resolved.names, return_op.span)?;
-        if let Some(suffix) = &return_op.order_by_and_page
+        self.reject_graph_output_capture_collisions(&resolved.names, projection.span())?;
+        if let Some(suffix) = projection.order_by_and_page()
             && let Some(page) = &suffix.page
         {
             resolved = self.resolve_graph_page(page, resolved)?;
