@@ -8,6 +8,17 @@ use bigquerysql::catalog::{CatalogError, DdlOptionEvaluation};
 const UPPER_KEY: &str = "Label key \"A\" has invalid characters.";
 
 #[test]
+fn a_refused_label_is_an_invalid_value() {
+    // Measured 2026-12-06: the dry run's reason is `invalid`, not `invalidQuery`, and a script
+    // step reports `Invalid value: Label key "A" has invalid characters. at [1:7]`.
+    let error = err("CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])");
+    assert_eq!(
+        (error.analysis_kind(), error.span(), error.message()),
+        (Some(AnalysisKind::InvalidOptionValue), None, UPPER_KEY)
+    );
+}
+
+#[test]
 fn every_resource_that_keeps_labels_checks_them() {
     assert_service_replies(&[
         (
