@@ -10,59 +10,73 @@ pub(super) enum Following {
 }
 
 impl Following {
-    fn function_called_by(self, expr: &r::Expr) -> Option<&Arc<dyn UserDefinedFunction>> {
-        match self {
+    /// The body of the user-defined function `expr` calls, the first time a walk reaches a call
+    /// to it: the aggregates an aggregate function computes, then the body expression.
+    pub(super) fn body_called_by<'a>(
+        self,
+        expr: &'a r::Expr,
+        followed: &mut Followed,
+    ) -> Option<impl DoubleEndedIterator<Item = r::visit::Node<'a>>> {
+        let function = match self {
             Following::NoCall => None,
             Following::EveryCall => expr.user_defined_function(),
+        }?;
+        if !followed.insert(Arc::as_ptr(function)) {
+            return None;
         }
+        let body = function.resolved_body()?;
+        Some(
+            body.aggregate_expression_list
+                .iter()
+                .map(r::visit::Node::ComputedColumn)
+                .chain(std::iter::once(r::visit::Node::Expr(body.expr))),
+        )
     }
+}
+
+/// The functions a walk has followed into, each read once.
+pub(super) type Followed = HashSet<*const dyn UserDefinedFunction>;
+
+/// A walk's emptied working buffers, which the next walk reuses instead of allocating its own.
+#[derive(Default)]
+pub(super) struct Buffers<'a> {
+    pub(super) children: Vec<r::visit::Node<'a>>,
+    pub(super) followed: Followed,
 }
 
 pub(super) struct Nodes<'a> {
     visits: Vec<Visit<'a>>,
+    spare: Buffers<'a>,
 }
 
 impl<'a> Nodes<'a> {
     pub(super) fn of(stmt: &'a r::Statement, following: Following) -> Self {
-        let mut nodes = Nodes { visits: Vec::new() };
-        let mut stack = vec![Visit {
-            node: r::visit::Node::Statement(stmt),
-            place: Place::OutsideAGraphTable,
-        }];
-        let mut children = Vec::new();
-        let mut followed = HashSet::new();
+        let mut visits = Vec::new();
+        let mut stack = vec![Visit::statement(stmt)];
+        let mut spare = Buffers::default();
         while let Some(visit) = stack.pop() {
-            nodes.visits.push(visit);
-            push_children_a_rule_reads(visit.node, &mut children);
-            stack.extend(children.drain(..).rev().map(|node| visit.child(node)));
+            visits.push(visit);
+            push_children_a_rule_reads(visit.node, &mut spare.children);
+            stack.extend(spare.children.drain(..).rev().map(|node| visit.child(node)));
             if let Some(expr) = visit.node.as_expr()
-                && let Some(function) = following.function_called_by(expr)
-                && followed.insert(Arc::as_ptr(function))
-                && let Some(body) = function.resolved_body()
+                && let Some(body) = following.body_called_by(expr, &mut spare.followed)
             {
-                stack.push(Visit::called_body(r::visit::Node::Expr(body.expr)));
-                stack.extend(
-                    body.aggregate_expression_list
-                        .iter()
-                        .rev()
-                        .map(|column| Visit::called_body(r::visit::Node::ComputedColumn(column))),
-                );
+                stack.extend(body.rev().map(Visit::called_body));
             }
         }
-        nodes
+        spare.followed.clear();
+        Nodes { visits, spare }
+    }
+
+    /// The buffers that listed these nodes, for another walk of the same statement.
+    pub(super) fn take_buffers(&mut self) -> Buffers<'a> {
+        std::mem::take(&mut self.spare)
     }
 
     pub(super) fn in_the_statement(&self) -> impl Iterator<Item = r::visit::Node<'a>> + '_ {
         self.visits
             .iter()
             .filter(|visit| visit.place != Place::InACalledBody)
-            .map(|visit| visit.node)
-    }
-
-    pub(super) fn outside_a_graph_table(&self) -> impl Iterator<Item = r::visit::Node<'a>> + '_ {
-        self.visits
-            .iter()
-            .filter(|visit| visit.place == Place::OutsideAGraphTable)
             .map(|visit| visit.node)
     }
 
@@ -101,20 +115,27 @@ pub(super) fn nodes_a_rule_reads(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Place {
+pub(super) enum Place {
     OutsideAGraphTable,
     InAGraphTable,
     InACalledBody,
 }
 
 #[derive(Clone, Copy)]
-struct Visit<'a> {
-    node: r::visit::Node<'a>,
-    place: Place,
+pub(super) struct Visit<'a> {
+    pub(super) node: r::visit::Node<'a>,
+    pub(super) place: Place,
 }
 
 impl<'a> Visit<'a> {
-    fn child(self, node: r::visit::Node<'a>) -> Visit<'a> {
+    pub(super) fn statement(stmt: &'a r::Statement) -> Visit<'a> {
+        Visit {
+            node: r::visit::Node::Statement(stmt),
+            place: Place::OutsideAGraphTable,
+        }
+    }
+
+    pub(super) fn child(self, node: r::visit::Node<'a>) -> Visit<'a> {
         let place = if self.place == Place::OutsideAGraphTable
             && matches!(node.as_scan(), Some(r::Scan::GraphTable(_)))
         {
@@ -125,7 +146,7 @@ impl<'a> Visit<'a> {
         Visit { node, place }
     }
 
-    fn called_body(node: r::visit::Node<'a>) -> Visit<'a> {
+    pub(super) fn called_body(node: r::visit::Node<'a>) -> Visit<'a> {
         Visit {
             node,
             place: Place::InACalledBody,

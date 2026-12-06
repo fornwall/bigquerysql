@@ -11,86 +11,75 @@ pub(super) fn collation_name_of_a_schema_or_a_view_column(stmt: &r::Statement) -
         .map_or(Ok(()), |spec| refuse(unsupported_collation(spec)))
 }
 
-pub(super) fn refused_collation(
-    nodes: &Nodes<'_>,
-    checking: Checking,
-    folded_script: bool,
-) -> Result<()> {
-    let mut written_spec: Option<&str> = None;
-    let mut collated_refusal: Option<String> = None;
-    for (node, called_body) in nodes.through_called_bodies() {
-        let Some(expr) = node.as_expr() else {
-            continue;
-        };
-        if let r::Expr::FunctionCall {
-            function: Function::Builtin(BuiltinFunction::Collate),
-            args,
-            ..
-        } = expr
-            && !called_body
-            && written_spec.is_none()
-        {
-            written_spec = spec_outside_the_domain(args);
-        }
-        if checking != Checking::FunctionBodyOnCall
-            && collated_refusal.is_none()
-            && let r::Expr::FunctionCall {
-                function: Function::Builtin(BuiltinFunction::ArrayIsDistinct),
-                args,
-                error_mode: r::ErrorMode::DefaultErrorMode,
-                ..
-            } = expr
-            && args.first().is_some_and(|arg| {
-                matches!(arg.ty(), Type::Array(element) if **element == Type::String)
-                    && arg.value_collation().is_specified()
-            })
-        {
-            collated_refusal =
-                Some("Collation is not supported by ARRAY_IS_DISTINCT function.".to_owned());
-        }
-        if called_body {
-            continue;
-        }
-        let (builtin, collation_list) = match expr {
-            r::Expr::FunctionCall {
-                function: Function::Builtin(builtin),
-                collation_list,
-                ..
-            } => (*builtin, collation_list),
-            r::Expr::AggregateFunctionCall(call) => match call.function {
-                Function::Builtin(builtin) => (builtin, &call.collation_list),
-                Function::UserDefined(_) => continue,
-            },
-            r::Expr::AnalyticFunctionCall(call) => match call.function {
-                Function::Builtin(builtin) => (builtin, &call.collation_list),
-                Function::UserDefined(_) => continue,
-            },
-            _ => continue,
-        };
-        if !(folded_script
-            && matches!(
-                builtin,
-                BuiltinFunction::InternalIsDistinctFrom
-                    | BuiltinFunction::InternalIsNotDistinctFrom
-            ))
-            && collated_refusal.is_none()
-            && let Some(reported) = refused_with_a_collation(builtin)
-        {
-            collated_refusal = collation_list
-                .operation()
-                .filter(|collation| collation.is_specified())
-                .map(|spec| {
-                    let spec = collation_description(spec);
-                    format!("Function '{reported}' with collation '{spec}' is not supported.")
-                });
-        }
-    }
-    if let Some(spec) = written_spec {
+/// The collation refusals of a call BigQuery checks before reading its arguments: a COLLATE
+/// call's spec, then a function it refuses to call with a collation.
+pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()> {
+    if let r::Expr::FunctionCall {
+        function: Function::Builtin(BuiltinFunction::Collate),
+        args,
+        ..
+    } = expr
+        && let Some(spec) = spec_outside_the_domain(args)
+    {
         return refuse(format!(
             "Collation '{spec}' in collate function is not supported."
         ));
     }
-    collated_refusal.map_or(Ok(()), refuse)
+    let (builtin, collation_list) = match expr {
+        r::Expr::FunctionCall {
+            function: Function::Builtin(builtin),
+            collation_list,
+            ..
+        } => (*builtin, collation_list),
+        r::Expr::AggregateFunctionCall(call) => match call.function {
+            Function::Builtin(builtin) => (builtin, &call.collation_list),
+            Function::UserDefined(_) => return Ok(()),
+        },
+        r::Expr::AnalyticFunctionCall(call) => match call.function {
+            Function::Builtin(builtin) => (builtin, &call.collation_list),
+            Function::UserDefined(_) => return Ok(()),
+        },
+        _ => return Ok(()),
+    };
+    if folded_script
+        && matches!(
+            builtin,
+            BuiltinFunction::InternalIsDistinctFrom | BuiltinFunction::InternalIsNotDistinctFrom
+        )
+    {
+        return Ok(());
+    }
+    let Some(reported) = refused_with_a_collation(builtin) else {
+        return Ok(());
+    };
+    match collation_list
+        .operation()
+        .filter(|collation| collation.is_specified())
+    {
+        Some(spec) => refuse(format!(
+            "Function '{reported}' with collation '{}' is not supported.",
+            collation_description(spec)
+        )),
+        None => Ok(()),
+    }
+}
+
+/// ARRAY_IS_DISTINCT of collated strings, which BigQuery refuses once it has read the argument.
+pub(super) fn collated_array_is_distinct(expr: &r::Expr) -> Result<()> {
+    if let r::Expr::FunctionCall {
+        function: Function::Builtin(BuiltinFunction::ArrayIsDistinct),
+        args,
+        error_mode: r::ErrorMode::DefaultErrorMode,
+        ..
+    } = expr
+        && args.first().is_some_and(|arg| {
+            matches!(arg.ty(), Type::Array(element) if **element == Type::String)
+                && arg.value_collation().is_specified()
+        })
+    {
+        return refuse("Collation is not supported by ARRAY_IS_DISTINCT function.");
+    }
+    Ok(())
 }
 
 fn collation_description(collation: &Collation) -> String {

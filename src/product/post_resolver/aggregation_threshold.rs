@@ -1,7 +1,61 @@
 use super::*;
 use crate::product::privacy_option::{reads_privacy_policy, refused_value, unset_option};
 
-pub(super) fn aggregation_threshold_error(
+/// The refusals of differential privacy and aggregation threshold queries, which BigQuery
+/// answers before any query rule, whichever query block they are in.
+pub(super) fn privacy_restrictions(
+    nodes: &Nodes<'_>,
+    checking: Checking,
+    collected: &mut CollectedRejections,
+) -> Result<()> {
+    if checking == Checking::UnansweredForeignKey {
+        return collected.raise_at(RejectionPriority::DifferentialPrivacyFunction);
+    }
+    let mut aggregation_threshold = None;
+    let mut threshold_literal = None;
+    let mut privacy_unit = None;
+    let mut differential_privacy_value = None;
+    let mut policy_entries = None;
+    let mut reads_a_policy = |input: &r::Scan| {
+        let entries = policy_entries.get_or_insert_with(|| {
+            privacy_policy_entries(nodes.through_called_bodies().map(|(node, _)| node))
+        });
+        reads_privacy_policy(input, entries)
+    };
+    for (node, called_body) in nodes.through_called_bodies() {
+        match node.as_scan() {
+            Some(r::Scan::AggregationThresholdAggregate(scan))
+                if !called_body && aggregation_threshold.is_none() =>
+            {
+                aggregation_threshold =
+                    aggregation_threshold_error(scan, reads_a_policy(&scan.input));
+                threshold_literal = threshold_literal.or_else(|| non_literal_threshold_value(scan));
+            }
+            Some(r::Scan::DifferentialPrivacyAggregate(scan)) => {
+                let reads_a_policy = reads_a_policy(&scan.input);
+                if !called_body {
+                    privacy_unit =
+                        privacy_unit.or_else(|| missing_privacy_unit_column(scan, reads_a_policy));
+                }
+                if !checking.defers_body() {
+                    differential_privacy_value = differential_privacy_value
+                        .or_else(|| refused_differential_privacy_value(scan, reads_a_policy));
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(error) = privacy_unit.or(threshold_literal) {
+        return Err(error);
+    }
+    collected.raise_at(RejectionPriority::DifferentialPrivacyFunction)?;
+    if let Some(error) = differential_privacy_value {
+        return Err(error);
+    }
+    aggregation_threshold.map_or(Ok(()), refuse)
+}
+
+fn aggregation_threshold_error(
     scan: &r::AggregationThresholdAggregateScan,
     reads_a_policy: bool,
 ) -> Option<String> {
@@ -21,7 +75,7 @@ pub(super) fn aggregation_threshold_error(
     })
 }
 
-pub(super) fn missing_privacy_unit_column(
+fn missing_privacy_unit_column(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
@@ -34,7 +88,7 @@ pub(super) fn missing_privacy_unit_column(
     })
 }
 
-pub(super) fn refused_differential_privacy_value(
+fn refused_differential_privacy_value(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
@@ -54,9 +108,7 @@ pub(super) fn refused_differential_privacy_value(
     Some(Error::product_restriction(None, refusal))
 }
 
-pub(super) fn non_literal_threshold_value(
-    scan: &r::AggregationThresholdAggregateScan,
-) -> Option<Error> {
+fn non_literal_threshold_value(scan: &r::AggregationThresholdAggregateScan) -> Option<Error> {
     scan.option_list
         .iter()
         .any(|option| {
@@ -71,9 +123,7 @@ pub(super) fn non_literal_threshold_value(
         })
 }
 
-pub(super) fn privacy_policy_entries<'a>(
-    nodes: impl Iterator<Item = r::visit::Node<'a>>,
-) -> Vec<&'a str> {
+fn privacy_policy_entries<'a>(nodes: impl Iterator<Item = r::visit::Node<'a>>) -> Vec<&'a str> {
     let mut entries = Vec::new();
     for node in nodes {
         if let r::visit::Node::WithEntry(entry) = node

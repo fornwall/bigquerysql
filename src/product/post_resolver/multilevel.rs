@@ -1,5 +1,66 @@
 use super::*;
 
+/// The multi-level aggregation BigQuery cannot rewrite, which it answers only after every
+/// other query rule.
+#[derive(Default)]
+pub(super) struct Rewrites {
+    subquery: bool,
+    /// The first call's refusal, checking the nesting of its inner aggregation.
+    rewrite: Option<String>,
+    /// The first call's refusal without that check, which a measure ranging over a pattern
+    /// variable skips.
+    rewrite_unnested: Option<String>,
+    grouping_sets: bool,
+    over_a_pattern_variable: bool,
+}
+
+impl Rewrites {
+    pub(super) fn observe_call(&mut self, call: &r::AggregateCall) {
+        if call.multi_level.is_none() {
+            return;
+        }
+        self.subquery |= has_input_subquery(call);
+        if self.rewrite.is_none() {
+            self.rewrite = rewrite_restriction(call, false);
+        }
+        if self.rewrite_unnested.is_none() {
+            self.rewrite_unnested = rewrite_restriction(call, true);
+        }
+    }
+
+    pub(super) fn observe_scan(&mut self, scan: &r::Scan) {
+        self.grouping_sets |= has_grouping_sets(scan);
+        self.over_a_pattern_variable |= ranges_over_a_pattern_variable(scan);
+    }
+
+    pub(super) fn raise(self) -> Result<()> {
+        if self.subquery {
+            return refuse("Subquery in unsupported location: GroupRowsScan.");
+        }
+        let rewrite = if self.over_a_pattern_variable {
+            self.rewrite_unnested
+        } else {
+            self.rewrite
+        };
+        if let Some(message) = rewrite {
+            return refuse(message);
+        }
+        if self.grouping_sets {
+            return refuse(
+                "Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE.",
+            );
+        }
+        if self.over_a_pattern_variable {
+            return Err(Error::unsupported(
+                "a multi-level aggregate in MATCH_RECOGNIZE MEASURES that ranges over a pattern \
+                 variable (real BigQuery answers internal error 80038528 to a dry run and \
+                 jobInternalError to execution)",
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn shape_restriction(call: &r::AggregateCall) -> Option<String> {
     let grouping = call.multi_level.as_ref()?;
     let name = call.written_alias.echoed_name(&call.function);
@@ -22,7 +83,7 @@ pub(super) fn shape_restriction(call: &r::AggregateCall) -> Option<String> {
         .then(|| "Multi-level aggregation does not support grouping key with collation.".into())
 }
 
-pub(super) fn has_input_subquery(call: &r::AggregateCall) -> bool {
+fn has_input_subquery(call: &r::AggregateCall) -> bool {
     let Some(grouping) = &call.multi_level else {
         return false;
     };
@@ -38,10 +99,7 @@ fn has_subquery(expr: &r::Expr) -> bool {
         .any(|node| matches!(node.as_expr(), Some(r::Expr::SubqueryExpr(_))))
 }
 
-pub(super) fn rewrite_restriction(
-    call: &r::AggregateCall,
-    nesting_is_never_checked: bool,
-) -> Option<String> {
+fn rewrite_restriction(call: &r::AggregateCall, nesting_is_never_checked: bool) -> Option<String> {
     let grouping = call.multi_level.as_ref()?;
     if let Some(message) = modifier_restriction(call) {
         return Some(message);
@@ -107,7 +165,7 @@ fn modifier_restriction(call: &r::AggregateCall) -> Option<String> {
     Some(format!("Multi-level aggregation not supported in {call}"))
 }
 
-pub(super) fn has_grouping_sets(scan: &r::Scan) -> bool {
+fn has_grouping_sets(scan: &r::Scan) -> bool {
     let r::Scan::Aggregate(scan) = scan else {
         return false;
     };
@@ -120,7 +178,7 @@ pub(super) fn has_grouping_sets(scan: &r::Scan) -> bool {
         })
 }
 
-pub(super) fn ranges_over_a_pattern_variable(scan: &r::Scan) -> bool {
+fn ranges_over_a_pattern_variable(scan: &r::Scan) -> bool {
     let r::Scan::MatchRecognize(scan) = scan else {
         return false;
     };

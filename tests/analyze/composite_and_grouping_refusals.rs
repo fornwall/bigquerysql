@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_diverging_replies, assert_resolves,
-    assert_service_replies, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_resolves, assert_service_replies, err,
+    resolved,
 };
 
 #[test]
@@ -355,10 +355,8 @@ fn the_composite_grouping_refusals_stand_in_the_measured_order() {
 }
 
 #[test]
-fn nested_query_block_violations_answer_by_rule_priority() {
-    // BigQuery answers the innermost query block's violation, except that TABLESAMPLE in an
-    // outer block still wins. Whole-tree passes cannot express that: the same two families swap
-    // places when their depths swap, so closing the divergences needs per-query-block validation
+fn the_innermost_query_blocks_violation_answers_whichever_rules_break() {
+    // a TABLESAMPLE method is checked before every query rule
     assert_service_replies(&[
         (
             "SELECT COLLATE('a','binary') AS c FROM (SELECT [1] AS x UNION DISTINCT \
@@ -385,54 +383,44 @@ fn nested_query_block_violations_answer_by_rule_priority() {
                  FROM (SELECT [1] AS x UNION DISTINCT SELECT [2])",
             "Type ARRAY is not supported in UNION DISTINCT operation",
         ),
-    ]);
-    assert_diverging_replies(&[
         (
             "SELECT [1] AS x FROM (SELECT COLLATE('a','binary') AS c) UNION DISTINCT \
              SELECT [2] AS x",
-            "Type ARRAY is not supported in UNION DISTINCT operation",
             "Collation 'binary' in collate function is not supported.",
         ),
         (
             "SELECT [1] AS x FROM (SELECT COUNT(DISTINCT z) AS n FROM (SELECT [1] AS z)) \
              UNION DISTINCT SELECT [2] AS x",
-            "Type ARRAY is not supported in UNION DISTINCT operation",
             "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
         ),
         (
             "SELECT COUNT(DISTINCT x) AS n FROM (SELECT [1] AS x), \
              (SELECT ([1] IS DISTINCT FROM [2]) AS b)",
-            "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
             "IS DISTINCT FROM can't be used with arguments of type ARRAY",
         ),
         (
             "SELECT COUNT(DISTINCT y) FROM (SELECT [1] AS y), \
              (SELECT COUNT(*) OVER (PARTITION BY z) AS c FROM (SELECT [1] AS z))",
-            "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
             "Partitioning by expressions of type ARRAY is unsupported",
         ),
         (
             "SELECT COLLATE('a','binary') AS c FROM (SELECT COUNT(*) OVER (PARTITION BY x) \
              AS n FROM (SELECT [1] AS x))",
-            "Collation 'binary' in collate function is not supported.",
             "Partitioning by expressions of type ARRAY is unsupported",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS a, [1] AS b \
              UNION DISTINCT SELECT true AS a, [2] AS b",
-            "Type ARRAY is not supported in UNION DISTINCT operation",
             "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.",
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS y \
              FROM (SELECT COLLATE('a','binary') AS c)",
-            "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.",
             "Collation 'binary' in collate function is not supported.",
         ),
         (
             "SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a, [STRUCT(1 AS b)] AS c \
              FROM UNNEST([1, 2]) x UNION DISTINCT SELECT [1], [STRUCT(2 AS b)]",
-            "Type ARRAY is not supported in UNION DISTINCT operation",
             "NULLS LAST not supported with ascending sort order in aggregate functions.",
         ),
     ]);

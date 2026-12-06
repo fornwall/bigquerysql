@@ -1,74 +1,24 @@
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
-#[derive(Default)]
-pub(super) struct CallChecks {
-    pub(super) encryption: bool,
-    pub(super) text_analysis: bool,
+/// The refusal of a builtin call BigQuery checks before reading its arguments: its SAFE prefix.
+pub(super) fn before_arguments(expr: &r::Expr) -> Result<()> {
+    builtin_call(expr)
+        .and_then(|call| call.safe_prefix_refusal())
+        .map_or(Ok(()), refuse)
 }
 
-impl CallChecks {
-    fn observe(&mut self, node: r::visit::Node<'_>) {
-        match node.as_expr() {
-            Some(r::Expr::FunctionCall {
-                function: Function::Builtin(builtin),
-                args,
-                ..
-            }) => {
-                self.encryption |= super::encryption::checks_the_call(*builtin, args);
-            }
-            Some(r::Expr::AnalyticFunctionCall(call)) => {
-                self.text_analysis |= call.function == Function::Builtin(BuiltinFunction::TfIdf);
-            }
-            _ => {}
-        }
-    }
+/// The refusals of a builtin call BigQuery checks once it has read its arguments.
+pub(super) fn after_arguments(expr: &r::Expr) -> Result<()> {
+    builtin_call(expr)
+        .and_then(|call| {
+            call.not_yet_implemented_refusal()
+                .or_else(|| call.element_type_refusal())
+        })
+        .map_or(Ok(()), refuse)
 }
 
-pub(super) fn first_refused_function_call(nodes: &Nodes<'_>) -> Result<CallChecks> {
-    let mut checks = CallChecks::default();
-    let mut the_call_refusal = None;
-    let mut the_aggregate_form_refusal = None;
-    let mut nearest_neighbor_argument_refusal = None;
-    let mut left_in_a_column_default = 0;
-    for node in nodes.in_the_statement() {
-        checks.observe(node);
-        if left_in_a_column_default > 0 {
-            left_in_a_column_default -= 1;
-        } else if let r::visit::Node::ColumnDefaultValue(_) = node {
-            left_in_a_column_default = nodes_a_rule_reads(node).count() - 1;
-        } else if the_call_refusal.is_none() {
-            the_call_refusal = builtin_call(node).and_then(|call| call.refusal());
-        }
-        if the_aggregate_form_refusal.is_none() {
-            the_aggregate_form_refusal = aggregate_form_refusal(node);
-        }
-        if nearest_neighbor_argument_refusal.is_none() {
-            nearest_neighbor_argument_refusal = nearest_neighbor_analytic_argument_refusal(node);
-        }
-        if the_call_refusal.is_some()
-            && the_aggregate_form_refusal.is_some()
-            && nearest_neighbor_argument_refusal.is_some()
-        {
-            break;
-        }
-    }
-    if let Some(message) = the_call_refusal {
-        return refuse(message);
-    }
-    if let Some(error) = nearest_neighbor_argument_refusal {
-        return Err(error);
-    }
-    if let Some(message) = the_aggregate_form_refusal {
-        return refuse(message);
-    }
-    Ok(checks)
-}
-
-fn nearest_neighbor_analytic_argument_refusal(node: r::visit::Node<'_>) -> Option<Error> {
-    let r::Expr::AnalyticFunctionCall(call) = node.as_expr()? else {
-        return None;
-    };
+pub(super) fn nearest_neighbor_analytic_argument_refusal(call: &r::AnalyticCall) -> Option<Error> {
     if call.function != Function::Builtin(BuiltinFunction::StNearestNeighbors) {
         return None;
     }
@@ -97,10 +47,7 @@ fn nearest_neighbor_analytic_argument_refusal(node: r::visit::Node<'_>) -> Optio
     ))
 }
 
-fn aggregate_form_refusal(node: r::visit::Node<'_>) -> Option<String> {
-    let r::Expr::AggregateFunctionCall(call) = node.as_expr()? else {
-        return None;
-    };
+pub(super) fn aggregate_form_refusal(call: &r::AggregateCall) -> Option<String> {
     let Function::Builtin(builtin) = call.function else {
         return None;
     };
@@ -131,12 +78,6 @@ struct BuiltinCall<'a> {
 }
 
 impl BuiltinCall<'_> {
-    fn refusal(&self) -> Option<String> {
-        self.safe_prefix_refusal()
-            .or_else(|| self.not_yet_implemented_refusal())
-            .or_else(|| self.element_type_refusal())
-    }
-
     fn first_arg_type(&self) -> Option<&Type> {
         self.args.first().map(r::Expr::ty)
     }
@@ -190,14 +131,14 @@ impl BuiltinCall<'_> {
     }
 }
 
-fn builtin_call(node: r::visit::Node<'_>) -> Option<BuiltinCall<'_>> {
+fn builtin_call(expr: &r::Expr) -> Option<BuiltinCall<'_>> {
     let r::Expr::FunctionCall {
         function,
         written_alias,
         args,
         error_mode,
         ..
-    } = node.as_expr()?
+    } = expr
     else {
         return None;
     };

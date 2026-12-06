@@ -31,6 +31,7 @@ mod partition_by;
 mod pivot;
 mod pre_order;
 mod primary_key;
+mod query_rules;
 mod refused_calls;
 mod routine_language;
 mod routine_options;
@@ -39,7 +40,6 @@ mod stored_body;
 mod table_function;
 mod tablesample;
 mod temporary_table;
-mod text_analysis;
 mod value_table;
 mod view_kind;
 mod with_recursive;
@@ -190,47 +190,28 @@ fn rules_from_table_option_values(
     } else {
         Following::EveryCall
     };
-    let nodes = Nodes::of(stmt, following);
+    let mut nodes = Nodes::of(stmt, following);
     composite_grouping::struct_grouping_key_in_a_called_body(&nodes)?;
     if checking != Checking::UnansweredForeignKey {
         fields::ddl_field_names(stmt)?;
-    }
-    if checking != Checking::ViewBodyOnRead {
-        tablesample::tablesample_shape(&nodes)?;
-    }
-    if checking != Checking::ViewBodyOnRead && checking != Checking::UnansweredForeignKey {
-        composite_grouping::set_operation_composite_column(&nodes)?;
     }
     graph_measure::definitions(&nodes)?;
     pivot::pivot_expression_restrictions(&nodes)?;
     aggregate::templated_aggregate_argument(stmt)?;
     collected.raise_at(RejectionPriority::AggregateWhereInlining)?;
-    let multilevel_rewrite = if checking == Checking::UnansweredForeignKey {
-        collected.raise_at(RejectionPriority::DifferentialPrivacyFunction)?;
-        aggregate::MultilevelRewriteRefusals::default()
-    } else {
-        aggregate::aggregate_call_restrictions(&nodes, checking, collected)?
-    };
-    let call_checks = if matches!(checking, Checking::Ordinary | Checking::Dml | Checking::Dcl)
-        && !folded_script
-    {
-        refused_calls::first_refused_function_call(&nodes)?
-    } else {
-        refused_calls::CallChecks::default()
-    };
-    multilevel_rewrite.raise()?;
-    if call_checks.text_analysis {
-        text_analysis::validate(&nodes)?;
+    aggregation_threshold::privacy_restrictions(&nodes, checking, collected)?;
+    if checking != Checking::UnansweredForeignKey {
+        grouping_sets::grouping_set_size_limits(&nodes)?;
     }
     constraints::view_option_list(stmt)?;
-    if checking != Checking::ViewBodyOnRead && checking != Checking::UnansweredForeignKey {
-        collation::refused_collation(&nodes, checking, folded_script)?;
-        composite_grouping::distinct_from_then_partition_by_composite(&nodes, folded_script)?;
-        grouping_sets::grouping_set_size_limits(&nodes)?;
-        analytic::analytic_distinct_null_order_then_is_first_count(
-            stmt, &nodes, checking, options,
-        )?;
-    }
+    let checks_encryption = query_rules::first_query_violation(
+        stmt,
+        nodes.take_buffers(),
+        following,
+        checking,
+        folded_script,
+        options,
+    )?;
     if checking == Checking::Ordinary || checking == Checking::UnansweredForeignKey {
         hints::hint_kept_by_the_query_plan(stmt)?;
     }
@@ -240,7 +221,7 @@ fn rules_from_table_option_values(
     if !checking.defers_body() {
         join_predicate::subquery_in_a_join_predicate(stmt)?;
     }
-    if call_checks.encryption {
+    if checks_encryption {
         encryption::validate(stmt, &nodes, options)?;
     }
     if checking != Checking::UnansweredForeignKey {

@@ -321,8 +321,8 @@ fn the_array_constructors_sql_name_is_the_bracketed_form() {
 
 #[test]
 fn is_distinct_from_is_the_one_comparison_und_ci_is_refused_on() {
-    // The refusal is unpositioned, so a product rule: it exempts a stored view body and yields
-    // to an unsupported collation name.
+    // The refusal is unpositioned, so a product rule: it exempts a stored view body, and BigQuery
+    // checks it before the COLLATE calls in its arguments (dry runs, 2026-12-06).
     assert_service_replies(&[
         (
             "SELECT COLLATE('a','und:ci') IS DISTINCT FROM COLLATE('A','und:ci')",
@@ -353,7 +353,7 @@ fn is_distinct_from_is_the_one_comparison_und_ci_is_refused_on() {
         ),
         (
             "SELECT COLLATE('a','binary') IS DISTINCT FROM COLLATE('A','binary')",
-            "Collation 'binary' in collate function is not supported.",
+            "Function '$is_distinct_from' with collation 'binary' is not supported.",
         ),
     ]);
     // Unmeasured: the negated spelling names the operator that was written.

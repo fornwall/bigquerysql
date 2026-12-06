@@ -1775,27 +1775,22 @@ fn safe_and_array_is_distinct_refusals_answer_in_tree_order() {
         ),
     ]);
     // BigQuery checks SAFE on entering a call and the ARRAY_IS_DISTINCT element type or
-    // ARRAY_INCLUDES on leaving it, so a refused call nested inside answers first; this analyzer
-    // answers the first refused call of the resolved tree in pre-order.
-    assert_diverging_replies(&[
+    // ARRAY_INCLUDES on leaving it, so a refused call nested inside answers first.
+    assert_service_replies(&[
         (
             "SELECT ARRAY_IS_DISTINCT([CAST(SAFE.ASCII(b'a') AS FLOAT64)])",
-            ARRAY,
             ASCII,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT([IF(ARRAY_IS_DISTINCT([STRUCT(1 AS a)]), 1.0, 2.0)])",
-            ARRAY,
             STRUCT,
         ),
         (
             "SELECT ARRAY_INCLUDES([IF(ARRAY_IS_DISTINCT([1.0]), 1, 2)], 1)",
-            INCLUDES,
             ARRAY,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT([IF(ARRAY_INCLUDES([1], 1), 1.0, 2.0)])",
-            ARRAY,
             INCLUDES,
         ),
     ]);
@@ -2972,20 +2967,15 @@ fn window_null_order_rule_across_query_blocks() {
              BY x DESC NULLS FIRST)[OFFSET(0)] AS y FROM UNNEST([3, NULL, 1]) x)",
             AGGREGATE_NULLS_FIRST,
         ),
-    ]);
-    // BigQuery answers the innermost query block's violation; this analyzer answers the outer
-    // block's when the inner one is a set-operation arm or a subquery.
-    assert_diverging_replies(&[
+        // the innermost query block's violation answers, a set-operation arm's included
         (
             "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, [STRUCT(1 AS b)] AS c \
              FROM UNNEST([3, NULL, 1]) x UNION DISTINCT SELECT 1, [STRUCT(2 AS b)]",
-            "Type ARRAY is not supported in UNION DISTINCT operation",
             RANGE_NULLS_LAST,
         ),
         (
             "SELECT ARRAY_AGG(z ORDER BY z DESC NULLS FIRST) AS b FROM (SELECT SUM(x) OVER \
              (ORDER BY x ASC NULLS LAST) AS z FROM UNNEST([3, NULL, 1]) x)",
-            AGGREGATE_NULLS_FIRST,
             RANGE_NULLS_LAST,
         ),
     ]);

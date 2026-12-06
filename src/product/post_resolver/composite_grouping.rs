@@ -24,89 +24,73 @@ pub(super) fn struct_grouping_key_in_a_called_body(nodes: &Nodes<'_>) -> Result<
     Ok(())
 }
 
-pub(super) fn set_operation_composite_column(nodes: &Nodes<'_>) -> Result<()> {
-    for node in nodes.outside_a_graph_table() {
-        let Some(r::Scan::SetOperation(scan)) = node.as_scan() else {
-            continue;
-        };
-        let Some(operation) = distinct_set_operation_phrase(scan.op_type) else {
-            continue;
-        };
-        if let Some(column) = scan.column_list.iter().find(|c| c.ty.is_composite()) {
-            return refuse(format!(
-                "Type {} is not supported in {operation} operation",
-                column.ty.external_name()
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn distinct_set_operation_phrase(op_type: r::SetOperationType) -> Option<&'static str> {
-    match op_type {
-        r::SetOperationType::UnionDistinct => Some("UNION DISTINCT"),
-        r::SetOperationType::IntersectDistinct | r::SetOperationType::ExceptDistinct => {
-            Some("INTERSECT DISTINCT or EXCEPT DISTINCT")
-        }
+/// How many of a set operation's inputs BigQuery reads before it checks the column types: all
+/// of a UNION's, the first of an INTERSECT's or EXCEPT's; `None` for an ALL set operation,
+/// whose columns it never checks.
+pub(super) fn inputs_before_the_column_check(scan: &r::SetOperationScan) -> Option<usize> {
+    match scan.op_type {
+        r::SetOperationType::UnionDistinct => Some(scan.input_item_list.len()),
+        r::SetOperationType::IntersectDistinct | r::SetOperationType::ExceptDistinct => Some(1),
         r::SetOperationType::UnionAll
         | r::SetOperationType::IntersectAll
         | r::SetOperationType::ExceptAll => None,
     }
 }
 
-pub(super) fn distinct_from_then_partition_by_composite(
-    nodes: &Nodes<'_>,
-    folded_script: bool,
-) -> Result<()> {
-    let mut distinct_from = None;
-    let mut partition_by = None;
-    for node in nodes.outside_a_graph_table() {
-        if !folded_script && distinct_from.is_none() {
-            distinct_from = composite_distinct_from_argument(node);
+pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Result<()> {
+    let operation = match scan.op_type {
+        r::SetOperationType::UnionDistinct => "UNION DISTINCT",
+        r::SetOperationType::IntersectDistinct | r::SetOperationType::ExceptDistinct => {
+            "INTERSECT DISTINCT or EXCEPT DISTINCT"
         }
-        if partition_by.is_none() {
-            partition_by = composite_partition_by_column(node);
-        }
+        r::SetOperationType::UnionAll
+        | r::SetOperationType::IntersectAll
+        | r::SetOperationType::ExceptAll => return Ok(()),
+    };
+    match scan.column_list.iter().find(|c| c.ty.is_composite()) {
+        Some(column) => refuse(format!(
+            "Type {} is not supported in {operation} operation",
+            column.ty.external_name()
+        )),
+        None => Ok(()),
     }
-    if let Some((operator, ty)) = distinct_from {
-        return refuse(format!(
-            "{operator} can't be used with arguments of type {}",
-            ty.external_name()
-        ));
-    }
-    if let Some(ty) = partition_by {
-        return refuse(format!(
-            "Partitioning by expressions of type {} is unsupported",
-            ty.external_name()
-        ));
-    }
-    Ok(())
 }
 
-fn composite_distinct_from_argument(node: r::visit::Node<'_>) -> Option<(&'static str, &Type)> {
-    let r::Expr::FunctionCall { function, args, .. } = node.as_expr()? else {
-        return None;
+/// IS [NOT] DISTINCT FROM between composite values, which BigQuery refuses once it has read
+/// the arguments.
+pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
+    let r::Expr::FunctionCall { function, args, .. } = expr else {
+        return Ok(());
     };
     let operator = match function {
         Function::Builtin(BuiltinFunction::InternalIsDistinctFrom) => "IS DISTINCT FROM",
         Function::Builtin(BuiltinFunction::InternalIsNotDistinctFrom) => "IS NOT DISTINCT FROM",
-        _ => return None,
+        _ => return Ok(()),
     };
-    args.iter()
-        .map(r::Expr::ty)
-        .find(|ty| ty.is_composite())
-        .map(|ty| (operator, ty))
+    match args.iter().map(r::Expr::ty).find(|ty| ty.is_composite()) {
+        Some(ty) => refuse(format!(
+            "{operator} can't be used with arguments of type {}",
+            ty.external_name()
+        )),
+        None => Ok(()),
+    }
 }
 
-fn composite_partition_by_column(node: r::visit::Node<'_>) -> Option<&Type> {
-    let r::visit::Node::AnalyticFunctionGroup(group) = node else {
-        return None;
-    };
-    group
-        .partition_by
-        .as_ref()?
-        .partition_by_list
-        .iter()
-        .map(|key| &key.column.ty)
-        .find(|ty| ty.is_composite())
+/// A window partitioned by a composite value, which BigQuery refuses before reading the
+/// window's functions.
+pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result<()> {
+    let composite = group.partition_by.as_ref().and_then(|partitioning| {
+        partitioning
+            .partition_by_list
+            .iter()
+            .map(|key| &key.column.ty)
+            .find(|ty| ty.is_composite())
+    });
+    match composite {
+        Some(ty) => refuse(format!(
+            "Partitioning by expressions of type {} is unsupported",
+            ty.external_name()
+        )),
+        None => Ok(()),
+    }
 }

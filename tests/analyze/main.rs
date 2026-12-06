@@ -58,6 +58,7 @@ mod pipe;
 mod pivot;
 mod privacy;
 mod property_graph;
+mod query_block_order;
 mod query_parameter;
 mod range;
 mod request_options;
