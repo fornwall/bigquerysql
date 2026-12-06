@@ -1,34 +1,39 @@
 use super::hint_or_option::{
-    OPTION_CLAUSE, expected_type_failed_to_set, first_repeated_option, resolved_assignment_op,
-    unknown_option_message,
+    OPTION_CLAUSE, expected_type_failed_to_set, resolved_assignment_op, unknown_option_message,
 };
 use super::{Analyzer, ExprContext, Scope, types};
+use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::product::ddl_option::{self, OptionSite};
 use crate::product::option_setting::{
-    NOT_A_CONSTANT_EXPRESSION, SparkOptionOnASqlProcedure, failed_to_evaluate, failed_to_set,
-    spark_option_on_a_sql_procedure, specified_more_than_once,
+    NOT_A_CONSTANT_EXPRESSION, OptionList, failed_to_evaluate, failed_to_set, invalid_option_value,
+    specified_more_than_once,
 };
+use crate::product::routine_language::{self, SparkProcedureWithoutAConnection};
 use crate::resolved as r;
 use crate::types::Type;
 
 const STRICT_MODE: &str = "strict_mode";
 
 impl Analyzer<'_> {
+    /// Resolves a procedure's option values. Only a SQL procedure, `runs_sql`, requires its
+    /// lower-case `strict_mode` to be written as a literal.
     pub(super) fn resolve_procedure_options(
         &mut self,
         list: Option<&ast::OptionsList>,
+        runs_sql: bool,
     ) -> Result<Vec<r::ResolvedOption>> {
         let Some(list) = list else {
             return Ok(Vec::new());
         };
-        if let Some(entry) = list
-            .entries
-            .iter()
-            .find(|entry| entry.name.name == STRICT_MODE && !may_be_literal(&entry.value))
+        if runs_sql
+            && let Some(entry) = list
+                .entries
+                .iter()
+                .find(|entry| entry.name.name == STRICT_MODE && !may_be_literal(&entry.value))
         {
             return Err(Error::product_restriction(
                 Some(entry.value.span()),
@@ -138,13 +143,17 @@ impl Analyzer<'_> {
         }
     }
 
+    /// Refuses `stmt`'s options as BigQuery does once it has resolved the statement: it reads
+    /// each option's name and type in written order, then sets each in written order, refusing
+    /// a repeat, a value that is not a constant and a value its option does not take, and then
+    /// checks the options against the procedure's language and `code`, its `AS` string.
     pub(super) fn refuse_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
+        code: &str,
         options: &mut [r::ResolvedOption],
     ) -> Result<()> {
         let statement = stmt.span;
-        let runs_sql = stmt.body.is_some();
         let entries = stmt.options.as_ref().map_or(&[][..], |list| &list.entries);
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
             let Some(declared) = ddl_option::lookup(OptionSite::Procedure, &entry.name.name) else {
@@ -154,7 +163,6 @@ impl Analyzer<'_> {
                 ));
             };
             if declared.name == STRICT_MODE {
-                refuse_misspelled_strict_mode(entry, &option.value, statement)?;
                 continue;
             }
             option.value = self
@@ -166,58 +174,60 @@ impl Analyzer<'_> {
                     OptionSite::Procedure,
                 )
                 .map_err(as_script_step_restriction)?;
-            if reads_subquery(&option.value) {
-                return Err(Error::script_step_restriction(
-                    Some(statement),
-                    format!(
-                        "{NOT_A_CONSTANT_EXPRESSION}; {}",
-                        failed_to_evaluate(&entry.name.name, PROCEDURE_OPTIONS)
-                    ),
-                ));
-            }
         }
-        if let Some(entry) = first_repeated_option(entries) {
-            return Err(Error::script_step_restriction(
-                Some(statement),
-                specified_more_than_once(&entry.name.name, PROCEDURE_OPTIONS),
-            ));
-        }
-        if let Some(language) = &stmt.language
-            && !options.iter().any(|option| {
-                option.name.eq_ignore_ascii_case("engine") && !option.value.is_null_literal()
-            })
-        {
-            return Err(Error::script_step_restriction(
-                Some(statement),
-                crate::product::routine_language::missing_engine_option(&language.name),
-            ));
-        }
+        let mut set = NameSet::default();
         for (entry, option) in entries.iter().zip(options.iter()) {
-            let name = entry.name.name.as_str();
-            if name.eq_ignore_ascii_case(STRICT_MODE)
-                || name.eq_ignore_ascii_case(DESCRIPTION)
-                || matches!(
-                    option.value,
-                    r::Expr::Literal {
-                        value: r::Value::Null,
-                        ..
-                    }
+            let refusal = if !set.insert(&entry.name.name) {
+                specified_more_than_once(&entry.name.name, PROCEDURE_OPTIONS)
+            } else if reads_subquery(&option.value) {
+                format!(
+                    "{NOT_A_CONSTANT_EXPRESSION}; {}",
+                    failed_to_evaluate(&entry.name.name, PROCEDURE_OPTIONS)
                 )
-            {
-                continue;
-            }
-            return Err(spark_option_refusal(
-                name,
-                &option.value,
-                statement,
-                runs_sql,
+            } else {
+                match option_setting_refusal(stmt, &entry.name.name, &option.value)? {
+                    Some(refusal) => refusal,
+                    None => continue,
+                }
+            };
+            return Err(Error::script_step_restriction(Some(statement), refusal));
+        }
+        let is_set = |name: &str| {
+            options.iter().any(|option| {
+                option.name.eq_ignore_ascii_case(name) && !option.value.is_null_literal()
+            })
+        };
+        let Some(language) = &stmt.language else {
+            return match routine_language::a_sql_procedure_sets_a_spark_option(is_set) {
+                Some(refusal) => Err(Error::script_step_restriction(Some(statement), refusal)),
+                None => Ok(()),
+            };
+        };
+        if !is_set(ENGINE) {
+            return Err(Error::script_step_restriction(
+                Some(statement),
+                routine_language::missing_engine_option(&language.name),
             ));
         }
-        Ok(())
+        // `resolve_create_procedure` refuses a connection as unsupported before this check.
+        debug_assert!(stmt.connection.is_none());
+        match routine_language::spark_procedure_without_a_connection(
+            &language.name,
+            !code.is_empty(),
+            is_set,
+        ) {
+            SparkProcedureWithoutAConnection::Refused(refusal) => {
+                Err(Error::invalid_option_value(None, refusal))
+            }
+            SparkProcedureWithoutAConnection::Unmeasured => Err(Error::unsupported(
+                "a Spark procedure whose option values BigQuery checks in ways this analyzer \
+                 does not model",
+            )),
+        }
     }
 }
 
-const DESCRIPTION: &str = "description";
+const ENGINE: &str = "engine";
 
 const PROCEDURE_OPTIONS: &str = "procedure OPTIONS";
 
@@ -228,53 +238,39 @@ fn as_script_step_restriction(mut error: Error) -> Error {
     error
 }
 
-fn spark_option_refusal(name: &str, value: &r::Expr, statement: Span, runs_sql: bool) -> Error {
-    let written = match value {
-        r::Expr::Literal {
-            value: r::Value::String(written),
-            ..
-        } if runs_sql => Some(written.as_str()),
-        _ => None,
-    };
-    match spark_option_on_a_sql_procedure(name, written) {
-        SparkOptionOnASqlProcedure::Refused(refusal) => {
-            Error::script_step_restriction(Some(statement), refusal)
-        }
-        SparkOptionOnASqlProcedure::Unmeasured => Error::unsupported(
-            "a Spark procedure option (this emulator runs no Spark procedure, and the service's \
-             refusal of most of these options on a SQL procedure is unmeasured)",
-        ),
-    }
-}
-
-fn refuse_misspelled_strict_mode(
-    entry: &ast::OptionsEntry,
+/// BigQuery's refusal to set option `written` to `value`, which is a constant. A SQL
+/// procedure's lower-case `strict_mode` is a literal the resolver has already checked.
+fn option_setting_refusal(
+    stmt: &ast::CreateProcedureStatement,
+    written: &str,
     value: &r::Expr,
-    statement: Span,
-) -> Result<()> {
-    if entry.name.name == STRICT_MODE {
-        return Ok(());
+) -> Result<Option<String>> {
+    if stmt.body.is_some() && written == STRICT_MODE {
+        return Ok(None);
     }
-    match value {
-        r::Expr::Literal {
-            value: r::Value::Bool(_),
-            ..
-        } => Ok(()),
-        r::Expr::Literal {
-            value: r::Value::Null,
-            ..
-        } => Err(Error::script_step_restriction(
-            Some(statement),
-            format!(
-                "NULL is not allowed for {STRICT_MODE}; failed to set '{}' in procedure OPTIONS",
-                entry.name.name
-            ),
-        )),
-        _ => Err(Error::unsupported(
-            "a strict_mode option spelled other than in lower case whose value is not a literal \
-             (BigQuery resolves it without its function catalog)",
-        )),
-    }
+    let r::Expr::Literal { value, .. } = value else {
+        return if written.eq_ignore_ascii_case(STRICT_MODE) || written.eq_ignore_ascii_case(ENGINE)
+        {
+            Err(Error::unsupported(
+                "a procedure's strict_mode or engine option set to a value other than a literal, \
+                 which BigQuery checks once evaluated",
+            ))
+        } else {
+            Ok(None)
+        };
+    };
+    Ok(match value {
+        r::Value::Null if routine_language::a_procedure_option_is_not_nullable(written) => {
+            Some(routine_language::null_is_not_allowed_for_a_procedure_option(written))
+        }
+        r::Value::String(engine)
+            if written.eq_ignore_ascii_case(ENGINE)
+                && !routine_language::names_the_spark_engine(engine) =>
+        {
+            Some(invalid_option_value(engine, written, OptionList::Procedure))
+        }
+        _ => None,
+    })
 }
 
 fn may_be_literal(value: &ast::Expr) -> bool {
@@ -439,6 +435,10 @@ pub(crate) fn validate_procedure_options(
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
     Analyzer::new(catalog, statement.sql, options)
-        .refuse_procedure_options(statement.node, &mut resolved.option_list.clone())
+        .refuse_procedure_options(
+            statement.node,
+            &resolved.code,
+            &mut resolved.option_list.clone(),
+        )
         .map_err(|error| error.with_source(statement.sql))
 }

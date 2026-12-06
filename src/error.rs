@@ -322,7 +322,8 @@ analysis_kinds! {
         ProductRestriction => product_restriction,
         /// A column default value that does not fit its column.
         InvalidColumnDefault => invalid_column_default,
-        /// An `OPTIONS` value that is invalid for its option.
+        /// An `OPTIONS` value that is invalid for its option, or for the statement it configures,
+        /// which BigQuery reports as an invalid value rather than an invalid query.
         InvalidOptionValue => invalid_option_value,
         /// A rejection BigQuery reports when it runs a script step, not when it analyzes it.
         ScriptStepRestriction => script_step_restriction,

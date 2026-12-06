@@ -1,6 +1,5 @@
 use super::expr::literal::parse_int_literal;
 use super::{Analyzer, ExprContext, Scope, types};
-use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
@@ -290,11 +289,6 @@ pub(super) fn expected_type_failed_to_set(expected: &str, found: &str, option: &
         types::expected_type_found(expected, found),
         failed_to_set(option)
     )
-}
-
-pub(super) fn first_repeated_option(entries: &[ast::OptionsEntry]) -> Option<&ast::OptionsEntry> {
-    let mut seen = NameSet::default();
-    entries.iter().find(|entry| !seen.insert(&entry.name.name))
 }
 
 pub(super) fn refuse_unpositioned_option_names(

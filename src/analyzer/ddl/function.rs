@@ -581,7 +581,8 @@ impl Analyzer<'_> {
             None => String::new(),
         };
 
-        let mut option_list = self.resolve_procedure_options(stmt.options.as_ref())?;
+        let mut option_list =
+            self.resolve_procedure_options(stmt.options.as_ref(), stmt.body.is_some())?;
         if stmt.body.is_some() && !crate::product::procedure_strict_mode_is_off(&option_list) {
             for parameter in &stmt.parameters.parameters {
                 if matches!(parameter.ty, ast::FunctionParameterType::Simple(_)) {
@@ -602,7 +603,7 @@ impl Analyzer<'_> {
             }
         }
         if !self.analyze_options.deferred_procedure_options() {
-            self.refuse_procedure_options(stmt, &mut option_list)?;
+            self.refuse_procedure_options(stmt, &code, &mut option_list)?;
         }
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {

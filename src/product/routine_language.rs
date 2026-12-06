@@ -42,6 +42,118 @@ pub(crate) fn missing_engine_option(language: &str) -> String {
     )
 }
 
+/// Whether a procedure's `engine` option names Spark, the only engine BigQuery offers, in any
+/// case.
+pub(crate) fn names_the_spark_engine(engine: &str) -> bool {
+    engine.eq_ignore_ascii_case("SPARK")
+}
+
+/// Whether BigQuery refuses to set procedure option `option`, named in any case, to `NULL`.
+pub(crate) fn a_procedure_option_is_not_nullable(option: &str) -> bool {
+    ["strict_mode", "runtime_version"]
+        .iter()
+        .any(|name| option.eq_ignore_ascii_case(name))
+}
+
+pub(crate) fn null_is_not_allowed_for_a_procedure_option(written: &str) -> String {
+    format!(
+        "NULL is not allowed for {}; failed to set '{written}' in procedure OPTIONS",
+        crate::ascii::lower(written).as_str()
+    )
+}
+
+/// The Spark options a SQL procedure may not set, in the order BigQuery refuses them whatever
+/// order they are written in.
+const SPARK_OPTIONS_IN_REFUSAL_ORDER: [&str; 10] = [
+    "runtime_version",
+    "container_image",
+    "properties",
+    "main_file_uri",
+    "py_file_uris",
+    "jar_uris",
+    "file_uris",
+    "archive_uris",
+    "engine",
+    "main_class",
+];
+
+/// BigQuery's refusal of the first Spark option a SQL procedure sets to a value other than
+/// `NULL`, as `is_set` answers for each option name.
+pub(crate) fn a_sql_procedure_sets_a_spark_option(is_set: impl Fn(&str) -> bool) -> Option<String> {
+    SPARK_OPTIONS_IN_REFUSAL_ORDER
+        .into_iter()
+        .find(|option| is_set(option))
+        .map(|option| format!("Invalid {option} option for language SQL"))
+}
+
+/// How BigQuery answers a Spark procedure without a connection once its options are set.
+pub(crate) enum SparkProcedureWithoutAConnection {
+    /// The sentence BigQuery refuses it with, reported as an invalid value.
+    Refused(String),
+    /// An option value check this analyzer does not model may answer first.
+    Unmeasured,
+}
+
+/// BigQuery's answer to a procedure in `language`, a language a Spark procedure takes, with a
+/// non-empty definition body when `has_body`, Spark as its engine and no connection. `is_set`
+/// answers whether an option, by its lower-case name, is set to a value other than `NULL`.
+///
+/// A Java or Scala procedure runs a main class or a main file and a Python procedure its body or
+/// a main file; those rules answer ahead of every option value check, and the missing
+/// connection after all of them.
+pub(crate) fn spark_procedure_without_a_connection(
+    language: &str,
+    has_body: bool,
+    is_set: impl Fn(&str) -> bool,
+) -> SparkProcedureWithoutAConnection {
+    use SparkProcedureWithoutAConnection::{Refused, Unmeasured};
+    let language = language.to_ascii_uppercase();
+    if language == "PYTHON" {
+        if has_body == is_set("main_file_uri") {
+            return Refused(format!(
+                "Exactly one of the definition body or the main file URI must exist for language \
+                 {language}."
+            ));
+        }
+        if !has_body {
+            return Unmeasured;
+        }
+        if is_set("main_class") {
+            return Refused(format!("Main class cannot be set for language {language}."));
+        }
+        // These values have format checks of their own, which this analyzer does not model.
+        if [
+            "runtime_version",
+            "archive_uris",
+            "file_uris",
+            "jar_uris",
+            "py_file_uris",
+        ]
+        .into_iter()
+        .any(is_set)
+        {
+            return Unmeasured;
+        }
+        return Refused("Connection is required to create a spark procedure".to_string());
+    }
+    if has_body {
+        return Refused(format!(
+            "Definition body is not supported for language {language}."
+        ));
+    }
+    // A Java procedure's Python files answer ahead of the main class rule.
+    if is_set("py_file_uris") {
+        return Unmeasured;
+    }
+    if is_set("main_class") == is_set("main_file_uri") {
+        return Refused(format!(
+            "Exactly one of the main class or the main file URI must exist for language \
+             {language}."
+        ));
+    }
+    Unmeasured
+}
+
 pub(crate) fn language_is_unsupported(language: &str) -> String {
     format!("Language \"{language}\" is unsupported")
 }

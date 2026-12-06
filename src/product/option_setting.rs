@@ -253,36 +253,3 @@ pub(crate) fn specified_more_than_once(option: &str, list: &str) -> String {
         crate::ascii::lower(option).as_str()
     )
 }
-
-pub(crate) enum SparkOptionOnASqlProcedure {
-    Refused(String),
-    Unmeasured,
-}
-
-pub(crate) fn spark_option_on_a_sql_procedure(
-    option: &str,
-    written: Option<&str>,
-) -> SparkOptionOnASqlProcedure {
-    let Some(written) = written else {
-        return SparkOptionOnASqlProcedure::Unmeasured;
-    };
-    if option.eq_ignore_ascii_case("engine") {
-        return match written {
-            "SPARK" => SparkOptionOnASqlProcedure::Refused(
-                "Invalid engine option for language SQL".to_string(),
-            ),
-            other if other.eq_ignore_ascii_case("SPARK") => SparkOptionOnASqlProcedure::Unmeasured,
-            other => SparkOptionOnASqlProcedure::Refused(invalid_option_value(
-                other,
-                "engine",
-                OptionList::Procedure,
-            )),
-        };
-    }
-    if option.eq_ignore_ascii_case("runtime_version") {
-        return SparkOptionOnASqlProcedure::Refused(
-            "Invalid runtime_version option for language SQL".to_string(),
-        );
-    }
-    SparkOptionOnASqlProcedure::Unmeasured
-}
