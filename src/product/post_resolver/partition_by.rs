@@ -1,3 +1,4 @@
+use super::cluster_by::column_entry;
 use super::*;
 use crate::analyzer::is_constant_expression;
 use crate::function::{BuiltinFunction, Function};
@@ -51,7 +52,7 @@ fn admits_a_partition_pseudo_column(table: PartitionedCreation<'_>) -> bool {
 }
 
 fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> bool {
-    if let Some(column) = expr_column(expr) {
+    if let Some(column) = column_entry(expr) {
         return column.ty == Type::Date
             && (is_regular_ddl_column(table, column)
                 || admits_a_partition_pseudo_column(table)
@@ -62,7 +63,7 @@ fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> boo
     };
     match (function, args.as_slice()) {
         (Function::Builtin(BuiltinFunction::Date), [arg]) => {
-            expr_column(arg).is_some_and(|column| {
+            column_entry(arg).is_some_and(|column| {
                 is_regular_ddl_column(table, column)
                     && matches!(column.ty, Type::Timestamp | Type::Datetime)
                     || admits_a_partition_pseudo_column(table)
@@ -77,7 +78,7 @@ fn partition_expr_allowed(table: PartitionedCreation<'_>, expr: &r::Expr) -> boo
             ),
             [arg, part],
         ) => {
-            let Some(column) = expr_column(arg) else {
+            let Some(column) = column_entry(arg) else {
                 return false;
             };
             if column.ty == Type::Date {
@@ -137,19 +138,13 @@ fn is_foldable_bound(expr: &r::Expr) -> bool {
         })
 }
 
-fn expr_column(expr: &r::Expr) -> Option<&r::ResolvedColumn> {
-    match expr {
-        r::Expr::ColumnRef { column, .. } => Some(column),
-        _ => None,
-    }
-}
-
 fn direct_regular_column_of_type(
     table: PartitionedCreation<'_>,
     expr: &r::Expr,
     ty: &Type,
 ) -> bool {
-    expr_column(expr).is_some_and(|column| column.ty == *ty && is_regular_ddl_column(table, column))
+    column_entry(expr)
+        .is_some_and(|column| column.ty == *ty && is_regular_ddl_column(table, column))
 }
 
 fn is_regular_ddl_column(table: PartitionedCreation<'_>, column: &r::ResolvedColumn) -> bool {

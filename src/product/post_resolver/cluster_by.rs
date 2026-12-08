@@ -165,7 +165,8 @@ fn cluster_by_columns(stmt: &r::Statement) -> impl Iterator<Item = &r::ResolvedC
     cluster_by_list(stmt).iter().filter_map(column_entry)
 }
 
-fn column_entry(entry: &r::Expr) -> Option<&r::ResolvedColumn> {
+/// The column a CLUSTER BY or PARTITION BY entry names directly, if any.
+pub(super) fn column_entry(entry: &r::Expr) -> Option<&r::ResolvedColumn> {
     match entry {
         r::Expr::ColumnRef { column, .. } => Some(column),
         r::Expr::FunctionCall { .. }
