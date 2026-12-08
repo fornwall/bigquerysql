@@ -608,19 +608,12 @@ impl Parser<'_> {
         let start = self.bump();
         let value = self.parse_expr(0)?;
         let part = self.parse_identifier()?;
-        let (part_to, end) = if self.eat_reserved(kw!("to")) {
-            let to = self.parse_identifier()?;
-            let end = to.span;
-            (Some(to), end)
-        } else {
-            (None, part.span)
-        };
-        let span = start.to(end);
+        let part_to = self.parse_after_reserved(kw!("to"), Self::parse_identifier)?;
         Ok(Expr::IntervalExpr {
+            span: start.to(part.span).to_end_of(&part_to),
             value: Box::new(value),
             part,
             part_to,
-            span,
         })
     }
 }
