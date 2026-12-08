@@ -45,7 +45,7 @@ pub enum BreakKeyword {
 
 impl BreakKeyword {
     /// The keyword as written in upper case.
-    pub fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> &'static str {
         match self {
             BreakKeyword::Break => "BREAK",
             BreakKeyword::Leave => "LEAVE",
@@ -64,7 +64,7 @@ pub enum ContinueKeyword {
 
 impl ContinueKeyword {
     /// The keyword as written in upper case.
-    pub fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> &'static str {
         match self {
             ContinueKeyword::Continue => "CONTINUE",
             ContinueKeyword::Iterate => "ITERATE",

@@ -53,7 +53,7 @@ pub struct RangeValue {
 pub const UNBOUNDED: &str = "UNBOUNDED";
 
 /// BigQuery's message for a range whose start is not before its end.
-pub const UNORDERED: &str = "Range start element must be smaller than range end element";
+pub(crate) const UNORDERED: &str = "Range start element must be smaller than range end element";
 
 impl RangeValue {
     /// Whether the start is before the end; always true when either is

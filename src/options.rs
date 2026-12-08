@@ -316,7 +316,7 @@ impl QueryParameters {
     }
 
     /// Reports whether undeclared parameter types may be inferred.
-    pub fn allows_undeclared(&self) -> bool {
+    pub(crate) fn allows_undeclared(&self) -> bool {
         matches!(
             self,
             QueryParameters::UndeclaredNamed(_) | QueryParameters::UndeclaredPositional
