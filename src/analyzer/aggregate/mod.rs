@@ -377,15 +377,16 @@ impl Aggregation {
             return;
         };
         let (base, names) = self.rebase_through_select_list(base, names);
-        let recorded = if names.is_empty() {
-            self.grouped_as(base).is_some()
-        } else {
-            self.grouped_paths
-                .iter()
-                .any(|(seen, path, _)| *seen == base && *path == names)
-        };
-        if !recorded {
-            self.record_grouped_path(key, column);
+        if names.is_empty() {
+            if self.grouped_as(base).is_none() {
+                self.grouped.push((base, column));
+            }
+        } else if !self
+            .grouped_paths
+            .iter()
+            .any(|(seen, path, _)| *seen == base && *path == names)
+        {
+            self.grouped_paths.push((base, names, column));
         }
     }
 
