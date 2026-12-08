@@ -18,7 +18,10 @@ impl Analyzer<'_> {
         output: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if self.multi_level_argument_grouping().is_some() {
+        // The body's variables stay visible only while it resolves, so they leave
+        // here, on every exit, errors included.
+        let introduced_before = self.with_expression_columns.len();
+        let resolved = if self.multi_level_argument_grouping().is_some() {
             let context = crate::analyzer::ExprContext {
                 clause: "WITH expression",
                 ..self.expr_context.clone()
@@ -28,7 +31,9 @@ impl Analyzer<'_> {
             })
         } else {
             self.resolve_with_expression_body(select_list, output, scope)
-        }
+        };
+        self.with_expression_columns.truncate(introduced_before);
+        resolved
     }
 
     fn resolve_with_expression_body(
@@ -39,7 +44,6 @@ impl Analyzer<'_> {
     ) -> Result<r::Expr> {
         let mut visible = scope.clone();
         let mut assignment_list: Vec<r::ComputedColumn> = Vec::with_capacity(select_list.len());
-        let introduced_before = self.with_expression_columns.len();
         for item in select_list {
             let (written, alias) = variable(item)?;
             let expr = self.resolve_expr(written, &visible)?;
@@ -51,9 +55,7 @@ impl Analyzer<'_> {
             });
             assignment_list.push(r::ComputedColumn { column, expr });
         }
-        let resolved = self.resolve_expr(output, &visible);
-        self.with_expression_columns.truncate(introduced_before);
-        let expr = resolved?;
+        let expr = self.resolve_expr(output, &visible)?;
         Ok(r::Expr::WithExpr(Box::new(r::WithExpr {
             ty: expr.ty().clone(),
             assignment_list,
