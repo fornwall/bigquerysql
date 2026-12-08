@@ -195,6 +195,9 @@ pub(crate) const SIMPLE_PATH_MODE_IS_NOT_SUPPORTED: &str = "SIMPLE path mode not
 pub(crate) const CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED: &str =
     "CREATE TEMP EXTERNAL TABLE is not supported";
 
+/// BigQuery's refusal of a `BEGIN` statement that writes any transaction mode, at the statement.
+pub(crate) const TRANSACTION_MODES_ARE_NOT_SUPPORTED: &str = "Transaction modes are not supported.";
+
 pub(crate) const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str =
     "CREATE TEMP PROCEDURE is not supported";
 

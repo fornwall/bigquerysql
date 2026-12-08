@@ -23902,24 +23902,20 @@ CommitStmt
 == analyze::script::a_transaction_boundary_resolves_to_its_own_statement :: ROLLBACK TRANSACTION
 RollbackStmt
 
-== analyze::script::begin_carries_its_read_write_mode_and_isolation_level_list :: START TRANSACTION READ ONLY, ISOLATION LEVEL READ uncommited
-BeginStmt
-  read_write_mode: MODE_READ_ONLY
-  isolation_level_list: READ.uncommited
+== analyze::script::a_transaction_mode_is_refused_at_its_begin_statement :: START TRANSACTION READ ONLY, ISOLATION LEVEL READ uncommited
+ERROR: Transaction modes are not supported. [at 1:1]
 
-== analyze::script::begin_carries_its_read_write_mode_and_isolation_level_list :: BEGIN ISOLATION LEVEL `a b` `c d`
-BeginStmt
-  isolation_level_list: `a b`.`c d`
+== analyze::script::a_transaction_mode_is_refused_at_its_begin_statement :: BEGIN ISOLATION LEVEL `a b` `c d`
+ERROR: Transaction modes are not supported. [at 1:1]
 
-== analyze::script::begin_carries_its_read_write_mode_and_isolation_level_list :: START TRANSACTION READ WRITE
-BeginStmt
-  read_write_mode: MODE_READ_WRITE
+== analyze::script::a_transaction_mode_is_refused_at_its_begin_statement :: START TRANSACTION READ WRITE
+ERROR: Transaction modes are not supported. [at 1:1]
 
-== analyze::script::each_transaction_mode_may_be_written_once :: START TRANSACTION READ ONLY, READ ONLY
-ERROR: Can only specify 'READ ONLY' or 'READ WRITE' once [at 1:30]
+== analyze::script::a_transaction_mode_is_refused_at_its_begin_statement :: START TRANSACTION READ ONLY, READ ONLY
+ERROR: Transaction modes are not supported. [at 1:1]
 
-== analyze::script::each_transaction_mode_may_be_written_once :: BEGIN ISOLATION LEVEL SNAPSHOT, ISOLATION LEVEL SERIALIZABLE
-ERROR: Can only specify 'ISOLATION LEVEL' once [at 1:33]
+== analyze::script::a_transaction_mode_is_refused_at_its_begin_statement ::   BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE
+ERROR: Transaction modes are not supported. [at 1:3]
 
 == analyze::with_clause::a_with_entry_shadows_a_catalog_table_and_renames_by_select_alias :: WITH KeyValue AS (SELECT 1 AS a) SELECT * FROM KeyValue
 QueryStmt

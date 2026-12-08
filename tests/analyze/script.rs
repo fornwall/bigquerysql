@@ -833,19 +833,3 @@ fn a_transaction_boundary_resolves_to_its_own_statement() {
         assert!(matches!(analyzed(sql), r::Statement::Rollback(_)), "{sql}");
     }
 }
-
-#[test]
-fn begin_carries_its_read_write_mode_and_isolation_level_list() {
-    let begin = |sql: &str| match analyzed(sql) {
-        r::Statement::Begin(begin) => begin,
-        other => panic!("`{sql}` resolved to {other:?}"),
-    };
-    assert_eq!(
-        begin("START TRANSACTION READ ONLY").read_write_mode,
-        r::TransactionReadWriteMode::ModeReadOnly
-    );
-    assert_eq!(
-        begin("BEGIN ISOLATION LEVEL Read Repeatable").isolation_level_list,
-        ["Read", "Repeatable"]
-    );
-}
