@@ -64,11 +64,7 @@ impl Analyzer<'_> {
                 match_recognize_order,
             )?,
         };
-        if matches!(call, r::Expr::AggregateFunctionCall(_)) {
-            self.hoist_aggregate_call(call, span)
-        } else {
-            Ok(call)
-        }
+        self.hoist_aggregate_call(call, span)
     }
 
     /// Resolves an aggregate with a GROUP BY modifier in an aggregation of its
@@ -413,11 +409,7 @@ impl Analyzer<'_> {
             });
         }
         let call = self.resolve_user_defined_aggregate_call_unhoisted(function, call, scope)?;
-        if matches!(call, r::Expr::AggregateFunctionCall(_)) {
-            self.hoist_aggregate_call(call, span)
-        } else {
-            Ok(call)
-        }
+        self.hoist_aggregate_call(call, span)
     }
 
     fn resolve_user_defined_aggregate_call_unhoisted(
@@ -660,12 +652,9 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn hoist_aggregate_call(
-        &mut self,
-        call: r::Expr,
-        span: Span,
-    ) -> Result<r::Expr> {
-        if self.expr_context.is_graph_measure {
+    fn hoist_aggregate_call(&mut self, call: r::Expr, span: Span) -> Result<r::Expr> {
+        if self.expr_context.is_graph_measure || !matches!(call, r::Expr::AggregateFunctionCall(_))
+        {
             return Ok(call);
         }
         let Some(agg) = self.aggregation.as_ref() else {
