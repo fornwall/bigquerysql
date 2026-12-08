@@ -32,19 +32,9 @@ pub(super) fn cluster_by_unsupported_shapes(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn cluster_by_field_count(stmt: &r::Statement) -> Result<()> {
-    if PartitionedCreation::of(stmt).is_none() {
-        return Ok(());
-    }
-    let count = cluster_by_columns(stmt).count();
-    if count <= CLUSTER_BY_FIELD_LIMIT {
-        return Ok(());
-    }
-    refuse(format!(
-        "{count} clustering fields specified, exceeding the limit of {CLUSTER_BY_FIELD_LIMIT}."
-    ))
+    crate::product::table_schema::too_many_clustering_columns(cluster_by_columns(stmt).count())
+        .map_or(Ok(()), refuse)
 }
-
-const CLUSTER_BY_FIELD_LIMIT: usize = 4;
 
 /// A column clustered twice by a query-defined table, which its query job refuses
 /// before any other clustering rule.
@@ -96,7 +86,7 @@ pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {
     ) {
         return Ok(());
     }
-    if cluster_by_columns(stmt).count() > CLUSTER_BY_FIELD_LIMIT {
+    if cluster_by_columns(stmt).count() > crate::product::table_schema::CLUSTERING_FIELD_LIMIT {
         return Ok(());
     }
     for column in cluster_by_columns(stmt) {

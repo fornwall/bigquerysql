@@ -14,7 +14,7 @@ pub trait SchemaColumn {
 /// The error for a clustering specification that lists no fields.
 pub const CLUSTERING_WITHOUT_FIELDS: &str = "Clustering is enabled but no fields were specified.";
 
-const CLUSTERING_FIELD_LIMIT: usize = 4;
+pub(crate) const CLUSTERING_FIELD_LIMIT: usize = 4;
 
 const CLUSTERING_FIELD_MISSING: &str =
     "The field specified for clustering cannot be found in the schema. Invalid field: ";
@@ -37,7 +37,11 @@ pub fn repeated_clustering_field(fields: &[String]) -> Option<String> {
 
 /// The refusal of more fields than a table may cluster by.
 pub fn too_many_clustering_fields(fields: &[String]) -> Option<String> {
-    let count = fields.len();
+    too_many_clustering_columns(fields.len())
+}
+
+/// The refusal of clustering by `count` columns, more than a table may.
+pub(crate) fn too_many_clustering_columns(count: usize) -> Option<String> {
     (count > CLUSTERING_FIELD_LIMIT).then(|| {
         format!(
             "{count} clustering fields specified, exceeding the limit of \
