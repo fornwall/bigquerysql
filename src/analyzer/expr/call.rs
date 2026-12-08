@@ -1104,11 +1104,7 @@ impl Analyzer<'_> {
         name: &ast::PathExpression,
     ) -> (std::borrow::Cow<'_, ast::PathExpression>, r::ErrorMode) {
         use std::borrow::Cow;
-        if name.names.len() <= 1
-            || !name.names[0]
-                .name
-                .eq_ignore_ascii_case(functions::SAFE_PREFIX)
-        {
+        if Self::safe_qualifier(name).is_none() {
             return (Cow::Borrowed(name), r::ErrorMode::DefaultErrorMode);
         }
         let mut stripped = name.clone();
