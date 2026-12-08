@@ -446,10 +446,10 @@ fn suggest_name(scope: &Scope, mistyped_name: &str) -> Option<String> {
     closest_name(mistyped_name, names)
 }
 
-pub(in crate::analyzer) fn implicit_field_name(expr: &ast::Expr) -> Option<String> {
+pub(in crate::analyzer) fn implicit_field_name(expr: &ast::Expr) -> Option<&str> {
     match expr.unparenthesized() {
-        ast::Expr::Path(p) => p.names.last().map(|n| n.name.clone()),
-        ast::Expr::DotIdentifier { name, .. } => Some(name.name.clone()),
+        ast::Expr::Path(p) => p.names.last().map(|n| n.name.as_str()),
+        ast::Expr::DotIdentifier { name, .. } => Some(name.name.as_str()),
         _ => None,
     }
 }

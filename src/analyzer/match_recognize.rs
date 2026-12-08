@@ -1268,9 +1268,10 @@ fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
             .iter()
             .enumerate()
             .map(|(index, expr)| {
-                implicit_field_name(expr)
-                    .unwrap_or_else(|| format!("$partition_by_col{}", index + 1))
-                    .into()
+                implicit_field_name(expr).map_or_else(
+                    || format!("$partition_by_col{}", index + 1).into(),
+                    Arc::from,
+                )
             })
             .collect()
     })

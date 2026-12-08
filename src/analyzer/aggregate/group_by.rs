@@ -487,14 +487,9 @@ impl Analyzer<'_> {
             None => {
                 let key = resolved.expect("one of the two branches produced an expression");
                 let ordinal = self.group_by_len() + 1;
-                let name: Arc<str> = output_alias.map_or_else(
-                    || {
-                        implicit_field_name(expr)
-                            .unwrap_or_else(|| format!("$groupbycol{ordinal}"))
-                            .into()
-                    },
-                    Arc::from,
-                );
+                let name: Arc<str> = output_alias
+                    .or_else(|| implicit_field_name(expr))
+                    .map_or_else(|| format!("$groupbycol{ordinal}").into(), Arc::from);
                 (key, name)
             }
         };

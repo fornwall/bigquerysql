@@ -156,7 +156,7 @@ impl Analyzer<'_> {
                         ),
                     ));
                 };
-                (proto.find_field(&name), to_identifier_literal(&name))
+                (proto.find_field(name), to_identifier_literal(name))
             }
         };
         field.cloned().ok_or_else(|| {

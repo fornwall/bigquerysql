@@ -1265,7 +1265,7 @@ fn invalid_clause(at: Option<Span>, message: impl Into<String>) -> Result<()> {
 fn window_item_alias(resolved: &r::Expr, expr: &ast::Expr) -> Option<String> {
     match resolved {
         r::Expr::ColumnRef { .. } => None,
-        _ => implicit_field_name(expr),
+        _ => implicit_field_name(expr).map(str::to_owned),
     }
 }
 

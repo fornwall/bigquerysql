@@ -2,6 +2,7 @@ pub(super) mod dot_star;
 pub(super) mod select_as;
 pub(super) mod star;
 
+use super::expr::name::implicit_field_name;
 use super::privacy::{PrivacyOptions, reject_privacy_query_without_grouping};
 use super::{
     AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn,
@@ -452,19 +453,10 @@ pub(super) fn output_name(
     expr: &ast::Expr,
     index: usize,
 ) -> Arc<str> {
-    if let Some(a) = alias {
-        return a.name.as_str().into();
-    }
-    match expr.unparenthesized() {
-        ast::Expr::Path(p) => {
-            if let Some(last) = p.names.last() {
-                return last.name.as_str().into();
-            }
-        }
-        ast::Expr::DotIdentifier { name, .. } => return name.name.as_str().into(),
-        _ => {}
-    }
-    format!("$col{}", index + 1).into()
+    alias
+        .map(|a| a.name.as_str())
+        .or_else(|| implicit_field_name(expr))
+        .map_or_else(|| format!("$col{}", index + 1).into(), Arc::from)
 }
 
 /// Whether a GQL output column without an alias takes its name from its expression: only a

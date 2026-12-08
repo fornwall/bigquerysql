@@ -268,7 +268,7 @@ impl Analyzer<'_> {
                         .then(|| {
                             arg.alias
                                 .map(|a| a.name.clone())
-                                .or_else(|| implicit_field_name(arg.expr))
+                                .or_else(|| implicit_field_name(arg.expr).map(str::to_owned))
                         })
                         .flatten(),
                     ty: e.ty().clone(),
