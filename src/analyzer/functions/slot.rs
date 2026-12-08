@@ -16,12 +16,14 @@ pub(super) enum SlotKind {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lambda {
     Any1ToBool,
+    Any1ToAny2,
 }
 
 impl Lambda {
     pub(super) fn user_facing_name(self) -> &'static str {
         match self {
             Lambda::Any1ToBool => "FUNCTION<T1->BOOL>",
+            Lambda::Any1ToAny2 => "FUNCTION<T1->T2>",
         }
     }
 }
@@ -404,6 +406,7 @@ impl BuiltinArgumentType {
             BuiltinArgumentType::AiEmbedding => concrete(&AI_EMBEDDING),
             BuiltinArgumentType::AiTranslateDetails => concrete(&AI_TRANSLATE_DETAILS),
             BuiltinArgumentType::LambdaAny1ToBool => SlotKind::Lambda(Lambda::Any1ToBool),
+            BuiltinArgumentType::LambdaAny1ToAny2 => SlotKind::Lambda(Lambda::Any1ToAny2),
             BuiltinArgumentType::RoundingMode => {
                 SlotKind::Concrete(crate::analyzer::types::rounding_mode_type())
             }
@@ -457,6 +460,7 @@ impl BuiltinArgumentType {
             | BuiltinArgumentType::Arbitrary
             | BuiltinArgumentType::ProductResult
             | BuiltinArgumentType::LambdaAny1ToBool
+            | BuiltinArgumentType::LambdaAny1ToAny2
             | BuiltinArgumentType::Bool
             | BuiltinArgumentType::Int64
             | BuiltinArgumentType::Float64

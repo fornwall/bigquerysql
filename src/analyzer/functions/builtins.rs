@@ -1060,6 +1060,11 @@ builtin_functions! {
             sig!([req!(ArrayBytes), req!(Bytes), opt!(Bytes)] -> Bytes),
         ],
     },
+    ArrayTransform => "array_transform" = Scalar {
+        constant_expression: NoOptionRefusal,
+        safe: ResolverRefuses, script_evaluation: Unsupported,
+        signatures: &[sig!([req!(ArrayAny1), req!(LambdaAny1ToAny2)] -> ArrayAny2)],
+    },
     Ascii => "ascii" = Scalar {
         constant_expression: NoOptionRefusal,
         safe: BigQueryAllows, script_evaluation: Fold,

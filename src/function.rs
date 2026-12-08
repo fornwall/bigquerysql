@@ -123,6 +123,7 @@ pub(crate) enum BuiltinArgumentType {
     Arbitrary,
     ProductResult,
     LambdaAny1ToBool,
+    LambdaAny1ToAny2,
     RoundingMode,
     DifferentialPrivacyCountDistinctContributionBoundingStrategy,
 }

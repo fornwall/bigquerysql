@@ -24079,6 +24079,18 @@ ERROR: Invalid type for argument 2 to FORMAT; Expected STRING; Got STRUCT<x STRI
 == analyze::builtin_signatures::string::format_names_a_range_by_its_endpoint_type :: SELECT FORMAT('%s', RANGE(DATE '2020-01-01', NULL))
 ERROR: Invalid type for argument 2 to FORMAT; Expected STRING; Got DATE [at 1:8]
 
+== analyze::builtin_signatures::array::array_transform_reaches_its_lambda_refusal :: SELECT ARRAY_TRANSFORM([1], e -> e)
+ERROR: Lambda is not supported [at 1:29]
+
+== analyze::builtin_signatures::array::array_transform_expects_a_lambda_second_argument :: SELECT ARRAY_TRANSFORM([1], 'a')
+ERROR: No matching signature for function ARRAY_TRANSFORM
+  Argument types: ARRAY<INT64>, STRING
+  Signature: ARRAY_TRANSFORM(ARRAY<T1>, FUNCTION<T1->T2>)
+    Argument 2: expected FUNCTION<T1->T2>, found STRING [at 1:8]
+
+== analyze::builtin_signatures::array::array_transform_refuses_the_safe_prefix :: SELECT SAFE.ARRAY_TRANSFORM([1], e -> e)
+ERROR: Function ARRAY_TRANSFORM does not support SAFE error mode [at 1:8]
+
 == analyze::analytic::ordering_windows_read_computed_select_aliases :: SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DESC LIMIT 2
 QueryStmt
   output_columns:
