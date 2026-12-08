@@ -113,6 +113,7 @@ impl Analyzer<'_> {
         if ops.ops.is_empty() {
             return Err(Error::unsupported("empty GQL operator list"));
         }
+        refuse_order_by_limit_offset(&ops.ops)?;
 
         let mut scan_list = Vec::with_capacity(ops.ops.len());
         for op in &ops.ops {
@@ -493,4 +494,39 @@ fn restore_multiply_declared_names(
         .collect();
     working_names.extend(added);
     working_names
+}
+
+/// Refuses an `ORDER BY`, a `LIMIT` and an `OFFSET` written as three consecutive operators of
+/// one linear query. BigQuery checks this before resolving any of the query's operators, but
+/// after the queries ahead of it: `MATCH (a:Nope) ORDER BY a.id LIMIT 1 OFFSET 1 RETURN ...`
+/// answers this refusal, the same after `RETURN ... NEXT` answers the label first
+/// (bigquerytest-503519, dry runs, 2026-12-08).
+fn refuse_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
+    let Some(ahead_of_the_last) = ops.len().checked_sub(1) else {
+        return Ok(());
+    };
+    for window in ops[..ahead_of_the_last].windows(3) {
+        let [
+            ast::GqlOperator::OrderByAndPage(order),
+            ast::GqlOperator::OrderByAndPage(limit),
+            ast::GqlOperator::OrderByAndPage(offset),
+        ] = window
+        else {
+            continue;
+        };
+        let only_order_by = order.order_by.is_some() && order.page.is_none();
+        let only = |op: &ast::GqlOrderByAndPage, limit: bool| {
+            op.order_by.is_none()
+                && op.page.as_ref().is_some_and(|page| {
+                    page.limit.is_some() == limit && page.offset.is_some() != limit
+                })
+        };
+        if only_order_by && only(limit, true) && only(offset, false) {
+            return Err(Error::invalid_clause(
+                Some(offset.span),
+                "ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT",
+            ));
+        }
+    }
+    Ok(())
 }

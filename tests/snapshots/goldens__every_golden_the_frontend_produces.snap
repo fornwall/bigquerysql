@@ -92,6 +92,15 @@ ERROR: Unrecognized name: nope [at 1:48]
 == analyze::property_graph::a_graph_function_refuses_over :: GRAPH graph_properties MATCH (a) RETURN LABELS(a) OVER () AS p
 ERROR: Function LABELS does not support an OVER clause [at 1:41]
 
+== analyze::property_graph::order_by_limit_offset_operators_are_refused_at_the_offset :: GRAPH graph_properties MATCH (n) ORDER BY n.id LIMIT 1 OFFSET 1 RETURN n.id AS x
+ERROR: ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT [at 1:56]
+
+== analyze::property_graph::order_by_limit_offset_is_refused_before_its_operators_resolve :: GRAPH graph_properties MATCH (n:Nope) ORDER BY nope LIMIT 1 OFFSET 1 RETURN n.id AS x
+ERROR: ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT [at 1:61]
+
+== analyze::property_graph::order_by_limit_offset_waits_for_the_queries_ahead_of_it :: GRAPH graph_properties MATCH (a:Nope) RETURN a.id AS x NEXT MATCH (m) ORDER BY m.id LIMIT 1 OFFSET 1 RETURN m.id AS y
+ERROR: Label Nope not found in property graph graph_properties [at 1:33]
+
 == analyze::property_graph::with_can_compute_grouping_for_a_grouped_property :: GRAPH graph_properties MATCH(n) WITH n.id AS id, GROUPING(n.id) AS grouped GROUP BY n.id RETURN id,grouped
 QueryStmt
   output_columns:

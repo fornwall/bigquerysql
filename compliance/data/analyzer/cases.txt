@@ -11544,7 +11544,7 @@ graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY AVG(p.age) DESC\n  RETURN p.name, p.age\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY LENGTH(p.name) * p.age DESC\n  RETURN p.name, p.age\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY LENGTH(p.name) * p.age DESC\n  RETURN p.name, p.age\n) gt\n :: #2	passing	
-graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY p.name LIMIT 20 OFFSET 10\n  RETURN p.name\n) gt\n	failing	error expected, we resolved: got (resolved successfully) (want ERROR: ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT [at 4:28])
+graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY p.name LIMIT 20 OFFSET 10\n  RETURN p.name\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY p.name OFFSET 10 LIMIT 20\n  RETURN p.name\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY p.name SKIP 10 LIMIT 20\n  RETURN p.name\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY p.name SKIP 10 LIMIT 20\n  RETURN p.name\n) gt\n :: #2	passing	
