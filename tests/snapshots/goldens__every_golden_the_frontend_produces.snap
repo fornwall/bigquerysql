@@ -20212,6 +20212,24 @@ Unsupported combination of table operators. The only allowed combination is PIVO
 == analyze::match_recognize::match_recognize_pipe_and_frontier_errors_are_explicit :: SELECT m FROM t MATCH_RECOGNIZE(\n             ORDER BY x MEASURES PREV(x) AS m PATTERN (A) DEFINE A AS true)
 function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery
 
+== analyze::match_recognize::first_and_last_refuse_the_modifiers_their_match_row_number_ordering_excludes :: SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v ORDER BY 1) AS f PATTERN (a) DEFINE a AS TRUE)
+ERROR: FIRST does not support ORDER BY in arguments [at 1:85]
+
+== analyze::match_recognize::first_and_last_refuse_the_modifiers_their_match_row_number_ordering_excludes :: SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES LAST(v ORDER BY v DESC) AS f PATTERN (a) DEFINE a AS TRUE)
+ERROR: LAST does not support ORDER BY in arguments [at 1:82]
+
+== analyze::match_recognize::first_and_last_refuse_the_modifiers_their_match_row_number_ordering_excludes :: SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v LIMIT 1) AS f PATTERN (a) DEFINE a AS TRUE)
+ERROR: Aggregate function FIRST does not support LIMIT in arguments [at 1:85]
+
+== analyze::match_recognize::first_and_last_refuse_the_modifiers_their_match_row_number_ordering_excludes :: SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v HAVING MIN missing) AS f PATTERN (a) DEFINE a AS TRUE)
+ERROR: Aggregate function FIRST does not support HAVING in arguments [at 1:85]
+
+== analyze::match_recognize::first_and_last_refuse_the_modifiers_their_match_row_number_ordering_excludes :: SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES LAST(v HAVING MAX v) AS f PATTERN (a) DEFINE a AS TRUE)
+ERROR: Aggregate function LAST does not support HAVING in arguments [at 1:82]
+
+== analyze::match_recognize::first_and_last_refuse_the_modifiers_their_match_row_number_ordering_excludes :: SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v WHERE TRUE) AS f PATTERN (a) DEFINE a AS TRUE)
+ERROR: FIRST Function does not support WHERE modifier [at 1:85]
+
 == analyze::match_recognize::an_outer_partitioning_column_is_computed_by_a_correlated_reference_and_shadows_its_name :: WITH o AS (SELECT 'v' AS label) SELECT (FROM t |> MATCH_RECOGNIZE(PARTITION BY o.label ORDER BY x MEASURES MAX(label) AS m, MIN(t.label) AS n PATTERN (A) DEFINE A AS label = 'v') |> SELECT m) FROM o
 QueryStmt
   output_columns:
