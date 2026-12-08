@@ -1046,6 +1046,21 @@ ERROR: WITH REPORT is not allowed for function SUM [at 1:8]
 == analyze::aggregate_and_analytic_modifiers::a_differential_privacy_count_takes_no_report :: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=0.01, privacy_unit_column=uid) COUNT(* WITH REPORT(FORMAT=JSON)) FROM UNNEST([STRUCT(1 AS uid)])
 ERROR: WITH REPORT is not allowed for function COUNT [at 1:92]
 
+== analyze::privacy::a_dp_percentile_is_a_literal_between_zero_and_one :: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, privacy_unit_column=uid) PERCENTILE_CONT(d, 1.5, contribution_bounds_per_row => (0, 1)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
+ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:109]
+
+== analyze::privacy::a_dp_percentile_is_a_literal_between_zero_and_one :: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, privacy_unit_column=uid) PERCENTILE_CONT(d, CAST('2' AS FLOAT64), contribution_bounds_per_row => (0, 1)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
+ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:109]
+
+== analyze::privacy::a_dp_percentile_is_a_literal_between_zero_and_one :: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, privacy_unit_column=uid) PERCENTILE_CONT(d, NULL, contribution_bounds_per_row => (0, 1)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
+ERROR: Argument 2 to PERCENTILE_CONT must be non-NULL [at 1:109]
+
+== analyze::privacy::a_dp_percentile_is_a_literal_between_zero_and_one :: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, privacy_unit_column=uid) PERCENTILE_CONT(d, d, contribution_bounds_per_row => (0, 1)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
+ERROR: Argument 2 to PERCENTILE_CONT must be a literal or query parameter [at 1:109]
+
+== analyze::privacy::a_dp_percentile_is_checked_before_the_privacy_unit :: SELECT WITH DIFFERENTIAL_PRIVACY PERCENTILE_CONT(d, 1.5) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
+ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:53]
+
 == analyze::aggregate_and_analytic_modifiers::report_options_do_not_resolve_names :: SELECT SUM(x WITH REPORT(foo=missing)) OVER () FROM UNNEST([1,2]) AS x
 QueryStmt
   output_columns:

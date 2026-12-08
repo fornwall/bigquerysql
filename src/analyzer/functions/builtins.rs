@@ -4097,7 +4097,7 @@ builtin_functions! {
         signatures: &[
             sig!([
                 req!(Float64),
-                req!(Float64),
+                constrained(req!(Float64), &PERCENTILE),
                 constrained(named_opt!(StructFloat64Pair, "contribution_bounds_per_row"), &MUST_BE_LITERAL_OR_PARAMETER),
             ] -> Float64),
         ],

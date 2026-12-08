@@ -10120,7 +10120,7 @@ dp_functions.test :: select with differential_privacy COUNT(string, contribution
 dp_functions.test :: select with differential_privacy COUNT(string, contribution_bounds_per_group => (int64, int64)) from SimpleTypes\n :: {{int64,int64}}	passing	
 dp_functions.test :: select with differential_privacy PERCENTILE_CONT(double)\nfrom SimpleTypesWithAnonymizationUid;\n	passing(override)	
 dp_functions.test :: select with differential_privacy PERCENTILE_CONT(double)\nfrom SimpleTypesWithAnonymizationUid;\n :: #2	passing(override)	
-dp_functions.test :: select with differential_privacy PERCENTILE_CONT(double, 1.5)\nfrom SimpleTypesWithAnonymizationUid;\n	failing	error expected, we resolved: got (resolved successfully) (want ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:58])
+dp_functions.test :: select with differential_privacy PERCENTILE_CONT(double, 1.5)\nfrom SimpleTypesWithAnonymizationUid;\n	passing	
 dp_functions.test :: select with differential_privacy PERCENTILE_CONT(double, 1.5, 1.5)\nfrom SimpleTypesWithAnonymizationUid;\n	passing(override)	
 dp_functions.test :: select with differential_privacy PERCENTILE_CONT(double, double, double)\nfrom SimpleTypesWithAnonymizationUid;\n	passing(override)	
 dp_functions.test :: select with differential_privacy PERCENTILE_CONT(double_array, 0.4)\nfrom ArrayWithAnonymizationUid;\n	passing(override)	
