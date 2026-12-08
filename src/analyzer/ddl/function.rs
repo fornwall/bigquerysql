@@ -83,7 +83,7 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
             "Function cannot specify a LANGUAGE and include a SQL body",
         ));
     }
-    let Some(language) = language.filter(|_| sql_body.is_none()) else {
+    let Some(language) = language else {
         return Ok("SQL".to_string());
     };
     if stmt.returns.is_none() {
