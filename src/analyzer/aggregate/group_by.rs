@@ -687,14 +687,7 @@ impl<'a> SelectAliases<'a> {
         if is_internal_alias(alias) {
             return Ok(None);
         }
-        let Some(bucket) = self.by_hash.get(&case_insensitive_fingerprint(alias)) else {
-            return Ok(None);
-        };
-        let mut hits = bucket
-            .as_slice()
-            .iter()
-            .copied()
-            .filter(|&index| self.items[index].name().eq_ignore_ascii_case(alias));
+        let mut hits = self.hits(alias);
         match (hits.next(), hits.next()) {
             (Some(_), Some(_)) => Err(Error::name_ambiguous(
                 Some(span),
@@ -708,14 +701,17 @@ impl<'a> SelectAliases<'a> {
     }
 
     pub(super) fn is_ambiguous(&self, alias: &str) -> bool {
-        let Some(bucket) = self.by_hash.get(&case_insensitive_fingerprint(alias)) else {
-            return false;
-        };
-        let mut hits = bucket
-            .as_slice()
+        self.hits(alias).nth(1).is_some()
+    }
+
+    /// The SELECT-list items named `alias`, in list order.
+    fn hits<'s>(&'s self, alias: &'s str) -> impl Iterator<Item = usize> + 's {
+        self.by_hash
+            .get(&case_insensitive_fingerprint(alias))
+            .map_or(&[][..], Bucket::as_slice)
             .iter()
-            .filter(|&&index| self.items[index].name().eq_ignore_ascii_case(alias));
-        hits.next().is_some() && hits.next().is_some()
+            .copied()
+            .filter(move |&index| self.items[index].name().eq_ignore_ascii_case(alias))
     }
 }
 
