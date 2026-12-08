@@ -339,11 +339,7 @@ pub(super) fn materialized_view_option_values(stmt: &r::Statement) -> Result<()>
 fn replication_interval_seconds_on_a_created_view(
     view: &r::CreateMaterializedViewStmt,
 ) -> Result<()> {
-    let Some(option) = view.base.option_list.iter().find(|option| {
-        option
-            .name
-            .eq_ignore_ascii_case("replication_interval_seconds")
-    }) else {
+    let Some(option) = named_option(&view.base.option_list, "replication_interval_seconds") else {
         return Ok(());
     };
     match (&view.replica_source, literal_of(&option.value)) {

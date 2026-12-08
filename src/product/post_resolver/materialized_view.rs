@@ -32,17 +32,10 @@ pub(super) fn non_incremental_definition_without_max_staleness(stmt: &r::Stateme
     let r::Statement::CreateMaterializedView(view) = stmt else {
         return Ok(());
     };
-    let named = |name: &str| {
-        view.base
-            .option_list
-            .iter()
-            .find(|option| option.name.eq_ignore_ascii_case(name))
-            .map(|option| &option.value)
-    };
     if !allows_non_incremental(&view.base.option_list)? {
         return Ok(());
     }
-    match named("max_staleness") {
+    match named_option(&view.base.option_list, "max_staleness").map(|option| &option.value) {
         None => refuse("The max_staleness must be set for non-incremental materialized views."),
         Some(value) if is_a_written_interval(value) => Ok(()),
         Some(_) => Err(Error::unsupported(
@@ -550,11 +543,7 @@ fn distinct_aggregation(expr: &r::Expr) -> Result<()> {
 }
 
 fn allows_non_incremental(options: &[r::ResolvedOption]) -> Result<bool> {
-    let Some(option) = options.iter().find(|option| {
-        option
-            .name
-            .eq_ignore_ascii_case("allow_non_incremental_definition")
-    }) else {
+    let Some(option) = named_option(options, "allow_non_incremental_definition") else {
         return Ok(false);
     };
     match crate::analyzer::folded_constant(&option.value).as_deref() {

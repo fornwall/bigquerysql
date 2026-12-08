@@ -625,9 +625,14 @@ fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {
 }
 
 fn names_it(options: &[r::ResolvedOption], name: &str) -> bool {
+    named_option(options, name).is_some()
+}
+
+/// The first option in `options` named `name`, matched case-insensitively.
+fn named_option<'o>(options: &'o [r::ResolvedOption], name: &str) -> Option<&'o r::ResolvedOption> {
     options
         .iter()
-        .any(|option| option.name.eq_ignore_ascii_case(name))
+        .find(|option| option.name.eq_ignore_ascii_case(name))
 }
 
 fn any_list_names_it(lists: &[&[r::ResolvedOption]], name: &str) -> bool {
