@@ -313,17 +313,22 @@ impl Analyzer<'_> {
     }
 
     pub(in crate::analyzer) fn multi_level_argument_grouping(&self) -> Option<&Aggregation> {
-        self.aggregation
+        self.multi_level_groupings().next()
+    }
+
+    /// The multi-level aggregations past their GROUP BY, innermost first.
+    fn multi_level_groupings(&self) -> impl Iterator<Item = &Aggregation> {
+        let local = self
+            .aggregation
             .as_ref()
-            .filter(|agg| self.expr_context.post_group_by && agg.is_multi_level)
-            .or_else(|| {
-                self.enclosing_queries.iter().rev().find_map(|level| {
-                    level
-                        .aggregation
-                        .as_ref()
-                        .filter(|agg| level.post_group_by && agg.is_multi_level)
-                })
-            })
+            .filter(|agg| self.expr_context.post_group_by && agg.is_multi_level);
+        let enclosing = self.enclosing_queries.iter().rev().filter_map(|level| {
+            level
+                .aggregation
+                .as_ref()
+                .filter(|agg| level.post_group_by && agg.is_multi_level)
+        });
+        local.into_iter().chain(enclosing)
     }
 
     pub(in crate::analyzer) fn post_grouping_argument(
@@ -331,9 +336,9 @@ impl Analyzer<'_> {
         mut expr: r::Expr,
         path: &ast::PathExpression,
     ) -> Result<r::Expr> {
-        let Some(agg) = self.multi_level_argument_grouping() else {
+        if self.multi_level_argument_grouping().is_none() {
             return Ok(expr);
-        };
+        }
         let mut root = &expr;
         loop {
             match field_path_step(root) {
@@ -349,15 +354,10 @@ impl Analyzer<'_> {
         }
         let mut cursor = &mut expr;
         loop {
-            if let Some(column) = agg.field_path_key(cursor).or_else(|| {
-                self.enclosing_queries.iter().rev().find_map(|level| {
-                    level
-                        .aggregation
-                        .as_ref()
-                        .filter(|agg| level.post_group_by && agg.is_multi_level)
-                        .and_then(|agg| agg.field_path_key(cursor))
-                })
-            }) {
+            if let Some(column) = self
+                .multi_level_groupings()
+                .find_map(|agg| agg.field_path_key(cursor))
+            {
                 *cursor = self.column_ref(column);
                 break;
             }
