@@ -59,6 +59,39 @@ ERROR: Label Nope not found in property graph graph_properties [at 1:33]
 == analyze::property_graph::an_unknown_label_in_a_disjunction_names_itself :: GRAPH graph_properties MATCH (a:Person|Nope) RETURN 1 AS x
 ERROR: Label Nope not found in property graph graph_properties [at 1:40]
 
+== analyze::property_graph::property_exists_refuses_an_undeclared_property :: GRAPH graph_properties MATCH (a) RETURN PROPERTY_EXISTS(a, nope) AS p
+ERROR: Property nope is not defined in PropertyGraph graph_properties [at 1:60]
+
+== analyze::property_graph::property_exists_refuses_a_string_for_its_property :: GRAPH graph_properties MATCH (a) RETURN PROPERTY_EXISTS(a, 'name') AS p
+ERROR: Second argument of PROPERTY_EXISTS must be identifier of the property [at 1:60]
+
+== analyze::property_graph::property_exists_refuses_a_non_element_first :: GRAPH graph_properties MATCH (a) RETURN PROPERTY_EXISTS(a.id, name) AS p
+ERROR: First argument of PROPERTY_EXISTS must be GRAPH_ELEMENT [at 1:57]
+
+== analyze::property_graph::property_exists_counts_its_arguments_before_reading_them :: GRAPH graph_properties MATCH (a) RETURN PROPERTY_EXISTS(a, name, 1) AS p
+ERROR: PROPERTY_EXISTS should have exactly two arguments [at 1:41]
+
+== analyze::property_graph::property_exists_counts_its_arguments_before_distinct :: GRAPH graph_properties MATCH (a) RETURN PROPERTY_EXISTS(DISTINCT a) AS p
+ERROR: PROPERTY_EXISTS should have exactly two arguments [at 1:41]
+
+== analyze::property_graph::property_exists_reads_its_property_before_refusing_over :: GRAPH graph_properties MATCH (a) RETURN PROPERTY_EXISTS(a, nope) OVER () AS p
+ERROR: Property nope is not defined in PropertyGraph graph_properties [at 1:60]
+
+== analyze::property_graph::a_graph_function_refuses_distinct_before_its_arguments :: GRAPH graph_properties MATCH (a) RETURN LABELS(DISTINCT nope) AS p
+ERROR: Non-aggregate function LABELS cannot be called with DISTINCT [at 1:41]
+
+== analyze::property_graph::a_graph_function_refuses_an_argument_order_by :: GRAPH graph_properties MATCH (a) RETURN LABELS(a ORDER BY 1) AS p
+ERROR: ORDER BY in arguments is not supported on scalar functions [at 1:50]
+
+== analyze::property_graph::a_graph_function_refuses_null_handling :: GRAPH graph_properties MATCH (a) RETURN LABELS(a IGNORE NULLS) AS p
+ERROR: IGNORE NULLS and RESPECT NULLS are not supported on scalar functions [at 1:41]
+
+== analyze::property_graph::a_graph_function_resolves_its_arguments_before_refusing_over :: GRAPH graph_properties MATCH (a) RETURN LABELS(nope) OVER () AS p
+ERROR: Unrecognized name: nope [at 1:48]
+
+== analyze::property_graph::a_graph_function_refuses_over :: GRAPH graph_properties MATCH (a) RETURN LABELS(a) OVER () AS p
+ERROR: Function LABELS does not support an OVER clause [at 1:41]
+
 == analyze::property_graph::with_can_compute_grouping_for_a_grouped_property :: GRAPH graph_properties MATCH(n) WITH n.id AS id, GROUPING(n.id) AS grouped GROUP BY n.id RETURN id,grouped
 QueryStmt
   output_columns:

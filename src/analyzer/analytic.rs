@@ -486,6 +486,23 @@ impl<'a> Analyzer<'a> {
         if window_support.is_none()
             && !builtin.is_some_and(BuiltinFunction::over_refusal_follows_argument_resolution)
         {
+            if let Some(graph_scalar) = builtin.filter(|f| f.is_graph_scalar()) {
+                // A graph function's arguments resolve as they would without the window,
+                // PROPERTY_EXISTS's property name included.
+                if graph_scalar == BuiltinFunction::PropertyExists {
+                    super::graph::property_exists_arity(args, call_span)?;
+                }
+                self.resolve_graph_scalar_function(
+                    graph_scalar,
+                    written_name,
+                    args,
+                    call_span,
+                    scope,
+                )?;
+                return Err(super::functions::over_clause_not_supported(
+                    lookup, call_span,
+                ));
+            }
             if builtin.is_some_and(|f| f.is_scalar_call() || f.is_aggregate_call()) {
                 // BigQuery resolves the arguments, though not the window, before refusing.
                 self.resolve_analytic_arguments(args, span, scope)?;

@@ -270,22 +270,29 @@ impl CallTarget {
         };
         // Without an `OVER` clause an analytic function is refused the modifiers a scalar one
         // is, and first.
-        if call.distinct {
-            return Err(functions::distinct_on_non_aggregate(call.name, call.span));
-        }
-        if let Some(modifiers) = call.modifiers {
-            if modifiers.null_handling.is_some() {
-                return Err(Error::invalid_clause_argument(
-                    Some(call.span),
-                    "IGNORE NULLS and RESPECT NULLS are not supported on scalar functions",
-                ));
-            }
-            if let Some(err) = argument_modifier_on_scalar_call(modifiers) {
-                return Err(err);
-            }
-        }
+        refuse_scalar_call_modifiers(call)?;
         Ok(target)
     }
+}
+
+/// Refuses the DISTINCT, null handling and argument modifiers BigQuery refuses on a scalar
+/// call, before any argument resolves.
+fn refuse_scalar_call_modifiers(call: &WrittenCall<'_>) -> Result<()> {
+    if call.distinct {
+        return Err(functions::distinct_on_non_aggregate(call.name, call.span));
+    }
+    if let Some(modifiers) = call.modifiers {
+        if modifiers.null_handling.is_some() {
+            return Err(Error::invalid_clause_argument(
+                Some(call.span),
+                "IGNORE NULLS and RESPECT NULLS are not supported on scalar functions",
+            ));
+        }
+        if let Some(err) = argument_modifier_on_scalar_call(modifiers) {
+            return Err(err);
+        }
+    }
+    Ok(())
 }
 
 /// The functions a call's name, stripped of `SAFE.`, finds.
@@ -310,7 +317,9 @@ fn reject_refused_modifiers(
         .is_some_and(|n| special_args::is_count_star(n, call.args));
     if let Some(modifiers) = call.modifiers
         && (modifiers.with_report.is_some() || modifiers.clamped_between.is_some())
-        && (found.builtin.is_some_and(BuiltinFunction::is_resolvable)
+        && (found
+            .builtin
+            .is_some_and(|f| f.is_resolvable() || f.is_graph_scalar())
             || found.user_defined.is_some())
     {
         if count_star && !dp_aggregate {
@@ -345,8 +354,7 @@ fn reject_refused_modifiers(
         ));
     }
     let refused_with_the_scalar_modifiers = builtin.is_some_and(|f| {
-        f.is_resolvable()
-            && !f.is_graph_scalar()
+        (f.is_resolvable() || f.is_graph_scalar())
             && matches!(f.dispatch(), Dispatch::Scalar | Dispatch::AnalyticOnly)
     });
     if call.modifiers.is_some_and(|m| m.null_handling.is_some())
@@ -446,12 +454,10 @@ impl Analyzer<'_> {
         if found.single.is_some()
             && let Some(graph_scalar) = found.builtin.filter(|f| f.is_graph_scalar())
         {
-            if call.distinct {
-                return Err(Error::unsupported(
-                    "`DISTINCT` on a scalar function call (upstream rejects it in the \
-                     function resolver, whose wording is not ported)",
-                ));
+            if graph_scalar == BuiltinFunction::PropertyExists {
+                crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
             }
+            refuse_scalar_call_modifiers(&call)?;
             return Ok((CallTarget::Graph(graph_scalar), call));
         }
         if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
@@ -618,14 +624,9 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         match target {
-            CallTarget::Graph(function) => self.resolve_graph_scalar_function(
-                function,
-                call.name,
-                call.args,
-                call.span,
-                scope,
-                call.modifiers.is_some(),
-            ),
+            CallTarget::Graph(function) => {
+                self.resolve_graph_scalar_function(function, call.name, call.args, call.span, scope)
+            }
             CallTarget::Aggregate(function) => self.resolve_aggregate_call(function, call, scope),
             CallTarget::UserAggregate(function) => {
                 self.resolve_user_defined_aggregate_call(function, call, scope)

@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
 use super::super::{Analyzer, Scope, functions};
+use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
+use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphPathType, Type};
 
@@ -14,13 +16,9 @@ impl Analyzer<'_> {
         args: crate::analyzer::expr::WrittenArguments<'_>,
         span: Span,
         scope: &Scope,
-        has_modifiers: bool,
     ) -> Result<r::Expr> {
-        if has_modifiers {
-            return Err(Error::unsupported(format!(
-                "aggregate modifiers on graph scalar function {}",
-                name.to_ascii_uppercase()
-            )));
+        if function == BuiltinFunction::PropertyExists {
+            return self.resolve_property_exists(args, span, scope);
         }
         let resolved = args
             .iter()
@@ -56,29 +54,100 @@ impl Analyzer<'_> {
                 element_argument(name, &resolved, span, Some(GraphElementKind::Edge))?;
                 Type::String
             }
-            BuiltinFunction::PropertyExists => {
-                let [element, property_name] = resolved.as_slice() else {
-                    return Err(signature_error(name, &resolved, span));
-                };
-                if !matches!(element.ty(), Type::GraphElement(_))
-                    || property_name.ty() != &Type::String
-                {
-                    return Err(signature_error(name, &resolved, span));
-                }
-                Type::Bool
-            }
             _ => unreachable!("the graph scalar function name was recognized"),
         };
-        Ok(r::Expr::FunctionCall {
-            hint_list: Vec::new(),
-            function: Function::Builtin(function),
-            written_alias: r::WrittenAlias::Canonical,
-            signature: r::CallSignature::each_argument_required(),
-            args: resolved,
-            ty: result_type,
-            error_mode: r::ErrorMode::DefaultErrorMode,
-            collation_list: r::OperationCollation::new(),
-        })
+        Ok(graph_scalar_call(function, resolved, result_type))
+    }
+
+    /// `PROPERTY_EXISTS(element, property)`, whose second argument names a property the graph
+    /// declares rather than an expression: BigQuery resolves the element, then reads the name
+    /// as written, as a STRING literal.
+    fn resolve_property_exists(
+        &mut self,
+        args: crate::analyzer::expr::WrittenArguments<'_>,
+        span: Span,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
+        property_exists_arity(args, span)?;
+        let (Some(element), Some(property)) = (args.get(0), args.get(1)) else {
+            unreachable!("PROPERTY_EXISTS was checked to have two arguments");
+        };
+        let resolved_element = self.resolve_expr(element, scope)?;
+        let Type::GraphElement(element_type) = resolved_element.ty() else {
+            return Err(Error::invalid_clause_argument(
+                Some(element.span()),
+                "First argument of PROPERTY_EXISTS must be GRAPH_ELEMENT",
+            ));
+        };
+        let ast::Expr::Path(path) = property.unparenthesized() else {
+            return Err(not_a_property_identifier(property.span()));
+        };
+        let [property_name] = path.names.as_slice() else {
+            return Err(not_a_property_identifier(property.span()));
+        };
+        let reference: Vec<&str> = element_type
+            .graph_reference()
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let graph = self.property_graph_named(&reference, None)?;
+        let name = property_name.name.as_str();
+        if graph.find_property_declaration(name).is_none() {
+            return Err(Error::invalid_clause_argument(
+                Some(property.span()),
+                format!(
+                    "Property {} is not defined in PropertyGraph {}",
+                    to_identifier_literal(name),
+                    graph.full_name()
+                ),
+            ));
+        }
+        let name_literal = r::Expr::Literal {
+            value: r::Value::String(name.to_owned()),
+            ty: Type::String,
+            has_explicit_type: false,
+            float_literal_id: crate::resolved::FloatLiteralId::default(),
+        };
+        Ok(graph_scalar_call(
+            BuiltinFunction::PropertyExists,
+            vec![resolved_element, name_literal],
+            Type::Bool,
+        ))
+    }
+}
+
+/// Refuses a PROPERTY_EXISTS call without exactly two arguments, which BigQuery checks
+/// before reading any of them or the call's modifiers.
+pub(in crate::analyzer) fn property_exists_arity(
+    args: crate::analyzer::expr::WrittenArguments<'_>,
+    span: Span,
+) -> Result<()> {
+    if args.len() == 2 {
+        return Ok(());
+    }
+    Err(Error::invalid_clause_argument(
+        Some(span),
+        "PROPERTY_EXISTS should have exactly two arguments",
+    ))
+}
+
+fn not_a_property_identifier(span: Span) -> Error {
+    Error::invalid_clause_argument(
+        Some(span),
+        "Second argument of PROPERTY_EXISTS must be identifier of the property",
+    )
+}
+
+fn graph_scalar_call(function: BuiltinFunction, args: Vec<r::Expr>, ty: Type) -> r::Expr {
+    r::Expr::FunctionCall {
+        hint_list: Vec::new(),
+        function: Function::Builtin(function),
+        written_alias: r::WrittenAlias::Canonical,
+        signature: r::CallSignature::each_argument_required(),
+        args,
+        ty,
+        error_mode: r::ErrorMode::DefaultErrorMode,
+        collation_list: r::OperationCollation::new(),
     }
 }
 

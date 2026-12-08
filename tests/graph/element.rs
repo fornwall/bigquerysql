@@ -539,7 +539,7 @@ fn graph_path_and_element_scalar_functions_keep_graph_dependent_result_types() {
          ARRAY_LENGTH(EDGES(p)) AS edge_count, ELEMENT_ID(PATH_FIRST(p)) AS first_id, \
          ELEMENT_ID(PATH_LAST(p)) AS last_id, IS_ACYCLIC(p) AS acyclic, \
          IS_TRAIL(p) AS trail, IS_SIMPLE(p) AS simple, LABELS(a) AS labels, \
-         PROPERTY_NAMES(a) AS property_names, PROPERTY_EXISTS(a, 'id') AS has_id, \
+         PROPERTY_NAMES(a) AS property_names, PROPERTY_EXISTS(a, id) AS has_id, \
          ELEMENT_ID(a) AS element_id, SOURCE_NODE_ID(e) AS source_id, \
          DESTINATION_NODE_ID(e) AS destination_id, \
          ELEMENT_DEFINITION_NAME(a) AS definition_name",
@@ -619,10 +619,6 @@ fn graph_scalar_functions_reject_the_wrong_graph_shape() {
             "GRAPH g MATCH (a:Person) RETURN SOURCE_NODE_ID(a) AS value",
             "SOURCE_NODE_ID",
         ),
-        (
-            "GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a, 1) AS value",
-            "PROPERTY_EXISTS",
-        ),
     ] {
         let error = rejected(sql);
         assert!(
@@ -631,6 +627,45 @@ fn graph_scalar_functions_reject_the_wrong_graph_shape() {
                 .starts_with(&format!("No matching signature for function {function}")),
             "{}",
             error.message()
+        );
+    }
+}
+
+#[test]
+fn property_exists_reads_its_second_argument_as_the_written_property_name() {
+    // BigQuery accepts the bare, parenthesized and chained spellings and checks the name
+    // against the graph's declarations whatever its case (bigquerytest-503519, dry runs,
+    // 2026-12-08).
+    for (sql, written) in [
+        (
+            "GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a, id) AS p",
+            "id",
+        ),
+        (
+            "GRAPH g MATCH (a:Person) RETURN PROPERTY_EXISTS(a, (ID)) AS p",
+            "ID",
+        ),
+        (
+            "GRAPH g MATCH (a:Person) RETURN (a).PROPERTY_EXISTS(`id`) AS p",
+            "id",
+        ),
+    ] {
+        use r::visit::{Node, Visitable};
+        let statement = analyzed(sql);
+        let literals: Vec<_> = statement
+            .descendants()
+            .filter_map(|node| match node {
+                Node::Expr(r::Expr::FunctionCall { args, .. }) => match args.as_slice() {
+                    [_, r::Expr::Literal { value, ty, .. }] => Some((value.clone(), ty.clone())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            literals,
+            [(r::Value::String(written.to_owned()), Type::String)],
+            "{sql}"
         );
     }
 }

@@ -52,6 +52,8 @@ pub(super) fn is_int64_literal_or_parameter(expr: &r::Expr) -> bool {
 }
 
 mod functions;
+
+pub(super) use functions::property_exists_arity;
 mod operator;
 mod pattern;
 mod shaping;
