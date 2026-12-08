@@ -87,25 +87,17 @@ impl Parser<'_> {
         }
         self.expect_unreserved(kw!("match"))?;
         self.expect_unreserved(kw!("skip"))?;
-        let (target, start) = if self.at_unreserved(kw!("past")) {
-            (AfterMatchSkipTarget::PastLastRow, self.bump())
+        let (target, start, which_row) = if self.at_unreserved(kw!("past")) {
+            (AfterMatchSkipTarget::PastLastRow, self.bump(), kw!("last"))
         } else if self.at_reserved(kw!("to")) {
-            (AfterMatchSkipTarget::ToNextRow, self.bump())
+            (AfterMatchSkipTarget::ToNextRow, self.bump(), kw!("next"))
         } else {
             return Err(
                 self.expected_one_of(&[Expectation::Keyword("past"), Expectation::Keyword("to")])
             );
         };
-        let end = match target {
-            AfterMatchSkipTarget::PastLastRow => {
-                self.expect_unreserved(kw!("last"))?;
-                self.expect_unreserved(kw!("row"))?
-            }
-            AfterMatchSkipTarget::ToNextRow => {
-                self.expect_unreserved(kw!("next"))?;
-                self.expect_unreserved(kw!("row"))?
-            }
-        };
+        self.expect_unreserved(which_row)?;
+        let end = self.expect_unreserved(kw!("row"))?;
         Ok(Some(AfterMatchSkipClause {
             target,
             span: start.to(end),
