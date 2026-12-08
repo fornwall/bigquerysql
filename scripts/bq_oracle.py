@@ -716,8 +716,22 @@ def end_position(sql):
     return line, column
 
 
+BRACKET_HINT = (
+    ". If this is a table identifier, escape the name with `, e.g. `table.name` rather than "
+    "[table.name]."
+)
+
+
+def without_bracket_hint(reply):
+    """`reply` without the hint the service appends after `Unexpected "["`'s
+    position. The parser does not write it, and bigquerysql renders it outside
+    `Error::upstream_string()`."""
+    return reply.removesuffix(BRACKET_HINT) if reply is not None else None
+
+
 def reported_position(reply):
     """The `(line, column)` in a reply's trailing ` at [L:C]`, or None."""
+    reply = without_bracket_hint(reply)
     if reply is None or not reply.endswith("]") or " at [" not in reply:
         return None
     line, _, column = reply.rpartition(" at [")[2][:-1].partition(":")
@@ -755,6 +769,7 @@ def rejected_at_end_of_input(sql, reply):
 def upstream_shape(reply):
     """BigQuery's `<message> at [L:C]` rewritten as `ERROR: <message> [at L:C]`,
     which is what `Error::upstream_string()` renders."""
+    reply = without_bracket_hint(reply)
     if reply.endswith("]") and " at [" in reply:
         head, _, position = reply.rpartition(" at [")
         return f"ERROR: {head} [at {position[:-1]}]"

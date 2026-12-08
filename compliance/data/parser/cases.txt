@@ -4682,9 +4682,9 @@ graph_call.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  call (x, y,
 graph_call.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  optional call () {\n    match (n)->(m)\n    return blah\n  }\n  return n, blah\n) gt\n	passing	
 graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH ()\n    CALL PER() tvf(x, a)\n    RETURN *\n  ) g1\n	passing	
 graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL PER() tvf() YIELD x, a AS b\n    RETURN *\n  ) g1\n	passing	
-graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL PER() tvf(x, a) AS t\n    RETURN *\n  ) g1\n :: {{AS t}}	passing(override)	
-graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL PER() tvf(x, a) PIVOT SUM (a) AS m FOR b IN (1, 2) \n    RETURN *\n  ) g1\n :: {{PIVOT SUM (a) AS m FOR b IN (1, 2) }}	passing(override)	
-graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL PER() tvf(x, a) t\n    RETURN *\n  ) g1\n :: {{t}}	passing(override)	
+graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL PER() tvf(x, a) AS t\n    RETURN *\n  ) g1\n :: {{AS t}}	passing	
+graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL PER() tvf(x, a) PIVOT SUM (a) AS m FOR b IN (1, 2) \n    RETURN *\n  ) g1\n :: {{PIVOT SUM (a) AS m FOR b IN (1, 2) }}	passing	
+graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL PER() tvf(x, a) t\n    RETURN *\n  ) g1\n :: {{t}}	passing	
 graph_call_per.test :: select * from\n  graph_table(my.graph.name\n    MATCH (e)\n    CALL `PER`()\n    RETURN *\n  ) g1\n	passing	
 graph_cheapest.test :: # PGQ Edge pattern with cost\nselect * from graph_table(\n  my.graph.name\n  MATCH -[a IS A WHERE a.prop <-3 COST e.amount]->\n  COLUMNS((a.array[0]-3) AS val)\n)\n	passing	
 graph_cheapest.test :: GRAPH my.graph.name\nMATCH (n cost n.cost_prop)\nRETURN 1 as col\n	passing	
@@ -4807,7 +4807,7 @@ graph_for.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  for x in [1,
 graph_for.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  for x in [1,2,3]\n  with offset as my_offset\n  return n.name, 1 AS number\n) gt\n	passing	
 graph_for.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  for x in [1,2,3]\n  with offset\n  return n.name, 1 AS number\n) gt\n	passing	
 graph_for.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  for x in [1,2,3]\n  with sum(id+1) as col1\n  return n.name, 1 AS number\n) gt\n	passing	
-graph_horizontal_aggregation.test :: SELECT * from graph_table(aml\n  let x = [1,2,3]\n  let z = SUM(x) GROUP BY x\n  return z\n)\n	passing(override)	
+graph_horizontal_aggregation.test :: SELECT * from graph_table(aml\n  let x = [1,2,3]\n  let z = SUM(x) GROUP BY x\n  return z\n)\n	passing	
 graph_horizontal_aggregation.test :: select * from graph_table(aml\n  MATCH ((a) (-[e]->){1,3} (b) where SUM(e.cost) < 10)\n  RETURN a.id\n)\n	passing	
 graph_horizontal_aggregation.test :: select * from graph_table(aml\n  MATCH (a) (-[e]->){1,3} (b)\n  LET cost = SUM(e.cost)\n  RETURN cost\n)\n	passing	
 graph_insert.test :: # INSERT is not allowed in places other than top-level GRAPH statement.\n# But this will be rejected in resolver.\nselect * from graph_table(\n  my.graph.name\n  INSERT (a:Person {name: "John"})\n  RETURN 1 AS one\n)\n	passing	
@@ -4914,7 +4914,7 @@ graph_path_mode.test :: select gt.* from\ngraph_table(aml\n  MATCH TRAIL (a)-[e]
 graph_path_mode.test :: select gt.* from\ngraph_table(aml\n  MATCH TRAIL -{5}\n  RETURN *\n) gt\n	passing	
 graph_path_mode.test :: select gt.* from\ngraph_table(aml\n  MATCH WALK (a)-(b)-(c)\n  RETURN *\n) gt\n	passing	
 graph_path_pattern.test :: SELECT one FROM GRAPH_TABLE(\n  aml\n  MATCH (a)-[]-> -> -[]->(c)\n  COLUMNS(1 AS one)\n  )\n	passing	
-graph_path_pattern.test :: SELECT one FROM GRAPH_TABLE(\n  aml\n  MATCH (a)-[]->->[]->(c)\n  COLUMNS(1 AS one)\n  )\n	passing(override)	
+graph_path_pattern.test :: SELECT one FROM GRAPH_TABLE(\n  aml\n  MATCH (a)-[]->->[]->(c)\n  COLUMNS(1 AS one)\n  )\n	passing	
 graph_path_pattern.test :: SELECT one FROM GRAPH_TABLE(\n  aml\n  MATCH (a)-[b]->->(c)\n  COLUMNS(1 AS one)\n  )\n	passing	
 graph_path_pattern.test :: SELECT one FROM GRAPH_TABLE(\n  aml\n  MATCH (a)-[b]->->->(c)\n  COLUMNS(1 AS one)\n  )\n	passing	
 graph_path_pattern.test :: select * from graph_table(\n  aml\n  match (source) -[e]-> (destination)\n  columns(((source is source of e) is destination of destination) as val1)\n)\n	passing	
@@ -4962,7 +4962,7 @@ graph_path_variable.test :: select * from graph_table(aml\n  MATCH @{key=hint_on
 graph_path_variable.test :: select * from graph_table(aml\n  MATCH @{key=hint_on_match_graph_pattern} p = (a)-(b)\n  RETURN 1 as r\n)\n	passing	
 graph_path_variable.test :: select * from graph_table(aml\n  MATCH p = (a) -> (b)\n  RETURN SUM(a.account_id) as col1\n)\n	passing	
 graph_path_variable.test :: select * from graph_table(aml\n  MATCH p = (a) -> (q = (b))\n  RETURN SUM(a.account_id) as col1\n)\n	passing	
-graph_path_variable.test :: select * from graph_table(aml\n  MATCH p = (a) -> q = (b)\n  RETURN SUM(a.account_id) as col1\n)\n	passing(override)	
+graph_path_variable.test :: select * from graph_table(aml\n  MATCH p = (a) -> q = (b)\n  RETURN SUM(a.account_id) as col1\n)\n	passing	
 graph_path_variable.test :: select * from graph_table(aml\n  MATCH p = (a), q = (a)-(b)\n  RETURN 1 as r\n)\n	passing	
 graph_path_variable.test :: select * from graph_table(aml\n  MATCH p = @{key=hint_on_nothing} (a)-(b)\n  RETURN 1 as r\n)\n	passing	
 graph_path_variable.test :: select * from graph_table(aml\n  OPTIONAL MATCH q = ANY SHORTEST (a)-(b),\n    q2 = ANY SHORTEST WALK (a)\n  RETURN 1 as r\n)\n	passing	
@@ -5034,7 +5034,7 @@ graph_query_statement.test :: GRAPH graph1 \nMATCH (n:Person) -[e]-> (m:Person)\
 graph_query_statement.test :: GRAPH graph1\nMATCH (n:Person) -[e]-> (m:Person)\nRETURN n.id\nUNION ALL\nGRAPH graph2\nMATCH (n:Person) -[e]-> (m:Person)\nRETURN n.id\n	passing	
 graph_query_statement.test :: GRAPH graph1\nMATCH (n:Person) -[e]-> (m:Person)\nWHERE n.id = 1\nLET score = e.val\nRETURN m.id, score;\nGRAPH graph2\nMATCH (n:Account) -[e]-> (m:Account)\nWHERE e.val > 100\nRETURN e.id AS eid, m.id AS mid\n	passing	
 graph_query_statement.test :: GRAPH my.graph.name\nMATCH (n:Person) -[e1]-> (m:Person)\nWHERE n.id = 1\nLET score = e.val\nRETURN m, score\nMATCH (m) -[e2]-> (k:Person)\nLET score2 = score + e2.val\nFILTER score2 > 100\nRETURN k.id, score2\n	passing	
-graph_query_statement.test :: GRAPH my.graph.name\nMATCH (n:Person) -[e1]-> (m:Person)\nWHERE n.id = 1\nLET score = e.val\nRETURN m, score\nNEXT\nMATCH (m) -[e2]-> (k:Person)\nLET score2 = score + e2.val\nFILTER score2 > 100\n	passing(override)	
+graph_query_statement.test :: GRAPH my.graph.name\nMATCH (n:Person) -[e1]-> (m:Person)\nWHERE n.id = 1\nLET score = e.val\nRETURN m, score\nNEXT\nMATCH (m) -[e2]-> (k:Person)\nLET score2 = score + e2.val\nFILTER score2 > 100\n	passing	
 graph_query_statement.test :: GRAPH my.graph.name\nMATCH (n:Person)\nLET score = n.val\nRETURN n.id, score;\n\nSELECT gt.id FROM GRAPH_TABLE(\n  my.graph.name\n  MATCH (n:Person)\n  RETURN n.id\n) gt;\n	passing	
 graph_query_statement.test :: SELECT * FROM GRAPH_TABLE(\n  graph1\n  MATCH (n:Person) -[e]-> (m:Person)\n  RETURN n.id\n) gt1\nUNION ALL\nGRAPH graph1\nMATCH (n:Person) -[e]-> (m:Person)\nRETURN n.id\n	passing	
 graph_query_statement.test :: SELECT * FROM GRAPH_TABLE(\n  graph1\n  MATCH (n:Person) -[e]-> (m:Person)\n  WHERE EXISTS (\n    GRAPH graph1\n    MATCH (k)\n    RETURN K.id\n  )\n) gt1\n	passing	
@@ -5044,8 +5044,8 @@ graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAM
 graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAMPLE bernoulli(5 PERCENT)\n  WITH weight  \n  RETURN *\n  ) AS gt\n :: {{}} :: #2	passing	
 graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAMPLE bernoulli(5 PERCENT)\n  WITH weight AS w REPEATABLE (1234)\n  RETURN *\n  ) AS gt\n :: {{AS w,REPEATABLE (1234)}}	passing	
 graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAMPLE bernoulli(5 PERCENT)\n  WITH weight AS w \n  RETURN *\n  ) AS gt\n :: {{AS w,}}	passing	
-graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAMPLE bernoulli(5 PERCENT)\n  WITH weight w REPEATABLE (1234)\n  RETURN *\n  ) AS gt\n :: {{w,REPEATABLE (1234)}}	passing(override)	
-graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAMPLE bernoulli(5 PERCENT)\n  WITH weight w \n  RETURN *\n  ) AS gt\n :: {{w,}}	passing(override)	
+graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAMPLE bernoulli(5 PERCENT)\n  WITH weight w REPEATABLE (1234)\n  RETURN *\n  ) AS gt\n :: {{w,REPEATABLE (1234)}}	passing	
+graph_sample.test :: SELECT * FROM GRAPH_TABLE(aml\n  match (weight)\n  TABLESAMPLE bernoulli(5 PERCENT)\n  WITH weight w \n  RETURN *\n  ) AS gt\n :: {{w,}}	passing	
 graph_sample.test :: select gt.* from\ngraph_table(aml\n  TABLESAMPLE bernoulli(5 PERCENT)\n  return n.name\n) gt\n	passing	
 graph_sample.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  let age = DATE_DIFF(CURRENT_DATE, n.birthday, YEAR)\n  TABLESAMPLE \n     (\n      5 percent\n      \n    )\n    \n    \n  return n.name, 1 AS number\n) gt\n :: {{}}	passing	
 graph_sample.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  let age = DATE_DIFF(CURRENT_DATE, n.birthday, YEAR)\n  TABLESAMPLE \n     (\n      5 percent\n      \n    )\n    \n    repeatable(1234)\n  return n.name, 1 AS number\n) gt\n :: {{repeatable(1234)}}	passing	
@@ -5109,11 +5109,11 @@ graph_table.test :: select * from\n  graph_table(aml\n    RETURN\n      2 AS one
 graph_table.test :: select * from\n  graph_table(aml\n    RETURN\n      2 AS one,\n      1 AS two,\n      "string" AS str\n    NEXT\n    RETURN\n      1 AS one,\n      1 + 1 AS two\n    NEXT\n    RETURN two, one.*, 3 AS three\n  ) g1\n	passing	
 graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH ()\n    COLUMNS( 1 AS one, 1+1 AS two, *, non_existing_name.*, 1 + 2)\n  ) g1\n	passing	
 graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH ()\n    RETURN 1 AS one, 1+1 AS two\n    COLUMNS 1 AS one, 1+1 AS two\n  ) g1\n	passing	
-graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH (n) -> (m)\n    MATCH (n), (m)\n  ) g1\n	passing(override)	
+graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH (n) -> (m)\n    MATCH (n), (m)\n  ) g1\n	passing	
 graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH (n) -> (m)\n    RETURN *\n    MATCH (n)\n    RETURN e.id, n.id\n  ) g1\n	passing	
-graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH (n)\n    OPTIONAL MATCH (n) -> (m)\n    COLUMNS (n.name)\n  ) g1\n	passing(override)	
+graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH (n)\n    OPTIONAL MATCH (n) -> (m)\n    COLUMNS (n.name)\n  ) g1\n	passing	
 graph_table.test :: select * from\n  graph_table(my.graph.name\n    MATCH (n)\n    OPTIONAL MATCH (n) -> (m)\n    OPTIONAL MATCH (m) -> (o)\n    RETURN *\n  ) g1\n	passing	
-graph_table.test :: select * from\n  graph_table(my.graph.name\n    OPTIONAL MATCH (n) -> (m)\n  ) g1\n	passing(override)	
+graph_table.test :: select * from\n  graph_table(my.graph.name\n    OPTIONAL MATCH (n) -> (m)\n  ) g1\n	passing	
 graph_table.test :: select * from\n  graph_table(my.graph.name\n    RETURN *\n    NEXT\n    MATCH ()\n    RETURN *\n    NEXT\n    RETURN 1 AS one, 1+1 AS two\n    NEXT\n    MATCH ()\n    RETURN *\n  ) g1\n	passing	
 graph_table.test :: select * from\n  graph_table(my.graph.name\n    RETURN *\n    NEXT\n    RETURN e.id, n.id\n    NEXT\n    RETURN 1 AS one, 1+1 AS two\n  ) g1\n	passing	
 graph_table.test :: select * from\n  graph_table(my.graph.name\n    RETURN *\n    RETURN e.id, n.id\n    RETURN *\n  ) g1\n	passing	

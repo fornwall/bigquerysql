@@ -404,7 +404,17 @@ const NOT_PROBED: &str =
 const ACCEPTED_OUTRIGHT: &str = "accepted outright";
 const NO_REPLY: &str = "None";
 
+/// What the service appends after `Unexpected "["`'s position. The parser does not write it,
+/// and bigquerysql renders it outside `Error::upstream_string()`.
+const BRACKET_HINT: &str = ". If this is a table identifier, escape the name with `, e.g. \
+     `table.name` rather than [table.name].";
+
+fn without_bracket_hint(reply: &str) -> &str {
+    reply.strip_suffix(BRACKET_HINT).unwrap_or(reply)
+}
+
 fn upstream_shape(reply: &str) -> String {
+    let reply = without_bracket_hint(reply);
     match split_bigquery_position(reply) {
         (head, Some(position)) => format!("ERROR: {head} [at {position}]"),
         (_, None) => format!("ERROR: {reply}"),
@@ -442,7 +452,9 @@ fn end_position(sql: &str) -> (u32, u32) {
 }
 
 fn reported_position(reply: &str) -> Option<(u32, u32)> {
-    let (line, column) = split_bigquery_position(reply).1?.split_once(':')?;
+    let (line, column) = split_bigquery_position(without_bracket_hint(reply))
+        .1?
+        .split_once(':')?;
     Some((line.parse().ok()?, column.parse().ok()?))
 }
 
@@ -819,6 +831,12 @@ fn the_end_position_is_one_past_the_last_non_whitespace_character() {
     assert_eq!(end_position("\tx"), (1, 10));
     assert_eq!(reported_position("Syntax error: x at [3:7]"), Some((3, 7)));
     assert_eq!(reported_position("FOR UPDATE is not supported"), None);
+    let bracketed = format!("Syntax error: Unexpected \"[\" at [3:19]{BRACKET_HINT}");
+    assert_eq!(reported_position(&bracketed), Some((3, 19)));
+    assert_eq!(
+        upstream_shape(&bracketed),
+        "ERROR: Syntax error: Unexpected \"[\" [at 3:19]"
+    );
 }
 
 #[test]

@@ -15009,13 +15009,13 @@ ERROR: Syntax error: Unexpected ")" [at 1:29]
 ERROR: Syntax error: Expected "(" or "." but got keyword RETURN [at 1:18]
 
 == parse::graph::the_graph_call_rejections_are_upstreams :: GRAPH g MATCH (e) CALL PER() tvf(x, a) t RETURN *
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "t" [at 1:40]
+ERROR: Syntax error: Unexpected identifier "t" [at 1:40]
 
 == parse::graph::the_graph_call_rejections_are_upstreams :: GRAPH g MATCH (e) CALL PER() tvf(x, a) AS t RETURN *
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got keyword AS [at 1:40]
+ERROR: Syntax error: Unexpected keyword AS [at 1:40]
 
 == parse::graph::the_graph_call_rejections_are_upstreams :: GRAPH g MATCH (e) CALL PER() tvf(x, a) PIVOT SUM (a) AS m FOR b IN (1, 2) RETURN *
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got keyword PIVOT [at 1:40]
+ERROR: Syntax error: Unexpected keyword PIVOT [at 1:40]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: GRAPH g MATCH (a) RETURN * NEXT FOO
 ERROR: Syntax error: Unexpected identifier "FOO" [at 1:33]
@@ -15069,10 +15069,10 @@ ERROR: Syntax error: Expected @ for hint or keyword BY but got identifier "a" [a
 ERROR: Syntax error: Unexpected integer literal "1" [at 1:23]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: GRAPH g MATCH (a) TABLESAMPLE bernoulli (5 percent) WITH WEIGHT w RETURN *
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "w" [at 1:65]
+ERROR: Syntax error: Unexpected identifier "w" [at 1:65]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: GRAPH g MATCH (a) FOR x IN [1] WITH OFFSET o RETURN *
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "o" [at 1:44]
+ERROR: Syntax error: Unexpected identifier "o" [at 1:44]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: GRAPH g MATCH (a) FOR x IN [1] WITH foo RETURN *
 ERROR: Syntax error: Expected keyword OFFSET but got identifier "foo" [at 1:37]
@@ -15081,10 +15081,10 @@ ERROR: Syntax error: Expected keyword OFFSET but got identifier "foo" [at 1:37]
 ERROR: Syntax error: Expected end of input but got keyword LIMIT [at 1:38]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: select 1 from graph_table(g MATCH (a) FOO)
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "FOO" [at 1:39]
+ERROR: Syntax error: Unexpected identifier "FOO" [at 1:39]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: select 1 from graph_table(g MATCH (a) MATCH (b))
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got ")" [at 1:48]
+ERROR: Syntax error: Unexpected ")" [at 1:48]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: select 1 from graph_table(g MATCH (a) RETURN 1 AS x FOO)
 ERROR: Syntax error: Expected ")" or keyword NEXT but got identifier "FOO" [at 1:53]
@@ -15174,10 +15174,10 @@ ERROR: Syntax error: Expected "=" but got "-" [at 1:44]
 ERROR: Quantifier cannot be used on a node pattern [at 3:9]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: SELECT * FROM GRAPH_TABLE(g MATCH ((a)-[e]->(b))** RETURN 1)
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got "**" [at 1:49]
+ERROR: Syntax error: Unexpected "**" [at 1:49]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: SELECT * FROM GRAPH_TABLE(g MATCH ((a)-[e]->(b))* * RETURN 1)
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got "*" [at 1:51]
+ERROR: Syntax error: Unexpected "*" [at 1:51]
 
 == parse::graph::what_the_grammar_rejects_stays_rejected_in_upstreams_words :: GRAPH g MATCH ((a)-[b]->(c)){} RETURN *
 ERROR: Syntax error: Expected "," but got "}" [at 1:30]
@@ -15210,13 +15210,13 @@ ERROR: Syntax error: Unexpected identifier "FOO" [at 1:37]
 ERROR: Syntax error: Unexpected identifier "FOO" [at 1:47]
 
 == parse::graph_subquery::the_braced_subquery_rejections_are_upstreams :: GRAPH aml RETURN EXISTS { MATCH (a) RETURN 1 AS one NEXT MATCH (b) FOO }
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "FOO" [at 1:68]
+ERROR: Syntax error: Unexpected identifier "FOO" [at 1:68]
 
 == parse::graph_subquery::the_braced_subquery_rejections_are_upstreams :: GRAPH aml RETURN EXISTS { MATCH (a) RETURN 1 AS one UNION ALL MATCH (b) FOO }
 ERROR: Syntax error: Expected keyword RETURN but got identifier "FOO" [at 1:73]
 
 == parse::graph_subquery::the_braced_subquery_rejections_are_upstreams :: GRAPH aml RETURN VALUE { MATCH (m) FOO }
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "FOO" [at 1:36]
+ERROR: Syntax error: Unexpected identifier "FOO" [at 1:36]
 
 == parse::graph_subquery::the_braced_subquery_rejections_are_upstreams :: GRAPH aml RETURN EXISTS { MATCH (a) RETURN 1 AS one FOO }
 ERROR: Syntax error: Expected "}" or keyword NEXT but got identifier "FOO" [at 1:53]
@@ -17089,7 +17089,7 @@ graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)
 graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)
 
 == parse::graph::graph_set_and_remove_are_unported_rather_than_syntax_errors :: GRAPH g MATCH (n) DETACH DELETE n
-ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or keyword SET but got identifier "DETACH" [at 1:19]
+ERROR: Syntax error: Unexpected identifier "DETACH" [at 1:19]
 
 == parse::entity::alter_data_policy_takes_set_options_or_set_condition :: ALTER DATA_POLICY IF EXISTS a.b SET OPTIONS (x = 1), SET CONDITION (TRUE)
 AlterEntityStatement(is_if_exists) [0-73] [ALTER DATA_POLICY...ION (TRUE)]

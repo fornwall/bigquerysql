@@ -56,7 +56,6 @@ pub const OVERRIDE_CENSUS: &[Excuse] = &[
     Excuse { cases: 9, why: "+RUN_STATEMENT, +STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)" },
     Excuse { cases: 9, why: "+TTL (BigQuery lacks)" },
     Excuse { cases: 9, why: "QUALIFY reserved differently" },
-    Excuse { cases: 12, why: "the GQL operation block's expected-token set (measured BigQuery diagnostic)" },
     Excuse { cases: 13, why: "expected-token set for ENABLE_ALTER_ARRAY_OPTIONS (BigQuery has it)" },
     Excuse { cases: 20, why: "gate error for ALLOW_DASHES_IN_TABLE_NAME (BigQuery has it)" },
     Excuse { cases: 22, why: "+SPANNER_LEGACY_DDL (BigQuery lacks)" },

@@ -165,21 +165,12 @@ struct ServiceDiagnostic {
     what: &'static str,
 }
 
-const SERVICE_DIAGNOSTICS: &[ServiceDiagnostic] = &[
-    ServiceDiagnostic {
-        file_prefix: "graph_",
-        recorded: "ERROR: Syntax error: Unexpected ",
-        measured: "ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE or keyword \
-                   RETURN or keyword SET but got ",
-        what: "the GQL operation block's expected-token set",
-    },
-    ServiceDiagnostic {
-        file_prefix: "dml_update.test",
-        recorded: "ERROR: Syntax error: Expected keyword SET but got ",
-        measured: "ERROR: Syntax error: Unexpected ",
-        what: "an UPDATE without its SET clause",
-    },
-];
+const SERVICE_DIAGNOSTICS: &[ServiceDiagnostic] = &[ServiceDiagnostic {
+    file_prefix: "dml_update.test",
+    recorded: "ERROR: Syntax error: Expected keyword SET but got ",
+    measured: "ERROR: Syntax error: Unexpected ",
+    what: "an UPDATE without its SET clause",
+}];
 
 pub fn verified_diagnostic_override(
     case: &Case,
@@ -469,16 +460,6 @@ pub fn needs_override(case: &Case) -> Option<OverrideReason> {
                 corpus_reserves,
             });
         }
-    }
-
-    const GQL_LINEAR_OPS: &str = "ERROR: Syntax error: Expected keyword INSERT or keyword REMOVE \
-                                  or keyword RETURN or keyword SET but got ";
-    if let Some(Expected::Error { message, .. }) = &case.expected
-        && message.starts_with(GQL_LINEAR_OPS)
-    {
-        return Some(OverrideReason::GrammarNewerThanTheService(
-            "the GQL SET and REMOVE statements' expected-token set",
-        ));
     }
 
     if let Some(Expected::Tree(tree)) = &case.expected

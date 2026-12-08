@@ -135,15 +135,11 @@ impl Parser<'_> {
             ));
         }
         if !self.at_word(kw!("return")) {
-            return Err(if ops.is_empty() || (insert_shiftable && exists_body) {
+            // A first linear query may continue with RETURN or a data-modifying operator, too
+            // many to list: BigQuery reports `Unexpected identifier "foo"` after `MATCH (a)`,
+            // where only a set operation's later input names RETURN.
+            return Err(if ops.is_empty() || insert_shiftable {
                 self.unexpected()
-            } else if insert_shiftable {
-                self.expected_one_of(&[
-                    Expectation::Keyword("insert"),
-                    Expectation::Keyword("remove"),
-                    Expectation::Keyword("return"),
-                    Expectation::Keyword("set"),
-                ])
             } else {
                 self.expected_kw("return")
             });

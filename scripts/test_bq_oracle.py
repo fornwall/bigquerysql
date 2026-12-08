@@ -292,8 +292,7 @@ class ATruncationIsReadWithoutAProbe(unittest.TestCase):
             "GRAPH my.graph.name\nMATCH (n:Person) -[e1]-> (m:Person)\nWHERE n.id = 1\n"
             "LET score = e.val\nRETURN m, score\nNEXT\nMATCH (m) -[e2]-> (k:Person)\n"
             "LET score2 = score + e2.val\nFILTER score2 > 100\n",
-            "Syntax error: Expected keyword INSERT or keyword REMOVE or keyword RETURN or "
-            "keyword SET but got end of script at [9:20]",
+            "Syntax error: Unexpected end of script at [9:20]",
         ),
     )
 
