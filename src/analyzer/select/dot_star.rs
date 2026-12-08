@@ -26,12 +26,9 @@ impl Analyzer<'_> {
             && !range_var.value_table
         {
             if self.range_variable_lost_to_enclosing_grouping(range_var) {
-                return Err(ExprContext {
-                    clause: form.clause,
-                    is_pipe_aggregate: form.is_pipe_aggregate,
-                    ..ExprContext::default()
-                }
-                .ungrouped_table_alias(&name.name, name.span));
+                return Err(form
+                    .expr_context()
+                    .ungrouped_table_alias(&name.name, name.span));
             }
             if range_var.columns.is_empty() {
                 return Err(Error::invalid_clause(
