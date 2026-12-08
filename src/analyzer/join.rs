@@ -529,15 +529,6 @@ impl Analyzer<'_> {
             ));
         }
         let hint_list = self.resolve_join_hints(join)?;
-        let on = match &join.condition {
-            Some(ast::JoinCondition::On { expr, span }) => Some((expr, *span)),
-            Some(ast::JoinCondition::Using { .. }) => None,
-            None => None,
-        };
-        let using = match &join.condition {
-            Some(ast::JoinCondition::Using { columns, span }) => Some((columns.as_slice(), *span)),
-            _ => None,
-        };
         let outer = left_scope.clone().correlated_by(self.correlation.clone());
         let ast::TableExpr::Path(tp) = &join.right else {
             unreachable!("an array operand is always a table path expression")
@@ -547,8 +538,7 @@ impl Analyzer<'_> {
             source,
             Some(crate::analyzer::array::ArrayJoin {
                 input: (left_scan, left_scope),
-                on,
-                using,
+                condition: join.condition.as_ref(),
                 is_outer: join.join_type == AstJoinType::Left,
                 hint_list,
             }),

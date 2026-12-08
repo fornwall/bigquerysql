@@ -9,8 +9,7 @@ use std::rc::Rc;
 
 pub(super) struct ArrayJoin<'a> {
     pub(super) input: (r::Scan, Scope),
-    pub(super) on: Option<(&'a ast::Expr, Span)>,
-    pub(super) using: Option<(&'a [ast::Identifier], Span)>,
+    pub(super) condition: Option<&'a ast::JoinCondition>,
     pub(super) is_outer: bool,
     pub(super) hint_list: Vec<r::ResolvedOption>,
 }
@@ -187,7 +186,8 @@ impl Analyzer<'_> {
             None => Scope::empty(),
         };
         let mut right_scope = Scope::empty();
-        let produced_into = if join.as_ref().is_some_and(|join| join.using.is_some()) {
+        let condition = join.as_ref().and_then(|join| join.condition);
+        let produced_into = if matches!(condition, Some(ast::JoinCondition::Using { .. })) {
             &mut right_scope
         } else {
             &mut scope
@@ -199,22 +199,19 @@ impl Analyzer<'_> {
         let mut scope = scope.correlated_by(self.correlation.clone());
 
         let is_outer = join.as_ref().is_some_and(|join| join.is_outer);
-        let on = join.as_ref().and_then(|join| join.on);
-        let (input, using) = match join {
-            Some(j) => (Some(j.input.0), j.using),
-            None => (None, None),
-        };
-        let (join_expr, using_fields) = if let Some((names, using_at)) = using {
-            let (using_scope, condition, left_fields) =
-                self.resolve_array_using(names, using_at, scope, right_scope)?;
-            scope = using_scope;
-            (Some(condition), left_fields)
-        } else {
-            let condition = match on {
-                Some((expr, _)) => Some(self.resolve_array_join_condition(expr, &scope)?),
-                None => None,
-            };
-            (condition, Vec::new())
+        let input = join.map(|join| join.input.0);
+        let (join_expr, using_fields) = match condition {
+            Some(ast::JoinCondition::Using { columns, span }) => {
+                let (using_scope, condition, left_fields) =
+                    self.resolve_array_using(columns, *span, scope, right_scope)?;
+                scope = using_scope;
+                (Some(condition), left_fields)
+            }
+            Some(ast::JoinCondition::On { expr, .. }) => (
+                Some(self.resolve_array_join_condition(expr, &scope)?),
+                Vec::new(),
+            ),
+            None => (None, Vec::new()),
         };
 
         let mut column_list: Vec<r::ResolvedColumn> = input
