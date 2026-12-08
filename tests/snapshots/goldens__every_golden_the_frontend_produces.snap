@@ -24001,6 +24001,18 @@ QueryStmt
     $col1#1 := st_geogfromtext({SAFE_ERROR_MODE} Literal(String("POINT(1 91)")) [STRING]) [GEOGRAPHY]
     SingleRowScan
 
+== analyze::builtin_signatures::string::format_names_an_array_whose_elements_it_accepts :: SELECT FORMAT('%d', [1])
+ERROR: Invalid type for argument 2 to FORMAT; Expected INT64; Got ARRAY<INT64> [at 1:8]
+
+== analyze::builtin_signatures::string::format_names_the_first_refused_struct_field_type :: SELECT FORMAT('%f', [STRUCT(1.5 AS a, 'x' AS b)])
+ERROR: Invalid type for argument 2 to FORMAT; Expected FLOAT64; Got STRING [at 1:8]
+
+== analyze::builtin_signatures::string::format_names_the_innermost_composite_whose_members_it_accepts :: SELECT FORMAT('%s', [STRUCT('a' AS x)])
+ERROR: Invalid type for argument 2 to FORMAT; Expected STRING; Got STRUCT<x STRING> [at 1:8]
+
+== analyze::builtin_signatures::string::format_names_a_range_by_its_endpoint_type :: SELECT FORMAT('%s', RANGE(DATE '2020-01-01', NULL))
+ERROR: Invalid type for argument 2 to FORMAT; Expected STRING; Got DATE [at 1:8]
+
 == analyze::analytic::ordering_windows_read_computed_select_aliases :: SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DESC LIMIT 2
 QueryStmt
   output_columns:
