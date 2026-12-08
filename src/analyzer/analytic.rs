@@ -487,6 +487,8 @@ impl<'a> Analyzer<'a> {
             && !builtin.is_some_and(BuiltinFunction::over_refusal_follows_argument_resolution)
         {
             if builtin.is_some_and(|f| f.is_scalar_call() || f.is_aggregate_call()) {
+                // BigQuery resolves the arguments, though not the window, before refusing.
+                self.resolve_analytic_arguments(args, span, scope)?;
                 return Err(super::functions::over_clause_not_supported(
                     lookup, call_span,
                 ));

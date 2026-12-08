@@ -24106,6 +24106,15 @@ ERROR: Non-aggregate analytic function LAG cannot be called with DISTINCT [at 1:
 == analyze::aggregate_and_analytic_modifiers::an_analytic_call_without_over_refuses_argument_order_by_as_a_scalar_call_does :: SELECT LAG(1 ORDER BY 1)
 ERROR: ORDER BY in arguments is not supported on scalar functions [at 1:14]
 
+== analyze::analytic::a_scalar_call_over_a_window_resolves_its_arguments_before_the_refusal :: SELECT ABS(missing) OVER () FROM KeyValue
+ERROR: Unrecognized name: missing [at 1:12]
+
+== analyze::analytic::a_scalar_call_over_a_window_is_refused_before_its_window_resolves :: SELECT ABS(1) OVER (ORDER BY missing) FROM KeyValue
+ERROR: Function ABS does not support an OVER clause [at 1:8]
+
+== analyze::analytic::a_scalar_call_over_a_window_is_refused_before_its_signature_matches :: SELECT ABS('a') OVER () FROM KeyValue
+ERROR: Function ABS does not support an OVER clause [at 1:8]
+
 == analyze::analytic::ordering_windows_read_computed_select_aliases :: SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DESC LIMIT 2
 QueryStmt
   output_columns:
