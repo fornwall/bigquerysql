@@ -100,10 +100,10 @@ fn collation_description(collation: &Collation) -> String {
 
 fn refused_with_a_collation(builtin: BuiltinFunction) -> Option<&'static str> {
     match builtin {
-        BuiltinFunction::InternalIsDistinctFrom | BuiltinFunction::InternalIsNotDistinctFrom => {
-            Some(builtin.name())
-        }
-        BuiltinFunction::ApproxCountDistinct | BuiltinFunction::RangeBucket => Some(builtin.name()),
+        BuiltinFunction::InternalIsDistinctFrom
+        | BuiltinFunction::InternalIsNotDistinctFrom
+        | BuiltinFunction::ApproxCountDistinct
+        | BuiltinFunction::RangeBucket => Some(builtin.name()),
         BuiltinFunction::HllCountInit => Some("init"),
         _ => None,
     }
