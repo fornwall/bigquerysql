@@ -93,7 +93,7 @@ impl Parser<'_> {
     fn at_graph_search_prefix(&self) -> bool {
         self.at_word(kw!("any"))
             || self.at_word(kw!("all"))
-            || self.graph_search_prefix_with_count_at(0)
+            || self.at_graph_search_prefix_with_count()
     }
 
     fn parse_graph_search_prefix(&mut self) -> Result<GraphPathSearchPrefix> {
@@ -259,7 +259,7 @@ impl Parser<'_> {
             TokenKind::LParen => {
                 let lparen = self.bump();
                 let hint = self.parse_optional_hint()?;
-                if self.graph_path_pattern_starts_at(0) {
+                if self.at_graph_path_pattern_start() {
                     GraphPathBase::Path(Box::new(
                         self.parse_graph_parenthesized_path_pattern(lparen, hint)?,
                     ))
@@ -356,24 +356,23 @@ impl Parser<'_> {
         })
     }
 
-    fn graph_path_pattern_starts_at(&self, offset: usize) -> bool {
-        let prefix_word = || PATH_PREFIX_WORDS.iter().any(|&w| self.peek_word(offset, w));
-        match self.peek_kind(offset) {
+    fn at_graph_path_pattern_start(&self) -> bool {
+        let prefix_word = || PATH_PREFIX_WORDS.iter().any(|&w| self.at_word(w));
+        match self.peek_kind(0) {
             Some(TokenKind::LParen | TokenKind::Minus | TokenKind::Lt | TokenKind::Arrow) => true,
             Some(TokenKind::Identifier { .. }) => {
                 prefix_word()
-                    || self.peek_token(offset + 1, &TokenKind::Eq)
-                    || self.graph_search_prefix_with_count_at(offset)
+                    || self.peek_token(1, &TokenKind::Eq)
+                    || self.at_graph_search_prefix_with_count()
             }
             Some(TokenKind::Keyword(_)) => prefix_word(),
             _ => false,
         }
     }
 
-    fn graph_search_prefix_with_count_at(&self, offset: usize) -> bool {
-        (self.peek_unreserved(offset, kw!("shortest"))
-            || self.peek_unreserved(offset, kw!("cheapest")))
-            && self.int_literal_or_parameter_at(offset + 1)
+    fn at_graph_search_prefix_with_count(&self) -> bool {
+        (self.at_unreserved(kw!("shortest")) || self.at_unreserved(kw!("cheapest")))
+            && self.int_literal_or_parameter_at(1)
     }
 
     fn parse_graph_parenthesized_path_pattern(

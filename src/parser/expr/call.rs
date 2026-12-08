@@ -73,14 +73,14 @@ impl Parser<'_> {
         self.finish_call(path, None)
     }
 
-    pub(super) fn at_function_name_keyword(&self, offset: usize) -> bool {
+    pub(super) fn at_function_name_keyword(&self) -> bool {
         FUNCTION_NAME_KEYWORDS
             .iter()
-            .any(|&kw| self.peek_reserved(offset, kw))
+            .any(|&kw| self.at_reserved(kw))
     }
 
-    pub(super) fn at_keyword_named_call(&self, offset: usize) -> bool {
-        self.at_function_name_keyword(offset) && self.peek_token(offset + 1, &TokenKind::LParen)
+    pub(super) fn at_keyword_named_call(&self) -> bool {
+        self.at_function_name_keyword() && self.peek_token(1, &TokenKind::LParen)
     }
 
     pub(super) fn finish_call(&mut self, path: PathExpression, base: Option<Expr>) -> Result<Expr> {

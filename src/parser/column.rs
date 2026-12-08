@@ -57,7 +57,7 @@ impl Parser<'_> {
                 TableConstraint::PrimaryKey(self.parse_primary_key_spec(None)?),
             )));
         }
-        if self.at_table_constraint_spec(0) {
+        if self.at_table_constraint_spec() {
             return Ok(TableElement::Constraint(Box::new(
                 self.parse_table_constraint_spec(None)?,
             )));

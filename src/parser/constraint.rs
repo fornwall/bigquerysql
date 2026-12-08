@@ -7,11 +7,9 @@ use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
-    pub(super) fn at_table_constraint_spec(&self, offset: usize) -> bool {
-        (self.peek_unreserved(offset, kw!("check"))
-            && self.peek_token(offset + 1, &TokenKind::LParen))
-            || (self.peek_unreserved(offset, kw!("foreign"))
-                && self.peek_unreserved(offset + 1, kw!("key")))
+    pub(super) fn at_table_constraint_spec(&self) -> bool {
+        (self.at_unreserved(kw!("check")) && self.peek_token(1, &TokenKind::LParen))
+            || (self.at_unreserved(kw!("foreign")) && self.peek_unreserved(1, kw!("key")))
     }
 
     pub(super) fn at_table_constraint_spec_head(&self, offset: usize) -> bool {

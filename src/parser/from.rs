@@ -89,7 +89,7 @@ impl Parser<'_> {
 
     fn parse_table_primary_base(&mut self) -> Result<TableExpr> {
         if self.at_lparen() {
-            return if self.paren_opens_join(0) {
+            return if self.paren_opens_join() {
                 self.parse_parenthesized_join()
             } else {
                 Ok(TableExpr::Subquery(Box::new(self.parse_table_subquery()?)))
@@ -191,9 +191,9 @@ impl Parser<'_> {
         })))
     }
 
-    fn paren_opens_join(&self, offset: usize) -> bool {
+    fn paren_opens_join(&self) -> bool {
         self.resolve_nested_parens(
-            offset,
+            0,
             |inner| !(self.peek_query_head(inner) || self.at_table_clause_open(inner)),
             |opens_join, after_group| {
                 if opens_join {

@@ -242,20 +242,20 @@ impl Parser<'_> {
                     | id::NEW
             ))
         ) || self.at_parameter(0)
-            || self.at_function_name_keyword(0)
-            || self.at_with_expression(0)
+            || self.at_function_name_keyword()
+            || self.at_with_expression()
             || self.peek_token(0, &TokenKind::DoubleStar)
     }
 
     pub(in crate::parser) fn at_with_outside_expression(&self) -> bool {
-        self.at_reserved(kw!("with")) && !self.at_with_expression(0)
+        self.at_reserved(kw!("with")) && !self.at_with_expression()
     }
 
-    fn at_with_expression(&self, offset: usize) -> bool {
-        self.peek_reserved(offset, kw!("with"))
-            && self.peek_token(offset + 1, &TokenKind::LParen)
-            && self.peek_identifier(offset + 2)
-            && self.peek_reserved(offset + 3, kw!("as"))
+    fn at_with_expression(&self) -> bool {
+        self.at_reserved(kw!("with"))
+            && self.peek_token(1, &TokenKind::LParen)
+            && self.peek_identifier(2)
+            && self.peek_reserved(3, kw!("as"))
     }
 
     fn parse_with_expression(&mut self) -> Result<Expr> {
@@ -353,14 +353,14 @@ impl Parser<'_> {
             TokenKind::Keyword(id::RANGE) if self.peek_token(1, &TokenKind::Lt) => {
                 self.parse_range_literal()
             }
-            TokenKind::Keyword(_) if self.at_keyword_named_call(0) => {
+            TokenKind::Keyword(_) if self.at_keyword_named_call() => {
                 self.parse_keyword_named_call()
             }
             TokenKind::Keyword(kw) if FUNCTION_NAME_KEYWORDS.contains(kw) => {
                 self.bump();
                 Err(self.expected_one_of(&[Expectation::Token("(")]))
             }
-            TokenKind::Keyword(id::WITH) if self.at_with_expression(0) => {
+            TokenKind::Keyword(id::WITH) if self.at_with_expression() => {
                 self.parse_with_expression()
             }
             TokenKind::Keyword(id::STRUCT) => self.parse_struct_keyword(start),
