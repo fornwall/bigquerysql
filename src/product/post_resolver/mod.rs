@@ -36,6 +36,7 @@ mod refused_calls;
 mod routine_language;
 mod routine_options;
 mod schema_option_values;
+mod set_operation;
 mod stored_body;
 mod table_function;
 mod tablesample;

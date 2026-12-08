@@ -5,8 +5,9 @@
 //! expressions, a WITH query's entries before its body, a join's sides before its condition,
 //! and a call's arguments before the call. So an inner query block's violation wins over an
 //! outer one's, and among siblings the one written first wins. Each rule below is a check of
-//! one node, made either before its children (SAFE and collation on a call) or after them
-//! (the rest). The exceptions, measured against BigQuery's dry runs:
+//! one node, made either before its children (SAFE and collation on a call, and INTERSECT or
+//! EXCEPT ALL on a set operation) or after them (the rest). The exceptions, measured against
+//! BigQuery's dry runs:
 //! - an aggregate or analytic call's WHERE filter is read after the call's own checks;
 //! - a multi-level aggregate's nested aggregation, then its shape, waits for the end of the
 //!   scan that computes it;
@@ -152,6 +153,9 @@ impl<'a> Walk<'a, '_> {
                     composite_grouping::partition_by_composite(group)?;
                 }
                 self.groups.push(group);
+            }
+            Node::Scan(r::Scan::SetOperation(scan)) if self.rules.query => {
+                set_operation::all_quantifier(scan)?;
             }
             Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,
             _ => {}

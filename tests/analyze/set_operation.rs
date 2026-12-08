@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_unsupported, assert_upstream_replies,
-    catalog, err, resolved,
+    ACCEPTED_OUTRIGHT, assert_messages, assert_service_replies, assert_unsupported,
+    assert_upstream_replies, catalog, err, resolved,
 };
 use bigquerysql::resolved as r;
 use bigquerysql::{AnalysisKind, analyze};
@@ -212,6 +212,216 @@ fn except_all_and_intersect_all_are_refused_unpositioned() {
             Some(AnalysisKind::FeatureNotEnabled)
         );
     }
+}
+
+#[test]
+fn the_all_quantifier_is_refused_once_the_statement_resolves_where_the_query_walk_meets_it() {
+    const INTERSECT_ALL: &str =
+        "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.";
+    const EXCEPT_ALL: &str = "EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.";
+    const SAFE_MD5: &str = "SAFE with function md5 is not supported.";
+    // dry runs against bigquerytest-503519, 2026-12-08: every resolver error and the refusals
+    // checked before the query walk outrank the quantifier; the walk refuses it on reaching
+    // the operation, before its inputs, so an earlier sibling's violation wins and a later or
+    // inner one loses, as do the rules checked after the walk
+    assert_service_replies(&[
+        (
+            "SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) WHERE nope",
+            "Unrecognized name: nope at [1:57]",
+        ),
+        (
+            "SELECT 1 INTERSECT ALL SELECT 1 ORDER BY nope",
+            "Unrecognized name: nope at [1:42]",
+        ),
+        (
+            "SELECT 1 x |> INTERSECT ALL (SELECT 1) |> WHERE nope",
+            "Unrecognized name: nope at [1:49]",
+        ),
+        (
+            "SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) ORDER BY 1 LIMIT -1",
+            "LIMIT expects a non-negative integer literal or parameter at [1:68]",
+        ),
+        (
+            "SELECT COUNT(*) FROM (SELECT 1 x INTERSECT ALL SELECT 1) \
+             GROUP BY CUBE(x,x,x,x,x,x,x,x,x,x,x,x,x)",
+            "At most 4096 grouping sets are allowed, but 8192 were provided",
+        ),
+        (
+            "WITH RECURSIVE r AS (SELECT 1 AS x UNION DISTINCT SELECT x + 1 FROM r WHERE x < 3) \
+             SELECT x FROM r INTERSECT ALL SELECT 1",
+            "Only UNION ALL is supported for WITH RECURSIVE.",
+        ),
+        (
+            "SELECT * FROM (SELECT SAFE.MD5('a') AS m), (SELECT 1 INTERSECT ALL SELECT 1)",
+            SAFE_MD5,
+        ),
+        (
+            "SELECT SAFE.MD5('a') AS m, (SELECT 1 INTERSECT ALL SELECT 1) AS n",
+            SAFE_MD5,
+        ),
+        (
+            "SELECT * FROM (SELECT 1 INTERSECT ALL SELECT 1), (SELECT SAFE.MD5('a') AS m)",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT 1 x INTERSECT ALL SELECT 1 FROM (SELECT SAFE.MD5('a') AS m)",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT 1 x |> WHERE SAFE.MD5('a') IS NOT NULL |> INTERSECT ALL (SELECT 1)",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT 1 x INTERSECT ALL SELECT 1 |> WHERE SAFE.MD5('a') IS NOT NULL",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT 1 x EXCEPT ALL (SELECT 1 INTERSECT ALL SELECT 1)",
+            EXCEPT_ALL,
+        ),
+        (
+            "SELECT 1 x |> INTERSECT ALL (SELECT 1) |> EXCEPT ALL (SELECT 1)",
+            EXCEPT_ALL,
+        ),
+        (
+            "SELECT (SELECT 1 EXCEPT ALL SELECT 1) FROM (SELECT 1 INTERSECT ALL SELECT 1)",
+            INTERSECT_ALL,
+        ),
+        (
+            "WITH w AS (SELECT 1 EXCEPT ALL SELECT 1) SELECT 1 INTERSECT ALL SELECT 1",
+            EXCEPT_ALL,
+        ),
+        (
+            "WITH w AS (SELECT 1 x INTERSECT ALL SELECT 1) SELECT 1",
+            INTERSECT_ALL,
+        ),
+        (
+            "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL (SELECT n FROM t INTERSECT ALL \
+             SELECT 1)) SELECT * FROM t",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT AS VALUE 1 FROM (SELECT 1 x INTERSECT ALL SELECT 1)",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT IS_FIRST(-1) OVER (ORDER BY x) FROM (SELECT 1 x INTERSECT ALL SELECT 1)",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT ELEMENTWISE_SUM([x]) FROM (SELECT 1 x INTERSECT ALL SELECT 1)",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) JOIN (SELECT 1 k) ON EXISTS \
+             (SELECT 1)",
+            INTERSECT_ALL,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_ia_t AS SELECT 1 x INTERSECT ALL SELECT 1",
+            INTERSECT_ALL,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_ia_t3 CLUSTER BY a, a AS SELECT 1 a INTERSECT ALL \
+             SELECT 1",
+            INTERSECT_ALL,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_ia_t3 OPTIONS (description = 1) AS SELECT 1 a \
+             INTERSECT ALL SELECT 1",
+            "Option description value has type INT64 which cannot be coerced to expected type \
+             STRING at [1:57]",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_ia_v2 OPTIONS (description = 'a', description = 'b') AS \
+             SELECT 1 a INTERSECT ALL SELECT 1",
+            "'description' is specified more than once in table OPTIONS",
+        ),
+        (
+            "EXPORT DATA OPTIONS (uri = 'gs://x/*.csv', format = 'CSV') AS SELECT 1 a \
+             INTERSECT ALL SELECT 1",
+            INTERSECT_ALL,
+        ),
+        // a stored body answers it when read or called
+        (
+            "CREATE VIEW sq_scratch.zz_ia_v AS SELECT 1 x INTERSECT ALL SELECT 1",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_ia_tvf() AS SELECT 1 x INTERSECT ALL SELECT 1",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ia_f() AS ((SELECT 1 x INTERSECT ALL SELECT 1))",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
+}
+
+#[test]
+fn a_graph_set_operation_refuses_the_all_quantifier_like_a_query() {
+    const INTERSECT_ALL: &str =
+        "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.";
+    // dry runs against bigquerytest-503519, 2026-12-08, over the fixture graph sq_scratch.g2,
+    // whose nodes have an id property like these
+    assert_service_replies(&[
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id",
+            INTERSECT_ALL,
+        ),
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id EXCEPT ALL MATCH (b) RETURN b.id",
+            "EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.",
+        ),
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id UNION ALL MATCH (b) RETURN b.id",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT DISTINCT MATCH (b) RETURN \
+             b.id",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id \
+             NEXT RETURN SAFE.MD5('a') AS m",
+            INTERSECT_ALL,
+        ),
+        (
+            "GRAPH graph_properties MATCH (a) RETURN SAFE.MD5('a') AS id INTERSECT ALL MATCH (b) \
+             RETURN SAFE.MD5('b') AS id",
+            INTERSECT_ALL,
+        ),
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id, SAFE.MD5('a') AS m NEXT MATCH (b) \
+             RETURN b.id INTERSECT ALL MATCH (c) RETURN c.id",
+            "SAFE with function md5 is not supported.",
+        ),
+        (
+            "SELECT SAFE.MD5('a') AS m FROM GRAPH_TABLE(graph_properties MATCH (a) RETURN a.id \
+             INTERSECT ALL MATCH (b) RETURN b.id)",
+            INTERSECT_ALL,
+        ),
+        (
+            "SELECT * FROM (SELECT SAFE.MD5('a') AS m), GRAPH_TABLE(graph_properties MATCH (a) \
+             RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id)",
+            "SAFE with function md5 is not supported.",
+        ),
+    ]);
+    // positioned there at [1:91] and [1:43]
+    assert_messages(&[
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id \
+             NEXT RETURN nope AS x",
+            "Unrecognized name: nope",
+        ),
+        (
+            "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id \
+             AS other",
+            "GQL set operation requires all input queries to have identical column names, but \
+             the first query has [id] and query 2 has [other]",
+        ),
+    ]);
 }
 
 #[test]

@@ -105,7 +105,6 @@ impl Analyzer<'_> {
         let (scan, namelist) = self.resolve_set_operation_scan(&written, op)?;
         let scope = super::pipe::input_scope(namelist).correlated_by(self.correlation.clone());
         let scan = self.resolve_query_order_by_and_limit(scan, &scope, order_by, limit_offset)?;
-        reject_all_quantifier(&written)?;
         Ok((
             scan,
             std::rc::Rc::unwrap_or_clone(scope.columns).into_entries(),
@@ -139,7 +138,6 @@ impl Analyzer<'_> {
         }
 
         let (scan, namelist) = self.combine_branches(&written, branches, op_type, hint_list)?;
-        reject_all_quantifier(&written)?;
         Ok((
             scan,
             super::pipe::input_scope(namelist).correlated_by(self.correlation.clone()),
@@ -689,22 +687,6 @@ pub(super) fn operation_type(metadata: &ast::SetOperationMetadata) -> r::SetOper
         (ast::SetOpType::Except, false) => r::SetOperationType::ExceptAll,
         (ast::SetOpType::Except, true) => r::SetOperationType::ExceptDistinct,
     }
-}
-
-fn reject_all_quantifier(written: &WrittenSetOperation<'_>) -> Result<()> {
-    let first = written.first();
-    if first.all_or_distinct != ast::AllOrDistinct::All {
-        return Ok(());
-    }
-    let (all, distinct) = match first.op {
-        ast::SetOpType::Except => ("EXCEPT ALL", "EXCEPT DISTINCT"),
-        ast::SetOpType::Intersect => ("INTERSECT ALL", "INTERSECT DISTINCT"),
-        ast::SetOpType::Union => return Ok(()),
-    };
-    Err(Error::feature_not_enabled(
-        None,
-        format!("{all} is not supported. Only {distinct} is supported."),
-    ))
 }
 
 fn mismatched_column_count(

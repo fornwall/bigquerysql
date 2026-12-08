@@ -415,6 +415,10 @@ fn body_traversal_answers_the_query_rules_a_creation_defers() {
             "CREATE FUNCTION g() AS ((SELECT 1 FROM (SELECT 1) TABLESAMPLE SYSTEM (10 PERCENT)))",
             "TABLESAMPLE SYSTEM can only be applied directly to base tables.",
         ),
+        (
+            "CREATE FUNCTION g() AS ((SELECT 1 x INTERSECT ALL SELECT 1))",
+            "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.",
+        ),
     ] {
         let catalog = catalog_calling(create);
         for call in [
