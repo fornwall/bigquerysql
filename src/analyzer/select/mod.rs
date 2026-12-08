@@ -61,6 +61,9 @@ pub(super) struct SelectForm {
     pub(super) over_an_input_table: bool,
     pub(super) nothing_computed_leaves_the_input_scan: bool,
     pub(super) every_item_must_contain: EveryItemMustContain,
+    /// Whether every expression item needs an alias or a path to name it, as in a GQL RETURN or
+    /// WITH, where no `$colN` name is invented.
+    pub(super) requires_column_names: bool,
 }
 
 impl SelectForm {
@@ -78,6 +81,7 @@ impl SelectForm {
             over_an_input_table: has_from,
             nothing_computed_leaves_the_input_scan: false,
             every_item_must_contain: EveryItemMustContain::Anything,
+            requires_column_names: false,
         }
     }
 
@@ -125,6 +129,7 @@ impl SelectForm {
             over_an_input_table: true,
             nothing_computed_leaves_the_input_scan: true,
             every_item_must_contain: EveryItemMustContain::Anything,
+            requires_column_names: false,
         }
     }
 
@@ -156,6 +161,7 @@ impl SelectForm {
             over_an_input_table: true,
             nothing_computed_leaves_the_input_scan: true,
             every_item_must_contain: EveryItemMustContain::AnAggregate,
+            requires_column_names: false,
         }
     }
 }
@@ -458,6 +464,19 @@ pub(super) fn output_name(
         _ => {}
     }
     format!("$col{}", index + 1).into()
+}
+
+/// Whether a GQL output column without an alias takes its name from its expression: only a
+/// path does, unlike in SQL, where a field access names its column too.
+pub(super) fn names_itself(expr: &ast::Expr) -> bool {
+    matches!(expr.unparenthesized(), ast::Expr::Path(_))
+}
+
+pub(super) fn unnamed_column(span: Span) -> Error {
+    Error::name_not_found(
+        Some(span),
+        "A name must be explicitly defined for this column",
+    )
 }
 
 fn hinted_scan(scan: r::Scan, hints: Vec<r::ResolvedOption>) -> r::Scan {
@@ -910,6 +929,9 @@ impl Analyzer<'_> {
                 Some(*span),
                 "COLUMN_LIST_SPEC feature is not enabled",
             ));
+        }
+        if form.requires_column_names && alias.is_none() && !names_itself(expr) {
+            return Err(unnamed_column(column.span()));
         }
         let name = output_name(alias.as_ref().map(|a| &a.name), expr, index);
         let (contains_group_by_modifiers, has_outer_analytic) =

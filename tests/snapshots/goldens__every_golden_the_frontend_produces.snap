@@ -14,6 +14,24 @@ ERROR: GROUPING function is not allowed in RETURN [at 1:24]
 == analyze::property_graph::return_resolves_grouping_arguments_before_its_clause_refusal :: GRAPH g LET k=1 RETURN GROUPING(missing) AS grouped GROUP BY k
 ERROR: Unrecognized name: missing [at 1:33]
 
+== analyze::property_graph::return_requires_a_name_for_a_computed_column :: GRAPH graph_properties MATCH (a) RETURN a.id + 1
+ERROR: A name must be explicitly defined for this column [at 1:41]
+
+== analyze::property_graph::with_requires_a_name_for_a_computed_column :: GRAPH graph_properties MATCH (a) WITH a.id + 1 RETURN 1 AS x
+ERROR: A name must be explicitly defined for this column [at 1:39]
+
+== analyze::property_graph::return_requires_names_column_by_column :: GRAPH graph_properties MATCH (a) RETURN nope, 1
+ERROR: Unrecognized name: nope [at 1:41]
+
+== analyze::property_graph::return_requires_a_name_before_resolving_the_column :: GRAPH graph_properties MATCH (a) RETURN a.id AS x, nope + 1
+ERROR: A name must be explicitly defined for this column [at 1:52]
+
+== analyze::property_graph::call_subquery_return_requires_a_name :: GRAPH graph_properties MATCH (a) CALL (a) { RETURN a.id + 1 } RETURN 1 AS x
+ERROR: A name must be explicitly defined for this column [at 1:52]
+
+== analyze::property_graph::graph_table_columns_do_not_take_a_field_access_name :: SELECT * FROM GRAPH_TABLE(graph_properties MATCH (n) COLUMNS (STRUCT(1 AS x).x))
+ERROR: A name must be explicitly defined for this column [at 1:63]
+
 == analyze::property_graph::with_can_compute_grouping_for_a_grouped_property :: GRAPH graph_properties MATCH(n) WITH n.id AS id, GROUPING(n.id) AS grouped GROUP BY n.id RETURN id,grouped
 QueryStmt
   output_columns:

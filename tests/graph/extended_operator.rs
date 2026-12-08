@@ -160,15 +160,15 @@ fn a_sample_operand_parameter_is_type_checked_rather_than_coerced() {
         &options,
         &[
             (
-                "GRAPH g TABLESAMPLE BERNOULLI (@i PERCENT) RETURN 1",
+                "GRAPH g TABLESAMPLE BERNOULLI (@i PERCENT) RETURN 1 AS x",
                 "ERROR: Unsupported sampling method BERNOULLI for TABLESAMPLE.",
             ),
             (
-                "GRAPH g TABLESAMPLE BERNOULLI (@f PERCENT) RETURN 1",
+                "GRAPH g TABLESAMPLE BERNOULLI (@f PERCENT) RETURN 1 AS x",
                 "ERROR: Unsupported sampling method BERNOULLI for TABLESAMPLE.",
             ),
             (
-                "GRAPH g TABLESAMPLE BERNOULLI (@i ROWS) RETURN 1",
+                "GRAPH g TABLESAMPLE BERNOULLI (@i ROWS) RETURN 1 AS x",
                 "ERROR: Unsupported sampling method BERNOULLI for TABLESAMPLE.",
             ),
         ],
@@ -181,12 +181,12 @@ fn a_sample_operand_parameter_is_type_checked_rather_than_coerced() {
         &options,
         &[
             (
-                "GRAPH g TABLESAMPLE BERNOULLI (@s PERCENT) RETURN 1",
+                "GRAPH g TABLESAMPLE BERNOULLI (@s PERCENT) RETURN 1 AS x",
                 "ERROR: PERCENT expects either a double or an integer literal or parameter \
                  [at 1:32]",
             ),
             (
-                "GRAPH g TABLESAMPLE BERNOULLI (@f ROWS) RETURN 1",
+                "GRAPH g TABLESAMPLE BERNOULLI (@f ROWS) RETURN 1 AS x",
                 "ERROR: ROWS expects an integer literal or parameter [at 1:32]",
             ),
             (

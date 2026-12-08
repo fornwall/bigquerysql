@@ -78,7 +78,7 @@ use select::dot_star::DeferredDotStar;
 use select::star::{StarDomain, StarReplacements};
 use select::{
     DistinctSite, SelectFinding, SelectForm, SelectItem, SelectProjects,
-    deferred_select_item_findings, output_name,
+    deferred_select_item_findings, names_itself, output_name, unnamed_column,
 };
 pub(crate) use statement::{analyze, analyze_request};
 use with::WithClauses;

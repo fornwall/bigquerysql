@@ -252,6 +252,7 @@ impl Analyzer<'_> {
             crate::analyzer::SelectForm {
                 clause,
                 second_pass_clause: clause,
+                requires_column_names: true,
                 ..crate::analyzer::SelectForm::query(true)
             },
             crate::analyzer::select::SelectListContext {

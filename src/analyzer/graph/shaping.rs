@@ -8,8 +8,8 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, NameList, NamedColumn, Scope, is_internal_alias,
-    output_name,
+    AnalyticContext, Analyzer, ExprContext, NameList, NamedColumn, Scope, names_itself,
+    output_name, unnamed_column,
 };
 use super::GRAPH_TABLE_PRODUCER;
 use super::operator::check_unambiguous;
@@ -98,13 +98,10 @@ impl Analyzer<'_> {
                             "per-item ordering suffix in GRAPH_TABLE COLUMNS",
                         ));
                     }
-                    let name = output_name(alias.as_ref().map(|alias| &alias.name), expr, index);
-                    if is_internal_alias(&name) {
-                        return Err(Error::name_not_found(
-                            Some(item.span()),
-                            "A name must be explicitly defined for this column",
-                        ));
+                    if alias.is_none() && !names_itself(expr) {
+                        return Err(unnamed_column(item.span()));
                     }
+                    let name = output_name(alias.as_ref().map(|alias| &alias.name), expr, index);
                     let resolved = self.in_context(context.clone(), |analyzer| {
                         analyzer.resolve_expr(expr, &scope)
                     })?;

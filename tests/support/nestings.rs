@@ -665,7 +665,7 @@ pub(crate) const NESTINGS: &[Nesting] = &[
             let mut inner = String::from("true");
             for _ in 0..n {
                 inner = format!(
-                    "EXISTS {{ MATCH (a WHERE {inner}) RETURN 1 NEXT MATCH (b) RETURN 1 }}"
+                    "EXISTS {{ MATCH (a WHERE {inner}) RETURN 1 AS v NEXT MATCH (b) RETURN 1 AS v }}"
                 );
             }
             format!("GRAPH g MATCH (x WHERE {inner}) RETURN *")
@@ -706,7 +706,7 @@ pub(crate) const NESTINGS: &[Nesting] = &[
             let mut inner = String::from("true");
             for i in 0..n {
                 inner = format!(
-                    "EXISTS {{ MATCH (a{i} WHERE {inner}) RETURN 1 NEXT MATCH (b{i}) RETURN 1 }}"
+                    "EXISTS {{ MATCH (a{i} WHERE {inner}) RETURN 1 AS v NEXT MATCH (b{i}) RETURN 1 AS v }}"
                 );
             }
             format!("GRAPH g MATCH (x WHERE {inner}) RETURN 1 AS value")
