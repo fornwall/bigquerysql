@@ -246,29 +246,12 @@ impl Parser<'_> {
         } else {
             TableClauseSource::Path(name)
         };
-        self.parse_table_clause_tail(start, source)
-    }
-
-    fn parse_table_clause_tail(
-        &mut self,
-        start: Span,
-        source: TableClauseSource,
-    ) -> Result<TableClause> {
-        let mut span = start.to(match &source {
-            TableClauseSource::Path(p) => p.span,
-            TableClauseSource::Tvf(t) => t.span,
-        });
-        let where_clause = if self.at_reserved(kw!("where")) {
-            let w = self.parse_where_clause()?;
-            span = span.to(w.span);
-            Some(Box::new(w))
-        } else {
-            None
-        };
+        let where_clause =
+            self.parse_at_reserved(kw!("where"), |p| p.parse_where_clause().map(Box::new))?;
         Ok(TableClause {
+            span: start.to(source.span()).to_end_of(&where_clause),
             source,
             where_clause,
-            span,
         })
     }
 
