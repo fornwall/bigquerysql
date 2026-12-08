@@ -117,6 +117,13 @@ fn syntax_case(file: &str, sql: &str, recorded: Expected, mode: Mode) -> Case {
     }
 }
 
+#[cfg(test)]
+fn build_with_one_rejection(file: &str, sql: &str, recorded: Expected, mode: Mode, rejects: &str) {
+    let case = syntax_case(file, sql, recorded, mode);
+    let ledger = BTreeMap::from([(case.key(), Verified::Rejects(rejects.to_string()))]);
+    build_syntax_verdicts(&[case], &ledger);
+}
+
 #[test]
 fn a_verdict_that_restates_upstreams_recording_writes_no_row() {
     let recorded = "ERROR: Syntax error: Expected \")\" but got keyword AS [at 2:17]";
@@ -167,84 +174,62 @@ fn an_accepting_verdict_is_news_not_an_expectation() {
 #[test]
 #[should_panic(expected = "whose recording is a TREE")]
 fn a_ledger_verdict_for_a_recorded_tree_is_refused() {
-    let case = syntax_case(
+    build_with_one_rejection(
         "a.test",
         "select 1",
         Expected::Tree("QueryStmt".to_string()),
         Mode::Statement,
+        "ERROR: Syntax error: x [at 1:1]",
     );
-    let ledger = BTreeMap::from([(
-        case.key(),
-        Verified::Rejects("ERROR: Syntax error: x [at 1:1]".to_string()),
-    )]);
-    build_syntax_verdicts(&[case], &ledger);
 }
 
 #[test]
 #[should_panic(expected = "not the statement root")]
 fn a_ledger_verdict_for_a_type_root_case_is_refused() {
-    let case = syntax_case(
+    build_with_one_rejection(
         "standalone_type.test",
         "string with bad suffix\n",
         Expected::error("ERROR: Syntax error: Expected end of input but got keyword WITH [at 1:8]"),
         Mode::Type,
+        "ERROR: Syntax error: Unexpected identifier \"string\" [at 1:1]",
     );
-    let ledger = BTreeMap::from([(
-        case.key(),
-        Verified::Rejects("ERROR: Syntax error: Unexpected identifier \"string\" [at 1:1]".into()),
-    )]);
-    build_syntax_verdicts(&[case], &ledger);
 }
 
 #[test]
 #[should_panic(expected = "recorded as a non-syntax error")]
 fn a_delete_using_resolver_gate_takes_no_syntax_evidence() {
     // BigQuery parses DELETE ... USING and refuses it during analysis (measured 2026-12-05).
-    let case = syntax_case(
+    build_with_one_rejection(
         "a.test",
         "DELETE SimpleTypes USING KeyValue WHERE true\n",
         Expected::error("ERROR: DELETE with USING clause is not supported [at 1:20]"),
         Mode::Statement,
+        "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]",
     );
-    let ledger = BTreeMap::from([(
-        case.key(),
-        Verified::Rejects(
-            "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]".into(),
-        ),
-    )]);
-    build_syntax_verdicts(&[case], &ledger);
 }
 
 #[test]
 #[should_panic(expected = "recorded as a non-syntax error")]
 fn a_ledger_verdict_for_a_recorded_analysis_error_is_refused() {
-    let case = syntax_case(
+    build_with_one_rejection(
         "a.test",
         "select cast(1 as int32)",
         Expected::error("ERROR: Type not found: int32 [at 1:20]"),
         Mode::Statement,
+        "ERROR: Syntax error: x [at 1:1]",
     );
-    let ledger = BTreeMap::from([(
-        case.key(),
-        Verified::Rejects("ERROR: Syntax error: x [at 1:1]".to_string()),
-    )]);
-    build_syntax_verdicts(&[case], &ledger);
 }
 
 #[test]
 #[should_panic(expected = "with something that is not a syntax error")]
 fn a_post_parse_rejection_is_not_a_parser_answer() {
-    let case = syntax_case(
+    build_with_one_rejection(
         "a.test",
         "select 1 from t",
         Expected::error("ERROR: Syntax error: Unexpected keyword FROM [at 1:10]"),
         Mode::Statement,
+        "ERROR: Not found: Dataset bigquerytest-503519:t",
     );
-    let ledger = BTreeMap::from([(
-        case.key(),
-        Verified::Rejects("ERROR: Not found: Dataset bigquerytest-503519:t".to_string()),
-    )]);
-    build_syntax_verdicts(&[case], &ledger);
 }
 
 #[test]
