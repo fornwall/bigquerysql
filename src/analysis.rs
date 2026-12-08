@@ -194,6 +194,9 @@ pub enum DeprecationKind {
     OrdinalsInOverClause,
     /// The pipe `WINDOW` operator, superseded by `EXTEND`.
     PipeWindow,
+    /// A `PIVOT` or `UNPIVOT` on an `UNNEST` or array path joined to earlier tables,
+    /// which BigQuery ignores.
+    PivotOrUnpivotOnArrayScan,
 }
 
 #[derive(Debug, Default)]

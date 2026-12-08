@@ -3558,6 +3558,12 @@ sql security invoker language testlang options(a=b) as select 1 as x"),
     ("analyze::pivot::pivot_and_unpivot_resolve_to_their_distinct_scan_contracts", Render::ResolvedTree, "SELECT * FROM (SELECT 1 AS x, 'a' AS label, 2 AS keep) \
              PIVOT(SUM(x) AS total FOR label IN ('a'))"),
     ("analyze::pivot::pivot_and_unpivot_resolve_to_their_distinct_scan_contracts", Render::ResolvedTree, "SELECT * FROM t UNPIVOT(v FOR c IN (x AS 'x'))"),
+    ("analyze::pivot::a_joined_array_scan_drops_its_pivot_or_unpivot_unresolved", Render::ResolvedTree, "SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p"),
+    ("analyze::pivot::a_joined_array_scan_drops_its_pivot_or_unpivot_unresolved", Render::ResolvedTree, "SELECT * FROM t, UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (nosuch))"),
+    ("analyze::pivot::a_joined_array_scan_drops_its_pivot_or_unpivot_unresolved", Render::PositionedRejection, "SELECT p.* FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p"),
+    ("analyze::pivot::an_operator_after_a_dropped_pivot_still_refuses_the_array_scan", Render::PositionedRejection, "SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) TABLESAMPLE SYSTEM (10 PERCENT)"),
+    ("analyze::pivot::a_lone_array_scan_refuses_pivot_and_unpivot", Render::PositionedRejection, "SELECT * FROM UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR v IN (0, 1))"),
+    ("analyze::pivot::a_lone_array_scan_refuses_pivot_and_unpivot", Render::PositionedRejection, "SELECT * FROM UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (v))"),
     ("analyze::property_graph::a_node_table_resolves_to_the_flattened_shape", Render::ResolvedTree, "CREATE PROPERTY GRAPH sq.g NODE TABLES \
              (gt_person AS p KEY (id) LABEL P PROPERTIES (id, name AS nm))"),
     ("analyze::property_graph::an_edge_table_resolves_both_endpoints_against_the_node_tables_key", Render::ResolvedTree, "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) \

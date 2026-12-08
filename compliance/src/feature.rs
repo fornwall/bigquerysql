@@ -1151,6 +1151,26 @@ language_features! {
                ideally_enabled=false (options.proto:730-731) all the same, upstream's own comment \
                calling it a fallback engines may want rather than a shape they must reject",
     },
+    DisallowPivotAndUnpivotOnArrayScans => "DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS" {
+        enabled: false,
+        in_maximum: true,
+        note: "BigQuery-verified as absent, measured 2026-12-08 through scripts/bq_oracle.py on \
+               bigquerytest-503519. With it on, upstream refuses a PIVOT or UNPIVOT on an array \
+               scan joined to earlier tables (resolver_query.cc:19496-19509); with it off, it \
+               drops the clause unresolved and warns. BigQuery dry-runs `SELECT * FROM \
+               UNNEST(['a', 'b']) AS k, UNNEST([1,2]) AS Value PIVOT(COUNT(Value) FOR k IN ('a', \
+               'b'))` clean with the schema (k STRING, Value INTEGER), so the clause is dropped, \
+               and accepts the JOIN, CROSS JOIN, LEFT JOIN, array path and WITH OFFSET spellings, \
+               an UNPIVOT, and a PIVOT naming an unknown column. Its alias goes too: `SELECT p.* \
+               FROM sweep, UNNEST([1,2]) AS v PIVOT(COUNT(v) FOR c_int64 IN (0, 1)) AS p` answers \
+               `Unrecognized name: p at [1:8]`. A lone array scan still refuses, as upstream does \
+               regardless of the feature: `SELECT * FROM UNNEST([1,2]) AS Value PIVOT(COUNT(Value) \
+               FOR Value IN (0, 1))` answers `PIVOT is not allowed with array scans at [1:38]`",
+        analyzer_errors_it_raises: &[
+            "PIVOT is not allowed with array scans",
+            "UNPIVOT is not allowed with array scans",
+        ],
+    },
     DmlReturning => "DML_RETURNING" {
         enabled: false,
         in_maximum: true,

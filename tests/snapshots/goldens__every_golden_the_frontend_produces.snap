@@ -21144,6 +21144,40 @@ QueryStmt
       include_nulls: false
       TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
+== analyze::pivot::a_joined_array_scan_drops_its_pivot_or_unpivot_unresolved :: SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
+QueryStmt
+  output_columns:
+    x := t.x#1 [INT64]
+    label := t.label#2 [STRING]
+    v := $array.v#3 [INT64]
+  ProjectScan [t.x#1, t.label#2, $array.v#3]
+    ArrayScan [t.x#1, t.label#2, $array.v#3]
+      element: v#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+== analyze::pivot::a_joined_array_scan_drops_its_pivot_or_unpivot_unresolved :: SELECT * FROM t, UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (nosuch))
+QueryStmt
+  output_columns:
+    x := t.x#1 [INT64]
+    label := t.label#2 [STRING]
+    v := $array.v#3 [INT64]
+  ProjectScan [t.x#1, t.label#2, $array.v#3]
+    ArrayScan [t.x#1, t.label#2, $array.v#3]
+      element: v#3 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+      TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
+
+== analyze::pivot::a_joined_array_scan_drops_its_pivot_or_unpivot_unresolved :: SELECT p.* FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p
+ERROR: Unrecognized name: p [at 1:8]
+
+== analyze::pivot::an_operator_after_a_dropped_pivot_still_refuses_the_array_scan :: SELECT * FROM t, UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) TABLESAMPLE SYSTEM (10 PERCENT)
+ERROR: TABLESAMPLE is not allowed with array scans [at 1:73]
+
+== analyze::pivot::a_lone_array_scan_refuses_pivot_and_unpivot :: SELECT * FROM UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR v IN (0, 1))
+ERROR: PIVOT is not allowed with array scans [at 1:35]
+
+== analyze::pivot::a_lone_array_scan_refuses_pivot_and_unpivot :: SELECT * FROM UNNEST([1, 2]) AS v UNPIVOT(a FOR b IN (v))
+ERROR: UNPIVOT is not allowed with array scans [at 1:35]
+
 == analyze::property_graph::a_node_table_resolves_to_the_flattened_shape :: CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person AS p KEY (id) LABEL P PROPERTIES (id, name AS nm))
 CreatePropertyGraphStmt
   name_path: sq.g

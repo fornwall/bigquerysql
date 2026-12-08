@@ -1,3 +1,4 @@
+use crate::analysis::DeprecationKind;
 use crate::analyzer::functions::array_element_collation;
 use crate::analyzer::scope::{NameList, SharedNames};
 use crate::analyzer::{Analyzer, ExprContext, Lookup, NamedColumn, RangeVariable, Scope};
@@ -90,10 +91,20 @@ impl Analyzer<'_> {
                 ast::PivotOrUnpivot::Pivot(_) => "PIVOT",
                 ast::PivotOrUnpivot::Unpivot(_) => "UNPIVOT",
             };
-            return Err(Error::invalid_clause(
-                Some(clause.span()),
-                format!("{name} is not allowed with array scans"),
-            ));
+            if join.is_none() {
+                return Err(Error::invalid_clause(
+                    Some(clause.span()),
+                    format!("{name} is not allowed with array scans"),
+                ));
+            }
+            // BigQuery, like upstream without DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS,
+            // drops the clause, alias included, from an array scan joined to earlier tables
+            // without resolving it.
+            self.add_deprecation_warning(
+                clause.span(),
+                DeprecationKind::PivotOrUnpivotOnArrayScan,
+                &format!("{name} is not allowed with array scans. This will become an error"),
+            );
         }
         if let Some(op) = tp.postfix.first() {
             return match op {
