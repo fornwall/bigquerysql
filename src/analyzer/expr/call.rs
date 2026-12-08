@@ -262,22 +262,29 @@ impl CallTarget {
         if dp_aggregate {
             return Ok(CallTarget::Aggregate(function));
         }
-        match function.dispatch() {
-            Dispatch::Aggregate => Ok(CallTarget::Aggregate(function)),
-            Dispatch::AnalyticOnly => Ok(CallTarget::Analytic(function)),
-            Dispatch::Scalar => {
-                if call.distinct {
-                    return Err(functions::distinct_on_non_aggregate(call.name, call.span));
-                }
-                if let Some(modifiers) = call.modifiers
-                    && let Some(err) = argument_modifier_on_scalar_call(modifiers)
-                {
-                    return Err(err);
-                }
-                Ok(CallTarget::Scalar(function))
-            }
-            Dispatch::AggregateOverOnly | Dispatch::Operator => Err(not_ported()),
+        let target = match function.dispatch() {
+            Dispatch::Aggregate => return Ok(CallTarget::Aggregate(function)),
+            Dispatch::AnalyticOnly => CallTarget::Analytic(function),
+            Dispatch::Scalar => CallTarget::Scalar(function),
+            Dispatch::AggregateOverOnly | Dispatch::Operator => return Err(not_ported()),
+        };
+        // Without an `OVER` clause an analytic function is refused the modifiers a scalar one
+        // is, and first.
+        if call.distinct {
+            return Err(functions::distinct_on_non_aggregate(call.name, call.span));
         }
+        if let Some(modifiers) = call.modifiers {
+            if modifiers.null_handling.is_some() {
+                return Err(Error::invalid_clause_argument(
+                    Some(call.span),
+                    "IGNORE NULLS and RESPECT NULLS are not supported on scalar functions",
+                ));
+            }
+            if let Some(err) = argument_modifier_on_scalar_call(modifiers) {
+                return Err(err);
+            }
+        }
+        Ok(target)
     }
 }
 
@@ -337,7 +344,14 @@ fn reject_refused_modifiers(
             call.name, call.span,
         ));
     }
-    if call.modifiers.is_some_and(|m| m.null_handling.is_some()) && !(is_aggregate || count_star) {
+    let refused_with_the_scalar_modifiers = builtin.is_some_and(|f| {
+        f.is_resolvable()
+            && !f.is_graph_scalar()
+            && matches!(f.dispatch(), Dispatch::Scalar | Dispatch::AnalyticOnly)
+    });
+    if call.modifiers.is_some_and(|m| m.null_handling.is_some())
+        && !(is_aggregate || count_star || refused_with_the_scalar_modifiers)
+    {
         return Err(Error::unsupported(
             "`IGNORE NULLS` / `RESPECT NULLS` on a call this catalog does not hold as \
             an aggregate",

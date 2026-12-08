@@ -485,8 +485,8 @@ aggregation.test :: select sq.a.nested_value.nested_int64\nfrom (select as struc
 aggregation.test :: select sq.a\nfrom (select as struct 1 as a, 2 as b) as sq\ngroup by sq.a\n	passing	
 aggregation.test :: select sq.a\nfrom (select as struct key as a, value as b from KeyValue) as sq\ngroup by sq.a\n	passing	
 aggregation.test :: select sq.x.a, sq.y.d\nfrom (select as struct (select as struct 1 as a, 2 as b) as x,\n                       (select as struct 1 as c, 2 as d) as y) as sq\ngroup by sq.x.a, sq.y.d\n	passing	
-aggregation.test :: select sqrt(1 ignore nulls) from KeyValue\n :: {{ignore}}	failing	Unsupported claimed, but the input is rejected (nothing to port): got Unsupported: `IGNORE NULLS` / `RESPECT NULLS` on a call this catalog does not hold as an aggregate (want ERROR: IGNORE NULLS and R…
-aggregation.test :: select sqrt(1 respect nulls) from KeyValue\n :: {{respect}}	failing	Unsupported claimed, but the input is rejected (nothing to port): got Unsupported: `IGNORE NULLS` / `RESPECT NULLS` on a call this catalog does not hold as an aggregate (want ERROR: IGNORE NULLS and R…
+aggregation.test :: select sqrt(1 ignore nulls) from KeyValue\n :: {{ignore}}	passing	
+aggregation.test :: select sqrt(1 respect nulls) from KeyValue\n :: {{respect}}	passing	
 aggregation.test :: select sqrt(2 having max value)\nfrom KeyValue\n	passing	
 aggregation.test :: select sqrt(KitchenSink.int64_val limit 10) from TestTable;\n :: {{+LIMIT_IN_AGGREGATE}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
 aggregation.test :: select sqrt(KitchenSink.int64_val limit 10) from TestTable;\n :: {{}}	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable

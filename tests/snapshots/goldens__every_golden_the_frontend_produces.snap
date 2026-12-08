@@ -24091,6 +24091,21 @@ ERROR: No matching signature for function ARRAY_TRANSFORM
 == analyze::builtin_signatures::array::array_transform_refuses_the_safe_prefix :: SELECT SAFE.ARRAY_TRANSFORM([1], e -> e)
 ERROR: Function ARRAY_TRANSFORM does not support SAFE error mode [at 1:8]
 
+== analyze::aggregate_and_analytic_modifiers::a_scalar_call_refuses_null_handling_before_resolving_its_arguments :: SELECT ABS(missing IGNORE NULLS)
+ERROR: IGNORE NULLS and RESPECT NULLS are not supported on scalar functions [at 1:8]
+
+== analyze::aggregate_and_analytic_modifiers::a_scalar_call_refuses_distinct_before_null_handling :: SELECT ABS(DISTINCT 1 IGNORE NULLS)
+ERROR: Non-aggregate function ABS cannot be called with DISTINCT [at 1:8]
+
+== analyze::aggregate_and_analytic_modifiers::an_analytic_call_without_over_refuses_null_handling_as_a_scalar_call_does :: SELECT LAG(1 IGNORE NULLS)
+ERROR: IGNORE NULLS and RESPECT NULLS are not supported on scalar functions [at 1:8]
+
+== analyze::aggregate_and_analytic_modifiers::an_analytic_call_without_over_refuses_distinct_by_its_kind :: SELECT LAG(DISTINCT 1)
+ERROR: Non-aggregate analytic function LAG cannot be called with DISTINCT [at 1:8]
+
+== analyze::aggregate_and_analytic_modifiers::an_analytic_call_without_over_refuses_argument_order_by_as_a_scalar_call_does :: SELECT LAG(1 ORDER BY 1)
+ERROR: ORDER BY in arguments is not supported on scalar functions [at 1:14]
+
 == analyze::analytic::ordering_windows_read_computed_select_aliases :: SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DESC LIMIT 2
 QueryStmt
   output_columns:
