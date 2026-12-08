@@ -16,7 +16,20 @@ pub(super) enum SortKey {
     Expr(r::Expr),
 }
 
-pub(super) fn classify_sort_key(expr: r::Expr, span: crate::Span) -> Result<SortKey> {
+/// Whether an ORDER BY integer literal names a select-list column by position.
+#[derive(Clone, Copy, Default)]
+pub(super) enum OrderByOrdinals {
+    #[default]
+    Allowed,
+    /// GQL sorts only by expressions.
+    RefusedInGql,
+}
+
+pub(super) fn classify_sort_key(
+    expr: r::Expr,
+    span: crate::Span,
+    ordinals: OrderByOrdinals,
+) -> Result<SortKey> {
     let ordinal = match &expr {
         r::Expr::Literal {
             has_explicit_type: true,
@@ -25,7 +38,15 @@ pub(super) fn classify_sort_key(expr: r::Expr, span: crate::Span) -> Result<Sort
         r::Expr::Literal {
             value: r::Value::Int64(n),
             ..
-        } => *n,
+        } => match ordinals {
+            OrderByOrdinals::Allowed => *n,
+            OrderByOrdinals::RefusedInGql => {
+                return Err(Error::invalid_clause_argument(
+                    Some(span),
+                    "ORDER BY ordinal is not allowed in GQL",
+                ));
+            }
+        },
         r::Expr::Literal { .. } => {
             return Err(Error::invalid_clause_argument(
                 Some(span),
@@ -96,9 +117,10 @@ impl Analyzer<'_> {
         order_by: &ast::OrderBy,
         scope: &Scope,
         select_columns: &SharedNames,
+        ordinals: OrderByOrdinals,
     ) -> Result<OrderByPlan> {
         let hints = self.resolve_hint(order_by.hint.as_ref())?;
-        let keys = self.resolve_order_by_keys(order_by, scope, select_columns)?;
+        let keys = self.resolve_order_by_keys(order_by, scope, select_columns, ordinals)?;
         self.finish_order_by(order_by, select_columns, keys, hints)
     }
 
@@ -107,12 +129,13 @@ impl Analyzer<'_> {
         order_by: &ast::OrderBy,
         scope: &Scope,
         select_columns: &SharedNames,
+        ordinals: OrderByOrdinals,
     ) -> Result<Vec<SortKey>> {
         let ob_scope = scope.with_select_aliases(select_columns);
         let mut keys = Vec::with_capacity(order_by.items.len());
         for item in &order_by.items {
             let expr = self.resolve_ordering_expr(&item.expr, &ob_scope)?;
-            keys.push(classify_sort_key(expr, item.expr.span())?);
+            keys.push(classify_sort_key(expr, item.expr.span(), ordinals)?);
         }
         Ok(keys)
     }

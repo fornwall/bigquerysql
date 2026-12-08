@@ -1,6 +1,6 @@
 use super::*;
 use crate::analyzer::{
-    ORDER_BY_PRODUCER, SortKey, classify_sort_key, null_order_mode, order_by_item,
+    ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, null_order_mode, order_by_item,
     reject_order_by_collate,
 };
 use crate::function::UserDefinedFunction;
@@ -121,7 +121,7 @@ impl Analyzer<'_> {
                     "GROUPING function not allowed in ORDER BY modifier of a multi-level aggregate.",
                 ));
             }
-            match classify_sort_key(expr, item.expr.span())? {
+            match classify_sort_key(expr, item.expr.span(), OrderByOrdinals::Allowed)? {
                 SortKey::Ordinal(_) => any_ordinal = true,
                 SortKey::Expr(expr) => resolved_order.push((item, expr, null_order)),
             }

@@ -10845,13 +10845,13 @@ graph_access_tracking.test :: select g1.new_name from\ngraph_table(aml\n  match 
 graph_array_of_array.test :: select * from graph_table(\n  aml\n  match ((a)-[e]->(b)){2}\n  columns (ARRAY_LENGTH([a, a]) AS x, ARRAY_LENGTH([e, e]) AS y)\n)\n :: {{+}}	failing	tree expected, we errored: got ERROR: Cannot construct array with element type ARRAY<GRAPH_NODE(aml)<age UINT32, balance UINT64, birthday DATE, ...>> because nested arrays are not supported [at 4:26] …
 graph_array_of_array.test :: select * from graph_table(\n  aml\n  match ((a)-[e]->(b)){2}\n  columns (ARRAY_LENGTH([a, a]) AS x, ARRAY_LENGTH([e, e]) AS y)\n)\n :: {{-}}	passing	
 graph_cheapest.test :: # All cheapest is not implemented yet\nselect * from graph_table(\n  aml\n  MATCH ALL CHEAPEST (a)\n  COLUMNS(1 as col)\n)\n	passing	
-graph_cheapest.test :: # COST is a GQL value subquery which itself defines costs\nGRAPH aml\nMATCH CHEAPEST 1 -[e cost VALUE {GRAPH aml MATCH ANY CHEAPEST -[e2 {accountId: 1} cost e2.amount]-> RETURN 1 as col}]->\nRETURN 1 as col\n	passing	
+graph_cheapest.test :: # COST is a GQL value subquery which itself defines costs\nGRAPH aml\nMATCH CHEAPEST 1 -[e cost VALUE {GRAPH aml MATCH ANY CHEAPEST -[e2 {accountId: 1} cost e2.amount]-> RETURN 1 as col}]->\nRETURN 1 as col\n	passing(override)	
 graph_cheapest.test :: # cheapest K with supertyped cost\nselect * from graph_table(\n  aml\n  MATCH CHEAPEST 4 (-[a COST cast(a.amount as uint32)]->{1,3})-[b]->(-[c COST cast(2 as int32) + cast(4 as int32)]->(d)-[e COST abs(cast(1 as int32))]->(f)){1,2}\n  COLUMNS(1 as col)\n)\n	passing(override)	
 graph_cheapest.test :: # cheapest with supertyped cost\nselect * from graph_table(\n  aml\n  MATCH ANY CHEAPEST (-[a COST 10 + a.amount]->{1,3})-[b]->(-[c COST 100.0]->(d)-[e COST NUMERIC '1']->(f)){1,2}\n  COLUMNS(1 as col)\n)\n	passing(override)	
 graph_cheapest.test :: GRAPH aml\nMATCH (n), -[e COST 1]-\nRETURN n.id as col\n	passing	
-graph_cheapest.test :: GRAPH aml\nMATCH CHEAPEST 3 -[e cost (select key from KeyValue limit 1) + 20]->{1,3}\nRETURN 1 as col\n	passing	
+graph_cheapest.test :: GRAPH aml\nMATCH CHEAPEST 3 -[e cost (select key from KeyValue limit 1) + 20]->{1,3}\nRETURN 1 as col\n	passing(override)	
 graph_cheapest.test :: GRAPH aml\nMATCH p = CHEAPEST 2 (a)(-[b cost b.amount + 1]->){1,5},\n      q = ANY SHORTEST -[e cost e.amount]->{1,4},\n      r = ANY CHEAPEST (((a)-[b2 cost 10]->{1,2}))(((c)-[d cost 1.4]->{1,2}))\nRETURN 1 as col\n	passing(override)	
-graph_cheapest.test :: GRAPH aml\nMATCH p = CHEAPEST 3 -[e cost (select sum(x) from unnest([1,2,3]) as x)]->{1,3}-(c)-[e2 cost 1.0]->\nRETURN path_length(p) as col\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$graph_table.col#31 AS col [INT64] ⏎ +-query= ⏎   +-GraphTableScan ⏎     +-column_list=[$graph_table.col#31] ⏎     +-property_graph=aml ⏎     +-…
+graph_cheapest.test :: GRAPH aml\nMATCH p = CHEAPEST 3 -[e cost (select sum(x) from unnest([1,2,3]) as x)]->{1,3}-(c)-[e2 cost 1.0]->\nRETURN path_length(p) as col\n	passing(override)	
 graph_cheapest.test :: select * from graph_table(\n  aml\n  LET c = 100\n  LET d = 1000\n  MATCH ANY CHEAPEST -[e COST e.amount + c]->{1,3}\n  RETURN 1 as col\n)\n	passing	
 graph_cheapest.test :: select * from graph_table(\n  aml\n  LET c = 100\n  MATCH ANY CHEAPEST -[e COST e.amount + c]->{0}\n  RETURN 1 as col\n)\n	passing	
 graph_cheapest.test :: select * from graph_table(\n  aml\n  MATCH (ANY CHEAPEST -[e COST e.amount]->{1,3})\n  COLUMNS(1 as col)\n)\n	passing	
@@ -11131,7 +11131,7 @@ graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  return SUM(n.id) as col1\n    GROUP BY ROLLUP(n.id)\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  return SUM(n.id) as col1\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  return n.id, COUNT(*) as count\n    GROUP BY ()\n) gt\n	failing	wrong error (message and position): got ERROR: Graph RETURN operator expression references n.id which is neither grouped nor aggregated [at 4:10] (want ERROR: GROUP BY () is not supported [at 5:14])
-graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  return n.id, COUNT(*) as count\n    GROUP BY 1\n) gt\n	failing	error expected, we resolved: got (resolved successfully) (want ERROR: GROUP BY ordinal is not allowed in RETURN [at 5:14])
+graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  return n.id, COUNT(*) as count\n    GROUP BY 1\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  return n.id, SUM(n.id) as col1\n    GROUP BY n.id\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  return n.name, n.id, SUM(n.id) as col1\n    GROUP BY n.id\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with 1 AS x, SUM(x) as col1\n    GROUP BY x\n  return *\n) gt\n	passing	
@@ -11139,7 +11139,7 @@ graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with SUM(n.id) as col1\n    GROUP BY ROLLUP(n.id)\n  return *\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with SUM(n.id) as col1\n  return *\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with n.id, COUNT(*) as count\n    GROUP BY ()\n  return *\n) gt\n	failing	wrong error (message and position): got ERROR: Graph WITH operator expression references n.id which is neither grouped nor aggregated [at 4:8] (want ERROR: GROUP BY () is not supported [at 5:14])
-graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with n.id, COUNT(*) as count\n    GROUP BY 1\n  return *\n) gt\n	failing	error expected, we resolved: got (resolved successfully) (want ERROR: GROUP BY ordinal is not allowed in WITH [at 5:14])
+graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with n.id, COUNT(*) as count\n    GROUP BY 1\n  return *\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with n.id, SUM(n.id) as col1\n    GROUP BY n.id\n  return *\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\n  match (n)\n  with n.name, n.id, SUM(n.id) as col1\n    GROUP BY n.id\n  return *\n) gt\n	passing	
 graph_gql_aggregation.test :: select gt.* from\ngraph_table(aml\nMATCH (p:Person)-[e]->(a:Account)\nRETURN *\nNEXT\n  MATCH (p:Person)-[e]->(a:Account)\n  RETURN distinct p.name as name, COUNT(DISTINCT p.id having max p.id+1) as distinct_ids, ARRAY_AGG(a.id)[OFFSET(0)] AS first_acc_id\n    GROUP BY name\n  NEXT\n  RETURN *\n) gt\n	passing(override)	
@@ -11540,7 +11540,7 @@ graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  OFFSET 10\n  RETURN p.name\n) gt\n :: {{+LIMIT_ALL}} :: #2	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$graph_table.name#2 AS name [STRING] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[$graph_table.name#2] ⏎     +-input_scan= ⏎       +-GraphT…
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  OFFSET 10\n  RETURN p.name\n) gt\n :: {{}}	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  OFFSET 10\n  RETURN p.name\n) gt\n :: {{}} :: #2	passing	
-graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY 1\n  RETURN p.name\n) gt\n	failing	wrong error message (position matches): got ERROR: ORDER BY does not support expressions of type GRAPH_NODE(aml)<age UINT32, birthday DATE, data BYTES, ...> [at 4:12] (want ERROR: ORDER BY ordinal is …
+graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY 1\n  RETURN p.name\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY AVG(p.age) DESC\n  RETURN p.name, p.age\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY LENGTH(p.name) * p.age DESC\n  RETURN p.name, p.age\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  ORDER BY LENGTH(p.name) * p.age DESC\n  RETURN p.name, p.age\n) gt\n :: #2	passing	
@@ -11555,7 +11555,7 @@ graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  OFFSET 10 LIMIT 20\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  OFFSET 10 LIMIT 20\n) gt\n :: #2	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  OFFSET 10\n) gt\n	passing	
-graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  ORDER BY 1\n) gt\n	failing	error expected, we resolved: got (resolved successfully) (want ERROR: ORDER BY ordinal is not allowed in GQL [at 5:12])
+graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  ORDER BY 1\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  ORDER BY p.name LIMIT 20 OFFSET 10\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  ORDER BY p.name OFFSET 10 LIMIT 20\n) gt\n	passing	
 graph_gql_order_by_and_page.test :: select gt.* from\ngraph_table(aml\n  MATCH (p:Person)\n  RETURN p.name\n  ORDER BY p.name OFFSET 10 LIMIT 20\n) gt\n :: #2	passing	
@@ -11991,12 +11991,12 @@ graph_path_search_prefix.test :: SELECT one FROM GRAPH_TABLE(\n  aml\n  MATCH AN
 graph_path_search_prefix.test :: SELECT one FROM GRAPH_TABLE(\n  aml\n  MATCH ANY SHORTEST -[b: Transfer]->{3, 4}->(\n                                                (\n                                                  -[: Transfer]->\n                                                  (-[: Transfer]->)\n                                                )\n                                                WHERE TRUE\n                                             ){2, 6} (:Account) -[: Transfer]->{3}\n  COLUMNS(1 AS one)\n  )\n	passing	
 graph_path_search_prefix.test :: SELECT\n  one\n  FROM\n    GRAPH_TABLE(\n      aml\n      MATCH\n        ANY (\n        n_1 IS Account\n        WHERE\n          EXISTS(\n            SELECT\n              @test_param_bool\n          )\n        )\n      COLUMNS(\n        1 as one\n      )\n    )\n	passing	
 graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match (ANY (x)-[y]->(z)){3}\n   RETURN 1 AS one\n )\n	passing	
-graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match ANY 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{ANY}}	passing	
-graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match ANY 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{ANY}} :: #2	failing	error expected, we resolved: got (resolved successfully) (want ERROR: Path search prefix with path count is not supported [at 3:14])
-graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match ANY @test_param_int64 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{ANY}}	passing	
-graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match SHORTEST 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{SHORTEST}}	passing	
-graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match SHORTEST 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{SHORTEST}} :: #2	failing	error expected, we resolved: got (resolved successfully) (want ERROR: Path search prefix with path count is not supported [at 3:19])
-graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match SHORTEST @test_param_int64 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{SHORTEST}}	passing	
+graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match ANY 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{ANY}}	passing(override)	
+graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match ANY 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{ANY}} :: #2	passing	
+graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match ANY @test_param_int64 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{ANY}}	passing(override)	
+graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match SHORTEST 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{SHORTEST}}	passing(override)	
+graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match SHORTEST 4 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{SHORTEST}} :: #2	passing	
+graph_path_search_prefix.test :: select * from graph_table(\n   aml\n   match SHORTEST @test_param_int64 (x)-[y]->{3}(z)\n   RETURN 1 AS one\n )\n :: {{SHORTEST}}	passing(override)	
 graph_path_search_prefix.test :: select * from graph_table(\n  aml\n  MATCH ANY ((a)-[b]->(c)){1, 3},\n        ANY ((a)-[y]->(z)){2, 3}\n  WHERE src.id = 1\n  COLUMNS (1 AS one)\n)\n	passing	
 graph_path_search_prefix.test :: select * from graph_table(\n  aml\n  MATCH ANY ((a)-[y]->(z)){2, 3},\n        ANY (d)->(a)-[b]->(c)\n  WHERE true\n  COLUMNS (1 AS one)\n)\n	passing	
 graph_path_search_prefix.test :: select * from graph_table(\n  aml\n  MATCH ANY (a)->(a)-[b]->(a)  -- No quantified term, ANY\n  MATCH ANY (d)->(a)-[b]->\n  MATCH (a:Account)-[y]->{2, 3}\n  RETURN 1 AS one\n)\n	passing	

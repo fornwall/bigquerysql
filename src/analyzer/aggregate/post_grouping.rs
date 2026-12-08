@@ -157,6 +157,7 @@ impl Analyzer<'_> {
         scope: &Scope,
         columns: &crate::analyzer::SharedNames,
         sources: Vec<r::Expr>,
+        ordinals: crate::analyzer::OrderByOrdinals,
     ) -> Result<crate::analyzer::order_by::OrderByPlan> {
         assert_eq!(sources.len(), columns.len());
         let mut distinct = Aggregation::new(
@@ -176,7 +177,7 @@ impl Analyzer<'_> {
             ..ExprContext::default()
         };
         let result = self.in_context(context, |analyzer| {
-            analyzer.resolve_order_by(order_by, scope, columns)
+            analyzer.resolve_order_by(order_by, scope, columns, ordinals)
         });
         self.aggregation = saved;
         result

@@ -175,7 +175,9 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Scope)> {
         let context = self.begin_analytic_in_pipe_clause(PIPE_ORDER_BY_CLAUSE);
         let names = Rc::clone(&scope.columns);
-        let plan = self.in_context(context, |a| a.resolve_order_by(order_by, &scope, &names))?;
+        let plan = self.in_context(context, |a| {
+            a.resolve_order_by(order_by, &scope, &names, super::OrderByOrdinals::Allowed)
+        })?;
         let column_list = scan.column_list().to_vec();
         let scan = self.finish_analytic(scan)?;
         Ok((wrap_in_order_by(scan, plan, column_list), scope))

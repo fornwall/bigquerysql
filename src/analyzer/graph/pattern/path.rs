@@ -57,11 +57,13 @@ impl Analyzer<'_> {
         let Some(prefix) = prefix else {
             return Ok(None);
         };
-        let path_count = prefix
-            .count
-            .as_ref()
-            .map(|count| self.resolve_graph_search_prefix_count(&count.count, count.span))
-            .transpose()?;
+        // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are refused at the count.
+        if let Some(count) = &prefix.count {
+            return Err(Error::feature_not_enabled(
+                Some(count.count.span()),
+                "Path search prefix with path count is not supported",
+            ));
+        }
         let prefix_type = match prefix.kind {
             ast::GraphPathSearchPrefixKind::Any => r::GraphPathSearchPrefixType::Any,
             ast::GraphPathSearchPrefixKind::Shortest => r::GraphPathSearchPrefixType::Shortest,
@@ -82,35 +84,8 @@ impl Analyzer<'_> {
         };
         Ok(Some(r::GraphPathSearchPrefix {
             prefix_type,
-            path_count,
+            path_count: None,
         }))
-    }
-
-    fn resolve_graph_search_prefix_count(
-        &mut self,
-        count: &ast::Expr,
-        span: crate::error::Span,
-    ) -> Result<r::Expr> {
-        let resolved = self.resolve_expr(count, &crate::analyzer::Scope::empty())?;
-        if !super::super::is_int64_literal_or_parameter(&resolved) {
-            return Err(Error::invalid_clause_argument(
-                Some(count.span()),
-                "graph search prefix k expects an integer literal or parameter",
-            ));
-        }
-        if matches!(
-            resolved,
-            r::Expr::Literal {
-                value: r::Value::Int64(value),
-                ..
-            } if value < 0
-        ) {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "Value of search prefix path count must be a non-negative integer",
-            ));
-        }
-        Ok(resolved)
     }
 }
 

@@ -5,8 +5,8 @@ use crate::error::Result;
 use crate::resolved as r;
 
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, LimitOperandClause, NameList, SharedNames, types,
-    wrap_in_order_by,
+    AnalyticContext, Analyzer, ExprContext, LimitOperandClause, NameList, OrderByOrdinals,
+    SharedNames, types, wrap_in_order_by,
 };
 use super::operator::WorkingTable;
 
@@ -39,7 +39,12 @@ impl Analyzer<'_> {
             ..ExprContext::default()
         };
         let plan = self.in_graph_context(context, |analyzer| {
-            analyzer.resolve_order_by(order_by, &scope, &select_names)
+            analyzer.resolve_order_by(
+                order_by,
+                &scope,
+                &select_names,
+                OrderByOrdinals::RefusedInGql,
+            )
         })?;
         let column_list = input
             .names

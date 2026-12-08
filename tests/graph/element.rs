@@ -677,37 +677,21 @@ fn path_modes_and_uncounted_search_prefixes_reach_the_resolved_path() {
 }
 
 #[test]
-fn counted_search_prefixes_reach_the_resolved_path_with_their_counts() {
-    for (sql, expected_type, expected_count) in [
-        (
-            "GRAPH g MATCH ANY 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",
-            r::GraphPathSearchPrefixType::Any,
-            2,
-        ),
-        (
-            "GRAPH g MATCH SHORTEST 3 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",
-            r::GraphPathSearchPrefixType::Shortest,
-            3,
-        ),
-        (
-            "GRAPH g MATCH CHEAPEST 4 (a:Person)-[e:Knows COST 1]->(b:Person) RETURN 1 AS x",
-            r::GraphPathSearchPrefixType::Cheapest,
-            4,
-        ),
+fn a_search_prefix_path_count_is_refused_at_the_count() {
+    // Measured over sq_scratch.g4, whose name is one byte longer than `g`: `MATCH ANY 2`,
+    // `MATCH SHORTEST 2` and `MATCH CHEAPEST 4 ... COST 1.0` answer the sentence at the count
+    // (bigquerytest-503519, dry runs, 2026-12-08).
+    for sql in [
+        "GRAPH g MATCH ANY 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",
+        "GRAPH g MATCH SHORTEST 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",
+        "GRAPH g MATCH CHEAPEST 4 (a:Person)-[e:Knows COST 1]->(b:Person) RETURN 1 AS x",
     ] {
-        let statement = analyzed(sql);
-        let search = path(&statement)
-            .search_prefix
-            .as_ref()
-            .expect("the selective prefix resolves");
-        assert_eq!(search.prefix_type, expected_type, "{sql}");
-        assert!(matches!(
-            search.path_count,
-            Some(r::Expr::Literal {
-                value: r::Value::Int64(value),
-                ..
-            }) if value == expected_count
-        ));
+        let at = sql.find(|c: char| c.is_ascii_digit()).expect("a count") + 1;
+        assert_eq!(
+            rejected(sql).upstream_string(),
+            format!("ERROR: Path search prefix with path count is not supported [at 1:{at}]"),
+            "{sql}"
+        );
     }
 }
 

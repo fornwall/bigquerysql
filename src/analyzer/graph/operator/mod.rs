@@ -289,6 +289,7 @@ impl Analyzer<'_> {
                         producer: projection.distinct_producer(),
                     }),
                 order_by,
+                ordinals: crate::analyzer::OrderByOrdinals::RefusedInGql,
                 ..super::super::select::SelectTail::default()
             },
             scope,

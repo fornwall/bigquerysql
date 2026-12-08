@@ -412,6 +412,17 @@ impl Analyzer<'_> {
                         "GROUP BY ordinal not allowed in pipe AGGREGATE",
                     ));
                 };
+                let gql_operator = match self.aggregation.as_ref().map(|agg| agg.output) {
+                    Some(super::AggregationOutput::GraphReturn) => Some("RETURN"),
+                    Some(super::AggregationOutput::GraphWith) => Some("WITH"),
+                    _ => None,
+                };
+                if let Some(operator) = gql_operator {
+                    return Err(Error::invalid_clause_argument(
+                        Some(at),
+                        format!("GROUP BY ordinal is not allowed in {operator}"),
+                    ));
+                }
                 let ordinal = *ordinal;
                 let Some(index) = usize::try_from(ordinal)
                     .ok()

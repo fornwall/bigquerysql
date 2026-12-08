@@ -209,7 +209,12 @@ impl Analyzer<'_> {
                 ..ExprContext::default()
             };
             let keys = self.in_context(context, |analyzer| {
-                analyzer.resolve_order_by_keys(order_by, scope, &scope.columns)
+                analyzer.resolve_order_by_keys(
+                    order_by,
+                    scope,
+                    &scope.columns,
+                    super::OrderByOrdinals::Allowed,
+                )
             })?;
             scan = self.finish_analytic(scan)?;
             let mut plan = self.finish_order_by(order_by, &scope.columns, keys, Vec::new())?;

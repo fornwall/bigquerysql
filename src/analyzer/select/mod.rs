@@ -4,9 +4,9 @@ pub(super) mod star;
 
 use super::privacy::{PrivacyOptions, reject_privacy_query_without_grouping};
 use super::{
-    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn, Scope,
-    SharedNames, StarDomain, StarReplacements, is_internal_alias, pipe, project_scan, types,
-    wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_sorted_project,
+    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn,
+    OrderByOrdinals, Scope, SharedNames, StarDomain, StarReplacements, is_internal_alias, pipe,
+    project_scan, types, wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_sorted_project,
 };
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -364,6 +364,7 @@ pub(super) struct SelectTail<'a> {
     pub(super) having: Option<&'a ast::Having>,
     pub(super) qualify: Option<&'a ast::Qualify>,
     pub(super) order_by: Option<&'a ast::OrderBy>,
+    pub(super) ordinals: OrderByOrdinals,
 }
 
 #[derive(Clone, Copy)]
@@ -660,6 +661,7 @@ impl Analyzer<'_> {
                 having: select.having.as_ref(),
                 qualify: select.qualify.as_ref(),
                 order_by,
+                ..SelectTail::default()
             },
             &input.scope,
         )?;
@@ -1180,6 +1182,7 @@ impl Analyzer<'_> {
             having,
             qualify,
             order_by,
+            ordinals,
         } = tail;
         let distinct = distinct_form.is_some();
         let resolved_item_count = resolved_items.len() + kept_input_columns.len();
@@ -1243,7 +1246,7 @@ impl Analyzer<'_> {
                         ..ExprContext::default()
                     };
                     analyzer.disable_named_windows("ORDER BY clause");
-                    let plan = analyzer.in_context(context, |a| a.resolve_order_by(ob, scope, &select_columns))?;
+                    let plan = analyzer.in_context(context, |a| a.resolve_order_by(ob, scope, &select_columns, ordinals))?;
                     if !aggregating && analyzer.aggregates() {
                         return Err(Error::invalid_clause(
                             Some(ob.span),
@@ -1313,6 +1316,7 @@ impl Analyzer<'_> {
                         scope,
                         &select_columns,
                         distinct_sources,
+                        ordinals,
                     )
                 })
                 .transpose()?
