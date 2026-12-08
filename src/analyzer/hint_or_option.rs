@@ -193,10 +193,7 @@ impl Analyzer<'_> {
         let declared = kind
             .site()
             .and_then(|site| ddl_option::lookup(site, &name.name));
-        if matches!(kind, HintOrOption::Option(Some(_)))
-            && declared.is_none()
-            && kind.site() != Some(OptionSite::ExternalTable)
-        {
+        if matches!(kind, HintOrOption::Option(Some(_))) && declared.is_none() {
             return Err(Error::invalid_clause_argument(
                 Some(name.span),
                 unknown_option_message(name),

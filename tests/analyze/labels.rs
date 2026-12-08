@@ -227,6 +227,11 @@ fn label_keys_and_values_are_short_lowercase_words() {
 fn labels_answer_after_option_values_and_field_names_and_before_clustering() {
     assert_service_replies(&[
         (
+            "CREATE EXTERNAL TABLE zz_lpe (a INT64) OPTIONS(format='CSV', \
+             uris=['gs://sq-nope/x.csv'], labels=[('A','b')])",
+            "Unknown option: labels at [1:91]",
+        ),
+        (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], default_rounding_mode='x')",
             "'x' is not a valid value; failed to set 'default_rounding_mode' in table OPTIONS",
         ),
@@ -373,12 +378,6 @@ fn some_rules_bigquery_orders_before_labels_are_not_modelled() {
             UPPER_KEY,
             "BigQuery tables for Apache Iceberg requires one connection specified by WITH \
              CONNECTION clause.",
-        ),
-        (
-            "CREATE EXTERNAL TABLE zz_lpe (a INT64) OPTIONS(format='CSV', \
-             uris=['gs://sq-nope/x.csv'], labels=[('A','b')])",
-            ACCEPTED_OUTRIGHT,
-            "Unknown option: labels at [1:102]",
         ),
     ]);
 }

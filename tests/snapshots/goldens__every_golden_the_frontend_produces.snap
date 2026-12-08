@@ -18524,6 +18524,18 @@ CreateExternalTableStmt
   name_path: et
   create_mode: CREATE_IF_NOT_EXISTS
 
+== analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know :: CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], labels=b'x')
+ERROR: Unknown option: labels [at 1:87]
+
+== analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know :: CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], json_options=b'x')
+ERROR: Unknown option: json_options [at 1:87]
+
+== analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know :: CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], kms_key_name=b'x')
+ERROR: Unknown option: kms_key_name [at 1:87]
+
+== analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know :: CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], partition_expiration_days=b'x')
+ERROR: Unknown option: partition_expiration_days [at 1:87]
+
 == analyze::create_model::create_model_resolves_its_query_input_output_and_aliased_queries :: CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS label, 2 AS f
 CreateModelStmt
   name_path: m

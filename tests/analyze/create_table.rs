@@ -234,8 +234,8 @@ fn an_external_table_accepts_the_default_connection() {
 }
 
 #[test]
-fn an_external_table_keeps_unmodelled_options_for_execution() {
-    for option in ["no_such_option", "skip_leading_rows"] {
+fn an_external_table_keeps_its_options_for_execution() {
+    for option in ["skip_leading_rows", "SKIP_LEADING_ROWS"] {
         let Statement::CreateExternalTable(create) =
             analyzed(&format!("CREATE EXTERNAL TABLE et OPTIONS({option}=5)"))
         else {

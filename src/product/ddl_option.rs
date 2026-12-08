@@ -654,18 +654,193 @@ ddl_options! {
             expected type BOOL at [1:86]";
     }
     ExternalTable {
+        allow_jagged_rows: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], allow_jagged_rows=b'x')"
+            -> "Option allow_jagged_rows value has type BYTES which cannot be coerced to expected \
+            type BOOL at [1:105]";
+        allow_quoted_newlines: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], allow_quoted_newlines=b'x')"
+            -> "Option allow_quoted_newlines value has type BYTES which cannot be coerced to \
+            expected type BOOL at [1:109]";
+        bigtable_options: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], bigtable_options=b'x')"
+            -> "Option bigtable_options value has type BYTES which cannot be coerced to expected \
+            type STRING at [1:104]";
+        column_name_character_map: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], column_name_character_map=b'x')"
+            -> "Option column_name_character_map value has type BYTES which cannot be coerced to \
+            expected type STRING at [1:113]";
         compression: String =>
             "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(compression=1)"
             -> "Option compression value has type INT64 which cannot be coerced to expected type STRING at [1:75]";
+        date_format: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], date_format=b'x')"
+            -> "Option date_format value has type BYTES which cannot be coerced to expected type \
+            STRING at [1:99]";
+        datetime_format: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], datetime_format=b'x')"
+            -> "Option datetime_format value has type BYTES which cannot be coerced to expected \
+            type STRING at [1:103]";
+        decimal_target_types: StringArray =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], decimal_target_types=b'x')"
+            -> "Option decimal_target_types value has type BYTES which cannot be coerced to \
+            expected type ARRAY<STRING> at [1:108]";
+        description: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], description=b'x')"
+            -> "Option description value has type BYTES which cannot be coerced to expected type \
+            STRING at [1:99]";
+        enable_list_inference: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], enable_list_inference=b'x')"
+            -> "Option enable_list_inference value has type BYTES which cannot be coerced to \
+            expected type BOOL at [1:109]";
+        enable_logical_types: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], enable_logical_types=b'x')"
+            -> "Option enable_logical_types value has type BYTES which cannot be coerced to \
+            expected type BOOL at [1:108]";
+        encoding: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], encoding=b'x')"
+            -> "Option encoding value has type BYTES which cannot be coerced to expected type \
+            STRING at [1:96]";
+        enum_as_string: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], enum_as_string=b'x')"
+            -> "Option enum_as_string value has type BYTES which cannot be coerced to expected \
+            type BOOL at [1:102]";
+        expiration_timestamp: Timestamp =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], expiration_timestamp=b'x')"
+            -> "Option expiration_timestamp value has type BYTES which cannot be coerced to \
+            expected type TIMESTAMP at [1:108]";
+        field_delimiter: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], field_delimiter=b'x')"
+            -> "Option field_delimiter value has type BYTES which cannot be coerced to expected \
+            type STRING at [1:103]";
+        file_set_spec_type: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], file_set_spec_type=b'x')"
+            -> "Option file_set_spec_type value has type BYTES which cannot be coerced to \
+            expected type STRING at [1:106]";
         format: String =>
             "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(format=1)"
             -> "Option format value has type INT64 which cannot be coerced to expected type STRING at [1:70]";
+        hive_partition_uri_prefix: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], hive_partition_uri_prefix=b'x')"
+            -> "Option hive_partition_uri_prefix value has type BYTES which cannot be coerced to \
+            expected type STRING at [1:113]";
         ignore_unknown_values: Bool =>
             "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(ignore_unknown_values=1)"
             -> "Option ignore_unknown_values value has type INT64 which cannot be coerced to expected type BOOL at [1:85]";
+        json_extension: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], json_extension=b'x')"
+            -> "Option json_extension value has type BYTES which cannot be coerced to expected \
+            type STRING at [1:102]";
         max_bad_records: Int64 =>
             "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(max_bad_records='five')"
             -> "Option max_bad_records value has type STRING which cannot be coerced to expected type INT64 at [1:79]";
+        max_staleness: Interval =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], max_staleness=b'x')"
+            -> "Option max_staleness value has type BYTES which cannot be coerced to expected \
+            type INTERVAL at [1:101]";
+        metadata_cache_mode: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], metadata_cache_mode=b'x')"
+            -> "Option metadata_cache_mode value has type BYTES which cannot be coerced to \
+            expected type STRING at [1:107]";
+        null_marker: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], null_marker=b'x')"
+            -> "Option null_marker value has type BYTES which cannot be coerced to expected type \
+            STRING at [1:99]";
+        null_markers: StringArray =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], null_markers=b'x')"
+            -> "Option null_markers value has type BYTES which cannot be coerced to expected type \
+            ARRAY<STRING> at [1:100]";
+        object_metadata: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], object_metadata=b'x')"
+            -> "Option object_metadata value has type BYTES which cannot be coerced to expected \
+            type STRING at [1:103]";
+        preserve_ascii_control_characters: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], preserve_ascii_control_characters=b'x')"
+            -> "Option preserve_ascii_control_characters value has type BYTES which cannot be \
+            coerced to expected type BOOL at [1:121]";
+        projection_fields: StringArray =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], projection_fields=b'x')"
+            -> "Option projection_fields value has type BYTES which cannot be coerced to expected \
+            type ARRAY<STRING> at [1:105]";
+        quote: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], quote=b'x')"
+            -> "Option quote value has type BYTES which cannot be coerced to expected type STRING \
+            at [1:93]";
+        reference_file_schema_uri: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], reference_file_schema_uri=b'x')"
+            -> "Option reference_file_schema_uri value has type BYTES which cannot be coerced to \
+            expected type STRING at [1:113]";
+        require_hive_partition_filter: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], require_hive_partition_filter=b'x')"
+            -> "Option require_hive_partition_filter value has type BYTES which cannot be coerced \
+            to expected type BOOL at [1:117]";
+        require_partition_filter: Bool =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], require_partition_filter=b'x')"
+            -> "Option require_partition_filter value has type BYTES which cannot be coerced to \
+            expected type BOOL at [1:112]";
+        sheet_range: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], sheet_range=b'x')"
+            -> "Option sheet_range value has type BYTES which cannot be coerced to expected type \
+            STRING at [1:99]";
+        skip_leading_rows: Int64 =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], skip_leading_rows=b'x')"
+            -> "Option skip_leading_rows value has type BYTES which cannot be coerced to expected \
+            type INT64 at [1:105]";
+        source_column_match: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], source_column_match=b'x')"
+            -> "Option source_column_match value has type BYTES which cannot be coerced to \
+            expected type STRING at [1:107]";
+        tags: StringPairArray =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], tags=b'x')"
+            -> "Option tags value has type BYTES which cannot be coerced to expected type \
+            ARRAY<STRUCT<STRING, STRING>> at [1:92]";
+        time_format: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], time_format=b'x')"
+            -> "Option time_format value has type BYTES which cannot be coerced to expected type \
+            STRING at [1:99]";
+        time_zone: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], time_zone=b'x')"
+            -> "Option time_zone value has type BYTES which cannot be coerced to expected type \
+            STRING at [1:97]";
+        timestamp_format: String =>
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
+            uris=['gs://b/x.csv'], timestamp_format=b'x')"
+            -> "Option timestamp_format value has type BYTES which cannot be coerced to expected \
+            type STRING at [1:104]";
         uris: StringArray =>
             "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(uris=1)"
             -> "Option uris value has type INT64 which cannot be coerced to expected type ARRAY<STRING> at [1:68]";
