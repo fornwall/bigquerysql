@@ -1,6 +1,5 @@
 use super::Parser;
 use crate::ast::*;
-use crate::ast::{BreakKeyword, ContinueKeyword};
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{KeywordId, kw};
 use crate::lexer::token::TokenKind;

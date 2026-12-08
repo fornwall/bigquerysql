@@ -73,11 +73,12 @@ impl Parser<'_> {
                     ParenLookback::OpensQuery
                 }
             }
-            Some(ColumnMatchMode::Corresponding) => ParenLookback::OpensQuery,
             Some(ColumnMatchMode::ByName) => ParenLookback::ForcesPlain,
-            Some(ColumnMatchMode::CorrespondingBy | ColumnMatchMode::ByNameOn) => {
-                ParenLookback::OpensQuery
-            }
+            Some(
+                ColumnMatchMode::Corresponding
+                | ColumnMatchMode::CorrespondingBy
+                | ColumnMatchMode::ByNameOn,
+            ) => ParenLookback::OpensQuery,
         }
     }
 

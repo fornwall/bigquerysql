@@ -388,8 +388,7 @@ impl Parser<'_> {
         let mut dynamic_label: Option<GraphDynamicLabel> = None;
         let mut dynamic_properties: Option<GraphDynamicProperties> = None;
         while self.at_unreserved(kw!("dynamic")) {
-            let dynamic = self.span();
-            self.bump();
+            let dynamic = self.bump();
             let is_label = if self.eat_unreserved(kw!("label")) {
                 true
             } else if self.eat_unreserved(kw!("properties")) {

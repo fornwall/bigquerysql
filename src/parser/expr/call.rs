@@ -138,9 +138,7 @@ impl Parser<'_> {
             let mut first = true;
             self.comma_separated_until_naming_closer(&TokenKind::RParen, |p| {
                 if std::mem::take(&mut first) && p.at_token(&TokenKind::Star) {
-                    let span = p.span();
-                    p.bump();
-                    return Ok(Expr::Star { span });
+                    return Ok(Expr::Star { span: p.bump() });
                 }
                 p.parse_call_argument()
             })?

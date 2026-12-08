@@ -288,7 +288,6 @@ impl Parser<'_> {
         chain.items.push(JoinItem::Operand(right));
         chain.unmatched = 0;
         chain.contains_comma = true;
-        chain.rewrite_needed = false;
         chain.deferred = None;
         Ok(())
     }
