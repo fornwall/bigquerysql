@@ -20086,6 +20086,12 @@ QueryStmt
 == analyze::operator::a_literal_null_operand_is_rejected_at_the_operand_it_was_written_at :: SELECT -NULL
 ERROR: Operands of - cannot be literal NULL [at 1:9]
 
+== analyze::operator::an_empty_array_coerced_to_json_is_described_as_a_literal_in_the_equality_refusal :: SELECT [] = JSON '1'
+ERROR: Equality is not defined for arguments of type literal JSON [at 1:8]
+
+== analyze::operator::an_empty_array_coerced_to_json_is_described_as_a_literal_in_the_grouping_refusal :: SELECT [] IS DISTINCT FROM JSON '1'
+ERROR: Grouping is not defined for arguments of type literal JSON [at 1:8]
+
 == analyze::expr_subquery_and_constructor::struct_supertype_is_fieldwise_and_keeps_only_dominant_names :: SELECT STRUCT(1 AS a) = STRUCT(1.5 AS b)
 QueryStmt
   output_columns:

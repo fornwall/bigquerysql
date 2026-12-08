@@ -6,6 +6,7 @@ use crate::types::Type;
 
 use super::encryption::{KEYSET_KEY_TYPES, RAW_KEY_TYPES, check_key_type};
 use super::matcher::input_argument_type;
+use super::message::argument_debug_string;
 use std::fmt::Write as _;
 
 fn date_part_literal(e: &r::Expr) -> Option<crate::types::DateTimestampPart> {
@@ -137,7 +138,7 @@ fn unsupported_argument(label: &str, bad: &r::Expr, span: Span) -> Error {
         Some(span),
         format!(
             "{label} is not defined for arguments of type {}",
-            input_argument_debug_string(bad)
+            argument_debug_string(bad)
         ),
     )
 }
@@ -309,7 +310,7 @@ fn array_concat(args: &[r::Expr], span: Span) -> Result<()> {
         Some(span),
         format!(
             "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type but was {}",
-            super::message::argument_debug_string(bad)
+            argument_debug_string(bad)
         ),
     ))
 }
@@ -357,14 +358,6 @@ fn array_is_distinct(args: &[r::Expr], span: Span) -> Result<()> {
             arg.ty().short_type_name()
         ),
     ))
-}
-
-fn input_argument_debug_string(arg: &r::Expr) -> String {
-    if types::is_untyped_empty_array(arg) {
-        "empty array".to_string()
-    } else {
-        arg.ty().debug_string()
-    }
 }
 
 fn date_part_check(
