@@ -113,23 +113,20 @@ fn type_change_allowed(from: &Type, to: &Type) -> bool {
     if from.equals(to) || allowed_scalar_widening(from, to) {
         return true;
     }
-    if let (Type::Struct(from_fields), Type::Struct(to_fields)) = (from, to)
-        && from_fields.len() == to_fields.len()
+    let (Type::Struct(from_fields), Type::Struct(to_fields)) = (from, to) else {
+        return false;
+    };
+    from_fields.len() == to_fields.len()
         && from_fields.iter().zip(to_fields.iter()).all(|(from, to)| {
             from.name
                 .as_deref()
                 .unwrap_or("")
                 .eq_ignore_ascii_case(to.name.as_deref().unwrap_or(""))
         })
-    {
-        for (from_field, to_field) in from_fields.iter().zip(to_fields.iter()) {
-            if !type_change_allowed(&from_field.ty, &to_field.ty) {
-                return false;
-            }
-        }
-        return true;
-    }
-    false
+        && from_fields
+            .iter()
+            .zip(to_fields.iter())
+            .all(|(from, to)| type_change_allowed(&from.ty, &to.ty))
 }
 
 fn allowed_scalar_widening(from: &Type, to: &Type) -> bool {
