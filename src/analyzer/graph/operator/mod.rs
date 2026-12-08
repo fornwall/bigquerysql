@@ -70,9 +70,10 @@ impl<'a> GraphProjection<'a> {
     }
 }
 
-/// The name of a graph `SET`, `REMOVE` or `DELETE`, which nothing may follow in its linear query.
-fn terminal_update_name(op: &ast::GqlOperator) -> Option<&'static str> {
+/// The name of a graph DML operator; BigQuery refuses them all.
+fn graph_dml_name(op: &ast::GqlOperator) -> Option<&'static str> {
     match op {
+        ast::GqlOperator::Insert(_) => Some("INSERT"),
         ast::GqlOperator::Set(_) => Some("SET"),
         ast::GqlOperator::Remove(_) => Some("REMOVE"),
         ast::GqlOperator::Delete(_) => Some("DELETE"),
@@ -87,9 +88,13 @@ fn terminal_update_name(op: &ast::GqlOperator) -> Option<&'static str> {
         | ast::GqlOperator::Sample(_)
         | ast::GqlOperator::NamedCall(_)
         | ast::GqlOperator::InlineSubqueryCall(_)
-        | ast::GqlOperator::SetOperation(_)
-        | ast::GqlOperator::Insert(_) => None,
+        | ast::GqlOperator::SetOperation(_) => None,
     }
+}
+
+/// The name of a graph `SET`, `REMOVE` or `DELETE`, which nothing may follow in its linear query.
+fn terminal_update_name(op: &ast::GqlOperator) -> Option<&'static str> {
+    graph_dml_name(op).filter(|_| !matches!(op, ast::GqlOperator::Insert(_)))
 }
 
 /// BigQuery refuses an operator that follows a `SET`, `REMOVE` or `DELETE` before it resolves
@@ -113,12 +118,23 @@ fn refuse_an_operator_after_a_terminal_update(ops: &ast::GqlOperatorList) -> Res
     Ok(())
 }
 
+/// The refusals a linear query owes before any of its operators resolves. One call keeps the
+/// recursive operator-list frame to a single error temporary at opt-level 0.
+fn refuse_misordered_operators(ops: &ast::GqlOperatorList) -> Result<()> {
+    if ops.ops.is_empty() {
+        return Err(Error::unsupported("empty GQL operator list"));
+    }
+    refuse_an_operator_after_a_terminal_update(ops)?;
+    refuse_order_by_limit_offset(&ops.ops)
+}
+
 /// BigQuery's graph DML operators are all off; each is refused in its turn, after the
 /// operators before it resolve.
-fn refuse_graph_dml(span: crate::Span, name: &str) -> Error {
+fn refuse_graph_dml(op: &ast::GqlOperator) -> Error {
+    let name = graph_dml_name(op).expect("only a graph DML operator is refused as one");
     Error::analysis_of(
         AnalysisKind::FeatureNotEnabled,
-        Some(span),
+        Some(op.span()),
         format!("Graph {name} is not supported"),
     )
 }
@@ -163,11 +179,7 @@ impl Analyzer<'_> {
         ops: &ast::GqlOperatorList,
         mut input: WorkingTable,
     ) -> Result<WorkingTable> {
-        if ops.ops.is_empty() {
-            return Err(Error::unsupported("empty GQL operator list"));
-        }
-        refuse_an_operator_after_a_terminal_update(ops)?;
-        refuse_order_by_limit_offset(&ops.ops)?;
+        refuse_misordered_operators(ops)?;
 
         let mut scan_list = Vec::with_capacity(ops.ops.len());
         for op in &ops.ops {
@@ -234,10 +246,11 @@ impl Analyzer<'_> {
             ast::GqlOperator::SetOperation(set_op) => {
                 self.resolve_graph_set_operation(property_graph, set_op, input)
             }
-            ast::GqlOperator::Insert(insert) => Err(refuse_graph_dml(insert.span, "INSERT")),
-            ast::GqlOperator::Set(set) => Err(refuse_graph_dml(set.span, "SET")),
-            ast::GqlOperator::Remove(remove) => Err(refuse_graph_dml(remove.span, "REMOVE")),
-            ast::GqlOperator::Delete(delete) => Err(refuse_graph_dml(delete.span, "DELETE")),
+            // One arm keeps this recursive frame to a single error temporary at opt-level 0.
+            ast::GqlOperator::Insert(_)
+            | ast::GqlOperator::Set(_)
+            | ast::GqlOperator::Remove(_)
+            | ast::GqlOperator::Delete(_) => Err(refuse_graph_dml(op)),
         }
     }
 
