@@ -53,6 +53,12 @@ ERROR: GROUP BY ordinal is not allowed in WITH [at 1:58]
 == analyze::property_graph::a_path_count_is_refused_after_the_path_resolves :: GRAPH graph_properties MATCH ANY 2 (a)-[e]->{1,3}(b) RETURN nope AS x
 ERROR: Path search prefix with path count is not supported [at 1:34]
 
+== analyze::property_graph::an_unknown_label_names_itself_and_the_graph :: GRAPH graph_properties MATCH (a:Nope) RETURN 1 AS x
+ERROR: Label Nope not found in property graph graph_properties [at 1:33]
+
+== analyze::property_graph::an_unknown_label_in_a_disjunction_names_itself :: GRAPH graph_properties MATCH (a:Person|Nope) RETURN 1 AS x
+ERROR: Label Nope not found in property graph graph_properties [at 1:40]
+
 == analyze::property_graph::with_can_compute_grouping_for_a_grouped_property :: GRAPH graph_properties MATCH(n) WITH n.id AS id, GROUPING(n.id) AS grouped GROUP BY n.id RETURN id,grouped
 QueryStmt
   output_columns:

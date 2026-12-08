@@ -453,7 +453,7 @@ fn label_kind_and_property_errors_precede_operator_resolution() {
     for (sql, expected) in [
         (
             "GRAPH g MATCH (n:UnknownLabel) RETURN 1 AS x",
-            "ERROR: Label 'UnknownLabel' not found. [at 1:18]",
+            "ERROR: Label UnknownLabel not found in property graph g [at 1:18]",
         ),
         (
             "GRAPH g MATCH (n:Knows) RETURN 1 AS x",
@@ -1248,10 +1248,6 @@ impl PropertyGraph for WithoutPropertyDeclarations {
 
     fn property_declarations(&self) -> &[Arc<InstalledGraphPropertyDeclaration>] {
         &[]
-    }
-
-    fn label_not_found(&self, name: &str) -> String {
-        self.0.label_not_found(name)
     }
 }
 

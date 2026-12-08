@@ -107,10 +107,6 @@ impl PropertyGraph for HostPropertyGraph {
     fn property_declarations(&self) -> &[Arc<InstalledGraphPropertyDeclaration>] {
         &[]
     }
-
-    fn label_not_found(&self, name: &str) -> String {
-        format!("no label {name}")
-    }
 }
 
 #[derive(Debug)]

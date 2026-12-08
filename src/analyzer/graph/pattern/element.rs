@@ -316,7 +316,7 @@ fn resolve_label_expr_inner(
             let Some(label) = graph.find_label(name) else {
                 return Err(Error::invalid_clause(
                     Some(ast_label.span),
-                    graph.label_not_found(name),
+                    format!("Label {name} not found in property graph {}", graph.name()),
                 ));
             };
             if !label_applies_to_kind(graph, &label, kind) {

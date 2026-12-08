@@ -46,10 +46,6 @@ pub trait PropertyGraph: fmt::Debug + Send + Sync {
         find_named(self.labels(), name, |label| label.name()).cloned()
     }
 
-    /// The error message analysis reports when a label expression names a label the graph
-    /// does not have.
-    fn label_not_found(&self, name: &str) -> String;
-
     /// The property declaration with this name.
     fn find_property_declaration(
         &self,
@@ -690,10 +686,6 @@ impl PropertyGraph for SimplePropertyGraph {
 
     fn property_declarations(&self) -> &[Arc<InstalledGraphPropertyDeclaration>] {
         &self.property_declarations
-    }
-
-    fn label_not_found(&self, name: &str) -> String {
-        format!("Label '{name}' not found.")
     }
 }
 

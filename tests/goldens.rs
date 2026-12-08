@@ -45,6 +45,8 @@ const CASES: &[(&str, Render, &str)] = &[
     ("analyze::property_graph::return_group_by_refuses_an_ordinal_before_its_range", Render::PositionedRejection, "GRAPH graph_properties MATCH (a) RETURN a.id AS x GROUP BY 0"),
     ("analyze::property_graph::with_group_by_refuses_an_ordinal", Render::PositionedRejection, "GRAPH graph_properties MATCH (a) WITH a.id AS x GROUP BY 1 RETURN x"),
     ("analyze::property_graph::a_path_count_is_refused_after_the_path_resolves", Render::PositionedRejection, "GRAPH graph_properties MATCH ANY 2 (a)-[e]->{1,3}(b) RETURN nope AS x"),
+    ("analyze::property_graph::an_unknown_label_names_itself_and_the_graph", Render::PositionedRejection, "GRAPH graph_properties MATCH (a:Nope) RETURN 1 AS x"),
+    ("analyze::property_graph::an_unknown_label_in_a_disjunction_names_itself", Render::PositionedRejection, "GRAPH graph_properties MATCH (a:Person|Nope) RETURN 1 AS x"),
     ("analyze::property_graph::with_can_compute_grouping_for_a_grouped_property", Render::ResolvedTree, "GRAPH graph_properties MATCH(n) WITH n.id AS id, GROUPING(n.id) AS grouped GROUP BY n.id RETURN id,grouped"),
     ("analyze::property_graph::nested_sql_grouping_is_not_a_graph_return_grouping_call", Render::ResolvedTree, "GRAPH g LET k=1 RETURN (SELECT GROUPING(x) FROM UNNEST([1]) x GROUP BY x) AS grouped"),
     ("analyze::table_valued_function::graph_argument_syntax_does_not_preempt_function_lookup", Render::PositionedRejection, "SELECT * FROM no_such_tvf_xyz(GRAPH g)"),
