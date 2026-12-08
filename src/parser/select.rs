@@ -210,19 +210,16 @@ impl Parser<'_> {
             return Err(self.error(self.span(), "Missing whitespace between literal and alias"));
         }
         let alias = self.parse_optional_alias()?;
-        let mut span = expr.span().to_end_of(&alias);
         let order = if kind.takes_order() {
-            let order = self.parse_grouping_item_order(false)?;
-            span = span.to_end_of(&order);
-            order
+            self.parse_grouping_item_order(false)?
         } else {
             None
         };
         Ok(SelectColumn::Expr {
+            span: expr.span().to_end_of(&alias).to_end_of(&order),
             expr,
             alias,
             order,
-            span,
         })
     }
 

@@ -54,22 +54,15 @@ impl Parser<'_> {
         let start = self.expect_reserved(kw!("group"))?;
         let hint = self.parse_optional_hint()?;
 
-        let and_order = if in_pipe && self.at_reserved(kw!("and")) {
-            let and_span = self.bump();
+        let and_order = in_pipe && self.eat_reserved(kw!("and"));
+        if and_order {
             self.expect_reserved(kw!("order"))?;
-            Some(and_span)
-        } else {
-            None
-        };
+        }
 
         if !self.eat_reserved(kw!("by")) {
-            return Err(self.expected_group_by_continuation(
-                in_pipe,
-                hint.is_some(),
-                and_order.is_some(),
-            ));
+            return Err(self.expected_group_by_continuation(in_pipe, hint.is_some(), and_order));
         }
-        Ok((start, hint, and_order.is_some()))
+        Ok((start, hint, and_order))
     }
 
     fn expected_group_by_continuation(
