@@ -496,26 +496,11 @@ pub struct AssertStmt {
     pub description: String,
 }
 
-labelled_enum! {
-    /// The read/write mode of a `BEGIN TRANSACTION`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-    pub enum TransactionReadWriteMode {
-        #[default]
-        ModeUnspecified => "MODE_UNSPECIFIED",
-        ModeReadOnly => "MODE_READ_ONLY",
-        ModeReadWrite => "MODE_READ_WRITE",
-    }
-    pub fn label(self) -> &'static str;
-}
-
 /// A `BEGIN [TRANSACTION]` statement.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct BeginStmt {
     pub hint_list: Vec<ResolvedOption>,
-    pub read_write_mode: TransactionReadWriteMode,
-    pub isolation_level_list: Vec<String>,
 }
 
 /// A `COMMIT [TRANSACTION]` statement.

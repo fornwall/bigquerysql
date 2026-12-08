@@ -286,8 +286,7 @@ visit_nodes! {
             argument_list: [CallArgument],
         },
         CallArgument { expr: Expr, mode: _, variable: _ },
-        BeginStmt {
-            hint_list: [ResolvedOption], read_write_mode: _, isolation_level_list: _ },
+        BeginStmt { hint_list: [ResolvedOption] },
         CommitStmt { hint_list: [ResolvedOption] },
         RollbackStmt { hint_list: [ResolvedOption] },
         AlterAction {

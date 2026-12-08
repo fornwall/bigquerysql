@@ -14,8 +14,6 @@ impl Analyzer<'_> {
         }
         Ok(r::Statement::Begin(r::BeginStmt {
             hint_list: Vec::new(),
-            read_write_mode: r::TransactionReadWriteMode::ModeUnspecified,
-            isolation_level_list: Vec::new(),
         }))
     }
 }

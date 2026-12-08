@@ -1281,24 +1281,7 @@ impl CallStmt {
 
 impl BeginStmt {
     pub(in crate::resolved) fn dump(&self, out: &mut dyn fmt::Write, depth: usize) -> fmt::Result {
-        write_line!(out, depth, "BeginStmt")?;
-        if self.read_write_mode != TransactionReadWriteMode::ModeUnspecified {
-            write_line!(
-                out,
-                depth + 1,
-                "read_write_mode: {}",
-                self.read_write_mode.label()
-            )?;
-        }
-        if self.isolation_level_list.is_empty() {
-            return Ok(());
-        }
-        write_line!(
-            out,
-            depth + 1,
-            "isolation_level_list: {}",
-            crate::lexer::keyword::to_path_literal(&self.isolation_level_list)
-        )
+        write_line!(out, depth, "BeginStmt")
     }
 }
 

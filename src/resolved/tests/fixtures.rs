@@ -969,8 +969,6 @@ fn transaction_fixtures() -> impl Iterator<Item = Statement> {
     [
         Statement::Begin(BeginStmt {
             hint_list: Vec::new(),
-            read_write_mode: TransactionReadWriteMode::ModeReadOnly,
-            isolation_level_list: vec!["SERIALIZABLE".to_string()],
         }),
         Statement::Commit(CommitStmt {
             hint_list: Vec::new(),

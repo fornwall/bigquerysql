@@ -704,22 +704,7 @@ fn statement_node(stmt: &r::Statement) -> Node {
             let node = node.option_list("option_list", &a.option_list);
             node.flag("is_if_exists", a.is_if_exists)
         }
-        r::Statement::Begin(b) => {
-            let node = Node::new("BeginStmt");
-            let node = if b.read_write_mode == r::TransactionReadWriteMode::ModeUnspecified {
-                node
-            } else {
-                node.scalar("read_write_mode", b.read_write_mode.label())
-            };
-            if b.isolation_level_list.is_empty() {
-                node
-            } else {
-                node.scalar(
-                    "isolation_level_list",
-                    identifier_path(&b.isolation_level_list),
-                )
-            }
-        }
+        r::Statement::Begin(_) => Node::new("BeginStmt"),
         r::Statement::Commit(_) => Node::new("CommitStmt"),
         r::Statement::Rollback(_) => Node::new("RollbackStmt"),
     }
