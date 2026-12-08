@@ -1004,10 +1004,7 @@ impl Analyzer<'_> {
         if let Some(suggestion) = self.chained_name_hidden_in_base(base, written_name) {
             return with_suggestion(refusal, &suggestion);
         }
-        match self.resolve_expr(base, scope) {
-            Err(from_the_base) => from_the_base,
-            Ok(_) => refusal,
-        }
+        self.resolve_expr(base, scope).err().unwrap_or(refusal)
     }
 
     pub(in crate::analyzer) fn suggest_parentheses_on_input_path(
@@ -1183,26 +1180,22 @@ pub(in crate::analyzer) fn attach_call_hints(
     if hint_list.is_empty() {
         return Ok(resolved);
     }
-    match &mut resolved {
+    let slot = match &mut resolved {
         r::Expr::FunctionCall {
             hint_list: slot, ..
-        } => {
-            *slot = hint_list;
-            Ok(resolved)
+        } => slot,
+        r::Expr::AggregateFunctionCall(call) => &mut call.hint_list,
+        r::Expr::AnalyticFunctionCall(call) => &mut call.hint_list,
+        _ => {
+            return Err(Error::unsupported(
+                "a hint on a call this emulator answers with something other than a function \
+                 call (upstream hangs a call hint on ResolvedFunctionCallBase, and this answer \
+                 is not one)",
+            ));
         }
-        r::Expr::AggregateFunctionCall(call) => {
-            call.hint_list = hint_list;
-            Ok(resolved)
-        }
-        r::Expr::AnalyticFunctionCall(call) => {
-            call.hint_list = hint_list;
-            Ok(resolved)
-        }
-        _ => Err(Error::unsupported(
-            "a hint on a call this emulator answers with something other than a function call \
-             (upstream hangs a call hint on ResolvedFunctionCallBase, and this answer is not one)",
-        )),
-    }
+    };
+    *slot = hint_list;
+    Ok(resolved)
 }
 
 #[cfg(test)]
