@@ -7,6 +7,18 @@ behavior. Fidelity comes before feature count: SQL that BigQuery rejects must
 be rejected, and valid GoogleSQL the crate cannot yet analyze must fail with
 `Error::Unsupported` rather than with a guess.
 
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `src/` | The `bigquerysql` library |
+| `tests/` | Parser and analyzer tests, described under [Tests](#tests) |
+| `examples/` | `hello` prints trees, `referenced_columns` walks a resolved tree, `stack_probe` measures stack use |
+| `benches/` | Throughput benchmarks, allocation counts (checked by `cargo test`) and type sizes |
+| `compliance/` | The `bigquerysql-compliance` crate, which replays GoogleSQL's test corpora |
+| `fuzz/` | `cargo-fuzz` targets for the parser and analyzer, run by `scripts/fuzz.sh` |
+| `scripts/` | The local check script, BigQuery query tooling, signature sweeps, the corpus fetcher and benchmark harness |
+
 ## Evidence
 
 A change in what the crate accepts or rejects needs evidence of what BigQuery
@@ -39,14 +51,17 @@ without cloud credentials.
 Name a test after the behavior it pins, and check that it fails when the
 behavior changes.
 
-## Verification
+## Setup and verification
 
-Install the [development prerequisites](README.md#development) and fetch the
-pinned GoogleSQL corpus with `scripts/fetch-googlesql.sh`, then run:
+Install Rust with [rustup](https://rustup.rs); `rust-toolchain.toml` selects
+the version. The checks also need Python 3, and the full set needs
+`cargo-nextest`, `cargo-deny`, `shellcheck`, `actionlint` and the GoogleSQL
+corpus:
 
 ```sh
-scripts/gate.sh            # quick checks while iterating
-scripts/gate.sh --commit   # everything CI checks; required before a pull request
+scripts/fetch-googlesql.sh   # check out the pinned corpus under ~/.cache
+scripts/gate.sh              # quick checks while iterating
+scripts/gate.sh --commit     # everything CI checks; required before a pull request
 ```
 
 [gate.sh](scripts/gate.sh) lists what each tier runs. State in the pull request

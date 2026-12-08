@@ -1,14 +1,17 @@
 # bigquerysql
 
+[![crates.io](https://img.shields.io/crates/v/bigquerysql)](https://crates.io/crates/bigquerysql)
+[![docs.rs](https://img.shields.io/docsrs/bigquerysql)](https://docs.rs/bigquerysql)
+
 A Rust library that parses and analyzes BigQuery SQL. It turns SQL text into a
 syntax tree, then resolves every name against a catalog you provide and
 type-checks the statement. The result is either a typed, name-resolved tree
-or the error BigQuery would report, with BigQuery's message and position. It
-has no dependencies and executes nothing.
+or the error BigQuery would report, down to its message and position. It has
+no dependencies and executes nothing.
 
 The crate is a Rust port of the front end of
 [GoogleSQL](https://github.com/google/googlesql), the SQL dialect BigQuery
-uses, narrowed to what BigQuery accepts.
+uses, narrowed to what BigQuery accepts. It is not affiliated with Google.
 
 ## Who it is for
 
@@ -20,17 +23,17 @@ uses, narrowed to what BigQuery accepts.
   without writing a front end: they lower the resolved tree to their own plan.
 
 It is not a query engine, a BigQuery client, a formatter or a parser for other
-SQL dialects. It is not affiliated with Google.
+SQL dialects.
 
 ## Status
 
-Experimental. The crate is not published on crates.io (its version is
-`0.0.0`), and its API changes without notice. Depend on it through git, and
-pin a revision:
+Experimental: the API may change in any release.
 
-```toml
-[dependencies]
-bigquerysql = { git = "https://github.com/fornwall/bigquerysql", rev = "<commit>" }
+The crate is published on [crates.io](https://crates.io/crates/bigquerysql),
+and its API documentation is on [docs.rs](https://docs.rs/bigquerysql):
+
+```sh
+cargo add bigquerysql
 ```
 
 The minimum supported Rust version is the `rust-version` in `Cargo.toml`.
@@ -219,36 +222,11 @@ behavior:
   it.
 - The resolved tree is not rewritten or optimized; see above.
 
-## Repository layout
-
-| Path | Contents |
-| --- | --- |
-| `src/` | The `bigquerysql` library |
-| `tests/` | Parser and analyzer tests; `goldens.rs` pins trees and error messages, `stack.rs` deep nesting |
-| `examples/` | `hello` prints trees, `referenced_columns` walks a resolved tree, `stack_probe` measures stack use |
-| `benches/` | Throughput benchmarks, allocation counts (checked by `cargo test`) and type sizes |
-| `compliance/` | The `bigquerysql-compliance` crate, which replays GoogleSQL's test corpora |
-| `fuzz/` | `cargo-fuzz` targets for the parser and analyzer, run by `scripts/fuzz.sh` |
-| `scripts/` | The local check script, BigQuery query tooling, signature sweeps, the corpus fetcher and benchmark harness |
-
-## Development
-
-Install Rust with [rustup](https://rustup.rs); `rust-toolchain.toml` selects
-the version. The checks also need Python 3, and the full set needs
-`cargo-nextest`, `cargo-deny`, `shellcheck`, `actionlint` and the GoogleSQL
-corpus:
-
-```sh
-scripts/fetch-googlesql.sh   # check out the pinned corpus under ~/.cache
-scripts/gate.sh              # clippy, rustfmt and the script tests
-scripts/gate.sh --commit     # everything CI checks
-```
+## Contributing
 
 [CONTRIBUTING.md](https://github.com/fornwall/bigquerysql/blob/main/CONTRIBUTING.md)
-describes what a change needs and the sign-off it requires.
-[AGENTS.md](https://github.com/fornwall/bigquerysql/blob/main/AGENTS.md) holds
-the detailed design and testing rules, written for AI coding agents and
-followed by everyone.
+describes the repository layout, how to run the checks and what a change
+needs.
 
 ## License
 
