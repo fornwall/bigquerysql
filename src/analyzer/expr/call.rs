@@ -1201,7 +1201,23 @@ pub(in crate::analyzer) fn attach_call_hints(
         } => slot,
         r::Expr::AggregateFunctionCall(call) => &mut call.hint_list,
         r::Expr::AnalyticFunctionCall(call) => &mut call.hint_list,
-        _ => {
+        r::Expr::Literal { .. }
+        | r::Expr::ColumnRef { .. }
+        | r::Expr::CatalogColumnRef { .. }
+        | r::Expr::ArgumentRef { .. }
+        | r::Expr::Parameter { .. }
+        | r::Expr::Constant { .. }
+        | r::Expr::SystemVariable { .. }
+        | r::Expr::Cast { .. }
+        | r::Expr::MakeStruct { .. }
+        | r::Expr::MakeProto { .. }
+        | r::Expr::SubqueryExpr(_)
+        | r::Expr::WithExpr(_)
+        | r::Expr::GetStructField { .. }
+        | r::Expr::GetProtoField { .. }
+        | r::Expr::GetJsonField { .. }
+        | r::Expr::ArrayAggregate(_)
+        | r::Expr::GraphGetElementProperty(_) => {
             return Err(Error::unsupported(
                 "a hint on a call this emulator answers with something other than a function \
                  call (upstream hangs a call hint on ResolvedFunctionCallBase, and this answer \
