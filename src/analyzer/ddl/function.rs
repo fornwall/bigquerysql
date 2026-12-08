@@ -9,6 +9,7 @@ use crate::catalog::{
     Column, TableValuedFunctionArgument, TableValuedFunctionResult, TableValuedFunctionSignature,
 };
 use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::product::TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD;
 use crate::product::ddl_option::OptionSite;
 use crate::product::rejection_priority::RejectionPriority;
 use crate::product::routine_language::{
@@ -203,6 +204,15 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateFunctionStatement,
     ) -> Result<r::Statement> {
+        let name = &stmt.declaration.name;
+        if stmt.scope == ast::CreateScope::Temporary
+            && (name.names.len() > 1 || name.names.iter().any(|id| id.name.contains('.')))
+        {
+            return Err(Error::product_restriction(
+                Some(name.span),
+                TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD,
+            ));
+        }
         self.preflight_query_snapshot_parameters(stmt.as_node(), &stmt.declaration.parameters)?;
         let (create_scope, create_mode) = super::create_statement_options(
             super::create_modifiers!(stmt),

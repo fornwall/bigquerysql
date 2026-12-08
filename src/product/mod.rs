@@ -198,6 +198,11 @@ pub(crate) const CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED: &str =
 pub(crate) const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str =
     "CREATE TEMP PROCEDURE is not supported";
 
+/// BigQuery's refusal of a temporary scalar or aggregate function whose name holds a period,
+/// between path parts or inside a quoted name, before anything else about the statement.
+pub(crate) const TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD: &str =
+    "Temporary function name contains a period, which is not allowed";
+
 pub(crate) const ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE: &str =
     "ANY TYPE parameter can only be used with procedure having OPTIONS(strict_mode=false): ";
 

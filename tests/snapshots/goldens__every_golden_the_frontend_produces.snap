@@ -24331,6 +24331,21 @@ ERROR: Type not found: DoesNotExist [at 1:54]
 == analyze::function_declaration::earlier_parameters_precede_unknown_type :: CREATE FUNCTION sq_scratch.nested_collation_order(s STRUCT<x STRING(3), y DoesNotExist>) AS (s.x)
 ERROR: Parameterized types are not supported in function arguments [at 1:68]
 
+== analyze::function_declaration::a_temporary_function_name_with_a_period_is_refused_before_its_declaration_resolves :: CREATE TEMP FUNCTION a.f(x UNKNOWN_TYPE) AS (x)
+ERROR: Temporary function name contains a period, which is not allowed [at 1:22]
+
+== analyze::function_declaration::a_temporary_function_name_with_a_period_is_refused_before_its_declaration_resolves :: CREATE OR REPLACE TEMP FUNCTION IF NOT EXISTS a.f() AS (1)
+ERROR: Temporary function name contains a period, which is not allowed [at 1:47]
+
+== analyze::function_declaration::a_temporary_function_name_with_a_period_is_refused_before_its_declaration_resolves :: CREATE TEMP FUNCTION `a.`() AS (1)
+ERROR: Temporary function name contains a period, which is not allowed [at 1:22]
+
+== analyze::function_declaration::a_temporary_function_name_with_a_period_is_refused_before_its_declaration_resolves :: CREATE TEMP AGGREGATE FUNCTION a.f(x INT64) AS (x)
+ERROR: Temporary function name contains a period, which is not allowed [at 1:32]
+
+== analyze::function_declaration::a_temporary_function_name_with_a_period_is_refused_before_its_declaration_resolves :: CREATE TEMP FUNCTION a.f() RETURNS INT64 LANGUAGE js AS 'return 1'
+ERROR: Temporary function name contains a period, which is not allowed [at 1:22]
+
 == analyze::function_call::an_unread_computed_columns_destination_kms_name_is_not_checked :: SELECT x FROM (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS b, 1 AS x)
 QueryStmt
   output_columns:
