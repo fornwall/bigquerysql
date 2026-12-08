@@ -24,12 +24,10 @@ impl Parser<'_> {
         let name = self.parse_path_expression()?;
         self.expect_graph_body_keyword(kw!("tables"))?;
         let node_tables = self.parse_graph_element_table_list()?;
-        let edge_tables = if self.eat_unreserved(kw!("edge")) {
-            self.expect_unreserved(kw!("tables"))?;
-            Some(self.parse_graph_element_table_list()?)
-        } else {
-            None
-        };
+        let edge_tables = self.parse_after_unreserved(kw!("edge"), |p| {
+            p.expect_unreserved(kw!("tables"))?;
+            p.parse_graph_element_table_list()
+        })?;
         let options = self.parse_optional_options_list()?;
 
         let span = start.to(self.prev_span());
@@ -90,12 +88,10 @@ impl Parser<'_> {
         let name = self.parse_path_expression()?;
         self.expect_graph_body_keyword(kw!("types"))?;
         let node_types = self.parse_graph_element_type_list()?;
-        let edge_types = if self.eat_unreserved(kw!("edge")) {
-            self.expect_unreserved(kw!("types"))?;
-            Some(self.parse_graph_element_type_list()?)
-        } else {
-            None
-        };
+        let edge_types = self.parse_after_unreserved(kw!("edge"), |p| {
+            p.expect_unreserved(kw!("types"))?;
+            p.parse_graph_element_type_list()
+        })?;
         let options = self.parse_optional_options_list()?;
         Ok(CreatePropertyGraphTypeStatement {
             name,
