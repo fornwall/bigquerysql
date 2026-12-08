@@ -224,23 +224,21 @@ impl Parser<'_> {
                     | TokenKind::LParen
                     | TokenKind::LBracket
                     | TokenKind::LBrace
+                    | TokenKind::Keyword(
+                        id::NOT
+                            | id::TRUE
+                            | id::FALSE
+                            | id::NULL
+                            | id::CASE
+                            | id::CAST
+                            | id::EXTRACT
+                            | id::INTERVAL
+                            | id::ARRAY
+                            | id::EXISTS
+                            | id::STRUCT
+                            | id::NEW
+                    )
             )
-        ) || matches!(
-            self.peek_kind(0),
-            Some(TokenKind::Keyword(
-                id::NOT
-                    | id::TRUE
-                    | id::FALSE
-                    | id::NULL
-                    | id::CASE
-                    | id::CAST
-                    | id::EXTRACT
-                    | id::INTERVAL
-                    | id::ARRAY
-                    | id::EXISTS
-                    | id::STRUCT
-                    | id::NEW
-            ))
         ) || self.at_parameter(0)
             || self.at_function_name_keyword()
             || self.at_with_expression()
@@ -315,19 +313,10 @@ impl Parser<'_> {
         match self.kind() {
             TokenKind::StringLiteral { .. } => self.parse_string_literal(),
             TokenKind::BytesLiteral { .. } => self.parse_bytes_literal(),
-            TokenKind::Keyword(id::TRUE) => {
+            TokenKind::Keyword(word @ (id::TRUE | id::FALSE)) => {
+                let value = *word == id::TRUE;
                 self.bump();
-                Ok(Expr::BoolLiteral {
-                    value: true,
-                    span: start,
-                })
-            }
-            TokenKind::Keyword(id::FALSE) => {
-                self.bump();
-                Ok(Expr::BoolLiteral {
-                    value: false,
-                    span: start,
-                })
+                Ok(Expr::BoolLiteral { value, span: start })
             }
             TokenKind::Keyword(id::NULL) => {
                 self.bump();
