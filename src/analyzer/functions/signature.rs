@@ -802,12 +802,12 @@ macro_rules! sig {
     };
 }
 
-macro_rules! positional_unnamed_param {
-    ($slot:ident, $cardinality:ident) => {
+macro_rules! param {
+    ($slot:ident, $cardinality:ident, $name:ident $(($written:literal))?) => {
         Param {
             slot: BuiltinArgumentType::$slot,
             cardinality: ArgumentCardinality::$cardinality,
-            name: BuiltinArgumentNameKind::PositionalOnlyUnnamed,
+            name: BuiltinArgumentNameKind::$name $(($written))?,
             concat_coercible: false,
             constraint: None,
             default: None,
@@ -817,7 +817,7 @@ macro_rules! positional_unnamed_param {
 
 macro_rules! req {
     ($slot:ident) => {
-        $crate::analyzer::functions::signature::positional_unnamed_param!($slot, Required)
+        $crate::analyzer::functions::signature::param!($slot, Required, PositionalOnlyUnnamed)
     };
 }
 
@@ -829,13 +829,13 @@ macro_rules! opt {
         }
     };
     ($slot:ident) => {
-        $crate::analyzer::functions::signature::positional_unnamed_param!($slot, Optional)
+        $crate::analyzer::functions::signature::param!($slot, Optional, PositionalOnlyUnnamed)
     };
 }
 
 macro_rules! rep {
     ($slot:ident) => {
-        $crate::analyzer::functions::signature::positional_unnamed_param!($slot, Repeated)
+        $crate::analyzer::functions::signature::param!($slot, Repeated, PositionalOnlyUnnamed)
     };
 }
 
@@ -847,27 +847,13 @@ macro_rules! named_opt {
         }
     };
     ($slot:ident, $name:literal) => {
-        Param {
-            slot: BuiltinArgumentType::$slot,
-            cardinality: ArgumentCardinality::Optional,
-            name: BuiltinArgumentNameKind::NamedOnly($name),
-            concat_coercible: false,
-            constraint: None,
-            default: None,
-        }
+        $crate::analyzer::functions::signature::param!($slot, Optional, NamedOnly($name))
     };
 }
 
 macro_rules! pos_named {
     ($slot:ident, $name:literal) => {
-        Param {
-            slot: BuiltinArgumentType::$slot,
-            cardinality: ArgumentCardinality::Required,
-            name: BuiltinArgumentNameKind::PositionalOnlyNamed($name),
-            concat_coercible: false,
-            constraint: None,
-            default: None,
-        }
+        $crate::analyzer::functions::signature::param!($slot, Required, PositionalOnlyNamed($name))
     };
 }
 
@@ -879,18 +865,11 @@ macro_rules! pos_or_named {
         }
     };
     ($slot:ident, $name:literal) => {
-        Param {
-            slot: BuiltinArgumentType::$slot,
-            cardinality: ArgumentCardinality::Optional,
-            name: BuiltinArgumentNameKind::PositionalOrNamed($name),
-            concat_coercible: false,
-            constraint: None,
-            default: None,
-        }
+        $crate::analyzer::functions::signature::param!($slot, Optional, PositionalOrNamed($name))
     };
 }
 
-pub(super) use {named_opt, opt, pos_named, pos_or_named, positional_unnamed_param, rep, req, sig};
+pub(super) use {named_opt, opt, param, pos_named, pos_or_named, rep, req, sig};
 
 #[cfg(test)]
 mod tests {
