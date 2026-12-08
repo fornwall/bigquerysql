@@ -230,13 +230,7 @@ impl fmt::Display for DumpCollation<'_> {
 }
 
 fn dump_comma(out: &mut dyn fmt::Write, depth: usize, args: &[Expr]) -> fmt::Result {
-    for (i, a) in args.iter().enumerate() {
-        if i > 0 {
-            out.write_str(", ")?;
-        }
-        a.dump(out, depth)?;
-    }
-    Ok(())
+    separated(out, args, ", ", |out, arg| arg.dump(out, depth))
 }
 
 fn dump_hint_lines(
