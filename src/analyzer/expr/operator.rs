@@ -271,52 +271,24 @@ impl Analyzer<'_> {
                 )?;
                 self.negate_if(matches!(op, NotLike), inner, span)
             }
-            BitAnd => self.resolve_bitwise_operator(
-                BuiltinFunction::InternalBitwiseAnd,
-                op,
-                lhs,
-                rhs,
-                spans,
-                span,
-            ),
-            BitOr => self.resolve_bitwise_operator(
-                BuiltinFunction::InternalBitwiseOr,
-                op,
-                lhs,
-                rhs,
-                spans,
-                span,
-            ),
-            BitXor => self.resolve_bitwise_operator(
-                BuiltinFunction::InternalBitwiseXor,
-                op,
-                lhs,
-                rhs,
-                spans,
-                span,
-            ),
+            BitAnd | BitOr | BitXor => {
+                functions::check_bitwise_same_type(op.symbol(), &lhs, &rhs, span)?;
+                let name = match op {
+                    BitAnd => BuiltinFunction::InternalBitwiseAnd,
+                    BitOr => BuiltinFunction::InternalBitwiseOr,
+                    _ => BuiltinFunction::InternalBitwiseXor,
+                };
+                self.resolve_binary_operator_over_non_null_operands(
+                    name,
+                    op.symbol(),
+                    lhs,
+                    rhs,
+                    spans,
+                    span,
+                )
+            }
             Shl | Shr => unreachable!("shift operators are resolved via BitwiseShift"),
         }
-    }
-
-    fn resolve_bitwise_operator(
-        &mut self,
-        name: BuiltinFunction,
-        op: ast::BinaryOp,
-        lhs: r::Expr,
-        rhs: r::Expr,
-        spans: OperandSpans,
-        span: crate::Span,
-    ) -> Result<r::Expr> {
-        functions::check_bitwise_same_type(op.symbol(), &lhs, &rhs, span)?;
-        self.resolve_binary_operator_over_non_null_operands(
-            name,
-            op.symbol(),
-            lhs,
-            rhs,
-            spans,
-            span,
-        )
     }
 
     pub(super) fn resolve_concat_expr(
