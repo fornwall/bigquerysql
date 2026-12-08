@@ -61,7 +61,7 @@ pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
 
 /// The refusals of an aggregate call BigQuery checks once it has read its arguments, in its
 /// order.
-pub(super) fn aggregate_call(call: &r::AggregateCall, checking: Checking) -> Result<()> {
+pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     let r::AggregateCall {
         function,
         written_alias,
@@ -89,9 +89,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall, checking: Checking) -> Res
             builtin.sql_name()
         ));
     }
-    if checking != Checking::FunctionBodyOnCall
-        && let Some(offence) = first_offending_key(order_by_item_list)
-    {
+    if let Some(offence) = first_offending_key(order_by_item_list) {
         return refuse(offence.refusal(AGGREGATE_SITE));
     }
     if having_modifier.is_some()

@@ -12,7 +12,9 @@
 //!   scan that computes it;
 //! - INTERSECT and EXCEPT DISTINCT check their column types after their first input, UNION
 //!   DISTINCT after its last;
-//! - a called SQL function's body is read at its first call, after the call's arguments;
+//! - a called SQL function's body is read at its first call, after the call's arguments, and
+//!   answers every rule here but the IS_FIRST count and encryption; creating a function, like
+//!   creating a view, checks none of them;
 //! - multi-level rewrite refusals, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
 //!   aggregate-only spatial and elementwise functions answer after the whole walk, in that
 //!   order.
@@ -32,8 +34,8 @@ pub(super) fn first_query_violation<'a>(
     folded_script: bool,
     options: &crate::AnalyzeOptions,
 ) -> Result<bool> {
-    // A view body defers every rule here to its reads.
-    if checking == Checking::ViewBodyOnRead {
+    // A view or function body defers every rule here to its reads or calls.
+    if checking.defers_body() {
         return Ok(false);
     }
     let mut walk = Walk {
@@ -71,25 +73,19 @@ pub(super) fn first_query_violation<'a>(
 /// Which rule families `Checking` applies.
 #[derive(Clone, Copy)]
 struct Rules {
-    checking: Checking,
     folded_script: bool,
     /// Aggregate, analytic, composite-type and collation rules, which a table with an
     /// unanswered foreign key never reaches.
     query: bool,
-    /// The rules a function body defers to its calls on top of those.
-    beyond_a_function_body: bool,
     /// Refused builtin calls, which only queries, DML and DCL check outside a folded script.
     function_calls: bool,
 }
 
 impl Rules {
     fn of(checking: Checking, folded_script: bool) -> Rules {
-        let query = checking != Checking::UnansweredForeignKey;
         Rules {
-            checking,
             folded_script,
-            query,
-            beyond_a_function_body: query && checking != Checking::FunctionBodyOnCall,
+            query: checking != Checking::UnansweredForeignKey,
             function_calls: matches!(checking, Checking::Ordinary | Checking::Dml | Checking::Dcl)
                 && !folded_script,
         }
@@ -141,9 +137,8 @@ impl<'a> Walk<'a, '_> {
     }
 
     fn enter(&mut self, visit: Visit<'a>) -> Result<()> {
-        let in_the_statement = visit.place != Place::InACalledBody;
         match visit.node {
-            Node::Expr(expr) if in_the_statement => {
+            Node::Expr(expr) => {
                 if self.rules.function_calls && self.in_a_column_default == 0 {
                     refused_calls::before_arguments(expr)?;
                 }
@@ -153,7 +148,7 @@ impl<'a> Walk<'a, '_> {
                 }
             }
             Node::AnalyticFunctionGroup(group) => {
-                if self.rules.query && visit.place == Place::OutsideAGraphTable {
+                if self.rules.query && visit.place != Place::InAGraphTable {
                     composite_grouping::partition_by_composite(group)?;
                 }
                 self.groups.push(group);
@@ -223,7 +218,7 @@ impl<'a> Walk<'a, '_> {
                 push_children_a_rule_reads(node, &mut self.children);
                 if let Some(r::Scan::SetOperation(scan)) = node.as_scan()
                     && self.rules.query
-                    && visit.place == Place::OutsideAGraphTable
+                    && visit.place != Place::InAGraphTable
                 {
                     debug_assert_eq!(self.children.len(), scan.input_item_list.len());
                     column_check = composite_grouping::inputs_before_the_column_check(scan)
@@ -242,7 +237,6 @@ impl<'a> Walk<'a, '_> {
     }
 
     fn leave(&mut self, visit: Visit<'a>) -> Result<()> {
-        let in_the_statement = visit.place != Place::InACalledBody;
         match visit.node {
             Node::Expr(expr) => {
                 self.after_arguments(visit, expr)?;
@@ -252,10 +246,10 @@ impl<'a> Walk<'a, '_> {
                 }
             }
             Node::Scan(scan) => {
-                if in_the_statement && let r::Scan::Sample(sample) = scan {
+                if let r::Scan::Sample(sample) = scan {
                     tablesample::tablesample_shape(sample)?;
                 }
-                if self.rules.beyond_a_function_body {
+                if self.rules.query {
                     self.rewrites.observe_scan(scan);
                 }
             }
@@ -277,28 +271,28 @@ impl<'a> Walk<'a, '_> {
                 args,
                 ..
             } => {
-                if rules.function_calls && in_the_statement {
-                    self.encryption |= encryption::checks_the_call(*builtin, args);
+                if rules.function_calls {
+                    // the encryption checks read only the statement's own calls
+                    self.encryption |=
+                        in_the_statement && encryption::checks_the_call(*builtin, args);
                     if self.in_a_column_default == 0 {
                         refused_calls::after_arguments(expr)?;
                     }
                 }
-                if rules.beyond_a_function_body {
+                if rules.query {
                     collation::collated_array_is_distinct(expr)?;
                 }
-                if rules.query && !rules.folded_script && visit.place == Place::OutsideAGraphTable {
+                if rules.query && !rules.folded_script && visit.place != Place::InAGraphTable {
                     composite_grouping::distinct_from_composite(expr)?;
                 }
             }
             r::Expr::AggregateFunctionCall(call) => {
-                if rules.query && in_the_statement {
-                    aggregate::aggregate_call(call, rules.checking)?;
-                }
-                if rules.function_calls && in_the_statement && self.aggregate_form.is_none() {
-                    self.aggregate_form = refused_calls::aggregate_form_refusal(call);
-                }
-                if rules.beyond_a_function_body {
+                if rules.query {
+                    aggregate::aggregate_call(call)?;
                     self.rewrites.observe_call(call);
+                }
+                if rules.function_calls && self.aggregate_form.is_none() {
+                    self.aggregate_form = refused_calls::aggregate_form_refusal(call);
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack
@@ -313,23 +307,23 @@ impl<'a> Walk<'a, '_> {
                     .groups
                     .last()
                     .expect("an analytic call is computed by its function group");
-                if rules.query && in_the_statement {
+                if rules.query {
                     aggregate::analytic_call(call)?;
                     analytic::distinct_modifier(call)?;
                     analytic::null_handling_modifier(call)?;
                 }
-                if rules.function_calls && in_the_statement {
+                if rules.function_calls {
                     analytic::tf_idf_window(call, group)?;
                 }
-                if rules.beyond_a_function_body && in_the_statement {
+                if rules.query {
                     analytic::range_null_order(call, group)?;
-                    self.is_first_count |=
-                        analytic::is_first_count_may_be_refused(call, self.options);
+                    // SHORTCUT: the count's liveness walk reads only the statement, so a called
+                    // body's IS_FIRST count, which BigQuery refuses at the call, goes unchecked;
+                    // replace with a liveness walk that follows called bodies.
+                    self.is_first_count |= in_the_statement
+                        && analytic::is_first_count_may_be_refused(call, self.options);
                 }
-                if rules.function_calls
-                    && in_the_statement
-                    && self.nearest_neighbor_argument.is_none()
-                {
+                if rules.function_calls && self.nearest_neighbor_argument.is_none() {
                     self.nearest_neighbor_argument =
                         refused_calls::nearest_neighbor_analytic_argument_refusal(call);
                 }
@@ -345,7 +339,7 @@ impl<'a> Walk<'a, '_> {
 
     fn release(&mut self, from: usize) {
         for (visit, call, grouping) in self.deferred.drain(from..).rev() {
-            if self.rules.beyond_a_function_body {
+            if self.rules.query {
                 self.stack.push(Step::Shape(call));
             }
             let r::AggregateGrouping {
