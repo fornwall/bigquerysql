@@ -186,19 +186,12 @@ fn answered_at_a_foreign_key(key: &r::ForeignKey) -> bool {
     let referenced = &key.referenced_column_offset_list;
     referenced.len() == primary.len() && referenced.iter().all(|o| primary.contains(o))
 }
+
 pub(super) fn alter_foreign_key_references_self(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
-    if alter.alter_action_list.iter().any(|action| {
-        matches!(
-            action,
-            r::AlterAction::AddConstraint(r::AddConstraintAction {
-                constraint: r::Constraint::ForeignKey(key),
-                ..
-            }) if is_unanswered(key)
-        )
-    }) {
+    if added_constraints(alter).any(Key::closes_the_scan) {
         return Ok(());
     }
     for action in &alter.alter_action_list {
