@@ -44,6 +44,7 @@ use collation::resolve_call_collations;
 pub(in crate::analyzer) use matcher::unify_any1_arguments;
 use matcher::{Matched, apply, find_signature};
 use message::no_matching_signature;
+use std::fmt::Write as _;
 
 pub(super) fn resolve_synthetic_call(
     function: BuiltinFunction,
@@ -126,9 +127,9 @@ pub(super) fn function_not_found(
     let mut message = format!("Function not found: {written_name}");
     if let Some(suggestion) = suggestion {
         if let Some(qualifier) = suggestion_qualifier {
-            message.push_str(&format!("; Did you mean {qualifier}.{suggestion}?"));
+            let _ = write!(message, "; Did you mean {qualifier}.{suggestion}?");
         } else {
-            message.push_str(&format!("; Did you mean {suggestion}?"));
+            let _ = write!(message, "; Did you mean {suggestion}?");
         }
     }
     Error::name_not_found(Some(span), message)

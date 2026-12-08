@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::Type;
+use std::fmt::Write as _;
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn column_ref(&self, column: &r::ResolvedColumn) -> r::Expr {
@@ -167,7 +168,7 @@ impl Analyzer<'_> {
                                 let mut message =
                                     format!("Unrecognized name: {}", to_identifier_literal(first));
                                 if let Some(suggestion) = suggest_name(scope, first) {
-                                    message.push_str(&format!("; Did you mean {suggestion}?"));
+                                    let _ = write!(message, "; Did you mean {suggestion}?");
                                 }
                                 return Err(Error::name_not_found(Some(path.span), message));
                             }
@@ -426,7 +427,7 @@ pub(in crate::analyzer) fn get_struct_field(
                 .iter()
                 .map(|f| f.name.as_deref().unwrap_or_default());
             if let Some(suggestion) = closest_name(&field.name, names) {
-                message.push_str(&format!("; Did you mean {suggestion}?"));
+                let _ = write!(message, "; Did you mean {suggestion}?");
             }
             Err(Error::name_not_found(Some(field.span), message))
         }

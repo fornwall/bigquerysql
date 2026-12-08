@@ -7,6 +7,7 @@ use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Dispatch, Function, FunctionKind, UserDefinedFunction};
 use crate::resolved as r;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -197,10 +198,11 @@ fn no_matching_user_defined_signature(
                 },
             )
             .collect();
-        message.push_str(&format!(
+        let _ = write!(
+            message,
             "\n  Signature: {signature_name}({})",
             arguments.join(", ")
-        ));
+        );
         for line in mismatch.split('\n') {
             message.push_str("\n    ");
             message.push_str(line);

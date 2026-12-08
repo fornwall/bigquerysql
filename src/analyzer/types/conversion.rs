@@ -9,6 +9,7 @@ use crate::analyzer::value::{
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
+use std::fmt::Write as _;
 
 pub(in crate::analyzer) fn coerce_null(e: r::Expr, target: &Type, env: FoldEnv<'_>) -> r::Expr {
     if is_untyped_null(&e) {
@@ -272,7 +273,7 @@ fn enum_literal_coercion_failure(
         name,
         enum_type.values().iter().map(|value| value.name.as_str()),
     ) {
-        trailer.push_str(&format!("; Did you mean '{suggestion}'?"));
+        let _ = write!(trailer, "; Did you mean '{suggestion}'?");
         if suggestion.eq_ignore_ascii_case(name) {
             trailer.push_str(" (Note: ENUM values are case sensitive)");
         }

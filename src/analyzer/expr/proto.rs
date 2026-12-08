@@ -7,6 +7,7 @@ use crate::error::{Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
 use crate::types::{ExtensionLookup, ProtoField, ProtoFieldCardinality, ProtoType, Type};
+use std::fmt::Write as _;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_proto_extension_expr(
@@ -284,7 +285,7 @@ fn missing_proto_field(proto: &ProtoType, field: &ast::Identifier) -> Error {
         .filter(|field| field.extension_name_path().is_none())
         .map(ProtoField::name);
     if let Some(suggestion) = closest_name(&field.name, names) {
-        message.push_str(&format!("; Did you mean {suggestion}?"));
+        let _ = write!(message, "; Did you mean {suggestion}?");
     }
     Error::name_not_found(Some(field.span), message)
 }

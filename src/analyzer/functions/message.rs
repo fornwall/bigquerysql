@@ -9,6 +9,7 @@ use super::argument_set::distinct_members;
 use super::named::{NamedCall, WrittenName};
 use super::signature::{CallInput, NoMatch, Render, Signature, extract_argument_text};
 use crate::function::BuiltinFunction;
+use std::fmt::Write as _;
 
 #[derive(Clone)]
 pub(super) enum Member<'a> {
@@ -525,11 +526,12 @@ fn case_without_operand(whens: &[r::Expr], thens: &[r::Expr], otherwise: &r::Exp
     }
     message.push_str("; actual argument types (WHEN THEN) ELSE:");
     for (when, then) in whens.iter().zip(thens) {
-        message.push_str(&format!(
+        let _ = write!(
+            message,
             " ({} {})",
             argument_user_facing_name(when),
             argument_user_facing_name(then)
-        ));
+        );
     }
     message.push(' ');
     message.push_str(&argument_user_facing_name(otherwise));

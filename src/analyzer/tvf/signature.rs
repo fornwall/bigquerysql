@@ -1,5 +1,6 @@
 use super::*;
 use crate::analyzer::is_internal_alias;
+use std::fmt::Write as _;
 
 pub(super) enum SignatureMismatch {
     Signature(String),
@@ -17,7 +18,7 @@ pub(super) fn wrong_argument_kind(
 ) -> Error {
     let mut argument_id = (index + 1).to_string();
     if let Some(name) = argument_name {
-        argument_id.push_str(&format!(" ('{name}')"));
+        let _ = write!(argument_id, " ('{name}')");
     }
     let requirement = match slot {
         ArgumentSlot::Relation => "must be a relation (i.e. table subquery)",
@@ -32,10 +33,11 @@ pub(super) fn wrong_argument_kind(
         && let ast::Expr::Path(path) = expr
     {
         let table_name = path.to_sql();
-        message.push_str(&format!(
+        let _ = write!(
+            message,
             "; if you meant to refer to table {table_name} then add the TABLE keyword before the \
              table name (i.e. TABLE {table_name})"
-        ));
+        );
     }
     Error::invalid_clause_argument(Some(expr.span()), message)
 }

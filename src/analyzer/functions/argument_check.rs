@@ -6,6 +6,7 @@ use crate::types::Type;
 
 use super::encryption::{KEYSET_KEY_TYPES, RAW_KEY_TYPES, check_key_type};
 use super::matcher::input_argument_type;
+use std::fmt::Write as _;
 
 fn date_part_literal(e: &r::Expr) -> Option<crate::types::DateTimestampPart> {
     match e {
@@ -26,10 +27,11 @@ fn unsupported_date_part(
     let name = b.sql_name();
     let mut message = format!("{name} does not support the {} date part", part.to_sql());
     if let Some(source) = source {
-        message.push_str(&format!(
+        let _ = write!(
+            message,
             " when the argument is {} type",
             super::message::argument_user_facing_name(source)
-        ));
+        );
     }
     Error::type_mismatch(Some(span), message)
 }

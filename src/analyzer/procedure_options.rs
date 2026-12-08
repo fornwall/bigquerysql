@@ -15,6 +15,7 @@ use crate::product::option_setting::{
 use crate::product::routine_language::{self, SparkProcedureWithoutAConnection};
 use crate::resolved as r;
 use crate::types::Type;
+use std::fmt::Write as _;
 
 const STRICT_MODE: &str = "strict_mode";
 
@@ -71,7 +72,7 @@ impl Analyzer<'_> {
             })
             .map_err(|mut error| {
                 if let Error::Analysis { message, .. } = &mut error {
-                    message.push_str(&format!("; {}", failed_to_set(STRICT_MODE)));
+                    let _ = write!(message, "; {}", failed_to_set(STRICT_MODE));
                 }
                 error
             })?;

@@ -5,6 +5,7 @@ use super::{
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 impl Analyzer<'_> {
@@ -149,11 +150,12 @@ impl Analyzer<'_> {
     pub(super) fn table_not_found_sentence(&self, path: &ast::PathExpression) -> String {
         let mut message = format!("Table not found: {}", path.to_sql());
         if self.starts_from_named_subquery(&name_strs(path)) {
-            message.push_str(&format!(
+            let _ = write!(
+                message,
                 "; Table name {} starts with a WITH clause alias and references a column from \
                  that table, which is invalid in the FROM clause",
                 path.to_sql(),
-            ));
+            );
         }
         message
     }

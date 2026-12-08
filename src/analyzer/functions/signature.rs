@@ -8,6 +8,7 @@ use crate::types::Type;
 
 use super::constraint::ArgConstraint;
 use super::named::NamedCall;
+use std::fmt::Write as _;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Explain {
@@ -665,12 +666,12 @@ impl Render {
                 let mut out = String::new();
                 for text in args {
                     if !out.is_empty() {
-                        out.push_str(&format!(" {} ", name.to_ascii_uppercase()));
+                        let _ = write!(out, " {} ", name.to_ascii_uppercase());
                     }
                     if text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                         out.push_str(text);
                     } else {
-                        out.push_str(&format!("({text})"));
+                        let _ = write!(out, "({text})");
                     }
                 }
                 out
@@ -688,9 +689,9 @@ impl Render {
                         args[2].strip_prefix('[').and_then(|s| s.strip_suffix(']')),
                         args[3].strip_prefix('[').and_then(|s| s.strip_suffix(']')),
                     ) {
-                        out.push_str(&format!(", [INTERVAL {value} {part}]"));
+                        let _ = write!(out, ", [INTERVAL {value} {part}]");
                     } else {
-                        out.push_str(&format!(", INTERVAL {} {}", args[2], args[3]));
+                        let _ = write!(out, ", INTERVAL {} {}", args[2], args[3]);
                     }
                 }
                 out.push(')');
@@ -719,7 +720,7 @@ pub(super) fn extract_argument_text(
     let mut out = format!("{date_part} FROM {source}");
     if let Some(zone) = time_zone {
         let (open, close) = if bracketed { ("[", "]") } else { ("", "") };
-        out.push_str(&format!(" {open}AT TIME ZONE {zone}{close}"));
+        let _ = write!(out, " {open}AT TIME ZONE {zone}{close}");
     }
     out
 }

@@ -7,6 +7,7 @@ use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable as _};
 use crate::types::Type;
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 const PIVOT_PRODUCER: &str = "$pivot";
@@ -533,7 +534,7 @@ fn append_value_name(value: &r::Value, ty: &Type, at: Span, out: &mut String) ->
             if out.is_empty() {
                 out.push('_');
             }
-            out.push_str(&format!("{year:04}_{month:02}_{day:02}"));
+            let _ = write!(out, "{year:04}_{month:02}_{day:02}");
             Ok(())
         }
         (r::Value::Struct(values), Type::Struct(fields)) => {
