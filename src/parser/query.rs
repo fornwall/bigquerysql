@@ -357,10 +357,7 @@ impl Parser<'_> {
         }
 
         Ok(RecursionDepthModifier {
-            span: start.to(alias
-                .as_ref()
-                .map_or(depth, |a| a.span)
-                .to(upper_bound.span)),
+            span: start.to(upper_bound.span),
             alias,
             lower_bound,
             upper_bound,
