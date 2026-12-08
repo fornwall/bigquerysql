@@ -8,15 +8,13 @@ use crate::parser::expected::Expectation;
 impl Parser<'_> {
     pub(super) fn parse_start_batch_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        let mut span = start.to(self.bump());
-        let kind = if self.at_identifier() {
-            let id = self.parse_identifier()?;
-            span = span.to(id.span);
-            Some(id)
-        } else {
-            None
-        };
-        Ok(StartBatchStatement { kind, span }.into())
+        let batch = self.bump();
+        let kind = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
+        Ok(StartBatchStatement {
+            span: start.to(batch).to_end_of(&kind),
+            kind,
+        }
+        .into())
     }
 
     pub(super) fn parse_abort_batch_statement(&mut self) -> Result<Statement> {

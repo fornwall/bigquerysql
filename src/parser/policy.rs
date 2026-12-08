@@ -18,10 +18,9 @@ impl Parser<'_> {
         self.expect_unreserved(kw!("policy"))?;
         let is_if_not_exists = self.parse_if_not_exists()?;
 
-        let name = match self.kind() {
-            TokenKind::Identifier { .. } => Some(path_of(self.parse_identifier()?)),
-            _ => None,
-        };
+        let name = self
+            .parse_if(self.at_identifier(), Self::parse_identifier)?
+            .map(path_of);
 
         self.expect_reserved(kw!("on"))?;
         let target = self.parse_path_expression()?;

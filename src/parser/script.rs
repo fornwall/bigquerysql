@@ -243,11 +243,8 @@ impl Parser<'_> {
     }
 
     fn parse_optional_label(&mut self) -> Result<Option<Label>> {
-        if !self.at_identifier() {
-            return Ok(None);
-        }
-        let name = self.parse_identifier()?;
-        Ok(Some(Label {
+        let name = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
+        Ok(name.map(|name| Label {
             span: name.span,
             name,
         }))

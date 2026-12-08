@@ -3,7 +3,6 @@ use super::list::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
-use crate::lexer::token::TokenKind;
 use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
@@ -25,10 +24,7 @@ impl Parser<'_> {
         }
         let start = self.bump();
 
-        let name = match self.kind() {
-            TokenKind::Identifier { .. } => Some(self.parse_identifier()?),
-            _ => None,
-        };
+        let name = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
         let partition_by = self.parse_optional_partition_by()?;
         let order_by = self.parse_at_reserved(kw!("order"), Self::parse_order_by_clause)?;
         let frame = self.parse_if(
