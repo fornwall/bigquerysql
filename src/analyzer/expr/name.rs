@@ -392,32 +392,26 @@ pub(in crate::analyzer) fn get_struct_field(
             ),
         ));
     };
-    let mut found: Option<usize> = None;
-    for (i, f) in struct_fields.iter().enumerate() {
-        if f.name
+    let mut hits = struct_fields.iter().enumerate().filter(|(_, f)| {
+        f.name
             .as_deref()
             .is_some_and(|n| n.eq_ignore_ascii_case(&field.name))
-        {
-            if found.is_some() {
-                return Err(Error::name_ambiguous(
-                    Some(field.span),
-                    format!(
-                        "Struct field name {} is ambiguous",
-                        to_identifier_literal(&field.name)
-                    ),
-                ));
-            }
-            found = Some(i);
-        }
-    }
-    match found {
-        Some(idx) => Ok(r::Expr::GetStructField {
-            ty: struct_fields[idx].ty.clone(),
+    });
+    match (hits.next(), hits.next()) {
+        (Some(_), Some(_)) => Err(Error::name_ambiguous(
+            Some(field.span),
+            format!(
+                "Struct field name {} is ambiguous",
+                to_identifier_literal(&field.name)
+            ),
+        )),
+        (Some((idx, found)), None) => Ok(r::Expr::GetStructField {
+            ty: found.ty.clone(),
             expr: Box::new(base),
             field_idx: idx,
             field_expr_is_positional: false,
         }),
-        None => {
+        (None, _) => {
             let mut message = format!(
                 "Field name {} does not exist in {}",
                 to_identifier_literal(&field.name),
