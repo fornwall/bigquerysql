@@ -138,17 +138,7 @@ impl Analyzer<'_> {
             match_recognize_depth,
         };
         for expr in inherited {
-            if field_path_fingerprint(&expr).is_some()
-                && !r::visit::Node::Expr(&expr).descendants().any(|node| {
-                    matches!(
-                        node.as_expr(),
-                        Some(r::Expr::ColumnRef {
-                            is_correlated: true,
-                            ..
-                        })
-                    )
-                })
-            {
+            if field_path_fingerprint(&expr).is_some() && !reads_correlated_column(&expr) {
                 self.add_aggregate_group_key(expr);
             } else {
                 self.new_column_for_expr("$group_by_list", "$groupbymod", &expr);
