@@ -11732,7 +11732,7 @@ graph_insert.test :: GRAPH aml\nINSERT (p:Person {name: "A"}), (p)\n :: {{no_}}	
 graph_insert.test :: GRAPH aml\nINSERT (p:Person {name: "A"}), (p)\n :: {{}}	passing(override)	
 graph_insert.test :: GRAPH aml\nINSERT (p:Person {name: "A"}), (p:Person)\n	passing(override)	
 graph_insert.test :: GRAPH aml\nINSERT (p:Person {name: "A"})-[e:Transfer {amount: 50}]->(a:Account {id: 1})\n	passing(override)	
-graph_insert.test :: GRAPH aml\nLET p = (\n  SELECT n FROM GRAPH_TABLE(aml_enhanced MATCH (n:Person) RETURN n) LIMIT 1)\nINSERT (p)-[:PersonOwnAccount]->(a:Account {id: 1})\n	passing(override)	
+graph_insert.test :: GRAPH aml\nLET p = (\n  SELECT n FROM GRAPH_TABLE(aml_enhanced MATCH (n:Person) RETURN n) LIMIT 1)\nINSERT (p)-[:PersonOwnAccount]->(a:Account {id: 1})\n	failing	wrong error (message and position): got ERROR: Not found: Property graph aml_enhanced (want ERROR: Variable 'p' belongs to property graph aml_enhanced, which does not match target property graph aml […
 graph_insert.test :: GRAPH aml\nLET x = 1\nINSERT (x)-[:PersonOwnAccount]->(a:Account {id: 1})\n	passing(override)	
 graph_insert.test :: GRAPH aml\nLET x = 1\nINSERT (x:Person {id: 1})\n	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (a:Account), (b:Person)\nINSERT (a)-[e:Transfer {amount: 50}]->(b)\n	passing(override)	
@@ -11742,7 +11742,7 @@ graph_insert.test :: GRAPH aml\nMATCH (a:Person {id: 1}), (b:Account {id: 2})\nI
 graph_insert.test :: GRAPH aml\nMATCH (a:Person), (b:Account)\nINSERT (A)-[e:Transfer {amount: 50}]->(b)\n	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (a:Person), (b:Account)\nINSERT (a)-[e:Transfer {amount: 50}]->(b)\n	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (a:Person), (b:Person)\nINSERT (a)-[]->(b)\n	passing(override)	
-graph_insert.test :: GRAPH aml\nMATCH (a:Person), (b:Person)\nWITH a AS p, b AS p\nINSERT (p)-[:PersonOwnAccount]->(c:Account {id: 1})\n	passing(override)	
+graph_insert.test :: GRAPH aml\nMATCH (a:Person), (b:Person)\nWITH a AS p, b AS p\nINSERT (p)-[:PersonOwnAccount]->(c:Account {id: 1})\n	passing	
 graph_insert.test :: GRAPH aml\nMATCH (a:Person)\nINSERT (a {name: "John"})\n	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (a:Person)\nINSERT (a)-[e:PersonOwnAccount]->(b:Account {id: 2})\n :: {{no_}}	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (a:Person)\nINSERT (a)-[e:PersonOwnAccount]->(b:Account {id: 2})\n :: {{}}	passing(override)	
@@ -11757,8 +11757,8 @@ graph_insert.test :: GRAPH aml\nMATCH (n:HasId)\nINSERT (n)-[:PersonOwnAccount]-
 graph_insert.test :: GRAPH aml\nMATCH (n:HasId)\nINSERT (p:Person {id: 1})-[:PersonOwnAccount]->(n)\n	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nLET p = n\nINSERT (:Account {id: 1}), (p)\n :: {{no_}}	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nLET p = n\nINSERT (:Account {id: 1}), (p)\n :: {{}}	passing(override)	
-graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nRETURN n, count(*) as cnt\nNEXT\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	passing(override)	
-graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nWITH n, count(*) as cnt\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	passing(override)	
+graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nRETURN n, count(*) as cnt\nNEXT\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	failing	tree expected, we errored: got ERROR: Graph RETURN operator expression references column n which is neither grouped nor aggregated [at 3:8] (want GeneralizedQueryStmt ⏎ +-query= ⏎   +-GraphTableScan ⏎…
+graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nWITH n, count(*) as cnt\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	failing	tree expected, we errored: got ERROR: Graph WITH operator expression references column n which is neither grouped nor aggregated [at 3:6] (want GeneralizedQueryStmt ⏎ +-query= ⏎   +-GraphTableScan ⏎  …
 graph_insert.test :: GRAPH aml\nMATCH (p:Person & Account)\nINSERT (p)-[:PersonOwnAccount]->(a:Account {id: 1})\n	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (p:Person {id: 1}), (a:Account {id: 2})\nINSERT (p)-[e:PersonOwnAccount {personId: 10}]->(a)\n	passing(override)	
 graph_insert.test :: GRAPH aml\nMATCH (p:Person | Account), (p:Person)\nINSERT (p)-[:PersonOwnAccount]->(a:Account {id: 1})\n	passing(override)	
@@ -20178,8 +20178,8 @@ sql_builder_graph_insert.test :: GRAPH aml\nINSERT (p:Person {name: "A"}), (p)\n
 sql_builder_graph_insert.test :: GRAPH aml\nMATCH (a:Person {id: 1}), (b:Account {id: 2})\nINSERT (a)-[e:PersonOwnAccount]->(b)\n	passing(override)	
 sql_builder_graph_insert.test :: GRAPH aml\nMATCH (a:Person)\nINSERT (a)-[e:PersonOwnAccount]->(b:Account {id: 2})\n	passing(override)	
 sql_builder_graph_insert.test :: GRAPH aml\nMATCH (n:Account)\nRETURN n\nUNION all\nMATCH (n:Account)\nRETURN n\nNEXT\nINSERT (p:Person {id: 1})-[e:PersonOwnAccount]->(n)\n	passing(override)	
-sql_builder_graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nRETURN n, count(*) as cnt\nNEXT\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	passing(override)	
-sql_builder_graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nWITH n, count(*) as cnt\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	passing(override)	
+sql_builder_graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nRETURN n, count(*) as cnt\nNEXT\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	failing	tree expected, we errored: got ERROR: Graph RETURN operator expression references column n which is neither grouped nor aggregated [at 3:8] (want GeneralizedQueryStmt ⏎ +-query= ⏎   +-GraphTableScan ⏎…
+sql_builder_graph_insert.test :: GRAPH aml\nMATCH (n:Person)\nWITH n, count(*) as cnt\nINSERT (n)-[e:PersonOwnAccount]->(a:Account {id: 2})\n	failing	tree expected, we errored: got ERROR: Graph WITH operator expression references column n which is neither grouped nor aggregated [at 3:6] (want GeneralizedQueryStmt ⏎ +-query= ⏎   +-GraphTableScan ⏎  …
 sql_builder_graph_insert.test :: GRAPH aml\nMATCH (p:Person)\nWITH p.id AS pid\nINSERT (:Person {id: pid, name: "John"})\nRETURN *\n	passing(override)	
 sql_builder_graph_subquery.test :: # subquery test for sql_builder (unparser) (should render GQL subquery correctly)\nGRAPH aml\nMATCH (n:Person)\nRETURN EXISTS { GRAPH aml MATCH (n2:Person where n2.name = 'Dana') return 1 as one } as val\n	passing	
 sql_builder_graph_subquery.test :: GRAPH aml\nMATCH (n:Person)\nRETURN ARRAY { GRAPH aml MATCH (n2:Person where n2.name = 'Dana') return 1 as one } as val\n	passing	

@@ -67,7 +67,7 @@ impl Parser<'_> {
         let open = self.expect_token(&TokenKind::LBrace)?;
         let graph = self.parse_graph_subquery_name_prefix()?;
         self.require_graph_operation_block()?;
-        let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new(), false))?;
+        let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new()))?;
         let close = self.expect_graph_subquery_close()?;
         Ok(graph_subquery_query(graph, block, open.to(close)))
     }
@@ -92,7 +92,7 @@ impl Parser<'_> {
             let ops = Self::gql_operator_list(ops);
             return Ok(exists_linear_subquery(hint, graph, ops, span));
         }
-        let block = self.recurse(|p| p.parse_graph_operation_block(ops, true))?;
+        let block = self.recurse(|p| p.parse_graph_operation_block(ops))?;
         let close = self.expect_graph_subquery_close()?;
         let query = graph_subquery_query(graph, block, open.to(close));
         Ok(exists_subquery(hint, query, start.to(close)))

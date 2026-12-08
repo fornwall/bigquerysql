@@ -1,6 +1,6 @@
 use super::{Analyzer, NamedColumn};
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 
 pub(super) const GRAPH_TABLE_PRODUCER: &str = "$graph_table";
@@ -146,9 +146,6 @@ impl Analyzer<'_> {
             .transpose()?;
         let property_graph = explicit_graph.or_else(|| self.graph.property_graph.clone());
 
-        if let ast::GraphTableBody::Block(ops) = &query.body {
-            refuse_graph_insert(ops)?;
-        }
         self.validate_graph_table_body_frontier(&query.body)?;
 
         match (&query.body, property_graph) {
@@ -196,17 +193,6 @@ impl Analyzer<'_> {
     }
 }
 
-fn refuse_graph_insert(ops: &ast::GqlOperatorList) -> Result<()> {
-    if let Some(insert) = first_insert(ops) {
-        return Err(Error::analysis_of(
-            AnalysisKind::FeatureNotEnabled,
-            Some(insert.span),
-            "Graph INSERT is not supported",
-        ));
-    }
-    Ok(())
-}
-
 fn starts_with_match(ops: &ast::GqlOperatorList) -> bool {
     match ops.ops.first() {
         Some(ast::GqlOperator::Match(_)) => true,
@@ -216,28 +202,6 @@ fn starts_with_match(ops: &ast::GqlOperatorList) -> bool {
         }
         _ => false,
     }
-}
-
-fn first_insert(ops: &ast::GqlOperatorList) -> Option<&ast::GqlInsert> {
-    for op in &ops.ops {
-        match op {
-            ast::GqlOperator::Insert(insert) => return Some(insert),
-            ast::GqlOperator::List(nested) => {
-                if let Some(insert) = first_insert(nested) {
-                    return Some(insert);
-                }
-            }
-            ast::GqlOperator::SetOperation(set) => {
-                for input in &set.inputs {
-                    if let Some(insert) = first_insert(input) {
-                        return Some(insert);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -267,15 +231,12 @@ mod tests {
     }
 
     #[test]
-    fn an_insert_inside_a_call_subquery_is_refused_by_the_operator_dispatch_instead() {
+    fn an_insert_inside_a_call_subquery_is_refused_in_its_turn() {
         let insert =
             analyze_with("GRAPH g MATCH (a) CALL (a) { INSERT (n:Person {id: 1}) } RETURN 1 AS x");
         assert_eq!(
             insert.upstream_string(),
             "ERROR: Graph INSERT is not supported [at 1:30]",
-            "`refuse_graph_insert` does not descend into an inline CALL subquery, so the \
-             INSERT arm of `resolve_graph_operator_list` is the only site this reaches and it \
-             owes the same sentence, span and feature citation as the walk",
         );
     }
 }

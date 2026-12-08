@@ -207,7 +207,9 @@ impl Parser<'_> {
         self.at_identifier() && !PATH_RESERVED.iter().any(|&word| self.at_unreserved(word))
     }
 
-    fn parse_graph_property_specification(&mut self) -> Result<GraphPropertySpecification> {
+    pub(super) fn parse_graph_property_specification(
+        &mut self,
+    ) -> Result<GraphPropertySpecification> {
         let start = self.expect_token(&TokenKind::LBrace)?;
         let properties = self.comma_separated(|p| {
             let name = p.parse_identifier()?;

@@ -1,3 +1,4 @@
+mod dml;
 mod element;
 mod insert;
 mod label;
@@ -18,7 +19,7 @@ impl Parser<'_> {
         let start = self.bump();
         let graph = self.parse_path_expression()?;
         self.require_graph_operation_block()?;
-        let block = self.parse_graph_operation_block(Vec::new(), false)?;
+        let block = self.parse_graph_operation_block(Vec::new())?;
         let span = start.to(block.span);
         Ok(subquery::graph_subquery_query(Some(graph), block, span))
     }
@@ -43,13 +44,12 @@ impl Parser<'_> {
                     shape: None,
                 }
             } else {
-                GraphTableBody::Block(self.parse_graph_operation_block(
-                    vec![GqlOperator::Match(Box::new(match_op))],
-                    false,
-                )?)
+                GraphTableBody::Block(
+                    self.parse_graph_operation_block(vec![GqlOperator::Match(Box::new(match_op))])?,
+                )
             }
         } else {
-            GraphTableBody::Block(self.parse_graph_operation_block(Vec::new(), false)?)
+            GraphTableBody::Block(self.parse_graph_operation_block(Vec::new())?)
         };
         let rparen = match &body {
             GraphTableBody::Block(_) if !self.at_rparen() => {

@@ -69,6 +69,9 @@ node!(
         InlineSubqueryCall(Box<GqlInlineSubqueryCall>),
         SetOperation(Box<GqlSetOperation>),
         Insert(Box<GqlInsert>),
+        Set(Box<GqlSet>),
+        Remove(Box<GqlRemove>),
+        Delete(Box<GqlDelete>),
     }
 );
 
@@ -158,6 +161,52 @@ node! {
     /// One path of nodes and edges that a graph `INSERT` creates.
     GraphInsertPathPattern { ..elements: GraphInsertElementPattern },
 }
+
+node! {
+    /// `SET item, ...` in a graph query.
+    GqlSet { ..items: GqlSetItem },
+    /// `element.property = value` of a graph `SET`.
+    GqlSetPropertyItem { !property_path: PathExpression, !value: Expr },
+    /// `element = {property: value, ...}` or `element = {}` of a graph `SET`.
+    GqlSetAllPropertiesItem {
+        !element_variable: Identifier, ?property_specification: GraphPropertySpecification,
+    },
+    /// `element IS label` or `element:label` of a graph `SET`.
+    GqlSetLabelItem { !element_variable: Identifier, !label_name: Identifier },
+    /// `REMOVE item, ...` in a graph query.
+    GqlRemove { ..items: GqlRemoveItem },
+    /// `element.property` of a graph `REMOVE`.
+    GqlRemovePropertyItem { !property_path: PathExpression },
+    /// `element IS label` or `element:label` of a graph `REMOVE`.
+    GqlRemoveLabelItem { !element_variable: Identifier, !label_name: Identifier },
+    /// One element variable of a graph `DELETE`.
+    GqlDeleteItem { !element_variable: Identifier },
+}
+
+node!(
+    /// One assignment of a graph `SET`.
+    enum GqlSetItem {
+        Property(GqlSetPropertyItem),
+        AllProperties(GqlSetAllPropertiesItem),
+        Label(GqlSetLabelItem),
+    }
+);
+
+node!(
+    /// One property or label a graph `REMOVE` takes away.
+    enum GqlRemoveItem {
+        Property(GqlRemovePropertyItem),
+        Label(GqlRemoveLabelItem),
+    }
+);
+
+node!(
+    /// `[DETACH | NODETACH] DELETE element, ...` in a graph query; `is_detach_mode` marks
+    /// `DETACH`.
+    GqlDelete label: |n| if n.is_detach_mode { "GqlDelete(DETACH)" } else { "GqlDelete(NODETACH)" }, {
+        ..delete_item_list: GqlDeleteItem, -is_detach_mode: bool,
+    }
+);
 
 node!(
     /// A node or edge of a graph `INSERT` path.

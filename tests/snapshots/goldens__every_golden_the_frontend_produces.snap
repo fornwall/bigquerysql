@@ -13265,17 +13265,17 @@ ERROR: Syntax error: Invalid braced constructor element, expected ':' followed b
 == parse::expr_braced::a_graph_bodied_value_is_a_key_the_braced_field_rule_rejects :: SELECT {VALUE { MATCH (a) RETURN a
 ERROR: Syntax error: Expected "}" or keyword NEXT but got end of statement [at 1:35]
 
-== parse::expr_braced::a_body_that_cannot_begin_a_graph_operation_block_is_rejected_inside_the_body :: SELECT {VALUE {SET a}}
-ERROR: Syntax error: Unexpected keyword SET [at 1:16]
+== parse::expr_braced::a_graph_dml_word_opens_a_graph_body_as_a_braced_value :: SELECT {VALUE {SET a}}
+ERROR: Syntax error: Expected "." or "=" but got "}" [at 1:21]
 
-== parse::expr_braced::a_body_that_cannot_begin_a_graph_operation_block_is_rejected_inside_the_body :: SELECT {VALUE {REMOVE a}}
-ERROR: Syntax error: Unexpected keyword REMOVE [at 1:16]
+== parse::expr_braced::a_graph_dml_word_opens_a_graph_body_as_a_braced_value :: SELECT {VALUE {REMOVE a}}
+ERROR: Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value [at 1:25]
 
-== parse::expr_braced::a_body_that_cannot_begin_a_graph_operation_block_is_rejected_inside_the_body :: SELECT {VALUE {DELETE a}}
-ERROR: Syntax error: Unexpected keyword DELETE [at 1:16]
+== parse::expr_braced::a_graph_dml_word_opens_a_graph_body_as_a_braced_value :: SELECT {VALUE {DELETE a}}
+ERROR: Syntax error: Invalid braced constructor element, expected ':' followed by an expression that computes the value [at 1:25]
 
-== parse::expr_braced::a_body_that_cannot_begin_a_graph_operation_block_is_rejected_inside_the_body :: SELECT {VALUE { SET a }}
-ERROR: Syntax error: Unexpected keyword SET [at 1:17]
+== parse::expr_braced::a_graph_dml_word_opens_a_graph_body_as_a_braced_value :: SELECT {VALUE { SET a }}
+ERROR: Syntax error: Expected "." or "=" but got "}" [at 1:23]
 
 == parse::expr_braced::a_body_that_cannot_begin_a_graph_operation_block_is_rejected_inside_the_body :: SELECT {VALUE @{a=1} {a: 1}}
 ERROR: Syntax error: Unexpected identifier "a" [at 1:23]
@@ -14433,7 +14433,7 @@ ERROR: Syntax error: Unexpected ")" [at 1:28]
 ERROR: Syntax error: Unexpected identifier "foo" [at 1:29]
 
 == parse::from::unported_from_operands_and_postfix_operators_are_unsupported :: select 1 from graph_table(g SET x)
-ERROR: Syntax error: Unexpected keyword SET [at 1:29]
+ERROR: Syntax error: Expected "." or "=" but got ")" [at 1:34]
 
 == parse::from::a_generalized_suffix_on_a_table_name_names_unnest_as_the_fix :: select 1 from a.b[offset(2)]
 ERROR: Syntax error: Array element access is not allowed in the FROM clause without UNNEST; Use UNNEST(<expression>) [at 1:18]
@@ -17124,14 +17124,180 @@ ERROR: WITH CONNECTION clause must be used with LANGUAGE clause [at 1:27]
 == parse::statement_type::a_visibility_before_macro_still_reaches_the_macro_refusal :: DEFINE PRIVATE MACRO m1 3m
 ERROR: Syntax error: DEFINE MACRO statements are not supported because macro expansions are disabled [at 1:1]
 
-== parse::graph::graph_set_and_remove_are_unported_rather_than_syntax_errors :: GRAPH g MATCH (n) SET n.x = 1
-graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)
+== parse::graph::set_remove_and_delete_end_a_statement_block :: GRAPH g MATCH (n) SET n.x = 1, n = {x: 1}, n = {}, n:Person, n IS Other RETURN 1 AS y
+QueryStatement [0-85] [GRAPH g MATCH...RETURN 1 AS y]
+  Query [0-85] [GRAPH g MATCH...RETURN 1 AS y]
+    GqlQuery [0-85] [GRAPH g MATCH...RETURN 1 AS y]
+      GraphTableQuery [0-85] [GRAPH g MATCH...RETURN 1 AS y]
+        PathExpression [6-7] [g]
+          Identifier(g) [6-7] [g]
+        GqlOperatorList [8-85] [MATCH (n)...RETURN 1 AS y]
+          GqlOperatorList [8-85] [MATCH (n)...RETURN 1 AS y]
+            GqlMatch [8-17] [MATCH (n)]
+              GraphPattern [14-17] [(n)]
+                GraphPathPattern [14-17] [(n)]
+                  GraphNodePattern [14-17] [(n)]
+                    GraphElementPatternFiller [15-16] [n]
+                      Identifier(n) [15-16] [n]
+            GqlSet [18-71] [SET n.x =...n IS Other]
+              GqlSetPropertyItem [22-29] [n.x = 1]
+                PathExpression [22-25] [n.x]
+                  Identifier(n) [22-23] [n]
+                  Identifier(x) [24-25] [x]
+                IntLiteral(1) [28-29] [1]
+              GqlSetAllPropertiesItem [31-41] [n = {x: 1}]
+                Identifier(n) [31-32] [n]
+                GraphPropertySpecification [35-41] [{x: 1}]
+                  GraphPropertyNameAndValue [36-40] [x: 1]
+                    Identifier(x) [36-37] [x]
+                    IntLiteral(1) [39-40] [1]
+              GqlSetAllPropertiesItem [43-49] [n = {}]
+                Identifier(n) [43-44] [n]
+              GqlSetLabelItem [51-59] [n:Person]
+                Identifier(n) [51-52] [n]
+                Identifier(Person) [53-59] [Person]
+              GqlSetLabelItem [61-71] [n IS Other]
+                Identifier(n) [61-62] [n]
+                Identifier(Other) [66-71] [Other]
+            GqlReturn [72-85] [RETURN 1 AS y]
+              Select [79-85] [1 AS y]
+                SelectList [79-85] [1 AS y]
+                  SelectColumn [79-85] [1 AS y]
+                    IntLiteral(1) [79-80] [1]
+                    Alias [81-85] [AS y]
+                      Identifier(y) [84-85] [y]
 
-== parse::graph::graph_set_and_remove_are_unported_rather_than_syntax_errors :: GRAPH g MATCH (n) REMOVE n:Person
-graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)
+== parse::graph::set_remove_and_delete_end_a_statement_block :: GRAPH g MATCH (n) REMOVE n.x, n:Person, n IS Other
+QueryStatement [0-50] [GRAPH g MATCH...n IS Other]
+  Query [0-50] [GRAPH g MATCH...n IS Other]
+    GqlQuery [0-50] [GRAPH g MATCH...n IS Other]
+      GraphTableQuery [0-50] [GRAPH g MATCH...n IS Other]
+        PathExpression [6-7] [g]
+          Identifier(g) [6-7] [g]
+        GqlOperatorList [8-50] [MATCH (n)...n IS Other]
+          GqlOperatorList [8-50] [MATCH (n)...n IS Other]
+            GqlMatch [8-17] [MATCH (n)]
+              GraphPattern [14-17] [(n)]
+                GraphPathPattern [14-17] [(n)]
+                  GraphNodePattern [14-17] [(n)]
+                    GraphElementPatternFiller [15-16] [n]
+                      Identifier(n) [15-16] [n]
+            GqlRemove [18-50] [REMOVE n.x...n IS Other]
+              GqlRemovePropertyItem [25-28] [n.x]
+                PathExpression [25-28] [n.x]
+                  Identifier(n) [25-26] [n]
+                  Identifier(x) [27-28] [x]
+              GqlRemoveLabelItem [30-38] [n:Person]
+                Identifier(n) [30-31] [n]
+                Identifier(Person) [32-38] [Person]
+              GqlRemoveLabelItem [40-50] [n IS Other]
+                Identifier(n) [40-41] [n]
+                Identifier(Other) [45-50] [Other]
 
-== parse::graph::graph_set_and_remove_are_unported_rather_than_syntax_errors :: GRAPH g MATCH (n) DETACH DELETE n
-ERROR: Syntax error: Unexpected identifier "DETACH" [at 1:19]
+== parse::graph::set_remove_and_delete_end_a_statement_block :: GRAPH g MATCH (n), (m) DETACH DELETE n, m
+QueryStatement [0-41] [GRAPH g MATCH...DELETE n, m]
+  Query [0-41] [GRAPH g MATCH...DELETE n, m]
+    GqlQuery [0-41] [GRAPH g MATCH...DELETE n, m]
+      GraphTableQuery [0-41] [GRAPH g MATCH...DELETE n, m]
+        PathExpression [6-7] [g]
+          Identifier(g) [6-7] [g]
+        GqlOperatorList [8-41] [MATCH (n),...DELETE n, m]
+          GqlOperatorList [8-41] [MATCH (n),...DELETE n, m]
+            GqlMatch [8-22] [MATCH (n), (m)]
+              GraphPattern [14-22] [(n), (m)]
+                GraphPathPattern [14-17] [(n)]
+                  GraphNodePattern [14-17] [(n)]
+                    GraphElementPatternFiller [15-16] [n]
+                      Identifier(n) [15-16] [n]
+                GraphPathPattern [19-22] [(m)]
+                  GraphNodePattern [19-22] [(m)]
+                    GraphElementPatternFiller [20-21] [m]
+                      Identifier(m) [20-21] [m]
+            GqlDelete(DETACH) [23-41] [DETACH DELETE n, m]
+              GqlDeleteItem [37-38] [n]
+                Identifier(n) [37-38] [n]
+              GqlDeleteItem [40-41] [m]
+                Identifier(m) [40-41] [m]
+
+== parse::graph::set_remove_and_delete_end_a_statement_block :: GRAPH g NODETACH DELETE n NEXT MATCH (m) DELETE m
+QueryStatement [0-49] [GRAPH g NODETACH...) DELETE m]
+  Query [0-49] [GRAPH g NODETACH...) DELETE m]
+    GqlQuery [0-49] [GRAPH g NODETACH...) DELETE m]
+      GraphTableQuery [0-49] [GRAPH g NODETACH...) DELETE m]
+        PathExpression [6-7] [g]
+          Identifier(g) [6-7] [g]
+        GqlOperatorList [8-49] [NODETACH DELETE...) DELETE m]
+          GqlOperatorList [8-25] [NODETACH DELETE n]
+            GqlDelete(NODETACH) [8-25] [NODETACH DELETE n]
+              GqlDeleteItem [24-25] [n]
+                Identifier(n) [24-25] [n]
+          GqlOperatorList [31-49] [MATCH (m) DELETE m]
+            GqlMatch [31-40] [MATCH (m)]
+              GraphPattern [37-40] [(m)]
+                GraphPathPattern [37-40] [(m)]
+                  GraphNodePattern [37-40] [(m)]
+                    GraphElementPatternFiller [38-39] [m]
+                      Identifier(m) [38-39] [m]
+            GqlDelete(NODETACH) [41-49] [DELETE m]
+              GqlDeleteItem [48-49] [m]
+                Identifier(m) [48-49] [m]
+
+== parse::graph::only_return_may_follow_set_remove_or_delete :: GRAPH g MATCH (n) SET n.x = 1 SET n.x = 2
+ERROR: Syntax error: Expected end of input but got keyword SET [at 1:31]
+
+== parse::graph::only_return_may_follow_set_remove_or_delete :: GRAPH g MATCH (n) SET n.x IS Person
+ERROR: Syntax error: Expected "." or "=" but got keyword IS [at 1:27]
+
+== parse::graph::only_return_may_follow_set_remove_or_delete :: GRAPH g MATCH (n) DETACH n
+ERROR: Syntax error: Expected keyword DELETE but got identifier "n" [at 1:26]
+
+== parse::graph::only_return_may_follow_set_remove_or_delete :: GRAPH g MATCH (n) DELETE n.x
+ERROR: Syntax error: Expected end of input but got "." [at 1:27]
+
+== parse::graph::only_return_may_follow_set_remove_or_delete :: GRAPH g MATCH (n) SET n:Person:Other
+ERROR: Syntax error: Expected end of input but got ":" [at 1:31]
+
+== parse::graph::only_return_may_follow_set_remove_or_delete :: GRAPH g MATCH (n) RETURN 1 AS x UNION ALL MATCH (m) SET m.x = 1
+ERROR: Syntax error: Expected keyword RETURN but got keyword SET [at 1:53]
+
+== analyze::property_graph::graph_set_remove_and_delete_are_refused_unresolved :: GRAPH graph_properties MATCH (n) SET n.id = nope
+ERROR: Graph SET is not supported [at 1:34]
+
+== analyze::property_graph::graph_set_remove_and_delete_are_refused_unresolved :: GRAPH graph_properties MATCH (n) REMOVE n:Person
+ERROR: Graph REMOVE is not supported [at 1:34]
+
+== analyze::property_graph::graph_set_remove_and_delete_are_refused_unresolved :: GRAPH graph_properties MATCH (n) DETACH DELETE n
+ERROR: Graph DELETE is not supported [at 1:34]
+
+== analyze::property_graph::graph_set_remove_and_delete_are_refused_unresolved :: SELECT * FROM GRAPH_TABLE(graph_properties MATCH (n) REMOVE n.id)
+ERROR: Graph REMOVE is not supported [at 1:54]
+
+== analyze::property_graph::graph_dml_is_refused_after_the_operators_before_it_resolve :: GRAPH graph_properties MATCH (n:Nope) SET n.id = 1
+ERROR: Label Nope not found in property graph graph_properties [at 1:33]
+
+== analyze::property_graph::graph_dml_is_refused_after_the_operators_before_it_resolve :: GRAPH graph_properties MATCH (n:Nope) INSERT (m)
+ERROR: Label Nope not found in property graph graph_properties [at 1:33]
+
+== analyze::property_graph::an_operator_after_set_remove_or_delete_is_refused_before_its_block_resolves :: GRAPH graph_properties MATCH (n:Nope) SET n.id = 1 RETURN 1 AS x
+ERROR: RETURN after SET is not supported in a linear query [at 1:52]
+
+== analyze::property_graph::an_operator_after_set_remove_or_delete_is_refused_before_its_block_resolves :: GRAPH graph_properties MATCH (n) DELETE n RETURN 1 AS x
+ERROR: RETURN after DELETE is not supported in a linear query [at 1:43]
+
+== analyze::property_graph::an_operator_after_set_remove_or_delete_is_refused_before_its_block_resolves :: GRAPH graph_properties MATCH (n) ORDER BY n.id LIMIT 1 OFFSET 1 SET n.id = 1 RETURN 1 AS x
+ERROR: RETURN after SET is not supported in a linear query [at 1:78]
+
+== analyze::property_graph::an_operator_after_set_remove_or_delete_is_refused_before_its_block_resolves :: GRAPH graph_properties MATCH (n) SET n.id = 1 RETURN 1 AS x NEXT INSERT (m)
+ERROR: RETURN after SET is not supported in a linear query [at 1:47]
+
+== analyze::property_graph::an_operator_after_set_remove_or_delete_is_refused_before_its_block_resolves :: GRAPH graph_properties MATCH (n:Nope) RETURN 1 AS x NEXT MATCH (m) SET m.id = 1 RETURN 1 AS y
+ERROR: Label Nope not found in property graph graph_properties [at 1:33]
+
+== analyze::property_graph::graph_dml_in_a_subquery_is_refused_like_at_the_top :: GRAPH graph_properties MATCH (n) RETURN EXISTS { MATCH (m) DELETE m } AS x
+ERROR: Graph DELETE is not supported [at 1:60]
+
+== analyze::property_graph::graph_dml_in_a_subquery_is_refused_like_at_the_top :: GRAPH graph_properties MATCH (n) RETURN EXISTS { DELETE n } AS x
+ERROR: Match should be the first operator when the graph reference is omitted [at 1:50]
 
 == parse::entity::alter_data_policy_takes_set_options_or_set_condition :: ALTER DATA_POLICY IF EXISTS a.b SET OPTIONS (x = 1), SET CONDITION (TRUE)
 AlterEntityStatement(is_if_exists) [0-73] [ALTER DATA_POLICY...ION (TRUE)]

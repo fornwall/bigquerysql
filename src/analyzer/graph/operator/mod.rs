@@ -70,6 +70,59 @@ impl<'a> GraphProjection<'a> {
     }
 }
 
+/// The name of a graph `SET`, `REMOVE` or `DELETE`, which nothing may follow in its linear query.
+fn terminal_update_name(op: &ast::GqlOperator) -> Option<&'static str> {
+    match op {
+        ast::GqlOperator::Set(_) => Some("SET"),
+        ast::GqlOperator::Remove(_) => Some("REMOVE"),
+        ast::GqlOperator::Delete(_) => Some("DELETE"),
+        ast::GqlOperator::List(_)
+        | ast::GqlOperator::Match(_)
+        | ast::GqlOperator::Return(_)
+        | ast::GqlOperator::Let(_)
+        | ast::GqlOperator::Filter(_)
+        | ast::GqlOperator::OrderByAndPage(_)
+        | ast::GqlOperator::With(_)
+        | ast::GqlOperator::For(_)
+        | ast::GqlOperator::Sample(_)
+        | ast::GqlOperator::NamedCall(_)
+        | ast::GqlOperator::InlineSubqueryCall(_)
+        | ast::GqlOperator::SetOperation(_)
+        | ast::GqlOperator::Insert(_) => None,
+    }
+}
+
+/// BigQuery refuses an operator that follows a `SET`, `REMOVE` or `DELETE` before it resolves
+/// any operator of that linear query; the grammar lets only `RETURN` follow one.
+fn refuse_an_operator_after_a_terminal_update(ops: &ast::GqlOperatorList) -> Result<()> {
+    for pair in ops.ops.windows(2) {
+        let [update, next] = pair else {
+            unreachable!("windows(2) yields pairs")
+        };
+        let Some(name) = terminal_update_name(update) else {
+            continue;
+        };
+        let message = match next {
+            ast::GqlOperator::Return(_) => {
+                format!("RETURN after {name} is not supported in a linear query")
+            }
+            _ => format!("{name} cannot be followed by other operators in a linear query"),
+        };
+        return Err(Error::invalid_clause(Some(next.span()), message));
+    }
+    Ok(())
+}
+
+/// BigQuery's graph DML operators are all off; each is refused in its turn, after the
+/// operators before it resolve.
+fn refuse_graph_dml(span: crate::Span, name: &str) -> Error {
+    Error::analysis_of(
+        AnalysisKind::FeatureNotEnabled,
+        Some(span),
+        format!("Graph {name} is not supported"),
+    )
+}
+
 fn finish_graph_operator_block(
     property_graph: Arc<dyn PropertyGraph>,
     resolved: WorkingTable,
@@ -113,6 +166,7 @@ impl Analyzer<'_> {
         if ops.ops.is_empty() {
             return Err(Error::unsupported("empty GQL operator list"));
         }
+        refuse_an_operator_after_a_terminal_update(ops)?;
         refuse_order_by_limit_offset(&ops.ops)?;
 
         let mut scan_list = Vec::with_capacity(ops.ops.len());
@@ -180,11 +234,10 @@ impl Analyzer<'_> {
             ast::GqlOperator::SetOperation(set_op) => {
                 self.resolve_graph_set_operation(property_graph, set_op, input)
             }
-            ast::GqlOperator::Insert(insert) => Err(Error::analysis_of(
-                AnalysisKind::FeatureNotEnabled,
-                Some(insert.span),
-                "Graph INSERT is not supported",
-            )),
+            ast::GqlOperator::Insert(insert) => Err(refuse_graph_dml(insert.span, "INSERT")),
+            ast::GqlOperator::Set(set) => Err(refuse_graph_dml(set.span, "SET")),
+            ast::GqlOperator::Remove(remove) => Err(refuse_graph_dml(remove.span, "REMOVE")),
+            ast::GqlOperator::Delete(delete) => Err(refuse_graph_dml(delete.span, "DELETE")),
         }
     }
 

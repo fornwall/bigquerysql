@@ -2,7 +2,7 @@ use crate::ast::{
     GqlInsert, GqlOperator, GqlOperatorList, GqlOrderByAndPage, GqlPage, GqlSample,
     GqlSetOperation, SetOperationMetadata,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::lexer::keyword::{KeywordId, kw};
 use crate::parser::Parser;
 use crate::parser::expected::Expectation;
@@ -33,14 +33,21 @@ const GRAPH_LINEAR_OP_FIRST: &[KeywordId] = &[
     kw!("call"),
 ];
 
-const GRAPH_BLOCK_ONLY_FIRST: &[KeywordId] = &[kw!("insert"), kw!("return")];
+/// The words that open an `INSERT`, `SET`, `REMOVE` or `[DETACH | NODETACH] DELETE`.
+const GRAPH_DML_FIRST: &[KeywordId] = &[
+    kw!("insert"),
+    kw!("set"),
+    kw!("remove"),
+    kw!("delete"),
+    kw!("detach"),
+    kw!("nodetach"),
+];
+
+const GRAPH_BLOCK_ONLY_FIRST: &[KeywordId] = &[kw!("return")];
 
 impl Parser<'_> {
     pub(super) fn at_graph_operation_block(&self) -> bool {
-        GRAPH_LINEAR_OP_FIRST
-            .iter()
-            .chain(GRAPH_BLOCK_ONLY_FIRST)
-            .any(|&word| self.at_word(word))
+        self.graph_operation_block_first_token_at(0)
     }
 
     pub(super) fn require_graph_operation_block(&self) -> Result<()> {
@@ -54,35 +61,30 @@ impl Parser<'_> {
         GRAPH_LINEAR_OP_FIRST
             .iter()
             .chain(GRAPH_BLOCK_ONLY_FIRST)
-            .chain([kw!("set"), kw!("remove"), kw!("delete")].iter())
+            .chain(GRAPH_DML_FIRST)
             .any(|&word| self.peek_word(offset, word))
     }
 
     pub(super) fn parse_graph_operation_block(
         &mut self,
         prefix: Vec<GqlOperator>,
-        exists_body: bool,
     ) -> Result<GqlOperatorList> {
-        let mut ops = vec![self.parse_graph_statement_block(prefix, exists_body)?];
+        let mut ops = vec![self.parse_graph_statement_block(prefix)?];
         while self.at_word(kw!("next")) {
             self.bump();
-            ops.push(self.parse_graph_statement_block(Vec::new(), false)?);
+            ops.push(self.parse_graph_statement_block(Vec::new())?);
         }
         Ok(Self::gql_operator_list(ops))
     }
 
-    fn parse_graph_statement_block(
-        &mut self,
-        prefix: Vec<GqlOperator>,
-        exists_body: bool,
-    ) -> Result<GqlOperator> {
+    fn parse_graph_statement_block(&mut self, prefix: Vec<GqlOperator>) -> Result<GqlOperator> {
         let ops = self.parse_graph_linear_operator_list(prefix)?;
-        if self.at_word(kw!("insert")) {
+        if GRAPH_DML_FIRST.iter().any(|&word| self.at_word(word)) {
             return Ok(GqlOperator::List(
                 self.parse_graph_dml_linear_operation(ops)?,
             ));
         }
-        let first = self.finish_graph_linear_query_operation(ops, true, exists_body)?;
+        let first = self.finish_graph_linear_query_operation(ops, true)?;
         if !self.set_operation_starts_at(0) {
             return Ok(GqlOperator::List(first));
         }
@@ -91,7 +93,7 @@ impl Parser<'_> {
         while self.set_operation_starts_at(0) {
             metadata.push(self.parse_graph_set_operation_metadata()?);
             let ops = self.parse_graph_linear_operator_list(Vec::new())?;
-            inputs.push(self.finish_graph_linear_query_operation(ops, false, false)?);
+            inputs.push(self.finish_graph_linear_query_operation(ops, false)?);
         }
         let span = list_span(&inputs, |input| input.span);
         Ok(GqlOperator::SetOperation(Box::new(GqlSetOperation {
@@ -122,23 +124,13 @@ impl Parser<'_> {
     fn finish_graph_linear_query_operation(
         &mut self,
         mut ops: Vec<GqlOperator>,
-        insert_shiftable: bool,
-        exists_body: bool,
+        may_end_in_dml: bool,
     ) -> Result<GqlOperatorList> {
-        if insert_shiftable
-            && !exists_body
-            && !ops.is_empty()
-            && (self.at_word(kw!("set")) || self.at_word(kw!("remove")))
-        {
-            return Err(Error::unsupported(
-                "graph SET and REMOVE operators (BigQuery parses them; bigquerysql does not yet)",
-            ));
-        }
         if !self.at_word(kw!("return")) {
             // A first linear query may continue with RETURN or a data-modifying operator, too
             // many to list: BigQuery reports `Unexpected identifier "foo"` after `MATCH (a)`,
             // where only a set operation's later input names RETURN.
-            return Err(if ops.is_empty() || insert_shiftable {
+            return Err(if ops.is_empty() || may_end_in_dml {
                 self.unexpected()
             } else {
                 self.expected_kw("return")
@@ -153,8 +145,16 @@ impl Parser<'_> {
         &mut self,
         mut ops: Vec<GqlOperator>,
     ) -> Result<GqlOperatorList> {
-        let insert = self.parse_graph_insert_operator()?;
-        ops.push(GqlOperator::Insert(Box::new(insert)));
+        let operator = if self.at_word(kw!("insert")) {
+            GqlOperator::Insert(Box::new(self.parse_graph_insert_operator()?))
+        } else if self.at_word(kw!("set")) {
+            GqlOperator::Set(Box::new(self.parse_graph_set_operator()?))
+        } else if self.at_word(kw!("remove")) {
+            GqlOperator::Remove(Box::new(self.parse_graph_remove_operator()?))
+        } else {
+            GqlOperator::Delete(Box::new(self.parse_graph_delete_operator()?))
+        };
+        ops.push(operator);
         if self.at_word(kw!("return")) {
             let ret = self.parse_graph_return_operator()?;
             ops.push(GqlOperator::Return(ret));

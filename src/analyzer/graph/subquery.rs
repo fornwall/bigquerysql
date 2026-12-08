@@ -10,7 +10,7 @@ use crate::types::Type;
 use super::super::scope::{CorrelationScope, Lookup};
 use super::super::{Analyzer, NameList, NamedColumn, Scope};
 use super::operator::{WorkingTable, check_unambiguous};
-use super::{GRAPH_TABLE_PRODUCER, ambiguous_name, refuse_graph_insert};
+use super::{GRAPH_TABLE_PRODUCER, ambiguous_name};
 
 impl Analyzer<'_> {
     pub(super) fn with_active_property_graph<T>(
@@ -64,7 +64,6 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::GqlLinearOpsQuery,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        refuse_graph_insert(&query.ops)?;
         let graph = self.graph_for_subquery(query.graph.as_ref())?;
         self.with_active_property_graph(graph.clone(), |analyzer| {
             let resolved = analyzer.resolve_graph_operator_list(

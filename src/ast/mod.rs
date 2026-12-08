@@ -154,10 +154,12 @@ pub use grant::{
     RemoveFromRestricteeListClause, RestrictToClause, RevokeStatement,
 };
 pub use graph::{
-    EdgeOrientation, GqlFilter, GqlFor, GqlGraphPatternQuery, GqlInlineSubqueryCall, GqlInsert,
-    GqlLet, GqlLetVariableDefinition, GqlLinearOpsQuery, GqlMatch, GqlNamedCall, GqlOperator,
-    GqlOperatorList, GqlOrderByAndPage, GqlPage, GqlPageLimit, GqlPageOffset, GqlQuery, GqlReturn,
-    GqlSample, GqlSetOperation, GqlWith, GqlYieldItem, GqlYieldItemList, GraphEdgePattern,
+    EdgeOrientation, GqlDelete, GqlDeleteItem, GqlFilter, GqlFor, GqlGraphPatternQuery,
+    GqlInlineSubqueryCall, GqlInsert, GqlLet, GqlLetVariableDefinition, GqlLinearOpsQuery,
+    GqlMatch, GqlNamedCall, GqlOperator, GqlOperatorList, GqlOrderByAndPage, GqlPage, GqlPageLimit,
+    GqlPageOffset, GqlQuery, GqlRemove, GqlRemoveItem, GqlRemoveLabelItem, GqlRemovePropertyItem,
+    GqlReturn, GqlSample, GqlSet, GqlSetAllPropertiesItem, GqlSetItem, GqlSetLabelItem,
+    GqlSetOperation, GqlSetPropertyItem, GqlWith, GqlYieldItem, GqlYieldItemList, GraphEdgePattern,
     GraphElementLabel, GraphElementPatternFiller, GraphInsertEdgePattern,
     GraphInsertElementPattern, GraphInsertElementPatternFiller, GraphInsertNodePattern,
     GraphInsertPathPattern, GraphLabelExpr, GraphLabelFilter, GraphLabelOp, GraphLabelOperation,
