@@ -239,6 +239,80 @@ fn an_analytic_refusal_spells_its_function_three_ways() {
 }
 
 #[test]
+fn an_aggregate_over_a_window_refuses_null_handling_after_resolution() {
+    // dry runs against bigquerytest-503519, 2026-12-08: the resolver admits the modifier on
+    // ARRAY_AGG and APPROX_QUANTILES, which BigQuery refuses over a window unpositioned, after
+    // DISTINCT and even in a column nobody reads; the analytic-only functions keep it
+    const ARRAY_AGG: &str =
+        "Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.";
+    assert_service_replies(&[
+        (
+            "SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x",
+            ARRAY_AGG,
+        ),
+        (
+            "SELECT ARRAY_AGG(x RESPECT NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
+            ARRAY_AGG,
+        ),
+        (
+            "SELECT Array_Agg(x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x",
+            ARRAY_AGG,
+        ),
+        (
+            "SELECT (x).ARRAY_AGG(IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x",
+            ARRAY_AGG,
+        ),
+        (
+            "SELECT APPROX_QUANTILES(x, 2 RESPECT NULLS) OVER () FROM UNNEST([1, 2]) AS x",
+            "Analytic function approx_quantiles does not support IGNORE NULLS or RESPECT NULLS.",
+        ),
+        (
+            "SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x",
+            "Analytic function array_agg does not support DISTINCT.",
+        ),
+        (
+            "SELECT 1 AS o FROM (SELECT ARRAY_AGG(x IGNORE NULLS) OVER () AS a FROM \
+             UNNEST([1, 2]) AS x)",
+            ARRAY_AGG,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_nh_t AS SELECT ARRAY_AGG(x IGNORE NULLS) OVER () AS a \
+             FROM UNNEST([1, 2]) AS x",
+            ARRAY_AGG,
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_nh_v AS SELECT ARRAY_AGG(x IGNORE NULLS) OVER () AS a \
+             FROM UNNEST([1, 2]) AS x",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT ARRAY_AGG(x IGNORE NULLS) FROM UNNEST([1, 2]) AS x",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT APPROX_QUANTILES(x, 2 IGNORE NULLS) FROM UNNEST([1, 2]) AS x",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT FIRST_VALUE(x IGNORE NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT NTH_VALUE(x, 1 RESPECT NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT PERCENTILE_DISC(x, 0.5 IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x",
+            ACCEPTED_OUTRIGHT,
+        ),
+        (
+            "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER () FROM UNNEST([1, 2]) AS x",
+            ACCEPTED_OUTRIGHT,
+        ),
+    ]);
+}
+
+#[test]
 fn a_window_clause_answers_before_the_null_handling_modifier() {
     assert_service_replies(&[
         (

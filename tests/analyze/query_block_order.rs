@@ -13,6 +13,8 @@ const PARTITION: &str = "Partitioning by expressions of type ARRAY is unsupporte
 const BINARY: &str = "Collation 'binary' in collate function is not supported.";
 const GROUPING_SETS: &str = "At most 4096 grouping sets are allowed, but 8192 were provided";
 const BIT_AND_DISTINCT: &str = "Analytic function bit_and does not support DISTINCT.";
+const ARRAY_AGG_NULLS: &str =
+    "Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.";
 const ANALYTIC_WHERE: &str = "WHERE clause is not supported inside Window function call";
 const RANGE_NULLS_LAST: &str =
     "NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.";
@@ -313,6 +315,47 @@ fn a_window_answers_its_partitioning_before_its_functions_and_each_function_in_t
             "SELECT SUM(y WHERE y > 0) OVER () AS a, BIT_AND(DISTINCT y) OVER () AS b FROM \
              (SELECT [1] AS x, 1 AS y, 'a' AS s)",
             ANALYTIC_WHERE,
+        ),
+        // measured 2026-12-08
+        (
+            "SELECT ARRAY_AGG(DISTINCT y) OVER () AS a, ARRAY_AGG(y IGNORE NULLS) OVER () AS b \
+             FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)",
+            "Analytic function array_agg does not support DISTINCT.",
+        ),
+        (
+            "SELECT ARRAY_AGG(y IGNORE NULLS) OVER () AS a, ARRAY_AGG(DISTINCT y) OVER () AS b \
+             FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)",
+            ARRAY_AGG_NULLS,
+        ),
+        (
+            "SELECT COUNT(*) OVER (PARTITION BY x) AS c, ARRAY_AGG(y IGNORE NULLS) OVER () AS a \
+             FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)",
+            PARTITION,
+        ),
+        (
+            "SELECT ARRAY_AGG(y IGNORE NULLS) OVER () AS a, COUNT(*) OVER (PARTITION BY x) AS c \
+             FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)",
+            ARRAY_AGG_NULLS,
+        ),
+        (
+            "SELECT ARRAY_AGG(y IGNORE NULLS) OVER () AS a, SAFE.MD5('a') AS b FROM (SELECT [1] \
+             AS x, 1 AS y, 'a' AS s)",
+            SAFE_MD5,
+        ),
+        (
+            "SELECT IS_FIRST(-1) OVER (ORDER BY y) AS f, ARRAY_AGG(y IGNORE NULLS) OVER () AS a \
+             FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)",
+            ARRAY_AGG_NULLS,
+        ),
+        (
+            "SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS m, ANY_VALUE(f) AS g FROM (SELECT \
+             ARRAY_AGG(y IGNORE NULLS) OVER () AS f, y FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))",
+            ARRAY_AGG_NULLS,
+        ),
+        (
+            "SELECT ARRAY_AGG(y IGNORE NULLS) OVER () AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS \
+             s UNION DISTINCT SELECT [2], 2, 'b')",
+            UNION,
         ),
     ]);
 }

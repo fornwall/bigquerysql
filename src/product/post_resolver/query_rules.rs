@@ -316,6 +316,7 @@ impl<'a> Walk<'a, '_> {
                 if rules.query && in_the_statement {
                     aggregate::analytic_call(call)?;
                     analytic::distinct_modifier(call)?;
+                    analytic::null_handling_modifier(call)?;
                 }
                 if rules.function_calls && in_the_statement {
                     analytic::tf_idf_window(call, group)?;

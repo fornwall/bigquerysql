@@ -15,6 +15,24 @@ pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
     ))
 }
 
+/// IGNORE NULLS or RESPECT NULLS over a window on ARRAY_AGG or APPROX_QUANTILES, the
+/// aggregates the resolver admits the modifier on for their aggregate form; the analytic-only
+/// functions keep it.
+pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
+    if call.null_handling == r::NullHandlingModifier::DefaultNullHandling
+        || !matches!(
+            call.function,
+            Function::Builtin(BuiltinFunction::ArrayAgg | BuiltinFunction::ApproxQuantiles)
+        )
+    {
+        return Ok(());
+    }
+    refuse(format!(
+        "Analytic function {} does not support IGNORE NULLS or RESPECT NULLS.",
+        super::bare_echoed_name(call.written_alias, &call.function)
+    ))
+}
+
 /// TF_IDF over a partitioned window.
 pub(super) fn tf_idf_window(
     call: &r::AnalyticCall,
