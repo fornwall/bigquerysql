@@ -167,7 +167,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_select_column_start(&self, kind: SelectionList) -> bool {
-        (kind.takes_star() && self.at_token(&TokenKind::Star)) || self.at_expression_start(0)
+        (kind.takes_star() && self.at_token(&TokenKind::Star)) || self.at_expression_start()
     }
 
     fn parse_select_column(&mut self, kind: SelectionList) -> Result<SelectColumn> {

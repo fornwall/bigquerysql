@@ -383,10 +383,8 @@ impl Parser<'_> {
     #[inline(never)]
     fn parse_pipe_assert(&mut self, start: Span) -> Result<PipeOperator> {
         self.bump();
-        let (exprs, _) = self.comma_separated_with_trailing_comma(
-            |p| p.parse_expr(0),
-            |p| p.at_expression_start(0),
-        )?;
+        let (exprs, _) = self
+            .comma_separated_with_trailing_comma(|p| p.parse_expr(0), Self::at_expression_start)?;
         Ok(self.pipe_op(start, PipeOperatorKind::Assert(exprs)))
     }
 
@@ -569,7 +567,7 @@ impl Parser<'_> {
         let plain_table = if recursion_depth.is_some() {
             self.plain_table_after_depth_modifier()
         } else {
-            self.plain_table_behind_parens(0, Self::metadata_paren_lookback(&metadata))
+            self.plain_table_behind_parens(Self::metadata_paren_lookback(&metadata))
         };
         match plain_table {
             None | Some(0) => {}

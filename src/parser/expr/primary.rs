@@ -209,9 +209,9 @@ impl Parser<'_> {
         Ok(true)
     }
 
-    pub(in crate::parser) fn at_expression_start(&self, offset: usize) -> bool {
+    pub(in crate::parser) fn at_expression_start(&self) -> bool {
         matches!(
-            self.peek_kind(offset),
+            self.peek_kind(0),
             Some(
                 TokenKind::Minus
                     | TokenKind::Plus
@@ -226,7 +226,7 @@ impl Parser<'_> {
                     | TokenKind::LBrace
             )
         ) || matches!(
-            self.peek_kind(offset),
+            self.peek_kind(0),
             Some(TokenKind::Keyword(
                 id::NOT
                     | id::TRUE
@@ -241,10 +241,10 @@ impl Parser<'_> {
                     | id::STRUCT
                     | id::NEW
             ))
-        ) || self.at_parameter(offset)
-            || self.at_function_name_keyword(offset)
-            || self.at_with_expression(offset)
-            || self.peek_token(offset, &TokenKind::DoubleStar)
+        ) || self.at_parameter(0)
+            || self.at_function_name_keyword(0)
+            || self.at_with_expression(0)
+            || self.peek_token(0, &TokenKind::DoubleStar)
     }
 
     pub(in crate::parser) fn at_with_outside_expression(&self) -> bool {

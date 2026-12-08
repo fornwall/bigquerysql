@@ -210,7 +210,7 @@ impl Parser<'_> {
     }
 
     fn at_grouping_item_start(&self) -> bool {
-        self.at_expression_start(0)
+        self.at_expression_start()
             || self.at_reserved(kw!("rollup"))
             || self.at_reserved(kw!("cube"))
     }

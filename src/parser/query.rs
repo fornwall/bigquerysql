@@ -457,7 +457,7 @@ impl Parser<'_> {
         let (items, comma) = if trailing_comma {
             self.comma_separated_with_trailing_comma(
                 |p| p.parse_ordering_expression(kind),
-                |p| p.at_expression_start(0),
+                Self::at_expression_start,
             )?
         } else {
             (

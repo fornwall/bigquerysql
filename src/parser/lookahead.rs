@@ -147,26 +147,22 @@ impl Parser<'_> {
     }
 
     pub(super) fn reject_plain_table_behind_parens(&self, lookback: ParenLookback) -> Result<()> {
-        match self.plain_table_behind_parens(0, lookback) {
+        match self.plain_table_behind_parens(lookback) {
             Some(parens) => Err(self.unexpected_table_after_parens(parens)),
             None => Ok(()),
         }
     }
 
-    pub(super) fn plain_table_behind_parens(
-        &self,
-        offset: usize,
-        lookback: ParenLookback,
-    ) -> Option<usize> {
-        let parens = self.leading_lparens_at(offset);
-        if parens == 0 || !self.peek_unreserved(offset + parens, kw!("table")) {
+    pub(super) fn plain_table_behind_parens(&self, lookback: ParenLookback) -> Option<usize> {
+        let parens = self.leading_lparens_at(0);
+        if parens == 0 || !self.peek_unreserved(parens, kw!("table")) {
             return None;
         }
         let retagged = match lookback {
             ParenLookback::OpensQuery => true,
             ParenLookback::ForcesPlain if parens == 1 => false,
             ParenLookback::ForcesPlain | ParenLookback::Lookahead => {
-                self.at_table_clause_open(offset + parens)
+                self.at_table_clause_open(parens)
             }
         };
         (!retagged).then_some(parens)

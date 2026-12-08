@@ -53,7 +53,7 @@ impl Parser<'_> {
             )
         } else {
             let plain_table =
-                self.plain_table_behind_parens(0, Self::insert_source_paren(&hint, &version_aware));
+                self.plain_table_behind_parens(Self::insert_source_paren(&hint, &version_aware));
             if let Some(parens) = plain_table.filter(|&n| n >= 2) {
                 return Err(self.unexpected_table_after_parens(parens));
             }
