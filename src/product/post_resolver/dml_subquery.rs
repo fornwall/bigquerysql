@@ -28,17 +28,14 @@ pub(super) fn merge_clause_subqueries(stmt: &r::Statement) -> Result<()> {
 }
 
 fn reject_correlated(root: Node<'_>, clause: &str) -> Result<()> {
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
-        if let Node::Expr(r::Expr::SubqueryExpr(subquery)) = node
-            && !subquery.parameter_list.is_empty()
-        {
-            return Err(Error::product_restriction(
-                None,
-                format!("Correlated Subquery is unsupported in {clause} clause."),
-            ));
-        }
-        node.children(&mut stack);
+    if root.descendants().any(|node| {
+        matches!(node, Node::Expr(r::Expr::SubqueryExpr(subquery))
+            if !subquery.parameter_list.is_empty())
+    }) {
+        return Err(Error::product_restriction(
+            None,
+            format!("Correlated Subquery is unsupported in {clause} clause."),
+        ));
     }
     Ok(())
 }
