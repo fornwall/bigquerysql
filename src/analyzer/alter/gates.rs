@@ -65,13 +65,7 @@ impl AlterObjectActions<'_> {
             return Err(error);
         }
         match action {
-            ast::AlterAction::AlterConstraint { span, .. } => Err(Error::feature_not_enabled(
-                Some(*span),
-                format!(
-                    "ALTER VIEW {} is not supported",
-                    written_alter_action(action)
-                ),
-            )),
+            ast::AlterAction::AlterConstraint { .. } => Err(self.alter_constraint_refusal(action)),
             ast::AlterAction::AlterColumn(column) => self.refuse_unsupported_column_action(column),
             ast::AlterAction::AddColumn(_)
             | ast::AlterAction::DropColumn { .. }
@@ -95,6 +89,18 @@ impl AlterObjectActions<'_> {
             | ast::AlterAction::SetCondition { .. }
             | ast::AlterAction::DropSubEntity { .. } => Ok(()),
         }
+    }
+
+    /// BigQuery refuses every `ALTER CONSTRAINT` action, naming the statement and the action.
+    pub(super) fn alter_constraint_refusal(&self, action: &ast::AlterAction) -> Error {
+        Error::feature_not_enabled(
+            Some(action.span()),
+            format!(
+                "ALTER {} {} is not supported",
+                self.object.written(),
+                written_alter_action(action)
+            ),
+        )
     }
 
     pub(super) fn refuse_table_only_action(&self, action: &ast::AlterAction) -> Result<()> {

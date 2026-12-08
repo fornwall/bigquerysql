@@ -215,19 +215,7 @@ impl Analyzer<'_> {
                     table,
                 }))
             }
-            ast::AlterAction::AlterConstraint { kind, span, .. } => {
-                Err(Error::feature_not_enabled(
-                    Some(*span),
-                    match kind {
-                        ast::AlterConstraintKind::Enforcement => {
-                            "ALTER CONSTRAINT ENFORCED/NOT ENFORCED is not supported"
-                        }
-                        ast::AlterConstraintKind::SetOptions(_) => {
-                            "ALTER CONSTRAINT SET OPTIONS is not supported"
-                        }
-                    },
-                ))
-            }
+            ast::AlterAction::AlterConstraint { .. } => Err(alter.alter_constraint_refusal(action)),
             ast::AlterAction::AddColumn(add) => {
                 alter.refuse_table_only_action(action)?;
                 self.resolve_add_column(add, alter)

@@ -1325,14 +1325,6 @@ fn other_ddl_refusals_keep_upstreams_words() {
             "ERROR: Column name nosuch not found in KeyValue [at 1:64]",
         ),
         (
-            "ALTER TABLE KeyValue ALTER CONSTRAINT c ENFORCED",
-            "ERROR: ALTER CONSTRAINT ENFORCED/NOT ENFORCED is not supported [at 1:22]",
-        ),
-        (
-            "ALTER TABLE KeyValue ALTER CONSTRAINT c SET OPTIONS(a=1)",
-            "ERROR: ALTER CONSTRAINT SET OPTIONS is not supported [at 1:22]",
-        ),
-        (
             "CREATE TABLE t (a ARRAY<ARRAY<INT64>>)",
             "ERROR: Arrays of arrays are not supported [at 1:19]",
         ),

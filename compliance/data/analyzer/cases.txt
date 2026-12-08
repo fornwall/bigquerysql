@@ -1258,7 +1258,7 @@ alter_table_alter_column_set_drop_generated.test :: ALTER TABLE KeyValue\n  ALTE
 alter_table_alter_column_set_drop_generated.test :: ALTER TABLE KeyValue\n  ALTER COLUMN key SET OPTIONS (description="new description"),\n  ALTER COLUMN key DROP GENERATED;\n	passing	
 alter_table_alter_column_set_drop_generated.test :: ALTER TABLE not_a_table ALTER COLUMN key DROP GENERATED;\n	passing	
 alter_table_alter_column_set_drop_generated.test :: ALTER TABLE not_a_table ALTER COLUMN key\nSET GENERATED AS IDENTITY(START WITH 1);\n	passing(override)	
-alter_table_alter_constraint.test :: alter table t alter constraint a_gt_zero ENFORCED;\n	passing	
+alter_table_alter_constraint.test :: alter table t alter constraint a_gt_zero ENFORCED;\n	failing	divergence: BigQuery names the altered object in its refusal of an ALTER CONSTRAINT action, where upstream's sentence starts at the action; the corpus statement answers `ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported [at 1:15]` (bigquerytest-503519, dry run, 2026-12-08) || measured: wrong error message (position matches): got ERROR: ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported [at 1:15] (want ERROR: ALTER CONSTRAINT ENFORCED/NOT ENFORCED is not supported [at 1:15]…
 alter_table_drop_constraint.test :: alter table KeyValue drop primary key if exists\n :: {{ if exists}}	passing	
 alter_table_drop_constraint.test :: alter table KeyValue drop primary key\n :: {{}}	passing	
 alter_table_drop_constraint.test :: alter table if exists t drop constraint if exists a_gt_0;\n	passing(override)	

@@ -18013,6 +18013,21 @@ ALTER VIEW does not support mixing ALTER COLUMN {OPTIONS | DROP NOT NULL | SET D
 == analyze::alter_table::an_alter_view_mixing_two_action_classes_is_refused_as_an_alter_table_is :: ALTER VIEW KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b'), ALTER COLUMN Key SET OPTIONS(description = 'c')
 ALTER VIEW does not support mixing SET OPTIONS and ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} actions
 
+== analyze::alter_table::an_alter_constraint_action_is_refused_naming_the_altered_object :: ALTER TABLE KeyValue ALTER CONSTRAINT c ENFORCED
+ERROR: ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported [at 1:22]
+
+== analyze::alter_table::an_alter_constraint_action_is_refused_naming_the_altered_object :: ALTER TABLE KeyValue ALTER CONSTRAINT c SET OPTIONS(a=1)
+ERROR: ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported [at 1:22]
+
+== analyze::alter_table::an_alter_constraint_action_is_refused_naming_the_altered_object :: ALTER MATERIALIZED VIEW KeyValue ALTER CONSTRAINT c NOT ENFORCED
+ERROR: ALTER MATERIALIZED VIEW ALTER CONSTRAINT [NOT] ENFORCED is not supported [at 1:34]
+
+== analyze::alter_table::an_alter_constraint_action_is_refused_naming_the_altered_object :: ALTER MODEL m ALTER CONSTRAINT c NOT ENFORCED
+ERROR: ALTER MODEL ALTER CONSTRAINT [NOT] ENFORCED is not supported [at 1:15]
+
+== analyze::alter_table::an_alter_constraint_action_is_refused_naming_the_altered_object :: ALTER SCHEMA s ALTER CONSTRAINT c NOT ENFORCED
+ERROR: ALTER SCHEMA ALTER CONSTRAINT [NOT] ENFORCED is not supported [at 1:16]
+
 == analyze::analytic::an_analytic_scan_dumps_its_groups_and_frames :: SELECT SUM(x) OVER (PARTITION BY label ORDER BY x DESC ROWS 1 PRECEDING) FROM t
 QueryStmt
   output_columns:

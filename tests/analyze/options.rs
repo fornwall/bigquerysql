@@ -571,7 +571,7 @@ fn alter_table_may_not_mix_set_options_with_a_constraint_action() {
         (
             "ALTER TABLE t SET OPTIONS(description = 'x'), ALTER CONSTRAINT IF EXISTS c SET \
              OPTIONS(description = 'y')",
-            "ALTER CONSTRAINT SET OPTIONS is not supported at [1:47]",
+            "ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:47]",
         ),
     ]);
     assert_resolves(&[
@@ -626,7 +626,7 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
         ),
         (
             "ALTER TABLE IF EXISTS t ALTER CONSTRAINT IF EXISTS c SET OPTIONS(description = 'y')",
-            "ALTER CONSTRAINT SET OPTIONS is not supported at [1:25]",
+            "ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:25]",
         ),
         (
             "ALTER TABLE IF EXISTS t ADD COLUMN z INT64",
