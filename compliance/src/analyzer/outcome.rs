@@ -1647,6 +1647,32 @@ fn a_measured_plain_index_refusal_is_compared_before_duplicate_option_context() 
     assert_eq!(reason, Reason::ConfigurationBigQueryLacks);
 }
 
+/// An unmodelled context, a foreign catalog and a database preparation each still answer
+/// for `case` ahead of any measured-refusal exception.
+#[cfg(test)]
+fn assert_other_contexts_still_outrank(case: &Case, catalog: &dyn Catalog) {
+    let mut other_context = case.clone();
+    other_context
+        .config
+        .other_context
+        .insert("unmodelled context");
+    let evaluation = evaluate(&other_context, catalog, None);
+    assert_eq!(evaluation.reason, Some(Reason::UnmodelledContext));
+    assert_eq!(evaluation.actual, "needs unmodelled context");
+    let mut foreign_catalog = case.clone();
+    foreign_catalog.config.use_database = "OtherCatalog".to_string();
+    assert_eq!(
+        evaluate(&foreign_catalog, catalog, None).reason,
+        Some(Reason::ForeignCatalog),
+    );
+    let mut preparation = case.clone();
+    preparation.config.prepares_database = true;
+    assert_eq!(
+        evaluate(&preparation, catalog, None).reason,
+        Some(Reason::ForeignCatalog),
+    );
+}
+
 #[test]
 fn the_plain_index_context_exception_requires_its_exact_refusal_and_only_duplicate_options() {
     let catalog = crate::reference::catalog::sample_catalog();
@@ -1704,26 +1730,7 @@ fn the_plain_index_context_exception_requires_its_exact_refusal_and_only_duplica
             &evaluation,
         ));
     }
-    let mut other_context = case_for(sql);
-    other_context
-        .config
-        .other_context
-        .insert("unmodelled context");
-    let evaluation = evaluate(&other_context, &catalog, None);
-    assert_eq!(evaluation.reason, Some(Reason::UnmodelledContext));
-    assert_eq!(evaluation.actual, "needs unmodelled context");
-    let mut foreign_catalog = case_for(sql);
-    foreign_catalog.config.use_database = "OtherCatalog".to_string();
-    assert_eq!(
-        evaluate(&foreign_catalog, &catalog, None).reason,
-        Some(Reason::ForeignCatalog),
-    );
-    let mut preparation = case_for(sql);
-    preparation.config.prepares_database = true;
-    assert_eq!(
-        evaluate(&preparation, &catalog, None).reason,
-        Some(Reason::ForeignCatalog),
-    );
+    assert_other_contexts_still_outrank(&case_for(sql), &catalog);
 }
 
 #[test]
@@ -1811,26 +1818,7 @@ fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_ref
             &evaluation
         ));
     }
-    let mut other_context = case_for(sql);
-    other_context
-        .config
-        .other_context
-        .insert("unmodelled context");
-    let evaluation = evaluate(&other_context, &catalog, None);
-    assert_eq!(evaluation.reason, Some(Reason::UnmodelledContext));
-    assert_eq!(evaluation.actual, "needs unmodelled context");
-    let mut foreign_catalog = case_for(sql);
-    foreign_catalog.config.use_database = "OtherCatalog".to_string();
-    assert_eq!(
-        evaluate(&foreign_catalog, &catalog, None).reason,
-        Some(Reason::ForeignCatalog)
-    );
-    let mut preparation = case_for(sql);
-    preparation.config.prepares_database = true;
-    assert_eq!(
-        evaluate(&preparation, &catalog, None).reason,
-        Some(Reason::ForeignCatalog)
-    );
+    assert_other_contexts_still_outrank(&case_for(sql), &catalog);
 }
 
 #[test]
