@@ -1145,6 +1145,15 @@ impl Type {
         matches!(self, Type::Struct(fields) if !fields.is_empty())
     }
 
+    /// Whether this is a `STRUCT`, or an `ARRAY` of one at any depth.
+    pub(crate) fn nests_fields(&self) -> bool {
+        match self {
+            Type::Struct(_) => true,
+            Type::Array(element) => element.nests_fields(),
+            _ => false,
+        }
+    }
+
     pub(crate) fn internal_name(&self) -> &'static str {
         match self {
             Type::Float32 => "FLOAT",

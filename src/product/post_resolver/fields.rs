@@ -41,7 +41,7 @@ fn field_refused_below(path: &str, ty: &Type) -> Option<String> {
         if !earlier.insert(name) {
             return Some(format!("Duplicate field name = {name}"));
         }
-        if nests_fields(&field.ty)
+        if field.ty.nests_fields()
             && let Some(refusal) = field_refused_below(&format!("{path}.{name}"), &field.ty)
         {
             return Some(refusal);
@@ -94,7 +94,7 @@ fn field_repeated_below(parent: Option<&str>, ty: &Type) -> Option<String> {
         if !earlier.insert(UpperCaseless(name)) {
             return Some(already_exists(&path));
         }
-        if nests_fields(&field.ty)
+        if field.ty.nests_fields()
             && let Some(refusal) = field_repeated_below(Some(&path), &field.ty)
         {
             return Some(refusal);
@@ -105,14 +105,6 @@ fn field_repeated_below(parent: Option<&str>, ty: &Type) -> Option<String> {
 
 fn already_exists(path: &str) -> String {
     format!("Field {path} already exists in schema")
-}
-
-fn nests_fields(ty: &Type) -> bool {
-    match ty {
-        Type::Struct(_) => true,
-        Type::Array(element) => nests_fields(element),
-        _ => false,
-    }
 }
 
 pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {

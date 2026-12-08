@@ -195,20 +195,12 @@ enum TypeInstance {
 }
 
 fn struct_type_instance(a: &r::Expr, b: &r::Expr) -> TypeInstance {
-    if !builds_own_struct_type(a.ty()) || crate::analyzer::aggregate::same_field_path(a, b) {
+    if !a.ty().nests_fields() || crate::analyzer::aggregate::same_field_path(a, b) {
         TypeInstance::Same
     } else if builds_fresh_type(a) || builds_fresh_type(b) {
         TypeInstance::Distinct
     } else {
         TypeInstance::Untraced
-    }
-}
-
-fn builds_own_struct_type(ty: &Type) -> bool {
-    match ty {
-        Type::Struct(_) => true,
-        Type::Array(element) => builds_own_struct_type(element),
-        _ => false,
     }
 }
 

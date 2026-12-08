@@ -22,7 +22,7 @@ pub(super) fn alter_column_set_data_type_compatibility(stmt: &r::Statement) -> R
             return refuse(message);
         }
         if !type_change_allowed(existing_type, &set.updated_type) {
-            if contains_record(existing_type) {
+            if existing_type.nests_fields() {
                 return refuse_schema_mismatch(
                     &alter.name_path,
                     "Incompatible field change within RECORD column",
@@ -44,7 +44,7 @@ pub(super) fn alter_column_set_data_type_compatibility(stmt: &r::Statement) -> R
             &set.updated_type,
             Some(&set.updated_type_parameter_tree),
         ) {
-            let detail = if contains_record(existing_type) {
+            let detail = if existing_type.nests_fields() {
                 "Incompatible field change within RECORD column"
             } else {
                 "Narrowing type parameters is not compatible"
@@ -107,14 +107,6 @@ fn changed_collation(
 
 fn refuse_schema_mismatch<T>(name_path: &[String], detail: impl Into<String>) -> Result<T> {
     Err(Error::product_restriction(None, detail).naming_the_schema_mismatched_table(name_path))
-}
-
-fn contains_record(ty: &Type) -> bool {
-    match ty {
-        Type::Struct(_) => true,
-        Type::Array(element) => contains_record(element),
-        _ => false,
-    }
 }
 
 fn type_change_allowed(from: &Type, to: &Type) -> bool {
