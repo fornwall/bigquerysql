@@ -60,36 +60,22 @@ impl Statement {
         };
         alias_name(alias, self.dml_target_path())
     }
-
-    /// For a DML statement, its target table followed by every catalog table it reads.
-    pub fn dml_table_paths(&self) -> Option<Vec<&PathExpression>> {
-        let target = self.dml_target_path()?;
-        let mut paths = vec![target];
-        paths.extend(
-            Node::Statement(self)
-                .catalog_table_paths(&[])
-                .into_iter()
-                .map(|table| table.path),
-        );
-        Some(paths)
-    }
 }
 
 impl Expr {
     /// Catalog table paths read by this expression, excluding CTEs and paths
     /// rooted in local range variables such as implicit array scans.
-    pub fn catalog_table_paths(&self) -> Vec<&PathExpression> {
-        Node::Expr(self)
-            .catalog_table_paths(&[])
-            .into_iter()
-            .map(|table| table.path)
-            .collect()
+    pub(crate) fn catalog_table_paths(&self) -> Vec<&PathExpression> {
+        Node::Expr(self).catalog_paths()
     }
 }
 
-/// A preorder walk over the nodes in which BigQuery looks up the objects a
-/// statement names before analyzing it: it leaves out the `QUALIFY` and `WINDOW`
-/// clauses of each `SELECT`, but not a pipe operator's `WINDOW` clause.
+/// A preorder walk over the nodes in which BigQuery looks up the objects a statement names
+/// before it analyzes the statement, as [`service::prefetch::descendants`] returns it: the
+/// walk [`Node::descendants`] makes, leaving out the `QUALIFY` and `WINDOW` clauses of each
+/// `SELECT`, but not a pipe operator's `WINDOW` clause.
+///
+/// [`service::prefetch::descendants`]: crate::service::prefetch::descendants
 #[derive(Debug)]
 pub struct PrefetchedDescendants<'a> {
     walk: Descendants<'a>,
@@ -139,7 +125,7 @@ impl<'a> Iterator for PrefetchedDescendants<'a> {
 impl<'a> Node<'a> {
     /// Walks this node and its descendants, leaving out the clauses [`PrefetchedDescendants`]
     /// skips.
-    pub fn prefetched_descendants(self) -> PrefetchedDescendants<'a> {
+    pub(crate) fn prefetched_descendants(self) -> PrefetchedDescendants<'a> {
         PrefetchedDescendants {
             walk: self.descendants(),
             pipe_window_clauses: Vec::new(),
@@ -153,6 +139,14 @@ impl<'a> Node<'a> {
         self.table_paths(relation_arguments).catalog
     }
 
+    /// The paths of the catalog tables under this node.
+    pub(crate) fn catalog_paths(self) -> Vec<&'a PathExpression> {
+        self.catalog_table_paths(&[])
+            .into_iter()
+            .map(|table| table.path)
+            .collect()
+    }
+
     /// The first string literal naming a table under this node, in the order BigQuery
     /// collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead of its
     /// other clauses.
@@ -162,7 +156,7 @@ impl<'a> Node<'a> {
 
     /// Table paths under this node that name no catalog object: references to
     /// a CTE and paths rooted in a range variable in scope, such as `t.arr`.
-    pub fn local_table_paths(self) -> Vec<&'a PathExpression> {
+    pub(crate) fn local_table_paths(self) -> Vec<&'a PathExpression> {
         self.table_paths(&[]).local
     }
 
@@ -382,9 +376,7 @@ fn push_children<'a>(stack: &mut Vec<Action<'a>>, children: &[Node<'a>], scope: 
 #[cfg(test)]
 mod tests {
     fn paths(sql: &str) -> Vec<String> {
-        crate::parse(sql)
-            .unwrap()
-            .dml_table_paths()
+        crate::service::prefetch::dml_table_paths(&crate::parse(sql).unwrap())
             .unwrap()
             .iter()
             .map(ToString::to_string)

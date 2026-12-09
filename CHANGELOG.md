@@ -29,6 +29,15 @@ experimental: any release may change its API.
   `add_table` and `add_function` are removed: use `with_table` and
   `with_function`, or `extend` a catalog with tables in a loop.
   `add_function_handle` becomes `with_shared_function`.
+- The walk and table paths BigQuery looks up before analysis move from `ast`
+  to the new `service::prefetch` module: `node.prefetched_descendants()` is
+  `prefetch::descendants(node)`, `node.local_table_paths()` is
+  `prefetch::local_table_paths(node)`, `statement.dml_table_paths()` is
+  `prefetch::dml_table_paths(statement)`, `expr.catalog_table_paths()` is
+  `prefetch::catalog_table_paths(Node::Expr(expr))`, and
+  `ast::PrefetchedDescendants` is `prefetch::PrefetchedDescendants`.
+  `service::tables_looked_up_before_analysis` is
+  `prefetch::tables_looked_up_before_analysis`.
 - `Error` is a struct instead of an enum. Read it through `kind()`,
   `message()`, `span()`, `position()`, `object_path()` and `catalog_cause()`;
   build one with `Error::analysis(kind, message)`, `Error::unsupported(feature)`

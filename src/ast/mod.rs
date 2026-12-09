@@ -94,7 +94,6 @@ pub use block::{
     ExceptionHandlerList, ForInStatement, IfStatement, RepeatStatement, UntilClause,
     WhenThenClause, WhenThenClauseList, WhileStatement,
 };
-pub use catalog_paths::PrefetchedDescendants;
 pub use column::{
     CheckConstraint, ColumnAttribute, ColumnAttributeList, ColumnDefinition, ColumnInfo,
     ColumnSchema, ColumnSchemaKind, ForeignKey, ForeignKeyAction, ForeignKeyActions,

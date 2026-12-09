@@ -3,8 +3,9 @@
 //! The crate root analyzes SQL as the BigQuery language defines it. A program that also runs
 //! requests, such as the [smallquery](https://github.com/fornwall/smallquery) emulator, needs the
 //! rules the BigQuery service applies around that analysis, with the exact messages it returns:
-//! how a request is read before it is routed and analyzed, how stored views, routines and
-//! property graphs are analyzed again when read, which statement type a job reports, and how
+//! how a request is read before it is routed and analyzed, which objects are
+//! [looked up before analysis](prefetch), how stored views, routines and property graphs are
+//! [analyzed again when read](stored_body), which statement type a job reports, and how
 //! [scripts](script), [sessions](session), [system variables](system_variable),
 //! [locations](location) and [resources](resource) behave, and the [messages](message) of the
 //! errors an executor raises itself. None of it is needed to parse or analyze SQL.
@@ -65,13 +66,6 @@ pub fn read_expression_snapshot_times(
     )
 }
 
-/// The catalog table paths [`analyze_request`] looks up before it analyzes `statement`, as the
-/// service does for a query, CREATE TABLE AS SELECT, CREATE VIEW and CREATE MATERIALIZED VIEW;
-/// empty for a statement it analyzes without that lookup.
-pub fn tables_looked_up_before_analysis(statement: &ast::Statement) -> Vec<&ast::PathExpression> {
-    analyzer::table_prefetch::tables_looked_up_first(statement)
-}
-
 /// Returns a source-positioned rejection for an unsupported `ALTER VIEW` action, if any.
 pub fn alter_view_clause_refusal(statement: &ast::AlterStatement, sql: &str) -> Option<Error> {
     analyzer::alter::refused_view_action(statement).map(|error| error.with_source(sql))
@@ -89,6 +83,52 @@ pub fn validate_procedure_options(
     analyzer::procedure_options::validate_procedure_options(
         statement, sql, resolved, catalog, options,
     )
+}
+
+/// The objects BigQuery looks up in its catalog before it analyzes a statement, for an executor
+/// that fetches their metadata ahead of analysis or checks their names first, as the service
+/// does.
+///
+/// A table path names a catalog table unless it refers to a `WITH` entry or starts with a range
+/// variable in scope, such as `t.arr`.
+pub mod prefetch {
+    use crate::ast::visit::Node;
+    use crate::ast::{PathExpression, Statement};
+
+    pub use crate::ast::catalog_paths::PrefetchedDescendants;
+
+    /// Walks `node` and its descendants in depth-first preorder, leaving out the clauses
+    /// BigQuery does not look objects up in before analysis.
+    pub fn descendants(node: Node<'_>) -> PrefetchedDescendants<'_> {
+        node.prefetched_descendants()
+    }
+
+    /// The paths under `node` that name catalog tables, in the order BigQuery collects them.
+    pub fn catalog_table_paths(node: Node<'_>) -> Vec<&PathExpression> {
+        node.catalog_paths()
+    }
+
+    /// The table paths under `node` that name no catalog table: references to a `WITH` entry
+    /// and paths that start with a range variable in scope.
+    pub fn local_table_paths(node: Node<'_>) -> Vec<&PathExpression> {
+        node.local_table_paths()
+    }
+
+    /// For a DML statement, the table it writes to followed by every catalog table it reads;
+    /// `None` for any other statement.
+    pub fn dml_table_paths(statement: &Statement) -> Option<Vec<&PathExpression>> {
+        let target = statement.dml_target_path()?;
+        let mut paths = vec![target];
+        paths.extend(Node::Statement(statement).catalog_paths());
+        Some(paths)
+    }
+
+    /// The catalog table paths [`analyze_request`](super::analyze_request) looks up before it
+    /// analyzes `statement`, as the service does for a query, CREATE TABLE AS SELECT, CREATE
+    /// VIEW and CREATE MATERIALIZED VIEW; empty for a statement it analyzes without that lookup.
+    pub fn tables_looked_up_before_analysis(statement: &Statement) -> Vec<&PathExpression> {
+        crate::analyzer::table_prefetch::tables_looked_up_first(statement)
+    }
 }
 
 /// Stored bodies: the queries of views and the statements of routines and property graphs that

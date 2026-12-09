@@ -24,7 +24,7 @@ pub(super) fn bigquery_cannot_pose(
         return None;
     }
     let statement = bigquerysql::parse(&case.sql).ok()?;
-    bigquerysql::service::tables_looked_up_before_analysis(&statement)
+    bigquerysql::service::prefetch::tables_looked_up_before_analysis(&statement)
         .into_iter()
         .find_map(|path| {
             let names: Vec<&str> = path.names.iter().map(Identifier::as_str).collect();

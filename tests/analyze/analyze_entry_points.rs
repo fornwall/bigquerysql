@@ -426,7 +426,7 @@ fn successful_script_evaluation_retires_runtime_call_refusals() {
 fn tables_looked_up_before_analysis_are_a_reading_statements_paths() {
     let looked_up = |sql: &str| {
         let stmt = parse(sql).expect("parses");
-        let mut paths = bigquerysql::service::tables_looked_up_before_analysis(&stmt)
+        let mut paths = bigquerysql::service::prefetch::tables_looked_up_before_analysis(&stmt)
             .iter()
             .map(|path| path.to_sql())
             .collect::<Vec<_>>();
