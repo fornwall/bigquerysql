@@ -1,6 +1,6 @@
 use super::{assert_well_formed, catalog};
 use bigquerysql::{
-    AnalyzeOptions, Error, ExpressionContext, ParsedIn, QueryParameters, SimpleCatalog, Type,
+    AnalyzeOptions, Error, ExpressionContext, QueryParameters, SimpleCatalog, Type,
     UndeclaredParameters, ast, resolved as r,
 };
 use bigquerysql::{
@@ -14,13 +14,9 @@ fn an_unreferenced_table_column_is_pruned_from_its_scan() {
     let sql = "SELECT 1 AS c FROM t";
     let stmt = parse(sql).expect("parses");
 
-    let analyzed = analyze_parsed(
-        ParsedIn::new(&stmt, sql),
-        &catalog,
-        &AnalyzeOptions::default(),
-    )
-    .expect("resolves")
-    .into_statement();
+    let analyzed = analyze_parsed(&stmt, sql, &catalog, &AnalyzeOptions::default())
+        .expect("resolves")
+        .into_statement();
     assert_well_formed(sql, &analyzed);
 
     assert_eq!(
@@ -35,13 +31,9 @@ QueryStmt
     );
 
     assert_eq!(
-        analyze_parsed(
-            ParsedIn::new(&stmt, sql),
-            &catalog,
-            &AnalyzeOptions::default(),
-        )
-        .expect("resolves")
-        .into_statement(),
+        analyze_parsed(&stmt, sql, &catalog, &AnalyzeOptions::default(),)
+            .expect("resolves")
+            .into_statement(),
         analyzed
     );
 }
@@ -54,7 +46,8 @@ fn the_three_analyze_entry_points_agree_on_the_defaults() {
     let plain = analyze(sql, &catalog).expect("resolves");
     let with = analyze_with(sql, &catalog, &AnalyzeOptions::default()).expect("resolves");
     let from_stmt = analyze_parsed(
-        ParsedIn::new(&parse(sql).expect("parses"), sql),
+        &parse(sql).expect("parses"),
+        sql,
         &catalog,
         &AnalyzeOptions::default(),
     )
@@ -84,7 +77,8 @@ fn analyze_parsed_refuses_an_empty_path_expression() {
     path.names.clear();
 
     let error = analyze_parsed(
-        ParsedIn::new(&stmt, sql),
+        &stmt,
+        sql,
         &SimpleCatalog::new(),
         &AnalyzeOptions::default(),
     )
@@ -103,25 +97,17 @@ fn analyze_parsed_locates_errors_in_the_text_it_is_given() {
     let stmt = parse(sql).expect("parses");
 
     assert_eq!(
-        analyze_parsed(
-            ParsedIn::new(&stmt, sql),
-            &catalog(),
-            &AnalyzeOptions::default()
-        )
-        .unwrap_err()
-        .upstream_string(),
+        analyze_parsed(&stmt, sql, &catalog(), &AnalyzeOptions::default())
+            .unwrap_err()
+            .upstream_string(),
         "ERROR: Unrecognized name: nope [at 1:8]"
     );
     let padded = "\n\n  SELECT nope FROM t";
     let padded_stmt = parse(padded).expect("parses");
     assert_eq!(
-        analyze_parsed(
-            ParsedIn::new(&padded_stmt, padded),
-            &catalog(),
-            &AnalyzeOptions::default(),
-        )
-        .unwrap_err()
-        .upstream_string(),
+        analyze_parsed(&padded_stmt, padded, &catalog(), &AnalyzeOptions::default(),)
+            .unwrap_err()
+            .upstream_string(),
         "ERROR: Unrecognized name: nope [at 3:10]"
     );
 }
@@ -144,7 +130,8 @@ fn analyze_expression_locates_errors_in_the_request() {
 
     assert_eq!(
         analyze_expression(
-            ParsedIn::new(&expr, sql),
+            &expr,
+            sql,
             &catalog(),
             &AnalyzeOptions::default(),
             ExpressionContext::Script,
@@ -162,7 +149,8 @@ fn script_evaluator_receives_assignment_coercion_once() {
     let expr = bigquerysql::parse_expression(sql).unwrap();
     let mut calls = 0;
     let analysis = bigquerysql::service::script::analyze_expression(
-        ParsedIn::new(&expr, sql),
+        &expr,
+        sql,
         &catalog(),
         &AnalyzeOptions::default(),
         Some(&Type::Float64),
@@ -182,7 +170,8 @@ fn script_evaluator_runs_only_after_resolution_and_coercion_succeed() {
     for (sql, target) in [("missing", None), ("STRUCT(1)", Some(Type::Int64))] {
         let expr = bigquerysql::parse_expression(sql).unwrap();
         let error = bigquerysql::service::script::analyze_expression(
-            ParsedIn::new(&expr, sql),
+            &expr,
+            sql,
             &catalog(),
             &AnalyzeOptions::default(),
             target.as_ref(),
@@ -199,7 +188,8 @@ fn analyze_expression_resolves_one_anonymous_output_column() {
     let expr = assignment_value(sql);
 
     let stmt = analyze_expression(
-        ParsedIn::new(&expr, sql),
+        &expr,
+        sql,
         &catalog(),
         &AnalyzeOptions::default(),
         ExpressionContext::Script,
@@ -227,7 +217,8 @@ fn assignment_analysis_narrows_a_nonliteral_int64_to_int32() {
     let expr = assignment_value(sql);
 
     let stmt = analyze_expression(
-        ParsedIn::new(&expr, sql),
+        &expr,
+        sql,
         &catalog(),
         &AnalyzeOptions::default(),
         ExpressionContext::Script,
@@ -261,7 +252,8 @@ fn standalone_assignment_infers_parameters_before_finishing_analysis() {
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::undeclared_named([] as [(&str, Type); 0]));
     let analysis = analyze_expression(
-        ParsedIn::new(&parsed, sql),
+        &parsed,
+        sql,
         &catalog(),
         &options,
         ExpressionContext::Standalone,
@@ -292,7 +284,8 @@ fn standalone_subquery_columns_remain_distinct_from_the_execution_projection() {
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("offset", Type::Int64)]));
     let analysis = analyze_expression(
-        ParsedIn::new(&parsed, sql),
+        &parsed,
+        sql,
         &catalog(),
         &options,
         ExpressionContext::Standalone,
@@ -312,7 +305,7 @@ fn standalone_type_parameters_and_collation_follow_the_type_tree() {
 
     let sql = "STRUCT<plain INT64, strings ARRAY<STRING(3) COLLATE 'und:ci'>, amount NUMERIC(5,2)>";
     let parsed = bigquerysql::parse_type(sql).expect("parses");
-    let analyzed = bigquerysql::analyze_type(ParsedIn::new(&parsed, sql), &catalog())
+    let analyzed = bigquerysql::analyze_type(&parsed, sql, &catalog())
         .expect("standalone type retains both kinds of modifiers");
     assert_eq!(
         analyzed.type_parameters,
@@ -365,11 +358,8 @@ fn a_variable_type_refusal_inside_the_type_is_positioned_at_the_whole_type() {
         ),
     ] {
         let parsed = bigquerysql::parse_type(sql).expect("parses");
-        let error = bigquerysql::service::script::analyze_variable_type(
-            ParsedIn::new(&parsed, sql),
-            &catalog(),
-        )
-        .expect_err("the variable type is refused");
+        let error = bigquerysql::service::script::analyze_variable_type(&parsed, sql, &catalog())
+            .expect_err("the variable type is refused");
         assert_eq!(
             error.bigquery_string(),
             format!("{message} at [1:1]"),
@@ -411,7 +401,8 @@ fn script_folding_distinguishes_evaluable_calls_from_deferred_expressions() {
         let expr = bigquerysql::parse_expression(sql).unwrap();
         let mut evaluation = None;
         bigquerysql::service::script::analyze_expression(
-            ParsedIn::new(&expr, sql),
+            &expr,
+            sql,
             &catalog(),
             &AnalyzeOptions::default(),
             None,
@@ -433,7 +424,8 @@ fn successful_script_evaluation_retires_runtime_call_refusals() {
         let expr = bigquerysql::parse_expression(sql).unwrap();
         for folded in [false, true] {
             let result = bigquerysql::service::script::analyze_expression(
-                ParsedIn::new(&expr, sql),
+                &expr,
+                sql,
                 &catalog(),
                 &AnalyzeOptions::default(),
                 None,
@@ -489,11 +481,9 @@ fn the_service_entry_points_refuse_a_string_literal_table_before_any_lookup() {
     let options = AnalyzeOptions::default();
     let refusal = "String literal table references are not supported at [1:51]";
     let request =
-        bigquerysql::service::analyze_request(ParsedIn::new(&stmt, sql), &catalog(), &options)
-            .unwrap_err();
+        bigquerysql::service::analyze_request(&stmt, sql, &catalog(), &options).unwrap_err();
     assert_eq!(request.bigquery_string(), refusal);
     let routing =
-        bigquerysql::service::read_snapshot_times(ParsedIn::new(&stmt, sql), &catalog(), &options)
-            .unwrap_err();
+        bigquerysql::service::read_snapshot_times(&stmt, sql, &catalog(), &options).unwrap_err();
     assert_eq!(routing.bigquery_string(), refusal);
 }

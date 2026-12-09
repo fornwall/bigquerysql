@@ -6,8 +6,8 @@ use std::process::{Command, Output};
 
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{
-    Analysis, AnalyzeOptions, AnalyzedType, Column, Error, ParsedIn, SimpleCatalog, SimpleTable,
-    Type, analyze, analyze_parsed, analyze_type, catalog::SimplePropertyGraph, resolved,
+    Analysis, AnalyzeOptions, AnalyzedType, Column, Error, SimpleCatalog, SimpleTable, Type,
+    analyze, analyze_parsed, analyze_type, catalog::SimplePropertyGraph, resolved,
 };
 
 #[path = "../tests/support/nestings.rs"]
@@ -218,14 +218,13 @@ enum Resolved {
 
 fn resolve_tree(tree: &Parsed, sql: &str) -> Result<Resolved, Error> {
     match tree {
-        Parsed::Statement(tree) => analyze_parsed(
-            ParsedIn::new(tree, sql),
-            &catalog(),
-            &AnalyzeOptions::default(),
-        )
-        .map(|analysis| Resolved::Statement(Box::new(analysis))),
-        Parsed::Type(tree) => analyze_type(ParsedIn::new(tree, sql), &catalog())
-            .map(|ty| Resolved::Type(Box::new(ty))),
+        Parsed::Statement(tree) => {
+            analyze_parsed(tree, sql, &catalog(), &AnalyzeOptions::default())
+                .map(|analysis| Resolved::Statement(Box::new(analysis)))
+        }
+        Parsed::Type(tree) => {
+            analyze_type(tree, sql, &catalog()).map(|ty| Resolved::Type(Box::new(ty)))
+        }
         Parsed::Expression(_) | Parsed::Script(_) => unreachable!(),
     }
 }

@@ -9,7 +9,7 @@
 //! [locations](location) and [resources](resource) behave, and the [messages](message) of the
 //! errors an executor raises itself. None of it is needed to parse or analyze SQL.
 
-use crate::{Analysis, AnalyzeOptions, Catalog, Error, ParsedIn, Result, analyzer, ast};
+use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, analyzer, ast};
 
 pub use crate::analyzer::alter::alter_table_if_exists_refusal;
 pub use crate::analyzer::stored_body_reads::{StoredBodyReads, stored_body_reads};
@@ -24,70 +24,73 @@ pub use crate::script::{RequestShape, defines_procedure, request_shape};
 ///
 /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn analyze_request(
-    stmt: ParsedIn<'_, ast::Statement>,
+    statement: &ast::Statement,
+    sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    analyzer::analyze_request(stmt.node, stmt.sql, catalog, options)
+    analyzer::analyze_request(statement, sql, catalog, options)
 }
 
 /// Performs the snapshot-time and encryption-key evaluation the service needs before it routes
 /// a request.
 pub fn evaluate_before_routing(
-    stmt: ParsedIn<'_, ast::Statement>,
+    statement: &ast::Statement,
+    sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    read_snapshot_times(stmt, catalog, options)?;
-    analyzer::key_before_analysis::evaluate_kms_keys(stmt.node, stmt.sql, catalog, options)?;
+    read_snapshot_times(statement, sql, catalog, options)?;
+    analyzer::key_before_analysis::evaluate_kms_keys(statement, sql, catalog, options)?;
     Ok(())
 }
 
 /// Reads a statement's snapshot times through the catalog before resolving table identifiers.
 pub fn read_snapshot_times(
-    stmt: ParsedIn<'_, ast::Statement>,
+    statement: &ast::Statement,
+    sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    analyzer::table_prefetch::read_snapshot_times_before_ids(stmt.node, stmt.sql, catalog, options)
+    analyzer::table_prefetch::read_snapshot_times_before_ids(statement, sql, catalog, options)
 }
 
 /// Reads the snapshot times inside an expression before resolving table identifiers.
 pub fn read_expression_snapshot_times(
-    expression: ParsedIn<'_, ast::Expr>,
+    expression: &ast::Expr,
+    sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
     analyzer::table_prefetch::read_expression_snapshot_times_before_ids(
-        expression.node,
-        expression.sql,
-        catalog,
-        options,
+        expression, sql, catalog, options,
     )
 }
 
-/// The catalog table paths [`analyze_request`] looks up before it analyzes `stmt`, as the
+/// The catalog table paths [`analyze_request`] looks up before it analyzes `statement`, as the
 /// service does for a query, CREATE TABLE AS SELECT, CREATE VIEW and CREATE MATERIALIZED VIEW;
 /// empty for a statement it analyzes without that lookup.
-pub fn tables_looked_up_before_analysis(stmt: &ast::Statement) -> Vec<&ast::PathExpression> {
-    analyzer::table_prefetch::tables_looked_up_first(stmt)
+pub fn tables_looked_up_before_analysis(statement: &ast::Statement) -> Vec<&ast::PathExpression> {
+    analyzer::table_prefetch::tables_looked_up_first(statement)
 }
 
 /// Returns a source-positioned rejection for an unsupported `ALTER VIEW` action, if any.
-pub fn alter_view_clause_refusal(statement: ParsedIn<'_, ast::AlterStatement>) -> Option<Error> {
-    analyzer::alter::refused_view_action(statement.node)
-        .map(|error| error.with_source(statement.sql))
+pub fn alter_view_clause_refusal(statement: &ast::AlterStatement, sql: &str) -> Option<Error> {
+    analyzer::alter::refused_view_action(statement).map(|error| error.with_source(sql))
 }
 
 /// Validates procedure options after
 /// [`AnalyzeOptions::with_deferred_procedure_options`] deferred their checks during analysis.
 pub fn validate_procedure_options(
-    statement: ParsedIn<'_, ast::CreateProcedureStatement>,
+    statement: &ast::CreateProcedureStatement,
+    sql: &str,
     resolved: &crate::resolved::CreateProcedureStmt,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<()> {
-    analyzer::procedure_options::validate_procedure_options(statement, resolved, catalog, options)
+    analyzer::procedure_options::validate_procedure_options(
+        statement, sql, resolved, catalog, options,
+    )
 }
 
 /// Analyzes a stored view's query as a statement reading the view does: the tables it names and
@@ -125,12 +128,13 @@ pub fn analyze_stored_property_graph(
 ///
 /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn analyze_stored_routine(
-    stmt: ParsedIn<'_, ast::Statement>,
+    statement: &ast::Statement,
+    sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    analyzer::table_prefetch::look_up_routine_reads(stmt.node, stmt.sql, catalog, options)?;
-    analyzer::analyze(stmt.node, stmt.sql, catalog, options)
+    analyzer::table_prefetch::look_up_routine_reads(statement, sql, catalog, options)?;
+    analyzer::analyze(statement, sql, catalog, options)
 }
 
 /// Scripts: the checks the service applies to a script before running it, the analysis of its
@@ -138,8 +142,8 @@ pub fn analyze_stored_routine(
 /// functions.
 pub mod script {
     use crate::{
-        AnalyzeOptions, AnalyzedType, Catalog, ExpressionAnalysis, ExpressionContext, ParsedIn,
-        Result, Type, analyzer, ast, resolved,
+        AnalyzeOptions, AnalyzedType, Catalog, ExpressionAnalysis, ExpressionContext, Result, Type,
+        analyzer, ast, resolved,
     };
 
     pub use crate::product::procedure::{ProcedureStatementAnalysis, procedure_statement_analysis};
@@ -157,15 +161,16 @@ pub mod script {
     /// Returning `true` from `fold` marks evaluation as successful and clears deferred
     /// execution-time function rejections; the resolved expression is retained.
     pub fn analyze_expression(
-        expr: ParsedIn<'_, ast::Expr>,
+        expression: &ast::Expr,
+        sql: &str,
         catalog: &dyn Catalog,
         options: &AnalyzeOptions,
         assigned_to: Option<&Type>,
         fold: impl FnOnce(&resolved::Expr) -> bool,
     ) -> Result<ExpressionAnalysis> {
         analyzer::standalone::analyze_expression(
-            expr.node,
-            expr.sql,
+            expression,
+            sql,
             catalog,
             options,
             ExpressionContext::Script,
@@ -176,11 +181,12 @@ pub mod script {
 
     /// Resolves a parsed type with the restrictions of a script variable declaration.
     pub fn analyze_variable_type(
-        ty: ParsedIn<'_, ast::Type>,
+        ty: &ast::Type,
+        sql: &str,
         catalog: &dyn Catalog,
     ) -> Result<AnalyzedType> {
-        analyzer::types::resolve_variable_type(ty.node, catalog, ty.sql)
-            .map_err(|error| error.with_source(ty.sql))
+        analyzer::types::resolve_variable_type(ty, catalog, sql)
+            .map_err(|error| error.with_source(sql))
     }
 }
 

@@ -8,7 +8,7 @@ use bigquerysql::service::script::{
 };
 use bigquerysql::types::type_is_assignable;
 use bigquerysql::{
-    AnalyzeOptions, ParsedIn, Type, analyze_expression, analyze_type, ast, parse_script, parse_type,
+    AnalyzeOptions, Type, analyze_expression, analyze_type, ast, parse_script, parse_type,
 };
 
 /// Pins `validate`'s reply to each script: `ACCEPTED_OUTRIGHT`, or the BigQuery-style
@@ -18,7 +18,7 @@ fn assert_script_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
     for (sql, reply) in cases {
         let sql = sql.as_ref();
         let script = parse_script(sql).expect("parses as a script");
-        let got = match validate(ParsedIn::new(&script, sql)) {
+        let got = match validate(&script, sql) {
             Ok(()) => ACCEPTED_OUTRIGHT.to_owned(),
             Err(error) => error.bigquery_string(),
         };
@@ -60,7 +60,7 @@ fn a_session_name_can_be_replaced_only_by_a_new_top_level_declaration() {
         ),
     ] {
         let script = parse_script(sql).expect("parses");
-        let actual = validate_session(ParsedIn::new(&script, sql), &["v"]).map_or_else(
+        let actual = validate_session(&script, sql, &["v"]).map_or_else(
             |error| error.bigquery_string(),
             |()| ACCEPTED_OUTRIGHT.to_owned(),
         );
@@ -198,7 +198,7 @@ fn an_undeclared_variable_is_positioned_on_the_name_as_written() {
                 _ => None,
             })
             .expect("a SET statement");
-        let refusal = declared_variable(ParsedIn::new(target, sql), None::<()>).unwrap_err();
+        let refusal = declared_variable(target, sql, None::<()>).unwrap_err();
         assert_eq!(refusal.bigquery_string(), reply, "for `{sql}`");
     }
 }
@@ -234,8 +234,7 @@ fn a_variable_assigned_twice_by_one_set_is_positioned_on_the_second_name() {
 fn assigned_to(sql: &str, written_type: &str) -> String {
     let catalog = catalog();
     let parsed_type = parse_type(written_type).expect("parses as a type");
-    let target = analyze_type(ParsedIn::new(&parsed_type, written_type), &catalog)
-        .expect("resolves as a type");
+    let target = analyze_type(&parsed_type, written_type, &catalog).expect("resolves as a type");
     let script = parse_script(sql).expect("parses as a script");
     let value = script
         .statements
@@ -247,7 +246,8 @@ fn assigned_to(sql: &str, written_type: &str) -> String {
         })
         .expect("a SET statement");
     match analyze_expression(
-        ParsedIn::new(value, sql),
+        value,
+        sql,
         &catalog,
         &AnalyzeOptions::default(),
         bigquerysql::ExpressionContext::Script,
@@ -783,7 +783,7 @@ fn a_sentence_is_the_bigquery_string_without_its_position() {
     ] {
         let refusal = match parse_script(sql) {
             Err(e) => e,
-            Ok(script) => validate(ParsedIn::new(&script, sql)).expect_err("refused"),
+            Ok(script) => validate(&script, sql).expect_err("refused"),
         };
         assert_eq!(refusal.sentence(), sentence, "for `{sql}`");
         assert_eq!(refusal.bigquery_string(), positioned, "for `{sql}`");

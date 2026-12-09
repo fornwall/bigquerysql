@@ -16,7 +16,7 @@ use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_st
 use crate::reference::parameters;
 use bigquerysql as fe;
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Error, ParsedIn, QueryParameters, Type,
+    AnalyzeOptions, Catalog, Error, QueryParameters, Type,
     encoding::literal::to_identifier_literal, service::session::TemporaryTableHolder,
 };
 #[cfg(test)]
@@ -54,7 +54,8 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
         Mode::Expression => {
             let expression = fe::parse_expression(&case.sql)?;
             let analysis = fe::analyze_expression(
-                ParsedIn::new(&expression, &case.sql),
+                &expression,
+                &case.sql,
                 catalog,
                 &options_for(case),
                 fe::ExpressionContext::Standalone,
@@ -79,7 +80,7 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
 
 fn analyze_type_text(sql: &str, catalog: &dyn Catalog) -> Result<fe::AnalyzedType, Error> {
     let ty = fe::parse_type(sql)?;
-    fe::analyze_type(ParsedIn::new(&ty, sql), catalog)
+    fe::analyze_type(&ty, sql, catalog)
 }
 
 fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {

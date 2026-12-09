@@ -430,21 +430,18 @@ fn is_literal_value(value: &ast::Expr) -> bool {
 }
 
 pub(crate) fn validate_procedure_options(
-    statement: crate::ParsedIn<'_, ast::CreateProcedureStatement>,
+    statement: &ast::CreateProcedureStatement,
+    sql: &str,
     resolved: &r::CreateProcedureStmt,
     catalog: &dyn crate::Catalog,
     options: &crate::AnalyzeOptions,
 ) -> Result<()> {
     Analyzer::new(
         catalog,
-        statement.sql,
-        ast::visit::Node::CreateProcedureStatement(statement.node),
+        sql,
+        ast::visit::Node::CreateProcedureStatement(statement),
         options,
     )
-    .refuse_procedure_options(
-        statement.node,
-        &resolved.code,
-        &mut resolved.option_list.clone(),
-    )
-    .map_err(|error| error.with_source(statement.sql))
+    .refuse_procedure_options(statement, &resolved.code, &mut resolved.option_list.clone())
+    .map_err(|error| error.with_source(sql))
 }

@@ -76,30 +76,6 @@ pub use parser::{parse, parse_expression, parse_script, parse_type};
 pub use stack::REQUIRED_STACK_SIZE;
 pub use types::{AnalyzedType, Type};
 
-/// A parsed node paired with the exact SQL source its byte spans refer to.
-#[derive(Debug)]
-pub struct ParsedIn<'a, T> {
-    /// The parsed node, which may be a subtree of the original input.
-    pub node: &'a T,
-    /// The complete original input; do not substitute a slice around the node.
-    pub sql: &'a str,
-}
-
-impl<'a, T> ParsedIn<'a, T> {
-    /// Pairs a node with its source without checking that its spans match.
-    pub fn new(node: &'a T, sql: &'a str) -> Self {
-        ParsedIn { node, sql }
-    }
-}
-
-impl<T> Clone for ParsedIn<'_, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for ParsedIn<'_, T> {}
-
 /// Parses and analyzes one statement with default options, without executing it.
 ///
 /// The calling thread must provide [`REQUIRED_STACK_SIZE`] bytes of stack.
@@ -115,8 +91,8 @@ pub fn analyze_with(
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    let stmt = parse(sql)?;
-    analyze_parsed(ParsedIn::new(&stmt, sql), catalog, options)
+    let statement = parse(sql)?;
+    analyze_parsed(&statement, sql, catalog, options)
 }
 
 /// Analyzes successive statements with a shared catalog and a copy of the options, stopping at
@@ -131,30 +107,36 @@ pub fn analyze_statements<'sql, 'catalog>(
     Analyses::new(sql, catalog, options.clone())
 }
 
-/// Resolves an already parsed statement against a catalog and analysis options.
+/// Analyzes a statement [`parse`] returned for `sql`.
 ///
-/// The calling thread must provide [`REQUIRED_STACK_SIZE`] bytes of stack.
+/// `sql` must be the complete text the statement was parsed from, since the statement's byte
+/// spans, and so the positions of errors, refer to it. The calling thread must provide
+/// [`REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn analyze_parsed(
-    stmt: ParsedIn<'_, ast::Statement>,
+    statement: &ast::Statement,
+    sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
 ) -> Result<Analysis> {
-    analyzer::analyze(stmt.node, stmt.sql, catalog, options)
+    analyzer::analyze(statement, sql, catalog, options)
 }
 
-/// Resolves an expression in the selected context, optionally coercing it to an assignment type.
+/// Analyzes an expression parsed from `sql`, such as one [`parse_expression`] returned, in the
+/// selected context, coercing it to `assigned_to` when that is given.
 ///
-/// The calling thread must provide [`REQUIRED_STACK_SIZE`] bytes of stack.
+/// `sql` must be the complete text the expression was parsed from. The calling thread must
+/// provide [`REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn analyze_expression(
-    expr: ParsedIn<'_, ast::Expr>,
+    expression: &ast::Expr,
+    sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
     context: ExpressionContext,
     assigned_to: Option<&Type>,
 ) -> Result<ExpressionAnalysis> {
     analyzer::standalone::analyze_expression(
-        expr.node,
-        expr.sql,
+        expression,
+        sql,
         catalog,
         options,
         context,
@@ -163,12 +145,14 @@ pub fn analyze_expression(
     )
 }
 
-/// Resolves a parsed type and its parameters and collation against the catalog.
+/// Resolves a type parsed from `sql`, such as one [`parse_type`] returned, with its parameters
+/// and collation, against the catalog.
 ///
-/// The calling thread must provide [`REQUIRED_STACK_SIZE`] bytes of stack.
-pub fn analyze_type(ty: ParsedIn<'_, ast::Type>, catalog: &dyn Catalog) -> Result<AnalyzedType> {
-    analyzer::types::resolve_standalone_type(ty.node, catalog, ty.sql)
-        .map_err(|error| error.with_source(ty.sql))
+/// `sql` must be the complete text the type was parsed from. The calling thread must provide
+/// [`REQUIRED_STACK_SIZE`] bytes of stack.
+pub fn analyze_type(ty: &ast::Type, sql: &str, catalog: &dyn Catalog) -> Result<AnalyzedType> {
+    analyzer::types::resolve_standalone_type(ty, catalog, sql)
+        .map_err(|error| error.with_source(sql))
 }
 
 #[cfg(test)]

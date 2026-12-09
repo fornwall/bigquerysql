@@ -1,6 +1,5 @@
 use std::sync::{Arc, LazyLock};
 
-use crate::ParsedIn;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
@@ -127,8 +126,8 @@ fn written_path(variable: &ast::Expr) -> (Vec<&str>, Span) {
 /// The system variable a `SET @@name = ...` assigns, or the `System variable not found`
 /// error at the variable. A read-only variable is returned; the caller refuses it with
 /// [`assignment_to_read_only`].
-pub fn assignment_target(variable: ParsedIn<'_, ast::Expr>) -> Result<&'static SystemVariable> {
-    let (names, span) = written_path(variable.node);
+pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static SystemVariable> {
+    let (names, span) = written_path(variable);
     match lookup(&names) {
         Some(found)
             if !matches!(
@@ -142,7 +141,7 @@ pub fn assignment_target(variable: ParsedIn<'_, ast::Expr>) -> Result<&'static S
             Some(span),
             format!("System variable not found: @@{}", names.join(".")),
         )
-        .with_source(variable.sql)),
+        .with_source(sql)),
     }
 }
 
@@ -154,20 +153,21 @@ pub fn dataset_id_is_valid(text: &str) -> bool {
         && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn refused_at_the_variable(variable: ParsedIn<'_, ast::Expr>, message: String) -> Error {
-    let (_, span) = written_path(variable.node);
-    Error::invalid_clause(Some(span), message).with_source(variable.sql)
+fn refused_at_the_variable(variable: &ast::Expr, sql: &str, message: String) -> Error {
+    let (_, span) = written_path(variable);
+    Error::invalid_clause(Some(span), message).with_source(sql)
 }
 
-fn refused_at_the_value(value: ParsedIn<'_, ast::Expr>, message: impl Into<String>) -> Error {
-    Error::invalid_clause(Some(value.node.unparenthesized().span()), message).with_source(value.sql)
+fn refused_at_the_value(value: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
+    Error::invalid_clause(Some(value.unparenthesized().span()), message).with_source(sql)
 }
 
 /// The error for assigning the invalid dataset ID `text` to `@@dataset_id`, at the
 /// variable.
-pub fn invalid_dataset_id(variable: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
+pub fn invalid_dataset_id(variable: &ast::Expr, sql: &str, text: &str) -> Error {
     refused_at_the_variable(
         variable,
+        sql,
         format!(
             "Invalid dataset ID '{text}'. Invalid dataset ID: {text}. Dataset IDs must be \
              alphanumeric (plus underscores) and must be at most 1024 characters long"
@@ -176,8 +176,8 @@ pub fn invalid_dataset_id(variable: ParsedIn<'_, ast::Expr>, text: &str) -> Erro
 }
 
 /// The error for assigning the unknown time zone `text` to `@@time_zone`, at the value.
-pub fn invalid_time_zone(value: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
-    refused_at_the_value(value, format!("Invalid timezone: {text}"))
+pub fn invalid_time_zone(value: &ast::Expr, sql: &str, text: &str) -> Error {
+    refused_at_the_value(value, sql, format!("Invalid timezone: {text}"))
 }
 
 const MULTI_REGION_LOCATIONS: &[&str] = &["EU", "US"];
@@ -241,16 +241,12 @@ pub fn canonical_location(text: &str) -> Option<&'static str> {
 
 /// The location a script selects by starting with `SET @@location = '...'` and a known
 /// location; `None` otherwise.
-pub fn initial_script_location(script: ParsedIn<'_, ast::Script>) -> Option<&'static str> {
-    let first = script.node.statements.statements.first()?;
+pub fn initial_script_location(script: &ast::Script, sql: &str) -> Option<&'static str> {
+    let first = script.statements.statements.first()?;
     let ast::StatementKind::SystemVariableAssignment(assignment) = &first.kind else {
         return None;
     };
-    let variable = crate::service::system_variable::assignment_target(ParsedIn::new(
-        &assignment.variable,
-        script.sql,
-    ))
-    .ok()?;
+    let variable = assignment_target(&assignment.variable, sql).ok()?;
     if variable.name_path() != ["location"] {
         return None;
     }
@@ -266,17 +262,19 @@ pub fn canonical_or_given_location(text: &str) -> &str {
 }
 
 /// The error for assigning the unknown location `text` to `@@location`, at the value.
-pub fn invalid_location(value: ParsedIn<'_, ast::Expr>, text: &str) -> Error {
+pub fn invalid_location(value: &ast::Expr, sql: &str, text: &str) -> Error {
     refused_at_the_value(
         value,
+        sql,
         crate::product::tables_before_analysis::invalid_location(text),
     )
 }
 
 /// The error for assigning `@@location` anything but a string literal, at the value.
-pub fn location_needs_string_literal(value: ParsedIn<'_, ast::Expr>) -> Error {
+pub fn location_needs_string_literal(value: &ast::Expr, sql: &str) -> Error {
     refused_at_the_value(
         value,
+        sql,
         "System variable @@location can only be set using a string literal",
     )
 }
@@ -317,10 +315,11 @@ fn query_label_pairs(text: &str) -> std::result::Result<String, String> {
 }
 
 /// The error for assigning a read-only system variable, at the variable.
-pub fn assignment_to_read_only(variable: ParsedIn<'_, ast::Expr>) -> Error {
-    let (names, _) = written_path(variable.node);
+pub fn assignment_to_read_only(variable: &ast::Expr, sql: &str) -> Error {
+    let (names, _) = written_path(variable);
     refused_at_the_variable(
         variable,
+        sql,
         format!(
             "Assignment to read-only system variable @@{}",
             names.join(".")

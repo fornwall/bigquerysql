@@ -47,11 +47,7 @@ impl<'sql, 'catalog> Analyses<'sql, 'catalog> {
         let Some(statement) = self.statements.next_statement()? else {
             return Ok(None);
         };
-        let analysis = crate::analyze_parsed(
-            crate::ParsedIn::new(&statement, self.sql),
-            self.catalog,
-            &self.options,
-        )?;
+        let analysis = crate::analyze_parsed(&statement, self.sql, self.catalog, &self.options)?;
         self.done = false;
         Ok(Some(analysis))
     }

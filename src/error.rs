@@ -1531,7 +1531,8 @@ mod end_to_end {
             let result = if kind == AnalysisKind::InvalidOptionValue {
                 let statement = crate::parse(&sql).unwrap();
                 crate::service::analyze_request(
-                    crate::ParsedIn::new(&statement, &sql),
+                    &statement,
+                    &sql,
                     &catalog,
                     &crate::AnalyzeOptions::default(),
                 )

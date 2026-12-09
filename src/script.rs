@@ -1,4 +1,3 @@
-use crate::ParsedIn;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -9,33 +8,34 @@ use crate::error::{Error, Result, Span};
 /// redeclaration, `RAISE` without a message only inside an exception handler, no mix of
 /// named and positional parameters, matching labels, and no statement kind BigQuery
 /// does not support.
-pub fn validate(script: ParsedIn<'_, ast::Script>) -> Result<()> {
-    validate_session(script, &[])
+pub fn validate(script: &ast::Script, sql: &str) -> Result<()> {
+    validate_session(script, sql, &[])
 }
 
 /// Like [`validate`], for a script run in a session whose earlier scripts declared the
 /// variables `existing_names`, which a plain `DECLARE` may not declare again.
 pub fn validate_session<'a>(
-    script: ParsedIn<'a, ast::Script>,
+    script: &'a ast::Script,
+    sql: &str,
     existing_names: &[&'a str],
 ) -> Result<()> {
     let mut declared = DeclaredVariables {
         session_variables: existing_names.to_vec(),
         ..DeclaredVariables::default()
     };
-    check_nesting(&script.node.statements, 1)
+    check_nesting(&script.statements, 1)
         .and_then(|()| {
             check_statement_list(
-                &script.node.statements,
+                &script.statements,
                 Declarations::AllowedAtTheStart,
                 &mut declared,
             )
         })
-        .and_then(|()| check_re_raises(&script.node.statements, Handler::None))
-        .and_then(|()| check_mixed_parameters(script.node))
-        .and_then(|()| check_labels(&script.node.statements, &mut Labels::default()))
-        .and_then(|()| check_statement_kinds(&script.node.statements))
-        .map_err(|e| e.with_source(script.sql))
+        .and_then(|()| check_re_raises(&script.statements, Handler::None))
+        .and_then(|()| check_mixed_parameters(script))
+        .and_then(|()| check_labels(&script.statements, &mut Labels::default()))
+        .and_then(|()| check_statement_kinds(&script.statements))
+        .map_err(|e| e.with_source(sql))
 }
 
 /// Whether BigQuery runs a query request as a script or as a single statement.
@@ -56,7 +56,7 @@ pub fn request_shape(sql: &str) -> RequestShape {
     let Ok(script) = crate::parse_script(sql) else {
         return RequestShape::Statement(None);
     };
-    if validate(ParsedIn::new(&script, sql)).is_err() {
+    if validate(&script, sql).is_err() {
         return RequestShape::Statement(None);
     }
     let statements: Vec<&ast::Statement> = script.statements.statements.iter().collect();
@@ -279,15 +279,16 @@ fn argument_names(procedure: &ast::CreateProcedureStatement) -> Vec<&ast::Identi
 /// Returns the declaration a script found for `variable`, or the `Undeclared variable`
 /// error at its position when `declared` is `None`.
 pub fn declared_variable<T>(
-    variable: ParsedIn<'_, ast::Identifier>,
+    variable: &ast::Identifier,
+    sql: &str,
     declared: Option<T>,
 ) -> Result<T> {
     declared.ok_or_else(|| {
         Error::name_not_found(
-            Some(variable.node.span),
-            format!("Undeclared variable: {}", variable.node.name),
+            Some(variable.span),
+            format!("Undeclared variable: {}", variable.name),
         )
-        .with_source(variable.sql)
+        .with_source(sql)
     })
 }
 
@@ -393,12 +394,13 @@ impl SuppliedParameters<'_> {
 /// Refuses a statement that uses a positional parameter beyond those supplied, or a
 /// named parameter that was not supplied.
 pub fn refuse_unsupplied_placeholders(
-    statement: ParsedIn<'_, ast::Statement>,
+    statement: &ast::Statement,
+    sql: &str,
     supplied: SuppliedParameters<'_>,
 ) -> Result<()> {
     let mut highest_positional = 0u32;
     let mut named: Vec<&str> = Vec::new();
-    for node in statement.node.descendants() {
+    for node in statement.descendants() {
         match node {
             Node::Expr(ast::Expr::PositionalParameter { position, .. }) => {
                 highest_positional = highest_positional.max(*position);
@@ -410,21 +412,21 @@ pub fn refuse_unsupplied_placeholders(
     let held = supplied.positional();
     if highest_positional as usize > held {
         return Err(Error::parameter_not_found(
-            Some(statement.node.span),
+            Some(statement.span),
             format!(
                 "Script has {highest_positional} positional parameters but only {held} were \
                  supplied"
             ),
         )
-        .with_source(statement.sql));
+        .with_source(sql));
     }
     for name in named {
         if !supplied.holds(name) {
             return Err(Error::parameter_not_found(
-                Some(statement.node.span),
+                Some(statement.span),
                 format!("Unknown named query parameter: {name}"),
             )
-            .with_source(statement.sql));
+            .with_source(sql));
         }
     }
     Ok(())

@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use bigquerysql::{
-    AnalyzeOptions, Column, ParsedIn, SimpleCatalog, SimpleTable, Type, ast,
+    AnalyzeOptions, Column, SimpleCatalog, SimpleTable, Type, ast,
     catalog::{
         SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
         TableValuedFunctionResult, TableValuedFunctionSignature,
@@ -48,8 +48,7 @@ impl Workload {
         catalog: &SimpleCatalog,
         options: &AnalyzeOptions,
     ) -> bigquerysql::Result<resolved::Statement> {
-        analyze_parsed(ParsedIn::new(stmt, &self.sql), catalog, options)
-            .map(bigquerysql::Analysis::into_statement)
+        analyze_parsed(stmt, &self.sql, catalog, options).map(bigquerysql::Analysis::into_statement)
     }
 }
 

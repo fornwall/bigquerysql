@@ -89,8 +89,7 @@ mod with_clause;
 mod with_expression;
 
 use bigquerysql::{
-    Analysis, AnalysisKind, AnalyzeOptions, Catalog, Error, ParsedIn, analyze_with, parse,
-    resolved as r,
+    Analysis, AnalysisKind, AnalyzeOptions, Catalog, Error, analyze_with, parse, resolved as r,
 };
 
 #[path = "../support/analyze_fixture.rs"]
@@ -127,11 +126,7 @@ fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
 /// Analyzes `sql` through the service's request entry point, which adds the request checks.
 fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
     let parsed = parse(sql)?;
-    bigquerysql::service::analyze_request(
-        ParsedIn::new(&parsed, sql),
-        catalog,
-        &AnalyzeOptions::default(),
-    )
+    bigquerysql::service::analyze_request(&parsed, sql, catalog, &AnalyzeOptions::default())
 }
 
 #[track_caller]

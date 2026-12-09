@@ -38,12 +38,9 @@ pub fn positional_types(written: &str) -> Option<Vec<Type>> {
             }
             _ => {}
         }
-        bigquerysql::analyze_type(
-            bigquerysql::ParsedIn::new(ty, sql),
-            &bigquerysql::SimpleCatalog::new(),
-        )
-        .ok()
-        .map(|analyzed| analyzed.ty)
+        bigquerysql::analyze_type(ty, sql, &bigquerysql::SimpleCatalog::new())
+            .ok()
+            .map(|analyzed| analyzed.ty)
     }
     written
         .split(',')

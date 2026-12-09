@@ -454,14 +454,10 @@ fn the_positional_mode_lists_each_occurrence_in_order() {
         .statements
         .iter()
         .map(|statement| {
-            bigquerysql::analyze_parsed(
-                bigquerysql::ParsedIn::new(statement, sql),
-                &catalog(),
-                &options,
-            )
-            .unwrap_or_else(|e| panic!("`{sql}`: {}", e.upstream_string()))
-            .undeclared_parameters()
-            .cloned()
+            bigquerysql::analyze_parsed(statement, sql, &catalog(), &options)
+                .unwrap_or_else(|e| panic!("`{sql}`: {}", e.upstream_string()))
+                .undeclared_parameters()
+                .cloned()
         })
         .collect();
     let int64 = Some(UndeclaredParameters::Positional(vec![Type::Int64]));

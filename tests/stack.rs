@@ -4,10 +4,9 @@ use std::process::Command;
 
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{
-    Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ExpressionContext, ParsedIn,
-    SimpleCatalog, SimpleTable, Type, analyze, analyze_expression, analyze_parsed,
-    analyze_statements, analyze_type, catalog::SimplePropertyGraph, parse, parse_expression,
-    parse_type, resolved,
+    Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ExpressionContext, SimpleCatalog,
+    SimpleTable, Type, analyze, analyze_expression, analyze_parsed, analyze_statements,
+    analyze_type, catalog::SimplePropertyGraph, parse, parse_expression, parse_type, resolved,
 };
 
 #[path = "support/nestings.rs"]
@@ -190,14 +189,7 @@ fn analyze_nesting(nesting: &nestings::Nesting, depth: usize, marker: &str, leaf
     let sql = (nesting.nest)(depth);
     let catalog = catalog();
     let parsed = parse(&sql).unwrap();
-    consume_analysis(
-        analyze_parsed(
-            ParsedIn::new(&parsed, &sql),
-            &catalog,
-            &AnalyzeOptions::default(),
-        )
-        .unwrap(),
-    );
+    consume_analysis(analyze_parsed(&parsed, &sql, &catalog, &AnalyzeOptions::default()).unwrap());
     consume_analysis(analyze(&sql, &catalog).unwrap());
 
     assert_eq!(sql.matches(marker).count(), 1, "{}: {marker}", nesting.name);
@@ -282,14 +274,7 @@ fn graph_array_lifecycle() {
     let sql = (nesting.nest)(nesting.depth);
     let catalog = catalog();
     let tree = parse(&sql).unwrap();
-    consume_analysis(
-        analyze_parsed(
-            ParsedIn::new(&tree, &sql),
-            &catalog,
-            &AnalyzeOptions::default(),
-        )
-        .unwrap(),
-    );
+    consume_analysis(analyze_parsed(&tree, &sql, &catalog, &AnalyzeOptions::default()).unwrap());
     consume_analysis(analyze(&sql, &catalog).unwrap());
 
     let invalid = sql.replace("RETURN 1 AS c", "RETURN , AS c");
@@ -353,7 +338,7 @@ fn analyzer_lifecycle() {
         eprintln!("analyze {name}");
         let sql = format!("SELECT {expression}");
         let parsed = parse(&sql).unwrap();
-        consume_analysis(analyze_parsed(ParsedIn::new(&parsed, &sql), &catalog, &options).unwrap());
+        consume_analysis(analyze_parsed(&parsed, &sql, &catalog, &options).unwrap());
         consume_analysis(analyze(&sql, &catalog).unwrap());
         let malformed = format!("SELECT {expression}, missing_column");
         let error = analyze(&malformed, &catalog).unwrap_err();
@@ -412,7 +397,8 @@ fn analyzer_lifecycle() {
     let sql = nested("1", "IF(TRUE, ", ", 0)", 127);
     let expr = parse_expression(&sql).unwrap();
     let analysis = analyze_expression(
-        ParsedIn::new(&expr, &sql),
+        &expr,
+        &sql,
         &catalog,
         &options,
         ExpressionContext::Standalone,
@@ -422,7 +408,7 @@ fn analyzer_lifecycle() {
     consume_analysis(analysis.into_query());
     let sql = nested("INT64", "STRUCT<f ", ">", 127);
     let parsed = parse_type(&sql).unwrap();
-    let ty = analyze_type(ParsedIn::new(&parsed, &sql), &catalog).unwrap();
+    let ty = analyze_type(&parsed, &sql, &catalog).unwrap();
     debug_to_sink(&ty);
     let copy = ty.clone();
     assert_eq!(copy, ty);

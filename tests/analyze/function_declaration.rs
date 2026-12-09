@@ -922,7 +922,8 @@ fn a_deferred_procedure_option_check_answers_as_analysis_does() {
             panic!("`{sql}` is not a CREATE PROCEDURE");
         };
         let deferred = bigquerysql::service::validate_procedure_options(
-            bigquerysql::ParsedIn::new(create, &sql),
+            create,
+            &sql,
             resolved,
             &catalog(),
             &options,
