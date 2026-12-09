@@ -1,5 +1,4 @@
-use super::{AlterObjectActions, CatalogTable};
-use crate::ascii::EqIgnoreCase as _;
+use super::{AlterObjectActions, CatalogTable, column_named};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -205,11 +204,7 @@ impl AlterObjectActions<'_> {
         let Some(table) = self.table_or_none()? else {
             return Ok(());
         };
-        match table
-            .columns()
-            .iter()
-            .find(|c| c.name.eq_ignore_case(&name.name))
-        {
+        match column_named(table, &name.name) {
             None if !is_if_exists => Err(missing(&name.name)),
             Some(column) if column.is_pseudo_column() => Err(Error::invalid_clause(
                 Some(name.span),

@@ -59,16 +59,10 @@ fn analyze_request_in_service_order(
     if !keys.is_empty() {
         table_prefetch::read_snapshot_windows_before_analysis(stmt, src, catalog, analyze_options)?;
     }
-    let materialized_view = {
-        let mut statement = stmt;
-        while let ast::StatementKind::Hinted(hinted) = &statement.kind {
-            statement = &hinted.statement;
-        }
-        matches!(
-            &statement.kind,
-            ast::StatementKind::CreateView(view) if view.kind == ast::ViewKind::Materialized
-        )
-    };
+    let materialized_view = matches!(
+        &stmt.unhinted().kind,
+        ast::StatementKind::CreateView(view) if view.kind == ast::ViewKind::Materialized
+    );
     if !materialized_view {
         key_before_analysis::validate_kms_keys(&keys)?;
     }

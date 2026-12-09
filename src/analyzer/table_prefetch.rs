@@ -409,15 +409,10 @@ impl Analyzer<'_> {
 }
 
 fn unhinted(root: Node<'_>) -> Node<'_> {
-    let mut unhinted = root;
-    while let Node::Statement(ast::Statement {
-        kind: ast::StatementKind::Hinted(hinted),
-        ..
-    }) = unhinted
-    {
-        unhinted = Node::Statement(&hinted.statement);
+    match root {
+        Node::Statement(statement) => Node::Statement(statement.unhinted()),
+        other => other,
     }
-    unhinted
 }
 
 fn policy_predicate_names_unqualified_table(root: Node<'_>) -> bool {

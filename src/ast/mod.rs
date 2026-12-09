@@ -334,6 +334,16 @@ impl From<HintedStatement> for Statement {
     }
 }
 
+impl Statement {
+    /// The statement without its leading `@{...}` hint, if it has one.
+    pub(crate) fn unhinted(&self) -> &Statement {
+        match &self.kind {
+            StatementKind::Hinted(hinted) => &hinted.statement,
+            _ => self,
+        }
+    }
+}
+
 statement_kinds! {
     Query: boxed QueryStatement => "SELECT",
     Subpipeline: boxed SubpipelineStatement => "|>",

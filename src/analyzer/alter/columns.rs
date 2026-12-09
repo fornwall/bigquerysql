@@ -1,5 +1,5 @@
-use super::AlterObjectActions;
 use super::gates::column_not_found;
+use super::{AlterObjectActions, column_named};
 use crate::analyzer::{Analyzer, column_default, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -80,10 +80,7 @@ impl Analyzer<'_> {
         if let Some(table) = alter.table_or_none()?
             && !add.is_if_not_exists
             && !alter.columns_to_drop.contains(&name.name)
-            && table
-                .columns()
-                .iter()
-                .any(|c| c.name.eq_ignore_case(&name.name))
+            && column_named(table, &name.name).is_some()
         {
             return Err(Error::duplicate_name(
                 Some(name.span),
@@ -108,12 +105,9 @@ impl Analyzer<'_> {
             OptionSite::Column,
         )?;
         let kept_as_it_stands = add.is_if_not_exists
-            && alter.table_or_none()?.is_some_and(|table| {
-                table
-                    .columns()
-                    .iter()
-                    .any(|c| c.name.eq_ignore_case(&name.name))
-            });
+            && alter
+                .table_or_none()?
+                .is_some_and(|table| column_named(table, &name.name).is_some());
         if !kept_as_it_stands {
             self.note_rejected_altered_field_name(reserved_column_name_error(
                 &column_definition.name,
@@ -206,13 +200,9 @@ impl Analyzer<'_> {
             format!("ALTER COLUMN SET DEFAULT is not supported for pseudo-column {name}")
         })?;
         let table = alter.table_or_none()?;
-        let altered_type = table.and_then(|table| {
-            table
-                .columns()
-                .iter()
-                .find(|c| c.name.eq_ignore_case(&action.name.name))
-                .map(|c| c.ty.clone())
-        });
+        let altered_type = table
+            .and_then(|table| column_named(table, &action.name.name))
+            .map(|c| c.ty.clone());
         let scope = column_default::scope_rejecting_every_column(
             table
                 .into_iter()
@@ -243,10 +233,7 @@ impl Analyzer<'_> {
                  not modelled)",
             ));
         };
-        let existing = table
-            .columns()
-            .iter()
-            .find(|c| c.name.eq_ignore_case(&action.name.name));
+        let existing = column_named(&table, &action.name.name);
         alter.reject_missing_or_pseudo_column_named(
             &action.name,
             action.is_if_exists,
@@ -406,10 +393,7 @@ impl<'a> AlterObjectActions<'a> {
         }
         if let Some(table) = self.table_or_none()? {
             if !self.columns_to_rename.contains(&new_name.name)
-                && table
-                    .columns()
-                    .iter()
-                    .any(|c| c.name.eq_ignore_case(&new_name.name))
+                && column_named(table, &new_name.name).is_some()
             {
                 return Err(Error::duplicate_name(
                     Some(new_name.span),

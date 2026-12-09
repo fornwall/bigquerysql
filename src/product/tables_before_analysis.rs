@@ -51,9 +51,7 @@ pub(crate) fn string_literal_table(literal: &ast::Expr) -> Error {
 pub(crate) fn tables_looked_up_before_analysis(
     stmt: &ast::Statement,
 ) -> Option<TablesLookedUpFirst<'_>> {
-    if let ast::StatementKind::Hinted(hinted) = &stmt.kind {
-        return tables_looked_up_before_analysis(&hinted.statement);
-    }
+    let stmt = stmt.unhinted();
     let (statement, query, recursive_self_reference) = match &stmt.kind {
         ast::StatementKind::Query(statement) => (ReadingStatement::Query, &statement.query, None),
         ast::StatementKind::CreateTable(create) if create.scope == ast::CreateScope::Default => (
@@ -80,9 +78,7 @@ pub(crate) fn tables_looked_up_before_analysis(
 }
 
 pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::OptionsEntry> {
-    if let ast::StatementKind::Hinted(hinted) = &stmt.kind {
-        return kms_keys_read_before_analysis(&hinted.statement);
-    }
+    let stmt = stmt.unhinted();
     let options = match &stmt.kind {
         ast::StatementKind::CreateTable(create)
             if create.scope == ast::CreateScope::Default && create.query.is_some() =>

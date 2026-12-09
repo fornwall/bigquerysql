@@ -5,6 +5,7 @@ pub(super) use gates::written_alter_action;
 
 use super::Analyzer;
 use super::ddl::{ColumnIndex, identifier_vector, resolve_default_collation};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -14,6 +15,14 @@ use crate::resolved as r;
 use std::sync::Arc;
 
 type CatalogTable = Arc<dyn crate::catalog::Table>;
+
+/// The column of `table` named `name`, compared without case.
+fn column_named<'t>(table: &'t CatalogTable, name: &str) -> Option<&'t crate::catalog::Column> {
+    table
+        .columns()
+        .iter()
+        .find(|column| column.name.eq_ignore_case(name))
+}
 
 pub(crate) fn rejected_if_exists(stmt: &ast::AlterStatement) -> Option<Error> {
     if stmt.kind != ast::AlterKind::Table || !stmt.is_if_exists {
