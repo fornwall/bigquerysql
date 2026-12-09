@@ -1,22 +1,23 @@
 use std::borrow::Cow;
 use std::fmt;
 
-/// A half-open byte range in the original SQL source.
+/// A range of bytes in the SQL text that was parsed, from `start` up to but not including
+/// `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
-    /// Inclusive byte offset.
+    /// The offset of the first byte.
     pub start: usize,
-    /// Exclusive byte offset.
+    /// The offset just past the last byte.
     pub end: usize,
 }
 
 impl Span {
-    /// Constructs a range without validating bounds or UTF-8 boundaries.
+    /// The range from `start` to `end`, unchecked against any text.
     pub fn new(start: usize, end: usize) -> Self {
         Span { start, end }
     }
 
-    /// Returns the smallest range covering both spans.
+    /// The smallest range covering both spans.
     #[must_use]
     pub fn to(self, other: Span) -> Span {
         Span {
@@ -40,7 +41,8 @@ impl Span {
             .map_or(self, |other| self.to(other.node_span()))
     }
 
-    /// Returns the source slice, or an empty string for invalid bounds or UTF-8 boundaries.
+    /// The text the span covers in `src`, or an empty string when the span does not fall on
+    /// character boundaries within `src`.
     #[must_use]
     pub fn text<'s>(&self, src: &'s str) -> &'s str {
         src.get(self.start..self.end).unwrap_or("")
@@ -55,17 +57,19 @@ impl fmt::Display for Span {
 
 const TAB_WIDTH: u32 = 8;
 
-/// A one-based line and character column in SQL source, with tabs expanded.
+/// A line and column in SQL text, both counted from 1, as BigQuery reports them in
+/// `at [line:column]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
-    /// One-based line; `\n`, `\r` and `\r\n` each end a line.
+    /// The line; `\n`, `\r` and `\r\n` each end a line.
     pub line: u32,
-    /// One-based column in characters, with tabs advancing to the next eight-column stop.
+    /// The column in characters, with a tab advancing to the next multiple of eight plus one.
     pub column: u32,
 }
 
 impl Position {
-    /// Computes a position, counting Unicode characters and expanding tabs to eight-column stops.
+    /// The position of the byte at `byte_offset` in `src`; an offset past the end of `src`
+    /// counts as its end.
     pub fn in_source(src: &str, byte_offset: usize) -> Position {
         let bytes = src.as_bytes();
         let offset = byte_offset.min(bytes.len());
@@ -74,8 +78,9 @@ impl Position {
         Position { line, column }
     }
 
-    /// Finds this position's UTF-8 boundary, or `None` outside the source or inside a tab.
-    /// A line starts after the complete CRLF pair when that is its preceding line break.
+    /// The byte offset of this position in `src`, the inverse of
+    /// [`in_source`](Self::in_source); `None` for a position outside `src` or inside the
+    /// columns a tab spans.
     pub fn byte_offset(self, src: &str) -> Option<usize> {
         let bytes = src.as_bytes();
         let mut start = 0;
@@ -247,7 +252,8 @@ macro_rules! analysis_kinds {
 }
 
 analysis_kinds! {
-    /// A structured semantic error category, independent of diagnostic wording.
+    /// What an [`ErrorKind::Analysis`] error reports, for programs that react to errors
+    /// without matching their messages.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AnalysisKind {
         /// The catalog has no table at the referenced path.
@@ -307,7 +313,8 @@ analysis_kinds! {
         /// An `OPTIONS` value that is invalid for its option, or for the statement it configures,
         /// which BigQuery reports as an invalid value rather than an invalid query.
         InvalidOptionValue => invalid_option_value,
-        /// A rejection BigQuery reports when it runs a script step, not when it analyzes it.
+        /// An error BigQuery reports when it runs the statement as a step of a script, rather
+        /// than when it analyzes the statement.
         ScriptStepRestriction => script_step_restriction,
     }
 }

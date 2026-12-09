@@ -2,7 +2,7 @@
 //!
 //! GoogleSQL's own corpora exercise language options and statements BigQuery does not enable.
 //! These items state the BigQuery side of each difference, so corpus tooling can tell a
-//! measured BigQuery restriction from a gap in this crate, and [`ErrorExt`] and
+//! known BigQuery restriction from a gap in this crate, and [`ErrorExt`] and
 //! [`DeprecationWarningExt`] render errors and warnings as GoogleSQL's tools print them.
 //! Parsing and analysis apply the restrictions already; ordinary callers need none of these
 //! items.

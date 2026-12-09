@@ -1,14 +1,15 @@
-//! The BigQuery service's rules around analysis, for executors and emulators.
+//! What BigQuery checks around analysis when it runs a request, for programs that execute SQL,
+//! such as the [smallquery](https://github.com/fornwall/smallquery) emulator.
 //!
 //! The crate root analyzes SQL as the BigQuery language defines it. A program that also runs
-//! requests, such as the [smallquery](https://github.com/fornwall/smallquery) emulator, needs the
-//! rules the BigQuery service applies around that analysis, with the exact messages it returns:
-//! how a request is read before it is routed and analyzed, which objects are
-//! [looked up before analysis](prefetch), how stored views, routines and property graphs are
-//! [analyzed again when read](stored_body), which statement type a job reports, and how
-//! [scripts](script), [sessions](session), [system variables](system_variable),
-//! [locations](location) and [resources](resource) behave, and the [messages](message) of the
-//! errors an executor raises itself. None of it is needed to parse or analyze SQL.
+//! requests needs the rules BigQuery applies around that analysis, with the exact messages it
+//! returns: what it evaluates in a request and [looks up](prefetch) before analyzing it, how
+//! it [analyzes again](stored_body) the stored query of a view, the body of a routine and the
+//! definition of a property graph when a statement reads them, which statement type a job
+//! reports, how [scripts](script), [sessions](session), [system variables](system_variable),
+//! [locations](location) and [datasets and tables](resource) behave, and the
+//! [messages](message) of errors an executor detects itself. None of it is needed to parse or
+//! analyze SQL.
 
 use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, analyzer, ast};
 
@@ -18,8 +19,10 @@ pub use crate::options::StoredBodies;
 pub use crate::product::statement_type::{StatementCategory, StatementType};
 pub use crate::script::{RequestShape, defines_procedure, request_shape};
 
-/// Analyzes a parsed statement as the service does a request: with request-level evaluation
-/// and validation on top of [`crate::analyze_parsed`].
+/// Analyzes a parsed statement as BigQuery does when a request runs it: as
+/// [`analyze_parsed`](crate::analyze_parsed) does, after the lookups and evaluations BigQuery
+/// performs first, such as of the tables a query reads and of the snapshot times and
+/// encryption keys the statement names, whose errors take precedence.
 ///
 /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn analyze_request(
@@ -31,8 +34,8 @@ pub fn analyze_request(
     analyzer::analyze_request(statement, sql, catalog, options)
 }
 
-/// Performs the snapshot-time and encryption-key evaluation the service needs before it routes
-/// a request.
+/// Evaluates what BigQuery evaluates in a request before it decides where to run it: the
+/// statement's snapshot times and encryption keys, through the catalog's hooks.
 pub fn evaluate_before_routing(
     statement: &ast::Statement,
     sql: &str,
@@ -44,7 +47,9 @@ pub fn evaluate_before_routing(
     Ok(())
 }
 
-/// Reads a statement's snapshot times through the catalog before resolving table identifiers.
+/// Evaluates the statement's `FOR SYSTEM_TIME AS OF` snapshot times through
+/// [`Catalog::read_table_snapshot`], as BigQuery does before it resolves the tables the
+/// statement names.
 pub fn read_snapshot_times(
     statement: &ast::Statement,
     sql: &str,
@@ -54,7 +59,8 @@ pub fn read_snapshot_times(
     analyzer::table_prefetch::read_snapshot_times_before_ids(statement, sql, catalog, options)
 }
 
-/// Reads the snapshot times inside an expression before resolving table identifiers.
+/// Evaluates the snapshot times in an expression, as [`read_snapshot_times`] does in a
+/// statement.
 pub fn read_expression_snapshot_times(
     expression: &ast::Expr,
     sql: &str,
@@ -66,13 +72,19 @@ pub fn read_expression_snapshot_times(
     )
 }
 
-/// Returns a source-positioned rejection for an unsupported `ALTER VIEW` action, if any.
+/// The error BigQuery reports for an `ALTER VIEW` action it does not support on a view, if
+/// the statement has one.
 pub fn alter_view_clause_rejection(statement: &ast::AlterStatement, sql: &str) -> Option<Error> {
     analyzer::alter::rejected_view_action(statement).map(|error| error.with_source(sql))
 }
 
-/// Validates procedure options after
-/// [`AnalyzeOptions::with_deferred_procedure_options`] deferred their checks during analysis.
+/// Checks the options of a `CREATE PROCEDURE` statement, `statement` as parsed from `sql` and
+/// `resolved` as analyzed with
+/// [`AnalyzeOptions::with_deferred_procedure_options`], which leaves these checks out.
+///
+/// BigQuery checks a procedure's options after the statements of its body, which analysis
+/// does not resolve; a program that checks the body itself calls this afterwards, so that it
+/// reports an error in the body ahead of one in the options, as BigQuery does.
 pub fn validate_procedure_options(
     statement: &ast::CreateProcedureStatement,
     sql: &str,
@@ -86,7 +98,7 @@ pub fn validate_procedure_options(
 }
 
 /// The objects BigQuery looks up in its catalog before it analyzes a statement, for an executor
-/// that fetches their metadata ahead of analysis or checks their names first, as the service
+/// that fetches their metadata ahead of analysis or checks their names first, as BigQuery
 /// does.
 ///
 /// A table path names a catalog table unless it refers to a `WITH` entry or starts with a range
@@ -123,16 +135,16 @@ pub mod prefetch {
         Some(paths)
     }
 
-    /// The catalog table paths [`analyze_request`](super::analyze_request) looks up before it
-    /// analyzes `statement`, as the service does for a query, CREATE TABLE AS SELECT, CREATE
-    /// VIEW and CREATE MATERIALIZED VIEW; empty for a statement it analyzes without that lookup.
+    /// The table paths [`analyze_request`](super::analyze_request) looks up before it analyzes
+    /// `statement`, as BigQuery does for a query, `CREATE TABLE AS SELECT`, `CREATE VIEW` and
+    /// `CREATE MATERIALIZED VIEW`; empty for any other statement.
     pub fn tables_looked_up_before_analysis(statement: &Statement) -> Vec<&PathExpression> {
         crate::analyzer::table_prefetch::tables_looked_up_first(statement)
     }
 }
 
 /// Stored bodies: the queries of views and the statements of routines and property graphs that
-/// a statement reads, which the service analyzes again when they are read, and the errors a
+/// a statement reads, which BigQuery analyzes again when they are read, and the errors a
 /// reading statement reports for them.
 pub mod stored_body {
     use crate::{Analysis, AnalyzeOptions, Catalog, Error, Position, Result, analyzer, ast};
@@ -239,7 +251,7 @@ pub mod stored_body {
     }
 }
 
-/// Scripts: the checks the service applies to a script before running it, the analysis of its
+/// Scripts: the checks BigQuery applies to a script before running it, the analysis of its
 /// expressions and variable types, and the rules for dynamic SQL, procedures and temporary
 /// functions.
 pub mod script {
@@ -343,7 +355,7 @@ pub mod resource {
     };
 }
 
-/// The exact texts of errors the service returns for conditions an executor detects itself,
+/// The exact texts of errors BigQuery returns for conditions an executor detects itself,
 /// such as writing to a table snapshot or a value longer than its column allows.
 pub mod message {
     pub use crate::product::materialized_view_sources::TOO_MANY_NESTED_STORED_BODIES;

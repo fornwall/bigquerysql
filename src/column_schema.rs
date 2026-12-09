@@ -151,7 +151,8 @@ impl ScalarType {
 
     /// The GoogleSQL name of this scalar, `RANGE<DATE>` for a RANGE. The four
     /// width carriers have no GoogleSQL spelling: they are named by their
-    /// width (`INT32`) for messages, and [`ScalarType::is_sql_type`] refuses them.
+    /// width (`INT32`) for messages, and [`ScalarType::is_sql_type`] is false
+    /// for them.
     pub fn type_name(self) -> String {
         self.to_frontend().type_name()
     }
@@ -187,8 +188,8 @@ pub enum ColumnType {
 }
 
 impl ColumnType {
-    /// The type a schema-change refusal names: a scalar's REST spelling,
-    /// `RECORD` for a STRUCT and `ARRAY` for an ARRAY of any element.
+    /// The type name BigQuery's schema-change errors use: a scalar's REST
+    /// spelling, `RECORD` for a STRUCT and `ARRAY` for an ARRAY of any element.
     pub fn schema_type_name(&self) -> &'static str {
         match self {
             ColumnType::Scalar(s) => s.legacy_type_name(),
@@ -197,8 +198,8 @@ impl ColumnType {
         }
     }
 
-    /// The GoogleSQL type, whose `type_name` is the spelling every service
-    /// message uses -- `INT64`, not the REST schema's `INTEGER`.
+    /// The analysis [`Type`] of this column type, whose name is the spelling
+    /// BigQuery's error messages use: `INT64`, not the REST schema's `INTEGER`.
     pub fn to_frontend(&self) -> Type {
         match self {
             ColumnType::Scalar(scalar) => scalar.to_frontend(),
@@ -329,7 +330,8 @@ impl TypeParams {
         }
     }
 
-    /// Whether these parameters may annotate `ty`, refused as DDL refuses them.
+    /// Checks that these parameters may annotate `ty`, failing with the message
+    /// a DDL statement that writes them on `ty` fails with.
     pub fn validate(self, ty: &Type) -> Result<(), String> {
         if matches!(ty, Type::Array(_) | Type::Struct(_)) {
             return Err(
