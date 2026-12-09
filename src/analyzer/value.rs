@@ -178,7 +178,7 @@ pub(super) enum Folded {
     To(r::Value),
     FailedFieldsNulled(r::Value),
     Failed,
-    Unmodelled,
+    Unfoldable,
     NeedsZoneDatabase(String),
 }
 
@@ -232,7 +232,7 @@ fn fold_struct_value(
                 folded.push(r::Value::Null);
                 a_field_failed = true;
             }
-            Folded::Unmodelled => return Folded::Unmodelled,
+            Folded::Unfoldable => return Folded::Unfoldable,
             Folded::NeedsZoneDatabase(zone) => return Folded::NeedsZoneDatabase(zone),
         }
     }
@@ -245,7 +245,7 @@ fn fold_struct_value(
 }
 
 fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Folded {
-    use Folded::{Failed, NeedsZoneDatabase, To, Unmodelled};
+    use Folded::{Failed, NeedsZoneDatabase, To, Unfoldable};
     if from.equivalent(to) {
         return To(value.clone());
     }
@@ -420,7 +420,7 @@ fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Fol
         }),
         (r::Value::Range(value), Type::String) => range_to_string(value, env),
         (r::Value::String(text), Type::Range(element)) => string_to_range(text, element, env),
-        _ => Unmodelled,
+        _ => Unfoldable,
     }
 }
 
@@ -450,7 +450,7 @@ pub(super) fn parse_range(
 
 fn string_to_range(text: &str, element: &Type, env: FoldEnv<'_>) -> Folded {
     let Some(element) = super::types::range_element(element) else {
-        return Folded::Unmodelled;
+        return Folded::Unfoldable;
     };
     match parse_range(text, element, env) {
         Ok(value) => Folded::To(r::Value::Range(value)),
@@ -570,7 +570,7 @@ pub(super) fn unfoldable_cast_over_literal(
                 from = to;
             }
             Folded::FailedFieldsNulled(_) | Folded::Failed => return Ok(None),
-            Folded::Unmodelled => {
+            Folded::Unfoldable => {
                 return Ok(Some(UnfoldableCast {
                     null_possible: levels[..=level].iter().any(|&(_, safe)| safe),
                 }));
@@ -798,7 +798,7 @@ mod tests {
         match fold_cast(&lit, to, env(&utc)) {
             Folded::To(v) => Some(Some(v)),
             Folded::Failed => Some(None),
-            Folded::FailedFieldsNulled(_) | Folded::Unmodelled | Folded::NeedsZoneDatabase(_) => {
+            Folded::FailedFieldsNulled(_) | Folded::Unfoldable | Folded::NeedsZoneDatabase(_) => {
                 None
             }
         }
@@ -858,11 +858,11 @@ mod tests {
     }
 
     #[test]
-    fn only_a_pair_no_cast_reaches_is_left_unmodelled() {
+    fn only_a_pair_no_cast_reaches_is_unfoldable() {
         assert_eq!(
             fold(r::Value::Bytes(Vec::new()), &Type::Bytes, &Type::Int64),
             None,
-            "BYTES → INT64 is not a cast GoogleSQL has, so it reaches the `Unmodelled` arm \
+            "BYTES → INT64 is not a cast GoogleSQL has, so it reaches the `Unfoldable` arm \
              `unfoldable_cast_over_literal` turns into an `Unsupported`. Every pair a written \
              CAST can reach folds"
         );
@@ -1820,7 +1820,7 @@ mod tests {
             Folded::To(_) => "To",
             Folded::FailedFieldsNulled(_) => "FailedFieldsNulled",
             Folded::Failed => "Failed",
-            Folded::Unmodelled => "Unmodelled",
+            Folded::Unfoldable => "Unfoldable",
             Folded::NeedsZoneDatabase(_) => "NeedsZoneDatabase",
         }
     }

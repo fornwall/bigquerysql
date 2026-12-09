@@ -53,7 +53,7 @@ impl Analyzer<'_> {
             stmt.is_if_not_exists,
             || "CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS",
         )?;
-        reject_unmodeled_index_clause(kind, stmt)?;
+        reject_unsupported_index_clause(kind, stmt)?;
 
         let read_ahead_of_the_catalog = kind
             .options_precede_the_catalog()
@@ -290,7 +290,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_unmodeled_index_clause(
+fn reject_unsupported_index_clause(
     kind: ast::IndexType,
     stmt: &ast::CreateIndexStatement,
 ) -> Result<()> {

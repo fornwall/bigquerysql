@@ -51,13 +51,13 @@ pub(crate) fn null_snapshot(path: &str) -> Error {
 
 pub(crate) enum UnsupportedSnapshotExpression {
     Rejected(String),
-    Unmodelled(String),
+    UnknownFunction(String),
 }
 
 pub(crate) fn unsupported_snapshot_expression(
     expression: &r::Expr,
 ) -> Option<UnsupportedSnapshotExpression> {
-    let mut unmodelled = None;
+    let mut unknown = None;
     for node in expression.descendants() {
         let function = match node {
             Node::Expr(r::Expr::SubqueryExpr(_)) => {
@@ -80,18 +80,18 @@ pub(crate) fn unsupported_snapshot_expression(
                     ),
                 ));
             }
-            SnapshotEvaluation::Unmodelled => {
-                unmodelled.get_or_insert_with(|| function.sql_name().to_upper());
+            SnapshotEvaluation::Unknown => {
+                unknown.get_or_insert_with(|| function.sql_name().to_upper());
             }
         }
     }
-    unmodelled.map(UnsupportedSnapshotExpression::Unmodelled)
+    unknown.map(UnsupportedSnapshotExpression::UnknownFunction)
 }
 
 enum SnapshotEvaluation {
     Evaluated,
     Rejected,
-    Unmodelled,
+    Unknown,
 }
 
 fn snapshot_evaluation(function: BuiltinFunction) -> SnapshotEvaluation {
@@ -134,11 +134,11 @@ fn snapshot_evaluation(function: BuiltinFunction) -> SnapshotEvaluation {
         | F::SessionUser
         | F::StGeogpoint
         | F::StGeogfromtext => SnapshotEvaluation::Rejected,
-        _ => SnapshotEvaluation::Unmodelled,
+        _ => SnapshotEvaluation::Unknown,
     }
 }
 
-pub(crate) fn unmodelled_snapshot_call(name: &str) -> Error {
+pub(crate) fn unsupported_snapshot_function(name: &str) -> Error {
     Error::unsupported(format!(
         "{name} in a FOR SYSTEM_TIME AS OF expression, which BigQuery may not evaluate as a \
          constant"
@@ -151,8 +151,8 @@ pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> 
             None,
             table_snapshot_failed_to_evaluate(&message, path),
         )),
-        Some(UnsupportedSnapshotExpression::Unmodelled(name)) => {
-            Err(unmodelled_snapshot_call(&name))
+        Some(UnsupportedSnapshotExpression::UnknownFunction(name)) => {
+            Err(unsupported_snapshot_function(&name))
         }
         None => Ok(()),
     }

@@ -221,7 +221,7 @@ pub(in crate::analyzer) fn folded_cast_value(
     match fold_cast(e, target, env) {
         Folded::To(converted) => Ok(converted),
         Folded::NeedsZoneDatabase(zone) => Err(zone_database_unsupported(&zone, target)),
-        Folded::FailedFieldsNulled(_) | Folded::Failed | Folded::Unmodelled => Err(on_failure()),
+        Folded::FailedFieldsNulled(_) | Folded::Failed | Folded::Unfoldable => Err(on_failure()),
     }
 }
 

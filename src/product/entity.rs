@@ -42,7 +42,7 @@ enum NameShape {
     BiCapacity,
     ProjectId,
     OmittedEntirely,
-    Unmodelled,
+    Unknown,
 }
 
 const RESERVATION_SHAPE: &str = "[<project_id>.]region-<location>.<reservation_id>";
@@ -295,7 +295,7 @@ impl Entity {
             Entity::BiCapacity => NameShape::BiCapacity,
             Entity::Project => NameShape::ProjectId,
             Entity::Organization => NameShape::OmittedEntirely,
-            Entity::Explore => NameShape::Unmodelled,
+            Entity::Explore => NameShape::Unknown,
         }
     }
 }
@@ -345,7 +345,7 @@ pub(crate) fn name_rejection(entity: Entity, name_path: &[String]) -> Option<Str
         NameShape::OmittedEntirely => {
             return (!name_path.is_empty()).then(|| ORGANIZATION_TAKES_NO_PATH.to_string());
         }
-        NameShape::ProjectId | NameShape::Unmodelled => return None,
+        NameShape::ProjectId | NameShape::Unknown => return None,
     };
     let wants_the_whole_shape = || format!("{display} name must be in the format: {shape}");
     let Some(location) = name_path.len().checked_sub(trailing_ids + 1) else {

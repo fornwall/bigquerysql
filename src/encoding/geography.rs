@@ -422,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn orientation_rejections_do_not_escape_unmodelled_polygon_collections() {
+    fn a_polygon_in_a_collection_is_unsupported_before_its_orientation_is_checked() {
         for text in [
             "GEOMETRYCOLLECTION(POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,2 1,2 2,1 2,1 1)))",
             "GEOMETRYCOLLECTION(POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,2 1,2 2,1 2,1 1)),POLYGON((10 10,11 10,10 11,10 10)))",

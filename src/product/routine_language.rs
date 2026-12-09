@@ -89,8 +89,8 @@ pub(crate) fn a_sql_procedure_sets_a_spark_option(is_set: impl Fn(&str) -> bool)
 pub(crate) enum SparkProcedureWithoutAConnection {
     /// The sentence BigQuery rejects it with, reported as an invalid value.
     Rejected(String),
-    /// An option value check this analyzer does not model may reject it first.
-    Unmodelled,
+    /// BigQuery may first reject an option value, with an error that is not known.
+    Unknown,
 }
 
 /// How BigQuery rejects a procedure in `language`, a language a Spark procedure takes, with a
@@ -105,7 +105,7 @@ pub(crate) fn spark_procedure_without_a_connection(
     has_body: bool,
     is_set: impl Fn(&str) -> bool,
 ) -> SparkProcedureWithoutAConnection {
-    use SparkProcedureWithoutAConnection::{Rejected, Unmodelled};
+    use SparkProcedureWithoutAConnection::{Rejected, Unknown};
     let language = language.to_upper();
     if language == "PYTHON" {
         if has_body == is_set("main_file_uri") {
@@ -115,7 +115,7 @@ pub(crate) fn spark_procedure_without_a_connection(
             ));
         }
         if !has_body {
-            return Unmodelled;
+            return Unknown;
         }
         if is_set("main_class") {
             return Rejected(format!("Main class cannot be set for language {language}."));
@@ -131,7 +131,7 @@ pub(crate) fn spark_procedure_without_a_connection(
         .into_iter()
         .any(is_set)
         {
-            return Unmodelled;
+            return Unknown;
         }
         return Rejected("Connection is required to create a spark procedure".to_string());
     }
@@ -142,7 +142,7 @@ pub(crate) fn spark_procedure_without_a_connection(
     }
     // A Java procedure's Python files are checked before the main class rule.
     if is_set("py_file_uris") {
-        return Unmodelled;
+        return Unknown;
     }
     if is_set("main_class") == is_set("main_file_uri") {
         return Rejected(format!(
@@ -150,7 +150,7 @@ pub(crate) fn spark_procedure_without_a_connection(
              {language}."
         ));
     }
-    Unmodelled
+    Unknown
 }
 
 pub(crate) fn language_is_unsupported(language: &str) -> String {

@@ -55,8 +55,10 @@ pub(super) fn undrop_snapshot(stmt: &r::Statement) -> Result<()> {
         Some(crate::product::time_travel::UnsupportedSnapshotExpression::Rejected(message)) => {
             reject(message)
         }
-        Some(crate::product::time_travel::UnsupportedSnapshotExpression::Unmodelled(name)) => {
-            Err(crate::product::time_travel::unmodelled_snapshot_call(&name))
+        Some(crate::product::time_travel::UnsupportedSnapshotExpression::UnknownFunction(name)) => {
+            Err(crate::product::time_travel::unsupported_snapshot_function(
+                &name,
+            ))
         }
         None => Ok(()),
     }

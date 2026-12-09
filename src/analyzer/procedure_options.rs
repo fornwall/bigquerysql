@@ -212,7 +212,7 @@ impl Analyzer<'_> {
             SparkProcedureWithoutAConnection::Rejected(rejection) => {
                 Err(Error::invalid_option_value(None, rejection))
             }
-            SparkProcedureWithoutAConnection::Unmodelled => Err(Error::unsupported(
+            SparkProcedureWithoutAConnection::Unknown => Err(Error::unsupported(
                 "a Spark procedure whose option values BigQuery checks in ways this analyzer \
                  does not model",
             )),
@@ -304,7 +304,7 @@ fn first_call_or_parameter(value: &ast::Expr) -> Option<Error> {
                         Some(span),
                         format!("Function not found: {name}"),
                     ),
-                    Missing::Nothing | Missing::Unmodelled => Error::unsupported(
+                    Missing::Nothing | Missing::Unknown => Error::unsupported(
                         "a procedure option value that calls a function or operator in a shape \
                          whose BigQuery error is not known (BigQuery resolves these values \
                          without its function catalog)",
@@ -335,7 +335,7 @@ fn calls_nothing(expr: &ast::Expr) -> bool {
 enum Missing {
     Nothing,
     Function(String, Span),
-    Unmodelled,
+    Unknown,
 }
 
 fn first_missing_function(value: &ast::Expr) -> Missing {
@@ -358,7 +358,7 @@ fn first_missing_function(value: &ast::Expr) -> Missing {
             Some(function) => {
                 operands_then([&**left, &**right].into_iter(), function.name(), *span)
             }
-            None => Missing::Unmodelled,
+            None => Missing::Unknown,
         },
         ast::Expr::Unary {
             op: ast::UnaryOp::Not,
@@ -375,7 +375,7 @@ fn first_missing_function(value: &ast::Expr) -> Missing {
             *span,
         ),
         _ if is_literal_value(value) => Missing::Nothing,
-        _ => Missing::Unmodelled,
+        _ => Missing::Unknown,
     }
 }
 

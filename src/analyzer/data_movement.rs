@@ -130,7 +130,7 @@ impl Analyzer<'_> {
         if !is_written(from_files, LOAD_DATA_URIS) {
             return Err(Error::product_restriction(None, LOAD_DATA_URIS_ARE_MISSING));
         }
-        reject_unmodeled_load_data_clause(stmt)?;
+        reject_unsupported_load_data_clause(stmt)?;
 
         let CreateTableParts {
             base,
@@ -183,7 +183,7 @@ fn reject_movement_connection(
     }
 }
 
-fn reject_unmodeled_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
+fn reject_unsupported_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
     if let Some(partitions) = &stmt.partitions {
         return Err(Error::unsupported(format!(
             "the {} clause of {} (BigQuery accepts it, but whether its filter may name only \

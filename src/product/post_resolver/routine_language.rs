@@ -26,7 +26,7 @@ pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
     Err(Error::script_step_restriction(None, rejection))
 }
 
-pub(super) fn unmodelled_language(stmt: &r::Statement) -> Result<()> {
+pub(super) fn unsupported_language(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateFunction(function) = stmt else {
         return Ok(());
     };

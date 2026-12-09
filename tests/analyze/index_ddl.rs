@@ -267,7 +267,7 @@ fn index_option_values_are_not_validated() {
 }
 
 #[test]
-fn unmodelled_index_clauses_are_unsupported() {
+fn index_clauses_with_unknown_bigquery_behavior_are_unsupported() {
     assert_unsupported(&[
         "CREATE SEARCH INDEX i ON KeyValue UNNEST(Value) (Value)",
         "CREATE SEARCH INDEX i ON KeyValue(Value) WITH CONNECTION `sq_scratch.conn`",

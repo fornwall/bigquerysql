@@ -270,7 +270,7 @@ impl Analyzer<'_> {
             value::Folded::FailedFieldsNulled(_) | value::Folded::Failed => {
                 Some(Folding::Abandoned)
             }
-            value::Folded::Unmodelled => None,
+            value::Folded::Unfoldable => None,
         })
     }
 

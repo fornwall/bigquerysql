@@ -73,7 +73,7 @@ pub(super) struct Reads<'a> {
     with_refs: Vec<(&'a r::WithRefScan, Vec<&'a str>)>,
     set_operations: Vec<&'a r::SetOperationScan>,
     subquery_outputs: Vec<usize>,
-    unmodelled_column_flow: bool,
+    untracked_column_flow: bool,
     has_analytic_scan: bool,
 }
 
@@ -104,7 +104,7 @@ impl<'a> Reads<'a> {
     fn observe(&mut self, node: Node<'a>, ancestors: &[Node<'a>]) {
         if let Node::Scan(scan) = node {
             self.has_analytic_scan |= matches!(scan, r::Scan::Analytic(_));
-            self.unmodelled_column_flow |= !matches!(
+            self.untracked_column_flow |= !matches!(
                 scan,
                 r::Scan::SingleRow
                     | r::Scan::Table(_)
@@ -196,7 +196,7 @@ impl<'a> Reads<'a> {
             may_read,
             has_analytic_scan: self.has_analytic_scan,
             complete_column_flow: unique_entries
-                && !self.unmodelled_column_flow
+                && !self.untracked_column_flow
                 && self.with_refs.iter().all(|(with_ref, _)| {
                     entries
                         .get(with_ref.with_query_name.as_str())
@@ -558,7 +558,7 @@ mod tests {
         let mismatched = with_reference("a", &[1, 2]);
         let missing = with_reference("missing", &[1]);
         let stmt = statement(&[1]);
-        for (selected, reference, unmodelled) in [
+        for (selected, reference, untracked) in [
             (&entries[..], &reference, false),
             (&entries[..1], &mismatched, false),
             (&entries[..1], &missing, false),
@@ -567,13 +567,13 @@ mod tests {
             let reads = Reads {
                 with_entries: selected.iter().collect(),
                 with_refs: vec![(reference, Vec::new())],
-                unmodelled_column_flow: unmodelled,
+                untracked_column_flow: untracked,
                 ..Reads::default()
             };
             let live = reads.liveness(&stmt);
             assert!(!live.complete_column_flow);
             assert_eq!(live.live_entries.is_none(), selected.len() == 2);
-            assert_eq!(live.reached.contains(&10), unmodelled);
+            assert_eq!(live.reached.contains(&10), untracked);
             assert!(!live.reached.contains(&20));
             let site = Site {
                 computed_columns: vec![99],

@@ -97,7 +97,7 @@ pub(crate) fn validate(
     collected.raise_at(RejectionPriority::DifferentialPrivacyOptionValue)?;
     routine_options::temporary_function_option(stmt)?;
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
-    routine_language::unmodelled_language(stmt)?;
+    routine_language::unsupported_language(stmt)?;
     let checking = Checking::of(stmt, facts.stored_bodies);
     if !checking.defers_body() {
         stored_body::read_stored_bodies(stmt, facts.stored_body_catalog)?;
