@@ -86,7 +86,7 @@ impl CollationName {
     }
 
     /// The written string if BigQuery does not support it.
-    pub(crate) fn outside_bigquerys_domain(&self) -> Option<&str> {
+    pub(crate) fn unsupported_name(&self) -> Option<&str> {
         match self {
             Self::Unwritten | Self::Empty | Self::UndCi => None,
             Self::Other(spec) => Some(spec),
@@ -344,7 +344,7 @@ impl Collation {
     }
 
     /// The collation's name if BigQuery does not support it.
-    pub(crate) fn outside_bigquerys_domain(&self) -> Option<&str> {
+    pub(crate) fn unsupported_name(&self) -> Option<&str> {
         match self {
             Self::Named(spec) => Some(spec),
             Self::Unspecified | Self::UndCi | Self::Children(_) => None,
@@ -538,8 +538,8 @@ impl EnumType {
         }
     }
 
-    /// The enum's full name.
-    pub(crate) fn descriptor_name(&self) -> &str {
+    /// The enum's full name, such as `pkg.Color` or `ROUNDING_MODE`.
+    pub fn descriptor_name(&self) -> &str {
         &self.descriptor_name
     }
 
@@ -554,7 +554,7 @@ impl EnumType {
     }
 
     /// The number of the value named exactly `name`.
-    pub(crate) fn find_number(&self, name: &str) -> Option<i32> {
+    pub fn find_number(&self, name: &str) -> Option<i32> {
         self.values
             .iter()
             .find(|value| value.name == name)
@@ -639,8 +639,8 @@ impl ProtoType {
         }
     }
 
-    /// The message's full name.
-    pub(crate) fn descriptor_name(&self) -> &str {
+    /// The message's full name, such as `pkg.Message`.
+    pub fn descriptor_name(&self) -> &str {
         &self.descriptor_name
     }
 
@@ -650,7 +650,7 @@ impl ProtoType {
     }
 
     /// The non-extension field named `name`, compared case-insensitively.
-    pub(crate) fn find_field(&self, name: &str) -> Option<&ProtoField> {
+    pub fn find_field(&self, name: &str) -> Option<&ProtoField> {
         self.fields
             .iter()
             .find(|field| field.extension.is_none() && field.name.eq_ignore_ascii_case(name))
@@ -858,7 +858,7 @@ impl ProtoField {
 
     /// The extension's qualified name, as its scope's path followed by its name; `None` for a
     /// regular field.
-    pub(crate) fn extension_name_path(&self) -> Option<&[String]> {
+    pub fn extension_name_path(&self) -> Option<&[String]> {
         self.extension
             .as_deref()
             .map(|extension| extension.name_path.as_slice())
@@ -1538,14 +1538,11 @@ mod tests {
         assert_eq!(Collation::named("und:ci"), Collation::UndCi);
         for outside in ["UND:CI", "en", "en:ci", "binary"] {
             assert_eq!(
-                CollationName::written(outside).outside_bigquerys_domain(),
+                CollationName::written(outside).unsupported_name(),
                 Some(outside),
                 "`{outside}` is carried for the post-resolver rule, so resolver gates answer first"
             );
-            assert_eq!(
-                Collation::named(outside).outside_bigquerys_domain(),
-                Some(outside)
-            );
+            assert_eq!(Collation::named(outside).unsupported_name(), Some(outside));
         }
         assert_ne!(Collation::named("en:ci"), Collation::named("fr:ci"));
         for ty in [Type::String, Type::Int64] {

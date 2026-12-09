@@ -23,7 +23,7 @@ impl MeasureType {
     }
 
     /// The type aggregating the measure produces.
-    pub(crate) fn result_type(&self) -> &Type {
+    pub fn result_type(&self) -> &Type {
         &self.result_type
     }
 }

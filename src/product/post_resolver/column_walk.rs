@@ -50,7 +50,7 @@ impl ColumnWalk<'_, '_> {
         if !matches!(table, TableCreation::Load(_)) {
             rejected(
                 base.collation_name
-                    .outside_bigquerys_domain()
+                    .unsupported_name()
                     .map(unsupported_collation),
             )?;
         }
@@ -134,7 +134,7 @@ impl ColumnWalk<'_, '_> {
         rejected(max_type_parameter(path, annotations))?;
         rejected(options_on_an_array_element(path, ty, annotations))?;
         let deferred = self.field_options(path, &annotations.option_list)?;
-        rejected(collation_outside_the_domain(annotations))?;
+        rejected(unsupported_column_collation(annotations))?;
         if let Some(error) = deferred {
             return Err(error);
         }
@@ -218,10 +218,10 @@ fn options_on_an_array_element(
     })
 }
 
-fn collation_outside_the_domain(annotations: &r::ColumnAnnotations) -> Option<String> {
+fn unsupported_column_collation(annotations: &r::ColumnAnnotations) -> Option<String> {
     annotations
         .collation_name
-        .outside_bigquerys_domain()
+        .unsupported_name()
         .map(unsupported_collation)
 }
 

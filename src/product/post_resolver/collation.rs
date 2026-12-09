@@ -7,7 +7,7 @@ pub(super) fn unsupported_collation(spec: &str) -> String {
 }
 
 pub(super) fn collation_name_of_a_schema_or_a_view_column(stmt: &r::Statement) -> Result<()> {
-    schema_or_view_collation_outside_the_domain(stmt)
+    unsupported_schema_or_view_collation(stmt)
         .map_or(Ok(()), |spec| reject(unsupported_collation(spec)))
 }
 
@@ -19,7 +19,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
         args,
         ..
     } = expr
-        && let Some(spec) = spec_outside_the_domain(args)
+        && let Some(spec) = unsupported_collate_spec(args)
     {
         return reject(format!(
             "Collation '{spec}' in collate function is not supported."
@@ -109,13 +109,13 @@ fn rejected_with_a_collation(builtin: BuiltinFunction) -> Option<&'static str> {
     }
 }
 
-fn spec_outside_the_domain(args: &[r::Expr]) -> Option<&str> {
+fn unsupported_collate_spec(args: &[r::Expr]) -> Option<&str> {
     match args.get(1) {
         Some(r::Expr::Literal {
             value: r::Value::String(spec),
             ..
         }) => CollationName::written(spec)
-            .outside_bigquerys_domain()
+            .unsupported_name()
             .map(|_| spec.as_str()),
         _ => unreachable!("COLLATE's pre-resolution constraint requires a string literal"),
     }
@@ -129,13 +129,13 @@ pub(super) fn specs_written_by_a_collate_call(stmt: &r::Statement) -> Vec<&str> 
                 function: Function::Builtin(BuiltinFunction::Collate),
                 args,
                 ..
-            }) => spec_outside_the_domain(args),
+            }) => unsupported_collate_spec(args),
             _ => None,
         })
         .collect()
 }
 
-fn schema_or_view_collation_outside_the_domain(stmt: &r::Statement) -> Option<&str> {
+fn unsupported_schema_or_view_collation(stmt: &r::Statement) -> Option<&str> {
     if let Some(view) = view_base(stmt) {
         let written = specs_written_by_a_collate_call(stmt);
         return view.output_column_list.iter().rev().find_map(|output| {
@@ -143,14 +143,12 @@ fn schema_or_view_collation_outside_the_domain(stmt: &r::Statement) -> Option<&s
         });
     }
     match stmt {
-        r::Statement::CreateSchema(schema) => schema.collation_name.outside_bigquerys_domain(),
+        r::Statement::CreateSchema(schema) => schema.collation_name.unsupported_name(),
         r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => alter
             .alter_action_list
             .iter()
             .find_map(|action| match action {
-                r::AlterAction::SetCollate { collation_name } => {
-                    collation_name.outside_bigquerys_domain()
-                }
+                r::AlterAction::SetCollate { collation_name } => collation_name.unsupported_name(),
                 _ => None,
             }),
         _ => None,
@@ -167,7 +165,7 @@ pub(super) fn written_spec_reaching_the_column<'a>(
             .rev()
             .find_map(|child| written_spec_reaching_the_column(child, written)),
         scalar => scalar
-            .outside_bigquerys_domain()
+            .unsupported_name()
             .filter(|spec| written.contains(spec)),
     }
 }
