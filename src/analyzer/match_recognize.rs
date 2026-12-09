@@ -1,5 +1,5 @@
 use super::expr::name::implicit_field_name;
-use super::scope::{NameList, RangeVariable};
+use super::scope::RangeVariable;
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
@@ -718,7 +718,7 @@ impl Analyzer<'_> {
     fn force_match_recognize_partition_columns(
         &mut self,
         input: r::Scan,
-        mut scope: Scope,
+        scope: Scope,
         group: &mut r::AnalyticFunctionGroup,
         names: &[Arc<str>],
         computed_by_the_window: &HashSet<usize>,
@@ -762,24 +762,8 @@ impl Analyzer<'_> {
             .iter()
             .filter(|named| !overridden(&named.name))
             .map(|named| super::scope::exclude_using_fields(named, &excluded));
-        scope.columns = Rc::new(NameList::new(overriding.chain(kept).collect()));
-        scope.range_vars = Rc::new(
-            scope
-                .range_vars
-                .iter()
-                .filter(|range| !overridden(&range.name))
-                .cloned()
-                .collect(),
-        );
-        scope.pseudo_columns = super::scope::shared_names(
-            scope
-                .pseudo_columns
-                .iter()
-                .filter(|named| !overridden(&named.name))
-                .cloned()
-                .collect(),
-        );
-        (input, scope)
+        let columns = overriding.chain(kept).collect();
+        (input, scope.with_columns_shadowing(names, columns))
     }
 
     pub(super) fn resolve_match_recognize(

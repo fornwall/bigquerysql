@@ -506,6 +506,40 @@ pub(super) fn no_field_exclusions() -> Shared<Arc<str>> {
 }
 
 impl Scope {
+    /// This scope with `columns` as its columns, without the range variables and
+    /// pseudo-columns that one of `names` shadows.
+    pub(super) fn with_columns_shadowing(
+        self,
+        names: &[impl AsRef<str>],
+        columns: Vec<NamedColumn>,
+    ) -> Scope {
+        let shadowed = |candidate: &str| {
+            names
+                .iter()
+                .any(|name| candidate.eq_ignore_case(name.as_ref()))
+        };
+        let range_vars = self
+            .range_vars
+            .iter()
+            .filter(|range| !shadowed(&range.name))
+            .cloned()
+            .collect();
+        let pseudo_columns = shared_names(
+            self.pseudo_columns
+                .entries()
+                .iter()
+                .filter(|entry| !shadowed(&entry.name))
+                .cloned()
+                .collect(),
+        );
+        Scope {
+            columns: Rc::new(NameList::new(columns)),
+            range_vars: Rc::new(range_vars),
+            pseudo_columns,
+            ..self
+        }
+    }
+
     pub(super) fn empty() -> Self {
         EMPTY.with(|(range_vars, columns, alias_errors)| Scope {
             range_vars: Rc::clone(range_vars),

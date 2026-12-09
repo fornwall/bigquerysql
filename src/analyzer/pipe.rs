@@ -1,6 +1,5 @@
 use super::scope::{
     Lookup, NameList, NamedColumn, RangeVariable, Scope, is_internal_alias, no_columns,
-    shared_names,
 };
 use super::{
     AnalyticContext, Analyzer, ExprContext, SelectForm, join, null_order_mode, order_by_item,
@@ -248,7 +247,7 @@ impl Analyzer<'_> {
             .collect();
         let scan = self.finish_analytic(scan)?;
         let scan = wrap_in_project(scan, computed);
-        Ok((scan, without_shadowed_names(scope, &names, replaced)))
+        Ok((scan, scope.with_columns_shadowing(&names, replaced)))
     }
 
     fn resolve_pipe_distinct(
@@ -452,7 +451,7 @@ fn pipe_drop(scope: Scope, list: &ast::PipeDropList, at: Span) -> Result<Scope> 
             "Pipe DROP dropped all columns in the input table",
         ));
     }
-    Ok(without_shadowed_names(scope, &names, kept))
+    Ok(scope.with_columns_shadowing(&names, kept))
 }
 
 fn pipe_rename(scope: Scope, items: &[ast::PipeRenameItem]) -> Result<Scope> {
@@ -737,30 +736,5 @@ fn pipe_target_kind(scope: &Scope, name: &str) -> Option<PipeTargetKind> {
         Lookup::Ambiguous => Some(PipeTargetKind::Ambiguous),
         Lookup::AccessError(_) => Some(PipeTargetKind::Other),
         Lookup::NotFound => None,
-    }
-}
-
-fn without_shadowed_names(scope: Scope, names: &[&str], columns: Vec<NamedColumn>) -> Scope {
-    let shadowed = |candidate: &str| names.iter().any(|name| candidate.eq_ignore_case(name));
-    let range_vars = scope
-        .range_vars
-        .iter()
-        .filter(|rv| !shadowed(&rv.name))
-        .cloned()
-        .collect();
-    let pseudo_columns = shared_names(
-        scope
-            .pseudo_columns
-            .entries()
-            .iter()
-            .filter(|entry| !shadowed(&entry.name))
-            .cloned()
-            .collect(),
-    );
-    Scope {
-        columns: Rc::new(NameList::new(columns)),
-        range_vars: Rc::new(range_vars),
-        pseudo_columns,
-        ..scope
     }
 }
