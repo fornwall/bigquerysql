@@ -13,7 +13,7 @@ fn with_recursive_refuses_a_depth_modifier() {
 // reaches first. These are the adjacent pairs BigQuery can adjudicate: NestedWithEntry over
 // SubqueryExpr, and OrderBy over Limit.
 #[test]
-fn the_highest_ranked_enclosure_answers_for_a_nested_recursive_reference() {
+fn the_highest_ranked_enclosure_is_reported_for_a_nested_recursive_reference() {
     assert_outcomes(&[
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \

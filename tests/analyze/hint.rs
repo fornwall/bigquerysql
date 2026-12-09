@@ -202,7 +202,7 @@ fn a_statement_hint_on_a_ddl_job_is_unsupported() {
 
 // The query-plan hint refusal is the last rule BigQuery reaches; the DDL-job one is the first.
 #[test]
-fn the_query_plan_hint_refusal_answers_last_and_the_ddl_one_first() {
+fn the_query_plan_hint_error_is_reported_last_and_the_ddl_one_first() {
     assert_outcomes(&[
         (
             "SELECT @{a=1} 1 AS x FROM (SELECT 1 AS y) TABLESAMPLE BERNOULLI (10 PERCENT)",

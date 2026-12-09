@@ -63,7 +63,7 @@ fn unpivot_enforces_column_group_and_label_rules() {
 }
 
 #[test]
-fn unpivot_spells_scalar_and_nested_collations_like_the_service() {
+fn unpivot_spells_scalar_and_nested_collations_like_bigquery() {
     assert_outcomes(&[
         (
             "SELECT * FROM (SELECT COLLATE('a', 'und:ci') AS x) UNPIVOT(v FOR k IN (x))",
@@ -339,7 +339,7 @@ fn the_pivot_rewriter_refuses_null_respecting_aggregates() {
 }
 
 #[test]
-fn the_pivot_rewriter_outranks_aggregate_rules_not_the_resolver() {
+fn pivot_errors_precede_aggregate_errors_but_not_resolver_errors() {
     // it runs over the finished tree, so a resolver failure written after PIVOT still wins
     assert_outcomes(&[
         (

@@ -248,7 +248,7 @@ fn the_walk_reports_a_depth_that_survives_a_pruned_subtree() {
 }
 
 #[test]
-fn the_typed_accessors_answer_for_their_own_node_kind() {
+fn the_typed_accessors_return_only_their_own_node_kind() {
     let sql = "SELECT LOWER(a) AS x FROM ds.t \
                UNION ALL SELECT b AS y FROM (SELECT c FROM ds.u) AS s";
     let stmt = parse(sql);

@@ -349,7 +349,7 @@ fn a_correlated_subquery_in_a_merge_clause_is_refused_after_resolution() {
 }
 
 #[test]
-fn the_first_merge_clause_with_a_correlated_subquery_answers() {
+fn the_first_merge_clause_with_a_correlated_subquery_is_reported() {
     assert_outcomes_against(
         &merge_catalog(),
         &[

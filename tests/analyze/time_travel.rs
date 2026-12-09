@@ -158,7 +158,7 @@ fn snapshots_require_declared_timestamp_parameters() {
 // BigQuery evaluates the snapshot first, through the catalog's `read_table_snapshot`. The fixture
 // catalog reads no snapshots, so these answer the rule BigQuery would reach next.
 #[test]
-fn without_snapshot_reads_the_next_rule_answers() {
+fn without_snapshot_reads_the_next_error_is_reported() {
     assert_divergences(&[
         (
             "SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT('bad','date')",

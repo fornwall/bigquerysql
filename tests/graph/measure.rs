@@ -536,7 +536,7 @@ fn the_measure_rewriter_refuses_its_unsupported_shapes_only_when_agg_is_called()
 }
 
 #[test]
-fn measure_rewriter_refusals_follow_the_rewriters_tree_order_and_precede_service_validation() {
+fn measure_rewriter_errors_follow_tree_order_and_precede_request_validation() {
     // BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 and
     // 2026-11-08 via bq_oracle.py; each competing refusal answers alone in its own control
     assert_outcomes_against(

@@ -133,7 +133,7 @@ fn every_function_call_the_parser_refuses() {
 }
 
 #[test]
-fn the_scalar_argument_shapes_the_service_rejects_are_rejected_with_its_words() {
+fn scalar_argument_shapes_bigquery_rejects_are_rejected_with_its_words() {
     // BigQuery rejects these while parsing: TABLE and CONNECTION path arguments do not exist in
     // scalar call position, so the keyword parses as a plain identifier and the path after it is
     // the unexpected token.

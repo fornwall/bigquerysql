@@ -104,7 +104,7 @@ fn a_grant_and_a_revoke_name_the_object_kind_they_act_on() {
 }
 
 #[test]
-fn a_materialized_view_is_granted_on_under_the_type_a_view_answers() {
+fn a_grant_on_a_materialized_view_has_the_grant_on_view_statement_type() {
     assert_real_bigquery_says(&[
         (
             "GRANT `roles/bigquery.dataViewer` ON MATERIALIZED VIEW ds.mv TO 'user:a@b.c'",

@@ -776,7 +776,7 @@ fn a_match_recognize_ordering_has_no_range_frame() {
 }
 
 #[test]
-fn the_range_null_order_rule_answers_for_the_first_offender() {
+fn the_range_null_order_error_names_the_first_offender() {
     // the first offending key of the first RANGE-framed window; a ROWS-framed offender is skipped,
     // and neither the key's type nor the input's nullability matters
     assert_outcomes(&[
@@ -839,7 +839,7 @@ fn the_range_null_order_rule_answers_for_the_first_offender() {
 }
 
 #[test]
-fn the_null_order_rule_answers_for_the_first_offender() {
+fn the_null_order_error_names_the_first_offender() {
     assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(x ORDER BY x DESC NULLS FIRST, x ASC NULLS LAST) \

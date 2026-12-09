@@ -59,7 +59,7 @@ fn a_table_option_value_refuses_calls_it_cannot_evaluate() {
 }
 
 #[test]
-fn the_outer_or_left_offence_in_an_option_value_answers() {
+fn the_outer_or_left_offence_in_an_option_value_is_reported() {
     const RAND: &str = "Found unsupported function call 'RAND'; failed to evaluate \
                         'partition_expiration_days' in table OPTIONS";
     const ERROR: &str = "Found unsupported function call 'ERROR'; failed to evaluate \

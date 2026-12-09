@@ -460,7 +460,7 @@ fn tables_looked_up_before_analysis_are_a_reading_statements_paths() {
 }
 
 #[test]
-fn the_service_entry_points_refuse_a_string_literal_table_before_any_lookup() {
+fn request_entry_points_reject_a_string_literal_table_before_any_lookup() {
     // BigQuery, 2026-12-05: `SELECT * FROM sq_scratch.sweep FOR SYSTEM_TIME AS OF 1, 'a.csv'`
     // answers at the literal; without it, the snapshot time is refused as no TIMESTAMP.
     let sql = "SELECT * FROM ds.missing FOR SYSTEM_TIME AS OF 1, 'a.csv'";

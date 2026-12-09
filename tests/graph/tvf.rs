@@ -704,7 +704,7 @@ fn yield_rejects_missing_and_duplicate_tvf_outputs_with_quoted_names() {
 }
 
 #[test]
-fn yield_of_a_name_the_tvf_answers_twice_is_ambiguous_and_quoted() {
+fn yield_of_a_name_the_tvf_returns_twice_is_ambiguous_and_quoted() {
     let twice = vec![
         Column::new("a b", Type::Int64),
         Column::new("A B", Type::Int64),

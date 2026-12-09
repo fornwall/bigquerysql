@@ -207,7 +207,7 @@ fn invalid_star_modifiers_are_rejected() {
 }
 
 #[test]
-fn value_table_star_modifiers_answer_the_same_on_both_sides_of_the_name_index_threshold() {
+fn value_table_star_modifiers_behave_the_same_on_both_sides_of_the_name_index_threshold() {
     for width in [63usize, 64] {
         let fields = (0..width)
             .map(|at| format!("{at} AS f{at}"))
