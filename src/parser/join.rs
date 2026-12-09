@@ -211,11 +211,7 @@ impl Parser<'_> {
                  Also, if the preceding comma join is a correlated CROSS JOIN \
                  that unnests an array, then CROSS JOIN syntax must be used in \
                  place of the comma join",
-                if matches!(join_type, JoinType::Full) {
-                    "FULL"
-                } else {
-                    "RIGHT"
-                }
+                join_type.sql_name()
             ),
         ))
     }
