@@ -283,10 +283,13 @@ pub mod script {
         statement_kind_rejected_by_dynamic_sql, validate, validate_session,
     };
 
-    /// Resolves and optionally coerces a script expression before passing it to `fold`.
+    /// Analyzes an expression a script statement evaluates, such as the value a `SET`
+    /// assigns, coercing it to `assigned_to` when that is given, and passes the resolved
+    /// expression to `fold`.
     ///
-    /// Returning `true` from `fold` marks evaluation as successful and clears deferred
-    /// execution-time function rejections; the resolved expression is retained.
+    /// `fold` evaluates the expression if it can and returns whether it did. BigQuery reports
+    /// some builtin functions it does not allow only in a script expression it cannot
+    /// evaluate up front; when `fold` returns `true`, analysis drops those errors.
     pub fn analyze_expression(
         expression: &ast::Expr,
         sql: &str,
