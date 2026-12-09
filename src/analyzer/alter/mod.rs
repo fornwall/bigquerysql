@@ -271,10 +271,10 @@ impl Analyzer<'_> {
             | ast::AlterAction::DropSubEntity { .. } => {
                 alter.reject_action_models_lack(action)?;
                 Err(Error::unsupported(format!(
-                    "an ALTER {} sub-entity action (upstream resolves any entity type into \
-                     `ResolvedAdd/Alter/DropSubEntityAction`, where the service answers `<type> \
-                     is not a supported nested object type` for every type asked so far, and the \
-                     set it does support is unmeasured)",
+                    "an ALTER {} sub-entity action (GoogleSQL resolves any entity type into \
+                     `ResolvedAdd/Alter/DropSubEntityAction`, while BigQuery reports `<type> is \
+                     not a supported nested object type` for every type tried so far, and the \
+                     types it supports have not been measured)",
                     alter.object.written(),
                 )))
             }

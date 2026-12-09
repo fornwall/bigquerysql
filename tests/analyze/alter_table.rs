@@ -994,9 +994,8 @@ fn alter_view_refuses_column_and_rename_actions_first() {
 
 fn unported_gate(object: &str, action: &str) -> String {
     format!(
-        "unsupported: `ALTER {object} ... {action}` (upstream refuses it as `ALTER {object} does \
-         not support {action}`, where the service refuses it in a sentence of its own, so neither \
-         sentence can be raised without contradicting the other)"
+        "unsupported: `ALTER {object} ... {action}` (GoogleSQL rejects it as `ALTER {object} does \
+         not support {action}`, while BigQuery rejects it with a different message)"
     )
 }
 

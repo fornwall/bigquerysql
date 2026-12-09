@@ -223,9 +223,8 @@ impl AlterObjectActions<'_> {
 fn bigquery_worded_gate(object: r::AlterObject, written: &str) -> Error {
     let object = object.written();
     Error::unsupported(format!(
-        "`ALTER {object} ... {written}` (upstream refuses it as `ALTER {object} does not support \
-         {written}`, where the service refuses it in a sentence of its own, so neither sentence \
-         can be raised without contradicting the other)"
+        "`ALTER {object} ... {written}` (GoogleSQL rejects it as `ALTER {object} does not support \
+         {written}`, while BigQuery rejects it with a different message)"
     ))
 }
 

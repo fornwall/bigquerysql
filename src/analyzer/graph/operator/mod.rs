@@ -274,8 +274,9 @@ impl Analyzer<'_> {
         let select = projection.select();
         if select.hint.is_some() {
             return Err(Error::unsupported(
-                "a hint on a GQL RETURN (upstream admits the syntax and resolves nothing from \
-                 it, so there is no node to carry it and dropping it is what this emulator refuses)",
+                "a hint on a GQL RETURN (GoogleSQL accepts the syntax but resolves nothing from \
+                 it, so no resolved node carries it, and bigquerysql does not drop a hint \
+                 silently)",
             ));
         }
         if select.with_modifier.is_some()

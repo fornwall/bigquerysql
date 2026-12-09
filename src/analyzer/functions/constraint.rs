@@ -148,9 +148,8 @@ impl ArgConstraint {
                 && (self.min.is_some() || self.max.is_some() || (self.non_null && null_possible))
             {
                 return Err(Error::unsupported(format!(
-                    "{} is a CAST this emulator cannot constant-fold, so its value cannot be \
-                     checked against the constraint upstream would have applied to the folded \
-                     literal",
+                    "{} is a CAST bigquerysql cannot constant-fold, so its value cannot be \
+                     checked against the constraint GoogleSQL applies to the folded literal",
                     prefix()
                 )));
             }

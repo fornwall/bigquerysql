@@ -530,7 +530,7 @@ fn distinct_aggregation(expr: &r::Expr) -> Result<()> {
         && call.function == Function::Builtin(BuiltinFunction::AnyValue)
     {
         return Err(Error::unsupported(
-            "incremental materialized view ANY_VALUE with DISTINCT and HAVING: the service returns an internal error",
+            "incremental materialized view ANY_VALUE with DISTINCT and HAVING: BigQuery returns an internal error",
         ));
     }
     let name = call

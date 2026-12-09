@@ -257,7 +257,7 @@ impl Validator<'_> {
                     create.create_mode == CreateMode::CreateOrReplace,
                     ViolationKind::ContradictoryStatementModifiers,
                     "CreateExternalSchemaStmt",
-                    || "replaces an external schema, which the service refuses",
+                    || "replaces an external schema, which BigQuery rejects",
                 );
                 None
             }

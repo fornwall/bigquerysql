@@ -1103,8 +1103,8 @@ impl<'a> Analyzer<'a> {
             ) && types::implicitly_coerces_to(&resolved, &target)?
             {
                 return Err(Error::unsupported(
-                    "a window framing expression that is a CAST this emulator cannot constant-fold, \
-                     so the value upstream checks for NULL and for a negative offset is unknown",
+                    "a window framing expression that is a CAST bigquerysql cannot constant-fold, \
+                     so the value GoogleSQL checks for NULL and for a negative offset is unknown",
                 ));
             }
             return Err(Error::invalid_clause(

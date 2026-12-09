@@ -2934,7 +2934,7 @@ unsupported option zz_not_an_option
 ERROR: Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() [at 1:37]
 
 == analyze::data_movement::the_load_data_clauses_this_fork_does_not_model_stop_at_the_frontier :: LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris=['gs://b/x.csv'])
-the OVERWRITE PARTITIONS clause of LOAD DATA (the service accepts it -- the statement answers what the same statement without the clause answers -- and upstream resolves its filter into `partition_filter`, over a scope of the destination's own columns that no measured statement pins)
+the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it with the result of the same statement without the clause, and GoogleSQL resolves its filter into `partition_filter` over the destination's own columns, a scope no BigQuery measurement confirms)
 
 == analyze::data_movement::the_load_data_clauses_this_fork_does_not_model_stop_at_the_frontier :: LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv']) WITH PARTITION COLUMNS (p INT64)
 the WITH PARTITION COLUMNS clause of LOAD DATA (upstream shares it with CREATE EXTERNAL TABLE through the create-table base, and no BigQuery reply to one on a LOAD DATA has been measured)

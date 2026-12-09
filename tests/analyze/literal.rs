@@ -146,12 +146,9 @@ fn a_float_literal_without_a_decimal_value_is_unsupported() {
     // BigQuery raises an unpositioned evaluation error, which a coercion cannot raise.
     let ours = |image: &str, target: &str| {
         format!(
-            "unsupported: the literal {image} has no {target} value; the service answers \
-             `Invalid {target} value: {image}` with no position, GoogleSQL raising it as an \
-             evaluation error (`public/numeric_value.cc`'s `MakeEvalError`, propagated verbatim \
-             by `analyzer/function_resolver.cc`'s literal coercion), and an unpositioned \
-             sentence is `product/post_resolver/`'s to raise, which a coercion that cannot \
-             finish never reaches"
+            "unsupported: the literal {image} has no {target} value (BigQuery rejects it as \
+             `Invalid {target} value: {image}` without a position, an error bigquerysql cannot \
+             raise from inside a literal coercion)"
         )
     };
     assert_divergences(&[

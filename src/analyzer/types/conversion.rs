@@ -227,9 +227,9 @@ pub(in crate::analyzer) fn folded_cast_value(
 
 fn struct_field_count_mismatch(from: &Type, to: &Type) -> Error {
     Error::unsupported(format!(
-        "coercing {from} to {to} field by field (upstream RET_CHECKs the two field counts before \
-         it casts any field, and the service answers `No matching signature` rather than dropping \
-         or inventing one)"
+        "coercing {from} to {to} field by field (GoogleSQL checks the two field counts before \
+         it casts any field, and BigQuery reports `No matching signature` rather than dropping \
+         or inventing a field)"
     ))
 }
 
@@ -291,10 +291,8 @@ pub(in crate::analyzer) fn unported_float32_literal_coercion() -> Error {
 
 fn no_decimal_value_for_image(image: &str, target: &Type) -> Error {
     Error::unsupported(format!(
-        "the literal {image} has no {target} value; the service answers `Invalid {target} value: \
-         {image}` with no position, GoogleSQL raising it as an evaluation error \
-         (`public/numeric_value.cc`'s `MakeEvalError`, propagated verbatim by \
-         `analyzer/function_resolver.cc`'s literal coercion), and an unpositioned sentence is \
-         `product/post_resolver/`'s to raise, which a coercion that cannot finish never reaches"
+        "the literal {image} has no {target} value (BigQuery rejects it as `Invalid {target} \
+         value: {image}` without a position, an error bigquerysql cannot raise from inside a \
+         literal coercion)"
     ))
 }

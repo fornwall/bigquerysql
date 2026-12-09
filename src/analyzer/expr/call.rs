@@ -161,8 +161,8 @@ fn user_defined_slots(
         })
     {
         return Err(format!(
-            "this emulator binds a named argument only to a required slot, and `{}` declares one \
-             that is optional or repeated",
+            "bigquerysql binds a named argument only to a required parameter, and `{}` declares \
+             one that is optional or repeated",
             function.name_path().join(".")
         ));
     }
@@ -836,7 +836,7 @@ impl Analyzer<'_> {
             if !valid {
                 return Err(Error::unsupported(format!(
                     "a signature of user-defined function `{}` whose optional and repeated \
-                     arguments this emulator cannot lay out",
+                     arguments bigquerysql cannot lay out",
                     function.name_path().join("."),
                 )));
             }
@@ -1207,9 +1207,9 @@ pub(in crate::analyzer) fn attach_call_hints(
         | r::Expr::ArrayAggregate(_)
         | r::Expr::GraphGetElementProperty(_) => {
             return Err(Error::unsupported(
-                "a hint on a call this emulator answers with something other than a function \
-                 call (upstream hangs a call hint on ResolvedFunctionCallBase, and this answer \
-                 is not one)",
+                "a hint on a call that bigquerysql resolves to something other than a function \
+                 call (GoogleSQL attaches a call hint to ResolvedFunctionCallBase, which this \
+                 resolved expression is not)",
             ));
         }
     };

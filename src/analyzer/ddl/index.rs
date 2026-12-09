@@ -245,9 +245,8 @@ impl Analyzer<'_> {
                 },
                 other => {
                     return Err(Error::unsupported(format!(
-                        "{} on ALTER {} (the service reaches the indexed table first and then \
-                         refuses every ALTER on this account for want of a BACKGROUND \
-                         reservation, so no reply to this action has been measured)",
+                        "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an \
+                         ALTER, so its reply to this action has not been measured)",
                         crate::analyzer::alter::written_alter_action(other),
                         kind.written()
                     )));
@@ -323,7 +322,7 @@ fn reject_unmodeled_index_clause(
                 ),
             ),
             ast::IndexType::Vector => Error::unsupported(
-                "the PARTITION BY clause of CREATE VECTOR INDEX (the service answers \
+                "the PARTITION BY clause of CREATE VECTOR INDEX (BigQuery rejects it as \
                  `Partition by clause is not supported for IVF index type.`, a sentence that \
                  names the index type, and only IVF has been measured)",
             ),
@@ -356,9 +355,9 @@ fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpressi
     ] {
         if present {
             return Err(Error::unsupported(format!(
-                "{clause} on a CREATE {} key expression (the service reads a key \
-                 expression's own OPTIONS list with an option map of its own, and the set \
-                 that map admits is unmeasured)",
+                "{clause} on a CREATE {} key expression (BigQuery checks a key \
+                 expression's own OPTIONS list against a separate set of option names, which \
+                 has not been measured)",
                 kind.written()
             )));
         }

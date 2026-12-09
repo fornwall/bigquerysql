@@ -72,7 +72,8 @@ impl Analyzer<'_> {
                 value::declined_fold_over_literal(&resolved, self.fold_env())?
         {
             return Err(Error::unsupported(format!(
-                "`CAST(<literal> AS INT64)` as a {clause_name} operand over a pair this emulator cannot constant-fold (upstream folds it into the literal this checks)"
+                "`CAST(<literal> AS INT64)` as a {clause_name} operand that bigquerysql cannot \
+                 constant-fold (GoogleSQL folds the cast into the literal the clause requires)"
             )));
         }
         let integer_literal_or_parameter = |e: &r::Expr| {

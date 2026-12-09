@@ -139,8 +139,8 @@ fn snapshot_evaluation(function: BuiltinFunction) -> SnapshotEvaluation {
 
 pub(crate) fn unmodelled_snapshot_call(name: &str) -> Error {
     Error::unsupported(format!(
-        "{name} in a FOR SYSTEM_TIME AS OF expression, which the service may refuse to evaluate \
-         as a constant"
+        "{name} in a FOR SYSTEM_TIME AS OF expression, which BigQuery may not evaluate as a \
+         constant"
     ))
 }
 

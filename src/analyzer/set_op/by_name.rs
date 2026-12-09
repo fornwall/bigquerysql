@@ -389,8 +389,8 @@ fn final_column_names_from_list(
     for element in &list.columns {
         let ast::IdentifierOrUnpack::Identifier(identifier) = element else {
             return Err(Error::unsupported(
-                "a `**` unpack in a CORRESPONDING BY / BY NAME ON list (an internal error \
-                 upstream, and at the service)",
+                "a `**` unpack in a CORRESPONDING BY / BY NAME ON list (an internal error in \
+                 both GoogleSQL and BigQuery)",
             ));
         };
         if !listed.insert(CaseInsensitiveName(&identifier.name)) {

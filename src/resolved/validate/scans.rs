@@ -142,7 +142,7 @@ impl Validator<'_> {
             crate::product::time_travel::unsupported_snapshot_expression(expr).is_some(),
             ViolationKind::NonConstantSnapshot,
             node,
-            || "a FOR SYSTEM_TIME AS OF expression the service cannot evaluate",
+            || "a FOR SYSTEM_TIME AS OF expression BigQuery cannot evaluate",
         );
     }
 

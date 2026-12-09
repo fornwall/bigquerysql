@@ -186,10 +186,9 @@ fn reject_movement_connection(
 fn reject_unmodeled_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
     if let Some(partitions) = &stmt.partitions {
         return Err(Error::unsupported(format!(
-            "the {} clause of {} (the service accepts it -- the statement answers what the \
-             same statement without the clause answers -- and upstream resolves its filter \
-             into `partition_filter`, over a scope of the destination's own columns that no \
-             measured statement pins)",
+            "the {} clause of {} (BigQuery accepts it with the result of the same statement \
+             without the clause, and GoogleSQL resolves its filter into `partition_filter` over \
+             the destination's own columns, a scope no BigQuery measurement confirms)",
             if partitions.is_overwrite {
                 "OVERWRITE PARTITIONS"
             } else {

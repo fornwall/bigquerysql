@@ -184,8 +184,8 @@ pub(super) enum Folded {
 
 pub(super) fn zone_database_unsupported(zone: &str, to: &Type) -> Error {
     Error::unsupported(format!(
-        "a constant `CAST` to {to} in the time zone `{zone}` (a named zone's offsets are the IANA \
-         database's, which this emulator ships none of; `UTC` and every fixed offset fold)"
+        "a constant `CAST` to {to} in the time zone `{zone}` (a named zone needs time zone \
+         offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)"
     ))
 }
 

@@ -1130,10 +1130,9 @@ const SQL_FUNCTION: &str = "SQL function";
 
 const PROCEDURE: &str = "procedure";
 
-const DROP_FUNCTION_TABLE_ARGUMENT: &str = "a table argument in DROP FUNCTION: real BigQuery answers `DROP FUNCTION \
-     sq_scratch.sq_nf(x ANY TABLE)` and `DROP FUNCTION sq_scratch.sq_nf(x TABLE<z INT64>)` \
-     with `An internal error occurred ... Error: 21631273` (bigquerytest-503519, dry run, \
-     2026-08-10), so the service states no behaviour to port here";
+const DROP_FUNCTION_TABLE_ARGUMENT: &str = "a table argument in DROP FUNCTION (BigQuery returns \
+     internal error 21631273 for both `ANY TABLE` and `TABLE<...>` arguments, so there is no \
+     behavior to follow)";
 
 impl DeclarationKind {
     fn type_context(self) -> &'static str {

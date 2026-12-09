@@ -250,7 +250,7 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
         &[(
             sql,
             "unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/Los_Angeles` \
-             (a named zone's offsets are the IANA database's, which this emulator ships none of; \
+             (a named zone needs time zone offsets from the caller, and none were supplied; \
              `UTC` and every fixed offset fold)",
         )],
     );

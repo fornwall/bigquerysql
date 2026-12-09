@@ -210,7 +210,7 @@ impl crate::analyzer::Analyzer<'_> {
             )),
             Err(range::ParseFailure::Undecidable(zone)) => Err(Error::unsupported(format!(
                 "`RANGE<TIMESTAMP> '…'` with an endpoint in the time zone `{zone}` (a named \
-                 zone's offsets are the IANA database's, which this emulator ships none of; `UTC` \
+                 zone needs time zone offsets from the caller, and none were supplied; `UTC` \
                  and every fixed offset resolve)"
             ))),
         }
@@ -240,8 +240,8 @@ impl crate::analyzer::Analyzer<'_> {
                         Err(invalid_temporal_literal("TIMESTAMP", span))
                     }
                     range::Decoded::Undecidable(zone) => Err(Error::unsupported(format!(
-                        "`TIMESTAMP '…'` in the time zone `{zone}` (a named zone's offsets are \
-                             the IANA database's, which this emulator ships none of; `UTC` and every \
+                        "`TIMESTAMP '…'` in the time zone `{zone}` (a named zone needs time zone \
+                             offsets from the caller, and none were supplied; `UTC` and every \
                              fixed offset resolve)"
                     ))),
                 }
