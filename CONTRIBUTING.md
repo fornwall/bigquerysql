@@ -11,13 +11,29 @@ be rejected, and valid GoogleSQL the crate cannot yet analyze must fail with
 
 | Path | Contents |
 | --- | --- |
-| `src/` | The `bigquerysql` library |
+| `src/` | The `bigquerysql` library, described under [Source layout](#source-layout) |
 | `tests/` | Parser and analyzer tests, described under [Tests](#tests) |
 | `examples/` | `hello` prints trees, `referenced_columns` lists what a query reads and returns, `stack_probe` measures stack use |
 | `benches/` | Throughput benchmarks, allocation counts (checked by `cargo test`) and type sizes |
-| `compliance/` | The `bigquerysql-compliance` crate, which replays GoogleSQL's test corpora |
+| `compliance/` | The `bigquerysql-compliance` crate, which replays GoogleSQL's test corpora; see [compliance/README.md](compliance/README.md) |
 | `fuzz/` | `cargo-fuzz` targets for the parser and analyzer, run by `scripts/fuzz.sh` |
-| `scripts/` | The local check script, BigQuery query tooling, signature sweeps, the corpus fetcher and benchmark harness |
+| `scripts/` | The local check script, BigQuery query tooling, signature sweeps, the corpus fetcher and the benchmark harness |
+
+## Source layout
+
+| Path | Contents |
+| --- | --- |
+| `src/lexer/`, `src/parser/` | Tokens and the recursive-descent parser, following GoogleSQL's grammar and syntax errors |
+| `src/ast/` | The syntax tree the parser builds |
+| `src/analyzer/` | Name resolution, type checking and coercion, producing the resolved tree |
+| `src/resolved/` | The resolved tree, its traversal, `debug_string` rendering and invariant checks |
+| `src/types/` | The type system: types, type parameters, collations |
+| `src/function.rs` | The builtin function registry: identity, signatures and rendering |
+| `src/product/` | BigQuery's own rules on top of GoogleSQL, and the checks that run after resolution (`post_resolver/`) |
+| `src/catalog.rs`, `src/catalog/` | The `Catalog` trait, the object traits and `SimpleCatalog` |
+| `src/service.rs`, `src/script.rs` | Rules BigQuery applies around analysis when it runs requests and scripts |
+| `src/encoding/` | BigQuery's text and binary encodings of values |
+| `src/error.rs`, `src/options.rs`, `src/analysis.rs`, `src/lib.rs` | The public entry points and their inputs and outputs |
 
 ## Evidence
 
@@ -26,12 +42,11 @@ does. A BigQuery dry run, which is free, settles whether a statement is
 accepted and which error it reports; an error with an `at [line:column]`
 position comes from analysis, which this crate models. Include the query and
 BigQuery's result or exact error message in the pull request, and the date you
-observed it. Upstream GoogleSQL behavior is not evidence where BigQuery
-differs.
+observed it. GoogleSQL's behavior is not evidence where BigQuery differs.
 
 Maintainers query BigQuery through `scripts/bq_oracle.py`, which caches every
-reply. Either way, record each finding as an offline test: tests and CI run
-without cloud credentials.
+reply; its docstring explains its use. Either way, record each finding as an
+offline test: tests and CI run without cloud credentials.
 
 ## Tests
 
@@ -49,7 +64,8 @@ without cloud credentials.
   guard.
 
 Name a test after the behavior it pins, and check that it fails when the
-behavior changes.
+behavior changes. `cargo nextest run` runs every test; pass part of a test's
+name to run a subset.
 
 ## Setup and verification
 
@@ -60,12 +76,13 @@ corpus:
 
 ```sh
 scripts/fetch-googlesql.sh   # check out the pinned corpus under ~/.cache
-scripts/gate.sh              # quick checks while iterating
+scripts/gate.sh              # clippy, rustfmt and the Python tests, while iterating
 scripts/gate.sh --commit     # everything CI checks; required before a pull request
 ```
 
 [gate.sh](scripts/gate.sh) lists what each tier runs. State in the pull request
-which tier you ran and whether it passed.
+which tier you ran and whether it passed. Fuzzing, which the gates leave out,
+needs nightly Rust and `cargo-fuzz`: `scripts/fuzz.sh [seconds]`.
 
 ## Design guidance
 

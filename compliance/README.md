@@ -12,9 +12,9 @@ replays them against bigquerysql in two tiers:
 - `analyzer`: resolved trees and analysis errors, compared byte for byte, with
   the corpus's test catalog rebuilt in `src/reference/`.
 
-Upstream records output under GoogleSQL's language options, which differ from
-BigQuery's. Where BigQuery answers differently, the expected output comes from
-BigQuery itself, observed through dry runs, or from the reference
+GoogleSQL records its output under its own language options, which differ from
+BigQuery's. Where BigQuery behaves differently, the expected output comes from
+BigQuery itself, observed through dry runs, or from GoogleSQL's reference
 implementation run with BigQuery's options.
 
 ## Running
@@ -46,8 +46,8 @@ per-tier sections that follow break the result down:
   analyzer setting, or BigQuery evidence for its expected output.
 - `IGNORED`: the recording cannot be compared, for example because it was made
   with a catalog object or setting BigQuery does not have.
-- Overrides: cases scored against BigQuery's answer instead of upstream's
-  recording, grouped by why the recording does not apply.
+- Overrides: cases scored against BigQuery's behavior instead of the corpus's
+  recorded output, grouped by why that output does not apply.
 
 The analyzer section ends with work lists: missing fixture objects, names
 bigquerysql failed to resolve, corpus features this crate does not model, and
@@ -59,8 +59,8 @@ bigquerysql failed to resolve, corpus features this crate does not model, and
 per case: its key, its status and, unless it passes, the reason.
 
 - `passing`: the output matches the expectation, including a correct rejection.
-- `passing(override)`: it matches BigQuery's answer, which replaced upstream's
-  recording.
+- `passing(override)`: it matches BigQuery's behavior, which replaced the
+  corpus's recorded output.
 - `failing`: it does not match; the reason is the actual difference.
 - `ignored`: the case is not scored, for the stated reason.
 
@@ -69,8 +69,9 @@ change in behavior shows up in review. After a deliberate change, run
 `--update` and commit the regenerated file with it. The header of each
 `cases.txt` explains the reason prefixes people write by hand.
 
-The other files under `data/` hold the expected output that replaces upstream's
-recording where it does not apply to BigQuery. Do not edit them by hand:
+The other files under `data/` hold the expected output that replaces the
+corpus's recorded output where it does not apply to BigQuery. Do not edit them
+by hand:
 
 - `parser/bigquery_verified.txt`, `analyzer/bigquery_syntax_verified.txt`:
   BigQuery dry-run verdicts, written by `scripts/verify_with_bigquery.py` and
