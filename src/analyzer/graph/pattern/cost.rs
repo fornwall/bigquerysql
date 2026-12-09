@@ -61,7 +61,7 @@ impl Analyzer<'_> {
             return Ok(None);
         };
         for ty in &cost_types[1..] {
-            let Some(common) = types::common_supertype(&supertype, ty)? else {
+            let Some(common) = types::common_supertype(&supertype, ty) else {
                 return Err(Error::invalid_clause(
                     Some(span),
                     format!(

@@ -5,7 +5,6 @@ use super::supertype::{
     Arg, ArgSet, admits_by_value, common_struct_supertype, specificity, unify_set,
 };
 use super::*;
-use crate::error::Result;
 use crate::resolved as r;
 use crate::types::StructField;
 use std::sync::Arc;
@@ -84,7 +83,7 @@ fn shared_struct_supertype_construction_preserves_output_sharing() {
     for depth in [4, 8, 16, 32] {
         let from = dag(depth, Type::Int64);
         let to = dag(depth, Type::Float64);
-        let (result, visits) = measured(|| common_supertype(&from, &to).unwrap().unwrap());
+        let (result, visits) = measured(|| common_supertype(&from, &to).unwrap());
         assert!(
             visits <= 8 * (depth + 1) * (depth + 1),
             "{visits} visits at depth {depth}"
@@ -133,7 +132,7 @@ fn supertype_memoization_keeps_expression_field_contexts_distinct() {
     };
     assert!(!implicitly_coerces_to(&expression, &target).unwrap());
     let operands = [Operand::plain(&target), Operand::of(&expression)];
-    assert!(unify_types(&operands).unwrap().is_none());
+    assert!(unify_types(&operands).is_none());
 }
 
 #[test]
@@ -146,11 +145,8 @@ fn untyped_dominant_fields_strip_shared_aliases_without_expanding_the_type() {
             ty: structure(vec![(Some("outer"), Type::Int64)]),
         };
         let other = structure(vec![(Some("other"), dag(depth, Type::Int64))]);
-        let (result, visits) = measured(|| {
-            unify_types(&[Operand::of(&dominant), Operand::plain(&other)])
-                .unwrap()
-                .unwrap()
-        });
+        let (result, visits) =
+            measured(|| unify_types(&[Operand::of(&dominant), Operand::plain(&other)]).unwrap());
         assert!(
             visits <= 8 * (depth + 1) * (depth + 1),
             "{visits} visits at depth {depth}"
@@ -208,7 +204,7 @@ fn operand(ty: &Type, literal: bool) -> Operand<'_> {
     }
 }
 
-fn unify_types(operands: &[Operand<'_>]) -> Result<Option<Type>> {
+fn unify_types(operands: &[Operand<'_>]) -> Option<Type> {
     let mut set = ArgSet::default();
     for operand in operands {
         set.insert(Arg::Typed(*operand), false);
@@ -216,7 +212,7 @@ fn unify_types(operands: &[Operand<'_>]) -> Result<Option<Type>> {
     unify_set(&set)
 }
 
-fn supertype(types: &[Type]) -> Result<Option<Type>> {
+fn supertype(types: &[Type]) -> Option<Type> {
     unify_types(&types.iter().map(Operand::plain).collect::<Vec<_>>())
 }
 
@@ -285,12 +281,9 @@ fn graph_element_supertypes_union_properties_and_table_provenance() {
         )
         .into(),
     );
+    assert_eq!(common_supertype(&person, &account), Some(expected.clone()));
     assert_eq!(
-        common_supertype(&person, &account).unwrap(),
-        Some(expected.clone())
-    );
-    assert_eq!(
-        supertype(&[person.clone(), account.clone()]).unwrap(),
+        supertype(&[person.clone(), account.clone()]),
         Some(expected.clone())
     );
     assert!(coerces_implicitly(&person, &expected));
@@ -306,17 +299,17 @@ fn graph_supertypes_preserve_provenance_for_semantically_equal_elements_and_cont
     assert_ne!(person, account);
     assert!(person.equals(&account));
     assert!(person.equivalent(&account));
-    let union = common_supertype(&person, &account).unwrap().unwrap();
+    let union = common_supertype(&person, &account).unwrap();
     let Type::GraphElement(element) = &union else {
         panic!()
     };
     assert_eq!(element.element_table_names(), ["Account", "Person"]);
     assert_eq!(
-        common_supertype(&array(person.clone()), &array(account.clone())).unwrap(),
+        common_supertype(&array(person.clone()), &array(account.clone())),
         Some(array(union.clone()))
     );
     assert_eq!(
-        supertype(&[struct_of(person), struct_of(account)]).unwrap(),
+        supertype(&[struct_of(person), struct_of(account)]),
         Some(struct_of(union))
     );
 }
@@ -338,7 +331,7 @@ fn graph_supertypes_refuse_other_graphs_kinds_and_inconsistent_property_types() 
         edge,
         Type::Int64,
     ] {
-        assert_eq!(common_supertype(&node, &incompatible).unwrap(), None);
+        assert_eq!(common_supertype(&node, &incompatible), None);
         assert!(!coerces_implicitly(&node, &incompatible));
         assert!(!coerces_implicitly(&incompatible, &node));
     }
@@ -353,7 +346,7 @@ fn graph_arrays_still_require_equivalent_element_types() {
     );
     let account = graph_element("g", "Account", &[("id", Type::Int64)]);
     assert_eq!(
-        supertype(&[array(person.clone()), array(account.clone())]).unwrap(),
+        supertype(&[array(person.clone()), array(account.clone())]),
         None
     );
     assert!(!array_coerces_implicitly(&array(account), &array(person)));
@@ -392,7 +385,7 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
         "Transfers",
         "amount",
     );
-    let union = common_supertype(&left, &right).unwrap().unwrap();
+    let union = common_supertype(&left, &right).unwrap();
     let Type::GraphPath(union_path) = &union else {
         panic!()
     };
@@ -407,16 +400,16 @@ fn graph_path_supertypes_union_both_element_kinds_and_admit_nulls() {
     let mut args = ArgSet::default();
     args.insert(Arg::UntypedNull, false);
     args.insert(Arg::Typed(Operand::plain(&union)), false);
-    assert_eq!(unify_set(&args).unwrap(), Some(union.clone()));
+    assert_eq!(unify_set(&args), Some(union.clone()));
     args.insert(Arg::UntypedEmptyArray, false);
-    assert_eq!(unify_set(&args).unwrap(), None);
+    assert_eq!(unify_set(&args), None);
 }
 
 #[test]
 fn graph_element_casts_keep_the_source_columns_table_provenance() {
     let source = graph_element("g", "Person", &[("id", Type::Int64)]);
     let other = graph_element("g", "Account", &[("balance", Type::Int64)]);
-    let target = common_supertype(&source, &other).unwrap().unwrap();
+    let target = common_supertype(&source, &other).unwrap();
     let expr = r::Expr::ColumnRef {
         column: r::ResolvedColumn::new(1, "t", "n", source.clone()),
         is_correlated: true,
@@ -660,7 +653,7 @@ fn scalar_supertypes_are_reachable_from_every_operand() {
             for left_literal in [false, true] {
                 for right_literal in [false, true] {
                     let operands = [operand(left, left_literal), operand(right, right_literal)];
-                    let Ok(Some(target)) = unify_types(&operands) else {
+                    let Some(target) = unify_types(&operands) else {
                         continue;
                     };
                     assert!(
@@ -698,8 +691,8 @@ fn scalar_type_unification_is_order_independent() {
                     let reverse =
                         unify_types(&[operand(right, right_literal), operand(left, left_literal)]);
                     assert_eq!(
-                        forward.as_ref().ok(),
-                        reverse.as_ref().ok(),
+                        forward,
+                        reverse,
                         "unifying {}{} with {}{} depends on operand order: \
                          {forward:?} versus {reverse:?}",
                         left,
@@ -731,7 +724,7 @@ fn the_numeric_lattice_is_upstreams_and_not_a_chain() {
         (vec![Type::Int64, Type::Uint64, Type::Numeric], Some(Type::Numeric)),
     ];
     for (types, want) in cases {
-        assert_eq!(supertype(&types).unwrap(), want, "{types:?}");
+        assert_eq!(supertype(&types), want, "{types:?}");
     }
 }
 
@@ -744,7 +737,7 @@ fn the_only_temporal_coercion_is_date_to_datetime() {
         (vec![Type::Date, Type::Time], None),
         (vec![Type::Int64, Type::Date], None),
     ] {
-        assert_eq!(supertype(&types).unwrap(), want, "{types:?}");
+        assert_eq!(supertype(&types), want, "{types:?}");
     }
 }
 
@@ -758,7 +751,7 @@ fn a_literal_is_held_out_of_the_candidate_set_and_tested_against_it() {
         (Type::Uint64, Type::Int64, Type::Uint64),
     ] {
         assert_eq!(
-            unify_types(&[Operand::plain(&plain), operand(&literal, true)]).unwrap(),
+            unify_types(&[Operand::plain(&plain), operand(&literal, true)]),
             Some(want),
             "{plain} with a {literal} literal"
         );
@@ -768,7 +761,7 @@ fn a_literal_is_held_out_of_the_candidate_set_and_tested_against_it() {
         (Type::Int32, Type::Int64, Type::Int64),
     ] {
         assert_eq!(
-            unify_types(&[Operand::plain(&left), Operand::plain(&right)]).unwrap(),
+            unify_types(&[Operand::plain(&left), Operand::plain(&right)]),
             Some(want),
             "{left} with {right}"
         );
@@ -777,16 +770,14 @@ fn a_literal_is_held_out_of_the_candidate_set_and_tested_against_it() {
         unify_types(&[
             Operand::plain(&Type::Numeric),
             Operand::of(&explicit_lit(r::Value::Float64(1.5), Type::Float64))
-        ])
-        .unwrap(),
+        ]),
         Some(Type::Float64)
     );
     assert_eq!(
         unify_types(&[
             Operand::plain(&Type::Numeric),
             Operand::of(&lit(r::Value::Float64(1.5), Type::Float64))
-        ])
-        .unwrap(),
+        ]),
         Some(Type::Numeric)
     );
 }
@@ -802,15 +793,15 @@ fn a_parameter_is_a_literal_only_on_the_second_pass() {
         }
     }
     assert_eq!(
-        unify_types(&[Operand::plain(&Type::Date), param(&Type::String)]).unwrap(),
+        unify_types(&[Operand::plain(&Type::Date), param(&Type::String)]),
         Some(Type::Date)
     );
     assert_eq!(
-        unify_types(&[Operand::plain(&Type::Date), Operand::plain(&Type::String)]).unwrap(),
+        unify_types(&[Operand::plain(&Type::Date), Operand::plain(&Type::String)]),
         None
     );
     assert_eq!(
-        unify_types(&[Operand::plain(&Type::Int32), param(&Type::Int64)]).unwrap(),
+        unify_types(&[Operand::plain(&Type::Int32), param(&Type::Int64)]),
         Some(Type::Int64)
     );
 }
@@ -829,22 +820,18 @@ fn the_isolated_kinds_unify_only_with_themselves() {
         Type::Uuid,
     ] {
         assert_eq!(
-            common_supertype(&ty, &ty).unwrap(),
+            common_supertype(&ty, &ty),
             Some(ty.clone()),
             "{ty} with itself"
         );
-        assert_eq!(
-            common_supertype(&ty, &Type::Int64).unwrap(),
-            None,
-            "{ty} with INT64"
-        );
+        assert_eq!(common_supertype(&ty, &Type::Int64), None, "{ty} with INT64");
     }
     assert_eq!(
-        common_supertype(&range(Type::Date), &range(Type::Date)).unwrap(),
+        common_supertype(&range(Type::Date), &range(Type::Date)),
         Some(range(Type::Date))
     );
     assert_eq!(
-        common_supertype(&range(Type::Date), &range(Type::Datetime)).unwrap(),
+        common_supertype(&range(Type::Date), &range(Type::Datetime)),
         None
     );
 }
@@ -852,7 +839,7 @@ fn the_isolated_kinds_unify_only_with_themselves() {
 #[test]
 fn arrays_of_different_element_types_have_no_supertype() {
     assert_eq!(
-        common_supertype(&array(Type::Int64), &array(Type::String)).unwrap(),
+        common_supertype(&array(Type::Int64), &array(Type::String)),
         None,
         "BigQuery does not enable FEATURE_CAST_DIFFERENT_ARRAY_TYPES, so unequal element \
          types unify to nothing rather than element-wise"
@@ -874,11 +861,7 @@ fn struct_supertyping_is_field_wise_and_named_by_the_dominant_argument() {
         (int_lower, Type::Int64, None),
     ];
     for (left, right, want) in cases {
-        assert_eq!(
-            common_supertype(&left, &right).unwrap(),
-            want,
-            "{left} with {right}"
-        );
+        assert_eq!(common_supertype(&left, &right), want, "{left} with {right}");
     }
 
     let signed = one("k", Type::Int64);
@@ -888,11 +871,8 @@ fn struct_supertyping_is_field_wise_and_named_by_the_dominant_argument() {
     set.insert(Arg::Typed(Operand::plain(&signed)), false);
     set.insert(Arg::Typed(Operand::plain(&unsigned)), false);
     set.insert(Arg::Typed(operand(&double_literal, true)), false);
-    assert_eq!(
-        common_struct_supertype(&set).unwrap(),
-        Some(one("k", Type::Float64))
-    );
-    assert_eq!(common_supertype(&signed, &unsigned).unwrap(), None);
+    assert_eq!(common_struct_supertype(&set), Some(one("k", Type::Float64)));
+    assert_eq!(common_supertype(&signed, &unsigned), None);
 }
 
 #[test]

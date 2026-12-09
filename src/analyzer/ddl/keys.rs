@@ -270,7 +270,7 @@ impl Analyzer<'_> {
 
             let referencing_type = referencing.1;
             let referenced_type = &table.columns()[referenced_offset].ty;
-            if !supports_equality(referencing_type, referenced_type)? {
+            if !supports_equality(referencing_type, referenced_type) {
                 if !types::supports_equality(referencing_type) {
                     return Err(Error::type_mismatch(
                         Some(from.span),
@@ -339,15 +339,12 @@ fn foreign_key_action(action: ast::ForeignKeyAction) -> r::ForeignKeyActionOpera
     }
 }
 
-fn supports_equality(a: &Type, b: &Type) -> Result<bool> {
+fn supports_equality(a: &Type, b: &Type) -> bool {
     if a == b {
-        return Ok(types::supports_equality(a));
+        return types::supports_equality(a);
     }
     if a.is_numeric() && b.is_numeric() {
-        return Ok(types::supports_equality(a) && types::supports_equality(b));
+        return types::supports_equality(a) && types::supports_equality(b);
     }
-    Ok(
-        types::common_supertype(a, b)?
-            .is_some_and(|supertype| types::supports_equality(&supertype)),
-    )
+    types::common_supertype(a, b).is_some_and(|supertype| types::supports_equality(&supertype))
 }

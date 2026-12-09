@@ -74,7 +74,7 @@ impl Analyzer<'_> {
             Some(ty) => ty,
             None => {
                 let operands: Vec<&r::Expr> = resolved.iter().collect();
-                let Some(ty) = unify_operands(&operands)? else {
+                let Some(ty) = unify_operands(&operands) else {
                     let explanation = if operands
                         .iter()
                         .any(|operand| matches!(operand.ty(), Type::Measure(_)))

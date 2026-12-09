@@ -10,13 +10,13 @@ use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, Typ
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(in crate::analyzer) fn common_supertype(a: &Type, b: &Type) -> Result<Option<Type>> {
+pub(in crate::analyzer) fn common_supertype(a: &Type, b: &Type) -> Option<Type> {
     common_supertype_impl(a, b, &mut Unification::default())
 }
 
-fn common_supertype_impl(a: &Type, b: &Type, memo: &mut Unification) -> Result<Option<Type>> {
+fn common_supertype_impl(a: &Type, b: &Type, memo: &mut Unification) -> Option<Type> {
     if a == b {
-        return Ok(Some(a.clone()));
+        return Some(a.clone());
     }
     if a.is_composite() || b.is_composite() {
         return composite_supertype(a, b, memo);
@@ -277,37 +277,34 @@ struct Unification {
     without_aliases: HashMap<TypeIdentity, Type>,
 }
 
-pub(super) fn unify_set(set: &ArgSet<'_>) -> Result<Option<Type>> {
+pub(super) fn unify_set(set: &ArgSet<'_>) -> Option<Type> {
     unify_set_impl(set, &mut Unification::default())
 }
 
-fn unify_set_impl(set: &ArgSet<'_>, memo: &mut Unification) -> Result<Option<Type>> {
-    match unify_set_pass(set, false, memo)? {
-        Some(ty) => Ok(Some(ty)),
-        None => unify_set_pass(set, true, memo),
-    }
+fn unify_set_impl(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
+    unify_set_pass(set, false, memo).or_else(|| unify_set_pass(set, true, memo))
 }
 
 fn unify_set_pass(
     set: &ArgSet<'_>,
     treat_parameters_as_literals: bool,
     memo: &mut Unification,
-) -> Result<Option<Type>> {
+) -> Option<Type> {
     if set.args.is_empty() {
-        return Ok(None);
+        return None;
     }
     for operand in set.typed() {
         match operand.ty {
             Type::Struct(_) => return common_struct_supertype_impl(set, memo),
             Type::Array(_) => return common_array_supertype(set, memo),
-            Type::GraphElement(_) | Type::GraphPath(_) => return Ok(common_graph_supertype(set)),
+            Type::GraphElement(_) | Type::GraphPath(_) => return common_graph_supertype(set),
             _ => {}
         }
     }
 
     let typed: Vec<Operand<'_>> = set.typed().collect();
     if typed.is_empty() {
-        return Ok(Some(
+        return Some(
             if set
                 .args
                 .iter()
@@ -317,11 +314,9 @@ fn unify_set_pass(
             } else {
                 Type::Int64
             },
-        ));
+        );
     }
-    let Some(dominant) = set.dominant else {
-        return Ok(None);
-    };
+    let dominant = set.dominant?;
     let dominant_ty = dominant.type_of();
 
     let has_floating_point = typed
@@ -337,7 +332,7 @@ fn unify_set_pass(
     };
 
     if typed.iter().all(|o| dominant_ty.equals(o.ty)) {
-        return Ok(Some(dominant_ty));
+        return Some(dominant_ty);
     }
 
     let (by_value, non_literals): (Vec<Operand<'_>>, Vec<Operand<'_>>) = typed
@@ -370,42 +365,40 @@ fn unify_set_pass(
             continue;
         }
         if by_value.iter().all(|o| admits_by_value(*o, candidate)) {
-            return Ok(Some(candidate.clone()));
+            return Some(candidate.clone());
         }
     }
-    Ok(None)
+    None
 }
 
 #[cfg(test)]
-pub(super) fn common_struct_supertype(set: &ArgSet<'_>) -> Result<Option<Type>> {
+pub(super) fn common_struct_supertype(set: &ArgSet<'_>) -> Option<Type> {
     common_struct_supertype_impl(set, &mut Unification::default())
 }
 
-fn common_struct_supertype_impl(set: &ArgSet<'_>, memo: &mut Unification) -> Result<Option<Type>> {
+fn common_struct_supertype_impl(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
     let key = StructArguments {
         args: set.args.iter().copied().map(ArgIdentity::from).collect(),
         dominant: set.dominant.map(ArgIdentity::from),
     };
     if let Some(ty) = memo.structures.get(&key) {
-        return Ok(ty.clone());
+        return ty.clone();
     }
     #[cfg(test)]
     crate::types::sharing_tests::record_visit();
-    let ty = struct_supertype(set, memo)?;
+    let ty = struct_supertype(set, memo);
     memo.structures.insert(key, ty.clone());
-    Ok(ty)
+    ty
 }
 
-fn struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Result<Option<Type>> {
-    let Some(dominant) = set.dominant.and_then(Arg::typed) else {
-        return Ok(None);
-    };
+fn struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
+    let dominant = set.dominant.and_then(Arg::typed)?;
     let Type::Struct(dominant_fields) = dominant.ty else {
-        return Ok(None);
+        return None;
     };
 
     if set.args.iter().all(|arg| arg.type_of() == *dominant.ty) {
-        return Ok(Some(dominant.ty.clone()));
+        return Some(dominant.ty.clone());
     }
 
     let arity = dominant_fields.len();
@@ -415,10 +408,10 @@ fn struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Result<Option<T
     }
     for operand in set.typed() {
         let Type::Struct(fields) = operand.ty else {
-            return Ok(None);
+            return None;
         };
         if fields.len() != arity {
-            return Ok(None);
+            return None;
         }
         for (index, field_set) in field_sets.iter_mut().enumerate() {
             field_set.insert(operand.field(index), false);
@@ -427,9 +420,7 @@ fn struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Result<Option<T
 
     let mut supertyped: Vec<crate::types::StructField> = Vec::with_capacity(arity);
     for (index, field_set) in field_sets.iter().enumerate() {
-        let Some(mut field_ty) = unify_set_impl(field_set, memo)? else {
-            return Ok(None);
-        };
+        let mut field_ty = unify_set_impl(field_set, memo)?;
         if matches!(field_ty, Type::Struct(_)) && dominant.field(index).is_untyped() {
             field_ty = strip_field_aliases(&field_ty, memo);
         }
@@ -438,7 +429,7 @@ fn struct_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Result<Option<T
             ty: field_ty,
         });
     }
-    Ok(Some(Type::Struct(supertyped.into())))
+    Some(Type::Struct(supertyped.into()))
 }
 
 fn common_graph_supertype(set: &ArgSet<'_>) -> Option<Type> {
@@ -530,36 +521,30 @@ fn strip_field_aliases(ty: &Type, memo: &mut Unification) -> Type {
     stripped
 }
 
-fn common_array_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Result<Option<Type>> {
-    let Some(dominant) = set.dominant else {
-        return Ok(None);
-    };
-    let mut accumulated = dominant.type_of();
+fn common_array_supertype(set: &ArgSet<'_>, memo: &mut Unification) -> Option<Type> {
+    let mut accumulated = set.dominant?.type_of();
     for operand in set.typed() {
-        let Some(next) = array_supertype(&accumulated, operand.ty, memo)? else {
-            return Ok(None);
-        };
-        accumulated = next;
+        accumulated = array_supertype(&accumulated, operand.ty, memo)?;
     }
-    Ok(Some(accumulated))
+    Some(accumulated)
 }
 
-fn composite_supertype(a: &Type, b: &Type, memo: &mut Unification) -> Result<Option<Type>> {
+fn composite_supertype(a: &Type, b: &Type, memo: &mut Unification) -> Option<Type> {
     match (a, b) {
         (Type::Array(_), Type::Array(_)) => array_supertype(a, b, memo),
         (Type::Struct(_), Type::Struct(_)) => {
             common_struct_supertype_impl(&ArgSet::of_plain(&[a, b]), memo)
         }
-        _ => Ok(None),
+        _ => None,
     }
 }
 
-fn array_supertype(a: &Type, b: &Type, memo: &mut Unification) -> Result<Option<Type>> {
+fn array_supertype(a: &Type, b: &Type, memo: &mut Unification) -> Option<Type> {
     match (a, b) {
         (Type::Array(a), Type::Array(b)) if a.equivalent(b) => {
-            Ok(common_supertype_impl(a, b, memo)?.map(|element| Type::Array(Arc::new(element))))
+            common_supertype_impl(a, b, memo).map(|element| Type::Array(Arc::new(element)))
         }
-        _ => Ok(None),
+        _ => None,
     }
 }
 
@@ -569,7 +554,7 @@ pub(in crate::analyzer) fn set_operation_column_supertype(
     op_type: r::SetOperationType,
     at: Span,
 ) -> Result<Type> {
-    let Some(unified) = unify_operands(args)? else {
+    let Some(unified) = unify_operands(args) else {
         return Err(Error::no_common_supertype(
             Some(at),
             format!(
@@ -606,7 +591,7 @@ fn reject_set_operation_column_without_grouping(
     }
 }
 
-pub(in crate::analyzer) fn unify_operands(operands: &[&r::Expr]) -> Result<Option<Type>> {
+pub(in crate::analyzer) fn unify_operands(operands: &[&r::Expr]) -> Option<Type> {
     let mut set = ArgSet::default();
     for e in operands {
         set.insert(Arg::of(e), false);
@@ -614,7 +599,7 @@ pub(in crate::analyzer) fn unify_operands(operands: &[&r::Expr]) -> Result<Optio
     unified(&set)
 }
 
-pub(in crate::analyzer) fn unify_arguments(typed: &[Operand<'_>]) -> Result<Option<Type>> {
+pub(in crate::analyzer) fn unify_arguments(typed: &[Operand<'_>]) -> Option<Type> {
     let mut set = ArgSet::default();
     for o in typed {
         set.insert(Arg::Typed(*o), false);
@@ -622,9 +607,9 @@ pub(in crate::analyzer) fn unify_arguments(typed: &[Operand<'_>]) -> Result<Opti
     unified(&set)
 }
 
-fn unified(set: &ArgSet<'_>) -> Result<Option<Type>> {
+fn unified(set: &ArgSet<'_>) -> Option<Type> {
     if set.args.is_empty() {
-        return Ok(Some(Type::Int64));
+        return Some(Type::Int64);
     }
     unify_set(set)
 }

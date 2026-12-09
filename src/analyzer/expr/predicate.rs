@@ -184,7 +184,7 @@ impl Analyzer<'_> {
         let result_ty = {
             let mut arms: Vec<&r::Expr> = thens.iter().collect();
             arms.push(&else_resolved);
-            let Some(ty) = unify_operands(&arms)? else {
+            let Some(ty) = unify_operands(&arms) else {
                 return Err(reject(operand_resolved.as_ref()));
             };
             ty
@@ -195,7 +195,7 @@ impl Analyzer<'_> {
             .map(|o| -> Result<Type> {
                 let mut refs: Vec<&r::Expr> = vec![o];
                 refs.extend(whens.iter());
-                let Some(target) = unify_operands(&refs)? else {
+                let Some(target) = unify_operands(&refs) else {
                     return Err(reject(Some(o)));
                 };
                 reject_case_operand_without_equality(

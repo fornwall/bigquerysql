@@ -348,7 +348,7 @@ impl Analyzer<'_> {
         if lhs_ty == *column_ty {
             return Ok((lhs, subquery));
         }
-        let Some(target) = types::common_supertype(&lhs_ty, column_ty)? else {
+        let Some(target) = types::common_supertype(&lhs_ty, column_ty) else {
             return Err(uncomparable_in_subquery(&lhs_ty, column_ty, at));
         };
         let lhs = add_cast_or_convert_literal(lhs, &target, self.fold_env(), None)?;

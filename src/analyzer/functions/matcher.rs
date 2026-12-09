@@ -537,7 +537,7 @@ fn unify_templated(
         SetKind::Typed => {
             let members = &set.expect("a TYPED set exists").typed;
             let operands: Vec<Operand<'_>> = members.iter().filter_map(Member::operand).collect();
-            let Some(ty) = unify_arguments(&operands)? else {
+            let Some(ty) = unify_arguments(&operands) else {
                 return Ok(Err(explain.say(|| {
                     let kind = kind.kind_string();
                     format!(
