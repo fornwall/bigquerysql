@@ -11,29 +11,9 @@ pub(super) fn alias_after_as(as_span: Span, name: Identifier) -> Alias {
 }
 
 impl Parser<'_> {
+    /// An optional `[AS] alias`.
     pub(super) fn parse_optional_alias(&mut self) -> Result<Option<Alias>> {
-        self.parse_optional_alias_impl(false)
-    }
-
-    pub(super) fn parse_optional_alias_with_required_as(&mut self) -> Result<Option<Alias>> {
-        self.parse_optional_alias_impl(true)
-    }
-
-    pub(super) fn parse_aliased_expr(
-        &mut self,
-        required_as: bool,
-    ) -> Result<(Expr, Option<Alias>, Span)> {
-        let expr = self.parse_expr(0)?;
-        let alias = self.parse_optional_alias_impl(required_as)?;
-        let span = expr.span().to_end_of(&alias);
-        Ok((expr, alias, span))
-    }
-
-    fn parse_optional_alias_impl(&mut self, requires_as: bool) -> Result<Option<Alias>> {
         let as_span = self.eat_keyword_span(kw!("as"));
-        if requires_as && as_span.is_none() {
-            return Ok(None);
-        }
         if !self.at_identifier() {
             return if as_span.is_some() {
                 Err(self.unexpected())
@@ -46,5 +26,28 @@ impl Parser<'_> {
             span: as_span.unwrap_or(name.span).to(name.span),
             name,
         }))
+    }
+
+    /// An optional `AS alias`, where a name without `AS` is not an alias.
+    pub(super) fn parse_optional_alias_with_required_as(&mut self) -> Result<Option<Alias>> {
+        if self.at_keyword(kw!("as")) {
+            self.parse_optional_alias()
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub(super) fn parse_aliased_expr(
+        &mut self,
+        requires_as: bool,
+    ) -> Result<(Expr, Option<Alias>, Span)> {
+        let expr = self.parse_expr(0)?;
+        let alias = if requires_as {
+            self.parse_optional_alias_with_required_as()?
+        } else {
+            self.parse_optional_alias()?
+        };
+        let span = expr.span().to_end_of(&alias);
+        Ok((expr, alias, span))
     }
 }
