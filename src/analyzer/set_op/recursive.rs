@@ -365,56 +365,64 @@ fn recursive_query_format_error(span: crate::Span) -> Error {
     )
 }
 
-macro_rules! recursive_enclosures_in_refusal_priority {
-    (
-        $written_name:ident;
-        $( $enclosure:ident => $refusal:expr, )+
-    ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        enum RecursiveEnclosure {
-            $($enclosure,)+
-        }
+/// A construct a recursive reference may not appear inside. When a reference sits inside
+/// several, the error names the one declared first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum RecursiveEnclosure {
+    NestedWithEntry,
+    SubqueryExpr,
+    SetopDistinct,
+    Sample,
+    OrderBy,
+    Limit,
+    TvfArgument,
+    ExceptRhs,
+}
 
-        impl RecursiveEnclosure {
-            const IN_REFUSAL_PRIORITY: &'static [RecursiveEnclosure] =
-                &[$(RecursiveEnclosure::$enclosure,)+];
-
-            fn refusal(self, $written_name: &str) -> String {
-                match self {
-                    $(RecursiveEnclosure::$enclosure => $refusal,)+
-                }
+impl RecursiveEnclosure {
+    fn message(self, written_name: &str) -> String {
+        match self {
+            RecursiveEnclosure::NestedWithEntry => format!(
+                "Table '{written_name}' must not be recursively referenced from inside an inner \
+                 recursive query"
+            ),
+            RecursiveEnclosure::SubqueryExpr => {
+                "A recursive reference from inside an expression subquery is not allowed".into()
+            }
+            RecursiveEnclosure::SetopDistinct => {
+                "A subquery containing a recursive reference must not use INTERSECT, UNION, or \
+                 EXCEPT with the DISTINCT modifier"
+                    .into()
+            }
+            RecursiveEnclosure::Sample => {
+                "A subquery containing a recursive reference must not use the TABLESAMPLE operator"
+                    .into()
+            }
+            RecursiveEnclosure::OrderBy => {
+                "A subquery containing a recursive reference must not contain an ORDER BY clause"
+                    .into()
+            }
+            RecursiveEnclosure::Limit => {
+                "A query containing a recursive reference must not use a LIMIT clause".into()
+            }
+            RecursiveEnclosure::TvfArgument => {
+                "A query containing a recursive reference must not be used as an argument to a \
+                 table-valued function"
+                    .into()
+            }
+            RecursiveEnclosure::ExceptRhs => {
+                "A subquery containing a recursive reference must not be used as the right \
+                 operand of EXCEPT"
+                    .into()
             }
         }
-    };
+    }
 }
 
-recursive_enclosures_in_refusal_priority! {
-    written_name;
-    NestedWithEntry => format!(
-        "Table '{written_name}' must not be recursively referenced from inside an inner \
-         recursive query"
-    ),
-    SubqueryExpr => "A recursive reference from inside an expression subquery is not allowed"
-        .to_string(),
-    SetopDistinct => "A subquery containing a recursive reference must not use INTERSECT, UNION, \
-                      or EXCEPT with the DISTINCT modifier"
-        .to_string(),
-    Sample => "A subquery containing a recursive reference must not use the TABLESAMPLE operator"
-        .to_string(),
-    OrderBy => "A subquery containing a recursive reference must not contain an ORDER BY clause"
-        .to_string(),
-    Limit => "A query containing a recursive reference must not use a LIMIT clause".to_string(),
-    TvfArgument => "A query containing a recursive reference must not be used as an argument to \
-                    a table-valued function"
-        .to_string(),
-    ExceptRhs => "A subquery containing a recursive reference must not be used as the right \
-                  operand of EXCEPT"
-        .to_string(),
-}
-
+/// The first-declared enclosure a walk has entered on its way to a node.
 #[derive(Debug, Clone, Copy, Default)]
 struct RecursiveContext {
-    entered: [bool; RecursiveEnclosure::IN_REFUSAL_PRIORITY.len()],
+    first_violation: Option<RecursiveEnclosure>,
 }
 
 impl RecursiveContext {
@@ -422,16 +430,13 @@ impl RecursiveContext {
         self.entering_if(what, true)
     }
 
-    fn entering_if(mut self, what: RecursiveEnclosure, enclosed: bool) -> Self {
-        self.entered[what as usize] |= enclosed;
-        self
-    }
-
-    fn first_violation(self) -> Option<RecursiveEnclosure> {
-        RecursiveEnclosure::IN_REFUSAL_PRIORITY
-            .iter()
-            .copied()
-            .find(|what| self.entered[*what as usize])
+    fn entering_if(self, what: RecursiveEnclosure, enclosed: bool) -> Self {
+        if !enclosed {
+            return self;
+        }
+        RecursiveContext {
+            first_violation: Some(self.first_violation.map_or(what, |first| first.min(what))),
+        }
     }
 }
 
@@ -463,7 +468,7 @@ fn validate_recursive_term(
                 {
                     return Err(Error::invalid_clause(
                         Some(info.span),
-                        RecursiveEnclosure::NestedWithEntry.refusal(&info.written_name),
+                        RecursiveEnclosure::NestedWithEntry.message(&info.written_name),
                     ));
                 }
                 if seen_recursive_reference {
@@ -476,10 +481,10 @@ fn validate_recursive_term(
                     ));
                 }
                 seen_recursive_reference = true;
-                if let Some(what) = context.first_violation() {
+                if let Some(what) = context.first_violation {
                     return Err(Error::invalid_clause(
                         Some(info.span),
-                        what.refusal(&info.written_name),
+                        what.message(&info.written_name),
                     ));
                 }
             }
@@ -570,50 +575,31 @@ fn validate_match_by_name_for_recursive(metadata: &ast::SetOperationMetadata) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{RecursiveContext, RecursiveEnclosure};
+    use super::{RecursiveContext, RecursiveEnclosure as E};
 
     #[test]
-    fn every_enclosure_is_ranked_exactly_once() {
-        let mut ranked = [0usize; RecursiveEnclosure::IN_REFUSAL_PRIORITY.len()];
-        for what in RecursiveEnclosure::IN_REFUSAL_PRIORITY {
-            ranked[*what as usize] += 1;
-        }
+    fn the_first_declared_enclosure_is_reported_whatever_order_the_walk_entered_them() {
+        let entered = |walk: &[E]| {
+            walk.iter()
+                .fold(RecursiveContext::default(), |context, what| {
+                    context.entering(*what)
+                })
+                .first_violation
+        };
+        assert_eq!(entered(&[]), None);
         assert_eq!(
-            ranked,
-            [1; RecursiveEnclosure::IN_REFUSAL_PRIORITY.len()],
-            "IN_REFUSAL_PRIORITY ranks every enclosure exactly once: a zero is an enclosure a \
-             walk can enter but first_violation would never report, and a two is one rank \
-             claimed by two enclosures",
+            RecursiveContext::default()
+                .entering_if(E::Limit, false)
+                .first_violation,
+            None
         );
-    }
-
-    #[test]
-    fn first_violation_answers_the_earliest_ranked_enclosure_a_walk_entered() {
-        let ranks = RecursiveEnclosure::IN_REFUSAL_PRIORITY;
-        for (rank, what) in ranks.iter().copied().enumerate() {
-            assert_eq!(
-                RecursiveContext::default().entering(what).first_violation(),
-                Some(what),
-                "{what:?} is reachable on its own",
-            );
-            assert_eq!(
-                RecursiveContext::default()
-                    .entering_if(what, false)
-                    .first_violation(),
-                None,
-                "an enclosure the walk did not enter is no violation",
-            );
-            for later in ranks[rank + 1..].iter().copied() {
-                assert_eq!(
-                    RecursiveContext::default()
-                        .entering(later)
-                        .entering(what)
-                        .first_violation(),
-                    Some(what),
-                    "{what:?} outranks {later:?} whichever order the walk entered them, because \
-                     the answer is IN_REFUSAL_PRIORITY's order and never the walk's",
-                );
-            }
-        }
+        assert_eq!(
+            entered(&[E::ExceptRhs, E::OrderBy, E::Limit]),
+            Some(E::OrderBy)
+        );
+        assert_eq!(
+            entered(&[E::SubqueryExpr, E::NestedWithEntry]),
+            Some(E::NestedWithEntry)
+        );
     }
 }
