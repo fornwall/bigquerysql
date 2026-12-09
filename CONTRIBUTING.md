@@ -37,12 +37,18 @@ be rejected, and valid GoogleSQL the crate cannot yet analyze must fail with
 
 ## Evidence
 
-A change in what the crate accepts or rejects needs evidence of what BigQuery
-does. A BigQuery dry run, which is free, settles whether a statement is
-accepted and which error it reports; an error with an `at [line:column]`
-position comes from analysis, which this crate models. Include the query and
-BigQuery's result or exact error message in the pull request, and the date you
-observed it. GoogleSQL's behavior is not evidence where BigQuery differs.
+BigQuery itself is the reference, so a change in what the crate accepts or
+rejects needs evidence of what BigQuery does. A dry run, which is free, settles
+whether a statement is accepted and which error it reports; an error with an
+`at [line:column]` position comes from analysis, which this crate models.
+Include the query and BigQuery's result or exact error message in the pull
+request, and the date you observed it. GoogleSQL's behavior is not evidence
+where BigQuery differs.
+
+A dry run does not show the resolved tree. Compare trees with those of
+GoogleSQL's own analyzer, through
+[googlesql-frontend](https://github.com/fornwall/googlesql-frontend). When it is
+on `PATH`, `scripts/gate.sh --commit` runs the recorded comparisons too.
 
 Maintainers query BigQuery through `scripts/bq_oracle.py`, which caches every
 reply; its docstring explains its use. Either way, record each finding as an

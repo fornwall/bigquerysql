@@ -189,29 +189,12 @@ GoogleSQL can rewrite some constructs into simpler ones after analysis; this
 crate does not. `PIVOT`, `UNPIVOT` and similar constructs stay as their own
 resolved nodes for the consumer to lower.
 
-## How fidelity is checked
-
-BigQuery itself is the reference. Three kinds of evidence back the crate's
-behavior:
-
-- **GoogleSQL's test corpora.** The thousands of parser and analyzer cases
-  GoogleSQL ships are replayed against the crate, and the outcome of every
-  case is pinned. Where BigQuery behaves differently from GoogleSQL's recorded
-  output, BigQuery's behavior is the expectation. See
-  [compliance/README.md](https://github.com/fornwall/bigquerysql/blob/main/compliance/README.md).
-- **Live BigQuery.** Whether BigQuery accepts a statement, and the error it
-  reports when it does not, are checked with dry runs and recorded as offline
-  tests.
-- **GoogleSQL's own analyzer.** Resolved trees are compared with those it
-  produces, through
-  [googlesql-frontend](https://github.com/fornwall/googlesql-frontend).
-
 ## Known limitations
 
 - Some valid GoogleSQL is not supported yet and fails with
-  [`ErrorKind::Unsupported`].
-  The status files in the repository's `compliance/data/` list every corpus
-  case that fails and why.
+  [`ErrorKind::Unsupported`]. The crate is tested against GoogleSQL's own
+  parser and analyzer test cases; the status files in the repository's
+  `compliance/data/` list every case that fails and why.
 - Analysis does not evaluate anything that needs data, storage or a clock,
   such as time travel timestamps, table snapshots or option values computed at
   run time. The catalog supplies those through optional hooks; without them,
