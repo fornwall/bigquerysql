@@ -318,7 +318,7 @@ const DP_OPTIONS: &str = "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, 
 const DP_INPUT: &str = "FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])";
 
 #[track_caller]
-fn assert_dp_calls_reply(cases: &[(&str, &str)]) {
+fn assert_dp_call_outcomes(cases: &[(&str, &str)]) {
     let cases: Vec<(String, &str)> = cases
         .iter()
         .map(|(call, reply)| (format!("{DP_OPTIONS} {call} {DP_INPUT}"), *reply))
@@ -328,7 +328,7 @@ fn assert_dp_calls_reply(cases: &[(&str, &str)]) {
 
 #[test]
 fn dp_aggregates_bind_named_arguments_through_the_shared_binder() {
-    assert_dp_calls_reply(&[
+    assert_dp_call_outcomes(&[
         (
             "COUNT(uid, contribution_bounds_per_group => (0,1), uid)",
             "Call to function GoogleSQL:$differential_privacy_count must not specify positional \
@@ -398,7 +398,7 @@ fn dp_aggregates_bind_named_arguments_through_the_shared_binder() {
 
 #[test]
 fn dp_aggregates_bind_names_against_report_signatures() {
-    assert_dp_calls_reply(&[
+    assert_dp_call_outcomes(&[
         (
             "COUNT(uid, report_format => 'JSON', report_format => 'JSON')",
             "Duplicate named argument report_format found in call to function \
@@ -540,12 +540,12 @@ fn dp_count_lists_its_argument_as_the_second_template() {
         .iter()
         .map(|(call, reply)| (*call, reply.as_str()))
         .collect();
-    assert_dp_calls_reply(&cases);
+    assert_dp_call_outcomes(&cases);
 }
 
 #[test]
 fn a_dp_contribution_bound_must_be_a_literal_or_parameter() {
-    assert_dp_calls_reply(&[
+    assert_dp_call_outcomes(&[
         (
             "COUNT(uid, contribution_bounds_per_group => (0, uid))",
             "Argument 'contribution_bounds_per_group' to COUNT must be a literal or query \
@@ -573,7 +573,7 @@ fn a_dp_contribution_bound_must_be_a_literal_or_parameter() {
 fn dp_contribution_bounds_coerce_field_by_field() {
     let avg_bound_is_not_a_literal = "Argument 'contribution_bounds_per_group' to AVG must be \
                                       a literal or query parameter at [1:125]";
-    assert_dp_calls_reply(&[
+    assert_dp_call_outcomes(&[
         (
             "AVG(uid, contribution_bounds_per_group => (0,100))",
             ACCEPTED,
@@ -637,7 +637,7 @@ fn a_coerced_dp_bound_is_a_float64_pair_literal() {
 
 #[test]
 fn a_dp_aggregate_refuses_argument_modifiers_as_an_aggregate_operator() {
-    assert_dp_calls_reply(&[
+    assert_dp_call_outcomes(&[
         (
             "AVG(DISTINCT uid, contribution_bounds_per_group => (0, 1))",
             "Aggregate operator AVG does not support DISTINCT in arguments at [1:118]",
@@ -687,7 +687,7 @@ fn a_dp_aggregate_refuses_argument_modifiers_as_an_aggregate_operator() {
 
 #[test]
 fn dp_argument_values_resolve_before_their_names_are_bound() {
-    assert_dp_calls_reply(&[
+    assert_dp_call_outcomes(&[
         (
             "COUNT(uid, contribution_bounds_per_group => no_such, \
              contribution_bounds_per_group => (0,1))",
@@ -1447,7 +1447,7 @@ fn dp_option_refusals_follow_resolution_in_a_fixed_order() {
 }
 
 #[test]
-fn dp_option_refusals_rank_against_nesting_and_sampling() {
+fn dp_option_refusals_are_ordered_against_nesting_and_sampling() {
     super::assert_outcomes_against(
         &a_catalog_with_a_privacy_policy_view(),
         &[

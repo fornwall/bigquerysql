@@ -66,7 +66,7 @@ fn the_target_type_is_refused_before_the_name_is_read() {
 }
 
 #[test]
-fn a_clause_the_kind_cannot_carry_outranks_the_target_type() {
+fn a_clause_the_kind_cannot_carry_is_reported_before_the_target_type() {
     assert_outcomes(&[
         (
             "DROP INDEX i ON t",

@@ -47,13 +47,13 @@ fn catalog() -> SimpleCatalog {
 }
 
 #[track_caller]
-fn assert_replies(cases: &[(&str, &str)]) {
+fn assert_outcomes(cases: &[(&str, &str)]) {
     assert_outcomes_against(&catalog(), cases);
 }
 
 #[test]
 fn a_nested_statement_resolves_before_the_product_refusal() {
-    assert_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WHERE true) WHERE true",
             "Nested UPDATE not yet supported.",
@@ -136,7 +136,7 @@ fn a_nested_statement_resolves_before_the_product_refusal() {
 
 #[test]
 fn a_nested_scope_exposes_only_the_array_element() {
-    assert_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WHERE missing = 1) WHERE true",
             "Unrecognized name: missing at [1:67]",
@@ -170,7 +170,7 @@ fn a_nested_scope_exposes_only_the_array_element() {
 
 #[test]
 fn a_nested_target_must_be_an_array_and_not_an_element() {
-    assert_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE id WHERE true) WHERE true",
             "Update target id for nested DELETE must be of type ARRAY, but was INT64 at [1:57]",
@@ -200,7 +200,7 @@ fn a_nested_target_must_be_an_array_and_not_an_element() {
 
 #[test]
 fn a_nested_statement_body_error_precedes_the_product_refusal() {
-    assert_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WITH OFFSET off WHERE true) WHERE true",
             "DELETE does not support WITH OFFSET at [1:61]",
@@ -246,7 +246,7 @@ fn a_nested_statement_body_error_precedes_the_product_refusal() {
 
 #[test]
 fn nested_hints_and_returning_precede_body_resolution_errors() {
-    assert_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_audit_20260915 SET (DELETE arr @{foo=missing} WHERE missing) WHERE true",
             "Nested DELETE statement does not support hints at [1:63]",
@@ -280,7 +280,7 @@ fn nested_hints_and_returning_precede_body_resolution_errors() {
 
 #[test]
 fn nested_updates_retain_target_conflicts_and_statement_ordering() {
-    assert_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_dml_20260915 SET (DELETE arr WHERE true), arr = [2] WHERE true",
             "Update item arr cannot be assigned and also updated with a nested statement at [1:74]",
@@ -306,7 +306,7 @@ fn nested_updates_retain_target_conflicts_and_statement_ordering() {
 
 #[test]
 fn an_inner_update_skips_column_writability_but_keeps_json_assignment_types() {
-    assert_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE sq_scratch.codex_nested_json_20260915 SET (UPDATE arr AS a SET a.x = JSON '1' WHERE true) WHERE true",
             "Nested UPDATE not yet supported.",

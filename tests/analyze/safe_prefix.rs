@@ -317,7 +317,7 @@ fn a_two_part_builtin_aggregate_takes_an_over_clause() {
 }
 
 #[test]
-fn safe_is_refused_on_builtins_the_upstream_flag_allows() {
+fn safe_is_refused_on_builtins_bigquery_restricts() {
     assert_product_restrictions(&[
         (
             "SELECT SAFE.LENGTH(label) FROM t",

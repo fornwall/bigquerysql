@@ -2,7 +2,7 @@ use super::{ACCEPTED, assert_divergences, assert_outcomes, assert_product_restri
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type, analyze_with};
 
 #[test]
-fn tablesample_size_and_partition_rules_are_upstreams() {
+fn tablesample_size_and_partition_rules() {
     assert_outcomes(&[
         (
             "SELECT x FROM t TABLESAMPLE SYSTEM (1.5 ROWS)",
@@ -55,7 +55,7 @@ fn tablesample_takes_parameters_for_its_size_and_seed() {
 
 // The method answers first, then the units, then REPEATABLE, then WITH WEIGHT.
 #[test]
-fn bigquery_tablesample_restrictions_answer_in_order() {
+fn tablesample_restrictions_are_checked_in_order() {
     assert_product_restrictions(&[
         (
             "SELECT x FROM t TABLESAMPLE RESERVOIR (1 ROWS) WITH WEIGHT REPEATABLE(1)",

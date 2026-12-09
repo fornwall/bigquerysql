@@ -227,7 +227,7 @@ fn label_keys_and_values_are_short_lowercase_words() {
 }
 
 #[test]
-fn labels_answer_after_option_values_and_field_names_and_before_clustering() {
+fn labels_are_checked_after_option_values_and_field_names_and_before_clustering() {
     assert_outcomes(&[
         (
             "CREATE EXTERNAL TABLE zz_lpe (a INT64) OPTIONS(format='CSV', \
@@ -330,7 +330,7 @@ fn labels_answer_after_option_values_and_field_names_and_before_clustering() {
 }
 
 #[test]
-fn a_schema_s_short_table_expiration_answers_before_created_labels_and_after_altered_ones() {
+fn a_schemas_short_table_expiration_is_reported_before_created_labels_and_after_altered_ones() {
     assert_outcomes(&[
         (
             "CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)",

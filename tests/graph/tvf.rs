@@ -1001,7 +1001,7 @@ fn a_pipe_call_into_graph_expand_is_refused_once_its_graph_reference_has_resolve
 }
 
 #[test]
-fn a_pipe_call_into_graph_expand_outranks_the_graphs_own_shape() {
+fn a_pipe_call_into_graph_expand_is_refused_before_the_graphs_shape_is_checked() {
     let error = analyze(
         "SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g')",
         &graph_expand_multi_node_catalog(),

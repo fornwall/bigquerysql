@@ -36,7 +36,7 @@ fn a_set_operation_resolves_into_one_scan_with_an_item_per_branch() {
 }
 
 #[test]
-fn set_operation_rejections_match_upstream() {
+fn invalid_set_operations_are_rejected() {
     assert_outcomes(&[
         (
             "SELECT 1, 2 UNION ALL SELECT 1, 2, 3",
@@ -78,7 +78,7 @@ fn set_operation_rejections_match_upstream() {
 }
 
 #[test]
-fn by_name_set_operation_rejections_match_upstream() {
+fn invalid_by_name_set_operations_are_rejected() {
     assert_outcomes(&[
         (
             "SELECT 1 UNION ALL CORRESPONDING SELECT 2",

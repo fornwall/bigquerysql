@@ -115,7 +115,7 @@ fn identifiers_compare_folding_ascii_case_only() {
 }
 
 #[test]
-fn create_table_refuses_what_upstream_refuses() {
+fn invalid_table_definitions_are_rejected() {
     assert_outcomes(&[
         (
             "CREATE TABLE t1",
@@ -245,7 +245,7 @@ fn an_external_table_keeps_its_options_for_execution() {
 }
 
 #[test]
-fn an_external_table_refuses_what_upstream_refuses() {
+fn invalid_external_tables_are_rejected() {
     assert_outcomes(&[
         (
             "CREATE EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])",

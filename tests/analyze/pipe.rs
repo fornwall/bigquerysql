@@ -131,7 +131,7 @@ fn pipe_window_items_need_a_window_function_and_no_aggregate() {
 }
 
 #[test]
-fn pipe_aggregate_rejections_match_upstream() {
+fn invalid_pipe_aggregates_are_rejected() {
     assert_outcomes(&[
         (
             "FROM t |> AGGREGATE x GROUP BY label",
@@ -313,7 +313,7 @@ fn pipe_aggregate_with_anonymization_is_always_refused() {
 }
 
 #[test]
-fn pipe_drop_rename_and_set_refuse_the_names_upstream_refuses() {
+fn pipe_drop_rename_and_set_refuse_invalid_names() {
     assert_outcomes(&[
         (
             "FROM t |> DROP nope",

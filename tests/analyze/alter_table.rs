@@ -104,7 +104,7 @@ fn alter_table_option_names_and_collations() {
 }
 
 #[test]
-fn alter_table_column_actions_refuse_in_upstreams_words() {
+fn invalid_alter_table_column_actions_are_rejected() {
     assert_outcomes(&[
         (
             "ALTER TABLE KeyValue ADD COLUMN Key STRING",
@@ -1001,7 +1001,7 @@ fn unported_gate(object: &str, action: &str) -> String {
 }
 
 #[test]
-fn a_gate_bigquery_words_apart_from_upstream_is_unsupported() {
+fn alter_actions_with_unknown_bigquery_wording_are_unsupported() {
     assert_unsupported(&[
         "ALTER VIEW v REBUILD",
         "ALTER SCHEMA s ADD COLUMN c INT64",
@@ -1270,7 +1270,7 @@ fn a_view_constraint_action_finds_no_table() {
 }
 
 #[test]
-fn other_ddl_refusals_keep_upstreams_words() {
+fn other_invalid_alter_actions_are_rejected() {
     assert_outcomes(&[
         (
             "CREATE VIEW v AS SELECT 1",

@@ -157,7 +157,7 @@ fn a_collated_cluster_by_column_is_refused() {
 }
 
 #[test]
-fn shape_rules_answer_before_the_type_rule() {
+fn shape_rules_are_checked_before_the_type_rule() {
     assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e BYTES) \

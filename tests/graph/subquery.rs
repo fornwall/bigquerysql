@@ -149,7 +149,7 @@ fn inline_call_keeps_a_window_key_naming_a_capture_correlated() {
 }
 
 #[test]
-fn inline_call_preserves_upstream_frontier_errors() {
+fn an_inline_call_subquery_rejects_invalid_shapes() {
     assert_outcomes(&[
         (
             "GRAPH g CALL { RETURN 1 AS one } RETURN 1 AS result",

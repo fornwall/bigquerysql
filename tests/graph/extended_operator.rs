@@ -196,7 +196,7 @@ fn a_sample_operand_parameter_is_type_checked_rather_than_coerced() {
 }
 
 #[test]
-fn tablesample_partition_by_reaches_every_gate_upstream_applies() {
+fn tablesample_partition_by_is_checked_like_any_partition_by() {
     assert_outcomes(&[
         (
             "GRAPH g LET x = 1 TABLESAMPLE BERNOULLI (5 ROWS PARTITION BY x) RETURN x",
@@ -234,7 +234,7 @@ fn tablesample_partition_by_reaches_every_gate_upstream_applies() {
 }
 
 #[test]
-fn a_colliding_weight_name_is_reported_at_the_star_as_upstream_records() {
+fn a_colliding_weight_name_is_reported_at_the_star() {
     let error = analyze(
         "GRAPH g LET weight = 1 TABLESAMPLE BERNOULLI (5 PERCENT) WITH WEIGHT RETURN *",
         &catalog(),

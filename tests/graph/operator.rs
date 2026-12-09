@@ -112,7 +112,7 @@ fn return_ordering_and_page_suffixes_stack_inside_one_operator() {
 }
 
 #[test]
-fn filter_type_checking_uses_upstreams_where_clause_wording() {
+fn a_filter_condition_is_type_checked_with_where_clause_wording() {
     let error = analyze("GRAPH g FILTER 1 RETURN 1 AS x", &catalog())
         .expect_err("an INT64 predicate is not a filter");
     assert_eq!(

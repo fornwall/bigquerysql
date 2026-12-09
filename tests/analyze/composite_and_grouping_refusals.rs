@@ -310,7 +310,7 @@ fn select_distinct_and_group_by_admit_arrays_and_structs() {
 }
 
 #[test]
-fn the_composite_grouping_refusals_stand_in_the_measured_order() {
+fn composite_grouping_refusals_are_reported_in_order() {
     // both violations sit in one query block, so a rule priority picks the winner
     assert_outcomes(&[
         (
@@ -354,7 +354,7 @@ fn the_composite_grouping_refusals_stand_in_the_measured_order() {
 }
 
 #[test]
-fn the_innermost_query_blocks_violation_answers_whichever_rules_break() {
+fn the_innermost_query_blocks_violation_is_reported_whichever_rule_it_breaks() {
     // a TABLESAMPLE method is checked before every query rule
     assert_outcomes(&[
         (

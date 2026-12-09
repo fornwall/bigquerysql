@@ -311,7 +311,7 @@ fn an_aggregate_over_a_window_refuses_null_handling_after_resolution() {
 }
 
 #[test]
-fn a_window_clause_answers_before_the_null_handling_modifier() {
+fn a_window_clause_is_checked_before_the_null_handling_modifier() {
     assert_outcomes(&[
         (
             "SELECT SUM(x IGNORE NULLS) OVER (ORDER BY CAST(NULL AS JSON)) \
@@ -371,7 +371,7 @@ fn an_aggregate_null_handling_refusal_is_lower_case() {
 }
 
 #[test]
-fn aggregate_modifier_checks_keep_upstreams_order() {
+fn aggregate_modifiers_are_checked_in_a_fixed_order() {
     assert_outcomes(&[
         (
             "SELECT SUM(x IGNORE NULLS ORDER BY x) FROM (SELECT 1 AS x)",

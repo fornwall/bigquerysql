@@ -286,7 +286,7 @@ fn unnest_takes_exactly_one_unaliased_argument() {
 }
 
 #[test]
-fn array_scan_rejections_match_upstream() {
+fn invalid_array_scans_are_rejected() {
     assert_outcomes(&[
         (
             "SELECT 1 FROM UNNEST(5)",
@@ -663,7 +663,7 @@ fn a_lateral_operand_is_refused() {
 }
 
 #[test]
-fn group_rows_is_refused_with_upstreams_three_sentences() {
+fn group_rows_is_refused() {
     assert_outcomes(&[
         (
             "SELECT * FROM GROUP ROWS",

@@ -18,7 +18,7 @@ fn invalid_project(project: &str) -> String {
 }
 
 #[test]
-fn an_unknown_option_outranks_the_name_and_the_dataset_lookup() {
+fn an_unknown_option_is_reported_before_the_name_and_the_dataset_lookup() {
     assert_outcomes(&[
         (
             "CREATE CONNECTION zz_bare_conn OPTIONS(zz_not_an_option = 1)",
@@ -594,7 +594,7 @@ fn a_temp_external_schema_is_refused_after_the_option_map() {
 }
 
 #[test]
-fn each_statement_builds_the_node_upstream_names() {
+fn each_statement_builds_its_own_resolved_node() {
     assert_eq!(
         resolved("CREATE CONNECTION `us.c` OPTIONS(connection_type = 'CLOUD_RESOURCE')")
             .lines()
@@ -726,7 +726,7 @@ fn alter_schema_admits_its_own_option_set() {
 }
 
 #[test]
-fn alter_schema_option_refusals_rank_location_first() {
+fn alter_schema_reports_its_location_option_first() {
     // Then a repeated name, use_longest_match, replica_kms_key and the one-action rule.
     // At BigQuery, location even outranks the dataset lookup.
     assert_outcomes(&[

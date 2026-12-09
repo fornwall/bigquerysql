@@ -90,7 +90,7 @@ fn a_table_scan_carries_the_handle_the_catalog_returned() {
 }
 
 #[test]
-fn a_catalog_that_could_not_answer_says_so_in_its_own_words() {
+fn a_catalog_failure_is_reported_in_the_catalogs_own_words() {
     struct Unreachable;
     impl CatalogAnswers for Unreachable {
         fn unanswered(&self, path: &[&str]) -> CatalogError {

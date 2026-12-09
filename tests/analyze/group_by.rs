@@ -156,7 +156,7 @@ fn grouping_without_a_key_is_refused_at_the_call() {
 }
 
 #[test]
-fn a_grouping_call_refusal_outranks_the_missing_key() {
+fn a_grouping_call_refusal_is_reported_before_the_missing_key() {
     // these fire while the call resolves; the key check waits for the finished aggregation
     assert_outcomes(&[
         (
@@ -290,7 +290,7 @@ fn a_group_by_modifier_is_refused_at_the_query_group_by_item() {
 }
 
 #[test]
-fn the_aggregation_rejections_are_upstreams() {
+fn invalid_aggregations_are_rejected() {
     assert_outcomes(&[
         (
             "SELECT Key, Value FROM KeyValue GROUP BY Key",
@@ -686,7 +686,7 @@ fn a_select_alias_is_visible_inside_a_having_aggregate() {
 }
 
 #[test]
-fn the_aggregate_result_types_are_upstreams_registrations() {
+fn aggregate_result_types() {
     for (sql, want) in [
         ("SELECT SUM(Key) AS v FROM KeyValue", "INT64"),
         ("SELECT AVG(Key) AS v FROM KeyValue", "FLOAT64"),

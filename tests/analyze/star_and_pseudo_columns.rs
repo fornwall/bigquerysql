@@ -157,7 +157,7 @@ fn wide_star_modifiers_cover_columns_structs_and_value_table_fields() {
 }
 
 #[test]
-fn star_modifier_rejections_match_upstream() {
+fn invalid_star_modifiers_are_rejected() {
     assert_outcomes(&[
         (
             "SELECT * EXCEPT (nope) FROM KeyValue",

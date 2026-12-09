@@ -9,10 +9,9 @@ use bigquerysql::service::script::{
 use bigquerysql::types::type_is_assignable;
 use bigquerysql::{AnalyzeOptions, Type, analyze_type, ast, parse_script, parse_type};
 
-/// Pins `validate`'s reply to each script: `ACCEPTED`, or the BigQuery-style
-/// rendering of its refusal.
+/// Checks what `validate` makes of each script: `ACCEPTED`, or the error as BigQuery prints it.
 #[track_caller]
-fn assert_script_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
+fn assert_script_outcomes<S: AsRef<str>>(cases: &[(S, &str)]) {
     for (sql, reply) in cases {
         let sql = sql.as_ref();
         let script = parse_script(sql).expect("parses as a script");
@@ -66,7 +65,7 @@ fn a_session_name_can_be_replaced_only_by_a_new_top_level_declaration() {
 
 #[test]
 fn a_declaration_is_allowed_only_at_the_start_of_a_block_or_script() {
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         ("DECLARE x INT64; SELECT 1", ACCEPTED),
         ("BEGIN DECLARE x INT64; SELECT 1; END", ACCEPTED),
         (
@@ -118,7 +117,7 @@ fn a_declaration_is_allowed_only_at_the_start_of_a_block_or_script() {
 
 #[test]
 fn a_declaration_shadowing_one_still_in_scope_is_a_redeclaration() {
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         (
             "DECLARE x INT64; DECLARE x INT64; SELECT 1",
             "Variable 'x' redeclaration at [1:26]",
@@ -144,7 +143,7 @@ fn a_declaration_shadowing_one_still_in_scope_is_a_redeclaration() {
 
 #[test]
 fn a_procedure_body_declares_into_its_own_scope() {
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         (
             "DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe() \
              BEGIN DECLARE x INT64; SELECT 1; END",
@@ -338,7 +337,7 @@ fn a_value_is_assignable_to_a_type_it_widens_to_and_not_to_one_it_narrows_to() {
 
 #[test]
 fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         (
             "SET @p = 1",
             "Statement not supported: ParameterAssignment at [1:1]",
@@ -429,7 +428,7 @@ fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
 #[test]
 fn a_jump_without_a_label_needs_an_enclosing_loop() {
     #[rustfmt::skip]
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         ("LOOP BREAK; END LOOP", ACCEPTED),
         ("LOOP CASE WHEN TRUE THEN BREAK; END CASE; END LOOP", ACCEPTED),
         ("LOOP IF TRUE THEN BREAK; END IF; END LOOP", ACCEPTED),
@@ -462,7 +461,7 @@ fn a_jump_without_a_label_needs_an_enclosing_loop() {
 #[test]
 fn a_labelled_jump_names_a_construct_that_encloses_it() {
     #[rustfmt::skip]
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         ("lbl: LOOP BREAK lbl; END LOOP", ACCEPTED),
         ("lbl: LOOP CONTINUE lbl; END LOOP", ACCEPTED),
         ("lbl: LOOP BREAK LBL; END LOOP", ACCEPTED),
@@ -484,7 +483,7 @@ fn a_labelled_jump_names_a_construct_that_encloses_it() {
 
 #[test]
 fn a_label_may_not_repeat_one_that_encloses_it() {
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         ("a: LOOP END LOOP; a: LOOP END LOOP", ACCEPTED),
         ("a: BEGIN END; a: BEGIN END", ACCEPTED),
         (
@@ -512,7 +511,7 @@ fn the_fifty_first_nested_scripting_statement_is_refused() {
         ("CASE WHEN TRUE THEN", "END CASE;", 1001),
         ("REPEAT", "UNTIL TRUE END REPEAT;", 351),
     ] {
-        assert_script_replies(&[
+        assert_script_outcomes(&[
             (nested(open, close, 50, "SELECT 1;"), ACCEPTED),
             (
                 nested(open, close, 51, "SELECT 1;"),
@@ -547,7 +546,7 @@ fn only_a_scripting_statement_counts_towards_the_nesting_limit() {
             "Statement not supported: ParameterAssignment at [1:318]",
         ),
     ] {
-        assert_script_replies(&[(
+        assert_script_outcomes(&[(
             format!(
                 "DECLARE x INT64; {}",
                 nested("BEGIN", "END;", 50, statement)
@@ -559,7 +558,7 @@ fn only_a_scripting_statement_counts_towards_the_nesting_limit() {
 
 #[test]
 fn a_jump_counts_towards_the_nesting_limit() {
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         (
             format!(
                 "lbl: LOOP {} END LOOP;",
@@ -584,7 +583,7 @@ fn a_jump_counts_towards_the_nesting_limit() {
 #[test]
 fn the_nesting_limit_is_reached_before_a_declaration_is_checked() {
     // Nested FOR loops reuse their loop variable.
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         (
             nested("FOR r IN (SELECT 1 AS a) DO", "END FOR;", 50, "SELECT 1;"),
             "Variable 'r' redeclaration at [1:33]",
@@ -604,7 +603,7 @@ fn a_procedure_body_block_is_not_a_nesting_level_of_its_own() {
         (50, "SELECT 1;", &format!("{TOO_DEEP} at [1:356]")),
     ] {
         let procedure = format!("CREATE PROCEDURE sq_scratch.zz_nope() BEGIN {body} END;");
-        assert_script_replies(&[(
+        assert_script_outcomes(&[(
             format!(
                 "DECLARE x INT64; {}",
                 nested("BEGIN", "END;", blocks, &procedure)
@@ -617,7 +616,7 @@ fn a_procedure_body_block_is_not_a_nesting_level_of_its_own() {
 #[test]
 fn a_request_may_not_mix_named_and_positional_parameters() {
     #[rustfmt::skip]
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         ("SELECT 1 AS a; SELECT @b", ACCEPTED),
         ("SELECT 1 AS a; SELECT ?", ACCEPTED),
         ("SELECT ?, @b", "Cannot mix named and positional parameters in scripts at [1:1]"),
@@ -633,9 +632,9 @@ fn a_request_may_not_mix_named_and_positional_parameters() {
 }
 
 #[test]
-fn script_rules_answer_declarations_then_re_raises_then_parameters_then_jumps() {
+fn script_rules_check_declarations_then_re_raises_then_parameters_then_jumps() {
     let re_raise = "Cannot re-raise an existing exception outside of an exception handler";
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         (
             "SET @p = 1; DECLARE x INT64",
             &format!("{MISPLACED_DECLARATION} at [1:13]"),
@@ -680,7 +679,7 @@ fn script_rules_answer_declarations_then_re_raises_then_parameters_then_jumps() 
 
 #[test]
 fn a_procedure_body_leaves_its_jumps_and_re_raises_to_the_statement() {
-    assert_script_replies(&[
+    assert_script_outcomes(&[
         (
             "LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BREAK; END; END LOOP",
             ACCEPTED,

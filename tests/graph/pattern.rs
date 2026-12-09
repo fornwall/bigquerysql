@@ -93,7 +93,7 @@ fn catalog_lookup_precedes_pattern_validation() {
 }
 
 #[test]
-fn pattern_validation_keeps_upstreams_messages() {
+fn invalid_path_patterns_are_rejected() {
     assert_outcomes(&[
         (
             "GRAPH g MATCH ((a)){1, 3} RETURN 1 AS x",

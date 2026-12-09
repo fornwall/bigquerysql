@@ -763,7 +763,7 @@ fn literal_null_is_refused_in_range_slots() {
 }
 
 #[test]
-fn literal_null_outranks_arity_and_slots_vary_by_function() {
+fn a_literal_null_is_reported_before_arity_and_slots_vary_by_function() {
     assert_outcomes(&[
         (
             "SELECT RANGE_START(NULL, NULL)".to_string(),

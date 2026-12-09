@@ -3,7 +3,7 @@ use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, resolved as r};
 
 #[test]
-fn each_function_declaration_gate_answers_at_its_position() {
+fn each_function_declaration_error_is_reported_at_its_position() {
     assert_outcomes(&[
         (
             "CREATE FUNCTION sq_scratch.f(x INT64)",
@@ -903,7 +903,7 @@ fn a_spark_procedure_runs_one_body_or_main_file_and_needs_a_connection() {
 }
 
 #[test]
-fn a_deferred_procedure_option_check_answers_as_analysis_does() {
+fn a_deferred_procedure_option_check_reports_what_analysis_does() {
     let options = AnalyzeOptions::default().with_deferred_procedure_options(true);
     for sql in [
         procedure("OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'"),

@@ -204,7 +204,7 @@ fn a_snapshot_must_be_constant_and_the_refusal_names_the_source() {
 }
 
 #[test]
-fn a_snapshot_constness_refusal_outranks_other_rules() {
+fn a_snapshot_constness_refusal_is_reported_before_other_rules() {
     // Only a rejection raised inside the snapshot expression outranks it.
     assert_outcomes(&[
         (
@@ -363,7 +363,7 @@ fn a_snapshot_type_lacking_a_timestamp_cast_is_unpositioned() {
 }
 
 #[test]
-fn a_snapshots_missing_cast_outranks_other_rules() {
+fn a_snapshots_missing_cast_is_reported_before_other_rules() {
     // Only the constness refusal and a rejection inside the snapshot expression outrank it.
     assert_outcomes(&[
         (
@@ -479,7 +479,7 @@ fn a_null_snapshot_is_refused_before_other_rules() {
 }
 
 #[test]
-fn a_snapshots_positioned_type_rule_answers_last() {
+fn a_snapshots_positioned_type_error_is_reported_last() {
     // Unlike the cast and NULL rules, the type rule is read at the source scan: it outranks only
     // the partition WHERE.
     assert_outcomes(&[
@@ -523,7 +523,7 @@ fn a_snapshots_positioned_type_rule_answers_last() {
 }
 
 #[test]
-fn a_snapshot_left_unevaluated_answers_the_next_rule() {
+fn a_snapshot_left_unevaluated_defers_to_the_next_rule() {
     // BigQuery evaluates the snapshot before it reads its cast, NULL and type; evaluating is the
     // catalog's `read_table_snapshot`, which the fixture catalog does not answer. BigQuery's
     // evaluation failures also carry the `; failed to evaluate 'FOR SYSTEM_TIME AS OF'

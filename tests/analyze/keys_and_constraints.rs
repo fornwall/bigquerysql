@@ -138,7 +138,7 @@ fn enforced_keys_are_refused() {
 }
 
 #[test]
-fn an_unenforced_keys_options_answer_in_written_order() {
+fn an_unenforced_keys_options_are_checked_in_written_order() {
     assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY (a) NOT ENFORCED) OPTIONS(description = 'x', \
@@ -903,7 +903,7 @@ fn simple_table_refuses_a_primary_key_naming_a_column_twice() {
 }
 
 #[test]
-fn a_partitioning_column_answers_before_a_match_mode() {
+fn a_partitioning_column_is_checked_before_a_match_mode() {
     assert!(
         rejected(
             "CREATE TABLE t1 (a INT64, b STRING, PRIMARY KEY (A) NOT ENFORCED, FOREIGN KEY (a, \

@@ -39,7 +39,7 @@ fn a_correlated_subquery_lists_the_columns_it_reads_from_outside() {
 }
 
 #[test]
-fn subquery_rejections_match_upstream() {
+fn invalid_subqueries_are_rejected() {
     assert_outcomes(&[
         (
             "SELECT (SELECT Key, Value FROM KeyValue)",
@@ -317,7 +317,7 @@ fn a_literal_does_not_vote_on_the_candidate_supertype() {
 }
 
 #[test]
-fn a_third_operand_with_no_supertype_outranks_the_literal_coercion_failure() {
+fn a_third_operand_with_no_supertype_is_reported_before_the_literal_coercion_failure() {
     assert_outcomes(&[
         (
             "SELECT ['a', true, DATE '2020-01-01']",

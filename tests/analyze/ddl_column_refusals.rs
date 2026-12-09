@@ -76,7 +76,7 @@ fn the_max_type_parameter_is_refused_on_a_ddl_field() {
 }
 
 #[test]
-fn the_last_offending_field_answers_whichever_rule_it_breaks() {
+fn the_last_offending_field_is_reported_whichever_rule_it_breaks() {
     assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.r2 (a STRING(MAX), b ARRAY<INT64> NOT NULL)",
@@ -156,7 +156,7 @@ fn the_last_offending_field_answers_whichever_rule_it_breaks() {
 }
 
 #[test]
-fn one_field_ranks_not_null_then_max_then_options_then_collate() {
+fn one_field_checks_not_null_then_max_then_options_then_collate() {
     // A repeated option name sits at the OPTIONS rank.
     assert_outcomes(&[
         (
@@ -243,7 +243,7 @@ fn a_field_is_judged_before_its_subfields() {
 }
 
 #[test]
-fn a_default_collate_outranks_the_field_scan() {
+fn a_default_collate_is_reported_before_the_field_checks() {
     // A table's DEFAULT COLLATE answers after CLUSTER BY's and PARTITION BY's shapes and key
     // enforcement; a collation BigQuery supports leaves the scan to answer.
     assert_outcomes(&[
@@ -308,7 +308,7 @@ fn a_default_collate_outranks_the_field_scan() {
 }
 
 #[test]
-fn table_options_and_cluster_by_shapes_precede_the_field_scan() {
+fn table_options_and_cluster_by_shapes_are_checked_before_the_fields() {
     // They win from any column position, while an illegal field name answers after the scan.
     assert_outcomes(&[
         (
@@ -346,7 +346,7 @@ fn table_options_and_cluster_by_shapes_precede_the_field_scan() {
 }
 
 #[test]
-fn a_collate_call_in_a_ctas_body_answers_after_the_field_scan() {
+fn a_collate_call_in_a_ctas_body_is_reported_after_the_field_checks() {
     assert_outcomes(&[(
         "CREATE TABLE sq_scratch.zz_rev_i1 (a STRING(MAX), b STRING) \
          AS SELECT 'x' AS a, COLLATE('y','binary') AS b",
@@ -355,7 +355,7 @@ fn a_collate_call_in_a_ctas_body_answers_after_the_field_scan() {
 }
 
 #[test]
-fn a_default_collate_trails_table_options_and_sampling() {
+fn a_default_collate_is_reported_after_table_options_and_sampling() {
     // BigQuery answers a CREATE TABLE's DEFAULT COLLATE ahead of the table OPTIONS name check,
     // the partition-only options and the sampling method.
     const COLLATION: &str = "Collation 'binary' is unsupported.";

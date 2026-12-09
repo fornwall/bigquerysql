@@ -1,7 +1,7 @@
 use crate::support::{assert_bigquery_parse_errors, assert_parse_errors, assert_parses};
 
 #[test]
-fn bracket_identifier_hints_follow_the_service_position_only() {
+fn bracket_identifier_hints_follow_the_bigquery_position_only() {
     assert_bigquery_parse_errors(
         &[
             (

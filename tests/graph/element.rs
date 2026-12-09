@@ -733,7 +733,7 @@ fn a_search_prefix_path_count_is_refused_at_the_count() {
 }
 
 #[test]
-fn selective_prefix_errors_keep_upstreams_words_and_positions() {
+fn invalid_selective_prefixes_are_rejected() {
     for (sql, expected) in [
         (
             "GRAPH g MATCH CHEAPEST 2 (a:Person)-[e:Knows]->(b:Person) RETURN 1 AS x",

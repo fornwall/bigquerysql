@@ -511,7 +511,7 @@ fn an_aggregate_order_by_range_checks_an_ordinal_first() {
 }
 
 #[test]
-fn an_aggregate_order_by_answers_pass_by_pass() {
+fn an_aggregate_order_by_is_checked_pass_by_pass() {
     // whole-clause rules, then literals and ranges, then an index, then DISTINCT, then COLLATE and
     // orderability per item
     assert_outcomes(&[

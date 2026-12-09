@@ -114,7 +114,7 @@ fn statements_that_store_or_read_no_view_never_read_its_body() {
 }
 
 #[test]
-fn a_stored_body_analyzed_as_read_answers_what_its_creation_deferred() {
+fn a_stored_body_read_back_reports_what_its_creation_deferred() {
     let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
     assert_outcomes_with(
         &StubCatalog(RefusingView::default()),

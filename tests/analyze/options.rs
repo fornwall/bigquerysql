@@ -205,7 +205,7 @@ fn every_options_site_validates_the_name_and_the_value_type() {
 }
 
 #[test]
-fn an_object_type_answers_options_declared_for_its_neighbours() {
+fn an_object_type_rejects_options_declared_for_other_object_types() {
     let catalog = SimpleCatalog::new()
         .with_table(SimpleTable::new(
             "lcc_data",
@@ -638,7 +638,7 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
 }
 
 #[test]
-fn table_option_rules_answer_in_one_left_to_right_scan() {
+fn table_options_are_checked_in_one_left_to_right_scan() {
     assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', \
@@ -754,7 +754,7 @@ fn iceberg_format_options_are_refused_by_name() {
 }
 
 #[test]
-fn other_table_option_rules_outrank_the_iceberg_format_refusal() {
+fn other_table_option_errors_are_reported_before_the_iceberg_format_refusal() {
     // Each pair holds in both written orders.
     assert_outcomes(&[
         (

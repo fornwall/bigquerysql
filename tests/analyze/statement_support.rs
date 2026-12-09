@@ -281,6 +281,6 @@ fn create_live_table_is_an_analysis_error() {
 }
 
 #[test]
-fn call_answers_the_catalogs_missing_procedure() {
+fn call_reports_a_missing_procedure() {
     assert_outcomes(&[("CALL p(1)", "Procedure is not found: p at [1:6]")]);
 }

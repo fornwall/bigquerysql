@@ -30,7 +30,7 @@ const THRESHOLD: &str = "SELECT WITH AGGREGATION_THRESHOLD must query at least o
     privacy policy or specify threshold and privacy_unit_column options.";
 
 #[test]
-fn an_inner_query_blocks_violation_answers_before_its_readers() {
+fn an_inner_query_blocks_violation_is_reported_before_its_readers() {
     assert_outcomes(&[
         (
             "SELECT 1 AS o FROM (SELECT SAFE.MD5('a') AS a), (SELECT SAFE.SUM(y) AS b FROM \
@@ -76,7 +76,7 @@ fn an_inner_query_blocks_violation_answers_before_its_readers() {
 }
 
 #[test]
-fn a_query_block_answers_its_clauses_in_the_order_it_computes_them() {
+fn a_query_block_checks_its_clauses_in_the_order_it_computes_them() {
     assert_outcomes(&[
         (
             "SELECT SAFE.SUM(y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) WHERE \
@@ -178,7 +178,7 @@ fn a_set_operation_checks_its_column_types_after_reading_its_inputs() {
 }
 
 #[test]
-fn a_call_answers_safe_and_collation_before_its_arguments_and_the_rest_after() {
+fn a_call_reports_safe_and_collation_before_its_arguments_and_the_rest_after() {
     assert_outcomes(&[
         (
             "SELECT ARRAY_INCLUDES([SAFE.MD5('a')], b'a') AS a FROM (SELECT [1] AS x, 1 AS y, \
@@ -267,7 +267,7 @@ fn a_call_answers_safe_and_collation_before_its_arguments_and_the_rest_after() {
 }
 
 #[test]
-fn a_window_answers_its_partitioning_before_its_functions_and_each_function_in_turn() {
+fn a_window_checks_its_partitioning_before_its_functions_and_each_function_in_turn() {
     assert_outcomes(&[
         (
             "SELECT SAFE.SUM(y) OVER (PARTITION BY x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS \
@@ -361,7 +361,7 @@ fn a_window_answers_its_partitioning_before_its_functions_and_each_function_in_t
 }
 
 #[test]
-fn a_multi_level_aggregates_shape_answers_after_the_aggregates_of_its_scan() {
+fn a_multi_level_aggregates_shape_is_checked_after_the_aggregates_of_its_scan() {
     assert_outcomes(&[
         (
             "SELECT SUM(SUM(y) GROUP BY y HAVING SUM(y) > 0) AS a, SUM(SUM(y) GROUP BY y HAVING \
@@ -398,7 +398,7 @@ fn a_multi_level_aggregates_shape_answers_after_the_aggregates_of_its_scan() {
 }
 
 #[test]
-fn rewrite_is_first_and_aggregate_only_refusals_answer_after_every_query_block() {
+fn rewrite_is_first_and_aggregate_only_refusals_are_reported_after_every_query_block() {
     // in that order: multi-level rewrites, the IS_FIRST count, the ST_NEAREST_NEIGHBORS
     // arguments, aggregate-only functions
     assert_outcomes(&[
@@ -489,7 +489,7 @@ fn rewrite_is_first_and_aggregate_only_refusals_answer_after_every_query_block()
 }
 
 #[test]
-fn privacy_grouping_sets_and_view_options_answer_before_the_query_rules() {
+fn privacy_grouping_sets_and_view_options_are_checked_before_the_query_rules() {
     assert_outcomes(&[
         (
             "SELECT [1] AS x FROM (SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT \

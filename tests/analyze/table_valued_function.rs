@@ -539,7 +539,7 @@ fn removing_a_required_or_defaulted_slot_invalidates_the_tree() {
 // Upstream's sentences; BigQuery words GAP_FILL's relation slot the same way, `('table')`
 // included.
 #[test]
-fn an_argument_of_the_wrong_kind_answers_the_slots_kind_sentence() {
+fn an_argument_of_the_wrong_kind_reports_the_expected_kind() {
     assert_outcomes(&[
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(KeyValue)",
@@ -998,7 +998,7 @@ fn named_arguments_bind_in_signature_order() {
 
 // BigQuery positions a named slot's kind sentence at the value, as here.
 #[test]
-fn a_named_non_scalar_slot_answers_its_kind_sentence_at_the_value() {
+fn a_named_non_scalar_argument_reports_its_kind_at_the_value() {
     assert_outcomes(&[
         (
             "SELECT out FROM takes_a_model(TABLE KeyValue, model_arg => 1)",
@@ -1274,7 +1274,7 @@ fn nested_relation_arguments_are_bounded_by_the_parsers_depth_guard() {
 }
 
 #[test]
-fn a_forwarding_tvf_answers_the_schema_of_each_relation_it_is_called_with() {
+fn a_forwarding_tvf_returns_the_schema_of_each_relation_it_is_called_with() {
     for (sql, schema) in [
         (
             "SELECT * FROM forward_input(TABLE KeyValue)",

@@ -99,7 +99,7 @@ fn or_replace_is_refused_only_on_a_search_index() {
 }
 
 #[test]
-fn a_missing_on_clause_outranks_every_other_index_rule() {
+fn a_missing_on_clause_is_reported_before_every_other_index_rule() {
     assert_outcomes(&[
         (
             "DROP SEARCH INDEX a.b.i",
@@ -235,7 +235,7 @@ fn an_alter_index_over_an_existing_table_resolves() {
 }
 
 #[test]
-fn index_rules_over_unmeasured_domains_are_not_applied() {
+fn index_option_values_are_not_validated() {
     // BigQuery refuses each statement below. Its accepted analyzer and index_type values are
     // measured only in part, and the repeated-option refusal is not ordered against the catalog:
     // `'NOT_AN_ANALYZER' is not a valid value; failed to set 'analyzer' in SEARCH INDEX OPTIONS`,

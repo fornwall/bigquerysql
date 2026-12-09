@@ -453,7 +453,7 @@ fn option_lists_read_names_duplicates_and_values_in_order() {
 }
 
 #[test]
-fn a_column_option_name_or_annotation_outranks_its_value() {
+fn a_column_option_name_or_annotation_is_checked_before_its_value() {
     assert_outcomes(&[
         (
             "CREATE TABLE opt_field (a STRING OPTIONS(friendly_name = GENERATE_UUID()))",
@@ -1046,7 +1046,7 @@ fn no_query_rule_reaches_an_option_value() {
 }
 
 #[test]
-fn a_query_rule_still_answers_beside_an_option_value_it_skips() {
+fn a_query_rule_still_applies_beside_an_option_value_it_skips() {
     assert_outcomes(&[
         (
             "CREATE TABLE opt_value OPTIONS(description = \
@@ -1072,7 +1072,7 @@ fn a_query_rule_still_answers_beside_an_option_value_it_skips() {
 }
 
 #[test]
-fn added_column_options_answer_in_written_order() {
+fn added_column_options_are_checked_in_written_order() {
     const KEYSET: &str =
         "ADD COLUMN zq_c STRING OPTIONS(description = TO_HEX(KEYS.NEW_KEYSET('AEAD_AES_GCM_256')))";
     const KEYSET_REFUSED: &str = "Found unsupported function call 'KEYS.NEW_KEYSET'; failed to \

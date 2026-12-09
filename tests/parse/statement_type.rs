@@ -126,7 +126,7 @@ fn a_materialized_view_is_granted_on_under_the_type_a_view_answers() {
 }
 
 #[test]
-fn a_grant_on_an_object_kind_the_service_refuses_has_no_statement_type() {
+fn a_grant_on_an_object_kind_bigquery_refuses_has_no_statement_type() {
     assert_real_bigquery_names_no_statement_type(&[
         (
             "GRANT `roles/bigquery.dataViewer` ON EXTERNAL TABLE ds.t TO 'user:a@b.c'",
@@ -177,7 +177,7 @@ fn a_procedural_construct_has_no_statement_type_of_its_own() {
 }
 
 #[test]
-fn a_statement_the_service_refuses_outright_has_no_statement_type() {
+fn a_statement_bigquery_refuses_outright_has_no_statement_type() {
     assert_real_bigquery_names_no_statement_type(&[
         (
             "CREATE AI INDEX i ON ds.t (a)",

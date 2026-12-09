@@ -362,7 +362,7 @@ fn an_array_of_structs_supertypes_field_by_field() {
 }
 
 #[test]
-fn in_unnest_rejections_match_upstream() {
+fn invalid_in_unnest_expressions_are_rejected() {
     assert_outcomes(&[
         (
             "SELECT 1 IN UNNEST('x')",

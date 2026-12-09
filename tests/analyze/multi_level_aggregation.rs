@@ -358,7 +358,7 @@ fn catalog_calling(create: &str) -> bigquerysql::SimpleCatalog {
 }
 
 #[test]
-fn body_traversal_answers_the_query_rules_a_creation_defers() {
+fn a_function_call_reports_the_query_rules_its_creation_deferred() {
     // dry runs against bigquerytest-503519, 2026-12-08, of `CREATE TEMP FUNCTION f() AS (..);
     // SELECT f()`: BigQuery accepts each body at its creation, `..; SELECT 1` included, and
     // answers its rule at the call, in the order it reads the call's statement

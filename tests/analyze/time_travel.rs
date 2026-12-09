@@ -321,7 +321,7 @@ fn snapshot_evaluation_refuses_disallowed_calls_in_any_branch() {
 // Only calls BigQuery is known to evaluate or refuse are answered, and a known refusal anywhere
 // in the expression outranks an unknown call.
 #[test]
-fn an_unmeasured_snapshot_call_is_unsupported() {
+fn an_unevaluable_snapshot_time_is_unsupported() {
     assert_unsupported(&[
         "SELECT * FROM t FOR SYSTEM_TIME AS OF DATETIME_ADD(DATETIME '2024-01-01 00:00:00', INTERVAL 1 DAY)",
         "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP_SECONDS(ABS(1))",

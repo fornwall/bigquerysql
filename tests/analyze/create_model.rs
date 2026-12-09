@@ -1,7 +1,7 @@
 use super::{assert_divergences, assert_outcomes, assert_unsupported, rejected, resolved};
 
 #[test]
-fn create_model_refuses_upstreams_clause_combinations() {
+fn create_model_refuses_invalid_clause_combinations() {
     assert_outcomes(&[
         (
             "CREATE MODEL m REMOTE OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))",

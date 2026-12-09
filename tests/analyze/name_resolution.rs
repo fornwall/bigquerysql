@@ -117,7 +117,7 @@ fn a_not_found_name_suggests_a_close_one() {
 }
 
 #[test]
-fn a_range_variable_outranks_a_column_of_the_same_name() {
+fn a_range_variable_shadows_a_column_of_the_same_name() {
     assert_outcomes(&[(
         "SELECT st.a FROM nested st",
         "Name a not found inside st at [1:11]",

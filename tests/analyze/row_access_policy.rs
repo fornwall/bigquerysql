@@ -24,7 +24,7 @@ fn predicate_str(sql: &str, catalog: &dyn Catalog, options: &AnalyzeOptions) -> 
 }
 
 #[test]
-fn malformed_row_access_policies_raise_upstreams_gates() {
+fn malformed_row_access_policies_are_rejected() {
     assert_outcomes(&[
         (
             "CREATE ROW POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)",
