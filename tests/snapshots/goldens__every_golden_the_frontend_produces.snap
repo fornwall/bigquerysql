@@ -18785,6 +18785,15 @@ CreateModelStmt
         b#2 := Literal(Int64(2)) [INT64]
         SingleRowScan
 
+== analyze::create_model::a_temporary_model_may_not_be_qualified :: CREATE TEMP MODEL sq_scratch.m OPTIONS(model_type='linear_reg') AS SELECT nope
+ERROR: Temporary models may not be qualified [at 1:19]
+
+== analyze::create_model::a_temporary_model_needs_a_script_or_session :: CREATE TEMP MODEL m OPTIONS(model_type='linear_reg') AS SELECT nope
+ERROR: Use of CREATE TEMPORARY MODEL requires a script or session
+
+== analyze::create_model::a_model_name_of_empty_pieces_is_invalid :: CREATE MODEL `..` OPTIONS(model_type='linear_reg') AS SELECT 1 AS label
+ERROR: Invalid model name ".." [at 1:14]
+
 == analyze::create_table::create_table_resolves_its_column_definitions :: CREATE TABLE t1 (a INT64, b STRING)
 CreateTableStmt
   name_path: t1

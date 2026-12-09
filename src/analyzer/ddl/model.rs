@@ -8,7 +8,12 @@ use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::model;
 use crate::product::tables_before_analysis::{ReadingStatement, TablesLookedUpFirst};
+use crate::product::temporary_table::{
+    CREATE_TEMPORARY_MODEL_NEEDS_A_SCRIPT_OR_SESSION, TEMPORARY_MODELS_MAY_NOT_BE_QUALIFIED,
+    names_its_temporary_table, names_nothing,
+};
 use crate::resolved as r;
+use crate::service::session::TemporaryTableHolder;
 
 const MODEL_OBJECT_TYPE: &str = "MODEL";
 
@@ -20,6 +25,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateModelStatement,
     ) -> Result<r::Statement> {
+        self.refuse_created_model_name(stmt)?;
         refuse_repeated_alias(stmt)?;
         if model::writes_no_training_option(stmt) {
             if model::transform_calls_a_function_or_repeats_a_name(stmt) {
@@ -121,6 +127,34 @@ impl Analyzer<'_> {
             is_remote: stmt.is_remote,
             connection,
         }))
+    }
+
+    /// Refuses the model's name before anything else the statement writes, as BigQuery does: a
+    /// name of empty pieces, a qualified temporary model, and a temporary model outside a script
+    /// or session.
+    fn refuse_created_model_name(&self, stmt: &ast::CreateModelStatement) -> Result<()> {
+        if names_nothing(&stmt.name) {
+            return Err(Error::invalid_clause(
+                Some(stmt.name.span),
+                format!("Invalid model name \"{}\"", stmt.name.written_path()),
+            ));
+        }
+        if stmt.scope != ast::CreateScope::Temporary {
+            return Ok(());
+        }
+        if !names_its_temporary_table(&stmt.name) {
+            return Err(Error::invalid_clause(
+                Some(stmt.name.span),
+                TEMPORARY_MODELS_MAY_NOT_BE_QUALIFIED,
+            ));
+        }
+        match self.analyze_options.temporary_table_holder() {
+            TemporaryTableHolder::ScriptOrSession => Ok(()),
+            TemporaryTableHolder::NoneForALoneStatement => Err(Error::product_restriction(
+                None,
+                CREATE_TEMPORARY_MODEL_NEEDS_A_SCRIPT_OR_SESSION,
+            )),
+        }
     }
 
     fn resolve_model_columns(
