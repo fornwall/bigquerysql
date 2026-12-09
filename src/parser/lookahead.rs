@@ -12,10 +12,17 @@ const TABLE_CLAUSE_CONTINUES: [KeywordId; 5] = [
     kw!("limit"),
 ];
 
+/// How GoogleSQL's lexer reads a `TABLE` behind one or more `(`, which depends on the token
+/// before the parentheses: as opening a `TABLE name` query, or as a plain word no query
+/// starts with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ParenLookback {
+    /// `TABLE` opens a query.
     OpensQuery,
+    /// The tokens after `TABLE` decide.
     Lookahead,
+    /// `TABLE` directly after a single `(` is a plain word; behind more, the tokens after
+    /// it decide.
     ForcesPlain,
 }
 
@@ -51,6 +58,9 @@ impl Parser<'_> {
         i
     }
 
+    /// Decides what the stack of `(` at `offset` opens, innermost first: `seed` judges the
+    /// offset past the last `(`, and `step` revises the decision at each enclosing level,
+    /// given the offset after that level's `)`, until it breaks or the levels run out.
     pub(super) fn resolve_nested_parens<T>(
         &self,
         offset: usize,
@@ -62,7 +72,7 @@ impl Parser<'_> {
             "resolve_nested_parens starts on a `(`"
         );
         let depth = self.leading_lparens_at(offset);
-        let mut verdict = seed(offset + depth);
+        let mut decision = seed(offset + depth);
 
         let mut i = offset + depth;
         let mut nesting = depth;
@@ -71,17 +81,17 @@ impl Parser<'_> {
                 match self.peek_kind(i) {
                     Some(TokenKind::LParen) => nesting += 1,
                     Some(TokenKind::RParen) => nesting -= 1,
-                    None | Some(TokenKind::Eof) => return verdict,
+                    None | Some(TokenKind::Eof) => return decision,
                     _ => {}
                 }
                 i += 1;
             }
-            match step(verdict, i) {
-                ControlFlow::Continue(next) => verdict = next,
+            match step(decision, i) {
+                ControlFlow::Continue(next) => decision = next,
                 ControlFlow::Break(last) => return last,
             }
         }
-        verdict
+        decision
     }
 
     pub(super) fn paren_opens_query(&self, offset: usize) -> bool {
@@ -153,6 +163,8 @@ impl Parser<'_> {
         }
     }
 
+    /// The number of `(` before a `TABLE` at the cursor that GoogleSQL's lexer reads as a
+    /// plain word, which no query can start with.
     pub(super) fn plain_table_behind_parens(&self, lookback: ParenLookback) -> Option<usize> {
         let parens = self.leading_lparens_at(0);
         if parens == 0 || !self.peek_keyword(parens, kw!("table")) {

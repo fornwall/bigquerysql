@@ -16,8 +16,12 @@ pub(super) struct Parser<'a> {
     depth: usize,
     stack: crate::stack::StackRoom,
     positional_param_count: u32,
+    /// The kind of input, such as `statement`, which messages name as in `end of statement`.
     pub(super) mode: &'static str,
+    /// The token at which a statement starts without GoogleSQL's lexer knowing it.
     pub(super) unlookbacked_stmt_head: Option<usize>,
+    /// Where a `WITH DEPTH` modifier ended without the parser overriding GoogleSQL's
+    /// lookback after it, and whether a `TABLE` behind one `(` there is a plain word.
     pub(super) unmarked_depth_modifier: Option<UnmarkedDepthModifier>,
 }
 

@@ -4,6 +4,8 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::{KeywordId, kw};
 use crate::lexer::token::TokenKind;
 
+/// Whether GoogleSQL's lexer knows where the first statement of a statement list starts:
+/// it does not at the start of a procedure's `BEGIN` body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HeadLookback {
     Installed,
@@ -148,6 +150,8 @@ impl Parser<'_> {
         self.parse_statement()
     }
 
+    /// Whether GoogleSQL's lexer knows that a statement starts at token `at`, which decides,
+    /// for example, whether `TABLE` there can open a query.
     pub(super) fn valid_previous_token_to_sql_statement(&self, at: usize) -> bool {
         self.unlookbacked_stmt_head != Some(at)
     }

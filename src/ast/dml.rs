@@ -59,7 +59,7 @@ node! {
         ?with_offset: WithOffset, ?using: DeleteUsingClause, ?where_expr: Expr,
         ?assert_rows_modified: AssertRowsModified, ?returning: ReturningClause,
     },
-    /// `USING table, ...` of a `DELETE`, which BigQuery parses and refuses.
+    /// `USING table, ...` of a `DELETE`, which BigQuery parses but rejects.
     DeleteUsingClause { !table: TableExpr },
     /// `UPDATE target [[AS] alias] SET item, ... [FROM ...] WHERE condition`.
     UpdateStatement {

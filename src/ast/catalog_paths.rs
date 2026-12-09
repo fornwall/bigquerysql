@@ -83,9 +83,9 @@ impl Expr {
     }
 }
 
-/// A preorder walk over the nodes whose object paths the service looks up
-/// before analysis: it leaves out each query SELECT's QUALIFY and WINDOW
-/// clause, but not a pipe operator's WINDOW clause.
+/// A preorder walk over the nodes in which BigQuery looks up the objects a
+/// statement names before analyzing it: it leaves out the `QUALIFY` and `WINDOW`
+/// clauses of each `SELECT`, but not a pipe operator's `WINDOW` clause.
 #[derive(Debug)]
 pub struct PrefetchedDescendants<'a> {
     walk: Descendants<'a>,
@@ -149,9 +149,9 @@ impl<'a> Node<'a> {
         self.table_paths(relation_arguments).catalog
     }
 
-    /// The first string literal naming a table under this node, in the order the service
-    /// extracts table names: WITH entries, then each SELECT's FROM clause ahead of its other
-    /// clauses.
+    /// The first string literal naming a table under this node, in the order BigQuery
+    /// collects table names: `WITH` entries, then each `SELECT`'s `FROM` clause ahead of its
+    /// other clauses.
     pub(crate) fn first_string_literal_table(self) -> Option<&'a Expr> {
         self.table_paths(&[]).literals.first().copied()
     }

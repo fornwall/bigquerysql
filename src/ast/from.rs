@@ -38,6 +38,9 @@ pub enum TableExpr {
 }
 
 impl TableExpr {
+    /// Moves the table expressions this one owns onto `stack`, so that dropping a long
+    /// join chain takes no recursion. Each node's fields are spelled out so that a new
+    /// field holding a table expression fails to compile here until it is moved too.
     fn detach_children(&mut self, stack: &mut Vec<TableExpr>) {
         fn taken() -> TableExpr {
             TableExpr::PipeJoinLhsPlaceholder(Span { start: 0, end: 0 })
@@ -211,7 +214,7 @@ pub enum TablePathBase {
     Path(PathExpression),
     /// `UNNEST(array)`.
     Unnest(Box<UnnestExpression>),
-    /// A string literal naming a table, as in `FROM 'a.csv'`, which BigQuery parses and refuses.
+    /// A string literal naming a table, as in `FROM 'a.csv'`, which BigQuery parses but rejects.
     StringLiteral(Box<Expr>),
 }
 

@@ -1,3 +1,14 @@
+//! Re-lexing where the parser knows more than the lexer did.
+//!
+//! GoogleSQL's lexer decides a few tokens from the token before them, its lookback: a
+//! `.` after a name, `)` or parameter separates path components, where elsewhere `.5` is
+//! a number; a word directly after a number, as in `1d`, is an alias attached to it; and
+//! `name:` opens a script label only where a statement starts. GoogleSQL's parser
+//! overrides that lookback where it knows a statement or clause begins, so that in
+//! `@2select 1` the hint `@2` leaves `select` a keyword. This crate lexes the whole input
+//! before parsing, so where GoogleSQL's parser would override the lookback, the functions
+//! here re-lex or retag the tokens that follow.
+
 use super::Parser;
 use crate::error::Span;
 use crate::lexer::token::{Token, TokenKind};
@@ -49,22 +60,28 @@ fn resynchronization_point<'a>(
 }
 
 impl Parser<'_> {
+    /// Re-lexes what follows the current token as GoogleSQL's lexer would once its parser
+    /// overrode the lookback there.
     pub(in crate::parser) fn override_lookback_at_cursor(&mut self) {
         self.override_lookback(self.pos);
     }
 
+    /// Re-lexes what follows the token just consumed as GoogleSQL's lexer would once its
+    /// parser overrode the lookback there.
     pub(in crate::parser) fn override_lookback_behind_cursor(&mut self) {
         self.override_lookback(self.pos - 1);
     }
 
+    /// Re-lexes the tokens after token `at` as if a statement or clause started there.
+    ///
+    /// Only a `.` or a word attached to a number can lex differently, so nothing happens
+    /// unless one follows `at`. The re-lexed tokens replace the old ones up to where two
+    /// consecutive tokens agree again, re-lexing a window that doubles until they do.
     pub(in crate::parser) fn override_lookback(&mut self, at: usize) {
         debug_assert!(
             at + 1 == self.pos || at == self.pos || at == self.pos + 1,
-            "an override truncates the token vector at `at + 1` and re-lexes the rest, so it \
-             may only cut at or ahead of the cursor: cutting behind would leave `pos` indexing \
-             re-lexed text the parser never read, and `pos` is only ever advanced, never \
-             recomputed. That admits the token just consumed, the one under the cursor, and — \
-             for the split `@@ p` bound alone — the one after it"
+            "re-lexing starts at most one token behind the cursor, which never moves back over \
+             tokens it has read; only the split `@@ p` bound starts one token ahead of it"
         );
         let Some(next) = self.tokens.get(at + 1) else {
             return;
@@ -104,10 +121,14 @@ impl Parser<'_> {
         }
     }
 
+    /// Reads a word followed by `:` and a loop or block keyword at the cursor as a script
+    /// label, as GoogleSQL's lexer does where a statement starts.
     pub(in crate::parser) fn override_script_label_lookback(&mut self) {
         crate::lexer::retag_script_label_at(self.tokens.suffix_mut(self.pos), 0);
     }
 
+    /// Splits the first `>` off the run of adjacent `>` and `>>` tokens at the cursor, so
+    /// that it can close a type's `<...>`, and pairs the rest of the run into `>>` again.
     pub(in crate::parser) fn repair_angle_run(&mut self) {
         let start = self.span().start;
         let mut end = start;
