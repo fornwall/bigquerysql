@@ -21,7 +21,7 @@ pub(super) struct Parser<'a> {
     /// The token at which a statement starts without GoogleSQL's lexer knowing it.
     pub(super) statement_start_unknown_to_lexer: Option<usize>,
     /// Where a `WITH DEPTH` modifier ended without the parser overriding GoogleSQL's
-    /// lookback after it, and whether a `TABLE` behind one `(` there is a plain word.
+    /// lookback after it, and how GoogleSQL's lexer reads a `TABLE` there.
     pub(super) depth_modifier_without_override: Option<DepthModifierWithoutOverride>,
 }
 

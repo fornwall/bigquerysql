@@ -17,12 +17,12 @@ pub(super) enum DepthLookback {
 }
 
 /// The end of a `WITH DEPTH` modifier after which GoogleSQL's parser no longer overrode
-/// the lexer's lookback, so that a `TABLE` behind `(` there may be a plain word rather than
-/// open a query; `forces_plain_table` reads it as [`ParenLookback::ForcesPlain`] does.
+/// the lexer's lookback, and how the lexer then reads a `TABLE` there, which may be a plain
+/// word rather than open a query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct DepthModifierWithoutOverride {
     at: usize,
-    forces_plain_table: bool,
+    paren_lookback: ParenLookback,
 }
 
 /// Which `ORDER BY` item syntax applies: graph queries also accept `ASCENDING` and
@@ -332,13 +332,17 @@ impl Parser<'_> {
             span: Span::new(after, after),
         };
 
-        let ends_in_written_bound = |bound: &IntOrUnbounded| {
-            matches!(
+        let paren_lookback_after = |bound: &IntOrUnbounded| {
+            if matches!(
                 bound.value,
                 Some(Expr::NamedParameter { .. } | Expr::SystemVariable { .. })
-            )
+            ) {
+                ParenLookback::ForcesPlain
+            } else {
+                ParenLookback::Lookahead
+            }
         };
-        let (lower_bound, upper_bound, forces_plain_table) = if self.eat_keyword(kw!("between")) {
+        let (lower_bound, upper_bound, paren_lookback) = if self.eat_keyword(kw!("between")) {
             pass_on_override(self, overriding);
             let lower = self.parse_depth_bound(&mut overriding)?;
             pass_on_override(self, overriding);
@@ -346,22 +350,22 @@ impl Parser<'_> {
             pass_on_override(self, overriding);
             let upper = self.parse_depth_bound(&mut overriding)?;
             pass_on_override(self, overriding);
-            let forces = ends_in_written_bound(&upper);
-            (lower, upper, forces)
+            let lookback = paren_lookback_after(&upper);
+            (lower, upper, lookback)
         } else if self.eat_keyword(kw!("max")) {
             pass_on_override(self, overriding);
             let upper = self.parse_depth_bound(&mut overriding)?;
             pass_on_override(self, overriding);
-            let forces = ends_in_written_bound(&upper);
-            (unwritten, upper, forces)
+            let lookback = paren_lookback_after(&upper);
+            (unwritten, upper, lookback)
         } else {
-            (unwritten.clone(), unwritten, true)
+            (unwritten.clone(), unwritten, ParenLookback::ForcesPlain)
         };
 
         if !overriding {
             self.depth_modifier_without_override = Some(DepthModifierWithoutOverride {
                 at: self.mark(),
-                forces_plain_table,
+                paren_lookback,
             });
         }
 
@@ -377,16 +381,10 @@ impl Parser<'_> {
         let modifier = self
             .depth_modifier_without_override
             .filter(|d| d.at == self.mark())?;
-        let parens = self.leading_lparens_at(0);
-        if !self.peek_keyword(parens, kw!("table")) {
-            return None;
+        if self.at_keyword(kw!("table")) {
+            return Some(0);
         }
-        let retagged = match parens {
-            0 => false,
-            1 if modifier.forces_plain_table => false,
-            _ => self.at_table_clause_open(parens),
-        };
-        (!retagged).then_some(parens)
+        self.plain_table_behind_parens(modifier.paren_lookback)
     }
 
     fn parse_depth_bound(&mut self, overriding: &mut bool) -> Result<IntOrUnbounded> {
