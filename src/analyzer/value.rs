@@ -356,9 +356,9 @@ fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Fol
             *months, *days, *nanos,
         ))),
         (r::Value::String(s), Type::Timestamp) => match parse_timestamp(s, env) {
-            TimestampParse::To(picos) => To(r::Value::Timestamp(picos)),
-            TimestampParse::Invalid | TimestampParse::OutOfRange => Failed,
-            TimestampParse::NeedsZoneDatabase(zone) => NeedsZoneDatabase(zone),
+            range::Decoded::To(picos) => To(r::Value::Timestamp(picos)),
+            range::Decoded::Invalid | range::Decoded::OutOfRange => Failed,
+            range::Decoded::Undecidable(zone) => NeedsZoneDatabase(zone),
         },
         (r::Value::String(s), Type::Datetime) => parse_datetime(s)
             .map_or(Failed, |(days, nanos)| {
@@ -441,16 +441,9 @@ pub(super) fn parse_range(
     element: range::RangeElement,
     env: FoldEnv<'_>,
 ) -> Result<range::RangeValue, range::ParseFailure> {
-    range::parse(
-        text,
-        element,
-        &mut |endpoint| match parse_timestamp(endpoint, env) {
-            TimestampParse::To(picos) => range::Decoded::To(picos),
-            TimestampParse::Invalid => range::Decoded::Invalid,
-            TimestampParse::OutOfRange => range::Decoded::OutOfRange,
-            TimestampParse::NeedsZoneDatabase(zone) => range::Decoded::Undecidable(zone),
-        },
-    )
+    range::parse(text, element, &mut |endpoint| {
+        parse_timestamp(endpoint, env)
+    })
 }
 
 fn string_to_range(text: &str, element: &Type, env: FoldEnv<'_>) -> Folded {
@@ -599,15 +592,8 @@ pub(super) fn parse_datetime(s: &str) -> Option<(i32, u64)> {
     )?))
 }
 
-pub(super) enum TimestampParse {
-    To(i128),
-    Invalid,
-    OutOfRange,
-    NeedsZoneDatabase(String),
-}
-
-pub(super) fn parse_timestamp(s: &str, env: FoldEnv<'_>) -> TimestampParse {
-    use TimestampParse::{Invalid, NeedsZoneDatabase, To};
+pub(super) fn parse_timestamp(s: &str, env: FoldEnv<'_>) -> range::Decoded {
+    use range::Decoded::{Invalid, To, Undecidable};
 
     let Some(parts) = temporal::parse_timestamp(s) else {
         return Invalid;
@@ -627,11 +613,11 @@ pub(super) fn parse_timestamp(s: &str, env: FoldEnv<'_>) -> TimestampParse {
     let offset = match offset_of(env, written, ZoneReading::CivilSecond(civil)) {
         OffsetLookup::SecondsEastOfUtc(offset) => offset,
         OffsetLookup::NoSuchZone => return Invalid,
-        OffsetLookup::NoZoneDatabase(zone) => return NeedsZoneDatabase(zone.to_owned()),
+        OffsetLookup::NoZoneDatabase(zone) => return Undecidable(zone.to_owned()),
     };
     let picos = i128::from(civil - i64::from(offset)) * PICOS_PER_SECOND
         + i128::from(parts.time.subsecond_micros) * PICOS_PER_SUBSECOND_UNIT;
-    within_timestamp_range(picos).map_or(TimestampParse::OutOfRange, To)
+    within_timestamp_range(picos).map_or(range::Decoded::OutOfRange, To)
 }
 
 const PICOS_PER_SUBSECOND_UNIT: i128 = 1_000_000;
@@ -1866,7 +1852,7 @@ mod tests {
         assert_eq!(parse_time("00:00:00.123456"), Some(123_456_000));
         assert_eq!(parse_time("00:00:00.1234567"), None);
         let utc = crate::TimeZone::utc();
-        let ts = |text: &str| matches!(parse_timestamp(text, env(&utc)), TimestampParse::To(_));
+        let ts = |text: &str| matches!(parse_timestamp(text, env(&utc)), range::Decoded::To(_));
         assert!(ts("2020-01-01 00:00:00.123456"));
         assert!(!ts("2020-01-01 00:00:00.1234567"));
         assert_eq!(parse_time("00:00:00."), None);
@@ -1877,9 +1863,9 @@ mod tests {
         let utc = crate::TimeZone::utc();
         let la = crate::TimeZone::parse("America/Los_Angeles").expect("a legal setting");
         let parse = |text: &str, zone: &crate::TimeZone| match parse_timestamp(text, env(zone)) {
-            TimestampParse::To(picos) => Ok(picos),
-            TimestampParse::Invalid | TimestampParse::OutOfRange => Err(None),
-            TimestampParse::NeedsZoneDatabase(name) => Err(Some(name)),
+            range::Decoded::To(picos) => Ok(picos),
+            range::Decoded::Invalid | range::Decoded::OutOfRange => Err(None),
+            range::Decoded::Undecidable(name) => Err(Some(name)),
         };
         const NEW_YEAR_2020: i128 = 1_577_836_800 * 1_000_000_000_000;
         assert_eq!(parse("2020-01-01", &utc), Ok(NEW_YEAR_2020));

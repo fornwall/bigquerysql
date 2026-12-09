@@ -233,19 +233,17 @@ impl crate::analyzer::Analyzer<'_> {
                 .ok_or_else(|| invalid_temporal_literal("DATE", span)),
             ast::TypedLiteralKind::Timestamp => {
                 match value::parse_timestamp(text, self.fold_env()) {
-                    value::TimestampParse::To(picos) => {
+                    range::Decoded::To(picos) => {
                         Ok(explicit_lit(r::Value::Timestamp(picos), Type::Timestamp))
                     }
-                    value::TimestampParse::Invalid | value::TimestampParse::OutOfRange => {
+                    range::Decoded::Invalid | range::Decoded::OutOfRange => {
                         Err(invalid_temporal_literal("TIMESTAMP", span))
                     }
-                    value::TimestampParse::NeedsZoneDatabase(zone) => {
-                        Err(Error::unsupported(format!(
-                            "`TIMESTAMP '…'` in the time zone `{zone}` (a named zone's offsets are \
+                    range::Decoded::Undecidable(zone) => Err(Error::unsupported(format!(
+                        "`TIMESTAMP '…'` in the time zone `{zone}` (a named zone's offsets are \
                              the IANA database's, which this emulator ships none of; `UTC` and every \
                              fixed offset resolve)"
-                        )))
-                    }
+                    ))),
                 }
             }
             ast::TypedLiteralKind::Time => value::parse_time(text)
