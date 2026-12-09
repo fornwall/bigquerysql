@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::fmt::{self, Write as _};
+use std::fmt;
 
 /// A half-open byte range in the original SQL source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -101,21 +101,21 @@ impl Position {
     }
 }
 
-pub(crate) fn caret_render(message: &str, position: Position, span: Span, src: &str) -> String {
+/// `head`, then the line of `src` that `span` starts on, with tabs expanded, and a caret under
+/// `column` of that line, each on a line of its own.
+pub(crate) fn with_caret_line(mut head: String, column: u32, span: Span, src: &str) -> String {
     let bytes = src.as_bytes();
     let start = span.start.min(bytes.len());
     let (_, line_start) = line_of(bytes, start);
     let line = expand_tabs(&src[line_start..line_end(bytes, line_start)]);
-    let column = (position.column as usize).clamp(1, line.chars().count() + 1);
-    let mut rendered = String::with_capacity(message.len() + line.len() + column + 32);
-    rendered.push_str(message);
-    // Writing to a String cannot fail.
-    let _ = writeln!(rendered, " [at {position}]");
-    rendered.push_str(&line);
-    rendered.push('\n');
-    rendered.extend(std::iter::repeat_n(' ', column - 1));
-    rendered.push('^');
-    rendered
+    let column = (column as usize).clamp(1, line.chars().count() + 1);
+    head.reserve(line.len() + column + 2);
+    head.push('\n');
+    head.push_str(&line);
+    head.push('\n');
+    head.extend(std::iter::repeat_n(' ', column - 1));
+    head.push('^');
+    head
 }
 
 fn line_of(bytes: &[u8], offset: usize) -> (u32, usize) {
@@ -435,23 +435,24 @@ impl Error {
         self.details.as_ref()?.catalog_failure.as_ref()
     }
 
-    /// Renders the error followed by the line of `sql` it is about and a caret under its
-    /// column; `sql` must be the text that was parsed or analyzed. An error without a position
-    /// renders as its message alone.
+    /// The error as [`Display`](fmt::Display) renders it, followed by the line of `sql` the
+    /// error is on and a caret under its column. `sql` must be the text that was parsed or
+    /// analyzed. An error without a location renders as `Display` alone.
     ///
     /// ```
     /// let sql = "SELECT 1 +";
     /// let error = bigquerysql::parse(sql).unwrap_err();
     /// assert_eq!(
     ///     error.caret_string(sql),
-    ///     "Syntax error: Unexpected end of statement [at 1:11]\nSELECT 1 +\n          ^",
+    ///     "Syntax error: Unexpected end of statement at [1:11]\nSELECT 1 +\n          ^",
     /// );
     /// ```
     #[must_use]
     pub fn caret_string(&self, sql: &str) -> String {
+        let rendered = self.to_string();
         match (self.position, self.span) {
-            (Some(position), Some(span)) => caret_render(&self.message, position, span, sql),
-            _ => self.sentence(),
+            (Some(position), Some(span)) => with_caret_line(rendered, position.column, span, sql),
+            _ => rendered,
         }
     }
 
@@ -497,14 +498,6 @@ impl Error {
 
     fn details_mut(&mut self) -> &mut Details {
         self.details.get_or_insert_default()
-    }
-
-    /// The message with the `unsupported: ` label an unsupported error renders with.
-    pub(crate) fn sentence(&self) -> String {
-        let mut sentence = String::new();
-        // Writing to a String cannot fail.
-        let _ = self.write_sentence(&mut sentence);
-        sentence
     }
 
     pub(crate) fn write_sentence(&self, out: &mut impl fmt::Write) -> fmt::Result {
@@ -863,7 +856,7 @@ mod tests {
         let err = Error::parse(src, Span::new(offset, offset + 1), "boom");
         let rendered = err.caret_string(src);
         let head = format!(
-            "Syntax error: boom [at {}]\n",
+            "Syntax error: boom at [{}]\n",
             Position::in_source(src, offset)
         );
         rendered
@@ -908,22 +901,22 @@ mod tests {
         let err = Error::parse(eof, Span::new(eof.len(), eof.len()), "boom");
         assert_eq!(
             err.caret_string(eof),
-            "Syntax error: boom [at 1:11]\nSELECT 1 +\n          ^"
+            "Syntax error: boom at [1:11]\nSELECT 1 +\n          ^"
         );
 
         let empty = Error::parse("", Span::new(0, 0), "boom");
-        assert_eq!(empty.caret_string(""), "Syntax error: boom [at 1:1]\n\n^");
+        assert_eq!(empty.caret_string(""), "Syntax error: boom at [1:1]\n\n^");
 
         let multi = "SELECT 1\nFROM t";
         let err = Error::parse(multi, Span::new(7, 12), "boom");
         assert_eq!(
             err.caret_string(multi),
-            "Syntax error: boom [at 1:8]\nSELECT 1\n       ^"
+            "Syntax error: boom at [1:8]\nSELECT 1\n       ^"
         );
         let elsewhere = Error::parse("SELECT 1 + 2", Span::new(11, 12), "boom");
         assert_eq!(
             elsewhere.caret_string("ab"),
-            "Syntax error: boom [at 1:12]\nab\n  ^"
+            "Syntax error: boom at [1:12]\nab\n  ^"
         );
 
         assert_eq!(
@@ -952,30 +945,32 @@ mod tests {
                 Some(Span::new(start, 0)),
                 Some(Position { line: 0, column }),
             );
-            let expected = format!("Syntax error: boom [at 0:{column}]\n{body}");
+            let expected = format!("Syntax error: boom at [0:{column}]\n{body}");
             assert_eq!(error.caret_string(src), expected, "{src:?}");
         }
     }
 
     #[test]
-    fn the_three_renderings_share_one_sentence() {
-        let src = "select col BETWEEN NOT a AND b";
-        let err = Error::parse(
-            src,
-            Span::new(19, 22),
-            "Expression in BETWEEN must be parenthesized",
-        );
-        let caret_head = err.caret_string(src).lines().next().unwrap().to_string();
-        assert_eq!(
-            caret_head,
-            err.upstream_string().strip_prefix("ERROR: ").unwrap()
-        );
-        for rendered in [
-            err.upstream_string(),
-            err.to_string(),
-            err.caret_string(src),
+    fn the_caret_rendering_starts_with_the_display_rendering() {
+        let bracket = "SELECT * FROM [t]";
+        for (src, err) in [
+            (
+                "select col BETWEEN NOT a AND b",
+                Error::parse(
+                    "select col BETWEEN NOT a AND b",
+                    Span::new(19, 22),
+                    "Expression in BETWEEN must be parenthesized",
+                ),
+            ),
+            (
+                bracket,
+                Error::parse(bracket, Span::new(14, 15), "Unexpected \"[\""),
+            ),
         ] {
-            assert!(rendered.contains(err.message()), "{rendered}");
+            let caret = err.caret_string(src);
+            let (head, _) = caret.split_once('\n').unwrap();
+            assert_eq!(head, err.to_string());
+            assert!(head.contains(err.message()), "{head}");
         }
     }
 

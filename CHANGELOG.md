@@ -11,6 +11,8 @@ experimental: any release may change its API.
 - `Analysis::output_columns()` returns the result columns of a query, and
   `Analysis::table_scans()` the table scans of any statement, so the common
   questions need neither a match on the statement nor a tree walk.
+- `DeprecationWarning` implements `Display`, rendering its message and
+  position as a positioned `Error` does: `message at [line:column]`.
 
 ### Changed
 
@@ -63,6 +65,11 @@ experimental: any release may change its API.
 - `Error::upstream_string()`, GoogleSQL's `ERROR: message [at line:column]`
   rendering, moves to the `dialect::ErrorExt` extension trait: add
   `use bigquerysql::dialect::ErrorExt as _;` where it is called.
+- `Error::caret_string()` and `DeprecationWarning::caret_string()` write the
+  position as BigQuery does, `message at [line:column]`, instead of
+  GoogleSQL's `message [at line:column]`, so the first line of an error's caret
+  rendering is its `Display` rendering. GoogleSQL's form of a warning is
+  `dialect::DeprecationWarningExt::upstream_caret_string()`.
 - `unresolved_table_path()`, `constraint_table_path()`,
   `unresolved_property_graph_path()` and `schema_mismatch_table_path()` are
   replaced by `object_path()`; check `kind()` for the kind of object.

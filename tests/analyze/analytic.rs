@@ -348,7 +348,7 @@ fn the_window_ordinal_warning_is_the_one_upstream_records() {
     assert_eq!(
         warning.caret_string(empty),
         concat!(
-            "Ordinals in the order clause are deprecated [at 1:37]\n",
+            "Ordinals in the order clause are deprecated at [1:37]\n",
             "select row_number() over ( ORDER BY 2)\n",
             "                                    ^",
         )
@@ -362,7 +362,7 @@ fn the_window_ordinal_warning_is_the_one_upstream_records() {
     assert_eq!(
         warning.caret_string(partitioned),
         concat!(
-            "Ordinals in the order clause are deprecated [at 1:40]\n",
+            "Ordinals in the order clause are deprecated at [1:40]\n",
             "select row_number() over (PARTITION BY 1 ORDER BY 2)\n",
             "                                       ^",
         )

@@ -86,7 +86,7 @@ fn pipe_window_warns_once_of_its_deprecation_at_the_operator() {
     assert_eq!(
         warning.caret_string(sql),
         concat!(
-            "The pipe WINDOW operator is deprecated; Use EXTEND instead [at 2:1]\n",
+            "The pipe WINDOW operator is deprecated; Use EXTEND instead at [2:1]\n",
             "|> window sum(x) OVER (), count(*) OVER () AS c\n",
             "^",
         ),

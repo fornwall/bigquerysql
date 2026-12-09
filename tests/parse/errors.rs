@@ -885,6 +885,6 @@ fn a_shortened_bytes_literal_cut_inside_a_character_renders_the_cut_as_a_replace
     assert_eq!(err.upstream_string(), format!("ERROR: {message} [at 1:10]"));
     assert_eq!(
         err.caret_string(&sql),
-        format!("{message} [at 1:10]\n{sql}\n         ^")
+        format!("{message} at [1:10]\n{sql}\n         ^")
     );
 }

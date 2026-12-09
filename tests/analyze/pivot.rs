@@ -523,7 +523,7 @@ fn a_pivot_on_a_joined_array_scan_is_dropped_with_a_deprecation_warning() {
     assert_eq!(
         warning.caret_string(sql),
         concat!(
-            "PIVOT is not allowed with array scans. This will become an error [at 2:21]\n",
+            "PIVOT is not allowed with array scans. This will become an error at [2:21]\n",
             "UNNEST([1, 2]) AS v PIVOT(COUNT(v) FOR label IN ('a')) AS p\n",
             "                    ^",
         ),

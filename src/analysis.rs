@@ -1,7 +1,8 @@
-use crate::error::{Position, Span, caret_render};
+use crate::error::{Position, Span, with_caret_line};
 use crate::resolved as r;
 use crate::types::Type;
 use std::collections::BTreeMap;
+use std::fmt;
 
 /// Types inferred for undeclared query parameters, keyed by normalized name or positional order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,10 +208,19 @@ impl DeprecationWarning {
         self.position
     }
 
-    /// Renders the warning with a source line and caret; `src` must be the original SQL.
+    /// The warning as [`Display`](fmt::Display) renders it, followed by the line of `sql` the
+    /// warning is on and a caret under its column. `sql` must be the text that was analyzed.
     #[must_use]
-    pub fn caret_string(&self, src: &str) -> String {
-        caret_render(&self.message, self.position, self.span, src)
+    pub fn caret_string(&self, sql: &str) -> String {
+        with_caret_line(self.to_string(), self.position.column, self.span, sql)
+    }
+}
+
+/// Renders the warning as a positioned [`Error`](crate::Error) renders: its message followed
+/// by ` at [line:column]`.
+impl fmt::Display for DeprecationWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} at [{}]", self.message, self.position)
     }
 }
 

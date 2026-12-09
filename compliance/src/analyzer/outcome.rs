@@ -23,7 +23,7 @@ use bigquerysql::{
     SimpleCatalog,
     types::{EnumType, EnumValue},
 };
-use fe::dialect::ErrorExt as _;
+use fe::dialect::{DeprecationWarningExt as _, ErrorExt as _};
 
 fn options_for(case: &Case) -> AnalyzeOptions {
     AnalyzeOptions::default()
@@ -58,7 +58,7 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
             let mut out = upstream_expression_debug_string(analysis.expression());
             for warning in analysis.deprecation_warnings() {
                 out.push_str("\n\nDEPRECATION WARNING:\n");
-                out.push_str(&warning.caret_string(&case.sql));
+                out.push_str(&warning.upstream_caret_string(&case.sql));
             }
             Ok(out)
         }
@@ -98,7 +98,7 @@ fn render(analysis: &bigquerysql::Analysis, sql: &str) -> String {
     let mut out = upstream_debug_string(analysis.statement());
     for warning in analysis.deprecation_warnings() {
         out.push_str("\n\nDEPRECATION WARNING:\n");
-        out.push_str(&warning.caret_string(sql));
+        out.push_str(&warning.upstream_caret_string(sql));
     }
     out
 }
