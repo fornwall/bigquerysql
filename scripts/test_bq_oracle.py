@@ -386,15 +386,15 @@ class TheEscapeCodecIsOneFunction(unittest.TestCase):
         # `-I` leaves the script's own directory off `sys.path`.
         sql = "SELECT ABS('a')"
         with tempfile.TemporaryDirectory() as directory:
-            port, service = pathlib.Path(directory, "port.tsv"), pathlib.Path(directory, "bq.tsv")
-            for path, overloads in ((port, ["INT64"]), (service, ["INT64", "FLOAT64"])):
+            ours, bigquery = pathlib.Path(directory, "ours.tsv"), pathlib.Path(directory, "bq.tsv")
+            for path, overloads in ((ours, ["INT64"]), (bigquery, ["INT64", "FLOAT64"])):
                 listing = "No matching signature for function ABS\n  Argument types: STRING" + "".join(
                     f"\n  Signature: ABS({overload})" for overload in overloads
                 )
                 path.write_text(f"{sql}\tERROR\t{oracle.escape(listing)}\n")
             script = pathlib.Path(__file__).resolve().parent / "diff_signatures.py"
             run = subprocess.run(
-                [sys.executable, "-I", str(script), str(port), str(service)],
+                [sys.executable, "-I", str(script), str(ours), str(bigquery)],
                 capture_output=True, text=True, cwd=directory,
             )
         self.assertEqual(run.returncode, 0, run.stderr)

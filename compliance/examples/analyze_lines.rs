@@ -79,7 +79,7 @@ fn catalog() -> SimpleCatalog {
 fn main() {
     let path = std::env::args()
         .nth(1)
-        .expect("usage: port_answers <cases>");
+        .expect("usage: analyze_lines <cases>");
     let text = std::fs::read_to_string(&path).expect("read cases");
     let catalog = catalog();
 

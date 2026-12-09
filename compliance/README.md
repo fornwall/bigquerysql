@@ -130,7 +130,7 @@ prints matching trees too, and `--features=<spec>` replaces BigQuery's feature
 set. `--answer=<export>` answers a `PARSER_GOLDEN_TREE_SQL` export for
 `scripts/ask_googlesql_frontend.py`.
 
-`port_answers` analyzes each line of a file of SQL statements, one per line
+`analyze_lines` analyzes each line of a file of SQL statements, one per line
 with newlines escaped, against a catalog that mirrors the `sq_scratch` fixtures
 `scripts/bq_oracle.py` creates. It prints one tab-separated row per statement:
 the SQL, `ACCEPTS` or the error kind, and the error message. The root
@@ -138,7 +138,7 @@ crate's `scripts/sweep_functions.py` and `scripts/diff_signatures.py` use it to
 compare function signatures with BigQuery's:
 
 ```sh
-cargo run --release -p bigquerysql-compliance --example port_answers -- cases.txt
+cargo run --release -p bigquerysql-compliance --example analyze_lines -- cases.txt
 ```
 
 ## Library

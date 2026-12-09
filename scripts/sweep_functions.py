@@ -5,8 +5,8 @@ Arity one and two enumerate every combination; later rounds extend the
 prefixes bigquerysql accepted. `listing` uses an unmatchable argument to obtain BigQuery's overload
 list. Each run writes `<out>.sql` and a `<out>.map` sidecar used by `extend`.
 
-Answer the SQL with `cargo run --release -p bigquerysql-compliance --example
-port_answers` and with `scripts/bq_oracle.py batch`, then compare the two with
+Analyze the SQL with `cargo run --release -p bigquerysql-compliance --example
+analyze_lines` and with `scripts/bq_oracle.py batch`, then compare the two with
 `scripts/diff_signatures.py`. Use `LC_ALL=C`
 when sorting output: locale collation can merge distinct calls.
 """
@@ -145,7 +145,7 @@ def macro_entries(text):
 
 
 def inventory():
-    """`{name: kind}` for every builtin the port can resolve by a written name.
+    """`{name: kind}` for every builtin bigquerysql can resolve by a written name.
 
     Exclude `$`-prefixed internal names and entries without signatures, matching
     `is_internal()` and `is_resolvable()` in `builtins.rs`. Reject unknown
@@ -208,7 +208,7 @@ def read_map(path):
 
 
 def accepted(path):
-    """The SQL of every case the port accepted, from a `port_answers` TSV."""
+    """The SQL of every case bigquerysql accepted, from an `analyze_lines` TSV."""
     keep = set()
     with open(path) as f:
         for line in f:
@@ -228,7 +228,7 @@ def main():
 
     p_extend = sub.add_parser("extend", help="one more argument on every accepted prefix")
     p_extend.add_argument("prefixes", help="the previous round's <out>.map")
-    p_extend.add_argument("answers", help="the port's TSV for that round")
+    p_extend.add_argument("answers", help="the `analyze_lines` TSV for that round")
     p_extend.add_argument("--out", required=True)
 
     p_listing = sub.add_parser("listing", help="one unmatchable call per name per arity")

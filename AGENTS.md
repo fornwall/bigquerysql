@@ -92,7 +92,7 @@ scripts/fuzz.sh [seconds]
 - Never require an upstream checkout to build or test the root crate. Corpus and
   differential tooling belongs in `bigquerysql-compliance`.
 - Sweep signatures with `scripts/sweep_functions.py`, then
-  `cargo run --release -p bigquerysql-compliance --example port_answers` and
+  `cargo run --release -p bigquerysql-compliance --example analyze_lines` and
   `scripts/bq_oracle.py`, then `scripts/diff_signatures.py`.
 
 ## BigQuery evidence

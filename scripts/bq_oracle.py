@@ -966,7 +966,7 @@ def write_ledger(path, rows):
 
 
 FIXTURE_DDL = """\
--- The fixture `port_answers` mirrors in its own catalog, so a sweep can ask
+-- The fixture `analyze_lines` mirrors in its own catalog, so a sweep can ask
 -- about a *column* argument and not only a literal: GoogleSQL's
 -- `EXPLICIT_OR_LITERAL` coercions fire for a literal and not for a column.
 CREATE TABLE IF NOT EXISTS sq_scratch.sweep (
