@@ -151,10 +151,10 @@ fn the_bare_type_and_expression_roots_defer_the_same_way() {
 fn the_resumable_walk_still_yields_what_it_parsed_first() {
     let sql = "SELECT 1; SELECT 'abc";
     let mut it = parse_statements(sql);
-    let first = it.next_statement().unwrap().unwrap();
+    let first = it.next().unwrap().unwrap();
     assert_eq!(&sql[first.span.start..first.span.end], "SELECT 1");
     assert_eq!(
-        it.next_statement().unwrap_err().upstream_string(),
+        it.next().unwrap().unwrap_err().upstream_string(),
         "ERROR: Syntax error: Unclosed string literal [at 1:18]"
     );
     assert_eq!(
@@ -265,11 +265,11 @@ fn a_label_after_a_semicolon_reads_as_a_label_in_every_root() {
     let reserved = "ERROR: Reserved keyword 'select' may not be used as a label name \
                     without backticks [at 1:11]";
     let mut walk = parse_statements(sql);
-    walk.next_statement()
-        .expect("the first statement parses")
-        .expect("and is a statement");
+    walk.next()
+        .expect("there is a first statement")
+        .expect("and it parses");
     assert_eq!(
-        walk.next_statement().unwrap_err().upstream_string(),
+        walk.next().unwrap().unwrap_err().upstream_string(),
         reserved,
         "upstream answers the same for the second statement of \
          `SELECT 1; select: BEGIN END` (googlesql-frontend, parse root PARSE_MULTIPLE)",

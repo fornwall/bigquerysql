@@ -121,6 +121,9 @@ experimental: any release may change its API.
   `UserDefinedFunctionNameOptions` it returns is `FunctionNameInErrors`, whose
   fields `uses_upper_case_sql_name` and `sql_name_includes_group` are
   `upper_case` and `group_in_every_error`.
+- `Statements::next_statement()` and `Analyses::next_analysis()` are removed:
+  both types are iterators, so call `next()`, which returns the same outcome
+  as an `Option<Result<_>>`.
 
 ## 0.2.0 - 2026-12-09
 

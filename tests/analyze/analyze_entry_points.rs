@@ -482,15 +482,16 @@ fn analyzes_each_statement_against_the_whole_input() {
     let mut analyses = analyze_statements(sql, &catalog, &AnalyzeOptions::default());
 
     let first = analyses
-        .next_analysis()
-        .expect("the first statement parses")
-        .expect("there is a first statement");
+        .next()
+        .expect("there is a first statement")
+        .expect("the first statement parses");
     assert!(first.statement().debug_string().starts_with("QueryStmt"));
     assert_eq!(analyses.resume_offset(), 9);
     assert!(!analyses.at_end_of_input());
 
     let err = analyses
-        .next_analysis()
+        .next()
+        .expect("there is a second statement")
         .expect_err("the second statement fails analysis");
     assert_eq!(
         err.upstream_string(),
@@ -498,12 +499,9 @@ fn analyzes_each_statement_against_the_whole_input() {
     );
     assert!(!analyses.at_end_of_input());
     assert!(
-        analyses
-            .next_analysis()
-            .expect("an analysis error ends the iterator")
-            .is_none()
+        analyses.next().is_none(),
+        "an analysis error ends the iterator"
     );
-    assert!(analyses.next().is_none(), "the Iterator API is fused too");
 }
 
 #[test]

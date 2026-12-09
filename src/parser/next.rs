@@ -55,7 +55,7 @@ impl<'a> Statements<'a> {
     }
 
     /// Parses the next statement; returns `None` after completion or a previous error.
-    pub fn next_statement(&mut self) -> Result<Option<Statement>> {
+    pub(crate) fn next_statement(&mut self) -> Result<Option<Statement>> {
         if self.done {
             return Ok(None);
         }

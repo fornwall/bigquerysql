@@ -38,8 +38,7 @@ impl<'sql, 'catalog> Analyses<'sql, 'catalog> {
         }
     }
 
-    /// Parses and analyzes the next statement, returning `None` once the iterator has stopped.
-    pub fn next_analysis(&mut self) -> Result<Option<Analysis>> {
+    fn next_analysis(&mut self) -> Result<Option<Analysis>> {
         if self.done {
             return Ok(None);
         }
