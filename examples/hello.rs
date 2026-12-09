@@ -8,8 +8,10 @@
 //! The catalog holds one table, `t(x INT64, label STRING)`.
 
 use bigquerysql::ast::visit::Visitable as _;
-use bigquerysql::{Column, REQUIRED_STACK_SIZE, SimpleCatalog, SimpleTable, Type};
-use bigquerysql::{analyze, parse};
+use bigquerysql::{
+    AnalyzeOptions, Column, REQUIRED_STACK_SIZE, SimpleCatalog, SimpleTable, Type, analyze_parsed,
+    parse,
+};
 
 fn main() {
     // Parsing and analysis recurse, so they run on a thread with the stack they need.
@@ -43,16 +45,16 @@ fn run() {
 
     for sql in queries {
         println!("=== {sql} ===");
-        match parse(&sql) {
-            Ok(stmt) => {
-                println!("-- parse tree --\n{}", stmt.debug_string(&sql));
-            }
+        let statement = match parse(&sql) {
+            Ok(statement) => statement,
             Err(error) => {
-                println!("{}", error.caret_string(&sql));
+                println!("{}\n", error.caret_string(&sql));
                 continue;
             }
-        }
-        match analyze(&sql, &catalog) {
+        };
+        println!("-- parse tree --\n{}", statement.debug_string(&sql));
+        // Analyzing the parsed statement spares parsing it again, as `analyze` would.
+        match analyze_parsed(&statement, &sql, &catalog, &AnalyzeOptions::default()) {
             Ok(analysis) => {
                 println!("-- resolved --\n{}", analysis.statement().debug_string());
                 for warning in analysis.deprecation_warnings() {

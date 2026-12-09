@@ -20,9 +20,9 @@ experimental: any release may change its API.
   applies to `analyze_parsed`, `analyze_expression`, `analyze_type` and the
   `service` functions that took a `ParsedIn`.
 - `analyze_expression` no longer takes an `ExpressionContext`, which is
-  removed: it analyzes an expression on its own, as `ExpressionContext::Standalone`
-  did. For an expression a script statement evaluates, which
-  `ExpressionContext::Script` selected, call
+  removed: it analyzes an expression on its own, as
+  `ExpressionContext::Standalone` did. For an expression a script statement
+  evaluates, which `ExpressionContext::Script` selected, call
   `service::script::analyze_expression(expression, sql, catalog, options,
   assigned_to, |_| false)`.
 - `SimpleCatalog` adds every kind of object through a `with_*` builder method.
