@@ -718,7 +718,7 @@ macro_rules! builtin_functions {
 
             /// Whether `DISTINCT` is rejected for this aggregate by its name alone,
             /// before its argument types are checked.
-            pub const fn refuses_distinct_by_name(self) -> bool {
+            pub(in crate::analyzer) const fn refuses_distinct_by_name(self) -> bool {
                 match self {
                     $($(Self::$variant => $refuses_distinct_by_name,)?)+
                     _ => false,
@@ -4595,6 +4595,16 @@ const _: () = {
 };
 
 impl BuiltinFunction {
+    /// Whether a call of this function may write `DISTINCT`, as `COUNT(DISTINCT x)` does.
+    /// Only aggregate functions take it, and not all of them: `CORR`, `COVAR_POP`,
+    /// `COVAR_SAMP` and `GROUPING` are among those that do not. A call that may write it
+    /// still needs arguments BigQuery can group.
+    pub const fn allows_distinct(self) -> bool {
+        matches!(self.kind(), FunctionKind::Aggregate)
+            && self.supports_distinct_modifier()
+            && !self.refuses_distinct_by_name()
+    }
+
     /// Finds the function a call names, ignoring case: a single-part name also matches
     /// aliases, a multi-part name such as `net.host` must match exactly. Internal
     /// functions are included.

@@ -55,3 +55,47 @@ fn safe_changes_the_error_mode_and_not_the_builtin() {
         (builtin("pow"), ErrorMode::SafeErrorMode)
     );
 }
+
+#[test]
+fn allows_distinct_agrees_with_what_analysis_accepts() {
+    let cases = [
+        (
+            "count",
+            "SELECT COUNT(DISTINCT x) FROM UNNEST([1]) AS x",
+            super::ACCEPTED,
+        ),
+        (
+            "stddev_samp",
+            "SELECT STDDEV_SAMP(DISTINCT x) FROM UNNEST([1.0]) AS x",
+            super::ACCEPTED,
+        ),
+        (
+            "corr",
+            "SELECT CORR(DISTINCT x, x) FROM UNNEST([1.0]) AS x",
+            "DISTINCT is not allowed for function CORR at [1:8]",
+        ),
+        (
+            "grouping",
+            "SELECT GROUPING(DISTINCT x) FROM UNNEST([1]) AS x GROUP BY x",
+            "Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]",
+        ),
+        (
+            "upper",
+            "SELECT UPPER(DISTINCT 'a')",
+            "Non-aggregate function UPPER cannot be called with DISTINCT at [1:8]",
+        ),
+        (
+            "lag",
+            "SELECT LAG(DISTINCT x) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
+            "DISTINCT is not allowed for analytic function lag at [1:8]",
+        ),
+    ];
+    for (name, _, outcome) in cases {
+        assert_eq!(
+            builtin(name).allows_distinct(),
+            outcome == super::ACCEPTED,
+            "{name}"
+        );
+    }
+    super::assert_outcomes(&cases.map(|(_, sql, outcome)| (sql, outcome)));
+}

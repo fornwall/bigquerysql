@@ -134,6 +134,12 @@ experimental: any release may change its API.
 - `catalog::dotted_pieces` is removed. It split each name at its dots, which
   `names.flat_map(|name| name.split('.'))` does;
   `catalog::written_path_segments` remains.
+- `resolved::BuiltinFunction::refuses_distinct_by_name` is replaced by
+  `allows_distinct`, which answers whether a call may write `DISTINCT` at all:
+  `false` for every function that is not an aggregate and for aggregates such
+  as `GROUPING`, not only for `CORR`, `COVAR_POP` and `COVAR_SAMP`. Replace
+  `f.refuses_distinct_by_name()` with `!f.allows_distinct()` where `f` is one
+  of the aggregates that take `DISTINCT` or one of those three.
 
 ## 0.2.0 - 2026-12-09
 
