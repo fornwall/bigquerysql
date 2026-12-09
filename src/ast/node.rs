@@ -205,19 +205,25 @@ macro_rules! node {
     };
 
     (@push one $out:ident, $e:expr, $t:ident) => {
-        $out.push($crate::ast::visit::Node::$t(&$e))
+        $crate::visit_nodes::push_node($out, $crate::ast::visit::Node::$t(&$e))
     };
     (@push flat $out:ident, $e:expr, $t:ident) => {
         $crate::ast::visit::Children::push_children(&$e, $out)
     };
     (@push opt $out:ident, $e:expr, $t:ident) => {
-        $out.extend($e.as_ref().map($crate::ast::visit::Node::$t))
+        if let Some(child) = $e.as_ref() {
+            $crate::visit_nodes::push_node($out, $crate::ast::visit::Node::$t(child));
+        }
     };
     (@push optbox $out:ident, $e:expr, $t:ident) => {
-        $out.extend($e.as_deref().map($crate::ast::visit::Node::$t))
+        if let Some(child) = $e.as_deref() {
+            $crate::visit_nodes::push_node($out, $crate::ast::visit::Node::$t(child));
+        }
     };
     (@push list $out:ident, $e:expr, $t:ident) => {
-        $out.extend($e.iter().map($crate::ast::visit::Node::$t))
+        if !$e.is_empty() {
+            $crate::visit_nodes::extend_nodes($out, $e.iter().map($crate::ast::visit::Node::$t));
+        }
     };
 }
 

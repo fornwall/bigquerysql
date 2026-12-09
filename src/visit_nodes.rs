@@ -212,7 +212,7 @@ macro_rules! visit_nodes {
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
         $out:ident, $field:tt, (*$ty:ident)) => {
         if let Some(inner) = $field.$ad() {
-            $out.push($N::$ty(inner));
+            $crate::visit_nodes::push_node($out, $N::$ty(inner));
         }
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
@@ -232,7 +232,7 @@ macro_rules! visit_nodes {
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
         $out:ident, $field:tt, ($ty:ident)) => {
         if let Some(inner) = $field.$ar() {
-            $out.push($N::$ty(inner));
+            $crate::visit_nodes::push_node($out, $N::$ty(inner));
         }
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] []
@@ -245,7 +245,7 @@ macro_rules! visit_nodes {
     };
     (@child [$N:ident] [$Children:ident] [$ar:ident] [$ad:ident] [$it:ident] $mut:tt
         $out:ident, $field:tt, $ty:ident) => {
-        $out.push($N::$ty($field))
+        $crate::visit_nodes::push_node($out, $N::$ty($field))
     };
 
     (@variants $( $ty:ident $body:tt ),* $(,)?) => {
@@ -356,4 +356,11 @@ pub(crate) use visit_nodes;
 #[inline(never)]
 pub(crate) fn extend_nodes<N>(out: &mut Vec<N>, nodes: impl Iterator<Item = N>) {
     out.extend(nodes);
+}
+
+// Out of line for the same reason: inlined, the capacity check and growth call took about 60
+// bytes at each of the hundreds of single-child fields.
+#[inline(never)]
+pub(crate) fn push_node<N>(out: &mut Vec<N>, node: N) {
+    out.push(node);
 }
