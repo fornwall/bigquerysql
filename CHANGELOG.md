@@ -25,6 +25,10 @@ experimental: any release may change its API.
   `ExpressionContext::Script` selected, call
   `service::script::analyze_expression(expression, sql, catalog, options,
   assigned_to, |_| false)`.
+- `SimpleCatalog` adds every kind of object through a `with_*` builder method.
+  `add_table` and `add_function` are removed: use `with_table` and
+  `with_function`, or `extend` a catalog with tables in a loop.
+  `add_function_handle` becomes `with_shared_function`.
 - `Error` is a struct instead of an enum. Read it through `kind()`,
   `message()`, `span()`, `position()`, `object_path()` and `catalog_cause()`;
   build one with `Error::analysis(kind, message)`, `Error::unsupported(feature)`

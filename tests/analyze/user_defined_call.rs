@@ -94,8 +94,7 @@ fn udf_equality_is_catalog_handle_identity() {
 #[test]
 fn a_catalog_udf_resolves_after_builtin_lookup_however_written() {
     let handle: Arc<dyn UserDefinedFunction> = Arc::new(twice());
-    let mut catalog = SimpleCatalog::new();
-    catalog.add_function_handle(Arc::clone(&handle));
+    let catalog = SimpleCatalog::new().with_shared_function(Arc::clone(&handle));
     for sql in [
         "SELECT project.dataset.twice(21)",
         "SELECT PrOjEcT.DATASET.TWICE(21)",
@@ -111,8 +110,7 @@ fn a_catalog_udf_resolves_after_builtin_lookup_however_written() {
     }
 
     let unqualified: Arc<dyn UserDefinedFunction> = Arc::new(twice().renamed(["twice"]));
-    let mut catalog = SimpleCatalog::new();
-    catalog.add_function_handle(Arc::clone(&unqualified));
+    let catalog = SimpleCatalog::new().with_shared_function(Arc::clone(&unqualified));
     assert_eq!(
         only_call(&catalog, "SELECT twice(21)").0,
         Function::UserDefined(unqualified)
@@ -158,13 +156,13 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
     };
     let mut catalog = SimpleCatalog::new();
     for (name, arity) in [("widen", 3), ("narrow", 2)] {
-        catalog.add_function(udf(
+        catalog = catalog.with_function(udf(
             &["dataset", name],
             vec![argument("x", struct_of(arity), Cardinality::Required)],
             Type::Int64,
         ));
     }
-    catalog.add_table(SimpleTable::new(
+    catalog = catalog.with_table(SimpleTable::new(
         "t",
         vec![
             Column::new("a", Type::Int64),
@@ -209,16 +207,16 @@ fn udf_arguments_coerce_implicitly_before_the_tree_adds_a_cast() {
         vec![argument("x", Type::Numeric, Cardinality::Required)],
         Type::Numeric,
     ));
-    let mut catalog = SimpleCatalog::new();
-    catalog.add_function_handle(Arc::clone(&date));
-    catalog.add_function_handle(Arc::clone(&numeric));
-    catalog.add_table(SimpleTable::new(
-        "coercions",
-        vec![
-            Column::new("s", Type::String),
-            Column::new("n", Type::Int64),
-        ],
-    ));
+    let catalog = SimpleCatalog::new()
+        .with_shared_function(Arc::clone(&date))
+        .with_shared_function(Arc::clone(&numeric))
+        .with_table(SimpleTable::new(
+            "coercions",
+            vec![
+                Column::new("s", Type::String),
+                Column::new("n", Type::Int64),
+            ],
+        ));
 
     // A STRING literal converts to a DATE literal rather than being wrapped in a Cast.
     let (function, _, args, _) = only_call(&catalog, "SELECT dataset.as_date('2024-01-02')");

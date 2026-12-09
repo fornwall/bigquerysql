@@ -254,9 +254,9 @@ fn body_traversal_visits_a_shared_dependency_once_per_pass() {
         .body
         .set((body_call(Arc::clone(&leaf)), Vec::new()))
         .unwrap();
-    let mut catalog = bigquerysql::SimpleCatalog::new();
-    catalog.add_function_handle(leaf.clone());
-    catalog.add_function_handle(wrapper.clone());
+    let catalog = bigquerysql::SimpleCatalog::new()
+        .with_shared_function(leaf.clone())
+        .with_shared_function(wrapper.clone());
     bigquerysql::analyze("SELECT wrapper()", &catalog).unwrap();
     let wrapper_visits = wrapper.visits.swap(0, Ordering::Relaxed);
     let leaf_visits = leaf.visits.swap(0, Ordering::Relaxed);
@@ -275,9 +275,9 @@ fn body_traversal_terminates_on_a_cycle() {
         .body
         .set((body_call(Arc::clone(&function)), Vec::new()))
         .unwrap();
-    let mut catalog = bigquerysql::SimpleCatalog::new();
-    catalog.add_function_handle(acyclic.clone());
-    catalog.add_function_handle(function.clone());
+    let catalog = bigquerysql::SimpleCatalog::new()
+        .with_shared_function(acyclic.clone())
+        .with_shared_function(function.clone());
     bigquerysql::analyze("SELECT acyclic()", &catalog).unwrap();
     let acyclic_visits = acyclic.visits.load(Ordering::Relaxed);
     assert!(acyclic_visits > 0);
@@ -304,8 +304,7 @@ fn body_traversal_checks_nested_aggregate_definitions() {
         .body
         .set((body_call(Arc::clone(&function)), Vec::new()))
         .unwrap();
-    let mut catalog = bigquerysql::SimpleCatalog::new();
-    catalog.add_function_handle(wrapper);
+    let catalog = bigquerysql::SimpleCatalog::new().with_shared_function(wrapper);
     let error = bigquerysql::analyze("SELECT wrapper()", &catalog).unwrap_err();
     assert_eq!(
         error.kind(),
@@ -332,7 +331,7 @@ fn body_traversal_reads_collations_through_called_functions() {
     ] {
         let function = BodyFunction::of_kind(name, kind);
         function.body.set((body.clone(), Vec::new())).unwrap();
-        catalog.add_function_handle(function);
+        catalog = catalog.with_shared_function(function);
     }
     for sql in ["SELECT scalar()", "SELECT aggregate() FROM UNNEST([1])"] {
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
@@ -355,9 +354,7 @@ fn catalog_calling(create: &str) -> bigquerysql::SimpleCatalog {
         .body
         .set((definition.function_expression.unwrap(), Vec::new()))
         .unwrap();
-    let mut catalog = bigquerysql::SimpleCatalog::new();
-    catalog.add_function_handle(function);
-    catalog
+    bigquerysql::SimpleCatalog::new().with_shared_function(function)
 }
 
 #[test]

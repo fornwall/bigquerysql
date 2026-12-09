@@ -772,9 +772,7 @@ pub fn sample_catalog() -> impl Catalog {
     }
     let aml = aml_property_graph(&catalog);
     catalog = catalog.with_property_graph(aml);
-    for table in endpoint_graph_tables() {
-        catalog.add_table(table);
-    }
+    catalog.extend(endpoint_graph_tables());
     let multi = aml_multi_property_graph(&catalog);
     let composite = aml_composite_key_property_graph(&catalog);
     SampleCatalog {

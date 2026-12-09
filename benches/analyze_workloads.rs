@@ -106,12 +106,12 @@ pub(crate) fn fixtures() -> SimpleCatalog {
             scalar(WIDE, &Type::Array(Arc::new(Type::Int64))),
         ))
         .with_table(SimpleTable::new("s200", scalar(WIDE, &struct_ty)));
-    for i in 0..JOIN_TABLES {
-        catalog.add_table(SimpleTable::new(
+    catalog.extend((0..JOIN_TABLES).map(|i| {
+        SimpleTable::new(
             format!("j{i}"),
             vec![Column::new("k", Type::Int64), Column::new("v", Type::Int64)],
-        ));
-    }
+        )
+    }));
     catalog
         .with_table_valued_function(table_and_scalars("tvf_one", 1))
         .with_table_valued_function(table_and_scalars("tvf_overloaded", TVF_OVERLOADS))

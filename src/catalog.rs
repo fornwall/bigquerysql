@@ -780,15 +780,16 @@ impl SimpleCatalog {
         Self::default()
     }
 
-    /// Adds a table, as [`add_table`](Self::add_table) does.
+    /// Adds a table; the first table added wins among names equal ignoring ASCII case.
+    ///
+    /// To add tables in a loop, [`extend`](Extend::extend) the catalog instead.
     #[must_use]
     pub fn with_table(mut self, table: SimpleTable) -> Self {
-        self.add_table(table);
+        self.push_table(table);
         self
     }
 
-    /// Registers a table; the first registration wins for duplicate case-insensitive names.
-    pub fn add_table(&mut self, table: SimpleTable) {
+    fn push_table(&mut self, table: SimpleTable) {
         let index = self.tables.len();
         self.table_indices
             .entry(table.name.to_ascii_lowercase())
@@ -796,27 +797,19 @@ impl SimpleCatalog {
         self.tables.push(Arc::new(table));
     }
 
-    /// Adds a user-defined function, as [`add_function`](Self::add_function) does.
+    /// Adds a user-defined function; the first function added wins among equal names.
     #[must_use]
-    pub fn with_function<F>(mut self, function: F) -> Self
-    where
-        F: UserDefinedFunction + 'static,
-    {
-        self.add_function(function);
-        self
+    pub fn with_function<F: UserDefinedFunction + 'static>(self, function: F) -> Self {
+        self.with_shared_function(Arc::new(function))
     }
 
-    /// Registers a user-defined function; the first registration wins for duplicate names.
-    pub fn add_function<F>(&mut self, function: F)
-    where
-        F: UserDefinedFunction + 'static,
-    {
-        self.functions.push(Arc::new(function));
-    }
-
-    /// Registers a shared user-defined function handle, keeping its identity.
-    pub fn add_function_handle(&mut self, function: Arc<dyn UserDefinedFunction>) {
+    /// Adds a user-defined function the caller keeps a reference to. A call to it resolves
+    /// to a [`Function`](crate::resolved::Function) holding this same `Arc`, which compares
+    /// equal to it.
+    #[must_use]
+    pub fn with_shared_function(mut self, function: Arc<dyn UserDefinedFunction>) -> Self {
         self.functions.push(function);
+        self
     }
 
     /// Adds a table-valued function.
@@ -888,7 +881,7 @@ impl Extend<SimpleTable> for SimpleCatalog {
         self.tables.reserve(lower);
         self.table_indices.reserve(lower);
         for table in tables {
-            self.add_table(table);
+            self.push_table(table);
         }
     }
 }
@@ -1303,8 +1296,9 @@ mod tests {
 
     #[test]
     fn every_table_construction_path_populates_the_lookup_index() {
-        let mut catalog = SimpleCatalog::new().with_table(table("alpha", "a"));
-        catalog.add_table(table("Beta", "b"));
+        let mut catalog = SimpleCatalog::new()
+            .with_table(table("alpha", "a"))
+            .with_table(table("Beta", "b"));
         catalog.extend([table("GAMMA", "c")]);
 
         assert_eq!(
@@ -1348,8 +1342,9 @@ mod tests {
         let collected: SimpleCatalog = tables().into_iter().collect();
         assert_first_duplicate_wins(&collected);
 
-        let mut added = SimpleCatalog::new().with_table(table("Dup", "first"));
-        added.add_table(table("dUP", "second"));
+        let added = SimpleCatalog::new()
+            .with_table(table("Dup", "first"))
+            .with_table(table("dUP", "second"));
         assert_first_duplicate_wins(&added);
     }
 
