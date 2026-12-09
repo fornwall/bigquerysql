@@ -888,59 +888,9 @@ impl SimpleCatalog {
 
     /// Adds a user-defined function; the first function added wins among equal names.
     ///
-    /// A function describes its name and overloads by implementing
-    /// [`UserDefinedFunction`]:
-    ///
-    /// ```
-    /// use bigquerysql::catalog::{
-    ///     UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
-    ///     UserDefinedFunctionSignature,
-    /// };
-    /// use bigquerysql::resolved::{ArgumentCardinality, FunctionKind};
-    /// use bigquerysql::{SimpleCatalog, Type, analyze};
-    ///
-    /// #[derive(Debug)]
-    /// struct AddTax {
-    ///     name: Vec<String>,
-    ///     signatures: Vec<UserDefinedFunctionSignature>,
-    /// }
-    ///
-    /// impl UserDefinedFunction for AddTax {
-    ///     fn as_any(&self) -> &dyn std::any::Any {
-    ///         self
-    ///     }
-    ///     fn name_path(&self) -> &[String] {
-    ///         &self.name
-    ///     }
-    ///     fn kind(&self) -> FunctionKind {
-    ///         FunctionKind::Scalar
-    ///     }
-    ///     fn signatures(&self) -> &[UserDefinedFunctionSignature] {
-    ///         &self.signatures
-    ///     }
-    /// }
-    ///
-    /// let add_tax = AddTax {
-    ///     name: vec!["shop".into(), "add_tax".into()],
-    ///     signatures: vec![UserDefinedFunctionSignature {
-    ///         arguments: vec![UserDefinedArgumentInfo {
-    ///             name: Some("amount".into()),
-    ///             ty: UserDefinedArgumentType::Concrete(Type::Numeric),
-    ///             cardinality: ArgumentCardinality::Required,
-    ///             is_not_aggregate: false,
-    ///         }],
-    ///         result_type: Type::Numeric,
-    ///     }],
-    /// };
-    /// let catalog = SimpleCatalog::new().with_function(add_tax);
-    ///
-    /// let analysis = analyze("SELECT shop.add_tax(100) AS gross", &catalog)?;
-    /// assert_eq!(analysis.output_columns().unwrap()[0].column.ty, Type::Numeric);
-    ///
-    /// let error = analyze("SELECT shop.add_tax('free')", &catalog).unwrap_err();
-    /// assert!(error.message().starts_with("No matching signature for function shop.add_tax"));
-    /// # Ok::<(), bigquerysql::Error>(())
-    /// ```
+    /// A [`SimpleFunction`] describes a function by its signatures, as its documentation
+    /// shows; implement [`UserDefinedFunction`] to describe more, such as a SQL function's
+    /// body.
     #[must_use]
     pub fn with_function<F: UserDefinedFunction + 'static>(self, function: F) -> Self {
         self.with_shared_function(Arc::new(function))
@@ -1418,6 +1368,88 @@ impl Constant for SimpleConstant {
 
     fn is_script_variable(&self) -> bool {
         false
+    }
+}
+
+/// A user-defined function known by its name, kind and signatures alone, such as a JavaScript
+/// UDF.
+///
+/// Calls to it are matched against its signatures and checked as BigQuery checks calls to any
+/// routine. Some checks of calls to a SQL function look into its body, which analysis cannot
+/// see here; to provide the body, implement [`UserDefinedFunction`] instead.
+///
+/// ```
+/// use bigquerysql::catalog::{SimpleFunction, UserDefinedArgumentInfo, UserDefinedFunctionSignature};
+/// use bigquerysql::resolved::FunctionKind;
+/// use bigquerysql::{SimpleCatalog, Type, analyze};
+///
+/// let add_tax = SimpleFunction::new(
+///     ["shop", "add_tax"],
+///     FunctionKind::Scalar,
+///     vec![UserDefinedFunctionSignature {
+///         arguments: vec![UserDefinedArgumentInfo::new("amount", Type::Numeric)],
+///         result_type: Type::Numeric,
+///     }],
+/// );
+/// let catalog = SimpleCatalog::new().with_function(add_tax);
+///
+/// let analysis = analyze("SELECT shop.add_tax(100) AS gross", &catalog)?;
+/// assert_eq!(analysis.output_columns().unwrap()[0].column.ty, Type::Numeric);
+///
+/// let error = analyze("SELECT shop.add_tax('free')", &catalog).unwrap_err();
+/// assert!(error.message().starts_with("No matching signature for function shop.add_tax"));
+/// # Ok::<(), bigquerysql::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimpleFunction {
+    name_path: Vec<String>,
+    kind: crate::resolved::FunctionKind,
+    signatures: Vec<UserDefinedFunctionSignature>,
+}
+
+impl SimpleFunction {
+    /// Creates a function from its name path, kind and overloads.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name path or the signature list is empty.
+    pub fn new(
+        name_path: impl IntoIterator<Item = impl Into<String>>,
+        kind: crate::resolved::FunctionKind,
+        signatures: Vec<UserDefinedFunctionSignature>,
+    ) -> Self {
+        let name_path: Vec<String> = name_path.into_iter().map(Into::into).collect();
+        assert!(
+            !name_path.is_empty(),
+            "a function's name path is never empty"
+        );
+        assert!(
+            !signatures.is_empty(),
+            "a function has at least one signature"
+        );
+        SimpleFunction {
+            name_path,
+            kind,
+            signatures,
+        }
+    }
+}
+
+impl UserDefinedFunction for SimpleFunction {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn name_path(&self) -> &[String] {
+        &self.name_path
+    }
+
+    fn kind(&self) -> crate::resolved::FunctionKind {
+        self.kind
+    }
+
+    fn signatures(&self) -> &[UserDefinedFunctionSignature] {
+        &self.signatures
     }
 }
 

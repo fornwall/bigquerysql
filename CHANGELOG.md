@@ -13,6 +13,9 @@ experimental: any release may change its API.
   questions need neither a match on the statement nor a tree walk.
 - `DeprecationWarning` implements `Display`, rendering its message and
   position as a positioned `Error` does: `message at [line:column]`.
+- `catalog::SimpleFunction` is a user-defined function known by its name, kind
+  and signatures, such as a JavaScript UDF, for `SimpleCatalog::with_function`
+  without implementing `UserDefinedFunction`.
 - `catalog::UserDefinedArgumentInfo::new(name, ty)` builds a required argument
   of a concrete type, as `CREATE FUNCTION` declares one.
 
