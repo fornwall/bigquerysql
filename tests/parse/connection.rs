@@ -1,4 +1,4 @@
-use crate::support::{assert_bigquery_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses};
 use bigquerysql::parse;
 
 const MEASURED_BY_DRY_RUN: &str = "Verified against BigQuery by dry run";
@@ -65,7 +65,7 @@ fn create_connection_takes_no_entity_body_and_one_options_list() {
     // The input steps outside the dedicated CREATE CONNECTION production, and BigQuery reports the
     // syntax error of a statement that has already ended: the AS body belongs to the generic-entity
     // rule, which CONNECTION does not route through. Measured by dry run.
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "CREATE CONNECTION c AS JSON '{}'",
             "Syntax error: Expected end of input but got keyword AS at [1:21]",
@@ -86,7 +86,7 @@ fn ddl_connection_clauses_parse_property_lists() {
     // Dry runs against bigquerytest-503519 on 2026-09-27: BigQuery now parses a property list in
     // every WITH CONNECTION clause and then fails each such request with an internal error, so only
     // the syntax errors inside the list are evidence.
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "CREATE EXTERNAL SCHEMA foo WITH CONNECTION () OPTIONS ()",
             "Syntax error: Unexpected \")\" at [1:45]",

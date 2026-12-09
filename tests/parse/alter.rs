@@ -74,10 +74,19 @@ fn the_word_before_index_is_what_bigquery_splits_on_and_only_the_plain_spelling_
 #[test]
 fn alter_forms_real_googlesql_also_rejects() {
     assert_parse_errors(&[
-        "ALTER ;",
-        "ALTER TABLE",
-        "ALTER TABLE foo",
-        "ALTER TABLE foo ON bar SET OPTIONS()",
+        ("ALTER ;", "Syntax error: Unexpected \";\" at [1:7]"),
+        (
+            "ALTER TABLE",
+            "Syntax error: Unexpected end of statement at [1:12]",
+        ),
+        (
+            "ALTER TABLE foo",
+            "Syntax error: Unexpected end of statement at [1:16]",
+        ),
+        (
+            "ALTER TABLE foo ON bar SET OPTIONS()",
+            "Syntax error: Unexpected keyword ON at [1:17]",
+        ),
     ]);
 }
 
@@ -96,5 +105,8 @@ fn alter_index_carries_its_name_the_optional_on_table_and_the_action_list() {
         "ALTER VECTOR INDEX a.b.i ON c.d REBUILD, REBUILD",
         "ALTER search index if exists i on t rebuild",
     ]);
-    assert_parse_errors(&["ALTER SEARCH INDEX i ON sq_scratch.t SET AS (SELECT 1)"]);
+    assert_parse_errors(&[(
+        "ALTER SEARCH INDEX i ON sq_scratch.t SET AS (SELECT 1)",
+        "Syntax error: Expected keyword JSON or string literal but got \"(\" at [1:45]",
+    )]);
 }

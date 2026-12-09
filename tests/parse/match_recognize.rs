@@ -1,6 +1,4 @@
-use crate::support::{
-    assert_parse_errors, assert_parses, dump, renders_and_drops_on_a_small_stack,
-};
+use crate::support::{assert_parses, assert_too_deep, dump, renders_and_drops_on_a_small_stack};
 use bigquerysql::parse;
 
 fn pattern(p: &str) -> String {
@@ -87,7 +85,7 @@ fn a_long_pattern_chain_is_flat_and_a_deep_one_is_the_depth_error() {
         assert!(stmt == stmt.clone(), "a clone of a long chain differs");
         renders_and_drops_on_a_small_stack(vec![stmt], 5_000 * 10, false);
     }
-    assert_parse_errors(&[&pattern(&format!(
+    assert_too_deep(&[&pattern(&format!(
         "{}a{}",
         "(".repeat(200),
         ")".repeat(200)

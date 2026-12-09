@@ -43,17 +43,53 @@ fn every_set_operation_the_parser_accepts() {
 #[test]
 fn every_set_operation_the_parser_refuses() {
     assert_parse_errors(&[
-        "select 1 UNION select 2",
-        "select 1 INTERSECT select 2",
-        "select 1 EXCEPT select 2",
-        "select 1 FULL UNION ALL STRICT select 2",
-        "select 1 LEFT OUTER EXCEPT DISTINCT STRICT CORRESPONDING select 2",
-        "select 1 UNION ALL STRICT BY NAME ON (a) select 2",
-        "select 1 UNION ALL CORRESPONDING BY select 2",
-        "select 1 UNION ALL CORRESPONDING BY () select 2",
-        "select 1 UNION ALL CORRESPONDING BY (*) select 2",
-        "select 1 UNION ALL BY NAME ON (* cols) select 2",
-        "select 1 UNION ALL from t",
+        (
+            "select 1 UNION select 2",
+            "Syntax error: Expected keyword ALL or keyword DISTINCT but got keyword SELECT at \
+             [1:16]",
+        ),
+        (
+            "select 1 INTERSECT select 2",
+            "Syntax error: Expected keyword ALL or keyword DISTINCT but got keyword SELECT at \
+             [1:20]",
+        ),
+        (
+            "select 1 EXCEPT select 2",
+            "EXCEPT must be followed by ALL, DISTINCT, or \"(\" at [1:10]",
+        ),
+        (
+            "select 1 FULL UNION ALL STRICT select 2",
+            "Syntax error: STRICT cannot be used with outer mode in set operations at [1:25]",
+        ),
+        (
+            "select 1 LEFT OUTER EXCEPT DISTINCT STRICT CORRESPONDING select 2",
+            "Syntax error: STRICT cannot be used with outer mode in set operations at [1:37]",
+        ),
+        (
+            "select 1 UNION ALL STRICT BY NAME ON (a) select 2",
+            "Syntax error: STRICT cannot be used with BY NAME in set operations at [1:20]",
+        ),
+        (
+            "select 1 UNION ALL CORRESPONDING BY select 2",
+            "Syntax error: Expected \"(\" but got keyword SELECT at [1:37]",
+        ),
+        (
+            "select 1 UNION ALL CORRESPONDING BY () select 2",
+            "Syntax error: Unexpected \")\" at [1:38]",
+        ),
+        (
+            "select 1 UNION ALL CORRESPONDING BY (*) select 2",
+            "Syntax error: Unexpected \"*\" at [1:38]",
+        ),
+        (
+            "select 1 UNION ALL BY NAME ON (* cols) select 2",
+            "Syntax error: Unexpected \"*\" at [1:32]",
+        ),
+        (
+            "select 1 UNION ALL from t",
+            "Syntax error: Unexpected FROM; FROM queries following a set operation must be \
+             parenthesized at [1:20]",
+        ),
     ]);
 }
 

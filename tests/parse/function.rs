@@ -61,12 +61,30 @@ fn every_function_statement_the_parser_accepts() {
 #[test]
 fn every_function_statement_the_parser_refuses() {
     assert_parse_errors(&[
-        "create function ;",
-        "create function fn(my.path.s string) as (1)",
-        "create table function f as select 1",
-        "create table function f() language js sql security invoker",
-        "create table function f() options(a=b) language js options(c=d)",
-        "create table function f() as select 1 options(a=b)",
+        (
+            "create function ;",
+            "Syntax error: Unexpected \";\" at [1:17]",
+        ),
+        (
+            "create function fn(my.path.s string) as (1)",
+            "Syntax error: Expected \")\" but got identifier \"string\" at [1:30]",
+        ),
+        (
+            "create table function f as select 1",
+            "Syntax error: Expected \"(\" but got keyword AS at [1:25]",
+        ),
+        (
+            "create table function f() language js sql security invoker",
+            "Syntax error: Expected end of input but got keyword SQL at [1:39]",
+        ),
+        (
+            "create table function f() options(a=b) language js options(c=d)",
+            "Syntax error: Duplicate OPTIONS clause at [1:59]",
+        ),
+        (
+            "create table function f() as select 1 options(a=b)",
+            "Syntax error: Expected end of input but got \"(\" at [1:46]",
+        ),
     ]);
 }
 

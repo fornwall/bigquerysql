@@ -1,4 +1,4 @@
-use crate::support::{assert_bigquery_parse_errors, assert_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses};
 use bigquerysql::parse;
 
 const MEASURED_BY_DRY_RUN: &str = "product::supports_generic_entity_type and \
@@ -59,7 +59,7 @@ fn the_measured_bigquery_entity_types() {
 
     // The input names an object type BigQuery's generic-entity rule lacks, and BigQuery says so at
     // the type word's own position rather than anywhere past it.
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "CREATE SEMANTIC_MODEL a.b",
             "SEMANTIC_MODEL is not a supported object type at [1:8]",
@@ -102,9 +102,18 @@ fn every_generic_entity_the_parser_accepts() {
 #[test]
 fn every_generic_entity_the_parser_refuses() {
     assert_parse_errors(&[
-        "ALTER TABLE t ADD DELETION POLICY (a)",
-        "ALTER SCHEMA s ADD OPTIONS r",
-        "ALTER SCHEMA s DROP OPTIONS r",
+        (
+            "ALTER TABLE t ADD DELETION POLICY (a)",
+            "Syntax error: Unexpected keyword DELETION at [1:19]",
+        ),
+        (
+            "ALTER SCHEMA s ADD OPTIONS r",
+            "Syntax error: Unexpected keyword OPTIONS at [1:20]",
+        ),
+        (
+            "ALTER SCHEMA s DROP OPTIONS r",
+            "Syntax error: Unexpected keyword OPTIONS at [1:21]",
+        ),
     ]);
 }
 
@@ -135,7 +144,7 @@ fn data_policy_statements_follow_bigquerys_data_policy_grammar() {
              Got: {parsed:?}",
         );
     }
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "CREATE DATA_POLICY dp AS JSON '{}'",
             "AS clause is not supported for CREATE DATA_POLICY at [1:23]",

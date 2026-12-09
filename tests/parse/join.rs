@@ -25,9 +25,21 @@ fn every_join_chain_the_parser_accepts() {
 #[test]
 fn every_join_chain_the_parser_refuses() {
     assert_parse_errors(&[
-        "select 1 from a JOIN",
-        "select 1 from a JOIN b ON",
-        "select 1 from a, b ON x",
-        "select 1 from a CROSS OUTER JOIN b",
+        (
+            "select 1 from a JOIN",
+            "Syntax error: Unexpected end of statement at [1:21]",
+        ),
+        (
+            "select 1 from a JOIN b ON",
+            "Syntax error: Unexpected end of statement at [1:26]",
+        ),
+        (
+            "select 1 from a, b ON x",
+            "Syntax error: Expected end of input but got keyword ON at [1:20]",
+        ),
+        (
+            "select 1 from a CROSS OUTER JOIN b",
+            "Syntax error: Expected keyword JOIN but got keyword OUTER at [1:23]",
+        ),
     ]);
 }

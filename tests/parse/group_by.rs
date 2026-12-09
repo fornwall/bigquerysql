@@ -18,9 +18,18 @@ fn group_by_boundaries() {
         "select 1 |> AGGREGATE GROUP @{h=1} AND ORDER BY x",
     ]);
     assert_parse_errors(&[
-        "select a from t group a",
-        "select a from t group by",
-        "select a from t group by grouping sets(grouping sets(a))",
+        (
+            "select a from t group a",
+            "Syntax error: Expected @ for hint or keyword BY but got identifier \"a\" at [1:23]",
+        ),
+        (
+            "select a from t group by",
+            "Syntax error: Unexpected end of statement at [1:25]",
+        ),
+        (
+            "select a from t group by grouping sets(grouping sets(a))",
+            "Syntax error: Expected \"(\" but got keyword SETS at [1:49]",
+        ),
     ]);
 }
 

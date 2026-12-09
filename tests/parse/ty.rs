@@ -1,5 +1,5 @@
 use crate::nestings::ParseRoot;
-use crate::support::{assert_bigquery_parse_errors, assert_rejects};
+use crate::support::{assert_parse_errors, assert_rejects};
 use bigquerysql::ErrorKind;
 
 #[test]
@@ -9,7 +9,7 @@ fn measure_is_not_a_template_type_name_in_any_type_position() {
     // MEASURE is not a template type name and the `<` is simply the next token the enclosing
     // production did not want. Measured on `bigquerytest-503519` 2026-08-10;
     // `bigquerysql-compliance`'s `ENABLE_MEASURES` row carries the sweep.
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "SELECT CAST(NULL AS MEASURE<INT64>)",
             "Syntax error: Expected \")\" or keyword FORMAT but got \"<\" at [1:28]",

@@ -37,8 +37,14 @@ fn every_literal_the_parser_accepts() {
 #[test]
 fn every_literal_the_parser_refuses() {
     assert_parse_errors(&[
-        "WITH RECURSIVE t AS (select 1) WITH DEPTH BETWEEN 1x AND 2 SELECT 1",
-        "WITH RECURSIVE t AS (select 1) WITH DEPTH MAX 3z SELECT 1",
+        (
+            "WITH RECURSIVE t AS (select 1) WITH DEPTH BETWEEN 1x AND 2 SELECT 1",
+            "Syntax error: Expected keyword AND but got identifier \"x\" at [1:52]",
+        ),
+        (
+            "WITH RECURSIVE t AS (select 1) WITH DEPTH MAX 3z SELECT 1",
+            "Syntax error: Unexpected identifier \"z\" at [1:48]",
+        ),
     ]);
 }
 

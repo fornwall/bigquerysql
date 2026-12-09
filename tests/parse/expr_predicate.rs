@@ -4,27 +4,88 @@ use bigquerysql::parse;
 #[test]
 fn every_predicate_the_parser_refuses() {
     assert_parse_errors(&[
-        "SELECT 1 IS NOT NOT NULL",
-        "select x BETWEEN a AND b BETWEEN c AND d",
-        "select col BETWEEN a AND b IS NULL",
-        "select x BETWEEN a AND b = c",
-        "select a IN ()",
-        "select a IN (x) IN (y)",
-        "select a IN (x) = b",
-        "select col BETWEEN a AND b IN (x)",
-        "select a LIKE b LIKE c",
-        "select a LIKE b IS NULL",
-        "select a LIKE NOT b",
-        "select col BETWEEN a AND b LIKE c",
-        "select a = b = c",
-        "select a < b < c",
-        "select a = b LIKE c",
-        "select a LIKE b = c",
-        "select a = b IS NULL",
-        "select a IS NULL = b",
-        "select a = b IN (x)",
-        "select a = b BETWEEN c AND d",
-        "select a < b = c",
+        (
+            "SELECT 1 IS NOT NOT NULL",
+            "Syntax error: Expected keyword FALSE or keyword NULL or keyword TRUE or keyword \
+             UNKNOWN but got keyword NOT at [1:17]",
+        ),
+        (
+            "select x BETWEEN a AND b BETWEEN c AND d",
+            "Syntax error: Unexpected keyword BETWEEN at [1:26]",
+        ),
+        (
+            "select col BETWEEN a AND b IS NULL",
+            "Syntax error: Unexpected keyword IS at [1:28]",
+        ),
+        (
+            "select x BETWEEN a AND b = c",
+            "Syntax error: Unexpected \"=\" at [1:26]",
+        ),
+        ("select a IN ()", "Syntax error: Unexpected \")\" at [1:14]"),
+        (
+            "select a IN (x) IN (y)",
+            "Syntax error: Expression to the left of IN must be parenthesized at [1:17]",
+        ),
+        (
+            "select a IN (x) = b",
+            "Syntax error: Expression to the left of comparison must be parenthesized at [1:17]",
+        ),
+        (
+            "select col BETWEEN a AND b IN (x)",
+            "Syntax error: Unexpected keyword IN at [1:28]",
+        ),
+        (
+            "select a LIKE b LIKE c",
+            "Syntax error: Unexpected keyword LIKE at [1:17]",
+        ),
+        (
+            "select a LIKE b IS NULL",
+            "Syntax error: Unexpected keyword IS at [1:17]",
+        ),
+        (
+            "select a LIKE NOT b",
+            "Syntax error: Unexpected keyword NOT at [1:15]",
+        ),
+        (
+            "select col BETWEEN a AND b LIKE c",
+            "Syntax error: Unexpected keyword LIKE at [1:28]",
+        ),
+        (
+            "select a = b = c",
+            "Syntax error: Unexpected \"=\" at [1:14]",
+        ),
+        (
+            "select a < b < c",
+            "Syntax error: Unexpected \"<\" at [1:14]",
+        ),
+        (
+            "select a = b LIKE c",
+            "Syntax error: Unexpected keyword LIKE at [1:14]",
+        ),
+        (
+            "select a LIKE b = c",
+            "Syntax error: Unexpected \"=\" at [1:17]",
+        ),
+        (
+            "select a = b IS NULL",
+            "Syntax error: Unexpected keyword IS at [1:14]",
+        ),
+        (
+            "select a IS NULL = b",
+            "Syntax error: Expression to the left of comparison must be parenthesized at [1:18]",
+        ),
+        (
+            "select a = b IN (x)",
+            "Syntax error: Unexpected keyword IN at [1:14]",
+        ),
+        (
+            "select a = b BETWEEN c AND d",
+            "Syntax error: Unexpected keyword BETWEEN at [1:14]",
+        ),
+        (
+            "select a < b = c",
+            "Syntax error: Unexpected \"=\" at [1:14]",
+        ),
     ]);
     assert_parses(&[
         "select (col BETWEEN a AND b) IS NULL",

@@ -1,4 +1,4 @@
-use crate::support::{assert_bigquery_parse_errors, assert_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses};
 
 #[test]
 fn every_function_call_the_parser_accepts() {
@@ -81,22 +81,55 @@ fn every_function_call_the_parser_accepts() {
         "SELECT f(MODEL)",
         "SELECT f(SEQUENCE)",
     ]);
-    assert_parse_errors(&["select f(with(1))", "select f(with x)"]);
+    assert_parse_errors(&[
+        (
+            "select f(with(1))",
+            "Syntax error: Expected keyword REPORT but got \"(\" at [1:14]",
+        ),
+        (
+            "select f(with x)",
+            "Syntax error: Expected keyword REPORT but got identifier \"x\" at [1:15]",
+        ),
+    ]);
 }
 
 #[test]
 fn every_function_call_the_parser_refuses() {
     assert_parse_errors(&[
-        "SELECT f(a, *)",
-        "SELECT f(*, *)",
-        "select replace_fields()",
-        "select replace_fields(some_proto)",
-        "select replace_fields(some_proto, modified_value)",
-        "select replace_fields(some_proto, modified_value as)",
-        "select replace_fields(some_proto, as modified_field)",
-        "select replace_fields(, 0 as int32_field)",
-        "SELECT ARRAY_ZIP(array1 first)",
-        "select sum(x group by all) from T",
+        ("SELECT f(a, *)", "Syntax error: Unexpected \"*\" at [1:13]"),
+        ("SELECT f(*, *)", "Syntax error: Unexpected \"*\" at [1:13]"),
+        (
+            "select replace_fields()",
+            "Syntax error: Unexpected \")\" at [1:23]",
+        ),
+        (
+            "select replace_fields(some_proto)",
+            "Syntax error: Expected \",\" but got \")\" at [1:33]",
+        ),
+        (
+            "select replace_fields(some_proto, modified_value)",
+            "Syntax error: Expected keyword AS but got \")\" at [1:49]",
+        ),
+        (
+            "select replace_fields(some_proto, modified_value as)",
+            "Syntax error: Unexpected \")\" at [1:52]",
+        ),
+        (
+            "select replace_fields(some_proto, as modified_field)",
+            "Syntax error: Unexpected keyword AS at [1:35]",
+        ),
+        (
+            "select replace_fields(, 0 as int32_field)",
+            "Syntax error: Unexpected \",\" at [1:23]",
+        ),
+        (
+            "SELECT ARRAY_ZIP(array1 first)",
+            "Syntax error: Expected \")\" but got keyword FIRST at [1:25]",
+        ),
+        (
+            "select sum(x group by all) from T",
+            "Syntax error: Unexpected keyword ALL at [1:23]",
+        ),
     ]);
     assert_parses(&["select `replace_fields`(1)"]);
 }
@@ -106,7 +139,7 @@ fn the_scalar_argument_shapes_the_service_rejects_are_rejected_with_its_words() 
     // BigQuery rejects these while parsing: TABLE and CONNECTION path arguments do not exist in
     // scalar call position, so the keyword parses as a plain identifier and the path after it is
     // the unexpected token.
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "SELECT foo(TABLE sq_scratch.t)",
             "Syntax error: Expected \")\" but got identifier \"sq_scratch\" at [1:18]",

@@ -55,15 +55,45 @@ fn every_table_statement_the_parser_accepts() {
 #[test]
 fn every_table_statement_the_parser_refuses() {
     assert_parse_errors(&[
-        "CREATE TABLE t CLONE",
-        "CREATE TABLE t COPY",
-        "CREATE TABLE t CLONE t2 WHERE",
-        "CREATE TABLE t CLONE t2 COPY",
-        "CREATE TABLE t COPY t2 LIKE s",
-        "CREATE EXTERNAL TABLE t CLONE t2 OPTIONS(x=1)",
-        "CREATE TABLE (a INT64)",
-        "CREATE TABLE AS SELECT 1",
-        "CREATE TABLE t (a INT64",
-        "CREATE OR foo TABLE t (a INT64)",
+        (
+            "CREATE TABLE t CLONE",
+            "Syntax error: Unexpected end of statement at [1:21]",
+        ),
+        (
+            "CREATE TABLE t COPY",
+            "Syntax error: Unexpected end of statement at [1:20]",
+        ),
+        (
+            "CREATE TABLE t CLONE t2 WHERE",
+            "Syntax error: Unexpected end of statement at [1:30]",
+        ),
+        (
+            "CREATE TABLE t CLONE t2 COPY",
+            "Syntax error: Unexpected end of statement at [1:29]",
+        ),
+        (
+            "CREATE TABLE t COPY t2 LIKE s",
+            "Syntax error: Expected end of input but got keyword LIKE at [1:24]",
+        ),
+        (
+            "CREATE EXTERNAL TABLE t CLONE t2 OPTIONS(x=1)",
+            "Syntax error: Unexpected keyword CLONE at [1:25]",
+        ),
+        (
+            "CREATE TABLE (a INT64)",
+            "Syntax error: Unexpected \"(\" at [1:14]",
+        ),
+        (
+            "CREATE TABLE AS SELECT 1",
+            "Syntax error: Unexpected keyword AS at [1:14]",
+        ),
+        (
+            "CREATE TABLE t (a INT64",
+            "Syntax error: Expected \")\" or \",\" but got end of statement at [1:24]",
+        ),
+        (
+            "CREATE OR foo TABLE t (a INT64)",
+            "Syntax error: Expected keyword REPLACE but got identifier \"foo\" at [1:11]",
+        ),
     ]);
 }

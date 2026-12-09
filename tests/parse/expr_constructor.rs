@@ -69,17 +69,36 @@ fn every_constructor_the_parser_accepts() {
         "SELECT EXISTS @{a=1} (TABLE t)",
     ]);
     assert_parse_errors(&[
-        "select [][]",
-        "select [1, 2,]",
-        "select ARRAY",
-        "select ()",
-        "select (1, 2,)",
-        "select STRUCT(1 b)",
-        "select ((select 1) offset 1)",
+        ("select [][]", "Syntax error: Unexpected \"]\" at [1:11]"),
+        ("select [1, 2,]", "Syntax error: Unexpected \"]\" at [1:14]"),
+        (
+            "select ARRAY",
+            "Syntax error: Expected \"(\" or \"<\" or \"[\" or \"{\" but got end of statement at \
+             [1:13]",
+        ),
+        ("select ()", "Syntax error: Unexpected \")\" at [1:9]"),
+        ("select (1, 2,)", "Syntax error: Unexpected \")\" at [1:14]"),
+        (
+            "select STRUCT(1 b)",
+            "Syntax error: Expected \")\" or \",\" but got identifier \"b\" at [1:17]",
+        ),
+        (
+            "select ((select 1) offset 1)",
+            "Syntax error: Expected \",\" but got keyword OFFSET at [1:20]",
+        ),
     ]);
 }
 
 #[test]
 fn every_constructor_the_parser_refuses() {
-    assert_parse_errors(&["select EXISTS(1)", "select ARRAY(1+2)"]);
+    assert_parse_errors(&[
+        (
+            "select EXISTS(1)",
+            "Syntax error: Unexpected integer literal \"1\" at [1:15]",
+        ),
+        (
+            "select ARRAY(1+2)",
+            "Syntax error: Unexpected integer literal \"1\" at [1:14]",
+        ),
+    ]);
 }

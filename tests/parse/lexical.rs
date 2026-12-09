@@ -1,10 +1,10 @@
-use crate::support::{assert_bigquery_parse_errors, assert_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses};
 
 #[test]
 fn bracket_identifier_hints_follow_the_bigquery_position_only() {
     // Measured by dry runs on smallquery-billing on 2026-09-15; table, alias and type contexts
     // share the hint.
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "UPDATE [foo] SET x=1 WHERE true",
             "Syntax error: Unexpected \"[\" at [1:8]. If this is a table identifier, escape the name with `, e.g. `table.name` rather than [table.name].",
@@ -69,14 +69,39 @@ fn every_token_the_parser_accepts() {
 #[test]
 fn every_token_the_parser_refuses() {
     assert_parse_errors(&[
-        "SELECT 1 ?",
-        "SELECT * `replace` (1 AS a) FROM t",
-        "`drop` TABLE x",
-        "SELECT * FROM Users TABLESAMPLE SYSTEM (1 PERCENT) WITH `weight`",
-        "SELECT * FROM Users TABLESAMPLE SYSTEM (1 PERCENT) `repeatable` (2)",
-        r#"SELECT CAST(1 AS STRING `format` "x")"#,
-        "SELECT * FROM Users TABLESAMPLE SYSTEM (1 `percent`)",
-        "select f1 from T group by f1 having f1 < 5 `qualify` x",
+        (
+            "SELECT 1 ?",
+            "Syntax error: Expected end of input but got \"?\" at [1:10]",
+        ),
+        (
+            "SELECT * `replace` (1 AS a) FROM t",
+            "Syntax error: Expected end of input but got identifier `replace` at [1:10]",
+        ),
+        (
+            "`drop` TABLE x",
+            "Syntax error: Unexpected identifier `drop` at [1:1]",
+        ),
+        (
+            "SELECT * FROM Users TABLESAMPLE SYSTEM (1 PERCENT) WITH `weight`",
+            "Syntax error: Expected keyword WEIGHT but got identifier `weight` at [1:57]",
+        ),
+        (
+            "SELECT * FROM Users TABLESAMPLE SYSTEM (1 PERCENT) `repeatable` (2)",
+            "Syntax error: Expected end of input but got identifier `repeatable` at [1:52]",
+        ),
+        (
+            r#"SELECT CAST(1 AS STRING `format` "x")"#,
+            "Syntax error: Expected \")\" or keyword FORMAT but got identifier `format` at [1:25]",
+        ),
+        (
+            "SELECT * FROM Users TABLESAMPLE SYSTEM (1 `percent`)",
+            "Syntax error: Expected keyword PERCENT or keyword ROWS but got identifier `percent` \
+             at [1:43]",
+        ),
+        (
+            "select f1 from T group by f1 having f1 < 5 `qualify` x",
+            "Syntax error: Expected end of input but got identifier `qualify` at [1:44]",
+        ),
     ]);
     assert_parses(&[
         "SELECT * replace (1 AS a) FROM t",
@@ -92,7 +117,7 @@ fn every_token_the_parser_refuses() {
 
 #[test]
 fn every_nonreserved_keyword_is_described_as_a_keyword() {
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "UNDROP TYPES p",
             "Syntax error: Unexpected keyword TYPES at [1:8]",
@@ -124,7 +149,7 @@ fn every_nonreserved_keyword_is_described_as_a_keyword() {
 fn a_keyword_heads_no_generic_entity_statement_but_its_own() {
     // DATA_POLICY still heads CREATE, ALTER and DROP DATA_POLICY, the statements BigQuery's grammar
     // gives it, but no nested object type.
-    assert_bigquery_parse_errors(&[
+    assert_parse_errors(&[
         (
             "DROP TYPES x",
             "Syntax error: Unexpected keyword TYPES at [1:6]",

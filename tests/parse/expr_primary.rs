@@ -3,34 +3,103 @@ use crate::support::{assert_parse_errors, assert_parses};
 #[test]
 fn every_primary_expression_the_parser_refuses() {
     assert_parse_errors(&[
-        "select INTERVAL 1",
-        "select INTERVAL 1 YEAR TO",
-        "select a[]",
-        "select a[0",
-        "select a[0 + ]",
-        "select case end",
-        "select case a end",
-        "select case when a then 1",
-        "select case when a then end",
-        "select case a when 1 then 2",
-        "select cast(1 as date format)",
-        "select cast(1 as date format f g)",
-        "select cast(1 as date format f at)",
-        "select cast(1 as date format f at time)",
-        "select cast(1 as date format f at time zone)",
-        "select cast(1 as date at time zone 'UTC')",
-        "SELECT EXTRACT(x)",
-        "SELECT EXTRACT(FROM x)",
-        "SELECT EXTRACT(YEAR FROM x AT FOO)",
-        "SELECT EXTRACT(YEAR FROM x AT TIME FOO)",
-        "SELECT EXTRACT(YEAR FROM x AT)",
-        "SELECT extract FROM t",
-        "SELECT -NOT a",
-        "SELECT **a.*",
-        "SELECT **a.b.*",
-        "SELECT * * a",
-        "SELECT * a",
-        "SELECT a.**b",
+        (
+            "select INTERVAL 1",
+            "Syntax error: Unexpected end of statement at [1:18]",
+        ),
+        (
+            "select INTERVAL 1 YEAR TO",
+            "Syntax error: Unexpected end of statement at [1:26]",
+        ),
+        ("select a[]", "Syntax error: Unexpected \"]\" at [1:10]"),
+        (
+            "select a[0",
+            "Syntax error: Expected \"]\" but got end of statement at [1:11]",
+        ),
+        ("select a[0 + ]", "Syntax error: Unexpected \"]\" at [1:14]"),
+        (
+            "select case end",
+            "Syntax error: Unexpected keyword END at [1:13]",
+        ),
+        (
+            "select case a end",
+            "Syntax error: Expected keyword WHEN but got keyword END at [1:15]",
+        ),
+        (
+            "select case when a then 1",
+            "Syntax error: Expected keyword ELSE or keyword END but got end of statement at [1:26]",
+        ),
+        (
+            "select case when a then end",
+            "Syntax error: Unexpected keyword END at [1:25]",
+        ),
+        (
+            "select case a when 1 then 2",
+            "Syntax error: Expected keyword ELSE or keyword END but got end of statement at [1:28]",
+        ),
+        (
+            "select cast(1 as date format)",
+            "Syntax error: Unexpected \")\" at [1:29]",
+        ),
+        (
+            "select cast(1 as date format f g)",
+            "Syntax error: Expected \")\" but got identifier \"g\" at [1:32]",
+        ),
+        (
+            "select cast(1 as date format f at)",
+            "Syntax error: Expected keyword TIME but got \")\" at [1:34]",
+        ),
+        (
+            "select cast(1 as date format f at time)",
+            "Syntax error: Expected keyword ZONE but got \")\" at [1:39]",
+        ),
+        (
+            "select cast(1 as date format f at time zone)",
+            "Syntax error: Unexpected \")\" at [1:44]",
+        ),
+        (
+            "select cast(1 as date at time zone 'UTC')",
+            "Syntax error: Expected \")\" or keyword FORMAT but got keyword AT at [1:23]",
+        ),
+        (
+            "SELECT EXTRACT(x)",
+            "Syntax error: Unexpected \")\" at [1:17]",
+        ),
+        (
+            "SELECT EXTRACT(FROM x)",
+            "Syntax error: Unexpected keyword FROM at [1:16]",
+        ),
+        (
+            "SELECT EXTRACT(YEAR FROM x AT FOO)",
+            "Syntax error: Expected keyword TIME but got identifier \"FOO\" at [1:31]",
+        ),
+        (
+            "SELECT EXTRACT(YEAR FROM x AT TIME FOO)",
+            "Syntax error: Expected keyword ZONE but got identifier \"FOO\" at [1:36]",
+        ),
+        (
+            "SELECT EXTRACT(YEAR FROM x AT)",
+            "Syntax error: Expected keyword TIME but got \")\" at [1:30]",
+        ),
+        (
+            "SELECT extract FROM t",
+            "Syntax error: Expected \"(\" but got keyword FROM at [1:16]",
+        ),
+        (
+            "SELECT -NOT a",
+            "Syntax error: Unexpected keyword NOT at [1:9]",
+        ),
+        ("SELECT **a.*", "Syntax error: Unexpected \"*\" at [1:12]"),
+        ("SELECT **a.b.*", "Syntax error: Unexpected \"*\" at [1:14]"),
+        (
+            "SELECT * * a",
+            "Syntax error: Expected end of input but got \"*\" at [1:10]",
+        ),
+        (
+            "SELECT * a",
+            "Syntax error: Expected end of input but got identifier \"a\" at [1:10]",
+        ),
+        ("SELECT a.**b", "Syntax error: Unexpected \"**\" at [1:10]"),
     ]);
 }
 
@@ -102,11 +171,31 @@ fn every_primary_expression_the_parser_accepts() {
         "SELECT WITH(a AS 1, a).b",
     ]);
     assert_parse_errors(&[
-        "select \"abc\".from",
-        "select safe_cast(1)",
-        "select cast(1 as)",
-        "select cast(1 int64)",
-        "select cast(select 1 as int64)",
-        "select cast(x as array<int64>>2)",
+        (
+            "select \"abc\".from",
+            "Syntax error: Unexpected keyword FROM at [1:14]",
+        ),
+        (
+            "select safe_cast(1)",
+            "Syntax error: Expected keyword AS but got \")\" at [1:19]",
+        ),
+        (
+            "select cast(1 as)",
+            "Syntax error: Unexpected \")\" at [1:17]",
+        ),
+        (
+            "select cast(1 int64)",
+            "Syntax error: Expected keyword AS but got identifier \"int64\" at [1:15]",
+        ),
+        (
+            "select cast(select 1 as int64)",
+            "The argument to CAST is an expression, not a query; to use a query as an expression, \
+             the query must be wrapped with additional parentheses to make it a scalar subquery \
+             expression at [1:13]",
+        ),
+        (
+            "select cast(x as array<int64>>2)",
+            "Syntax error: Expected \")\" or keyword FORMAT but got \">\" at [1:30]",
+        ),
     ]);
 }

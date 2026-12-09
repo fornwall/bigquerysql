@@ -62,34 +62,101 @@ fn every_dml_statement_the_parser_accepts() {
         "from t |> insert into u (table, x)",
     ]);
     assert_parse_errors(&[
-        "MERGE T AT (5) USING S ON true WHEN MATCHED THEN DELETE",
-        "insert into t (table, x) values (1,2)",
-        "insert into t @{k=1} (TABLE pivot(1))",
-        "insert into t @{k=1} ((TABLE pivot(1)))",
+        (
+            "MERGE T AT (5) USING S ON true WHEN MATCHED THEN DELETE",
+            "Syntax error: Unexpected keyword AT at [1:9]",
+        ),
+        (
+            "insert into t (table, x) values (1,2)",
+            "Syntax error: Unexpected \",\" at [1:21]",
+        ),
+        (
+            "insert into t @{k=1} (TABLE pivot(1))",
+            "Syntax error: Expected \")\" but got keyword PIVOT at [1:29]",
+        ),
+        (
+            "insert into t @{k=1} ((TABLE pivot(1)))",
+            "Syntax error: Unexpected keyword TABLE at [1:24]",
+        ),
     ]);
 }
 
 #[test]
 fn every_dml_statement_the_parser_refuses() {
     assert_parse_errors(&[
-        "INSERT OR IGNORE OR IGNORE",
-        "insert into T (c1[\"a\"])",
-        "insert into T ()",
-        "insert into T (c1,c2)",
-        "INSERT T AS a VALUES (5)",
-        "INSERT INTO T SELECT 1 ON CONFLICT DO NOTHING",
-        "INSERT INTO T (SELECT 1) UNION ALL SELECT 2 ON CONFLICT DO NOTHING",
-        "INSERT INTO T(a, b) TABLE S ON CONFLICT DO NOTHING",
-        "INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(T.a) DO UPDATE SET b = 1",
-        "INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT ON UNIQUE CONSTRAINT T.i DO NOTHING",
-        "INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(a) ON UNIQUE CONSTRAINT i DO UPDATE SET a = 1",
-        "delete T assert_rows_modified -1",
-        "delete from T then return",
-        "update set x=y",
-        "update T SET\nSET x=y",
-        "update T\nset (a.b.c).d = 5",
-        "update T a\nset (insert a.x AS na values (5))",
-        "update T\nset x=default+1",
+        (
+            "INSERT OR IGNORE OR IGNORE",
+            "Syntax error: Unexpected keyword OR at [1:18]",
+        ),
+        (
+            "insert into T (c1[\"a\"])",
+            "Syntax error: Expected \")\" but got \"[\" at [1:18]",
+        ),
+        (
+            "insert into T ()",
+            "Syntax error: Unexpected \")\" at [1:16]",
+        ),
+        (
+            "insert into T (c1,c2)",
+            "Syntax error: Unexpected end of statement at [1:22]",
+        ),
+        (
+            "INSERT T AS a VALUES (5)",
+            "Syntax error: Unexpected keyword AS at [1:10]",
+        ),
+        (
+            "INSERT INTO T SELECT 1 ON CONFLICT DO NOTHING",
+            "Syntax error: Expected end of input but got keyword ON at [1:24]",
+        ),
+        (
+            "INSERT INTO T (SELECT 1) UNION ALL SELECT 2 ON CONFLICT DO NOTHING",
+            "Syntax error: Expected end of input but got keyword ON at [1:45]",
+        ),
+        (
+            "INSERT INTO T(a, b) TABLE S ON CONFLICT DO NOTHING",
+            "Syntax error: Expected end of input but got keyword ON at [1:29]",
+        ),
+        (
+            "INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(T.a) DO UPDATE SET b = 1",
+            "Syntax error: Expected \")\" but got \".\" at [1:47]",
+        ),
+        (
+            "INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT ON UNIQUE CONSTRAINT T.i DO NOTHING",
+            "Syntax error: Expected keyword DO but got \".\" at [1:68]",
+        ),
+        (
+            "INSERT INTO T(a, b) VALUES(1, 2) ON CONFLICT(a) ON UNIQUE CONSTRAINT i DO UPDATE SET a = 1",
+            "Syntax error: Expected keyword DO but got keyword ON at [1:49]",
+        ),
+        (
+            "delete T assert_rows_modified -1",
+            "Syntax error: Unexpected \"-\" at [1:31]",
+        ),
+        (
+            "delete from T then return",
+            "Syntax error: Unexpected end of statement at [1:26]",
+        ),
+        (
+            "update set x=y",
+            "Syntax error: Unexpected keyword SET at [1:8]",
+        ),
+        (
+            "update T SET\nSET x=y",
+            "Syntax error: Expected \"(\" but got keyword SET at [2:1]",
+        ),
+        (
+            "update T\nset (a.b.c).d = 5",
+            "Syntax error: Expected keyword DELETE or keyword INSERT or keyword UPDATE but got \
+             identifier \"a\" at [2:6]",
+        ),
+        (
+            "update T a\nset (insert a.x AS na values (5))",
+            "Syntax error: Unexpected keyword AS at [2:17]",
+        ),
+        (
+            "update T\nset x=default+1",
+            "Syntax error: Expected end of input but got \"+\" at [2:14]",
+        ),
     ]);
 }
 

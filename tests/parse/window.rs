@@ -4,7 +4,10 @@ use bigquerysql::parse_expression;
 
 #[test]
 fn an_analytic_call_parses_wherever_an_expression_may_and_its_frame_offset_swallows_and() {
-    assert_parse_errors(&["select f() over (rows between a and b) from T"]);
+    assert_parse_errors(&[(
+        "select f() over (rows between a and b) from T",
+        "Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got \")\" at [1:38]",
+    )]);
 
     assert_parses(&[
         "select (f() over ())+1 from T",

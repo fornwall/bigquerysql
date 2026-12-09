@@ -1,12 +1,23 @@
-use crate::support::{assert_parse_errors, assert_parses};
+use crate::support::{assert_parse_errors, assert_parses, assert_too_deep};
 use bigquerysql::parse;
 
 #[test]
 fn every_from_clause_the_parser_refuses() {
     assert_parse_errors(&[
-        "select 1 from A, B RIGHT JOIN C",
-        "select 1 from a JOIN b USING ()",
-        "select 1 from a JOIN b USING id",
+        (
+            "select 1 from A, B RIGHT JOIN C",
+            "Syntax error: RIGHT JOIN must be parenthesized when following a comma join.  Also, if \
+             the preceding comma join is a correlated CROSS JOIN that unnests an array, then \
+             CROSS JOIN syntax must be used in place of the comma join at [1:20]",
+        ),
+        (
+            "select 1 from a JOIN b USING ()",
+            "Syntax error: Unexpected \")\" at [1:31]",
+        ),
+        (
+            "select 1 from a JOIN b USING id",
+            "Syntax error: Expected \"(\" but got identifier \"id\" at [1:30]",
+        ),
     ]);
 }
 
@@ -106,7 +117,10 @@ fn every_from_clause_the_parser_accepts() {
         "SELECT ARRAY(SELECT col FROM (SELECT * FROM GROUP ROWS)) FROM T GROUP BY State",
         "SELECT * FROM GROUP ROWS WHERE x",
     ]);
-    assert_parse_errors(&["select * from ((a join b))"]);
+    assert_parse_errors(&[(
+        "select * from ((a join b))",
+        "Syntax error: Expected keyword JOIN but got \")\" at [1:26]",
+    )]);
 }
 
 #[test]
@@ -119,7 +133,7 @@ fn a_rewritten_chain_is_bounded_like_every_other_right_nesting() {
         )
     };
     assert_parses(&[&deep(3), &deep(20), &deep(60), &deep(127)]);
-    assert_parse_errors(&[&deep(129), &deep(4_000)]);
+    assert_too_deep(&[&deep(129), &deep(4_000)]);
 
     let sql = deep(128);
     let err = parse(&sql).expect_err("128 joins nest past the guard");

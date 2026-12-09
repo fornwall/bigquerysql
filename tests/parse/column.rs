@@ -47,22 +47,55 @@ fn every_column_schema_the_parser_accepts() {
         "CREATE EXTERNAL TABLE t (a INT64) WITH PARTITION COLUMNS (a INT64,, b INT64) OPTIONS(x=1)",
     ]);
     assert_parse_errors(&[
-        "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH a))",
-        "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH 1 + 1))",
-        "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(MAXVALUE 2 START WITH 1))",
-        "CREATE TABLE t (, a BOOL)",
-        "CREATE TABLE t (,,)",
+        (
+            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH a))",
+            "Syntax error: Unexpected identifier \"a\" at [1:58]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH 1 + 1))",
+            "Syntax error: Expected \")\" but got \"+\" at [1:60]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(MAXVALUE 2 START WITH 1))",
+            "Syntax error: Expected \")\" but got keyword START at [1:58]",
+        ),
+        (
+            "CREATE TABLE t (, a BOOL)",
+            "Syntax error: Unexpected \",\" at [1:17]",
+        ),
+        (
+            "CREATE TABLE t (,,)",
+            "Syntax error: Unexpected \",\" at [1:17]",
+        ),
     ]);
 }
 
 #[test]
 fn every_column_schema_the_parser_refuses() {
     assert_parse_errors(&[
-        "CREATE TABLE t (,)",
-        "CREATE TABLE t (a INT64 zzz)",
-        "CREATE TABLE t (a FUNCTION<INT64->INT64>)",
-        "CREATE TABLE t (a INT64 CONSTRAINT c)",
-        "CREATE TABLE t (a INT64, PRIMARY KEY a)",
-        "CREATE TABLE t (a STRUCT<INT64 OPTIONS(x=1)>)",
+        (
+            "CREATE TABLE t (,)",
+            "Syntax error: Unexpected \",\" at [1:17]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 zzz)",
+            "Syntax error: Expected \")\" or \",\" but got identifier \"zzz\" at [1:25]",
+        ),
+        (
+            "CREATE TABLE t (a FUNCTION<INT64->INT64>)",
+            "Syntax error: Expected \")\" or \",\" but got \"<\" at [1:27]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 CONSTRAINT c)",
+            "Syntax error: Expected keyword REFERENCES but got \")\" at [1:37]",
+        ),
+        (
+            "CREATE TABLE t (a INT64, PRIMARY KEY a)",
+            "Syntax error: Expected \"(\" but got identifier \"a\" at [1:38]",
+        ),
+        (
+            "CREATE TABLE t (a STRUCT<INT64 OPTIONS(x=1)>)",
+            "Syntax error: Unexpected identifier \"x\" at [1:40]",
+        ),
     ]);
 }

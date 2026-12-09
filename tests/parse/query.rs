@@ -3,11 +3,27 @@ use crate::support::{assert_parse_errors, assert_parses, assert_tree};
 #[test]
 fn every_query_suffix_the_parser_refuses() {
     assert_parse_errors(&[
-        "WITH a as select 1 select * from a",
-        "WITH a as (select 1), select * from a",
-        "WITH a as (select 1)",
-        "SELECT 1 LIMIT",
-        "SELECT 1 LIMIT 1, 2",
+        (
+            "WITH a as select 1 select * from a",
+            "Syntax error: Expected \"(\" but got keyword SELECT at [1:11]",
+        ),
+        (
+            "WITH a as (select 1), select * from a",
+            "Syntax error: Trailing comma after the WITH clause before the main query is not \
+             allowed at [1:23]",
+        ),
+        (
+            "WITH a as (select 1)",
+            "Syntax error: Unexpected end of statement at [1:21]",
+        ),
+        (
+            "SELECT 1 LIMIT",
+            "Syntax error: Unexpected end of statement at [1:15]",
+        ),
+        (
+            "SELECT 1 LIMIT 1, 2",
+            "Syntax error: Expected end of input but got \",\" at [1:17]",
+        ),
     ]);
     assert_parses(&["WITH q AS (from t) select * from q"]);
 }
@@ -39,8 +55,15 @@ fn every_query_suffix_the_parser_accepts() {
         "CREATE VIEW v AS ((TABLE pivot(1)))",
     ]);
     assert_parse_errors(&[
-        "SELECT x FROM t ORDER BY x ASC DESC",
-        "SELECT x FROM t ORDER BY x NULLS",
+        (
+            "SELECT x FROM t ORDER BY x ASC DESC",
+            "Syntax error: Expected end of input but got keyword DESC at [1:32]",
+        ),
+        (
+            "SELECT x FROM t ORDER BY x NULLS",
+            "Syntax error: Expected keyword FIRST or keyword LAST but got end of statement at \
+             [1:33]",
+        ),
     ]);
 }
 

@@ -1,7 +1,7 @@
 use crate::nestings::{NESTINGS, ParseRoot};
 use crate::stack_budget::on_the_parser_stack_budget;
 use crate::support::{
-    assert_parse_errors, assert_parses, assert_rejects, parses_clones_and_dumps,
+    assert_parse_errors, assert_parses, assert_rejects, assert_too_deep, parses_clones_and_dumps,
     renders_and_drops_on_a_small_stack,
 };
 use bigquerysql::ast::visit::Visitable as _;
@@ -14,33 +14,99 @@ use bigquerysql::{Error, ErrorKind, parse};
 #[test]
 fn every_statement_head_the_parser_refuses() {
     assert_parse_errors(&[
-        "SELECT 1 +",
-        "sdfds",
-        "slect 1 as d",
-        "'abc'",
-        "b'abc'",
-        "5",
-        "1 + 2",
-        ";",
-        "model keyvalue;",
-        "window w1 as () select * from T",
-        "LATERAL (SELECT * FROM t2)",
-        "not_WITH a as (select 1) select * from a",
-        "DECLARE x INT64",
-        "WHILE true DO SELECT 1; END WHILE",
-        "RAISE USING MESSAGE = 'x'",
-        "IF x THEN SELECT 1; END IF",
-        "LOOP SELECT 1; END LOOP",
-        "REPEAT SELECT 1; UNTIL TRUE END REPEAT",
-        "FOR x IN (SELECT 1) DO SELECT 1; END FOR",
-        "CASE WHEN x THEN SELECT 1; END CASE",
-        "BREAK",
-        "LEAVE",
-        "CONTINUE",
-        "ITERATE",
-        "RETURN",
-        "BEGIN END",
-        "l1: BEGIN END",
+        (
+            "SELECT 1 +",
+            "Syntax error: Unexpected end of statement at [1:11]",
+        ),
+        (
+            "sdfds",
+            "Syntax error: Unexpected identifier \"sdfds\" at [1:1]",
+        ),
+        (
+            "slect 1 as d",
+            "Syntax error: Unexpected identifier \"slect\" at [1:1]",
+        ),
+        (
+            "'abc'",
+            "Syntax error: Unexpected string literal 'abc' at [1:1]",
+        ),
+        (
+            "b'abc'",
+            "Syntax error: Unexpected bytes literal b'abc' at [1:1]",
+        ),
+        (
+            "5",
+            "Syntax error: Unexpected integer literal \"5\" at [1:1]",
+        ),
+        (
+            "1 + 2",
+            "Syntax error: Unexpected integer literal \"1\" at [1:1]",
+        ),
+        (";", "Syntax error: Unexpected \";\" at [1:1]"),
+        (
+            "model keyvalue;",
+            "Syntax error: Unexpected keyword MODEL at [1:1]",
+        ),
+        (
+            "window w1 as () select * from T",
+            "Syntax error: Unexpected keyword WINDOW at [1:1]",
+        ),
+        (
+            "LATERAL (SELECT * FROM t2)",
+            "Syntax error: Unexpected keyword LATERAL at [1:1]",
+        ),
+        (
+            "not_WITH a as (select 1) select * from a",
+            "Syntax error: Unexpected identifier \"not_WITH\" at [1:1]",
+        ),
+        (
+            "DECLARE x INT64",
+            "Syntax error: Unexpected keyword DECLARE at [1:1]",
+        ),
+        (
+            "WHILE true DO SELECT 1; END WHILE",
+            "Syntax error: Unexpected keyword WHILE at [1:1]",
+        ),
+        (
+            "RAISE USING MESSAGE = 'x'",
+            "Syntax error: Unexpected keyword RAISE at [1:1]",
+        ),
+        (
+            "IF x THEN SELECT 1; END IF",
+            "Syntax error: Unexpected keyword IF at [1:1]",
+        ),
+        (
+            "LOOP SELECT 1; END LOOP",
+            "Syntax error: Unexpected keyword LOOP at [1:1]",
+        ),
+        (
+            "REPEAT SELECT 1; UNTIL TRUE END REPEAT",
+            "Syntax error: Unexpected keyword REPEAT at [1:1]",
+        ),
+        (
+            "FOR x IN (SELECT 1) DO SELECT 1; END FOR",
+            "Syntax error: Unexpected keyword FOR at [1:1]",
+        ),
+        (
+            "CASE WHEN x THEN SELECT 1; END CASE",
+            "Syntax error: Unexpected keyword CASE at [1:1]",
+        ),
+        ("BREAK", "Syntax error: Unexpected keyword BREAK at [1:1]"),
+        ("LEAVE", "Syntax error: Unexpected keyword LEAVE at [1:1]"),
+        (
+            "CONTINUE",
+            "Syntax error: Unexpected keyword CONTINUE at [1:1]",
+        ),
+        (
+            "ITERATE",
+            "Syntax error: Unexpected keyword ITERATE at [1:1]",
+        ),
+        ("RETURN", "Syntax error: Unexpected keyword RETURN at [1:1]"),
+        (
+            "BEGIN END",
+            "Syntax error: Expected end of input but got keyword END at [1:7]",
+        ),
+        ("l1: BEGIN END", "Syntax error: Unexpected \"l1\" at [1:1]"),
     ]);
     assert_parses(&[
         "SELECT 1",
@@ -415,7 +481,7 @@ fn deeply_nested_input_errors_instead_of_overflowing_the_stack() {
                 format!("SELECT * FROM {}t{}", "(".repeat(n), ")".repeat(n)),
                 format!("SELECT {}{{}}{}", "{a: 1 b ".repeat(n), "}".repeat(n)),
             ] {
-                assert_parse_errors(&[&sql]);
+                assert_too_deep(&[&sql]);
             }
         }
 

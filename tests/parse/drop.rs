@@ -51,16 +51,40 @@ fn every_drop_form_with_a_dedicated_upstream_node_dumps_that_node() {
 #[test]
 fn drop_forms_real_googlesql_also_rejects() {
     assert_parse_errors(&[
-        "drop",
-        "drop ;",
-        "drop table",
-        "drop table bar baz",
-        "drop table if",
-        "drop table if exists",
-        "drop table bar RESTRICT",
-        "drop schema foo INVALID",
-        "drop aggregate function foo",
-        "drop external table function foo",
+        ("drop", "Syntax error: Unexpected end of statement at [1:5]"),
+        ("drop ;", "Syntax error: Unexpected \";\" at [1:6]"),
+        (
+            "drop table",
+            "Syntax error: Unexpected end of statement at [1:11]",
+        ),
+        (
+            "drop table bar baz",
+            "Syntax error: Expected end of input but got identifier \"baz\" at [1:16]",
+        ),
+        (
+            "drop table if",
+            "Syntax error: Expected keyword EXISTS but got end of statement at [1:14]",
+        ),
+        (
+            "drop table if exists",
+            "Syntax error: Unexpected end of statement at [1:21]",
+        ),
+        (
+            "drop table bar RESTRICT",
+            "Syntax error: Expected end of input but got keyword RESTRICT at [1:16]",
+        ),
+        (
+            "drop schema foo INVALID",
+            "Syntax error: Expected end of input but got identifier \"INVALID\" at [1:17]",
+        ),
+        (
+            "drop aggregate function foo",
+            "DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]",
+        ),
+        (
+            "drop external table function foo",
+            "EXTERNAL TABLE FUNCTION is not supported at [1:6]",
+        ),
     ]);
 }
 

@@ -3,25 +3,79 @@ use crate::support::{assert_parse_errors, assert_parses};
 #[test]
 fn every_select_list_the_parser_refuses() {
     assert_parse_errors(&[
-        "select all distinct x from t",
-        "select distinct all x from t",
-        "select distinct distinct x from t",
-        "select all all x from t",
-        "select as struct distinct 1",
-        "select * except () from t",
-        "select a.** from t",
-        "select a.**b",
-        "select a.**[0]",
-        "select x.* except()",
-        "select x.* replace()",
-        "select x.* replace(a as b) except(c)",
-        "select a.* as astar from t",
-        "select a.* astar from t",
-        "select a.*.b",
-        "select a.*()",
-        "select a.* + 1",
-        "select a.* *b",
-        "from t |> AGGREGATE s.* ASC",
+        (
+            "select all distinct x from t",
+            "Syntax error: Unexpected keyword DISTINCT at [1:12]",
+        ),
+        (
+            "select distinct all x from t",
+            "Syntax error: Unexpected keyword ALL at [1:17]",
+        ),
+        (
+            "select distinct distinct x from t",
+            "Syntax error: Unexpected keyword DISTINCT at [1:17]",
+        ),
+        (
+            "select all all x from t",
+            "Syntax error: Unexpected keyword ALL at [1:12]",
+        ),
+        (
+            "select as struct distinct 1",
+            "Syntax error: Unexpected keyword DISTINCT at [1:18]",
+        ),
+        (
+            "select * except () from t",
+            "Syntax error: Unexpected \")\" at [1:18]",
+        ),
+        (
+            "select a.** from t",
+            "Syntax error: Unexpected \"**\" at [1:10]",
+        ),
+        ("select a.**b", "Syntax error: Unexpected \"**\" at [1:10]"),
+        (
+            "select a.**[0]",
+            "Syntax error: Unexpected \"**\" at [1:10]",
+        ),
+        (
+            "select x.* except()",
+            "Syntax error: Unexpected \")\" at [1:19]",
+        ),
+        (
+            "select x.* replace()",
+            "Syntax error: Unexpected \")\" at [1:20]",
+        ),
+        (
+            "select x.* replace(a as b) except(c)",
+            "Syntax error: Expected end of input but got keyword EXCEPT at [1:28]",
+        ),
+        (
+            "select a.* as astar from t",
+            "Syntax error: Expected end of input but got keyword AS at [1:12]",
+        ),
+        (
+            "select a.* astar from t",
+            "Syntax error: Expected end of input but got identifier \"astar\" at [1:12]",
+        ),
+        (
+            "select a.*.b",
+            "Syntax error: Expected end of input but got \".\" at [1:11]",
+        ),
+        (
+            "select a.*()",
+            "Syntax error: Expected end of input but got \"(\" at [1:11]",
+        ),
+        (
+            "select a.* + 1",
+            "Syntax error: Expected end of input but got \"+\" at [1:12]",
+        ),
+        (
+            "select a.* *b",
+            "Syntax error: Expected end of input but got \"*\" at [1:12]",
+        ),
+        (
+            "from t |> AGGREGATE s.* ASC",
+            "Syntax error: Expected end of input but got keyword ASC at [1:25]",
+        ),
     ]);
 }
 

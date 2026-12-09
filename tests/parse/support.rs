@@ -34,8 +34,20 @@ pub(crate) fn assert_parses(sqls: &[&str]) {
     assert_accepts(ParseRoot::Statement, sqls);
 }
 
-pub(crate) fn assert_parse_errors(sqls: &[&str]) {
-    assert_rejects(ParseRoot::Statement, ErrorKind::Parse, sqls);
+/// Checks that each statement is refused by the parser's nesting guard.
+pub(crate) fn assert_too_deep(sqls: &[&str]) {
+    assert_all(sqls, |sql| match parse(sql) {
+        Err(err)
+            if err.kind() == ErrorKind::Parse
+                && err.message() == "Syntax error: input nests deeper than 128 levels" =>
+        {
+            Ok(())
+        }
+        other => Err(format!(
+            "expected `{sql}` to nest too deep, got {:?}",
+            other.map(drop)
+        )),
+    });
 }
 
 pub(crate) fn assert_accepts(root: ParseRoot, sqls: &[&str]) {
@@ -58,7 +70,7 @@ pub(crate) fn assert_rejects(root: ParseRoot, kind: ErrorKind, sqls: &[&str]) {
 }
 
 /// Checks that each statement fails to parse with the given error, as BigQuery prints it.
-pub(crate) fn assert_bigquery_parse_errors(cases: &[(&str, &str)]) {
+pub(crate) fn assert_parse_errors(cases: &[(&str, &str)]) {
     assert_all(cases, |(sql, reply)| match parse(sql) {
         Ok(_) => Err(format!("expected a parse error for `{sql}`, but it parsed")),
         Err(err) if err.kind() != ErrorKind::Parse => {
