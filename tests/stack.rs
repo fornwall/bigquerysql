@@ -5,8 +5,8 @@ use std::process::Command;
 
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{
-    Analysis, AnalysisKind, AnalyzeOptions, Column, ExpressionContext, SimpleCatalog, SimpleTable,
-    Type, analyze, analyze_expression, analyze_parsed, analyze_statements, analyze_type,
+    Analysis, AnalysisKind, AnalyzeOptions, Column, SimpleCatalog, SimpleTable, Type, analyze,
+    analyze_expression, analyze_parsed, analyze_statements, analyze_type,
     catalog::SimplePropertyGraph, parse, parse_expression, parse_type, resolved,
 };
 
@@ -396,15 +396,7 @@ fn analyzer_lifecycle() {
     }
     let sql = nested("1", "IF(TRUE, ", ", 0)", 127);
     let expr = parse_expression(&sql).unwrap();
-    let analysis = analyze_expression(
-        &expr,
-        &sql,
-        &catalog,
-        &options,
-        ExpressionContext::Standalone,
-        None,
-    )
-    .unwrap();
+    let analysis = analyze_expression(&expr, &sql, &catalog, &options, None).unwrap();
     consume_analysis(analysis.into_query());
     let sql = nested("INT64", "STRUCT<f ", ">", 127);
     let parsed = parse_type(&sql).unwrap();

@@ -1,8 +1,8 @@
 use super::{assert_well_formed, catalog};
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalyzeOptions, Error, ExpressionContext, QueryParameters, SimpleCatalog, Type,
-    UndeclaredParameters, ast, resolved as r,
+    AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameters, ast,
+    resolved as r,
 };
 use bigquerysql::{
     analyze, analyze_expression, analyze_parsed, analyze_with, parse, parse_script_statements,
@@ -128,13 +128,13 @@ fn analyze_expression_locates_errors_in_the_request() {
     let expr = assignment_value(sql);
 
     assert_eq!(
-        analyze_expression(
+        bigquerysql::service::script::analyze_expression(
             &expr,
             sql,
             &catalog(),
             &AnalyzeOptions::default(),
-            ExpressionContext::Script,
             None,
+            |_| false,
         )
         .unwrap_err()
         .upstream_string(),
@@ -186,13 +186,13 @@ fn analyze_expression_resolves_one_anonymous_output_column() {
     let sql = "DECLARE v INT64;\nSET v = 1 + 2";
     let expr = assignment_value(sql);
 
-    let stmt = analyze_expression(
+    let stmt = bigquerysql::service::script::analyze_expression(
         &expr,
         sql,
         &catalog(),
         &AnalyzeOptions::default(),
-        ExpressionContext::Script,
         None,
+        |_| false,
     )
     .expect("resolves")
     .into_query()
@@ -215,13 +215,13 @@ fn assignment_analysis_narrows_a_nonliteral_int64_to_int32() {
     let sql = "DECLARE v INT64;\nSET v = TestConstantInt64 + 1";
     let expr = assignment_value(sql);
 
-    let stmt = analyze_expression(
+    let stmt = bigquerysql::service::script::analyze_expression(
         &expr,
         sql,
         &catalog(),
         &AnalyzeOptions::default(),
-        ExpressionContext::Script,
         Some(&Type::Int32),
+        |_| false,
     )
     .expect("assignment coercion succeeds")
     .into_query()
@@ -250,15 +250,8 @@ fn standalone_assignment_infers_parameters_before_finishing_analysis() {
     let parsed = bigquerysql::parse_expression(sql).expect("parses");
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::undeclared_named([] as [(&str, Type); 0]));
-    let analysis = analyze_expression(
-        &parsed,
-        sql,
-        &catalog(),
-        &options,
-        ExpressionContext::Standalone,
-        Some(&Type::Date),
-    )
-    .expect("assignment supplies the undeclared parameter type");
+    let analysis = analyze_expression(&parsed, sql, &catalog(), &options, Some(&Type::Date))
+        .expect("assignment supplies the undeclared parameter type");
     assert_eq!(analysis.expression().ty(), &Type::Date);
     assert_eq!(
         analysis.undeclared_parameters(),
@@ -282,15 +275,8 @@ fn standalone_subquery_columns_remain_distinct_from_the_execution_projection() {
     let parsed = bigquerysql::parse_expression(sql).expect("parses");
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("offset", Type::Int64)]));
-    let analysis = analyze_expression(
-        &parsed,
-        sql,
-        &catalog(),
-        &options,
-        ExpressionContext::Standalone,
-        None,
-    )
-    .expect("query scopes inside an expression allow aggregation");
+    let analysis = analyze_expression(&parsed, sql, &catalog(), &options, None)
+        .expect("query scopes inside an expression allow aggregation");
     assert!(matches!(
         analysis.expression(),
         r::Expr::FunctionCall { .. }

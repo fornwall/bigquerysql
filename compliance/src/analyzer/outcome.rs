@@ -53,14 +53,8 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
             .map(|analysis| render(&analysis, &case.sql)),
         Mode::Expression => {
             let expression = fe::parse_expression(&case.sql)?;
-            let analysis = fe::analyze_expression(
-                &expression,
-                &case.sql,
-                catalog,
-                &options_for(case),
-                fe::ExpressionContext::Standalone,
-                None,
-            )?;
+            let analysis =
+                fe::analyze_expression(&expression, &case.sql, catalog, &options_for(case), None)?;
             let mut out = upstream_expression_debug_string(analysis.expression());
             for warning in analysis.deprecation_warnings() {
                 out.push_str("\n\nDEPRECATION WARNING:\n");

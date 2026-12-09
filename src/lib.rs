@@ -62,8 +62,7 @@ pub mod types;
 mod visit_nodes;
 
 pub use analysis::{
-    Analysis, DeprecationKind, DeprecationWarning, ExpressionAnalysis, ExpressionContext,
-    UndeclaredParameters,
+    Analysis, DeprecationKind, DeprecationWarning, ExpressionAnalysis, UndeclaredParameters,
 };
 pub use analyzer::analyses::Analyses;
 pub use catalog::{Catalog, Column, SimpleCatalog, SimpleTable};
@@ -121,17 +120,17 @@ pub fn analyze_parsed(
     analyzer::analyze(statement, sql, catalog, options)
 }
 
-/// Analyzes an expression parsed from `sql`, such as one [`parse_expression`] returned, in the
-/// selected context, coercing it to `assigned_to` when that is given.
+/// Analyzes an expression parsed from `sql`, such as one [`parse_expression`] returned, on its
+/// own, coercing it to `assigned_to` when that is given.
 ///
 /// `sql` must be the complete text the expression was parsed from. The calling thread must
-/// provide [`REQUIRED_STACK_SIZE`] bytes of stack.
+/// provide [`REQUIRED_STACK_SIZE`] bytes of stack. An expression a script statement evaluates
+/// follows other rules; [`service::script::analyze_expression`] applies them.
 pub fn analyze_expression(
     expression: &ast::Expr,
     sql: &str,
     catalog: &dyn Catalog,
     options: &AnalyzeOptions,
-    context: ExpressionContext,
     assigned_to: Option<&Type>,
 ) -> Result<ExpressionAnalysis> {
     analyzer::standalone::analyze_expression(
@@ -139,7 +138,7 @@ pub fn analyze_expression(
         sql,
         catalog,
         options,
-        context,
+        analysis::ExpressionContext::Standalone,
         assigned_to,
         |_| false,
     )

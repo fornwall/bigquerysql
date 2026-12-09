@@ -7,9 +7,7 @@ use bigquerysql::service::script::{
     validate, validate_session,
 };
 use bigquerysql::types::type_is_assignable;
-use bigquerysql::{
-    AnalyzeOptions, Type, analyze_expression, analyze_type, ast, parse_script, parse_type,
-};
+use bigquerysql::{AnalyzeOptions, Type, analyze_type, ast, parse_script, parse_type};
 
 /// Pins `validate`'s reply to each script: `ACCEPTED`, or the BigQuery-style
 /// rendering of its refusal.
@@ -243,13 +241,13 @@ fn assigned_to(sql: &str, written_type: &str) -> String {
             _ => None,
         })
         .expect("a SET statement");
-    match analyze_expression(
+    match bigquerysql::service::script::analyze_expression(
         value,
         sql,
         &catalog,
         &AnalyzeOptions::default(),
-        bigquerysql::ExpressionContext::Script,
         Some(&target.ty),
+        |_| false,
     ) {
         Ok(analysis) => {
             let statement = analysis.into_query().into_statement();

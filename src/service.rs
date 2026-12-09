@@ -204,8 +204,8 @@ pub mod stored_body {
 /// functions.
 pub mod script {
     use crate::{
-        AnalyzeOptions, AnalyzedType, Catalog, ExpressionAnalysis, ExpressionContext, Result, Type,
-        analyzer, ast, resolved,
+        AnalyzeOptions, AnalyzedType, Catalog, ExpressionAnalysis, Result, Type, analyzer, ast,
+        resolved,
     };
 
     pub use crate::product::procedure::{ProcedureStatementAnalysis, procedure_statement_analysis};
@@ -235,7 +235,7 @@ pub mod script {
             sql,
             catalog,
             options,
-            ExpressionContext::Script,
+            crate::analysis::ExpressionContext::Script,
             assigned_to,
             fold,
         )

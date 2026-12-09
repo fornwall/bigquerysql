@@ -23,12 +23,11 @@ pub struct Analysis {
 }
 
 /// Selects the rules used when resolving an expression outside a statement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ExpressionContext {
-    /// An expression analyzed independently of a script.
-    #[default]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExpressionContext {
+    /// An expression analyzed on its own, as [`crate::analyze_expression`] does.
     Standalone,
-    /// An expression evaluated as part of a script statement.
+    /// An expression a script statement evaluates, as [`crate::service::script`] does.
     Script,
 }
 
