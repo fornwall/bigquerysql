@@ -500,7 +500,7 @@ fn deeply_nested_input_errors_instead_of_overflowing_the_stack() {
 }
 
 #[test]
-fn nesting_real_bigquery_accepts_is_not_refused_as_too_deep() {
+fn nesting_bigquery_accepts_is_not_refused_as_too_deep() {
     on_the_parser_stack_budget(|| {
         let mut cases = Vec::new();
         for n in [60usize, 100] {

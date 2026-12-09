@@ -12,29 +12,29 @@ fn script_statement_type(sql: &str) -> Option<StatementType> {
     statement.kind.statement_type()
 }
 
-fn assert_real_bigquery_says(cases: &[(&str, &str)]) {
+fn assert_statement_types(cases: &[(&str, &str)]) {
     for (sql, want) in cases {
         assert_eq!(
             statement_type(sql).map(StatementType::as_str),
             Some(*want),
-            "real_bigquery answered statementType {want} for {sql}",
+            "BigQuery answered statementType {want} for {sql}",
         );
     }
 }
 
-fn assert_real_bigquery_names_no_statement_type(cases: &[(&str, &str)]) {
+fn assert_no_statement_type(cases: &[(&str, &str)]) {
     for (sql, why) in cases {
         assert_eq!(
             statement_type(sql),
             None,
-            "real_bigquery gave no statementType for {sql}: {why}",
+            "BigQuery gave no statementType for {sql}: {why}",
         );
     }
 }
 
 #[test]
 fn each_created_object_carries_its_own_type() {
-    assert_real_bigquery_says(&[
+    assert_statement_types(&[
         (
             "CREATE EXTERNAL TABLE ds.t OPTIONS (format = 'CSV', uris = ['gs://b/o'])",
             "CREATE_EXTERNAL_TABLE",
@@ -53,7 +53,7 @@ fn each_created_object_carries_its_own_type() {
 
 #[test]
 fn each_dropped_object_carries_its_own_type() {
-    assert_real_bigquery_says(&[
+    assert_statement_types(&[
         ("DROP EXTERNAL TABLE ds.t", "DROP_EXTERNAL_TABLE"),
         ("DROP SNAPSHOT TABLE ds.s", "DROP_SNAPSHOT_TABLE"),
         ("DROP SEARCH INDEX i ON ds.t", "DROP_SEARCH_INDEX"),
@@ -63,7 +63,7 @@ fn each_dropped_object_carries_its_own_type() {
 
 #[test]
 fn dropping_every_row_access_policy_reports_the_singular_type() {
-    assert_real_bigquery_says(&[(
+    assert_statement_types(&[(
         "DROP ALL ROW ACCESS POLICIES ON ds.t",
         "DROP_ROW_ACCESS_POLICY",
     )]);
@@ -71,7 +71,7 @@ fn dropping_every_row_access_policy_reports_the_singular_type() {
 
 #[test]
 fn a_vector_index_reports_its_own_type_rather_than_the_search_index_one() {
-    assert_real_bigquery_says(&[
+    assert_statement_types(&[
         (
             "CREATE VECTOR INDEX i ON ds.t (a) OPTIONS (index_type = 'IVF', \
              distance_type = 'EUCLIDEAN')",
@@ -84,7 +84,7 @@ fn a_vector_index_reports_its_own_type_rather_than_the_search_index_one() {
 
 #[test]
 fn undropping_a_schema_carries_its_own_type() {
-    assert_real_bigquery_says(&[
+    assert_statement_types(&[
         ("UNDROP SCHEMA ds", "UNDROP_SCHEMA"),
         ("UNDROP SCHEMA IF NOT EXISTS ds", "UNDROP_SCHEMA"),
     ]);
@@ -93,7 +93,7 @@ fn undropping_a_schema_carries_its_own_type() {
 #[test]
 fn a_grant_and_a_revoke_name_the_object_kind_they_act_on() {
     #[rustfmt::skip]
-    assert_real_bigquery_says(&[
+    assert_statement_types(&[
         ("GRANT `roles/bigquery.dataViewer` ON TABLE ds.t TO 'user:a@b.c'", "GRANT_ON_TABLE"),
         ("GRANT `roles/bigquery.dataViewer` ON table ds.t TO 'user:a@b.c'", "GRANT_ON_TABLE"),
         ("GRANT `roles/bigquery.dataViewer` ON `TABLE` ds.t TO 'user:a@b.c'", "GRANT_ON_TABLE"),
@@ -105,7 +105,7 @@ fn a_grant_and_a_revoke_name_the_object_kind_they_act_on() {
 
 #[test]
 fn a_grant_on_a_materialized_view_has_the_grant_on_view_statement_type() {
-    assert_real_bigquery_says(&[
+    assert_statement_types(&[
         (
             "GRANT `roles/bigquery.dataViewer` ON MATERIALIZED VIEW ds.mv TO 'user:a@b.c'",
             "GRANT_ON_VIEW",
@@ -127,7 +127,7 @@ fn a_grant_on_a_materialized_view_has_the_grant_on_view_statement_type() {
 
 #[test]
 fn a_grant_on_an_object_kind_bigquery_refuses_has_no_statement_type() {
-    assert_real_bigquery_names_no_statement_type(&[
+    assert_no_statement_type(&[
         (
             "GRANT `roles/bigquery.dataViewer` ON EXTERNAL TABLE ds.t TO 'user:a@b.c'",
             "Invalid object type for GRANT statement: EXTERNAL TABLE at [1:1]",
@@ -145,7 +145,7 @@ fn a_grant_on_an_object_kind_bigquery_refuses_has_no_statement_type() {
 
 #[test]
 fn the_statement_that_moves_data_out_or_in_carries_its_own_type() {
-    assert_real_bigquery_says(&[
+    assert_statement_types(&[
         (
             "EXPORT DATA OPTIONS (uri = 'gs://b/o') AS SELECT 1 AS a",
             "EXPORT_DATA",
@@ -178,7 +178,7 @@ fn a_procedural_construct_has_no_statement_type_of_its_own() {
 
 #[test]
 fn a_statement_bigquery_refuses_outright_has_no_statement_type() {
-    assert_real_bigquery_names_no_statement_type(&[
+    assert_no_statement_type(&[
         (
             "CREATE AI INDEX i ON ds.t (a)",
             "CREATE AI INDEX is not supported",
@@ -194,7 +194,7 @@ fn a_statement_bigquery_refuses_outright_has_no_statement_type() {
 #[test]
 fn a_statement_with_empty_query_statistics_stays_unmapped() {
     // ASSUMED: reachable live failures empty statistics before proving a type.
-    assert_real_bigquery_names_no_statement_type(&[
+    assert_no_statement_type(&[
         (
             "ALTER SEARCH INDEX i ON ds.t SET OPTIONS (analyzer = 'LOG_ANALYZER')",
             "a job that ran it came back DONE with `statistics.query` empty",
@@ -215,7 +215,7 @@ fn dynamic_sql_reports_the_script_it_becomes_rather_than_a_type_of_its_own() {
     assert_eq!(
         statement_type("EXECUTE IMMEDIATE 'SELECT 1'"),
         None,
-        "a lone EXECUTE IMMEDIATE reports SCRIPT to real_bigquery, as a lone DECLARE does, \
+        "a lone EXECUTE IMMEDIATE reports SCRIPT to BigQuery, as a lone DECLARE does, \
          so that reading belongs to the statement list and not to this statement",
     );
 }

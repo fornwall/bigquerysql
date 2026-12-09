@@ -235,7 +235,7 @@ fn graph_elements_without_a_common_supertype_are_listed_by_debug_string() {
             rejected_against(&catalog(), sql).message(),
             "Array elements of types {GRAPH_EDGE(g)<>, GRAPH_NODE(g)<>} do not have a common \
              supertype",
-            "real_bigquery lists the edge before the node whichever is written first (dry runs \
+            "BigQuery lists the edge before the node whichever is written first (dry runs \
              over a two-table property graph in sq_scratch, 2026-10-14), for `{sql}`",
         );
     }

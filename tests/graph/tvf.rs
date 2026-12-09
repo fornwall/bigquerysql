@@ -667,7 +667,7 @@ fn named_graph_call_is_lateral_and_yield_renames_its_output() {
 
 #[test]
 fn yield_rejects_missing_and_duplicate_tvf_outputs_with_quoted_names() {
-    // real_bigquery dry runs 2026-10-14 against bigquerytest-503519 of the same YIELD lists over
+    // BigQuery dry runs 2026-10-14 against bigquerytest-503519 of the same YIELD lists over
     // `CALL sq_scratch.zz_w2ev_tvf(n.id)`, a table function answering (value, label): a name is
     // quoted as an identifier literal, and a repeated name is placed at its alias's AS, or at the
     // name when it has no alias
@@ -859,7 +859,7 @@ fn graph_expand_refuses_a_query_parameter_for_its_optional_arguments_after_signa
             rejected_with(&catalog(), sql, &options).upstream_string(),
             expected,
             "`smallquery-spectests`' `gql/graphs-within-sql/graph-expand.yml` holds these \
-             answers as real_bigquery's, each sent with its parameters declared: the reference's \
+             answers as BigQuery's, each sent with its parameters declared: the reference's \
              literal check precedes the optional arguments' and all of them follow signature \
              matching. `{sql}` said"
         );
@@ -965,7 +965,7 @@ fn a_pipe_call_into_graph_expand_is_refused_once_its_graph_reference_has_resolve
     // outrank it, while the undeclared-name sentence and signature matching -- which `SELECT * FROM
     // GRAPH_EXPAND('ds.g', use_row_type => TRUE)` and `SELECT * FROM GRAPH_EXPAND('ds.g', 'x')`
     // answer instead -- come after it. `smallquery-spectests`' `gql/graphs-within-sql/graph-
-    // expand.yml` holds each of these answers as real_bigquery gave them on 2026-11-06
+    // expand.yml` holds each of these answers as BigQuery gave them on 2026-11-06
     assert_outcomes_against(
         &catalog(),
         &[
@@ -1193,7 +1193,7 @@ fn a_property_renaming_a_join_column_to_another_type_is_refused() {
         error
             .message()
             .ends_with("a property renames a join column to another type, and what that join answers is not measured"),
-        "real_bigquery answers such a graph with jobInternalError, which settles nothing, so \
+        "BigQuery answers such a graph with jobInternalError, which settles nothing, so \
          this refuses it rather than guess: {error}"
     );
 }
