@@ -3,8 +3,8 @@ use crate::analyzer::Analyzer;
 use crate::analyzer::scope::Scope;
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::product::DdlVerb;
-use crate::product::entity::{AlterActions, Entity, VerbRejection};
+use crate::product::entity::{AlterActions, Entity};
+use crate::product::{DdlVerb, VerbRejection};
 use crate::resolved as r;
 
 fn entity_of(written: &ast::Identifier) -> Entity {
@@ -18,11 +18,10 @@ fn entity_of(written: &ast::Identifier) -> Entity {
 
 fn refuse_entity_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
     match entity.verb_rejection(verb) {
-        Some(VerbRejection::Positioned) => Err(Error::product_restriction(
-            Some(span),
-            format!("{} {} is not supported", verb.written(), entity.written()),
-        )),
-        Some(VerbRejection::Unpositioned) | None => Ok(()),
+        Some(VerbRejection::Positioned(message)) => {
+            Err(Error::product_restriction(Some(span), message))
+        }
+        Some(VerbRejection::Unpositioned(_)) | None => Ok(()),
     }
 }
 

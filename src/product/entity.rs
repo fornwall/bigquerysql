@@ -1,5 +1,6 @@
 use crate::product::statement_type::StatementType;
-use crate::product::{DdlVerb, name_parts};
+use crate::product::{DdlVerb, VerbRejection, name_parts};
+use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Entity {
@@ -12,12 +13,6 @@ pub(crate) enum Entity {
     Project,
     Reservation,
     ReservationGroup,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VerbRejection {
-    Positioned,
-    Unpositioned,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,16 +159,21 @@ impl Entity {
         }
     }
 
-    pub(crate) const fn verb_rejection(self, verb: DdlVerb) -> Option<VerbRejection> {
-        match (self, verb) {
-            (Entity::Assignment, DdlVerb::Alter) => Some(VerbRejection::Unpositioned),
-            (Entity::Explore, DdlVerb::Alter) => Some(VerbRejection::Positioned),
-            (
+    pub(crate) fn verb_rejection(self, verb: DdlVerb) -> Option<VerbRejection> {
+        let rejection: fn(Cow<'static, str>) -> VerbRejection = match (self, verb) {
+            (Entity::Assignment, DdlVerb::Alter) => VerbRejection::Unpositioned,
+            (Entity::Explore, DdlVerb::Alter)
+            | (
                 Entity::BiCapacity | Entity::Organization | Entity::Project,
                 DdlVerb::Create | DdlVerb::Drop,
-            ) => Some(VerbRejection::Positioned),
-            _ => None,
-        }
+            ) => VerbRejection::Positioned,
+            _ => return None,
+        };
+        Some(rejection(Cow::Owned(format!(
+            "{} {} is not supported",
+            verb.written(),
+            self.written()
+        ))))
     }
 
     pub(crate) const fn option_evaluation_noun(self, verb: DdlVerb) -> Option<&'static str> {

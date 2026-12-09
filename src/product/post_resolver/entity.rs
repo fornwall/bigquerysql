@@ -1,8 +1,6 @@
 use super::*;
-use crate::product::DdlVerb;
-use crate::product::entity::{
-    AlterActions, Entity, Modifier, VerbRejection, modifier_rejection, name_rejection,
-};
+use crate::product::entity::{AlterActions, Entity, Modifier, modifier_rejection, name_rejection};
+use crate::product::{DdlVerb, VerbRejection};
 
 struct Written<'a> {
     entity: Entity,
@@ -53,12 +51,9 @@ pub(super) fn rejected_verb(stmt: &r::Statement) -> Result<()> {
     let Some(written) = written(stmt) else {
         return Ok(());
     };
-    if written.entity.verb_rejection(written.verb) == Some(VerbRejection::Unpositioned) {
-        return reject(format!(
-            "{} {} is not supported",
-            written.verb.written(),
-            written.entity.written()
-        ));
+    if let Some(VerbRejection::Unpositioned(message)) = written.entity.verb_rejection(written.verb)
+    {
+        return reject(message);
     }
     Ok(())
 }

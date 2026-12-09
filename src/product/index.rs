@@ -1,6 +1,7 @@
-use crate::product::DdlVerb;
 use crate::product::ddl_option::OptionSite;
+use crate::product::{DdlVerb, VerbRejection};
 use crate::resolved as r;
+use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IndexKind {
@@ -8,12 +9,6 @@ pub(crate) enum IndexKind {
     Search,
     Vector,
     Ai,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VerbRejection {
-    Positioned(&'static str),
-    Unpositioned(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,18 +54,18 @@ impl IndexKind {
 
     pub(crate) const fn verb_rejection(self, verb: DdlVerb) -> Option<VerbRejection> {
         match (self, verb) {
-            (IndexKind::Plain, DdlVerb::Create) => {
-                Some(VerbRejection::Positioned("CREATE INDEX is not supported"))
-            }
-            (IndexKind::Ai, DdlVerb::Create) => Some(VerbRejection::Unpositioned(
+            (IndexKind::Plain, DdlVerb::Create) => Some(VerbRejection::Positioned(Cow::Borrowed(
+                "CREATE INDEX is not supported",
+            ))),
+            (IndexKind::Ai, DdlVerb::Create) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
                 "CREATE AI INDEX is not supported",
-            )),
-            (IndexKind::Ai, DdlVerb::Drop) => Some(VerbRejection::Unpositioned(
+            ))),
+            (IndexKind::Ai, DdlVerb::Drop) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
                 "DROP AI INDEX is not supported",
-            )),
-            (IndexKind::Ai, DdlVerb::Alter) => Some(VerbRejection::Unpositioned(
+            ))),
+            (IndexKind::Ai, DdlVerb::Alter) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
                 "Unsupported index type in ALTER INDEX statement: 3",
-            )),
+            ))),
             (IndexKind::Plain, DdlVerb::Alter | DdlVerb::Drop)
             | (IndexKind::Search | IndexKind::Vector, _) => None,
         }

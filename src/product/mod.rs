@@ -29,6 +29,7 @@ pub(crate) mod unimplemented_function;
 pub(crate) mod with_recursive;
 
 use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
+use std::borrow::Cow;
 
 /// Whether BigQuery reserves `lower`, a lower-case keyword that GoogleSQL leaves to
 /// each product to reserve: BigQuery reserves `GRAPH_TABLE`, `MATCH_RECOGNIZE` and
@@ -63,6 +64,14 @@ pub(crate) enum DdlVerb {
     Create,
     Alter,
     Drop,
+}
+
+/// How BigQuery rejects a DDL verb on an object type: with the statement's position, or
+/// without one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum VerbRejection {
+    Positioned(Cow<'static, str>),
+    Unpositioned(Cow<'static, str>),
 }
 
 impl DdlVerb {

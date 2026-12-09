@@ -4,12 +4,12 @@ use crate::analyzer::scope::Scope;
 use crate::analyzer::{Analyzer, ExprContext};
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::product::DdlVerb;
 use crate::product::index::{
     CreateClause, IndexKind, KeyModifier, NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE,
-    VECTOR_INDEX_TYPE_IS_REQUIRED, VECTOR_OPTIONS_CANNOT_BE_EMPTY, VerbRejection,
-    create_clause_rejection, repeated_column,
+    VECTOR_INDEX_TYPE_IS_REQUIRED, VECTOR_OPTIONS_CANNOT_BE_EMPTY, create_clause_rejection,
+    repeated_column,
 };
+use crate::product::{DdlVerb, VerbRejection};
 use crate::resolved as r;
 
 fn kind_of(index_type: ast::IndexType) -> IndexKind {
