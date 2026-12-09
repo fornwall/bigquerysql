@@ -553,24 +553,6 @@ fn dml_statement_shapes_are_checked() {
             "THEN RETURN is not supported at [1:33]",
         ),
     ]);
-    assert_outcomes(&[
-        (
-            "INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING",
-            "ON CONFLICT is not supported at [1:39]",
-        ),
-        (
-            "DELETE FROM KeyValue WHERE true THEN RETURN *",
-            "THEN RETURN is not supported at [1:33]",
-        ),
-        (
-            "INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *",
-            "THEN RETURN is not supported at [1:39]",
-        ),
-        (
-            "UPDATE KeyValue SET Value = 'a' WHERE true THEN RETURN *",
-            "THEN RETURN is not supported at [1:44]",
-        ),
-    ]);
 }
 
 #[test]
