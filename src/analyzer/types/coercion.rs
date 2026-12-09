@@ -227,7 +227,7 @@ pub fn type_is_assignable(from: &Type, to: &Type) -> bool {
             &mut TypePairs::default(),
             &mut comparisons,
         )
-        .expect("only a FLOAT32 literal coercion refuses, and a plain operand is no literal");
+        .expect("only a FLOAT32 literal coercion rejects, and a plain operand is no literal");
     }
     coerces_implicitly(from, to) || is_assignment_only_coercion(from, to)
 }

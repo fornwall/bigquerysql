@@ -53,13 +53,13 @@ impl Analyzer<'_> {
     ) -> Result<r::ResolvedOption> {
         let option = self
             .resolve_evaluated_option(entry, site)
-            .map_err(|error| request_option_refusal(error, entry, self.analyze_options))?;
+            .map_err(|error| request_option_rejection(error, entry, self.analyze_options))?;
         constant_value_set_before_analysis(&option, site)?;
         Ok(option)
     }
 }
 
-fn request_option_refusal(
+fn request_option_rejection(
     mut error: Error,
     entry: &ast::OptionsEntry,
     analyze_options: &AnalyzeOptions,

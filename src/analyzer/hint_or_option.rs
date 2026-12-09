@@ -77,7 +77,7 @@ impl Analyzer<'_> {
         self.resolve_option_entries(list, HintOrOption::OpenOption(site))
     }
 
-    pub(super) fn refuse_mistyped_library(
+    pub(super) fn reject_mistyped_library(
         &mut self,
         list: Option<&ast::OptionsList>,
     ) -> Result<()> {
@@ -290,7 +290,7 @@ pub(super) fn expected_type_failed_to_set(expected: &str, found: &str, option: &
     )
 }
 
-pub(super) fn refuse_unpositioned_option_names(
+pub(super) fn reject_unpositioned_option_names(
     site: Option<OptionSite>,
     entries: &[ast::OptionsEntry],
 ) -> Result<()> {

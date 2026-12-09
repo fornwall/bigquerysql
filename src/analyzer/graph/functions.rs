@@ -116,7 +116,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// Refuses a PROPERTY_EXISTS call without exactly two arguments, which BigQuery checks
+/// Rejects a PROPERTY_EXISTS call without exactly two arguments, which BigQuery checks
 /// before reading any of them or the call's modifiers.
 pub(in crate::analyzer) fn property_exists_arity(
     args: crate::analyzer::expr::WrittenArguments<'_>,

@@ -223,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn graph_insert_is_refused_where_upstream_gates_it() {
+    fn graph_insert_is_rejected_where_upstream_gates_it() {
         let insert = analyze_with("GRAPH g INSERT (n:Person {id: 1})");
         assert_eq!(
             insert.upstream_string(),
@@ -232,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn an_insert_inside_a_call_subquery_is_refused_in_its_turn() {
+    fn an_insert_inside_a_call_subquery_is_rejected_in_its_turn() {
         let insert =
             analyze_with("GRAPH g MATCH (a) CALL (a) { INSERT (n:Person {id: 1}) } RETURN 1 AS x");
         assert_eq!(

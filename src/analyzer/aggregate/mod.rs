@@ -720,24 +720,24 @@ fn validate_aggregate_and_analytic_support(
             Some(at),
             format!(
                 "Column {written} contains a GROUP BY modifier, which is not allowed in {}",
-                context.refusing_clause()
+                context.error_clause()
             ),
         ));
     }
-    let refuse = |kind: &str| {
+    let reject = |kind: &str| {
         Err(Error::invalid_clause(
             Some(at),
             format!(
                 "Column {written} contains an {kind} function, which is not allowed in {}",
-                context.refusing_clause()
+                context.error_clause()
             ),
         ))
     };
     if findings.has_aggregation && !context.allows_aggregation {
-        return refuse("aggregation");
+        return reject("aggregation");
     }
     if findings.has_analytic && context.analytic == AnalyticContext::Forbidden {
-        return refuse("analytic");
+        return reject("analytic");
     }
     Ok(())
 }

@@ -63,7 +63,7 @@ impl Analyzer<'_> {
         is_leftmost: bool,
     ) -> Result<(r::Scan, Scope)> {
         if lateral_operand(te) {
-            return Err(refuse_lateral(te));
+            return Err(reject_lateral(te));
         }
         match te {
             ast::TableExpr::Path(tp) => self.resolve_table_path(tp),
@@ -201,7 +201,7 @@ impl Analyzer<'_> {
         }
         let (mut right_scan, right_scope) = self.resolve_table_expr_in(&join.right, false)?;
         let kind = JoinKind::of(join.join_type);
-        refuse_unusable_join_condition(join, &kind)?;
+        reject_unusable_join_condition(join, &kind)?;
 
         let (scope, join_expr, full_join_columns) = match &join.condition {
             Some(ast::JoinCondition::On { expr, span }) => {
@@ -593,7 +593,7 @@ fn take_and_wrap_using_fields(scan: &mut r::Scan, fields: Vec<r::ComputedColumn>
 }
 
 #[inline(never)]
-fn refuse_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<()> {
+fn reject_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<()> {
     if join.natural {
         return Err(Error::invalid_clause(
             Some(join.op_loc),
@@ -616,7 +616,7 @@ fn refuse_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<(
 }
 
 #[inline(never)]
-fn refuse_lateral(te: &ast::TableExpr) -> Error {
+fn reject_lateral(te: &ast::TableExpr) -> Error {
     Error::analysis_of(
         AnalysisKind::FeatureNotEnabled,
         Some(te.span()),

@@ -42,7 +42,7 @@ impl Analyzer<'_> {
             _ => None,
         };
         if let Some(range_var) = range_var {
-            self.refuse_enclosing_range_variable(range_var, path.names[0].span)?;
+            self.reject_enclosing_range_variable(range_var, path.names[0].span)?;
         }
         let (mut expr, consumed) = if let Some(range_var) = range_var
             && range_var.value_table

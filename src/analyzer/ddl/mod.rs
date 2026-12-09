@@ -19,7 +19,7 @@ pub(super) use columns::{
     resolve_default_collation, written_columns,
 };
 pub(super) use create_table::{
-    CreateTableAst, CreateTableParts, refuse_malformed_created_table_name,
+    CreateTableAst, CreateTableParts, reject_malformed_created_table_name,
 };
 pub(super) use keys::ColumnIndex;
 pub(crate) use partitioning::is_constant_expression;

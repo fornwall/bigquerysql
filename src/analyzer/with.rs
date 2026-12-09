@@ -411,7 +411,7 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
                 queries.push(query);
             }
             ast::WithClauseEntry::GroupRows(entry) => {
-                let refusal = if outermost {
+                let rejection = if outermost {
                     "GROUP ROWS are not allowed in the outer-most query"
                 } else if group_rows.is_some() {
                     "Cannot have more than one GROUP ROWS alias in a with clause"
@@ -421,7 +421,7 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
                     group_rows = Some(entry.span);
                     continue;
                 };
-                return Err(Error::invalid_clause(Some(entry.span), refusal));
+                return Err(Error::invalid_clause(Some(entry.span), rejection));
             }
         }
     }
@@ -434,7 +434,7 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
     Ok(queries)
 }
 
-pub(super) fn refuse_pipe_with_group_rows(with: &ast::WithClause) -> Result<()> {
+pub(super) fn reject_pipe_with_group_rows(with: &ast::WithClause) -> Result<()> {
     for entry in &with.entries {
         if let ast::WithClauseEntry::GroupRows(group_rows) = entry {
             return Err(Error::invalid_clause(

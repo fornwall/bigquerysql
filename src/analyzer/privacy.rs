@@ -198,12 +198,12 @@ impl Analyzer<'_> {
             };
             Error::invalid_clause_argument(Some(entries.span), message)
         });
-        let list_refusal = match mode {
+        let list_rejection = match mode {
             PrivacyMode::DifferentialPrivacy => exclusive_bounds
                 .or_else(|| privacy_option::unsupported_contribution_option(entries)),
             PrivacyMode::AggregationThreshold => exclusive_bounds,
         };
-        let value_refusal = match mode {
+        let value_rejection = match mode {
             PrivacyMode::DifferentialPrivacy => {
                 privacy_option::option_value_not_enabled(entries, &resolved)
             }
@@ -211,12 +211,12 @@ impl Analyzer<'_> {
         };
         Ok(PrivacyOptions {
             resolved,
-            list_refusal,
-            value_refusal,
+            list_rejection,
+            value_rejection,
         })
     }
 
-    pub(super) fn note_privacy_option_refusal(
+    pub(super) fn note_privacy_option_rejection(
         &mut self,
         mode: PrivacyMode,
         select: &ast::Select,
@@ -226,21 +226,21 @@ impl Analyzer<'_> {
         if mode != PrivacyMode::DifferentialPrivacy {
             return;
         }
-        let refusal = if self.privacy_policy.read_by(input) {
+        let rejection = if self.privacy_policy.read_by(input) {
             options
                 .resolved
                 .iter()
                 .find_map(privacy_option::rejected_differential_privacy_option)
-                .map(|refusal| (RejectionPriority::PrivacyPolicyOption, refusal))
+                .map(|rejection| (RejectionPriority::PrivacyPolicyOption, rejection))
         } else {
             options
-                .value_refusal
+                .value_rejection
                 .clone()
-                .map(|refusal| (RejectionPriority::DifferentialPrivacyOptionValue, refusal))
+                .map(|rejection| (RejectionPriority::DifferentialPrivacyOptionValue, rejection))
         };
-        if let Some((priority, refusal)) = refusal {
+        if let Some((priority, rejection)) = rejection {
             self.collected_rejections
-                .note_error_written_at(priority, select.span.start, refusal);
+                .note_error_written_at(priority, select.span.start, rejection);
         }
     }
 
@@ -282,8 +282,8 @@ impl Analyzer<'_> {
 #[derive(Default)]
 pub(super) struct PrivacyOptions {
     pub(super) resolved: Vec<r::ResolvedOption>,
-    pub(super) list_refusal: Option<Error>,
-    value_refusal: Option<Error>,
+    pub(super) list_rejection: Option<Error>,
+    value_rejection: Option<Error>,
 }
 
 enum OptionValue {

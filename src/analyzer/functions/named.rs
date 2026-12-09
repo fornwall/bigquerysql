@@ -150,7 +150,7 @@ pub(in crate::analyzer) fn bind<'a>(
                 && arity_admits(signature.params, written)
         }) && let Some(misplaced) = misplaced_argument(written)
         {
-            return Err(misplaced.refusal(&full_name(builtin)));
+            return Err(misplaced.rejection(&full_name(builtin)));
         }
         return Ok(None);
     };
@@ -168,7 +168,7 @@ fn bind_to<'a>(
         return Ok(Binding::AsWritten(NamedCall::as_written(written)));
     }
     if let Some(misplaced) = misplaced_argument(written) {
-        return Err(misplaced.refusal(&full_name(builtin)));
+        return Err(misplaced.rejection(&full_name(builtin)));
     }
     let first_named = written.iter().position(Option::is_some);
     let mut sources: Vec<Source> = Vec::with_capacity(params.len());
@@ -293,7 +293,7 @@ pub(in crate::analyzer) enum Misplaced<'a> {
 }
 
 impl Misplaced<'_> {
-    pub(in crate::analyzer) fn refusal(&self, function_name: &str) -> Error {
+    pub(in crate::analyzer) fn rejection(&self, function_name: &str) -> Error {
         match self {
             Misplaced::RepeatedName(entry) => Error::invalid_clause_argument(
                 Some(entry.span),
@@ -339,7 +339,7 @@ pub(in crate::analyzer) fn duplicate_or_trailing_positional(
     function_name: &str,
     written: &[Option<WrittenName<'_>>],
 ) -> Option<Error> {
-    misplaced_argument(written).map(|misplaced| misplaced.refusal(function_name))
+    misplaced_argument(written).map(|misplaced| misplaced.rejection(function_name))
 }
 
 pub(in crate::analyzer) fn not_found_in_signature(
@@ -556,7 +556,7 @@ pub(in crate::analyzer) fn bind_to_slot_names(
             continue;
         };
         let slot = slot_of_declared_name(slot_names, entry.name)
-            .expect("the caller refuses a name no slot declares before binding");
+            .expect("the caller rejects a name no slot declares before binding");
         if slot < first_named {
             return Err(duplicates_positional_argument(entry.name, slot));
         }

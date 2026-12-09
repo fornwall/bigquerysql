@@ -131,7 +131,7 @@ impl Analyzer<'_> {
                 Ok((scan, scope))
             }
             ast::PipeOperatorKind::With(with) => {
-                super::with::refuse_pipe_with_group_rows(with)?;
+                super::with::reject_pipe_with_group_rows(with)?;
                 let entries = self.resolve_with_clause(Some(with), true)?;
                 pending_with.push((entries, with.recursive));
                 Ok((scan, scope))

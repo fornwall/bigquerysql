@@ -86,7 +86,7 @@ impl Analyzer<'_> {
         Ok(wrap_in_filter(scan, predicate))
     }
 
-    pub(super) fn refuse_catalog_rejected_target_name(
+    pub(super) fn reject_catalog_rejected_target_name(
         &self,
         name: &ast::PathExpression,
     ) -> Result<()> {

@@ -36,7 +36,7 @@ impl AlterObjectActions<'_> {
         ))
     }
 
-    pub(super) fn refuse_internally_failing_drop(&self, actions: &[r::AlterAction]) -> Result<()> {
+    pub(super) fn reject_internally_failing_drop(&self, actions: &[r::AlterAction]) -> Result<()> {
         let drops_a_constraint = actions.iter().any(|action| {
             matches!(
                 action,
@@ -60,13 +60,15 @@ impl AlterObjectActions<'_> {
         Ok(())
     }
 
-    pub(super) fn refuse_action_views_lack(&self, action: &ast::AlterAction) -> Result<()> {
-        if let Some(error) = view_action_refusal(action) {
+    pub(super) fn reject_action_views_lack(&self, action: &ast::AlterAction) -> Result<()> {
+        if let Some(error) = view_action_rejection(action) {
             return Err(error);
         }
         match action {
-            ast::AlterAction::AlterConstraint { .. } => Err(self.alter_constraint_refusal(action)),
-            ast::AlterAction::AlterColumn(column) => self.refuse_unsupported_column_action(column),
+            ast::AlterAction::AlterConstraint { .. } => {
+                Err(self.alter_constraint_rejection(action))
+            }
+            ast::AlterAction::AlterColumn(column) => self.reject_unsupported_column_action(column),
             ast::AlterAction::AddColumn(_)
             | ast::AlterAction::DropColumn { .. }
             | ast::AlterAction::RenameColumn { .. }
@@ -91,8 +93,8 @@ impl AlterObjectActions<'_> {
         }
     }
 
-    /// BigQuery refuses every `ALTER CONSTRAINT` action, naming the statement and the action.
-    pub(super) fn alter_constraint_refusal(&self, action: &ast::AlterAction) -> Error {
+    /// BigQuery rejects every `ALTER CONSTRAINT` action, naming the statement and the action.
+    pub(super) fn alter_constraint_rejection(&self, action: &ast::AlterAction) -> Error {
         Error::feature_not_enabled(
             Some(action.span()),
             format!(
@@ -103,14 +105,14 @@ impl AlterObjectActions<'_> {
         )
     }
 
-    pub(super) fn refuse_table_only_action(&self, action: &ast::AlterAction) -> Result<()> {
+    pub(super) fn reject_table_only_action(&self, action: &ast::AlterAction) -> Result<()> {
         match self.object {
             r::AlterObject::Table => Ok(()),
             _ => Err(self.differently_worded_gate(action)),
         }
     }
 
-    pub(super) fn refuse_action_models_lack(&self, action: &ast::AlterAction) -> Result<()> {
+    pub(super) fn reject_action_models_lack(&self, action: &ast::AlterAction) -> Result<()> {
         match self.object {
             r::AlterObject::Model => Err(Error::invalid_clause(
                 Some(action.span()),
@@ -123,13 +125,13 @@ impl AlterObjectActions<'_> {
         }
     }
 
-    pub(super) fn refuse_unsupported_column_action(
+    pub(super) fn reject_unsupported_column_action(
         &self,
         action: &ast::AlterColumnAction,
     ) -> Result<()> {
         match (self.object, &action.kind) {
             (r::AlterObject::Table, kind) => {
-                refuse_unsupported_table_column_action(kind, action.span)
+                reject_unsupported_table_column_action(kind, action.span)
             }
             (r::AlterObject::View, ast::AlterColumnKind::SetOptions(_)) => Ok(()),
             (r::AlterObject::MaterializedView, ast::AlterColumnKind::SetOptions(_)) => {
@@ -149,7 +151,7 @@ impl AlterObjectActions<'_> {
         bigquery_worded_gate(self.object, &written_alter_action(action))
     }
 
-    pub(super) fn refuse_rename_column_beside_other_action(
+    pub(super) fn reject_rename_column_beside_other_action(
         &mut self,
         action: &ast::AlterAction,
     ) -> Result<()> {
@@ -157,7 +159,7 @@ impl AlterObjectActions<'_> {
             return Ok(());
         }
         let is_rename_column = matches!(action, ast::AlterAction::RenameColumn { .. });
-        let refusal = match (is_rename_column, self.has_rename_column) {
+        let rejection = match (is_rename_column, self.has_rename_column) {
             (true, _) if self.has_non_rename_column_action => Some(format!(
                 "ALTER TABLE does not support combining {} with other alter actions",
                 written_alter_action(action)
@@ -168,8 +170,8 @@ impl AlterObjectActions<'_> {
             )),
             _ => None,
         };
-        if let Some(refusal) = refusal {
-            return Err(Error::invalid_clause(Some(action.span()), refusal));
+        if let Some(rejection) = rejection {
+            return Err(Error::invalid_clause(Some(action.span()), rejection));
         }
         if is_rename_column {
             self.has_rename_column = true;
@@ -179,25 +181,25 @@ impl AlterObjectActions<'_> {
         Ok(())
     }
 
-    pub(super) fn refuse_missing_or_pseudo_column(
+    pub(super) fn reject_missing_or_pseudo_column(
         &self,
         action: &ast::AlterColumnAction,
-        pseudo_column_refusal: impl FnOnce(&str) -> String,
+        pseudo_column_rejection: impl FnOnce(&str) -> String,
     ) -> Result<()> {
-        self.refuse_missing_or_pseudo_column_named(
+        self.reject_missing_or_pseudo_column_named(
             &action.name,
             action.is_if_exists,
             |name| column_not_found(action.name.span, name),
-            pseudo_column_refusal,
+            pseudo_column_rejection,
         )
     }
 
-    pub(super) fn refuse_missing_or_pseudo_column_named(
+    pub(super) fn reject_missing_or_pseudo_column_named(
         &self,
         name: &ast::Identifier,
         is_if_exists: bool,
         missing: impl FnOnce(&str) -> Error,
-        pseudo_column_refusal: impl FnOnce(&str) -> String,
+        pseudo_column_rejection: impl FnOnce(&str) -> String,
     ) -> Result<()> {
         let Some(table) = self.table_or_none()? else {
             return Ok(());
@@ -210,7 +212,7 @@ impl AlterObjectActions<'_> {
             None if !is_if_exists => Err(missing(&name.name)),
             Some(column) if column.is_pseudo_column() => Err(Error::invalid_clause(
                 Some(name.span),
-                pseudo_column_refusal(&name.name),
+                pseudo_column_rejection(&name.name),
             )),
             _ => Ok(()),
         }
@@ -226,7 +228,7 @@ fn bigquery_worded_gate(object: r::AlterObject, written: &str) -> Error {
     ))
 }
 
-fn refuse_unsupported_table_column_action(kind: &ast::AlterColumnKind, span: Span) -> Result<()> {
+fn reject_unsupported_table_column_action(kind: &ast::AlterColumnKind, span: Span) -> Result<()> {
     match kind {
         ast::AlterColumnKind::SetGenerated(_) => Err(Error::feature_not_enabled(
             Some(span),
@@ -287,7 +289,7 @@ pub(in crate::analyzer) fn written_alter_action(action: &ast::AlterAction) -> St
     written.to_string()
 }
 
-pub(super) fn view_action_refusal(action: &ast::AlterAction) -> Option<Error> {
+pub(super) fn view_action_rejection(action: &ast::AlterAction) -> Option<Error> {
     let written = match action {
         ast::AlterAction::AddColumn(_) => "ADD COLUMN",
         ast::AlterAction::DropColumn { .. } => "DROP COLUMN",

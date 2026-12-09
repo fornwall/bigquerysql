@@ -111,7 +111,7 @@ impl TypeUse<'_> {
     }
 
     fn collation(&self, collate: &ast::Collate, ty: &Type) -> Result<Collation> {
-        let refused = match self {
+        let rejected = match self {
             TypeUse::Standalone => {
                 return Ok(
                     crate::analyzer::ddl::resolve_column_collation(collate, ty)?.into_collation()
@@ -126,7 +126,7 @@ impl TypeUse<'_> {
                 format!("Type with collation name is not supported in {context}")
             }
         };
-        Err(Error::feature_not_enabled(Some(collate.span), refused))
+        Err(Error::feature_not_enabled(Some(collate.span), rejected))
     }
 }
 

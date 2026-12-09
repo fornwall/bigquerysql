@@ -31,7 +31,7 @@ impl Analyzer<'_> {
         } else {
             WrittenStatement::CreateTable
         };
-        self.refuse_created_table_name_outside_request(stmt)?;
+        self.reject_created_table_name_outside_request(stmt)?;
 
         let derived_snapshot = self.derived_source_snapshot(stmt)?;
         reject_conflicting_derived_sources(stmt)?;
@@ -92,7 +92,7 @@ impl Analyzer<'_> {
                 if (stmt.clone_from.is_some() || stmt.copy_from.is_some())
                     && stmt.scope != ast::CreateScope::Temporary
                 {
-                    self.refuse_catalog_rejected_target_name(&stmt.name)?;
+                    self.reject_catalog_rejected_target_name(&stmt.name)?;
                 }
                 if let Some(source) = &stmt.clone_from {
                     reject_column_list_beside(DerivedFrom::Clone, stmt, &base)?;
@@ -202,7 +202,7 @@ impl Analyzer<'_> {
         }
         let source = &stmt.clone_from;
         let snapshot = self.source_snapshot(&source.path, source.for_system_time.as_ref())?;
-        self.refuse_catalog_rejected_target_name(&stmt.name)?;
+        self.reject_catalog_rejected_target_name(&stmt.name)?;
         self.note_partition_filtered_source(DerivedFrom::Clone, source.where_clause.as_ref());
         let clone_from = self.resolve_clone_or_copy_source(
             &source.path,
@@ -475,11 +475,11 @@ impl Analyzer<'_> {
         })
     }
 
-    fn refuse_created_table_name_outside_request(
+    fn reject_created_table_name_outside_request(
         &self,
         stmt: &ast::CreateTableStatement,
     ) -> Result<()> {
-        refuse_malformed_created_table_name(stmt)?;
+        reject_malformed_created_table_name(stmt)?;
         if stmt.scope != ast::CreateScope::Temporary {
             if places_a_table_in_the_session_dataset(&stmt.name) {
                 return Err(Error::invalid_clause(
@@ -498,7 +498,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn refuse_malformed_created_table_name(
+pub(in crate::analyzer) fn reject_malformed_created_table_name(
     stmt: &ast::CreateTableStatement,
 ) -> Result<()> {
     if names_nothing(&stmt.name) {

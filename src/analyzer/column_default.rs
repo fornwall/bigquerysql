@@ -15,15 +15,15 @@ pub(super) const A_SUBQUERY: &str = "A column default expression must not includ
 pub(super) const AN_ANALYTIC_CALL: &str =
     "Analytic functions cannot be used inside a column default expression";
 
-pub(super) fn scope_refusing_every_column<'a>(
+pub(super) fn scope_rejecting_every_column<'a>(
     column_names: impl IntoIterator<Item = &'a str>,
 ) -> Scope {
-    let refusals = column_names
+    let rejections = column_names
         .into_iter()
         .map(|name| (name.to_string(), A_COLUMN_REFERENCE.into()))
         .collect();
     Scope {
-        alias_errors: Rc::new(refusals),
+        alias_errors: Rc::new(rejections),
         ..Scope::empty()
     }
 }

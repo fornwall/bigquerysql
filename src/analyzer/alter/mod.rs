@@ -24,10 +24,10 @@ pub fn alter_table_if_exists_refusal(statement: &ast::Statement) -> Option<Error
     let ast::StatementKind::Alter(stmt) = &statement.kind else {
         return None;
     };
-    refused_if_exists(stmt)
+    rejected_if_exists(stmt)
 }
 
-fn refused_if_exists(stmt: &ast::AlterStatement) -> Option<Error> {
+fn rejected_if_exists(stmt: &ast::AlterStatement) -> Option<Error> {
     if stmt.kind != ast::AlterKind::Table || !stmt.is_if_exists {
         return None;
     }
@@ -41,7 +41,7 @@ fn refused_if_exists(stmt: &ast::AlterStatement) -> Option<Error> {
     ))
 }
 
-pub(crate) fn refused_view_action(statement: &ast::AlterStatement) -> Option<Error> {
+pub(crate) fn rejected_view_action(statement: &ast::AlterStatement) -> Option<Error> {
     if statement.kind != ast::AlterKind::View {
         return None;
     }
@@ -49,18 +49,18 @@ pub(crate) fn refused_view_action(statement: &ast::AlterStatement) -> Option<Err
         .actions
         .actions
         .iter()
-        .find_map(gates::view_action_refusal)
+        .find_map(gates::view_action_rejection)
 }
 
 impl Analyzer<'_> {
     pub(super) fn resolve_alter(&mut self, stmt: &ast::AlterStatement) -> Result<r::Statement> {
         let object = resolved_object(stmt.kind);
-        if let Some(refusal) = refused_if_exists(stmt) {
-            return Err(refusal);
+        if let Some(rejection) = rejected_if_exists(stmt) {
+            return Err(rejection);
         }
 
         if object == r::AlterObject::ExternalSchema {
-            super::ddl::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(
+            super::ddl::namespace::reject_unplaceable_dataset_namespace(&identifier_vector(
                 &stmt.name,
             ))?;
         }
@@ -97,7 +97,7 @@ impl Analyzer<'_> {
 
         if object == r::AlterObject::View {
             for action in &stmt.actions.actions {
-                alter.refuse_action_views_lack(action)?;
+                alter.reject_action_views_lack(action)?;
             }
             if let Ok(view) = &alter.table
                 && stmt
@@ -111,10 +111,10 @@ impl Analyzer<'_> {
         }
         let mut actions = Vec::with_capacity(stmt.actions.actions.len());
         for action in &stmt.actions.actions {
-            alter.refuse_rename_column_beside_other_action(action)?;
+            alter.reject_rename_column_beside_other_action(action)?;
             actions.push(self.resolve_alter_action(action, &mut alter)?);
         }
-        alter.refuse_internally_failing_drop(&actions)?;
+        alter.reject_internally_failing_drop(&actions)?;
 
         let name_path = identifier_vector(&stmt.name);
         if object == r::AlterObject::Table
@@ -168,7 +168,7 @@ impl Analyzer<'_> {
             ast::AlterAction::DropConstraint {
                 is_if_exists, name, ..
             } => {
-                alter.refuse_action_models_lack(action)?;
+                alter.reject_action_models_lack(action)?;
                 alter.constraint_table()?;
                 Ok(r::AlterAction::DropConstraint {
                     is_if_exists: *is_if_exists,
@@ -176,7 +176,7 @@ impl Analyzer<'_> {
                 })
             }
             ast::AlterAction::DropPrimaryKey { is_if_exists, .. } => {
-                alter.refuse_action_models_lack(action)?;
+                alter.reject_action_models_lack(action)?;
                 alter.constraint_table()?;
                 Ok(r::AlterAction::DropPrimaryKey {
                     is_if_exists: *is_if_exists,
@@ -187,7 +187,7 @@ impl Analyzer<'_> {
                 constraint,
                 span,
             } => {
-                alter.refuse_action_models_lack(action)?;
+                alter.reject_action_models_lack(action)?;
                 if matches!(**constraint, ast::TableConstraint::PrimaryKey(_)) {
                     if alter.added_primary_key {
                         return Err(Error::invalid_clause(
@@ -215,15 +215,17 @@ impl Analyzer<'_> {
                     table,
                 }))
             }
-            ast::AlterAction::AlterConstraint { .. } => Err(alter.alter_constraint_refusal(action)),
+            ast::AlterAction::AlterConstraint { .. } => {
+                Err(alter.alter_constraint_rejection(action))
+            }
             ast::AlterAction::AddColumn(add) => {
-                alter.refuse_table_only_action(action)?;
+                alter.reject_table_only_action(action)?;
                 self.resolve_add_column(add, alter)
             }
             ast::AlterAction::DropColumn {
                 is_if_exists, name, ..
             } => {
-                alter.refuse_table_only_action(action)?;
+                alter.reject_table_only_action(action)?;
                 alter.resolve_drop_column(*is_if_exists, name)
             }
             ast::AlterAction::RenameColumn {
@@ -232,13 +234,13 @@ impl Analyzer<'_> {
                 new_name,
                 ..
             } => {
-                alter.refuse_table_only_action(action)?;
+                alter.reject_table_only_action(action)?;
                 let renamed = alter.resolve_rename_column(*is_if_exists, name, new_name)?;
-                self.note_refused_altered_field_name(rejected_renamed_column(&new_name.name));
+                self.note_rejected_altered_field_name(rejected_renamed_column(&new_name.name));
                 Ok(renamed)
             }
             ast::AlterAction::RenameTo { name, span } => {
-                alter.refuse_table_only_action(action)?;
+                alter.reject_table_only_action(action)?;
                 if alter.renamed_the_table {
                     return Err(Error::invalid_clause(
                         Some(*span),
@@ -267,7 +269,7 @@ impl Analyzer<'_> {
             ast::AlterAction::AddSubEntity(_)
             | ast::AlterAction::AlterSubEntity(_)
             | ast::AlterAction::DropSubEntity { .. } => {
-                alter.refuse_action_models_lack(action)?;
+                alter.reject_action_models_lack(action)?;
                 Err(Error::unsupported(format!(
                     "an ALTER {} sub-entity action (upstream resolves any entity type into \
                      `ResolvedAdd/Alter/DropSubEntityAction`, where the service answers `<type> \
@@ -312,7 +314,7 @@ impl Analyzer<'_> {
             }
             ast::TableConstraint::ForeignKey(fk) => {
                 let table =
-                    table.expect("ALTER TABLE refuses IF EXISTS beside a constraint change");
+                    table.expect("ALTER TABLE rejects IF EXISTS beside a constraint change");
                 let index = ColumnIndex::of_table(table);
                 Ok(r::Constraint::ForeignKey(
                     self.resolve_foreign_key_table_constraint(fk, &index)?,
@@ -399,7 +401,7 @@ fn resolved_object(kind: ast::AlterKind) -> r::AlterObject {
         ast::AlterKind::Model => r::AlterObject::Model,
         ast::AlterKind::ApproxView | ast::AlterKind::Database | ast::AlterKind::Sequence => {
             unreachable!(
-                "`resolve` refuses `{}` before it reaches the resolver",
+                "`resolve` rejects `{}` before it reaches the resolver",
                 kind.node_name(),
             )
         }

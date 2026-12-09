@@ -19,7 +19,7 @@ pub(crate) fn analyze_expression(
     let mut analyzer = super::Analyzer::new(catalog, src, ast::visit::Node::Expr(expr), options);
     analyzer.prefetch.root = Some(ast::visit::Node::Expr(expr));
     if context == ExpressionContext::Script {
-        analyzer.function_name_refusals = super::FunctionNameRefusals::Deferred(None);
+        analyzer.function_name_errors = super::FunctionNameErrors::Deferred(None);
     }
     analyzer.expr_context = super::ExprContext::clause(match context {
         ExpressionContext::Standalone => "standalone expression",
@@ -42,13 +42,13 @@ pub(crate) fn analyze_expression(
         })
         .map_err(|error| {
             analyzer
-                .function_name_refusals
+                .function_name_errors
                 .take()
                 .unwrap_or(error)
                 .with_source(src)
         })?;
     let folded_script = context == ExpressionContext::Script && fold(&resolved);
-    if !folded_script && let Some(error) = analyzer.function_name_refusals.take() {
+    if !folded_script && let Some(error) = analyzer.function_name_errors.take() {
         return Err(error.with_source(src));
     }
     let column = analyzer.new_column_for_expr("$query", "$col1", &resolved);

@@ -315,7 +315,7 @@ fn array_concat(args: &[r::Expr], span: Span) -> Result<()> {
     ))
 }
 
-/// BigQuery refuses, before matching a signature, concatenating paths of two graphs or paths
+/// BigQuery rejects, before matching a signature, concatenating paths of two graphs or paths
 /// whose adjacent node types share no property.
 fn path_concatenation(args: &[r::Expr], span: Span) -> Result<()> {
     let mut nodes = Vec::with_capacity(args.len());

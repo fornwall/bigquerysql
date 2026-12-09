@@ -8,21 +8,21 @@ impl Analyzer<'_> {
         function: BuiltinFunction,
         span: Span,
     ) -> Result<()> {
-        let refuse = |at, message: &str| Error::invalid_clause_argument(Some(at), message);
+        let reject = |at, message: &str| Error::invalid_clause_argument(Some(at), message);
         if modifiers.is_some_and(|modifiers| modifiers.having_modifier.is_some()) {
-            return Err(refuse(
+            return Err(reject(
                 group_by.span,
                 "GROUP BY cannot be used with a HAVING MAX/MIN modifier.",
             ));
         }
         let ast::GroupByKind::Items(items) = &group_by.kind else {
-            return Err(refuse(
+            return Err(reject(
                 group_by.span,
                 "GROUP BY ALL is not supported inside an aggregate function.",
             ));
         };
         if items.is_empty() {
-            return Err(refuse(
+            return Err(reject(
                 group_by.span,
                 "GROUP BY modifiers list cannot be empty.",
             ));
@@ -51,34 +51,34 @@ impl Analyzer<'_> {
                 ast::GroupingItemKind::Expr(_) => None,
             };
             if let Some((at, message)) = rejected {
-                return Err(refuse(at, message));
+                return Err(reject(at, message));
             }
             if let Some(order) = &item.order {
-                return Err(refuse(
+                return Err(reject(
                     order.span,
                     "GROUP BY does not support order specification outside pipe AGGREGATE",
                 ));
             }
             if let Some(alias) = &item.alias {
-                return Err(refuse(
+                return Err(reject(
                     alias.span,
                     "GROUP BY expressions in an aggregate function cannot have aliases.",
                 ));
             }
         }
         if group_by.and_order_by {
-            return Err(refuse(
+            return Err(reject(
                 group_by.span,
                 "GROUP AND ORDER BY is not supported outside pipe AGGREGATE.",
             ));
         }
         if !self.expr_context.allows_aggregation {
-            return Err(refuse(
+            return Err(reject(
                 span,
                 &format!(
                     "Aggregate function {} not allowed in {}",
                     function.sql_name(),
-                    self.expr_context.refusing_clause()
+                    self.expr_context.error_clause()
                 ),
             ));
         }
@@ -92,7 +92,7 @@ impl Analyzer<'_> {
             } else {
                 " Function"
             };
-            return Err(refuse(
+            return Err(reject(
                 span,
                 &format!(
                     "{}{label} does not support GROUP BY modifiers",
@@ -370,7 +370,7 @@ impl Analyzer<'_> {
                         Some(path.span),
                         format!(
                             "{} expression references column {} which is neither grouped nor aggregated",
-                            self.expr_context.refusing_clause(),
+                            self.expr_context.error_clause(),
                             path.to_sql()
                         ),
                     ));

@@ -1848,7 +1848,7 @@ mod tests {
     }
 
     #[test]
-    fn a_subsecond_run_is_left_aligned_and_a_long_one_is_refused() {
+    fn a_subsecond_run_is_left_aligned_and_a_long_one_is_rejected() {
         assert_eq!(parse_time("00:00:00.1"), Some(100_000_000));
         assert_eq!(parse_time("00:00:00.123456"), Some(123_456_000));
         assert_eq!(parse_time("00:00:00.1234567"), None);

@@ -240,7 +240,7 @@ impl Analyzer<'_> {
     }
 }
 
-/// The UNION a recursive query is written as, refusing every other shape.
+/// The UNION a recursive query is written as, rejecting every other shape.
 fn recursive_union(query: &ast::Query) -> Result<WrittenSetOperation<'_>> {
     if let Some(order_by) = &query.order_by {
         return Err(Error::invalid_clause(
@@ -274,7 +274,7 @@ fn recursive_union(query: &ast::Query) -> Result<WrittenSetOperation<'_>> {
     Ok(written)
 }
 
-/// Refuses a recursive-term column that does not coerce to its non-recursive
+/// Rejects a recursive-term column that does not coerce to its non-recursive
 /// column, matched by name when `seed_names` is given and by position otherwise.
 fn reject_uncoercible_recursive_columns(
     recursive_branch: &Branch,

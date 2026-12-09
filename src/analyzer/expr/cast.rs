@@ -287,7 +287,7 @@ impl Analyzer<'_> {
         for (target_field, written) in target_fields.iter().zip(field_written) {
             let field = fields
                 .next()
-                .expect("explicit_cast_allowed refuses a struct target with another field count");
+                .expect("explicit_cast_allowed rejects a struct target with another field count");
             match self.cast_resolved_operand(
                 explicit_where_type_agrees(field, &target_field.ty),
                 written,

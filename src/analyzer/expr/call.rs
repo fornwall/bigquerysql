@@ -86,7 +86,7 @@ fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Sp
     let Some(modifiers) = modifiers else {
         return Ok(());
     };
-    let refused = if modifiers.group_by.is_some() {
+    let rejected = if modifiers.group_by.is_some() {
         "multi-level aggregation"
     } else if modifiers.clamped_between.is_some() {
         "CLAMPED BETWEEN"
@@ -95,7 +95,7 @@ fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Sp
     };
     Err(Error::invalid_clause(
         Some(span),
-        format!("Chained function call cannot use {refused}"),
+        format!("Chained function call cannot use {rejected}"),
     ))
 }
 
@@ -105,7 +105,7 @@ enum Spelling {
     OnAnInputPath,
 }
 
-fn refuses_chained_call(path: &[&str]) -> bool {
+fn rejects_chained_call(path: &[&str]) -> bool {
     matches!(path, [only] if only.eq_ignore_ascii_case("grouping"))
 }
 
@@ -132,7 +132,7 @@ fn unbindable_user_defined_call(
     misplaced: &functions::Misplaced<'_>,
 ) -> Error {
     if let Some(options) = function.name_options() {
-        return misplaced.refusal(&options.full_name(&function.name_path().join(".")));
+        return misplaced.rejection(&options.full_name(&function.name_path().join(".")));
     }
     let spelling = match misplaced {
         functions::Misplaced::RepeatedName(_) => "a named argument repeated",
@@ -268,16 +268,16 @@ impl CallTarget {
             Dispatch::Scalar => CallTarget::Scalar(function),
             Dispatch::AggregateOverOnly | Dispatch::Operator => return Err(not_ported()),
         };
-        // Without an `OVER` clause an analytic function is refused the modifiers a scalar one
+        // Without an `OVER` clause an analytic function is rejected the modifiers a scalar one
         // is, and first.
-        refuse_scalar_call_modifiers(call)?;
+        reject_scalar_call_modifiers(call)?;
         Ok(target)
     }
 }
 
-/// Refuses the DISTINCT, null handling and argument modifiers BigQuery refuses on a scalar
+/// Rejects the DISTINCT, null handling and argument modifiers BigQuery rejects on a scalar
 /// call, before any argument resolves.
-fn refuse_scalar_call_modifiers(call: &WrittenCall<'_>) -> Result<()> {
+fn reject_scalar_call_modifiers(call: &WrittenCall<'_>) -> Result<()> {
     if call.distinct {
         return Err(functions::distinct_on_non_aggregate(call.name, call.span));
     }
@@ -305,9 +305,9 @@ struct CalledName<'p> {
     user_defined: Option<Arc<dyn UserDefinedFunction>>,
 }
 
-/// Refuses `WITH REPORT`, `CLAMPED BETWEEN`, `SAFE.` and null handling on a
+/// Rejects `WITH REPORT`, `CLAMPED BETWEEN`, `SAFE.` and null handling on a
 /// call that does not take them.
-fn reject_refused_modifiers(
+fn reject_unsupported_modifiers(
     found: &CalledName<'_>,
     call: &WrittenCall<'_>,
     dp_aggregate: bool,
@@ -353,12 +353,12 @@ fn reject_refused_modifiers(
             call.name, call.span,
         ));
     }
-    let refused_with_the_scalar_modifiers = builtin.is_some_and(|f| {
+    let rejected_with_the_scalar_modifiers = builtin.is_some_and(|f| {
         (f.is_resolvable() || f.is_graph_scalar())
             && matches!(f.dispatch(), Dispatch::Scalar | Dispatch::AnalyticOnly)
     });
     if call.modifiers.is_some_and(|m| m.null_handling.is_some())
-        && !(is_aggregate || count_star || refused_with_the_scalar_modifiers)
+        && !(is_aggregate || count_star || rejected_with_the_scalar_modifiers)
     {
         return Err(Error::unsupported(
             "`IGNORE NULLS` / `RESPECT NULLS` on a call this catalog does not hold as \
@@ -450,20 +450,20 @@ impl Analyzer<'_> {
             && found.builtin.is_some_and(|function| {
                 crate::analyzer::aggregate::differential_privacy_variant(function).is_some()
             });
-        reject_refused_modifiers(&found, &call, dp_aggregate)?;
+        reject_unsupported_modifiers(&found, &call, dp_aggregate)?;
         if found.single.is_some()
             && let Some(graph_scalar) = found.builtin.filter(|f| f.is_graph_scalar())
         {
             if graph_scalar == BuiltinFunction::PropertyExists {
                 crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
             }
-            refuse_scalar_call_modifiers(&call)?;
+            reject_scalar_call_modifiers(&call)?;
             return Ok((CallTarget::Graph(graph_scalar), call));
         }
         if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
             let not_found = functions::unresolvable_builtin_not_found(unported, span);
             let last = &path.names[path.names.len() - 1].name;
-            return Err(self.answer_refused_chained_name(base, last, scope, not_found));
+            return Err(self.chained_name_error(base, last, scope, not_found));
         }
         if let Some(path_names) = &found.qualified
             && found.builtin.is_none()
@@ -549,7 +549,7 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Refuses a one-part name that finds no function, a builtin refused by
+    /// Rejects a one-part name that finds no function, a builtin rejected by
     /// name, and a chained `GROUPING`.
     fn reject_unusable_name(
         &mut self,
@@ -571,13 +571,13 @@ impl Analyzer<'_> {
                 Self::safe_qualifier(call.path),
                 call.span,
             );
-            return Err(self.answer_refused_chained_name(base, n, scope, not_found));
+            return Err(self.chained_name_error(base, n, scope, not_found));
         }
-        if let Some(refusal) = found
+        if let Some(rejection) = found
             .builtin
             .and_then(crate::product::unimplemented_function)
         {
-            self.function_name_refusals.refuse(refusal)?;
+            self.function_name_errors.reject(rejection)?;
         }
         if let Some(n) = found.single {
             self.reject_chained_grouping(base, n, scope, call.span)?;
@@ -611,7 +611,7 @@ impl Analyzer<'_> {
         );
         if base.is_some() {
             let last = &path.names[path.names.len() - 1].name;
-            self.answer_refused_chained_name(base, last, scope, not_found)
+            self.chained_name_error(base, last, scope, not_found)
         } else {
             self.suggest_parentheses_on_input_path(&unstripped, not_found)
         }
@@ -989,27 +989,27 @@ impl Analyzer<'_> {
         scope: &Scope,
         span: Span,
     ) -> Result<()> {
-        let Some(base) = base.filter(|_| refuses_chained_call(&[written_name])) else {
+        let Some(base) = base.filter(|_| rejects_chained_call(&[written_name])) else {
             return Ok(());
         };
-        let refusal = chained_call_not_supported(written_name, span);
-        Err(self.answer_refused_chained_name(Some(base), written_name, scope, refusal))
+        let rejection = chained_call_not_supported(written_name, span);
+        Err(self.chained_name_error(Some(base), written_name, scope, rejection))
     }
 
-    pub(in crate::analyzer) fn answer_refused_chained_name(
+    pub(in crate::analyzer) fn chained_name_error(
         &mut self,
         base: Option<&ast::Expr>,
         written_name: &str,
         scope: &Scope,
-        refusal: Error,
+        rejection: Error,
     ) -> Error {
         let Some(base) = base else {
-            return refusal;
+            return rejection;
         };
         if let Some(suggestion) = self.chained_name_hidden_in_base(base, written_name) {
-            return with_suggestion(refusal, &suggestion);
+            return with_suggestion(rejection, &suggestion);
         }
-        self.resolve_expr(base, scope).err().unwrap_or(refusal)
+        self.resolve_expr(base, scope).err().unwrap_or(rejection)
     }
 
     pub(in crate::analyzer) fn suggest_parentheses_on_input_path(
@@ -1083,7 +1083,7 @@ impl Analyzer<'_> {
     }
 
     fn names_function(&self, path: &[&str], spelling: Spelling) -> bool {
-        if spelling == Spelling::Chained && refuses_chained_call(path) {
+        if spelling == Spelling::Chained && rejects_chained_call(path) {
             return false;
         }
         match path {

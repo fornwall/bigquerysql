@@ -861,7 +861,7 @@ pub(crate) fn reject_struct_group_by_key(key: &r::Expr) -> Result<()> {
     if !matches!(key.ty(), Type::Struct(_)) {
         return Ok(());
     }
-    let refuse = |what: &str| {
+    let reject = |what: &str| {
         Err(Error::product_restriction(
             None,
             format!(
@@ -877,10 +877,10 @@ pub(crate) fn reject_struct_group_by_key(key: &r::Expr) -> Result<()> {
             .any(f)
     };
     if descendants(|e| matches!(e, r::Expr::MakeStruct { .. })) {
-        return refuse("constructors");
+        return reject("constructors");
     }
     if descendants(|e| matches!(e, r::Expr::Literal { ty, .. } if matches!(ty, Type::Struct(_)))) {
-        return refuse("literals");
+        return reject("literals");
     }
     Ok(())
 }

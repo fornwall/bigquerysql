@@ -694,7 +694,7 @@ mod tests {
                 },
                 false,
             ) else {
-                panic!("NTILE's constrained argument must be refused")
+                panic!("NTILE's constrained argument must be rejected")
             };
             assert!(error.analysis_kind().is_some(), "{error:?}");
             assert_eq!(error.span, Some(at));
@@ -1005,9 +1005,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_registered_exception_rows_refuse_the_distinct_modifier() {
+    fn only_the_registered_exception_rows_reject_the_distinct_modifier() {
         use BuiltinFunction as B;
-        for refuses in [
+        for rejects in [
             B::Agg,
             B::Grouping,
             B::PercentileCont,
@@ -1016,15 +1016,15 @@ mod tests {
             B::Last,
         ] {
             assert!(
-                !refuses.supports_distinct_modifier(),
-                "{} should refuse DISTINCT",
-                refuses.name()
+                !rejects.supports_distinct_modifier(),
+                "{} should reject DISTINCT",
+                rejects.name()
             );
         }
         for named in ["corr", "covar_pop", "covar_samp"] {
             assert!(
                 refuses_distinct_by_name(named),
-                "{named} refuses DISTINCT through the by-name rule, which is why it is not \
+                "{named} rejects DISTINCT through the by-name rule, which is why it is not \
                  also a supports_distinct_modifier exception: the two rules carry different \
                  BigQuery sentences"
             );

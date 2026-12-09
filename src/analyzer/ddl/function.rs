@@ -35,7 +35,7 @@ enum DeclarationKind {
     Procedure,
 }
 
-/// The language a CREATE FUNCTION is written in, refusing a body and
+/// The language a CREATE FUNCTION is written in, rejecting a body and
 /// LANGUAGE clause that do not agree.
 fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<String> {
     let language = stmt.language.as_ref();
@@ -91,7 +91,7 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
     Ok(language.name.clone())
 }
 
-/// The language a CREATE TABLE FUNCTION is written in, refusing a body and
+/// The language a CREATE TABLE FUNCTION is written in, rejecting a body and
 /// LANGUAGE clause that do not agree.
 fn table_function_language(
     stmt: &ast::CreateTableFunctionStatement,
@@ -161,7 +161,7 @@ fn scalar_signature_argument(argument: &FunctionArgument) -> r::ScalarFunctionSi
             }
             r::ProcedureArgumentKind::AnyType => r::ScalarFunctionSignatureType::AnyType,
             r::ProcedureArgumentKind::AnyTable | r::ProcedureArgumentKind::Relation(_) => {
-                unreachable!("a relation argument is refused before a scalar signature is built")
+                unreachable!("a relation argument is rejected before a scalar signature is built")
             }
         },
     }
@@ -306,13 +306,13 @@ impl Analyzer<'_> {
         };
 
         let sql_security = sql_security(stmt.sql_security);
-        refuse_scoped_sql_security(create_scope, sql_security, stmt.span)?;
+        reject_scoped_sql_security(create_scope, sql_security, stmt.span)?;
 
         if !stmt.is_aggregate
             && create_scope != r::CreateScope::CreateTemp
             && checks_library_while_resolving(&language_string)
         {
-            self.refuse_mistyped_library(stmt.options.as_ref())?;
+            self.reject_mistyped_library(stmt.options.as_ref())?;
             if code_literal.is_none() && language_string == JAVASCRIPT {
                 self.collected_rejections
                     .note(RejectionPriority::RoutineBody, EMPTY_DEFINITION_BODY);
@@ -425,7 +425,7 @@ impl Analyzer<'_> {
         };
 
         let sql_security = sql_security(stmt.sql_security);
-        refuse_scoped_sql_security(create_scope, sql_security, stmt.span)?;
+        reject_scoped_sql_security(create_scope, sql_security, stmt.span)?;
 
         let option_list =
             self.resolve_routine_options_list(stmt.options.as_ref(), OptionSite::TableFunction)?;
@@ -602,7 +602,7 @@ impl Analyzer<'_> {
             }
         }
         if !self.analyze_options.deferred_procedure_options() {
-            self.refuse_procedure_options(stmt, &code, &mut option_list)?;
+            self.reject_procedure_options(stmt, &code, &mut option_list)?;
         }
 
         Ok(r::Statement::CreateProcedure(r::CreateProcedureStmt {
@@ -1085,7 +1085,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn refuse_scoped_sql_security(
+fn reject_scoped_sql_security(
     create_scope: r::CreateScope,
     sql_security: r::SqlSecurity,
     span: Span,

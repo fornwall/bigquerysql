@@ -392,7 +392,7 @@ impl<'a> Analyzer<'a> {
                     Some(span),
                     format!(
                         "Analytic function not allowed in {}",
-                        self.expr_context.refusing_clause()
+                        self.expr_context.error_clause()
                     ),
                 ));
             }
@@ -466,10 +466,10 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// Refuses an OVER call to an aggregate that a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks
+    /// Rejects an OVER call to an aggregate that a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks
     /// up as its differential-privacy form, which has no window support. BigQuery resolves the
-    /// arguments, though not the window, before refusing a registered form.
-    fn refuse_differential_privacy_window(
+    /// arguments, though not the window, before rejecting a registered form.
+    fn reject_differential_privacy_window(
         &mut self,
         function: BuiltinFunction,
         args: super::expr::WrittenArguments<'_>,
@@ -517,11 +517,11 @@ impl<'a> Analyzer<'a> {
         if let Some(function) = builtin
             && self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy)
         {
-            self.refuse_differential_privacy_window(function, args, span, call_span, scope)?;
+            self.reject_differential_privacy_window(function, args, span, call_span, scope)?;
         }
         let window_support = builtin.and_then(BuiltinFunction::window);
         if window_support.is_none()
-            && !builtin.is_some_and(BuiltinFunction::over_refusal_follows_argument_resolution)
+            && !builtin.is_some_and(BuiltinFunction::over_rejection_follows_argument_resolution)
         {
             if let Some(graph_scalar) = builtin.filter(|f| f.is_graph_scalar()) {
                 // A graph function's arguments resolve as they would without the window,
@@ -541,7 +541,7 @@ impl<'a> Analyzer<'a> {
                 ));
             }
             if builtin.is_some_and(|f| f.is_scalar_call() || f.is_aggregate_call()) {
-                // BigQuery resolves the arguments, though not the window, before refusing.
+                // BigQuery resolves the arguments, though not the window, before rejecting.
                 self.resolve_analytic_arguments(args, span, scope)?;
                 return Err(super::functions::over_clause_not_supported(
                     lookup, call_span,
@@ -599,7 +599,7 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// Refuses an OVER call's name that finds no usable builtin, answering the
+    /// Rejects an OVER call's name that finds no usable builtin, answering the
     /// name the call is written as.
     fn analytic_builtin_name<'p>(
         &mut self,
@@ -617,14 +617,14 @@ impl<'a> Analyzer<'a> {
                     found.safe_qualifier,
                     call_span,
                 );
-                return Err(self.answer_refused_chained_name(base, simple, scope, not_found));
+                return Err(self.chained_name_error(base, simple, scope, not_found));
             }
             Some(_) => {}
             None => {
                 if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
                     let not_found =
                         super::functions::unresolvable_builtin_not_found(unported, call_span);
-                    return Err(self.answer_refused_chained_name(base, last, scope, not_found));
+                    return Err(self.chained_name_error(base, last, scope, not_found));
                 }
                 if found.builtin.is_none() {
                     let not_found = Error::name_not_found(
@@ -632,18 +632,18 @@ impl<'a> Analyzer<'a> {
                         format!("Function not found: {}", found.path.to_sql()),
                     );
                     return Err(if base.is_some() {
-                        self.answer_refused_chained_name(base, last, scope, not_found)
+                        self.chained_name_error(base, last, scope, not_found)
                     } else {
                         self.suggest_parentheses_on_input_path(&found.written, not_found)
                     });
                 }
             }
         }
-        if let Some(refusal) = found
+        if let Some(rejection) = found
             .builtin
             .and_then(crate::product::unimplemented_function)
         {
-            return Err(refusal);
+            return Err(rejection);
         }
         if let Some(simple) = found.single {
             self.reject_chained_grouping(base, simple, scope, call_span)?;
@@ -652,7 +652,7 @@ impl<'a> Analyzer<'a> {
             Some(simple) => simple,
             None => found
                 .builtin
-                .expect("a qualified name holding no builtin was refused above")
+                .expect("a qualified name holding no builtin was rejected above")
                 .name(),
         };
         if found.error_mode == r::ErrorMode::SafeErrorMode
@@ -800,7 +800,7 @@ impl<'a> Analyzer<'a> {
         let Some(modifiers) = modifiers else {
             return Ok(r::NullHandlingModifier::DefaultNullHandling);
         };
-        let refuse = |at: Span, what: &str| {
+        let reject = |at: Span, what: &str| {
             Err(Error::invalid_clause(
                 Some(at),
                 format!("{what} is not supported on analytic functions"),
@@ -813,16 +813,16 @@ impl<'a> Analyzer<'a> {
             ));
         }
         if let Some(order_by) = &modifiers.order_by {
-            return refuse(order_by.span, "ORDER BY in arguments");
+            return reject(order_by.span, "ORDER BY in arguments");
         }
         if let Some(limit) = &modifiers.limit_offset {
-            return refuse(limit.span, "LIMIT in arguments");
+            return reject(limit.span, "LIMIT in arguments");
         }
         if let Some(having) = &modifiers.having_modifier {
-            return refuse(having.span, "HAVING modifier");
+            return reject(having.span, "HAVING modifier");
         }
         if let Some(clamped) = &modifiers.clamped_between {
-            return refuse(clamped.span, "CLAMPED BETWEEN");
+            return reject(clamped.span, "CLAMPED BETWEEN");
         }
         Ok(null_handling_modifier(modifiers.null_handling))
     }
@@ -1089,7 +1089,7 @@ impl<'a> Analyzer<'a> {
         let target = match unit {
             r::FrameUnit::Rows => crate::types::Type::Int64,
             r::FrameUnit::Range => ordering_type
-                .expect("a RANGE offset without an ordering key is refused above")
+                .expect("a RANGE offset without an ordering key is rejected above")
                 .clone(),
         };
         if !matches!(

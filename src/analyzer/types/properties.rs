@@ -121,9 +121,9 @@ pub(in crate::analyzer) fn range_element(
 }
 
 pub(in crate::analyzer) fn range_of(element: Type, at: Span) -> Result<Type> {
-    let refused = range_element(&element).is_none();
+    let rejected = range_element(&element).is_none();
     let range = Type::Range(Arc::new(element));
-    if refused {
+    if rejected {
         return Err(Error::feature_not_enabled(
             Some(at),
             format!(

@@ -236,7 +236,7 @@ fn expand_graph(
     }
     // SHORTCUT: a fork, a chain, a diamond or parallel edges answer one left join per edge, and
     // a table reached twice is named for the edge reaching it, as `e2_d_id`. Replace this
-    // refusal with a join per followed edge and that naming rule.
+    // rejection with a join per followed edge and that naming rule.
     let joining_edge = match (&walk.reached[..], &walk.followed[..]) {
         ([_], []) => None,
         ([_, _], [edge]) => Some(*edge),
@@ -247,7 +247,7 @@ fn expand_graph(
             ));
         }
     };
-    // SHORTCUT: a measure property expands to a MEASURE-typed column. Replace this refusal with
+    // SHORTCUT: a measure property expands to a MEASURE-typed column. Replace this rejection with
     // a resolved column bound to the measure's definition and its source keys.
     if graph
         .property_declarations()
@@ -261,7 +261,7 @@ fn expand_graph(
     }
     // SHORTCUT: flatten_results => FALSE over a join publishes each joined table as one
     // ROW-typed column, which can be read by field but neither selected nor passed to a
-    // function. Replace this refusal with a ROW type in `Type`.
+    // function. Replace this rejection with a ROW type in `Type`.
     if !flatten_results && joining_edge.is_some() {
         return Err(graph_expand_static_schema_gap(
             "flatten_results => FALSE over a join answers a ROW-typed column, which has no \
@@ -555,7 +555,7 @@ fn join_keys(
             let node_side = read_by_name(node, *node_column)?;
             let edge_side = read_by_name(edge.element(), *edge_column)?;
             // SHORTCUT: a property that renames a join column to another type answers an
-            // internal error in BigQuery, which settles nothing. Replace this refusal once the
+            // internal error in BigQuery, which settles nothing. Replace this rejection once the
             // service answers such a join.
             if (node_side.renamed || edge_side.renamed) && !node_side.ty.equals(&edge_side.ty) {
                 return Err(graph_expand_static_schema_gap(

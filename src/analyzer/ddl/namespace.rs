@@ -81,7 +81,7 @@ impl Analyzer<'_> {
             Namespace::CreateExternalSchema.written(),
         )?;
         let name_path = identifier_vector(&stmt.name);
-        refuse_unplaceable_dataset_namespace(&name_path)?;
+        reject_unplaceable_dataset_namespace(&name_path)?;
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         let option_list = self.resolve_options_list(
             Some(&stmt.options),
@@ -104,7 +104,7 @@ impl Analyzer<'_> {
         stmt: &ast::UndropStatement,
     ) -> Result<r::Statement> {
         let name_path = identifier_vector(&stmt.name);
-        refuse_unplaceable_dataset_namespace(&name_path)?;
+        reject_unplaceable_dataset_namespace(&name_path)?;
         let for_system_time_expr = stmt
             .for_system_time
             .as_ref()
@@ -125,7 +125,7 @@ impl Analyzer<'_> {
     }
 }
 
-pub(in crate::analyzer) fn refuse_unplaceable_dataset_namespace(
+pub(in crate::analyzer) fn reject_unplaceable_dataset_namespace(
     name_path: &[String],
 ) -> Result<()> {
     match dataset_namespace_rejection(name_path) {

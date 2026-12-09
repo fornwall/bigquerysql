@@ -208,7 +208,7 @@ impl Expected {
 }
 
 fn check_present_type(value: &r::Expr, index: usize, expected: Expected, span: Span) -> Result<()> {
-    let Some(got) = refused_type(value.ty(), expected) else {
+    let Some(got) = rejected_type(value.ty(), expected) else {
         return Ok(());
     };
     Err(Error::type_mismatch(
@@ -223,17 +223,17 @@ fn check_present_type(value: &r::Expr, index: usize, expected: Expected, span: S
 }
 
 /// The type BigQuery names when `ty` cannot be formatted as `expected`: a composite names its
-/// first refused element, field or endpoint type, depth first, and itself when every one of
+/// first rejected element, field or endpoint type, depth first, and itself when every one of
 /// those is accepted.
-fn refused_type(ty: &Type, expected: Expected) -> Option<&Type> {
+fn rejected_type(ty: &Type, expected: Expected) -> Option<&Type> {
     match ty {
         Type::Array(inner) | Type::Range(inner) => {
-            Some(refused_type(inner, expected).unwrap_or(ty))
+            Some(rejected_type(inner, expected).unwrap_or(ty))
         }
         Type::Struct(fields) => Some(
             fields
                 .iter()
-                .find_map(|field| refused_type(&field.ty, expected))
+                .find_map(|field| rejected_type(&field.ty, expected))
                 .unwrap_or(ty),
         ),
         _ => (!expected.accepts(ty)).then_some(ty),

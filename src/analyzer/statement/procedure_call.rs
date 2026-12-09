@@ -35,7 +35,7 @@ impl Analyzer<'_> {
         for written in &ast.args {
             if let ast::TvfArgumentValue::Expr(expr) = &written.value {
                 self.read_stored_bodies(Vec::new(), ast::visit::Node::Expr(expr))
-                    .map_err(|refusal| refusal.in_a_script_step_at(written.span))?;
+                    .map_err(|rejection| rejection.in_a_script_step_at(written.span))?;
             }
         }
         let mut argument_list = Vec::with_capacity(expected);

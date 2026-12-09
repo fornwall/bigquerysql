@@ -156,7 +156,7 @@ impl Analyzer<'_> {
     }
 
     /// Matches a builtin aggregate's resolved arguments against its signatures,
-    /// then refuses what the matched call decides before any modifier resolves.
+    /// then rejects what the matched call decides before any modifier resolves.
     fn match_builtin_aggregate(
         &mut self,
         aggregate: &BuiltinAggregate<'_>,
@@ -200,7 +200,7 @@ impl Analyzer<'_> {
                 format!(
                     "Aggregate function {} not allowed in {}",
                     function.sql_name(),
-                    self.expr_context.refusing_clause()
+                    self.expr_context.error_clause()
                 ),
             ));
         }
@@ -235,7 +235,7 @@ impl Analyzer<'_> {
         Ok(call)
     }
 
-    /// Refuses what a builtin aggregate's modifiers decide together with the
+    /// Rejects what a builtin aggregate's modifiers decide together with the
     /// call, then attaches them; a GROUPING call under a GROUP BY becomes its
     /// grouping column instead.
     fn finish_builtin_aggregate_call(
@@ -315,7 +315,7 @@ impl Analyzer<'_> {
     }
 
     /// Resolves the modifiers written inside an aggregate call's parentheses
-    /// in the order their refusals take precedence, then refuses aggregate and
+    /// in the order their rejections take precedence, then rejects aggregate and
     /// analytic calls nested in the call unless it is multi-level.
     fn resolve_aggregate_modifiers(
         &mut self,
@@ -456,7 +456,7 @@ impl Analyzer<'_> {
     }
 
     /// Matches a user-defined aggregate's resolved arguments against its
-    /// signature and refuses arguments its definition does not accept.
+    /// signature and rejects arguments its definition does not accept.
     fn match_user_defined_aggregate(
         &mut self,
         function: &Arc<dyn UserDefinedFunction>,
@@ -515,7 +515,7 @@ impl Analyzer<'_> {
                 Some(span),
                 format!(
                     "Aggregate function {name} not allowed in {}",
-                    self.expr_context.refusing_clause()
+                    self.expr_context.error_clause()
                 ),
             ));
         }
@@ -831,7 +831,7 @@ struct AggregateCallSite<'a> {
     /// The scope the arguments and modifiers resolve in.
     scope: &'a Scope,
     multi_level: bool,
-    /// The calls resolved before the arguments, to refuse calls nested in the
+    /// The calls resolved before the arguments, to reject calls nested in the
     /// arguments and modifiers.
     before: ResolvedCallCounts,
 }
@@ -950,7 +950,7 @@ pub(in crate::analyzer) fn counted_aggregate(
 #[derive(Clone, Copy)]
 struct BuiltinAggregate<'a> {
     function: BuiltinFunction,
-    /// The name the call is matched and refused by.
+    /// The name the call is matched and rejected by.
     name: &'a str,
     args: WrittenArguments<'a>,
     privacy_mode: Option<PrivacyMode>,
@@ -1010,7 +1010,7 @@ impl<'a> BuiltinAggregate<'a> {
 }
 
 /// The function a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks `function` up as, or the
-/// refusal at `at` when BigQuery registers no such form.
+/// rejection at `at` when BigQuery registers no such form.
 pub(in crate::analyzer) fn differential_privacy_function(
     function: BuiltinFunction,
     at: Span,

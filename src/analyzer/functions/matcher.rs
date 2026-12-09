@@ -643,7 +643,7 @@ impl Matched {
                 unreachable!("a top-struct slot is a computed result type, never a parameter")
             }
             SlotKind::Lambda(_) => {
-                unreachable!("a lambda argument is refused before any signature is matched")
+                unreachable!("a lambda argument is rejected before any signature is matched")
             }
             SlotKind::Arbitrary | SlotKind::StructAny | SlotKind::GraphPath => Ok(None),
         }
@@ -793,8 +793,8 @@ pub(super) fn result_type(
         }
         SlotKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),
         SlotKind::GraphPath => {
-            // BigQuery resolves a path concatenation, refusing some by the paths' element
-            // properties, and then refuses every one as not yet implemented.
+            // BigQuery resolves a path concatenation, rejecting some by the paths' element
+            // properties, and then rejects every one as not yet implemented.
             return Err(Error::unsupported(
                 "graph path concatenation (`||` on GRAPH_PATH arguments)",
             ));

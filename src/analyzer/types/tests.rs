@@ -315,7 +315,7 @@ fn graph_supertypes_preserve_provenance_for_semantically_equal_elements_and_cont
 }
 
 #[test]
-fn graph_supertypes_refuse_other_graphs_kinds_and_inconsistent_property_types() {
+fn graph_supertypes_reject_other_graphs_kinds_and_inconsistent_property_types() {
     let node = graph_element("g", "Person", &[("id", Type::Int64)]);
     let edge = Type::GraphElement(
         crate::types::GraphElementType::new(
@@ -923,7 +923,7 @@ fn an_error_call_is_never_a_make_struct_so_the_retype_may_run_before_the_struct_
 }
 
 #[test]
-fn a_struct_coercion_of_unequal_arity_is_refused_rather_than_truncated() {
+fn a_struct_coercion_of_unequal_arity_is_rejected_rather_than_truncated() {
     let utc = crate::TimeZone::utc();
     let env = crate::analyzer::value::FoldEnv::new(&utc, None, None, None);
     let fields_of = |count: usize, ty: &Type| {
@@ -958,8 +958,8 @@ fn a_struct_coercion_of_unequal_arity_is_refused_rather_than_truncated() {
         assert!(
             matches!(&coerced, r::Expr::MakeStruct { fields, ty }
                 if fields.len() == arity && ty.equals(&target)),
-            "the arity is what the refusals above turn on: at {arity} fields each the same \
-             arm still casts every field and takes the target's type, so a blanket refusal \
+            "the arity is what the rejections above turn on: at {arity} fields each the same \
+             arm still casts every field and takes the target's type, so a blanket rejection \
              of MakeStruct would fail here rather than pass those",
         );
     }

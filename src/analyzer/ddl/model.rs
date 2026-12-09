@@ -25,11 +25,11 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateModelStatement,
     ) -> Result<r::Statement> {
-        self.refuse_created_model_name(stmt)?;
-        refuse_repeated_alias(stmt)?;
+        self.reject_created_model_name(stmt)?;
+        reject_repeated_alias(stmt)?;
         if model::writes_no_training_option(stmt) {
             if model::transform_calls_a_function_or_repeats_a_name(stmt) {
-                return Err(transform_clause_refusal());
+                return Err(transform_clause_rejection());
             }
             for query in model::queries_of(stmt) {
                 self.look_up_tables(&TablesLookedUpFirst {
@@ -50,7 +50,7 @@ impl Analyzer<'_> {
             create_modifiers!(stmt),
             WrittenStatement::CreateModel.name(),
         )?;
-        refuse_unsupported_model_clauses(stmt)?;
+        reject_unsupported_model_clauses(stmt)?;
 
         let model_name = stmt.name.to_sql();
         let (input_column_definition_list, output_column_definition_list) = match &stmt.input_output
@@ -85,7 +85,7 @@ impl Analyzer<'_> {
             output_column_list = outputs;
             query = Some(scan);
             if stmt.transform.is_some() {
-                return Err(transform_clause_refusal());
+                return Err(transform_clause_rejection());
             }
         }
 
@@ -129,10 +129,10 @@ impl Analyzer<'_> {
         }))
     }
 
-    /// Refuses the model's name before anything else the statement writes, as BigQuery does: a
+    /// Rejects the model's name before anything else the statement writes, as BigQuery does: a
     /// name of empty pieces, a qualified temporary model, and a temporary model outside a script
     /// or session.
-    fn refuse_created_model_name(&self, stmt: &ast::CreateModelStatement) -> Result<()> {
+    fn reject_created_model_name(&self, stmt: &ast::CreateModelStatement) -> Result<()> {
         if names_nothing(&stmt.name) {
             return Err(Error::invalid_clause(
                 Some(stmt.name.span),
@@ -164,7 +164,7 @@ impl Analyzer<'_> {
     ) -> Result<Vec<r::ColumnDefinition>> {
         assert!(
             !list.has_constraints(),
-            "the parser refuses constraints in INPUT and OUTPUT",
+            "the parser rejects constraints in INPUT and OUTPUT",
         );
         self.resolve_column_definitions(
             &written_columns(&list.elements),
@@ -175,18 +175,18 @@ impl Analyzer<'_> {
     }
 }
 
-fn refuse_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<()> {
-    let refuse =
+fn reject_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<()> {
+    let reject =
         |span: Span, message: &str| Err(Error::invalid_clause(Some(span), message.to_string()));
     if stmt.is_remote {
         if let (Some(body), Some(_)) = (&stmt.query, &stmt.input_output) {
-            return refuse(body.span, THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT);
+            return reject(body.span, THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT);
         }
         if let Some(list) = &stmt.queries {
-            return refuse(list.span, "The aliased query cannot be used with REMOTE");
+            return reject(list.span, "The aliased query cannot be used with REMOTE");
         }
         if let Some(transform) = &stmt.transform {
-            return refuse(
+            return reject(
                 transform.span,
                 "The TRANSFORM clause cannot be used with REMOTE",
             );
@@ -194,38 +194,38 @@ fn refuse_unsupported_model_clauses(stmt: &ast::CreateModelStatement) -> Result<
         return Ok(());
     }
     if let Some(clause) = &stmt.with_connection {
-        return refuse(
+        return reject(
             clause.span,
             "WITH CONNECTION clause can be specified only for remote models",
         );
     }
     if let Some(transform) = &stmt.transform {
         if stmt.queries.is_some() {
-            return refuse(
+            return reject(
                 transform.span,
                 "The TRANSFORM clause cannot be used with aliased query list",
             );
         }
         if stmt.query.is_none() {
-            return refuse(
+            return reject(
                 transform.span,
                 "The TRANSFORM clause cannot be used without AS SELECT clause",
             );
         }
     }
     if let (Some(body), Some(_)) = (&stmt.query, &stmt.input_output) {
-        return refuse(body.span, THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT);
+        return reject(body.span, THE_AS_SELECT_CLAUSE_AND_INPUT_OUTPUT);
     }
     if let (Some(list), Some(_)) = (&stmt.queries, &stmt.input_output) {
-        return refuse(
+        return reject(
             list.span,
             "The aliased query cannot be used with INPUT and OUTPUT",
         );
     }
-    refuse_query_modifier(stmt)
+    reject_query_modifier(stmt)
 }
 
-fn refuse_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
+fn reject_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
     let mut aliases = NameSet::default();
     for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
         if !aliases.insert(&aliased.name.name) {
@@ -241,7 +241,7 @@ fn refuse_repeated_alias(stmt: &ast::CreateModelStatement) -> Result<()> {
     Ok(())
 }
 
-fn refuse_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
+fn reject_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
     for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
         if aliased.modifiers.is_some() {
             return Err(Error::unsupported(
@@ -254,7 +254,7 @@ fn refuse_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
     Ok(())
 }
 
-fn transform_clause_refusal() -> Error {
+fn transform_clause_rejection() -> Error {
     Error::unsupported(
         "a `TRANSFORM` clause on CREATE MODEL (upstream resolves its select list through \
          `ResolveModelTransformSelectList`, which needs the select-list state machinery to run \

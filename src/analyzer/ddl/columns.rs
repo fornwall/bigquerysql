@@ -6,7 +6,7 @@ use crate::product::ddl_option::OptionSite;
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
 
-fn generated_column_refusal() -> Error {
+fn generated_column_rejection() -> Error {
     Error::unsupported("generated columns")
 }
 
@@ -33,7 +33,7 @@ impl Analyzer<'_> {
         written: WrittenStatement,
         already_defined: &[r::ColumnDefinition],
     ) -> Result<Vec<r::ColumnDefinition>> {
-        let default_scope = column_default::scope_refusing_every_column(
+        let default_scope = column_default::scope_rejecting_every_column(
             columns.iter().map(|c| c.name.name.as_str()),
         );
         let mut resolved: Vec<Option<r::ColumnDefinition>> = vec![None; columns.len()];
@@ -94,7 +94,7 @@ impl Analyzer<'_> {
         option_site: OptionSite,
     ) -> Result<r::ColumnDefinition> {
         let written_default = match column.schema.info.as_deref() {
-            Some(ast::ColumnInfo::Generated(_)) => return Err(generated_column_refusal()),
+            Some(ast::ColumnInfo::Generated(_)) => return Err(generated_column_rejection()),
             Some(ast::ColumnInfo::Default(expr)) => Some(expr),
             None => None,
         };

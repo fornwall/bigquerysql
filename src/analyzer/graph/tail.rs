@@ -43,7 +43,7 @@ impl Analyzer<'_> {
                 order_by,
                 &scope,
                 &select_names,
-                OrderByOrdinals::RefusedInGql,
+                OrderByOrdinals::RejectedInGql,
             )
         })?;
         let column_list = input

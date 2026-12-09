@@ -670,7 +670,7 @@ macro_rules! builtin_functions {
                 }
             }
 
-            /// Whether `DISTINCT` is refused for this aggregate by its name alone,
+            /// Whether `DISTINCT` is rejected for this aggregate by its name alone,
             /// before its argument types are checked.
             pub const fn refuses_distinct_by_name(self) -> bool {
                 match self {
@@ -4576,7 +4576,7 @@ impl BuiltinFunction {
         }
     }
 
-    pub(in crate::analyzer) const fn over_refusal_follows_argument_resolution(self) -> bool {
+    pub(in crate::analyzer) const fn over_rejection_follows_argument_resolution(self) -> bool {
         matches!(self, Self::Agg)
     }
 

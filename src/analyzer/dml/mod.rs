@@ -294,7 +294,7 @@ impl Analyzer<'_> {
     }
 
     /// BigQuery parses a DELETE's USING clause but looks up every table the statement names
-    /// before it refuses the clause.
+    /// before it rejects the clause.
     pub(super) fn table_missing_from_the_statement(&self) -> Option<Error> {
         self.prefetch
             .root

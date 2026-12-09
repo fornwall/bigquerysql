@@ -70,7 +70,7 @@ impl<'a> GraphProjection<'a> {
     }
 }
 
-/// The name of a graph DML operator; BigQuery refuses them all.
+/// The name of a graph DML operator; BigQuery rejects them all.
 fn graph_dml_name(op: &ast::GqlOperator) -> Option<&'static str> {
     match op {
         ast::GqlOperator::Insert(_) => Some("INSERT"),
@@ -97,9 +97,9 @@ fn terminal_update_name(op: &ast::GqlOperator) -> Option<&'static str> {
     graph_dml_name(op).filter(|_| !matches!(op, ast::GqlOperator::Insert(_)))
 }
 
-/// BigQuery refuses an operator that follows a `SET`, `REMOVE` or `DELETE` before it resolves
+/// BigQuery rejects an operator that follows a `SET`, `REMOVE` or `DELETE` before it resolves
 /// any operator of that linear query; the grammar lets only `RETURN` follow one.
-fn refuse_an_operator_after_a_terminal_update(ops: &ast::GqlOperatorList) -> Result<()> {
+fn reject_an_operator_after_a_terminal_update(ops: &ast::GqlOperatorList) -> Result<()> {
     for pair in ops.ops.windows(2) {
         let [update, next] = pair else {
             unreachable!("windows(2) yields pairs")
@@ -118,20 +118,20 @@ fn refuse_an_operator_after_a_terminal_update(ops: &ast::GqlOperatorList) -> Res
     Ok(())
 }
 
-/// The refusals a linear query owes before any of its operators resolves. One call keeps the
+/// The rejections a linear query owes before any of its operators resolves. One call keeps the
 /// recursive operator-list frame to a single error temporary at opt-level 0.
-fn refuse_misordered_operators(ops: &ast::GqlOperatorList) -> Result<()> {
+fn reject_misordered_operators(ops: &ast::GqlOperatorList) -> Result<()> {
     if ops.ops.is_empty() {
         return Err(Error::unsupported("empty GQL operator list"));
     }
-    refuse_an_operator_after_a_terminal_update(ops)?;
-    refuse_order_by_limit_offset(&ops.ops)
+    reject_an_operator_after_a_terminal_update(ops)?;
+    reject_order_by_limit_offset(&ops.ops)
 }
 
-/// BigQuery's graph DML operators are all off; each is refused in its turn, after the
+/// BigQuery's graph DML operators are all off; each is rejected in its turn, after the
 /// operators before it resolve.
-fn refuse_graph_dml(op: &ast::GqlOperator) -> Error {
-    let name = graph_dml_name(op).expect("only a graph DML operator is refused as one");
+fn reject_graph_dml(op: &ast::GqlOperator) -> Error {
+    let name = graph_dml_name(op).expect("only a graph DML operator is rejected as one");
     Error::analysis_of(
         AnalysisKind::FeatureNotEnabled,
         Some(op.span()),
@@ -179,7 +179,7 @@ impl Analyzer<'_> {
         ops: &ast::GqlOperatorList,
         mut input: WorkingTable,
     ) -> Result<WorkingTable> {
-        refuse_misordered_operators(ops)?;
+        reject_misordered_operators(ops)?;
 
         let mut scan_list = Vec::with_capacity(ops.ops.len());
         for op in &ops.ops {
@@ -250,7 +250,7 @@ impl Analyzer<'_> {
             ast::GqlOperator::Insert(_)
             | ast::GqlOperator::Set(_)
             | ast::GqlOperator::Remove(_)
-            | ast::GqlOperator::Delete(_) => Err(refuse_graph_dml(op)),
+            | ast::GqlOperator::Delete(_) => Err(reject_graph_dml(op)),
         }
     }
 
@@ -356,7 +356,7 @@ impl Analyzer<'_> {
                         producer: projection.distinct_producer(),
                     }),
                 order_by,
-                ordinals: crate::analyzer::OrderByOrdinals::RefusedInGql,
+                ordinals: crate::analyzer::OrderByOrdinals::RejectedInGql,
                 ..super::super::select::SelectTail::default()
             },
             scope,
@@ -562,12 +562,12 @@ fn restore_multiply_declared_names(
     working_names
 }
 
-/// Refuses an `ORDER BY`, a `LIMIT` and an `OFFSET` written as three consecutive operators of
+/// Rejects an `ORDER BY`, a `LIMIT` and an `OFFSET` written as three consecutive operators of
 /// one linear query. BigQuery checks this before resolving any of the query's operators, but
 /// after the queries ahead of it: `MATCH (a:Nope) ORDER BY a.id LIMIT 1 OFFSET 1 RETURN ...`
-/// answers this refusal, the same after `RETURN ... NEXT` answers the label first
+/// answers this rejection, the same after `RETURN ... NEXT` answers the label first
 /// (bigquerytest-503519, dry runs, 2026-12-08).
-fn refuse_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
+fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
     let Some(ahead_of_the_last) = ops.len().checked_sub(1) else {
         return Ok(());
     };

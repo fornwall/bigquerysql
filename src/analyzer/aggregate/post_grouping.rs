@@ -92,7 +92,7 @@ impl Analyzer<'_> {
             is_dot_star_replacement: _,
         } = item
         else {
-            let refuse = |named: &str| {
+            let reject = |named: &str| {
                 Err(Error::not_grouped_or_aggregated(
                     Some(item.span()),
                     format!(
@@ -102,7 +102,7 @@ impl Analyzer<'_> {
                 ))
             };
             let r::Expr::ColumnRef { column, .. } = item.resolved() else {
-                return refuse(item.name());
+                return reject(item.name());
             };
             let agg = self
                 .aggregation
@@ -110,7 +110,7 @@ impl Analyzer<'_> {
                 .expect("the second pass only runs with an aggregation context");
             return match agg.grouped_as(column.id) {
                 Some(post) => Ok(r::Expr::local_column_ref(post.clone())),
-                None => refuse(&column.name),
+                None => reject(&column.name),
             };
         };
         match self.resolve_expr(ast, scope) {
@@ -257,7 +257,7 @@ impl Analyzer<'_> {
             if let Some(column) = column {
                 aliases.push(NamedColumn::explicit(item.shared_name(), column));
             }
-            let refusal = if duplicated {
+            let rejection = if duplicated {
                 None
             } else if output.finding.has_aggregation || self.select_item_findings(item).0 {
                 Some("Aggregations of aggregations are not allowed")
@@ -266,8 +266,8 @@ impl Analyzer<'_> {
             } else {
                 None
             };
-            if let Some(refusal) = refusal {
-                alias_errors.push((name.to_string(), refusal.into()));
+            if let Some(rejection) = rejection {
+                alias_errors.push((name.to_string(), rejection.into()));
             }
         }
         let scope = agg.pre_scope.with_aggregate_aliases(aliases, alias_errors);

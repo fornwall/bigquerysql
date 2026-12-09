@@ -417,7 +417,7 @@ impl Analyzer<'_> {
             ast::TvfArgumentValue::Connection(clause) => {
                 let name = super::connection::connection_name(clause)?;
                 Ok(plain(r::TvfArgument::Connection(
-                    self.find_connection(name, DefaultConnection::Refused)?,
+                    self.find_connection(name, DefaultConnection::Rejected)?,
                 )))
             }
             ast::TvfArgumentValue::Descriptor(descriptor) => Ok(plain(r::TvfArgument::Descriptor(

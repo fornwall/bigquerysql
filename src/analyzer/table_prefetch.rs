@@ -15,7 +15,7 @@ use crate::resolved as r;
 use std::sync::Arc;
 
 /// What the table prefetch read ahead of analysis, so a table it missed can be
-/// refused.
+/// rejected.
 #[derive(Default)]
 pub(super) struct Prefetch<'a> {
     /// The statement or expression this analyzer resolves.
@@ -155,7 +155,7 @@ fn read_statement_snapshot_times(
     analyze_options: &AnalyzeOptions,
 ) -> Result<()> {
     if let ast::StatementKind::CreateTable(create) = &stmt.kind {
-        super::ddl::refuse_malformed_created_table_name(create)
+        super::ddl::reject_malformed_created_table_name(create)
             .map_err(|error| error.with_source(src))?;
     }
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
@@ -272,11 +272,11 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let mut broken = None;
         let mut answer = |read: Result<()>| match read {
-            Err(refusal) if refusal.analysis_kind() == Some(AnalysisKind::CatalogFailure) => {
-                Err(refusal)
+            Err(rejection) if rejection.analysis_kind() == Some(AnalysisKind::CatalogFailure) => {
+                Err(rejection)
             }
-            Err(refusal) => {
-                broken.get_or_insert(refusal);
+            Err(rejection) => {
+                broken.get_or_insert(rejection);
                 Ok(())
             }
             Ok(()) => Ok(()),
@@ -367,7 +367,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn refuse_table_left_out_of_prefetch(
+    pub(super) fn reject_table_left_out_of_prefetch(
         &self,
         path: &ast::PathExpression,
     ) -> Result<()> {

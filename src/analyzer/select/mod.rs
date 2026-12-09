@@ -378,7 +378,7 @@ pub(super) enum SelectDistinct {
 }
 
 impl DistinctSite<'_> {
-    fn refusal(self, index: usize, column: &NamedColumn, description: &str) -> Error {
+    fn rejection(self, index: usize, column: &NamedColumn, description: &str) -> Error {
         let name: Cow<'_, str> = if is_internal_alias(&column.name) {
             Cow::Owned((index + 1).to_string())
         } else {
@@ -580,7 +580,7 @@ impl Analyzer<'_> {
         }
 
         let has_from = select.from.is_some();
-        let mut privacy_list_refusal = None;
+        let mut privacy_list_rejection = None;
         if has_from {
             let privacy_options = match input.privacy_mode {
                 Some(mode) => {
@@ -589,12 +589,12 @@ impl Analyzer<'_> {
                         mode,
                         &input.scope,
                     )?;
-                    self.note_privacy_option_refusal(mode, select, &input.scan, &options);
+                    self.note_privacy_option_rejection(mode, select, &input.scan, &options);
                     options
                 }
                 None => PrivacyOptions::default(),
             };
-            privacy_list_refusal = privacy_options.list_refusal;
+            privacy_list_rejection = privacy_options.list_rejection;
             self.begin_aggregation(
                 &input.scope,
                 input.privacy_mode,
@@ -623,7 +623,7 @@ impl Analyzer<'_> {
             limit_offset,
             input,
             resolved_items,
-            privacy_list_refusal,
+            privacy_list_rejection,
         )
     }
 
@@ -634,7 +634,7 @@ impl Analyzer<'_> {
         limit_offset: Option<&ast::LimitOffset>,
         input: SelectInput,
         resolved_items: Vec<SelectOutput>,
-        privacy_list_refusal: Option<Error>,
+        privacy_list_rejection: Option<Error>,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
         let scan = wrap_in_project(
             input.scan,
@@ -657,8 +657,8 @@ impl Analyzer<'_> {
             },
             &input.scope,
         )?;
-        if let Some(refusal) = privacy_list_refusal {
-            return Err(refusal);
+        if let Some(rejection) = privacy_list_rejection {
+            return Err(rejection);
         }
         if let Some(limit_offset) = limit_offset {
             scan = self.resolve_limit_offset_scan(scan, limit_offset, &Scope::empty())?;
@@ -1342,7 +1342,7 @@ impl Analyzer<'_> {
 
         for (index, named) in names.iter().enumerate() {
             if let Some(description) = types::ungroupable_description(&named.column.ty) {
-                return Err(site.refusal(index, named, &description));
+                return Err(site.rejection(index, named, &description));
             }
             let output = match by_input.entry(named.column.id) {
                 std::collections::hash_map::Entry::Occupied(known) => known.get().clone(),

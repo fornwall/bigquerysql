@@ -22,7 +22,7 @@ pub(super) enum OrderByOrdinals {
     #[default]
     Allowed,
     /// GQL sorts only by expressions.
-    RefusedInGql,
+    RejectedInGql,
 }
 
 pub(super) fn classify_sort_key(
@@ -40,7 +40,7 @@ pub(super) fn classify_sort_key(
             ..
         } => match ordinals {
             OrderByOrdinals::Allowed => *n,
-            OrderByOrdinals::RefusedInGql => {
+            OrderByOrdinals::RejectedInGql => {
                 return Err(Error::invalid_clause_argument(
                     Some(span),
                     "ORDER BY ordinal is not allowed in GQL",

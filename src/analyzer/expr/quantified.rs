@@ -89,20 +89,20 @@ impl Analyzer<'_> {
         unnest: &ast::UnnestExpression,
         expression_type: &str,
     ) -> Result<()> {
-        let refuse = |span, what: &str| {
+        let reject = |span, what: &str| {
             Err(Error::invalid_clause_argument(
                 Some(span),
                 format!("UNNEST expression used with {expression_type} does not allow {what}"),
             ))
         };
         if let Some(second) = unnest.args.get(1) {
-            return refuse(second.span, "multiple arguments");
+            return reject(second.span, "multiple arguments");
         }
         if let Some(mode) = &unnest.array_zip_mode {
-            return refuse(mode.span(), "named arguments");
+            return reject(mode.span(), "named arguments");
         }
         if let Some(alias) = &unnest.args[0].alias {
-            return refuse(alias.span, "argument aliases inside UNNEST");
+            return reject(alias.span, "argument aliases inside UNNEST");
         }
         Ok(())
     }

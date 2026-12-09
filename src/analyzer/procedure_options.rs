@@ -60,11 +60,11 @@ impl Analyzer<'_> {
     }
 
     fn resolve_strict_mode(&mut self, value: &ast::Expr) -> Result<r::Expr> {
-        if let Some(refusal) = self
-            .strict_mode_parameter_refusal(value)
+        if let Some(rejection) = self
+            .strict_mode_parameter_rejection(value)
             .or_else(|| first_call_or_parameter(value))
         {
-            return Err(refusal);
+            return Err(rejection);
         }
         let resolved = self
             .in_context(ExprContext::clause(OPTION_CLAUSE), |analyzer| {
@@ -97,7 +97,7 @@ impl Analyzer<'_> {
         Ok(resolved)
     }
 
-    fn strict_mode_parameter_refusal(&self, value: &ast::Expr) -> Option<Error> {
+    fn strict_mode_parameter_rejection(&self, value: &ast::Expr) -> Option<Error> {
         ast::visit::Node::Expr(value)
             .descendants()
             .find_map(|node| match node.as_expr()? {
@@ -131,8 +131,8 @@ impl Analyzer<'_> {
     }
 
     fn resolve_procedure_option_value(&mut self, value: &ast::Expr) -> Result<r::Expr> {
-        if let Some(refusal) = first_call_or_parameter(value) {
-            return Err(refusal);
+        if let Some(rejection) = first_call_or_parameter(value) {
+            return Err(rejection);
         }
         match value {
             ast::Expr::Path(path) if path.names.len() == 1 => {
@@ -144,11 +144,11 @@ impl Analyzer<'_> {
         }
     }
 
-    /// Refuses `stmt`'s options as BigQuery does once it has resolved the statement: it reads
-    /// each option's name and type in written order, then sets each in written order, refusing
+    /// Rejects `stmt`'s options as BigQuery does once it has resolved the statement: it reads
+    /// each option's name and type in written order, then sets each in written order, rejecting
     /// a repeat, a value that is not a constant and a value its option does not take, and then
     /// checks the options against the procedure's language and `code`, its `AS` string.
-    pub(super) fn refuse_procedure_options(
+    pub(super) fn reject_procedure_options(
         &self,
         stmt: &ast::CreateProcedureStatement,
         code: &str,
@@ -178,7 +178,7 @@ impl Analyzer<'_> {
         }
         let mut set = NameSet::default();
         for (entry, option) in entries.iter().zip(options.iter()) {
-            let refusal = if !set.insert(&entry.name.name) {
+            let rejection = if !set.insert(&entry.name.name) {
                 specified_more_than_once(&entry.name.name, PROCEDURE_OPTIONS)
             } else if reads_subquery(&option.value) {
                 format!(
@@ -186,12 +186,12 @@ impl Analyzer<'_> {
                     failed_to_evaluate(&entry.name.name, PROCEDURE_OPTIONS)
                 )
             } else {
-                match option_setting_refusal(stmt, &entry.name.name, &option.value)? {
-                    Some(refusal) => refusal,
+                match option_setting_rejection(stmt, &entry.name.name, &option.value)? {
+                    Some(rejection) => rejection,
                     None => continue,
                 }
             };
-            return Err(Error::script_step_restriction(Some(statement), refusal));
+            return Err(Error::script_step_restriction(Some(statement), rejection));
         }
         let is_set = |name: &str| {
             options.iter().any(|option| {
@@ -200,7 +200,7 @@ impl Analyzer<'_> {
         };
         let Some(language) = &stmt.language else {
             return match routine_language::a_sql_procedure_sets_a_spark_option(is_set) {
-                Some(refusal) => Err(Error::script_step_restriction(Some(statement), refusal)),
+                Some(rejection) => Err(Error::script_step_restriction(Some(statement), rejection)),
                 None => Ok(()),
             };
         };
@@ -210,15 +210,15 @@ impl Analyzer<'_> {
                 routine_language::missing_engine_option(&language.name),
             ));
         }
-        // `resolve_create_procedure` refuses a connection as unsupported before this check.
+        // `resolve_create_procedure` rejects a connection as unsupported before this check.
         debug_assert!(stmt.connection.is_none());
         match routine_language::spark_procedure_without_a_connection(
             &language.name,
             !code.is_empty(),
             is_set,
         ) {
-            SparkProcedureWithoutAConnection::Rejected(refusal) => {
-                Err(Error::invalid_option_value(None, refusal))
+            SparkProcedureWithoutAConnection::Rejected(rejection) => {
+                Err(Error::invalid_option_value(None, rejection))
             }
             SparkProcedureWithoutAConnection::Unmodelled => Err(Error::unsupported(
                 "a Spark procedure whose option values BigQuery checks in ways this analyzer \
@@ -239,9 +239,9 @@ fn as_script_step_restriction(mut error: Error) -> Error {
     error
 }
 
-/// BigQuery's refusal to set option `written` to `value`, which is a constant. A SQL
+/// BigQuery's rejection to set option `written` to `value`, which is a constant. A SQL
 /// procedure's lower-case `strict_mode` is a literal the resolver has already checked.
-fn option_setting_refusal(
+fn option_setting_rejection(
     stmt: &ast::CreateProcedureStatement,
     written: &str,
     value: &r::Expr,
@@ -442,6 +442,6 @@ pub(crate) fn validate_procedure_options(
         ast::visit::Node::CreateProcedureStatement(statement),
         options,
     )
-    .refuse_procedure_options(statement, &resolved.code, &mut resolved.option_list.clone())
+    .reject_procedure_options(statement, &resolved.code, &mut resolved.option_list.clone())
     .map_err(|error| error.with_source(sql))
 }

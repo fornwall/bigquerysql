@@ -30,22 +30,22 @@ pub(super) struct MatchRecognizeContext {
     /// The clause an expression subquery being resolved sits in.
     subquery: Option<MatchRecognizeSubquery>,
     /// Enclosing clauses whose input columns subqueries must not read.
-    refusals: Vec<CorrelatedAccessRefusal>,
+    rejections: Vec<CorrelatedAccessRejection>,
 }
 
 pub(super) struct EnclosingMatchRecognize {
     state: Option<Box<MatchRecognizeState>>,
     subquery: Option<MatchRecognizeSubquery>,
-    pushed_a_refusal: bool,
+    pushed_a_rejection: bool,
 }
 
 #[derive(Clone)]
 struct MatchRecognizeSubquery {
     phase: MatchRecognizePhase,
-    refuses_correlated_access: bool,
+    rejects_correlated_access: bool,
 }
 
-struct CorrelatedAccessRefusal {
+struct CorrelatedAccessRejection {
     phase: MatchRecognizePhase,
     input_column_ids: Rc<HashSet<usize>>,
 }
@@ -172,26 +172,26 @@ impl MatchRecognizeContext {
     pub(super) fn enter_subquery(&mut self) -> EnclosingMatchRecognize {
         let state = self.state.take();
         let subquery = self.subquery.clone();
-        let mut pushed_a_refusal = false;
+        let mut pushed_a_rejection = false;
         if let Some(state) = &state {
-            let refuses_correlated_access =
+            let rejects_correlated_access =
                 state.phase == MatchRecognizePhase::Define || state.aggregate_depth > 0;
             self.subquery = Some(MatchRecognizeSubquery {
                 phase: state.phase,
-                refuses_correlated_access,
+                rejects_correlated_access,
             });
-            if refuses_correlated_access {
-                self.refusals.push(CorrelatedAccessRefusal {
+            if rejects_correlated_access {
+                self.rejections.push(CorrelatedAccessRejection {
                     phase: state.phase,
                     input_column_ids: Rc::clone(&state.input_column_ids),
                 });
-                pushed_a_refusal = true;
+                pushed_a_rejection = true;
             }
         }
         EnclosingMatchRecognize {
             state,
             subquery,
-            pushed_a_refusal,
+            pushed_a_rejection,
         }
     }
 
@@ -199,15 +199,15 @@ impl MatchRecognizeContext {
         EnclosingMatchRecognize {
             state: self.state.take(),
             subquery: self.subquery.take(),
-            pushed_a_refusal: false,
+            pushed_a_rejection: false,
         }
     }
 
     pub(super) fn leave(&mut self, enclosing: EnclosingMatchRecognize) {
         self.state = enclosing.state;
         self.subquery = enclosing.subquery;
-        if enclosing.pushed_a_refusal {
-            self.refusals.pop();
+        if enclosing.pushed_a_rejection {
+            self.rejections.pop();
         }
     }
 
@@ -346,13 +346,13 @@ impl Analyzer<'_> {
         column: &r::ResolvedColumn,
         at: Span,
     ) -> Result<()> {
-        if let Some(refusal) = self
+        if let Some(rejection) = self
             .match_recognize
-            .refusals
+            .rejections
             .iter()
-            .find(|refusal| refusal.input_column_ids.contains(&column.id))
+            .find(|rejection| rejection.input_column_ids.contains(&column.id))
         {
-            return Err(correlated_access(refusal.phase, at));
+            return Err(correlated_access(rejection.phase, at));
         }
         let Some(state) = self.match_recognize.state.as_mut() else {
             return Ok(());
@@ -602,19 +602,19 @@ impl Analyzer<'_> {
         Ok(r::Expr::local_column_ref(column))
     }
 
-    pub(super) fn refuse_enclosing_range_variable(
+    pub(super) fn reject_enclosing_range_variable(
         &self,
         range_var: &RangeVariable,
         at: Span,
     ) -> Result<()> {
-        match self.match_recognize.refusals.iter().find(|refusal| {
+        match self.match_recognize.rejections.iter().find(|rejection| {
             range_var
                 .columns
                 .iter()
                 .chain(range_var.pseudo_columns.iter())
-                .any(|named| refusal.input_column_ids.contains(&named.column.id))
+                .any(|named| rejection.input_column_ids.contains(&named.column.id))
         }) {
-            Some(refusal) => Err(correlated_access(refusal.phase, at)),
+            Some(rejection) => Err(correlated_access(rejection.phase, at)),
             None => Ok(()),
         }
     }
@@ -628,7 +628,7 @@ impl Analyzer<'_> {
     pub(super) fn unreachable_pattern_variable(&self, at: Span) -> Error {
         match &self.match_recognize.subquery {
             Some(subquery) if self.match_recognize.state.is_none() => {
-                if subquery.refuses_correlated_access {
+                if subquery.rejects_correlated_access {
                     return correlated_access(subquery.phase, at);
                 }
                 Error::invalid_clause(
@@ -1295,7 +1295,7 @@ mod tests {
 
     fn state_left_behind_by(sql: &str) -> (String, bool) {
         let stmt =
-            crate::parse(sql).expect("the refusals below are the analyzer's, not the parser's");
+            crate::parse(sql).expect("the rejections below are the analyzer's, not the parser's");
         let catalog = SimpleCatalog::new();
         let analyze_options = AnalyzeOptions::default();
         let mut analyzer = Analyzer::new(
@@ -1304,7 +1304,7 @@ mod tests {
             crate::ast::visit::Node::Statement(&stmt),
             &analyze_options,
         );
-        let error = resolve(&mut analyzer, &stmt).expect_err("the statement is refused");
+        let error = resolve(&mut analyzer, &stmt).expect_err("the statement is rejected");
         (
             error.message().to_string(),
             analyzer.match_recognize.state.is_some(),
@@ -1312,7 +1312,7 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_match_recognize_hands_its_state_slot_back() {
+    fn a_rejected_match_recognize_hands_its_state_slot_back() {
         for (sql, message) in [
             (
                 "SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE, b AS FALSE)",
@@ -1331,7 +1331,7 @@ mod tests {
             assert_eq!(raised, message, "`{sql}`");
             assert!(
                 !leaked,
-                "`{sql}` left its state in `Analyzer::match_recognize` after being refused. \
+                "`{sql}` left its state in `Analyzer::match_recognize` after being rejected. \
                  No shipped path notices, because an analysis error drops the analyzer — which \
                  is why this is checked here: anything resolving under a state nobody put there \
                  would read PREV, MATCH_NUMBER and pattern-variable columns as though a \

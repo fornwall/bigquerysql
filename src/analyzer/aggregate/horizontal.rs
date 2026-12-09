@@ -15,7 +15,7 @@ impl Analyzer<'_> {
         resolve: impl FnOnce(&mut Self) -> Result<r::Expr>,
     ) -> Result<r::Expr> {
         if let Some(modifiers) = modifiers {
-            let refusal = if let Some(group_by) = &modifiers.group_by {
+            let rejection = if let Some(group_by) = &modifiers.group_by {
                 Some((
                     group_by.span,
                     "Horizontal aggregates do not support multi-level aggregation",
@@ -33,7 +33,7 @@ impl Analyzer<'_> {
                     )
                 })
             };
-            if let Some((at, message)) = refusal {
+            if let Some((at, message)) = rejection {
                 return Err(Error::invalid_clause_argument(Some(at), message));
             }
         }

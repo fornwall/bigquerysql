@@ -151,7 +151,7 @@ impl Analyzer<'_> {
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
         match input {
             ast::PipeSetInput::Query(query) => self.resolve_query(query, alias),
-            ast::PipeSetInput::Table(table) => Err(refuse_table_statement(table)),
+            ast::PipeSetInput::Table(table) => Err(reject_table_statement(table)),
         }
     }
 
@@ -272,7 +272,7 @@ impl Analyzer<'_> {
                 self.resolve_select(select, None, None, alias, false)
             }
             ast::QueryPrimary::Parenthesized(p) => self.resolve_query(&p.query, alias),
-            ast::QueryPrimary::Table(table) => Err(refuse_table_statement(table)),
+            ast::QueryPrimary::Table(table) => Err(reject_table_statement(table)),
             ast::QueryPrimary::Aliased(aliased) => self
                 .resolve_aliased_query_expression(aliased, None, None)
                 .map(|(scan, scope)| {
@@ -746,7 +746,7 @@ fn input_location(input: &ast::QueryPrimary) -> crate::Span {
     }
 }
 
-pub(super) fn refuse_table_statement(table: &ast::TableClause) -> Error {
+pub(super) fn reject_table_statement(table: &ast::TableClause) -> Error {
     Error::feature_not_enabled(Some(table.span), "TABLE statements are not supported")
 }
 

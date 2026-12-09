@@ -67,8 +67,8 @@ pub fn read_expression_snapshot_times(
 }
 
 /// Returns a source-positioned rejection for an unsupported `ALTER VIEW` action, if any.
-pub fn alter_view_clause_refusal(statement: &ast::AlterStatement, sql: &str) -> Option<Error> {
-    analyzer::alter::refused_view_action(statement).map(|error| error.with_source(sql))
+pub fn alter_view_clause_rejection(statement: &ast::AlterStatement, sql: &str) -> Option<Error> {
+    analyzer::alter::rejected_view_action(statement).map(|error| error.with_source(sql))
 }
 
 /// Validates procedure options after

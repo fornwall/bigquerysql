@@ -57,7 +57,7 @@ impl Analyzer<'_> {
         let Some(prefix) = prefix else {
             return Ok(None);
         };
-        // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are refused at the count.
+        // BigQuery has no path count: `ANY 2` and `SHORTEST 2` are rejected at the count.
         if let Some(count) = &prefix.count {
             return Err(Error::feature_not_enabled(
                 Some(count.count.span()),

@@ -6,7 +6,7 @@ use crate::product::drop::{DropTarget, drop_target, unsupported_target_type};
 use crate::resolved as r;
 use crate::types::Type;
 
-fn refuse_unsupported_drop_target(kind: ast::SchemaObjectKind, span: Span) -> Result<()> {
+fn reject_unsupported_drop_target(kind: ast::SchemaObjectKind, span: Span) -> Result<()> {
     match drop_target(kind) {
         DropTarget::Analyzed => Ok(()),
         DropTarget::UnsupportedTargetType => Err(Error::product_restriction(
@@ -32,7 +32,7 @@ impl Analyzer<'_> {
         if accepted {
             return self.table_snapshot_as_timestamp(resolved, span);
         }
-        Err(crate::analyzer::time_travel::snapshot_type_refusal(
+        Err(crate::analyzer::time_travel::snapshot_type_rejection(
             resolved.ty(),
             span,
         ))
@@ -42,9 +42,9 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::DropStatement,
     ) -> Result<r::Statement> {
-        refuse_unsupported_drop_target(stmt.object_kind, stmt.span)?;
+        reject_unsupported_drop_target(stmt.object_kind, stmt.span)?;
         if stmt.object_kind == ast::SchemaObjectKind::ExternalSchema {
-            super::namespace::refuse_unplaceable_dataset_namespace(&identifier_vector(&stmt.name))?;
+            super::namespace::reject_unplaceable_dataset_namespace(&identifier_vector(&stmt.name))?;
         }
         Ok(r::Statement::Drop(r::DropStmt {
             hint_list: Vec::new(),

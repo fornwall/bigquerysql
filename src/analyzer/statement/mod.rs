@@ -144,8 +144,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Ok(resolved);
     }
 
-    if let Some(refusal) = crate::product::unanalyzed_statement_rejection(&stmt.kind, stmt.span) {
-        return Err(refusal);
+    if let Some(rejection) = crate::product::unanalyzed_statement_rejection(&stmt.kind, stmt.span) {
+        return Err(rejection);
     }
     let placement = crate::product::with_recursive::with_recursive_rejected_before_resolution(
         stmt,
@@ -155,8 +155,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
     analyzer.facts.with_recursive_placed_before_resolution = true;
     let held_until_tables_resolve = match placement {
         Ok(()) => None,
-        Err(refusal) if all_named_tables_found(analyzer, stmt) => return Err(refusal),
-        Err(refusal) => Some(refusal),
+        Err(rejection) if all_named_tables_found(analyzer, stmt) => return Err(rejection),
+        Err(rejection) => Some(rejection),
     };
 
     let resolved: std::result::Result<_, Cow<'static, str>> = match &stmt.kind {
@@ -211,7 +211,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         | ast::StatementKind::Analyze(_)
         | ast::StatementKind::Explain(_)
         | ast::StatementKind::CloneData(_) => {
-            unreachable!("product::unanalyzed_statement_rejection refuses these kinds first")
+            unreachable!("product::unanalyzed_statement_rejection rejects these kinds first")
         }
         ast::StatementKind::CreateFunction(c) => {
             analyzer.defer_body();
@@ -320,8 +320,8 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Raise(_) => Err("RAISE".into()),
     };
     let mut resolved = resolved.map_err(|head| Error::unsupported(format!("resolving {head}")))?;
-    if let Some(refusal) = held_until_tables_resolve {
-        return Err(refusal);
+    if let Some(rejection) = held_until_tables_resolve {
+        return Err(rejection);
     }
     output::reject_unreturnable_types(&resolved, stmt.span)?;
     analyzer.prune_columns(&mut resolved);

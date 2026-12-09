@@ -195,7 +195,7 @@ impl crate::analyzer::Analyzer<'_> {
             unreachable!("a range literal is written with a `RANGE<…>` type")
         };
         let element = range_element(element)
-            .expect("resolving `RANGE<…>` refuses every element type outside the three");
+            .expect("resolving `RANGE<…>` rejects every element type outside the three");
         let ast::Expr::StringLiteral { value: text, .. } = value else {
             return Err(Error::unsupported(
                 "a range literal over a non-string body (the grammar admits only a string \

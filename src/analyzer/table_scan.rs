@@ -115,7 +115,7 @@ impl Analyzer<'_> {
         &self,
         path: &ast::PathExpression,
     ) -> Result<Arc<dyn crate::catalog::Table>> {
-        self.refuse_table_left_out_of_prefetch(path)?;
+        self.reject_table_left_out_of_prefetch(path)?;
         let names = name_strs(path);
         let owned = match self.templated_functions.default_project {
             Some(project) => Some(

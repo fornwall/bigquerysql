@@ -23,7 +23,7 @@ impl Analyzer<'_> {
             create_modifiers!(stmt, ast::CreateScope::Default),
             written.name(),
         )?;
-        refuse_policy_syntax_mismatch(stmt, written, create_mode)?;
+        reject_policy_syntax_mismatch(stmt, written, create_mode)?;
 
         let predicate_clause = if stmt.has_access_keyword {
             NEW_SYNTAX_PREDICATE_CLAUSE
@@ -103,7 +103,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn refuse_policy_syntax_mismatch(
+fn reject_policy_syntax_mismatch(
     stmt: &ast::CreateRowAccessPolicyStatement,
     written: WrittenStatement,
     create_mode: r::CreateMode,

@@ -243,7 +243,7 @@ struct Analyzer<'a> {
     enclosure: Enclosure,
     prefetch: table_prefetch::Prefetch<'a>,
     history_timestamps: r::HistoryBoundsEvaluation,
-    function_name_refusals: FunctionNameRefusals,
+    function_name_errors: FunctionNameErrors,
     facts: StatementFacts,
     defers_body: bool,
     privacy_policy: privacy::PrivacyPolicyReads,
@@ -318,7 +318,7 @@ impl<'a> Analyzer<'a> {
             enclosure: Enclosure::default(),
             prefetch: table_prefetch::Prefetch::default(),
             history_timestamps: r::HistoryBoundsEvaluation::Unmeasured,
-            function_name_refusals: FunctionNameRefusals::Immediate,
+            function_name_errors: FunctionNameErrors::Immediate,
             facts: StatementFacts::default(),
             defers_body: false,
             privacy_policy: privacy::PrivacyPolicyReads::default(),
@@ -452,10 +452,10 @@ impl ExprContext {
         }
     }
 
-    fn refusing_clause(&self) -> &'static str {
+    fn error_clause(&self) -> &'static str {
         debug_assert!(
             !self.clause.is_empty(),
-            "an expression context whose clause a refusal names must set one"
+            "an expression context whose clause a rejection names must set one"
         );
         self.clause
     }
@@ -464,7 +464,7 @@ impl ExprContext {
         if self.is_post_distinct {
             "ORDER BY clause"
         } else {
-            self.refusing_clause()
+            self.error_clause()
         }
     }
 
@@ -662,20 +662,20 @@ struct StatementFacts {
     resolves_measure_aggregate: bool,
 }
 
-/// When a builtin refused by its name is reported.
-enum FunctionNameRefusals {
+/// When a builtin rejected by its name is reported.
+enum FunctionNameErrors {
     Immediate,
     /// Held, the first one kept, until a script expression is known not to
     /// fold to a constant.
     Deferred(Option<Error>),
 }
 
-impl FunctionNameRefusals {
-    fn refuse(&mut self, refusal: Error) -> Result<()> {
+impl FunctionNameErrors {
+    fn reject(&mut self, rejection: Error) -> Result<()> {
         match self {
-            FunctionNameRefusals::Immediate => Err(refusal),
-            FunctionNameRefusals::Deferred(held) => {
-                held.get_or_insert(refusal);
+            FunctionNameErrors::Immediate => Err(rejection),
+            FunctionNameErrors::Deferred(held) => {
+                held.get_or_insert(rejection);
                 Ok(())
             }
         }
@@ -683,8 +683,8 @@ impl FunctionNameRefusals {
 
     fn take(&mut self) -> Option<Error> {
         match self {
-            FunctionNameRefusals::Immediate => None,
-            FunctionNameRefusals::Deferred(held) => held.take(),
+            FunctionNameErrors::Immediate => None,
+            FunctionNameErrors::Deferred(held) => held.take(),
         }
     }
 }

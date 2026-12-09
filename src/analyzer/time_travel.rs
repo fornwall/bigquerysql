@@ -49,7 +49,7 @@ impl Analyzer<'_> {
         path: &ast::PathExpression,
         clause: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
-        self.refuse_table_left_out_of_prefetch(path)?;
+        self.reject_table_left_out_of_prefetch(path)?;
         let expression = self.resolve_query_snapshot_expression(clause)?;
         self.read_table_snapshot_before_type(path, &expression, SnapshotChecks::TimeAndTable)?;
         self.table_snapshot_as_timestamp(expression, clause.expr.span())
@@ -127,11 +127,11 @@ impl Analyzer<'_> {
             }
             return Ok(r::Expr::cast(expression, Type::Timestamp));
         }
-        Err(snapshot_type_refusal(expression.ty(), span))
+        Err(snapshot_type_rejection(expression.ty(), span))
     }
 }
 
-pub(super) fn snapshot_type_refusal(ty: &Type, span: Span) -> Error {
+pub(super) fn snapshot_type_rejection(ty: &Type, span: Span) -> Error {
     Error::type_mismatch(
         Some(span),
         format!(

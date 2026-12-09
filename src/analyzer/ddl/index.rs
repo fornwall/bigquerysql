@@ -1,5 +1,5 @@
 use super::{create_mode, identifier_vector};
-use crate::analyzer::hint_or_option::refuse_unpositioned_option_names;
+use crate::analyzer::hint_or_option::reject_unpositioned_option_names;
 use crate::analyzer::scope::Scope;
 use crate::analyzer::{Analyzer, ExprContext};
 use crate::ast;
@@ -21,7 +21,7 @@ fn kind_of(index_type: ast::IndexType) -> IndexKind {
     }
 }
 
-fn refuse_index_verb(kind: IndexKind, verb: DdlVerb, span: Span) -> Result<()> {
+fn reject_index_verb(kind: IndexKind, verb: DdlVerb, span: Span) -> Result<()> {
     match kind.verb_rejection(verb) {
         Some(VerbRejection::Positioned(sentence)) => {
             Err(Error::product_restriction(Some(span), sentence))
@@ -35,7 +35,7 @@ fn refuse_index_verb(kind: IndexKind, verb: DdlVerb, span: Span) -> Result<()> {
 
 fn resolved_kind(kind: IndexKind) -> r::IndexType {
     kind.resolves_to().unwrap_or_else(|| {
-        unreachable!("`refuse_index_verb` answered for every kind that does not resolve")
+        unreachable!("`reject_index_verb` answered for every kind that does not resolve")
     })
 }
 
@@ -45,7 +45,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateIndexStatement,
     ) -> Result<r::Statement> {
         let kind = kind_of(stmt.index_type);
-        refuse_index_verb(kind, DdlVerb::Create, stmt.span)?;
+        reject_index_verb(kind, DdlVerb::Create, stmt.span)?;
         for (clause, written) in [
             (CreateClause::OrReplace, stmt.is_or_replace),
             (CreateClause::Unique, stmt.is_unique),
@@ -62,7 +62,7 @@ impl Analyzer<'_> {
             ));
         }
         let create_mode = create_mode(stmt.is_or_replace, stmt.is_if_not_exists);
-        refuse_unmodeled_index_clause(kind, stmt)?;
+        reject_unmodeled_index_clause(kind, stmt)?;
 
         let read_ahead_of_the_catalog = kind
             .options_precede_the_catalog()
@@ -122,7 +122,7 @@ impl Analyzer<'_> {
                 VECTOR_OPTIONS_CANNOT_BE_EMPTY,
             ));
         }
-        refuse_unpositioned_option_names(kind.option_site(), written)?;
+        reject_unpositioned_option_names(kind.option_site(), written)?;
         let resolved = self.resolve_options_list(options, kind.option_site())?;
         if kind.options_precede_the_catalog()
             && !resolved
@@ -186,7 +186,7 @@ impl Analyzer<'_> {
                     NON_PATH_KEY_EXPRESSION,
                 ));
             }
-            refuse_index_item_modifier(kind, item)?;
+            reject_index_item_modifier(kind, item)?;
             let column_ref = self.resolve_expr(&item.expr, scope)?;
             let r::Expr::ColumnRef { column, .. } = &column_ref else {
                 return Err(Error::unsupported(format!(
@@ -215,7 +215,7 @@ impl Analyzer<'_> {
         stmt: &ast::AlterIndexStatement,
     ) -> Result<r::Statement> {
         let kind = kind_of(stmt.index_type);
-        refuse_index_verb(kind, DdlVerb::Alter, stmt.span)?;
+        reject_index_verb(kind, DdlVerb::Alter, stmt.span)?;
         let Some(table_name) = &stmt.table_name else {
             return Err(Error::product_restriction(
                 None,
@@ -224,7 +224,7 @@ impl Analyzer<'_> {
         };
         let actions = &stmt.actions.actions;
         for action in actions {
-            refuse_gated_alter_index_action(kind, action)?;
+            reject_gated_alter_index_action(kind, action)?;
         }
 
         let mut read_ahead_of_the_catalog: Vec<Option<Vec<r::ResolvedOption>>> =
@@ -232,7 +232,7 @@ impl Analyzer<'_> {
         if kind.options_precede_the_catalog() {
             for (at, action) in actions.iter().enumerate() {
                 if let ast::AlterAction::SetOptions { options, .. } = action {
-                    refuse_unpositioned_option_names(kind.option_site(), &options.entries)?;
+                    reject_unpositioned_option_names(kind.option_site(), &options.entries)?;
                     read_ahead_of_the_catalog[at] =
                         Some(self.resolve_options_list(Some(options), kind.option_site())?);
                 }
@@ -279,7 +279,7 @@ impl Analyzer<'_> {
         index_type: ast::IndexType,
     ) -> Result<r::Statement> {
         let kind = kind_of(index_type);
-        refuse_index_verb(kind, DdlVerb::Drop, stmt.span)?;
+        reject_index_verb(kind, DdlVerb::Drop, stmt.span)?;
         let Some(target) = &stmt.target else {
             return Err(Error::product_restriction(
                 None,
@@ -302,7 +302,7 @@ impl Analyzer<'_> {
     }
 }
 
-fn refuse_unmodeled_index_clause(kind: IndexKind, stmt: &ast::CreateIndexStatement) -> Result<()> {
+fn reject_unmodeled_index_clause(kind: IndexKind, stmt: &ast::CreateIndexStatement) -> Result<()> {
     if stmt.unnest.is_some() {
         return Err(Error::unsupported(format!(
             "the UNNEST clause of CREATE {} (upstream resolves it into \
@@ -333,14 +333,14 @@ fn refuse_unmodeled_index_clause(kind: IndexKind, stmt: &ast::CreateIndexStateme
                  names the index type, and only IVF has been measured)",
             ),
             IndexKind::Plain | IndexKind::Ai => {
-                unreachable!("`refuse_index_verb` answered for every kind that does not resolve")
+                unreachable!("`reject_index_verb` answered for every kind that does not resolve")
             }
         });
     }
     Ok(())
 }
 
-fn refuse_index_item_modifier(kind: IndexKind, item: &ast::OrderingExpression) -> Result<()> {
+fn reject_index_item_modifier(kind: IndexKind, item: &ast::OrderingExpression) -> Result<()> {
     for (modifier, written) in [
         (
             KeyModifier::Direction,
@@ -371,7 +371,7 @@ fn refuse_index_item_modifier(kind: IndexKind, item: &ast::OrderingExpression) -
     Ok(())
 }
 
-fn refuse_gated_alter_index_action(kind: IndexKind, action: &ast::AlterAction) -> Result<()> {
+fn reject_gated_alter_index_action(kind: IndexKind, action: &ast::AlterAction) -> Result<()> {
     let gated = matches!(
         action,
         ast::AlterAction::RenameTo { .. }
