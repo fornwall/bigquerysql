@@ -94,6 +94,9 @@ impl Analyzer<'_> {
         Error::invalid_clause_argument(Some(span), "Syntax error: Unexpected braced constructor")
     }
 
+    // Out of line: inlined, the depth check and its error path took about 140 bytes at each of
+    // the more than a hundred places that resolve a subexpression.
+    #[inline(never)]
     pub(super) fn resolve_expr(&mut self, expr: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
         self.one_level_deeper(|analyzer| analyzer.resolve_expr_at(expr, scope))
     }
