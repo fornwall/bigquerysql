@@ -4,7 +4,6 @@ use bigquerysql as fe;
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, ErrorKind, QueryParameters, Type, types::StructField,
 };
-use bigquerysql_compliance::harness::all_variants::enum_with_all;
 use bigquerysql_compliance::harness::report::diff_block;
 use bigquerysql_compliance::reference::dump::upstream_debug_string;
 use bigquerysql_compliance::reference::googlesql_frontend::{
@@ -161,23 +160,35 @@ enum Kind {
     ProductRestriction,
 }
 
-enum_with_all! {
-    #[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
-    enum Verdict {
-        Match,
-        MatchRejected,
-        IdsDiffer,
-        TreeDiffers,
-        ErrorDiffers,
-        Unported,
-        UnportedButRejected,
-        SpuriousAccept,
-        SpuriousReject,
-        ProductRestriction,
-    }
+#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+enum Verdict {
+    Match,
+    MatchRejected,
+    IdsDiffer,
+    TreeDiffers,
+    ErrorDiffers,
+    Unported,
+    UnportedButRejected,
+    SpuriousAccept,
+    SpuriousReject,
+    ProductRestriction,
 }
 
 impl Verdict {
+    /// Every verdict; `from_known_tag` refuses a tag missing from it.
+    const ALL: [Verdict; 10] = [
+        Verdict::Match,
+        Verdict::MatchRejected,
+        Verdict::IdsDiffer,
+        Verdict::TreeDiffers,
+        Verdict::ErrorDiffers,
+        Verdict::Unported,
+        Verdict::UnportedButRejected,
+        Verdict::SpuriousAccept,
+        Verdict::SpuriousReject,
+        Verdict::ProductRestriction,
+    ];
+
     fn known_tag(self) -> Option<&'static str> {
         match self {
             Verdict::Match | Verdict::MatchRejected => None,

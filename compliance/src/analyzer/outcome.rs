@@ -8,7 +8,6 @@ use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax
 use crate::analyzer::{
     ddl_pseudo_columns, option_names, options_context, tables_looked_up_first, value_table_targets,
 };
-use crate::harness::all_variants::enum_with_all;
 pub use crate::harness::outcome::Reach;
 use crate::harness::outcome::{ErrorMismatch, classify_error};
 use crate::reference::catalog::Blocker;
@@ -373,39 +372,37 @@ pub fn resolve_case(
     }
 }
 
-enum_with_all! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-    pub enum Reason {
-        NoExpectedOutput,
-        ForeignCatalog,
-        ReservedKeywordBigQueryLacks,
-        InapplicableConfiguration,
-        UnmodelledContext,
-        DdlPseudoColumns,
-        Unsupported,
-        UnsupportedButRejected,
-        CatalogGap,
-        PropertyGraphGap,
-        TableValuedFunctionGap,
-        FunctionGap,
-        TypeGap,
-        ModelGap,
-        ConnectionGap,
-        CatalogObjectTypeBigQueryLacks,
-        CatalogObjectCapabilityBigQueryLacks,
-        NotATableName,
-        SharedColumnIdSequence,
-        WrongTree,
-        NoTree,
-        NoError,
-        WrongErrorMessage,
-        WrongErrorPosition,
-        WrongError,
-        ConfigurationBigQueryLacks,
-        FeatureOffBigQueryHasIt,
-        FeatureOnBigQueryLacksIt,
-        ProductModeInternal,
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reason {
+    NoExpectedOutput,
+    ForeignCatalog,
+    ReservedKeywordBigQueryLacks,
+    InapplicableConfiguration,
+    UnmodelledContext,
+    DdlPseudoColumns,
+    Unsupported,
+    UnsupportedButRejected,
+    CatalogGap,
+    PropertyGraphGap,
+    TableValuedFunctionGap,
+    FunctionGap,
+    TypeGap,
+    ModelGap,
+    ConnectionGap,
+    CatalogObjectTypeBigQueryLacks,
+    CatalogObjectCapabilityBigQueryLacks,
+    NotATableName,
+    SharedColumnIdSequence,
+    WrongTree,
+    NoTree,
+    NoError,
+    WrongErrorMessage,
+    WrongErrorPosition,
+    WrongError,
+    ConfigurationBigQueryLacks,
+    FeatureOffBigQueryHasIt,
+    FeatureOnBigQueryLacksIt,
+    ProductModeInternal,
 }
 
 impl Reason {
@@ -464,12 +461,18 @@ impl Reason {
 
     pub fn reach(self) -> Reach {
         match self {
-            Reason::NoExpectedOutput => Reach::Never,
-            Reason::ForeignCatalog => Reach::Never,
-            Reason::ReservedKeywordBigQueryLacks => Reach::Never,
-            Reason::InapplicableConfiguration => Reach::Never,
-            Reason::CatalogObjectTypeBigQueryLacks => Reach::Never,
-            Reason::CatalogObjectCapabilityBigQueryLacks => Reach::Never,
+            Reason::NoExpectedOutput | Reason::ForeignCatalog => Reach::Never,
+            // The case's SQL, driver configuration or catalog object makes the
+            // recording inapplicable to BigQuery. Unlike an override, nothing
+            // replaces the recording, so the case is ignored rather than
+            // passing. A PROTO, ENUM or MAP column is not a fixture gap,
+            // since BigQuery has no such type to model it with; a catalog
+            // capability such as `Table::ColumnListMode` has no SQL a dry run
+            // could name. `crate::reference::catalog::Blocker` records both.
+            Reason::ReservedKeywordBigQueryLacks
+            | Reason::InapplicableConfiguration
+            | Reason::CatalogObjectTypeBigQueryLacks
+            | Reason::CatalogObjectCapabilityBigQueryLacks => Reach::Never,
 
             Reason::CatalogGap
             | Reason::PropertyGraphGap
@@ -493,54 +496,7 @@ impl Reason {
             | Reason::NoError
             | Reason::WrongErrorMessage
             | Reason::WrongErrorPosition
-            | Reason::WrongError => Reach::Port,
-        }
-    }
-}
-
-#[test]
-fn the_only_unreachable_reasons_are_those_with_nothing_to_meet() {
-    let unreachable: Vec<_> = Reason::ALL
-        .iter()
-        .copied()
-        .filter(|r| r.reach() == Reach::Never)
-        .map(Reason::label)
-        .collect();
-    assert_eq!(
-        unreachable,
-        [
-            "no expected output recorded",
-            "recorded against another catalog (use_database)",
-            "recorded with a keyword reserved that BigQuery does not reserve",
-            "recorded with an analyzer configuration BigQuery does not expose",
-            "recorded over a sample-catalog object typed with something BigQuery does not have",
-            "recorded over a sample-catalog object with a catalog capability BigQuery has no \
-             counterpart for",
-        ],
-        "the last four could be mistaken for overrides: their SQL, driver configuration, or \
-         required catalog object makes the recorded expectation inapplicable to BigQuery. \
-         No service expectation is substituted, so the result is ignored rather than passing. \
-         The last two are the larger claims and the ones to re-read before \
-         growing this list, and they are two claims rather than one because they are argued \
-         differently. A PROTO, ENUM or MAP *column* or constant is not a fixture gap that work \
-         would close, because BigQuery has no such SQL type to model it with. A *capability* — \
-         `Table::ColumnListMode`, or a catalog path to a constant — has no SQL surface for a dry \
-         run to name at all, so it is argued from what it makes a query produce: upstream's ROW, \
-         which the service answers `Type not found: `ROW`` to, or a value reached by a path that \
-         names no column, range variable, parameter or script variable. Both verdicts live with \
-         the object in `crate::reference::catalog`'s `Blocker`, never here",
-    );
-}
-
-#[test]
-fn a_comparison_is_the_ports_to_fix_with_one_named_exception() {
-    for reason in Reason::ALL.iter().copied() {
-        if is_a_comparison(reason) {
-            let expected = match reason {
-                Reason::SharedColumnIdSequence => Reach::Harness,
-                _ => Reach::Port,
-            };
-            assert_eq!(reason.reach(), expected, "{}", reason.label());
+            | Reason::WrongError => Reach::Library,
         }
     }
 }

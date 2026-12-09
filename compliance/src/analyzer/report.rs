@@ -23,7 +23,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     let override_total: usize = run.override_buckets.values().sum();
     let groups = group_counts(&run.breakdown, Reason::reach);
     let failing = |reach: Reach| group_total(&groups, &reach);
-    let reachable = passing + failing(Reach::Port);
+    let reachable = passing + failing(Reach::Library);
 
     let mut report = format!(
         "\nUpstream analyzer corpus ({} runnable variants from {} files, {}):\n",
@@ -39,7 +39,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         run.error_pass,
     ));
     report.push_str(&format!(
-        "  {:.1}% of all {total} runnable variants; {} blocked on the harness or out of reach.\n",
+        "  {:.1}% of all {total} runnable variants; {} blocked on the harness or ignored.\n",
         percent(passing, total),
         total - reachable,
     ));
@@ -53,7 +53,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         &mut report,
         &groups,
         Reason::label,
-        "out of reach (the recording answers another question)",
+        "because the recording does not apply to BigQuery",
     );
     if !run.override_buckets.is_empty() {
         report.push_str(&format!(
@@ -80,8 +80,8 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     );
     ranked(
         &mut report,
-        "  Unresolved names counted as port failures: missing builtins or diagnostic mismatches.\n  \
-         Excludes fixture gaps and cases attributed to disabled features:\n",
+        "  Unresolved names in failures for bigquerysql to fix: missing builtins or wrong\n  \
+         diagnostics. Excludes fixture gaps and cases attributed to disabled features:\n",
         &run.unlisted_catalog_names,
     );
     ranked(

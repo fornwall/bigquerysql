@@ -76,7 +76,9 @@ fn configuration_bigquery_lacks(evaluation: &Evaluation) -> Option<String> {
     CHECKS.iter().find_map(|check| check(evaluation))
 }
 
-fn comparison_out_of_reach(case: &Case) -> Option<(Reason, String)> {
+/// Why the recording of a case that fails its comparison does not apply to
+/// BigQuery at all, which makes its row `ignored`.
+fn recording_does_not_apply(case: &Case) -> Option<(Reason, String)> {
     applicability::reserved_keyword_bigquery_lacks(case)
         .map(|why| (Reason::ReservedKeywordBigQueryLacks, why))
         .or_else(|| {
@@ -251,7 +253,7 @@ impl Run {
                     evaluation.reason = Some(reason);
                     evaluation.actual = format!("{}\n\n({why})", evaluation.actual);
                     substituted = Some(reason.label());
-                } else if let Some((reason, why)) = comparison_out_of_reach(case) {
+                } else if let Some((reason, why)) = recording_does_not_apply(case) {
                     evaluation.reason = Some(reason);
                     evaluation.actual = why;
                 }
@@ -269,7 +271,7 @@ impl Run {
                 } else if let Some(missing) = outcome::missing_catalog_object(&evaluation.actual)
                     && !missing.is_the_fixtures()
                     && missing.reason != Reason::CatalogGap
-                    && reason.reach() == Reach::Port
+                    && reason.reach() == Reach::Library
                 {
                     *run.unlisted_catalog_names
                         .entry(missing.worklist_key())

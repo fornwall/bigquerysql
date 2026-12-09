@@ -122,20 +122,22 @@ pub fn ranked_counts<K: Ord>(counts: &BTreeMap<K, usize>) -> Vec<(&K, usize)> {
     rows
 }
 
+/// Counts of the cases that do not pass, grouped by [`Reach`] and then by
+/// reason. `ignored` describes the tier's `ignored` rows.
 pub fn fail_by_reason<R: Copy>(
     out: &mut String,
     groups: &BTreeMap<Reach, Vec<(R, usize)>>,
     label: impl Fn(R) -> &'static str,
-    out_of_reach: &str,
+    ignored: &str,
 ) {
     for (reach, rows) in groups {
-        let heading = match reach {
-            Reach::Port => "the port can reach",
-            Reach::Harness => "blocked on the harness, not the port",
-            Reach::Never => out_of_reach,
+        let (status, heading) = match reach {
+            Reach::Library => ("FAIL", "for bigquerysql to fix"),
+            Reach::Harness => ("FAIL", "blocked on the harness"),
+            Reach::Never => ("IGNORED", ignored),
         };
         out.push_str(&format!(
-            "  FAIL {:>5} {heading}, by reason:\n",
+            "  {status} {:>5} {heading}, by reason:\n",
             group_total(groups, reach),
         ));
         count_rows(

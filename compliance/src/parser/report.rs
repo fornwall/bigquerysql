@@ -76,7 +76,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     let override_total: usize = run.override_buckets.values().sum();
     let groups = group_counts(&run.breakdown, Reason::reach);
     let failing = |reach: Reach| group_total(&groups, &reach);
-    let reachable = passing + failing(Reach::Port);
+    let reachable = passing + failing(Reach::Library);
 
     let mut report = format!(
         "\nUpstream parser corpus ({} runnable variants from {}{}):\n",
@@ -109,16 +109,16 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         percent(passing, total),
         total - reachable,
         if failing(Reach::Harness) == 0 {
-            "out of reach"
+            "ignored"
         } else {
-            "blocked on the harness or out of reach"
+            "blocked on the harness or ignored"
         },
     ));
     fail_by_reason(
         &mut report,
         &groups,
         Reason::label,
-        "out of reach (invalid UTF-8 or no recorded expectation)",
+        "because there is nothing to compare",
     );
     self_judged(
         &mut report,

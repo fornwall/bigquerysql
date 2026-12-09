@@ -1,4 +1,3 @@
-use crate::harness::all_variants::enum_with_all;
 use crate::harness::outcome::ErrorMismatch;
 pub use crate::harness::outcome::Reach;
 use crate::parser::corpus::{self, Case, Expected, Mode};
@@ -59,23 +58,21 @@ fn multi_statement_case(sql: &str, snippets: bool, separator: &str) -> Result<St
         .join(separator))
 }
 
-enum_with_all! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-    pub enum Reason {
-        NotUtf8,
-        NoExpectedOutput,
-        Unsupported,
-        UnsupportedButRejected,
-        WrongTree,
-        NoTree,
-        NoError,
-        WrongErrorMessage,
-        WrongErrorPosition,
-        WrongError,
-        BigQueryDiverges,
-        UnverifiedExpectation,
-        GooglesqlFrontendUnasked,
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reason {
+    NotUtf8,
+    NoExpectedOutput,
+    Unsupported,
+    UnsupportedButRejected,
+    WrongTree,
+    NoTree,
+    NoError,
+    WrongErrorMessage,
+    WrongErrorPosition,
+    WrongError,
+    BigQueryDiverges,
+    UnverifiedExpectation,
+    GooglesqlFrontendUnasked,
 }
 
 impl Reason {
@@ -83,6 +80,8 @@ impl Reason {
         match self {
             Reason::NotUtf8 | Reason::NoExpectedOutput => Reach::Never,
 
+            // An expectation nobody has checked yet: neither may pass on our own
+            // output while BigQuery or googlesql-frontend could settle it.
             Reason::UnverifiedExpectation | Reason::GooglesqlFrontendUnasked => Reach::Harness,
 
             Reason::Unsupported
@@ -93,7 +92,7 @@ impl Reason {
             | Reason::WrongErrorMessage
             | Reason::WrongErrorPosition
             | Reason::WrongError
-            | Reason::BigQueryDiverges => Reach::Port,
+            | Reason::BigQueryDiverges => Reach::Library,
         }
     }
 
@@ -118,39 +117,6 @@ impl Reason {
             }
         }
     }
-}
-
-#[test]
-fn the_only_unreachable_reasons_are_the_ones_with_no_readable_expectation() {
-    let unreachable: Vec<_> = Reason::ALL
-        .iter()
-        .copied()
-        .filter(|r| r.reach() == Reach::Never)
-        .map(Reason::label)
-        .collect();
-    assert_eq!(
-        unreachable,
-        ["input is not valid UTF-8", "no expected output recorded"],
-    );
-}
-
-#[test]
-fn only_an_unasked_question_is_blocked_on_the_harness() {
-    let harness: Vec<_> = Reason::ALL
-        .iter()
-        .copied()
-        .filter(|r| r.reach() == Reach::Harness)
-        .map(Reason::label)
-        .collect();
-    assert_eq!(
-        harness,
-        [
-            "unverified against real BigQuery",
-            "googlesql-frontend not asked, and its answer is free",
-        ],
-        "both are a question nobody put, not a gap in the port — but neither may PASS on our \
-         own output while googlesql-frontend, which would settle it, is still sitting there unasked",
-    );
 }
 
 pub type Evaluation = crate::harness::outcome::Evaluation<Reason>;

@@ -1,10 +1,17 @@
 use crate::corpus::format::split_position;
 use crate::harness::status::{Row, one_line, truncated};
 
+/// What would have to change for a failing case to pass. It groups the
+/// report's failures and decides between a `failing` and an `ignored` row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reach {
-    Port,
+    /// bigquerysql: its output differs from the expectation.
+    Library,
+    /// This harness: it lacks a catalog object, a driver setting or recorded
+    /// evidence the comparison needs.
     Harness,
+    /// Nothing: the recording does not apply to BigQuery, so the row is
+    /// `ignored`.
     Never,
 }
 
