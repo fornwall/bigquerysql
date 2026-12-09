@@ -19,8 +19,8 @@ pub(crate) struct TablesLookedUpFirst<'a> {
 
 /// BigQuery extracts the table names a statement reads before it analyzes the statement, and
 /// rejects there the first string literal standing for a table. The resolver rejects each such
-/// literal it reaches, so only a failing statement can hold one; its first literal then answers
-/// ahead of `failure`.
+/// literal it reaches, so only a failing statement can hold one; its first literal's error
+/// then replaces `failure`.
 pub(crate) fn string_literal_table_answers_first(
     stmt: &ast::Statement,
     src: &str,

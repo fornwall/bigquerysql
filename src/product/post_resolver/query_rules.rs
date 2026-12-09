@@ -1,4 +1,4 @@
-//! The unpositioned rules BigQuery checks while it walks the query, answering the first
+//! The unpositioned rules BigQuery checks while it walks the query, reporting the first
 //! violation in its order.
 //!
 //! BigQuery reads a node's inputs before the node itself: a scan's input before its own
@@ -14,11 +14,11 @@
 //! - INTERSECT and EXCEPT DISTINCT check their column types after their first input, UNION
 //!   DISTINCT after its last;
 //! - a called SQL function's body is read at its first call, after the call's arguments, and
-//!   answers every rule here but the IS_FIRST count and encryption; creating a function, like
+//!   is checked by every rule here but the IS_FIRST count and encryption; creating a function, like
 //!   creating a view, checks none of them;
 //! - multi-level rewrite rejections, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
-//!   aggregate-only spatial and elementwise functions answer after the whole walk, in that
-//!   order.
+//!   aggregate-only spatial and elementwise functions are reported after the whole walk, in
+//!   that order.
 
 use super::pre_order::{Buffers, Followed, Following, Place, Visit, push_children_except_options};
 use super::*;
@@ -26,7 +26,7 @@ use crate::function::Function;
 use crate::resolved::visit::{Children, Node};
 
 /// Walks `stmt` for the query rules `checking` applies, reporting the first violation in
-/// BigQuery's order, and answers whether an encryption call needs its arguments checked.
+/// BigQuery's order, and returns whether an encryption call needs its arguments checked.
 pub(super) fn first_query_violation<'a>(
     stmt: &'a r::Statement,
     buffers: Buffers<'a>,

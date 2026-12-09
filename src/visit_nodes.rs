@@ -32,7 +32,7 @@ macro_rules! visit_nodes {
                 ///
                 /// A table a query reads arrives as `Node::Scan(Scan::Table(_))`, and a table
                 /// a statement targets, such as a DML or `CREATE INDEX` table, as
-                /// `Node::TableScan`. [`Node::base_table`] answers both.
+                /// `Node::TableScan`. [`Node::base_table`] returns the table of both.
                 #[derive(Debug, Clone, Copy)]
             ]
             declared []

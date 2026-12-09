@@ -102,12 +102,12 @@ impl<'a> JoinPredicate<'a> {
     fn first_written(
         &self,
         stack: &mut Vec<Node<'a>>,
-        mut answer: impl FnMut(&'a r::SubqueryExpr) -> Option<String>,
+        mut rejection: impl FnMut(&'a r::SubqueryExpr) -> Option<String>,
     ) -> Option<String> {
         stack.push(Node::Expr(self.expr));
         while let Some(node) = stack.pop() {
             if let Node::Expr(r::Expr::SubqueryExpr(subquery)) = node {
-                if let Some(message) = answer(subquery) {
+                if let Some(message) = rejection(subquery) {
                     stack.clear();
                     return Some(message);
                 }

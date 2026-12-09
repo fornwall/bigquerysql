@@ -94,8 +94,8 @@ pub(super) fn schema_expirations_are_positive(
     unevaluated_option.map_or(Ok(()), |name| Err(unevaluated(name)))
 }
 
-/// A created schema's too short table expiration answers before its labels, an altered
-/// schema's after them; both answer before the time travel window.
+/// A created schema's too short table expiration is rejected before its labels, an altered
+/// schema's after them; both before the time travel window.
 pub(super) fn schema_table_expiration_labels_then_time_travel(
     stmt: &r::Statement,
     values: &mut option_constant_expression::OptionValueJudge<'_>,

@@ -2,7 +2,7 @@ use super::*;
 use crate::product::privacy_option::{reads_privacy_policy, rejected_value, unset_option};
 
 /// The rejections of differential privacy and aggregation threshold queries, which BigQuery
-/// answers before any query rule, whichever query block they are in.
+/// reports before any query rule, whichever query block they are in.
 pub(super) fn privacy_restrictions(
     nodes: &Nodes<'_>,
     checking: Checking,

@@ -62,7 +62,7 @@ pub(super) fn a_query_clustering_repeat(stmt: &r::Statement) -> Result<()> {
 }
 
 /// A column clustered twice by a table whose schema is declared, or by a
-/// materialized view, which the service rejects after the field count.
+/// materialized view, which BigQuery rejects after the field count.
 pub(super) fn a_schema_clustering_repeat(stmt: &r::Statement) -> Result<()> {
     if !matches!(
         PartitionedCreation::of(stmt),

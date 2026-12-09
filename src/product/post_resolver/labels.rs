@@ -3,9 +3,9 @@ use super::*;
 use crate::product::namespace::Namespace;
 
 /// The labels a created or altered table, view, materialized view, model or external schema
-/// sets. They answer after the statement's option values, field names and query, and before
+/// sets. They are checked after the statement's option values, field names and query, and before
 /// its clustering, keys and partition count. A clone or copy keeps its source's rules, and a
-/// schema's labels answer at their own place among its option values.
+/// schema's labels are checked at their own place among its option values.
 pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueJudge<'_>) -> Result<()> {
     match labelled_options(stmt) {
         Some((site, options)) => label_values(options, &site, values),

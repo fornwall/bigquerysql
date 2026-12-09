@@ -233,7 +233,7 @@ pub(crate) const AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT: &str =
 pub(crate) const TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED: &str =
     "TRUNCATE TABLE with WHERE clause is not supported.";
 
-/// The measure type rewriter's rejections of query shapes it cannot rewrite, which the service
+/// The measure type rewriter's rejections of query shapes it cannot rewrite, which BigQuery
 /// raises without a position once a statement calls AGG.
 pub(crate) const MEASURE_TYPE_REWRITER_REJECTIONS: [&str; 5] = [
     "Measure type rewriter expects argument to AGG function to be a direct column reference or \

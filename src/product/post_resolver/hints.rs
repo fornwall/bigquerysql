@@ -16,14 +16,14 @@ pub(super) fn hint_kept_by_the_query_plan(stmt: &r::Statement) -> Result<()> {
 
 fn last_kept_hint(stmt: &r::Statement) -> Option<&str> {
     let mut stack = vec![r::visit::Node::Statement(stmt)];
-    let mut answer = None;
+    let mut last = None;
     while let Some(node) = stack.pop() {
         if let Some(hint) = kept_hint_list(node).and_then(<[_]>::first) {
-            answer = Some(hint.name.as_str());
+            last = Some(hint.name.as_str());
         }
         push_children_except_options(node, &mut stack);
     }
-    answer
+    last
 }
 
 fn kept_hint_list(node: r::visit::Node<'_>) -> Option<&'_ [r::ResolvedOption]> {

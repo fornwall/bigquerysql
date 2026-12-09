@@ -78,7 +78,7 @@ const SPARK_OPTIONS_IN_REJECTION_ORDER: [&str; 10] = [
 ];
 
 /// BigQuery's rejection of the first Spark option a SQL procedure sets to a value other than
-/// `NULL`, as `is_set` answers for each option name.
+/// `NULL`, as `is_set` reports for each option name.
 pub(crate) fn a_sql_procedure_sets_a_spark_option(is_set: impl Fn(&str) -> bool) -> Option<String> {
     SPARK_OPTIONS_IN_REJECTION_ORDER
         .into_iter()
@@ -86,20 +86,20 @@ pub(crate) fn a_sql_procedure_sets_a_spark_option(is_set: impl Fn(&str) -> bool)
         .map(|option| format!("Invalid {option} option for language SQL"))
 }
 
-/// How BigQuery answers a Spark procedure without a connection once its options are set.
+/// How BigQuery rejects a Spark procedure without a connection once its options are set.
 pub(crate) enum SparkProcedureWithoutAConnection {
     /// The sentence BigQuery rejects it with, reported as an invalid value.
     Rejected(String),
-    /// An option value check this analyzer does not model may answer first.
+    /// An option value check this analyzer does not model may reject it first.
     Unmodelled,
 }
 
-/// BigQuery's answer to a procedure in `language`, a language a Spark procedure takes, with a
+/// How BigQuery rejects a procedure in `language`, a language a Spark procedure takes, with a
 /// non-empty definition body when `has_body`, Spark as its engine and no connection. `is_set`
-/// answers whether an option, by its lower-case name, is set to a value other than `NULL`.
+/// tells whether an option, by its lower-case name, is set to a value other than `NULL`.
 ///
 /// A Java or Scala procedure runs a main class or a main file and a Python procedure its body or
-/// a main file; those rules answer ahead of every option value check, and the missing
+/// a main file; those rules apply before every option value check, and the missing
 /// connection after all of them.
 pub(crate) fn spark_procedure_without_a_connection(
     language: &str,
@@ -141,7 +141,7 @@ pub(crate) fn spark_procedure_without_a_connection(
             "Definition body is not supported for language {language}."
         ));
     }
-    // A Java procedure's Python files answer ahead of the main class rule.
+    // A Java procedure's Python files are checked before the main class rule.
     if is_set("py_file_uris") {
         return Unmodelled;
     }
