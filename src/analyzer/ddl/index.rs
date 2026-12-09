@@ -6,23 +6,14 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::index::{
-    CreateClause, IndexKind, KeyModifier, NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE,
+    CreateClause, KeyModifier, NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE,
     VECTOR_INDEX_TYPE_IS_REQUIRED, VECTOR_OPTIONS_CANNOT_BE_EMPTY, create_clause_rejection,
     repeated_column,
 };
 use crate::product::{DdlVerb, VerbRejection};
 use crate::resolved as r;
 
-fn kind_of(index_type: ast::IndexType) -> IndexKind {
-    match index_type {
-        ast::IndexType::Default => IndexKind::Plain,
-        ast::IndexType::Search => IndexKind::Search,
-        ast::IndexType::Vector => IndexKind::Vector,
-        ast::IndexType::Ai => IndexKind::Ai,
-    }
-}
-
-fn reject_index_verb(kind: IndexKind, verb: DdlVerb, span: Span) -> Result<()> {
+fn reject_index_verb(kind: ast::IndexType, verb: DdlVerb, span: Span) -> Result<()> {
     match kind.verb_rejection(verb) {
         Some(VerbRejection::Positioned(sentence)) => {
             Err(Error::product_restriction(Some(span), sentence))
@@ -34,7 +25,7 @@ fn reject_index_verb(kind: IndexKind, verb: DdlVerb, span: Span) -> Result<()> {
     }
 }
 
-fn resolved_kind(kind: IndexKind) -> r::IndexType {
+fn resolved_kind(kind: ast::IndexType) -> r::IndexType {
     kind.resolves_to().unwrap_or_else(|| {
         unreachable!("`reject_index_verb` answered for every kind that does not resolve")
     })
@@ -45,7 +36,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateIndexStatement,
     ) -> Result<r::Statement> {
-        let kind = kind_of(stmt.index_type);
+        let kind = stmt.index_type;
         reject_index_verb(kind, DdlVerb::Create, stmt.span)?;
         for (clause, written) in [
             (CreateClause::OrReplace, stmt.is_or_replace),
@@ -113,7 +104,7 @@ impl Analyzer<'_> {
 
     fn resolve_created_index_options(
         &mut self,
-        kind: IndexKind,
+        kind: ast::IndexType,
         options: Option<&ast::OptionsList>,
     ) -> Result<Vec<r::ResolvedOption>> {
         let written = options.map_or(&[][..], |list| list.entries.as_slice());
@@ -140,7 +131,7 @@ impl Analyzer<'_> {
 
     fn resolve_index_items(
         &mut self,
-        kind: IndexKind,
+        kind: ast::IndexType,
         items: &ast::IndexItemList,
         index_name: &str,
         scope: &Scope,
@@ -215,7 +206,7 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::AlterIndexStatement,
     ) -> Result<r::Statement> {
-        let kind = kind_of(stmt.index_type);
+        let kind = stmt.index_type;
         reject_index_verb(kind, DdlVerb::Alter, stmt.span)?;
         let Some(table_name) = &stmt.table_name else {
             return Err(Error::product_restriction(
@@ -279,7 +270,7 @@ impl Analyzer<'_> {
         stmt: &ast::DropObjectStatement,
         index_type: ast::IndexType,
     ) -> Result<r::Statement> {
-        let kind = kind_of(index_type);
+        let kind = index_type;
         reject_index_verb(kind, DdlVerb::Drop, stmt.span)?;
         let Some(target) = &stmt.target else {
             return Err(Error::product_restriction(
@@ -303,7 +294,10 @@ impl Analyzer<'_> {
     }
 }
 
-fn reject_unmodeled_index_clause(kind: IndexKind, stmt: &ast::CreateIndexStatement) -> Result<()> {
+fn reject_unmodeled_index_clause(
+    kind: ast::IndexType,
+    stmt: &ast::CreateIndexStatement,
+) -> Result<()> {
     if stmt.unnest.is_some() {
         return Err(Error::unsupported(format!(
             "the UNNEST clause of CREATE {} (upstream resolves it into \
@@ -321,19 +315,19 @@ fn reject_unmodeled_index_clause(kind: IndexKind, stmt: &ast::CreateIndexStateme
     }
     if let Some(partition_by) = &stmt.partition_by {
         return Err(match kind {
-            IndexKind::Search => Error::product_restriction(
+            ast::IndexType::Search => Error::product_restriction(
                 Some(partition_by.span),
                 format!(
                     "PARTITION BY is not supported for CREATE {}.",
                     kind.written()
                 ),
             ),
-            IndexKind::Vector => Error::unsupported(
+            ast::IndexType::Vector => Error::unsupported(
                 "the PARTITION BY clause of CREATE VECTOR INDEX (the service answers \
                  `Partition by clause is not supported for IVF index type.`, a sentence that \
                  names the index type, and only IVF has been measured)",
             ),
-            IndexKind::Plain | IndexKind::Ai => {
+            ast::IndexType::Default | ast::IndexType::Ai => {
                 unreachable!("`reject_index_verb` answered for every kind that does not resolve")
             }
         });
@@ -341,7 +335,7 @@ fn reject_unmodeled_index_clause(kind: IndexKind, stmt: &ast::CreateIndexStateme
     Ok(())
 }
 
-fn reject_index_item_modifier(kind: IndexKind, item: &ast::OrderingExpression) -> Result<()> {
+fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpression) -> Result<()> {
     for (modifier, written) in [
         (
             KeyModifier::Direction,
@@ -372,7 +366,7 @@ fn reject_index_item_modifier(kind: IndexKind, item: &ast::OrderingExpression) -
     Ok(())
 }
 
-fn reject_gated_alter_index_action(kind: IndexKind, action: &ast::AlterAction) -> Result<()> {
+fn reject_gated_alter_index_action(kind: ast::IndexType, action: &ast::AlterAction) -> Result<()> {
     let gated = matches!(
         action,
         ast::AlterAction::RenameTo { .. }

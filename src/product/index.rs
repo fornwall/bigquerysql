@@ -1,15 +1,8 @@
+use crate::ast::IndexType;
 use crate::product::ddl_option::OptionSite;
 use crate::product::{DdlVerb, VerbRejection};
 use crate::resolved as r;
 use std::borrow::Cow;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IndexKind {
-    Plain,
-    Search,
-    Vector,
-    Ai,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CreateClause {
@@ -18,86 +11,78 @@ pub(crate) enum CreateClause {
     Storing,
 }
 
-impl IndexKind {
-    #[cfg(test)]
-    pub(crate) const ALL: &'static [IndexKind] = &[
-        IndexKind::Plain,
-        IndexKind::Search,
-        IndexKind::Vector,
-        IndexKind::Ai,
-    ];
-
+impl IndexType {
     pub(crate) const fn written(self) -> &'static str {
         match self {
-            IndexKind::Plain => "INDEX",
-            IndexKind::Search => "SEARCH INDEX",
-            IndexKind::Vector => "VECTOR INDEX",
-            IndexKind::Ai => "AI INDEX",
+            IndexType::Default => "INDEX",
+            IndexType::Search => "SEARCH INDEX",
+            IndexType::Vector => "VECTOR INDEX",
+            IndexType::Ai => "AI INDEX",
         }
     }
 
     fn creating(self) -> Option<&'static str> {
         match self {
-            IndexKind::Search => Some("search index"),
-            IndexKind::Vector => Some("vector index"),
-            IndexKind::Plain | IndexKind::Ai => None,
+            IndexType::Search => Some("search index"),
+            IndexType::Vector => Some("vector index"),
+            IndexType::Default | IndexType::Ai => None,
         }
     }
 
     pub(crate) const fn resolves_to(self) -> Option<r::IndexType> {
         match self {
-            IndexKind::Search => Some(r::IndexType::Search),
-            IndexKind::Vector => Some(r::IndexType::Vector),
-            IndexKind::Plain | IndexKind::Ai => None,
+            IndexType::Search => Some(r::IndexType::Search),
+            IndexType::Vector => Some(r::IndexType::Vector),
+            IndexType::Default | IndexType::Ai => None,
         }
     }
 
     pub(crate) const fn verb_rejection(self, verb: DdlVerb) -> Option<VerbRejection> {
         match (self, verb) {
-            (IndexKind::Plain, DdlVerb::Create) => Some(VerbRejection::Positioned(Cow::Borrowed(
-                "CREATE INDEX is not supported",
-            ))),
-            (IndexKind::Ai, DdlVerb::Create) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
+            (IndexType::Default, DdlVerb::Create) => Some(VerbRejection::Positioned(
+                Cow::Borrowed("CREATE INDEX is not supported"),
+            )),
+            (IndexType::Ai, DdlVerb::Create) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
                 "CREATE AI INDEX is not supported",
             ))),
-            (IndexKind::Ai, DdlVerb::Drop) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
+            (IndexType::Ai, DdlVerb::Drop) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
                 "DROP AI INDEX is not supported",
             ))),
-            (IndexKind::Ai, DdlVerb::Alter) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
+            (IndexType::Ai, DdlVerb::Alter) => Some(VerbRejection::Unpositioned(Cow::Borrowed(
                 "Unsupported index type in ALTER INDEX statement: 3",
             ))),
-            (IndexKind::Plain, DdlVerb::Alter | DdlVerb::Drop)
-            | (IndexKind::Search | IndexKind::Vector, _) => None,
+            (IndexType::Default, DdlVerb::Alter | DdlVerb::Drop)
+            | (IndexType::Search | IndexType::Vector, _) => None,
         }
     }
 
     const fn rejects_clause(self, clause: CreateClause) -> bool {
         match (self, clause) {
-            (IndexKind::Search, _) => true,
-            (IndexKind::Vector, CreateClause::Unique) => true,
-            (IndexKind::Vector, CreateClause::OrReplace | CreateClause::Storing) => false,
-            (IndexKind::Plain | IndexKind::Ai, _) => false,
+            (IndexType::Search, _) => true,
+            (IndexType::Vector, CreateClause::Unique) => true,
+            (IndexType::Vector, CreateClause::OrReplace | CreateClause::Storing) => false,
+            (IndexType::Default | IndexType::Ai, _) => false,
         }
     }
 
     pub(crate) const fn options_precede_the_catalog(self) -> bool {
-        matches!(self, IndexKind::Vector)
+        matches!(self, IndexType::Vector)
     }
 
     pub(crate) const fn option_site(self) -> Option<OptionSite> {
         match self {
-            IndexKind::Search => Some(OptionSite::SearchIndex),
-            IndexKind::Vector => Some(OptionSite::VectorIndex),
-            IndexKind::Plain | IndexKind::Ai => None,
+            IndexType::Search => Some(OptionSite::SearchIndex),
+            IndexType::Vector => Some(OptionSite::VectorIndex),
+            IndexType::Default | IndexType::Ai => None,
         }
     }
 
     pub(crate) const fn indexes_exactly_one_column(self) -> bool {
-        matches!(self, IndexKind::Vector)
+        matches!(self, IndexType::Vector)
     }
 
     pub(crate) const fn indexes_all_columns(self) -> bool {
-        matches!(self, IndexKind::Search)
+        matches!(self, IndexType::Search)
     }
 
     pub(crate) fn missing_on_clause(self, verb: DdlVerb) -> String {
@@ -163,7 +148,7 @@ impl CreateClause {
     }
 }
 
-pub(crate) fn create_clause_rejection(kind: IndexKind, clause: CreateClause) -> Option<String> {
+pub(crate) fn create_clause_rejection(kind: IndexType, clause: CreateClause) -> Option<String> {
     let creating = kind.creating()?;
     kind.rejects_clause(clause).then(|| {
         format!(
@@ -189,7 +174,12 @@ mod tests {
 
     #[test]
     fn only_the_two_kinds_bigquery_analyzes_resolve() {
-        for kind in IndexKind::ALL {
+        for kind in [
+            IndexType::Default,
+            IndexType::Search,
+            IndexType::Vector,
+            IndexType::Ai,
+        ] {
             assert_eq!(
                 kind.resolves_to().is_some(),
                 kind.verb_rejection(DdlVerb::Create).is_none(),
@@ -208,62 +198,62 @@ mod tests {
     #[test]
     fn a_create_clause_rejection_keeps_bigquerys_leading_space() {
         assert_eq!(
-            create_clause_rejection(IndexKind::Search, CreateClause::OrReplace).as_deref(),
+            create_clause_rejection(IndexType::Search, CreateClause::OrReplace).as_deref(),
             Some(" OR REPLACE clause is not supported when creating search index")
         );
         assert_eq!(
-            create_clause_rejection(IndexKind::Search, CreateClause::Storing).as_deref(),
+            create_clause_rejection(IndexType::Search, CreateClause::Storing).as_deref(),
             Some(" STORING clause is not supported when creating search index")
         );
         assert_eq!(
-            create_clause_rejection(IndexKind::Search, CreateClause::Unique).as_deref(),
+            create_clause_rejection(IndexType::Search, CreateClause::Unique).as_deref(),
             Some(" UNIQUE is not supported when creating search index")
         );
         assert_eq!(
-            create_clause_rejection(IndexKind::Vector, CreateClause::Unique).as_deref(),
+            create_clause_rejection(IndexType::Vector, CreateClause::Unique).as_deref(),
             Some(" UNIQUE is not supported when creating vector index")
         );
         assert_eq!(
-            create_clause_rejection(IndexKind::Vector, CreateClause::OrReplace),
+            create_clause_rejection(IndexType::Vector, CreateClause::OrReplace),
             None
         );
         assert_eq!(
-            create_clause_rejection(IndexKind::Vector, CreateClause::Storing),
+            create_clause_rejection(IndexType::Vector, CreateClause::Storing),
             None
         );
     }
 
     #[test]
     fn a_vector_index_reads_its_options_before_the_catalog_and_a_search_index_after() {
-        assert!(IndexKind::Vector.options_precede_the_catalog());
-        assert!(!IndexKind::Search.options_precede_the_catalog());
+        assert!(IndexType::Vector.options_precede_the_catalog());
+        assert!(!IndexType::Search.options_precede_the_catalog());
     }
 
     #[test]
     fn only_a_vector_index_rejects_an_option_name_without_a_position() {
-        let rejection = |kind: IndexKind| {
+        let rejection = |kind: IndexType| {
             kind.option_site()
                 .and_then(|site| site.unknown_name_rejection("zz_not_an_option"))
         };
         assert_eq!(
-            rejection(IndexKind::Vector).as_deref(),
+            rejection(IndexType::Vector).as_deref(),
             Some("unsupported option zz_not_an_option")
         );
-        assert_eq!(rejection(IndexKind::Search), None);
+        assert_eq!(rejection(IndexType::Search), None);
     }
 
     #[test]
     fn a_key_expression_modifier_is_rejected_by_both_kinds_naming_the_kind_written() {
         assert_eq!(
-            IndexKind::Search.key_expression_modifier(KeyModifier::Direction),
+            IndexType::Search.key_expression_modifier(KeyModifier::Direction),
             "Key expression with ASC or DESC option for CREATE SEARCH INDEX is not allowed"
         );
         assert_eq!(
-            IndexKind::Vector.key_expression_modifier(KeyModifier::Direction),
+            IndexType::Vector.key_expression_modifier(KeyModifier::Direction),
             "Key expression with ASC or DESC option for CREATE VECTOR INDEX is not allowed"
         );
         assert_eq!(
-            IndexKind::Search.key_expression_modifier(KeyModifier::NullOrder),
+            IndexType::Search.key_expression_modifier(KeyModifier::NullOrder),
             "Key expression with NULL order option for CREATE SEARCH INDEX is not allowed"
         );
     }
@@ -271,19 +261,19 @@ mod tests {
     #[test]
     fn an_alter_action_gate_names_the_index_kind_and_set_as_words_itself_differently() {
         assert_eq!(
-            IndexKind::Search.alter_action_rejection("RENAME TO"),
+            IndexType::Search.alter_action_rejection("RENAME TO"),
             "RENAME TO not supported in ALTER SEARCH INDEX"
         );
         assert_eq!(
-            IndexKind::Vector.alter_action_rejection("RENAME TO"),
+            IndexType::Vector.alter_action_rejection("RENAME TO"),
             "RENAME TO not supported in ALTER VECTOR INDEX"
         );
         assert_eq!(
-            IndexKind::Search.alter_action_rejection("SET DEFAULT COLLATE"),
+            IndexType::Search.alter_action_rejection("SET DEFAULT COLLATE"),
             "SET DEFAULT COLLATE not supported in ALTER SEARCH INDEX"
         );
         assert_eq!(
-            IndexKind::Search.alter_action_rejection("SET AS"),
+            IndexType::Search.alter_action_rejection("SET AS"),
             "ALTER SEARCH INDEX SET AS is not supported"
         );
     }
