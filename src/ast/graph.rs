@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, node};
+use super::dump::{Dump, Dumper};
+use super::node::node;
 use super::query::dump_set_operation_metadata_list;
 use super::{
     Alias, Expr, Hint, Identifier, IdentifierList, OrderBy, PathExpression, PostfixTableOperator,

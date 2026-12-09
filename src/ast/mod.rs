@@ -59,6 +59,7 @@ mod merge;
 mod model;
 mod modules;
 mod name;
+mod node;
 mod options;
 mod pipe;
 mod policy;

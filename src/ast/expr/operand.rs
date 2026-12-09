@@ -1,4 +1,5 @@
-use super::super::dump::{Dump, Dumper, node};
+use super::super::dump::{Dump, Dumper};
+use super::super::node::node;
 use super::super::{Alias, BinaryOp, Expr, Query};
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;

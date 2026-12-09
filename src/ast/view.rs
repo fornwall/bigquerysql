@@ -1,4 +1,4 @@
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{
     ClusterBy, CreateScope, Identifier, OptionsList, PartitionBy, PathExpression, Query,
     SqlSecurity,

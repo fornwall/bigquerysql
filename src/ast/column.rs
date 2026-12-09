@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, affixed_labels, node};
+use super::dump::{Dump, Dumper, affixed_labels};
+use super::node::node;
 use super::{
     Collate, ColumnList, Expr, Identifier, OptionsList, PathExpression, TypeParameterList,
 };

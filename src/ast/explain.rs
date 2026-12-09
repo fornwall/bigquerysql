@@ -1,5 +1,5 @@
 use super::Statement;
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 
 node!(
     /// `EXPLAIN statement`.

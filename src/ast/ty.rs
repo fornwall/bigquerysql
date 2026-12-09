@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, affixed_labels, node};
+use super::dump::{Dump, Dumper, affixed_labels};
+use super::node::node;
 use super::{Expr, Identifier, PathExpression};
 use crate::error::Span;
 

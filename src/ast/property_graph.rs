@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, node};
+use super::dump::{Dump, Dumper};
+use super::node::node;
 use super::{Alias, ColumnList, CreateScope, Expr, Identifier, OptionsList, PathExpression, Type};
 use crate::labelled_enum::labelled_enum;
 

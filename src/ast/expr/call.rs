@@ -1,4 +1,5 @@
-use super::super::dump::{Dump, Dumper, node};
+use super::super::dump::{Dump, Dumper};
+use super::super::node::node;
 use super::super::{Expr, GroupBy, Having, LimitOffset, OptionsList, OrderBy, WhereClause};
 
 /// The clauses a function call may carry inside its parentheses after the arguments, such as

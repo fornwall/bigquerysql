@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, node};
+use super::dump::{Dump, Dumper};
+use super::node::node;
 use super::{Expr, Hint, Identifier, OptionsList, PathExpression};
 use crate::error::Span;
 use crate::labelled_enum::labelled_enum;

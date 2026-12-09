@@ -1,5 +1,5 @@
 use super::create::labelled;
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{
     ClusterBy, Collate, Expr, OptionsList, PartitionBy, PathExpression, TableElementList,
     WithConnectionClause, WithPartitionColumnsClause,

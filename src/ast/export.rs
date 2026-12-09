@@ -1,4 +1,4 @@
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{OptionsList, PathExpression, Query, WithConnectionClause};
 
 node! {

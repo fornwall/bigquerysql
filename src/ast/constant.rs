@@ -1,4 +1,4 @@
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{CreateScope, Expr, PathExpression};
 
 node!(

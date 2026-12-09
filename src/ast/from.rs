@@ -3,7 +3,8 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 
 use super::create::labelled;
-use super::dump::{Dump, Dumper, dump_delegating, node};
+use super::dump::{Dump, Dumper, dump_delegating};
+use super::node::node;
 use super::{
     Alias, Expr, GraphTableQuery, Hint, Identifier, PathExpression, PivotOrUnpivot,
     PostfixTableOperator, Query, Tvf, UnnestExpression, WithOffset,

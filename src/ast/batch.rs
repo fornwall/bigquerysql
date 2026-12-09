@@ -1,5 +1,5 @@
 use super::Identifier;
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 
 node! {
     /// `START BATCH [batch_kind]`.

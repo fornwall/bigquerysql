@@ -1,6 +1,6 @@
 use super::alter::if_exists_label;
 use super::create::labelled;
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{
     ForVersionClause, FunctionParameters, Identifier, OptionsList, PathExpression, Privileges,
     SchemaObjectKind,

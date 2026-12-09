@@ -1,5 +1,5 @@
 use super::alter::if_exists_label;
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{AlterActionList, GranteeList, Identifier, PathExpression};
 
 node!(

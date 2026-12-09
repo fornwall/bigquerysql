@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, node};
+use super::dump::{Dump, Dumper};
+use super::node::node;
 use super::{
     AliasedQuery, CreateScope, OptionsList, PathExpression, Query, SelectColumn, TableElementList,
     WithConnectionClause,

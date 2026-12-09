@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, affixed_labels, node};
+use super::dump::{Dump, Dumper, affixed_labels};
+use super::node::node;
 use super::{
     Alias, CreateTableStatement, ExportDataStatement, Expr, Hint, Identifier, IdentifierOrUnpack,
     InsertStatement, Join, LimitOffset, MatchRecognizeClause, OrderBy, PivotClause, Query,

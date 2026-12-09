@@ -1,4 +1,4 @@
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{Expr, Identifier, OrderBy, PartitionBy};
 use crate::labelled_enum::labelled_enum;
 

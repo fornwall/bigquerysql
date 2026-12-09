@@ -1,5 +1,6 @@
 use super::Identifier;
-use super::dump::{Dump, Dumper, node};
+use super::dump::{Dump, Dumper};
+use super::node::node;
 use crate::error::Span;
 
 node! {

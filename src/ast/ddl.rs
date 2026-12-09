@@ -1,4 +1,4 @@
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use super::{
     ClusterBy, Collate, CreateScope, ForVersionClause, IndexType, OptionsList, PartitionBy,
     PathExpression, Query, TableElementList, WhereClause, WithConnectionClause,

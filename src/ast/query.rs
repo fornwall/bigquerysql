@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, dump_delegating, node};
+use super::dump::{Dump, Dumper, dump_delegating};
+use super::node::node;
 use super::{
     Alias, Collate, Expr, FromClause, GqlGraphPatternQuery, GqlLinearOpsQuery, GqlQuery, Hint,
     Identifier, IdentifierOrUnpack, OptionsList, PipeOperator, Select, TableClause,

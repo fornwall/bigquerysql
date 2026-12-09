@@ -1,5 +1,5 @@
 use super::Expr;
-use super::dump::{Dump, Dumper, node};
+use super::node::node;
 use std::fmt;
 
 node!(

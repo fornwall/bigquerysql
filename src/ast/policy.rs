@@ -1,6 +1,7 @@
 use super::alter::if_exists_label;
 use super::create::create_statement_label;
-use super::dump::{Dump, Dumper, node};
+use super::dump::{Dump, Dumper};
+use super::node::node;
 use super::{AlterAction, AlterActionList, CreateScope, Expr, Identifier, PathExpression};
 use crate::error::Span;
 

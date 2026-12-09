@@ -1,4 +1,5 @@
-use super::dump::{Dump, Dumper, affixed_labels, dump_delegating, node};
+use super::dump::{Dump, Dumper, affixed_labels, dump_delegating};
+use super::node::node;
 use super::{
     AddToRestricteeListClause, Collate, ColumnDefinition, ColumnSchema, Expr, FilterUsingClause,
     GeneratedColumnInfo, GrantToClause, Identifier, IndexType, OptionsList, PathExpression,
