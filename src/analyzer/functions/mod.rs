@@ -18,7 +18,7 @@ pub(in crate::analyzer) use collation::{
     reject_sql_argument_annotations, scalar_collation_name,
 };
 pub(in crate::analyzer) use constraint::remove_wrapping_casts;
-pub use message::is_report_format_refusal;
+pub use message::is_report_format_error;
 pub(super) use message::{
     argument_debug_string, argument_type_set, argument_user_facing_name, check_bitwise_same_type,
     check_shift_first_argument, no_matching_signature_for_case, safe_error_mode_not_supported,

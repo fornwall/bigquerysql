@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::product::field_name::{
     GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
-    published_column_name, published_field_names, reserved_column_name_rejection,
+    published_column_name, published_field_names, reserved_column_name_error,
 };
 use crate::product::unicode::valid_flexible_field_name;
 
@@ -239,7 +239,7 @@ pub(super) fn reserved_field_name_then_column_default(stmt: &r::Statement) -> Re
         return column_default::first_altered_column_default(stmt);
     };
     for column in columns {
-        reserved_column_name_rejection(&column.name, &column.ty).map_or(Ok(()), reject)?;
+        reserved_column_name_error(&column.name, &column.ty).map_or(Ok(()), reject)?;
         column_default::declared_column_default(column)?;
     }
     Ok(())

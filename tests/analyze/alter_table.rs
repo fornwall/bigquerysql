@@ -992,6 +992,46 @@ fn alter_view_refuses_column_and_rename_actions_first() {
     ]);
 }
 
+#[test]
+fn the_service_returns_the_alter_errors_analysis_reports_before_names() {
+    for (sql, if_exists, view_action) in [
+        (
+            "ALTER TABLE IF EXISTS nope DROP COLUMN c",
+            Some("ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]"),
+            None,
+        ),
+        (
+            "ALTER VIEW nope ADD COLUMN c INT64",
+            None,
+            Some("ADD COLUMN not supported in ALTER VIEW at [1:17]"),
+        ),
+        (
+            "ALTER TABLE IF EXISTS nope SET OPTIONS(description = 'd')",
+            None,
+            None,
+        ),
+        ("SELECT 1", None, None),
+    ] {
+        let statement = bigquerysql::parse(sql).expect("parses");
+        let render = |error: Option<bigquerysql::Error>| error.map(|error| error.to_string());
+        let if_exists_error = bigquerysql::service::alter_table_if_exists_error(&statement, sql);
+        let view_action_error = bigquerysql::service::alter_view_action_error(&statement, sql);
+        assert_eq!(
+            render(if_exists_error),
+            if_exists.map(str::to_owned),
+            "for `{sql}`"
+        );
+        assert_eq!(
+            render(view_action_error),
+            view_action.map(str::to_owned),
+            "for `{sql}`"
+        );
+        if let Some(expected) = if_exists.or(view_action) {
+            assert_eq!(rejected(sql).to_string(), expected, "for `{sql}`");
+        }
+    }
+}
+
 fn unported_gate(object: &str, action: &str) -> String {
     format!(
         "unsupported: `ALTER {object} ... {action}` (GoogleSQL rejects it as `ALTER {object} does \
@@ -1331,7 +1371,7 @@ fn the_if_exists_refusal_skips_an_unresolved_alter_kind() {
     ] {
         let statement = bigquerysql::parse(sql).expect("parses");
         assert!(
-            bigquerysql::service::alter_table_if_exists_refusal(&statement).is_none(),
+            bigquerysql::service::alter_table_if_exists_error(&statement, sql).is_none(),
             "for `{sql}`"
         );
         assert_eq!(

@@ -147,10 +147,10 @@ pub fn validate_clustering(
 
 /// How a query job's clustering failed, which its `errorResult` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryClusteringRejection {
-    /// A rejection BigQuery reports with the `invalid` error reason.
+pub enum QueryClusteringError {
+    /// An error BigQuery reports with the `invalid` reason.
     Invalid(String),
-    /// A rejection BigQuery reports with the `invalidQuery` error reason.
+    /// An error BigQuery reports with the `invalidQuery` reason.
     InvalidQuery(String),
 }
 
@@ -161,8 +161,8 @@ pub enum QueryClusteringRejection {
 pub fn validate_query_clustering(
     columns: &[StoredColumn],
     fields: &[String],
-) -> Result<Vec<String>, QueryClusteringRejection> {
-    use QueryClusteringRejection::{Invalid, InvalidQuery};
+) -> Result<Vec<String>, QueryClusteringError> {
+    use QueryClusteringError::{Invalid, InvalidQuery};
 
     if let Some(rejection) = too_many_clustering_fields(fields) {
         return Err(Invalid(rejection));

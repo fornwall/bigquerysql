@@ -15,19 +15,7 @@ use std::sync::Arc;
 
 type CatalogTable = Arc<dyn crate::catalog::Table>;
 
-/// The error BigQuery reports for `ALTER TABLE IF EXISTS` with a schema or constraint
-/// change, which do not support `IF EXISTS`; `None` for any other statement.
-///
-/// BigQuery reports this before checking any name the statement contains, so a caller
-/// validating names outside analysis checks it first.
-pub fn alter_table_if_exists_refusal(statement: &ast::Statement) -> Option<Error> {
-    let ast::StatementKind::Alter(stmt) = &statement.kind else {
-        return None;
-    };
-    rejected_if_exists(stmt)
-}
-
-fn rejected_if_exists(stmt: &ast::AlterStatement) -> Option<Error> {
+pub(crate) fn rejected_if_exists(stmt: &ast::AlterStatement) -> Option<Error> {
     if stmt.kind != ast::AlterKind::Table || !stmt.is_if_exists {
         return None;
     }

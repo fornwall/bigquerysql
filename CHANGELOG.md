@@ -91,6 +91,16 @@ experimental: any release may change its API.
   `ast::PrefetchedDescendants` is `prefetch::PrefetchedDescendants`.
   `service::tables_looked_up_before_analysis` is
   `prefetch::tables_looked_up_before_analysis`.
+- `service::alter_table_if_exists_refusal(statement)` is
+  `service::alter_table_if_exists_error(statement, sql)`, and
+  `service::alter_view_clause_rejection(alter, sql)` is
+  `service::alter_view_action_error(statement, sql)`, which takes the whole
+  statement. Both return the error positioned in `sql`.
+- In `service::resource`, `reserved_field_name_rejection` and
+  `reserved_column_name_rejection` are `reserved_field_name_error` and
+  `reserved_column_name_error`, and `QueryClusteringRejection` is
+  `QueryClusteringError`. `dialect::is_report_format_refusal` is
+  `dialect::is_report_format_error`.
 
 ## 0.2.0 - 2026-12-09
 

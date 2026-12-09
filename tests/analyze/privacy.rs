@@ -472,7 +472,7 @@ fn a_report_format_refusal_needs_every_signature_to_refuse() {
         let error = rejected(&format!("{DP_OPTIONS} {call} {DP_INPUT}"));
         let sentence = error.message();
         assert_eq!(
-            bigquerysql::dialect::is_report_format_refusal(sentence),
+            bigquerysql::dialect::is_report_format_error(sentence),
             is_the_refusal,
             "{sentence}",
         );

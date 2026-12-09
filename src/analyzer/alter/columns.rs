@@ -5,7 +5,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::ddl_option::OptionSite;
-use crate::product::field_name::reserved_column_name_rejection;
+use crate::product::field_name::reserved_column_name_error;
 use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
 use crate::types::{Type, TypeParameterTree};
@@ -115,7 +115,7 @@ impl Analyzer<'_> {
                     .any(|c| c.name.eq_ignore_case(&name.name))
             });
         if !kept_as_it_stands {
-            self.note_rejected_altered_field_name(reserved_column_name_rejection(
+            self.note_rejected_altered_field_name(reserved_column_name_error(
                 &column_definition.name,
                 &column_definition.ty,
             ));

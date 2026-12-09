@@ -2020,7 +2020,7 @@ pub fn report_format_bigquery_refuses(evaluation: &Evaluation) -> Option<String>
     let (ours, our_at) = split_position(evaluation.actual.trim_end());
     let ours = ours.strip_prefix("ERROR: ")?;
     if our_at.is_none()
-        || !bigquerysql::dialect::is_report_format_refusal(ours)
+        || !bigquerysql::dialect::is_report_format_error(ours)
         || a_kind_external_has_no_signatures_over(&evaluation.actual).is_some()
     {
         return None;

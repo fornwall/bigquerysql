@@ -13,7 +13,6 @@
 
 use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, analyzer, ast};
 
-pub use crate::analyzer::alter::alter_table_if_exists_refusal;
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::options::StoredBodies;
 pub use crate::product::statement_type::{StatementCategory, StatementType};
@@ -72,10 +71,25 @@ pub fn read_expression_snapshot_times(
     )
 }
 
-/// The error BigQuery reports for an `ALTER VIEW` action it does not support on a view, if
-/// the statement has one.
-pub fn alter_view_clause_rejection(statement: &ast::AlterStatement, sql: &str) -> Option<Error> {
-    analyzer::alter::rejected_view_action(statement).map(|error| error.with_source(sql))
+/// The error BigQuery reports for `ALTER TABLE IF EXISTS` with a schema or constraint change,
+/// which do not support `IF EXISTS`; `None` for any other statement.
+///
+/// BigQuery reports it before it checks any name in the statement, so a program that checks
+/// names before analysis checks this first.
+pub fn alter_table_if_exists_error(statement: &ast::Statement, sql: &str) -> Option<Error> {
+    let ast::StatementKind::Alter(alter) = &statement.kind else {
+        return None;
+    };
+    analyzer::alter::rejected_if_exists(alter).map(|error| error.with_source(sql))
+}
+
+/// The error BigQuery reports for an `ALTER VIEW` action that views do not support, such as
+/// `ADD COLUMN`; `None` for any other statement.
+pub fn alter_view_action_error(statement: &ast::Statement, sql: &str) -> Option<Error> {
+    let ast::StatementKind::Alter(alter) = &statement.kind else {
+        return None;
+    };
+    analyzer::alter::rejected_view_action(alter).map(|error| error.with_source(sql))
 }
 
 /// Checks the options of a `CREATE PROCEDURE` statement, `statement` as parsed from `sql` and
@@ -340,18 +354,18 @@ pub mod resource {
     pub use crate::product::dcl::{DclObjectKind, dcl_object_kind};
     pub use crate::product::ddl_pseudo_column::DdlPseudoColumn;
     pub use crate::product::field_name::{
-        published_column_name, published_field_names, reserved_column_name_rejection,
-        reserved_field_name_rejection,
+        published_column_name, published_field_names, reserved_column_name_error,
+        reserved_field_name_error,
     };
     pub use crate::product::resource::{
         KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, range_partition_count,
         validate_constraint_name, validate_kms_key_name, validate_labels,
     };
     pub use crate::product::table_schema::{
-        ConstraintError, ConstraintSurface, ForeignKeyTarget, QueryClusteringRejection,
-        SchemaColumn, allocate_derived_names, repeated_clustering_field,
-        too_many_clustering_fields, validate_clustering, validate_constraints,
-        validate_foreign_key_target, validate_query_clustering,
+        ConstraintError, ConstraintSurface, ForeignKeyTarget, QueryClusteringError, SchemaColumn,
+        allocate_derived_names, repeated_clustering_field, too_many_clustering_fields,
+        validate_clustering, validate_constraints, validate_foreign_key_target,
+        validate_query_clustering,
     };
 }
 

@@ -60,7 +60,7 @@ pub(crate) use aggregate::reject_struct_group_by_key;
 pub(crate) use constant_value::{folded_constant, folded_constant_with_parameters};
 pub(crate) use ddl::is_constant_expression;
 pub(crate) use functions::collation_debug;
-pub use functions::is_report_format_refusal;
+pub use functions::is_report_format_error;
 pub(crate) use prune::{ColumnIdSet, referenced_column_ids};
 
 use aggregate::{Aggregation, EnclosingQuery, PrivacyMode};
