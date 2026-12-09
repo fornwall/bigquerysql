@@ -210,7 +210,7 @@ mod tests {
     ];
 
     #[test]
-    fn past_matching_rparen_finds_the_match_or_answers_the_offset_itself() {
+    fn past_matching_rparen_returns_the_match_or_the_offset_itself() {
         for (sql, from, answer) in CASES {
             let context = format!("{sql:?} at {from}");
             assert_eq!(past_matching_rparen(sql, *from), *answer, "{context}");

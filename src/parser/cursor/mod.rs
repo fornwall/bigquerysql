@@ -282,7 +282,7 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn prev_span_answers_with_the_cursors_own_span_until_something_is_consumed() {
+    fn prev_span_is_the_cursors_own_span_until_something_is_consumed() {
         let src = "SELECT 1";
         let tokens = crate::lexer::lex(src).expect("SELECT 1 lexes");
         let mut p = super::Parser::new(tokens, src, "statement", 0);

@@ -1249,7 +1249,7 @@ mod tests {
     }
 
     #[test]
-    fn the_coefficient_route_answers_what_the_textual_route_answered() {
+    fn the_coefficient_route_agrees_with_the_textual_route() {
         let mut magnitudes = vec![
             "0".to_string(),
             "1".to_string(),
@@ -1296,7 +1296,7 @@ mod tests {
     }
 
     #[test]
-    fn the_numeric_route_answers_what_the_bignumeric_route_answered() {
+    fn the_numeric_route_agrees_with_the_bignumeric_route() {
         let mut magnitudes = vec![
             "0".to_string(),
             "1".to_string(),
@@ -1536,7 +1536,7 @@ mod tests {
     }
 
     #[test]
-    fn the_early_returns_of_from_double_cannot_change_an_answer() {
+    fn the_early_returns_of_from_double_cannot_change_a_result() {
         fn pow2(n: u32) -> Vec<u8> {
             let mut digits = vec![b'1'];
             for _ in 0..n {
@@ -1600,7 +1600,7 @@ mod tests {
         assert_eq!(
             from_string(at_the_numeric_ceiling, DecimalKind::Numeric).as_deref(),
             Some(at_the_numeric_ceiling),
-            "the service answers `SELECT x FROM UNNEST([CAST(1 AS NUMERIC), \
+            "BigQuery answers `SELECT x FROM UNNEST([CAST(1 AS NUMERIC), \
              99999999999999999999999999999.999999999]) x ORDER BY x` with 1 and \
              99999999999999999999999999999.999999999 (real query, 2026-08-04)"
         );
@@ -1612,7 +1612,7 @@ mod tests {
             .as_deref(),
             Some("99999999999999991433150857216"),
             "the nearest double is eight and a half thousand million short of the written value, \
-             which is what the service does not answer"
+             which is not what BigQuery returns"
         );
     }
 }

@@ -637,7 +637,7 @@ mod tests {
     use super::RoundingMode;
 
     #[test]
-    fn rounding_mode_is_named_in_any_case_and_answers_its_canonical_spelling() {
+    fn rounding_mode_is_named_in_any_case_and_returns_its_canonical_spelling() {
         assert_eq!(
             RoundingMode::from_name("round_half_even"),
             Some(RoundingMode::HalfEven)

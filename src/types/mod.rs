@@ -1385,7 +1385,7 @@ mod tests {
             assert!(
                 ty.is_composite(),
                 "{ty} takes the element- and field-wise supertype and coercion paths, and is what \
-                 the service rejects in a distinct set operation and in GROUP BY"
+                 BigQuery rejects in a distinct set operation and in GROUP BY"
             );
         }
         #[rustfmt::skip]
@@ -1402,7 +1402,7 @@ mod tests {
                 !ty.is_composite(),
                 "{ty} holds or wraps other values but is compared and coerced whole, so widening \
                  is_composite to it would route it through composite_supertype and reject it in a \
-                 distinct set operation the service runs"
+                 distinct set operation BigQuery runs"
             );
         }
     }

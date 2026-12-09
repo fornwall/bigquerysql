@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn the_precision_guard_is_transcribed_but_cannot_change_an_answer() {
+    fn the_precision_guard_is_transcribed_but_cannot_change_a_result() {
         let mut above = 0u32;
         for i in 0..64u64 {
             let d = f64::from_bits(f64::MAX.to_bits() - i);
@@ -498,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn hexadecimal_spellings_parse_as_the_live_service_converts_them() {
+    fn hexadecimal_spellings_parse_as_bigquery_converts_them() {
         #[rustfmt::skip]
         let cases = [
             ("0x10", Some(16.0)), ("0X1p3", Some(8.0)), ("0x1P3", Some(8.0)),

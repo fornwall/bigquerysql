@@ -680,7 +680,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bucket_index_answers_exactly_what_a_linear_scan_does() {
+    fn the_bucket_index_finds_exactly_what_a_linear_scan_finds() {
         fn linear_scan(word: &[u8]) -> Option<Keyword> {
             let lower = String::from_utf8_lossy(word).to_ascii_lowercase();
             if let Some(i) = RESERVED_KEYWORDS.iter().position(|w| **w == *lower) {

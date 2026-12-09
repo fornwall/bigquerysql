@@ -188,7 +188,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_two_kinds_the_service_analyzes_resolve() {
+    fn only_the_two_kinds_bigquery_analyzes_resolve() {
         for kind in IndexKind::ALL {
             assert_eq!(
                 kind.resolves_to().is_some(),
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn a_create_clause_rejection_carries_the_leading_space_the_service_writes() {
+    fn a_create_clause_rejection_keeps_bigquerys_leading_space() {
         assert_eq!(
             create_clause_rejection(IndexKind::Search, CreateClause::OrReplace).as_deref(),
             Some(" OR REPLACE clause is not supported when creating search index")

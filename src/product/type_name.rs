@@ -74,7 +74,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bigquery_answers_match_the_service() {
+    fn type_names_resolve_as_bigquery_resolves_them() {
         for (name, want) in [
             ("INT64", Lookup::Found(Type::Int64)),
             ("FLOAT64", Lookup::Found(Type::Float64)),

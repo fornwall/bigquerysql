@@ -219,7 +219,7 @@ mod tests {
             assert_eq!(
                 connection_name_rejection(&parts),
                 None,
-                "{parts:?} dry-runs clean against the service (2026-09-16)"
+                "{parts:?} dry-runs clean against BigQuery (2026-09-16)"
             );
         }
     }
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(
             rejection(&["a.b.c"]),
             invalid_project_id("a.b"),
-            "`a.b.c` is one written identifier and three name parts, which is how the service \
+            "`a.b.c` is one written identifier and three name parts, which is how BigQuery \
              reads it"
         );
         assert_eq!(connection_name_rejection(&path(&["us.c"])), None);
@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn a_colon_the_service_cannot_read_as_a_domain_is_a_colon_in_the_dataset_name() {
+    fn a_colon_bigquery_cannot_read_as_a_domain_is_part_of_the_dataset_name() {
         for written in [
             "FOO:bar.ds",
             "foo_bar:baz.ds",

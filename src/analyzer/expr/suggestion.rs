@@ -202,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn enum_value_suggestions_are_case_insensitive_and_match_the_service() {
+    fn enum_value_suggestions_are_case_insensitive_and_match_bigquery() {
         let rounding_mode = ["ROUND_HALF_AWAY_FROM_ZERO", "ROUND_HALF_EVEN"];
         let suggest = |mistyped: &str| closest_enum_value(mistyped, rounding_mode.iter().copied());
         for mistyped in [

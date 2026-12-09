@@ -892,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn a_date_to_datetime_fold_answers_the_service() {
+    fn a_date_to_datetime_fold_matches_bigquery() {
         assert_eq!(
             fold(r::Value::Date(18262), &Type::Date, &Type::Datetime),
             Some(Some(r::Value::Datetime {
@@ -1873,7 +1873,7 @@ mod tests {
     }
 
     #[test]
-    fn a_named_zone_is_a_third_answer_and_not_a_rejection() {
+    fn a_named_zone_is_a_third_outcome_and_not_a_rejection() {
         let utc = crate::TimeZone::utc();
         let la = crate::TimeZone::parse("America/Los_Angeles").expect("a legal setting");
         let parse = |text: &str, zone: &crate::TimeZone| match parse_timestamp(text, env(zone)) {

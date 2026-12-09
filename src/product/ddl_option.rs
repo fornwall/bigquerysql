@@ -1171,7 +1171,7 @@ mod tests {
     }
 
     #[test]
-    fn every_row_answers_the_probe_it_was_measured_with() {
+    fn every_row_matches_the_probe_it_was_measured_with() {
         for &scope in OptionScope::ALL {
             for row in options(scope) {
                 let probe = row.probe.to_ascii_lowercase();
@@ -1194,7 +1194,7 @@ mod tests {
     }
 
     #[test]
-    fn the_match_recognize_scope_holds_exactly_the_one_name_the_service_admits() {
+    fn the_match_recognize_scope_holds_exactly_the_one_name_bigquery_admits() {
         assert_eq!(
             options(OptionScope::MatchRecognize).len(),
             1,

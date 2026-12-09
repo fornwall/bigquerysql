@@ -611,7 +611,7 @@ fn every_base_field_a_scan_carries_reads_back_through_the_row_that_generated_its
             },
             "{kind} reads back the column the mutable view just wrote, so the reading half of \
              the row is exercised on a value rather than on the empty list absence also \
-             answers -- which is how an unreachable scan kind could be marked `absent` with \
+             returns -- which is how an unreachable scan kind could be marked `absent` with \
              the whole suite green"
         );
 
@@ -627,16 +627,16 @@ fn every_base_field_a_scan_carries_reads_back_through_the_row_that_generated_its
             scan.is_ordered(),
             base.ordering,
             "{kind}'s fixture sets every is_ordered field its struct declares, so a \
-             `scan_base.rs` row that misclassifies orderedness answers false for a scan that \
+             `scan_base.rs` row that misclassifies orderedness returns false for a scan that \
              carries an order"
         );
         assert_eq!(
             scan.node_source(),
             base.node_source,
             "{kind}'s fixture stamps every node_source field its struct declares, so the getter \
-             is read for an answer rather than for totality: a kind carrying no field answers \
+             is read for its value rather than for totality: a kind carrying no field returns \
              None without panicking, and a `scan_base.rs` row that calls a stamped kind `absent` \
-             answers None for a stamp that is there"
+             returns None for a stamp that is there"
         );
 
         scan.clear_is_ordered();

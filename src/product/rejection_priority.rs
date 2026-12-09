@@ -70,7 +70,7 @@ mod tests {
     use crate::error::{AnalysisKind, Span};
 
     #[test]
-    fn a_higher_ranked_rejection_displaces_one_held_and_answers_only_at_its_own_priority() {
+    fn a_higher_ranked_rejection_replaces_a_held_one_and_is_reported_at_its_own_priority() {
         let mut collected = CollectedRejections::default();
         collected.note(RejectionPriority::CloneOrCopyFromPartition, "partition");
         collected.note(
