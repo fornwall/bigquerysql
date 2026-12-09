@@ -7,6 +7,7 @@ pub mod applicability;
 mod civiltime;
 pub mod corpus;
 pub mod ddl_pseudo_columns;
+pub mod evidence;
 pub mod expectations;
 mod kll_configuration;
 mod option_names;

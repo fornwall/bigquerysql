@@ -94,6 +94,7 @@ fn run() -> Result<ExitCode, String> {
         analyzer_diff.failure(analyzer::TIER).or_else(|| {
             status::unwritten(analyzer::TIER, &analyzer_committed.text, &analyzer_view)
         }),
+        analyzer::evidence::failure(&analyzer_run),
     ];
     let mut exit = ExitCode::SUCCESS;
     for failure in failures.into_iter().flatten() {

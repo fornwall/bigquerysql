@@ -5,35 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::harness::report::some_of;
+use crate::evidence::{RowProblems, dry_run_problems, listing};
 use crate::parser::Run;
 use crate::parser::corpus::Case;
-use crate::parser::expectations::{
-    self, NON_LANGUAGE_REPLIES, REQUEST_HEADER, TREE_LEDGER_PATH, VERIFIED_PATH,
-};
-
-/// The problems with one row of an evidence file.
-#[derive(Default)]
-struct RowProblems {
-    key: String,
-    /// Why the row's answer is wrong, so that its source has to be asked again.
-    wrong: Vec<String>,
-    /// Why the row is no longer needed, so that it can be removed.
-    unused: Vec<String>,
-}
-
-impl RowProblems {
-    fn new(key: &str) -> RowProblems {
-        RowProblems {
-            key: key.to_string(),
-            ..RowProblems::default()
-        }
-    }
-
-    fn any(&self) -> bool {
-        !self.wrong.is_empty() || !self.unused.is_empty()
-    }
-}
+use crate::parser::expectations::{self, REQUEST_HEADER, TREE_LEDGER_PATH, VERIFIED_PATH};
 
 fn verified_problems(run: &Run) -> Vec<RowProblems> {
     let sql: BTreeMap<String, &str> = run
@@ -51,24 +26,7 @@ fn verified_problems(run: &Run) -> Vec<RowProblems> {
     let mut out = Vec::new();
     for row in expectations::read_verified_rows() {
         let mut problems = RowProblems::new(&row.key);
-        match expectations::verdict_supported_by(&row.evidence, sql.get(&row.key).copied()) {
-            Err(why) => problems.wrong.push(format!("unreadable evidence: {why}")),
-            Ok(supported) if supported != row.verdict => problems.wrong.push(format!(
-                "the verdict {:?} does not follow from its evidence, which supports {supported:?}",
-                row.verdict,
-            )),
-            Ok(_) => {}
-        }
-        if row.verdict.starts_with("ERROR: ")
-            && let Some(marker) = NON_LANGUAGE_REPLIES
-                .iter()
-                .find(|marker| row.verdict.contains(**marker))
-        {
-            problems.wrong.push(format!(
-                "the verdict is an account or service reply ({marker:?}), not an answer about \
-                 the SQL"
-            ));
-        }
+        problems.wrong = dry_run_problems(&row, sql.get(&row.key).copied());
         if !sql.contains_key(&row.key) {
             problems.unused.push("no corpus case has this key".into());
         } else if !askable.contains(&row.key) {
@@ -134,17 +92,6 @@ fn tree_problems(run: &Run) -> Vec<RowProblems> {
             out.push(problems);
         }
     }
-    out
-}
-
-fn listing(rows: &[RowProblems]) -> String {
-    let mut out = String::new();
-    some_of(&mut out, rows, |out, row| {
-        out.push_str(&format!("  {}\n", row.key));
-        for what in row.wrong.iter().chain(&row.unused) {
-            out.push_str(&format!("    {what}\n"));
-        }
-    });
     out
 }
 

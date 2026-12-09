@@ -23,6 +23,10 @@
 #                 dry run cannot yield. Reported under `News:`
 #   UNCONFIRMED   neither could be shown — carries no weight, and leaves the
 #                 case scored against upstream's recording as before.
+#
+# Every compliance run re-derives each verdict from its evidence, and fails on a
+# row whose verdict does not follow and on a row whose case is no longer a
+# statement recorded as a syntax error.
 anonymization.test :: select with anonymization options(f1.epsilon=0)\n       anon_count(* CLAMPED BETWEEN 0 AND 100)\nfrom SimpleTypesWithAnonymizationUid;\n	ERROR: Syntax error: Expected "+=" or "-=" or "=" but got "." [at 1:37]	Syntax error: Expected "+=" or "-=" or "=" but got "." at [1:37]; with `@@@@` appended: Syntax error: Expected "+=" or "-=" or "=" but got "." at [1:37]
 chained_function_call_special_cases.test :: select EXTRACT(YEAR FROM current_date()),\n       year.EXTRACT(FROM current_date())\n	ERROR: Syntax error: Expected ")" but got keyword FROM [at 2:21]	Syntax error: Expected ")" but got keyword FROM at [2:21]; with `@@@@` appended: Syntax error: Expected ")" but got keyword FROM at [2:21]
 chained_function_call_special_cases.test :: select cast(5 as int64),\n       (5).cast(as int64)\n	ERROR: Syntax error: Expected ")" but got keyword AS [at 2:17]	Syntax error: Expected ")" but got keyword AS at [2:17]; with `@@@@` appended: Syntax error: Expected ")" but got keyword AS at [2:17]

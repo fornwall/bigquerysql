@@ -82,8 +82,9 @@ by hand:
 - `parser/bigquery_overrides.txt`: every parser override without such
   evidence, with the output it expects; `--update` writes it.
 
-The run checks that each evidence row still names a corpus case and is still
-used, and fails otherwise. `PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo run -p
+The run checks that each evidence row still names a corpus case, is still
+used, and, for the BigQuery files, holds the verdict its recorded reply
+supports; it fails otherwise. `PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo run -p
 bigquerysql-compliance` removes the rows of `parser/bigquery_verified.txt` that
 are no longer used, and prints each one. [AGENTS.md](AGENTS.md) has the rules
 for adding evidence.

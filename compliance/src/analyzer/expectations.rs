@@ -1,17 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::Path;
 
 use crate::analyzer::corpus::{Case, Expected, Mode, escape_one_line};
 use crate::analyzer::outcome::{Evaluation, Reason};
-use crate::harness::ledger::Verified;
-
-fn path(relative: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
-}
+use crate::harness::ledger::{self, Verified};
 
 pub const SYNTAX_ERROR_PREFIX: &str = "ERROR: Syntax error:";
 
-const SYNTAX_VERIFIED_PATH: &str = "data/analyzer/bigquery_syntax_verified.txt";
+pub const SYNTAX_VERIFIED_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/data/analyzer/bigquery_syntax_verified.txt"
+);
 
 #[derive(Debug, Default)]
 pub struct SyntaxVerdicts {
@@ -34,9 +33,45 @@ fn is_a_syntax_override_candidate(case: &Case, evaluation: &Evaluation) -> bool 
 }
 
 pub fn read_syntax_verified() -> BTreeMap<String, Verified> {
-    crate::harness::ledger::verdicts(&path(SYNTAX_VERIFIED_PATH))
+    ledger::verdicts(Path::new(SYNTAX_VERIFIED_PATH))
 }
 
+pub fn read_syntax_verified_rows() -> Vec<ledger::Row> {
+    ledger::read_rows(Path::new(SYNTAX_VERIFIED_PATH))
+}
+
+/// The syntax error `case` records, when a dry-run `verdict` can be compared
+/// with it. A dry run parses one statement and yields no tree, so only a
+/// statement recorded as a syntax error can be, and only against a verdict
+/// that is not an error raised after parsing.
+pub fn comparable_recording<'a>(case: &'a Case, verdict: &str) -> Result<&'a str, String> {
+    let Some(Expected::Error { line: recorded, .. }) = &case.expected else {
+        return Err("the case's recording is a tree, which a dry run cannot give".into());
+    };
+    if !recording_allows_syntax_evidence(recorded) {
+        return Err(
+            "the case's recording is not a syntax error, so a dry run's parser verdict says \
+             nothing about it"
+                .into(),
+        );
+    }
+    if case.mode != Mode::Statement {
+        return Err(format!(
+            "the case is analyzed under {:?}, while a dry run parses a statement",
+            case.mode,
+        ));
+    }
+    if verdict.starts_with("ERROR: ") && !verdict.starts_with(SYNTAX_ERROR_PREFIX) {
+        return Err(
+            "BigQuery's error is not a syntax error, so it was raised after parsing".into(),
+        );
+    }
+    Ok(recorded)
+}
+
+/// The verdicts to score against: a BigQuery syntax error that differs from
+/// the recording replaces it, and an acceptance is reported. A row that
+/// cannot be compared is left out, for `analyzer::evidence` to report.
 pub fn build_syntax_verdicts(
     cases: &[Case],
     verified: &BTreeMap<String, Verified>,
@@ -44,40 +79,19 @@ pub fn build_syntax_verdicts(
     let by_key: BTreeMap<String, &Case> = cases.iter().map(|c| (c.key(), c)).collect();
     let mut out = SyntaxVerdicts::default();
     for (key, answer) in verified {
-        let Some(case) = by_key.get(key) else {
-            panic!(
-                "{SYNTAX_VERIFIED_PATH} holds a verdict for a case the corpus no longer has:\n  \
-                 {key}\nA stale row asserts nothing and hides that the question went unasked. \
-                 Delete it and re-export.",
-            );
+        let verdict = match answer {
+            Verified::Accepts => "ACCEPTS",
+            Verified::Rejects(line) => line,
         };
-        let Some(Expected::Error { line: recorded, .. }) = &case.expected else {
-            panic!(
-                "{SYNTAX_VERIFIED_PATH} holds a verdict for a case whose recording is a TREE:\n  \
-                 {key}\nThis file may carry syntax errors and nothing else, because a dry \
-                 run yields no tree.",
-            );
+        let Some(Ok(recorded)) = by_key
+            .get(key)
+            .map(|case| comparable_recording(case, verdict))
+        else {
+            continue;
         };
-        assert!(
-            recording_allows_syntax_evidence(recorded),
-            "{SYNTAX_VERIFIED_PATH} holds a verdict for a case recorded as a non-syntax \
-             error:\n  {key}\nOnly syntax errors may be compared against this ledger.",
-        );
-        assert!(
-            case.mode == Mode::Statement,
-            "{SYNTAX_VERIFIED_PATH} holds a verdict for a case recorded under {:?}, not the \
-             statement root:\n  {key}\nA dry run parses a statement, so its reply answers a \
-             different question.",
-            case.mode,
-        );
         match answer {
-            Verified::Rejects(line) if line == recorded => continue,
+            Verified::Rejects(line) if line == recorded => {}
             Verified::Rejects(line) => {
-                assert!(
-                    line.starts_with(SYNTAX_ERROR_PREFIX),
-                    "the service rejected {key} with something that is not a syntax error:\n  \
-                     {line}\nThat is a post-parse rejection recorded as a parser answer.",
-                );
                 out.in_force.insert(key.clone(), line.clone());
             }
             Verified::Accepts => {
@@ -118,10 +132,22 @@ fn syntax_case(file: &str, sql: &str, recorded: Expected, mode: Mode) -> Case {
 }
 
 #[cfg(test)]
-fn build_with_one_rejection(file: &str, sql: &str, recorded: Expected, mode: Mode, rejects: &str) {
+fn why_not_comparable(
+    file: &str,
+    sql: &str,
+    recorded: Expected,
+    mode: Mode,
+    rejects: &str,
+) -> String {
     let case = syntax_case(file, sql, recorded, mode);
     let ledger = BTreeMap::from([(case.key(), Verified::Rejects(rejects.to_string()))]);
-    build_syntax_verdicts(&[case], &ledger);
+    assert!(
+        build_syntax_verdicts(std::slice::from_ref(&case), &ledger)
+            .in_force
+            .is_empty(),
+        "a verdict that cannot be compared with the recording must not replace it",
+    );
+    comparable_recording(&case, rejects).expect_err("the verdict is not comparable")
 }
 
 #[test]
@@ -172,72 +198,72 @@ fn an_accepting_verdict_is_news_not_an_expectation() {
 }
 
 #[test]
-#[should_panic(expected = "whose recording is a TREE")]
-fn a_ledger_verdict_for_a_recorded_tree_is_refused() {
-    build_with_one_rejection(
+fn a_ledger_verdict_for_a_recorded_tree_is_not_compared() {
+    let why = why_not_comparable(
         "a.test",
         "select 1",
         Expected::Tree("QueryStmt".to_string()),
         Mode::Statement,
         "ERROR: Syntax error: x [at 1:1]",
     );
+    assert!(why.contains("recording is a tree"), "{why}");
 }
 
 #[test]
-#[should_panic(expected = "not the statement root")]
-fn a_ledger_verdict_for_a_type_root_case_is_refused() {
-    build_with_one_rejection(
+fn a_ledger_verdict_for_a_type_root_case_is_not_compared() {
+    let why = why_not_comparable(
         "standalone_type.test",
         "string with bad suffix\n",
         Expected::error("ERROR: Syntax error: Expected end of input but got keyword WITH [at 1:8]"),
         Mode::Type,
         "ERROR: Syntax error: Unexpected identifier \"string\" [at 1:1]",
     );
+    assert!(why.contains("while a dry run parses a statement"), "{why}");
 }
 
 #[test]
-#[should_panic(expected = "recorded as a non-syntax error")]
 fn a_delete_using_resolver_gate_takes_no_syntax_evidence() {
     // BigQuery parses DELETE ... USING and refuses it during analysis (measured 2026-12-05).
-    build_with_one_rejection(
+    let why = why_not_comparable(
         "a.test",
         "DELETE SimpleTypes USING KeyValue WHERE true\n",
         Expected::error("ERROR: DELETE with USING clause is not supported [at 1:20]"),
         Mode::Statement,
         "ERROR: Syntax error: Expected end of input but got keyword USING [at 1:20]",
     );
+    assert!(why.contains("recording is not a syntax error"), "{why}");
 }
 
 #[test]
-#[should_panic(expected = "recorded as a non-syntax error")]
-fn a_ledger_verdict_for_a_recorded_analysis_error_is_refused() {
-    build_with_one_rejection(
+fn a_ledger_verdict_for_a_recorded_analysis_error_is_not_compared() {
+    let why = why_not_comparable(
         "a.test",
         "select cast(1 as int32)",
         Expected::error("ERROR: Type not found: int32 [at 1:20]"),
         Mode::Statement,
         "ERROR: Syntax error: x [at 1:1]",
     );
+    assert!(why.contains("recording is not a syntax error"), "{why}");
 }
 
 #[test]
-#[should_panic(expected = "with something that is not a syntax error")]
 fn a_post_parse_rejection_is_not_a_parser_answer() {
-    build_with_one_rejection(
+    let why = why_not_comparable(
         "a.test",
         "select 1 from t",
         Expected::error("ERROR: Syntax error: Unexpected keyword FROM [at 1:10]"),
         Mode::Statement,
         "ERROR: Not found: Dataset bigquerytest-503519:t",
     );
+    assert!(why.contains("raised after parsing"), "{why}");
 }
 
 #[test]
-#[should_panic(expected = "a case the corpus no longer has")]
-fn a_ledger_verdict_for_a_vanished_case_is_refused() {
+fn a_ledger_verdict_for_a_vanished_case_is_left_out() {
     let ledger = BTreeMap::from([(
         "gone.test :: select 1\\n".to_string(),
         Verified::Rejects("ERROR: Syntax error: x [at 1:1]".to_string()),
     )]);
-    build_syntax_verdicts(&[], &ledger);
+    let built = build_syntax_verdicts(&[], &ledger);
+    assert!(built.in_force.is_empty() && built.accepted_by_bigquery.is_empty());
 }

@@ -50,6 +50,10 @@ HEADER = """\
 #                 dry run cannot yield. Reported under `News:`
 #   UNCONFIRMED   neither could be shown — carries no weight, and leaves the
 #                 case scored against upstream's recording as before.
+#
+# Every compliance run re-derives each verdict from its evidence, and fails on a
+# row whose verdict does not follow and on a row whose case is no longer a
+# statement recorded as a syntax error.
 """
 
 if __name__ == "__main__":
