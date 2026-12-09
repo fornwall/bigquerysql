@@ -1112,6 +1112,9 @@ ERROR: Argument 2 to PERCENTILE_CONT must be non-NULL [at 1:109]
 == analyze::privacy::a_dp_percentile_is_a_literal_between_zero_and_one :: SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1, delta=1e-5, privacy_unit_column=uid) PERCENTILE_CONT(d, d, contribution_bounds_per_row => (0, 1)) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
 ERROR: Argument 2 to PERCENTILE_CONT must be a literal or query parameter [at 1:109]
 
+== analyze::privacy::aggregation_threshold_does_not_know_min_privacy_units_per_group :: SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, min_privacy_units_per_group=1, privacy_unit_column=uid) COUNT(*) FROM UNNEST([STRUCT(1 AS uid)])
+ERROR: Unknown aggregation threshold option: min_privacy_units_per_group [at 1:56]
+
 == analyze::privacy::a_dp_percentile_is_checked_before_the_privacy_unit :: SELECT WITH DIFFERENTIAL_PRIVACY PERCENTILE_CONT(d, 1.5) FROM UNNEST([STRUCT(1 AS uid, 2.0 AS d)])
 ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:53]
 

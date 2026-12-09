@@ -116,12 +116,10 @@ impl Analyzer<'_> {
                 (PrivacyMode::AggregationThreshold, "threshold") => {
                     OptionValue::Coerced(Type::Int64)
                 }
-                (
-                    _,
-                    "max_groups_contributed"
-                    | "max_rows_contributed"
-                    | "min_privacy_units_per_group",
-                ) => OptionValue::Coerced(Type::Int64),
+                (_, "max_groups_contributed" | "max_rows_contributed")
+                | (PrivacyMode::DifferentialPrivacy, "min_privacy_units_per_group") => {
+                    OptionValue::Coerced(Type::Int64)
+                }
                 (PrivacyMode::DifferentialPrivacy, "group_selection_epsilon") => {
                     OptionValue::Coerced(Type::Float64)
                 }
