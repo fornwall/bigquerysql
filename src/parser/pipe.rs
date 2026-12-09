@@ -637,6 +637,14 @@ mod tests {
     const MACRO_PRODUCTION_NAME: &str = "$name";
     const PRODUCTIONS_WHEN_LAST_MEASURED: usize = 29;
 
+    // A subpipeline recurses back into parse_pipe_operators, so parse_pipe_operator's frame
+    // stays live at every nesting level, and an operator production inlined into it adds its
+    // locals to every level. examples/stack_probe bisected the deepest subpipeline nesting
+    // (rustc 1.100.1, 2026-12-09): 356 KiB with the productions outlined against 644 KiB
+    // inlined in the dev profile (opt-level 1), and 360 KiB against 480 KiB in release. An
+    // unoptimized build inlines neither and needs 976 KiB, so no single thread size in
+    // tests/stack.rs fails an inlined optimized build yet passes the unoptimized one. The
+    // attribute is checked in the source instead.
     #[test]
     fn every_pipe_operator_production_is_outlined() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -685,14 +693,8 @@ mod tests {
         }
         assert!(
             inlined.is_empty(),
-            "a subpipeline recurses back into parse_pipe_operators, so parse_pipe_operator's \
-             frame stays live across every level the recursion guard admits. Inlined into that \
-             frame, each operator production charges its own locals to it, and the sum is paid \
-             again at every level: at the deepest nesting the guard admits, a fork chain needed \
-             1_970_176 bytes with these inlined and 380_928 with them outlined -- 15_513 against \
-             2_999 bytes per recursion charge (minimum surviving stack bisected on \
-             std::thread::Builder::stack_size, this workspace's dev profile, 2026-08-21). These \
-             productions are missing the attribute: {inlined:?}"
+            "these pipe operator productions lack #[inline(never)], so their locals would be \
+             paid again at every subpipeline nesting level: {inlined:?}"
         );
         let found = hand_written + generated.len();
         assert!(
