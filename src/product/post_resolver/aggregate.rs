@@ -1,4 +1,4 @@
-use super::null_order::{AGGREGATE_SITE, first_offending_key};
+use super::null_order::unsupported_null_order;
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
@@ -89,8 +89,8 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
             builtin.sql_name()
         ));
     }
-    if let Some(offence) = first_offending_key(order_by_item_list) {
-        return reject(offence.rejection(AGGREGATE_SITE));
+    if let Some(message) = unsupported_null_order(order_by_item_list, "aggregate functions") {
+        return reject(message);
     }
     if having_modifier.is_some()
         && !matches!(function, Function::Builtin(BuiltinFunction::AnyValue))

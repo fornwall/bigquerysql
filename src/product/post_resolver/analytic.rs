@@ -1,5 +1,5 @@
 use super::liveness::{Reads, Site};
-use super::null_order::{ANALYTIC_RANGE_SITE, first_offending_key};
+use super::null_order::unsupported_null_order;
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
@@ -54,9 +54,12 @@ pub(super) fn range_null_order(
         .as_ref()
         .is_some_and(|frame| frame.unit == r::FrameUnit::Range)
         && let Some(ordering) = &group.order_by
-        && let Some(offence) = first_offending_key(&ordering.order_by_item_list)
+        && let Some(message) = unsupported_null_order(
+            &ordering.order_by_item_list,
+            "RANGE clauses of analytic functions",
+        )
     {
-        return reject(offence.rejection(ANALYTIC_RANGE_SITE));
+        return reject(message);
     }
     Ok(())
 }

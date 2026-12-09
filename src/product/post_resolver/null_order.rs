@@ -1,31 +1,17 @@
 use super::*;
 
-#[derive(Clone, Copy)]
-pub(super) enum NullOrderOffence {
-    NullsLastAscending,
-    NullsFirstDescending,
-}
-
-impl NullOrderOffence {
-    pub(super) fn rejection(self, site: &str) -> String {
-        let (spelling, direction) = match self {
-            NullOrderOffence::NullsLastAscending => ("NULLS LAST", "ascending"),
-            NullOrderOffence::NullsFirstDescending => ("NULLS FIRST", "descending"),
-        };
-        format!("{spelling} not supported with {direction} sort order in {site}.")
-    }
-}
-
-pub(super) const AGGREGATE_SITE: &str = "aggregate functions";
-pub(super) const ANALYTIC_RANGE_SITE: &str = "RANGE clauses of analytic functions";
-
-pub(super) fn first_offending_key(items: &[r::OrderByItem]) -> Option<NullOrderOffence> {
-    items
-        .iter()
-        .find_map(|item| match (item.is_descending, item.null_order) {
-            (false, r::NullOrderMode::NullsLast) => Some(NullOrderOffence::NullsLastAscending),
-            (true, r::NullOrderMode::NullsFirst) => Some(NullOrderOffence::NullsFirstDescending),
+/// The rejection of the first ORDER BY key whose null order BigQuery does not support in
+/// `site`: NULLS LAST ascending or NULLS FIRST descending.
+pub(super) fn unsupported_null_order(items: &[r::OrderByItem], site: &str) -> Option<String> {
+    items.iter().find_map(|item| {
+        let (spelling, direction) = match (item.is_descending, item.null_order) {
+            (false, r::NullOrderMode::NullsLast) => ("NULLS LAST", "ascending"),
+            (true, r::NullOrderMode::NullsFirst) => ("NULLS FIRST", "descending"),
             (false, r::NullOrderMode::NullsFirst | r::NullOrderMode::Unspecified)
-            | (true, r::NullOrderMode::NullsLast | r::NullOrderMode::Unspecified) => None,
-        })
+            | (true, r::NullOrderMode::NullsLast | r::NullOrderMode::Unspecified) => return None,
+        };
+        Some(format!(
+            "{spelling} not supported with {direction} sort order in {site}."
+        ))
+    })
 }
