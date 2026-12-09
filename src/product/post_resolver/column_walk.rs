@@ -4,14 +4,14 @@ use super::collation::{
 use super::column_default::added_column_default;
 use super::fields::first_rejected_field;
 use super::option_constant_expression::{
-    OptionValueJudge, ordered_option_values, rounding_mode_value,
+    OptionValueChecker, ordered_option_values, rounding_mode_value,
 };
 use super::*;
 use crate::product::option_setting::OptionList;
 
 pub(super) fn first_rejected_column(
     stmt: &r::Statement,
-    values: &mut OptionValueJudge<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let table = TableCreation::of(stmt);
     let mut walk = ColumnWalk {
@@ -36,7 +36,7 @@ pub(super) fn first_rejected_column(
 }
 
 struct ColumnWalk<'w, 'c> {
-    values: &'w mut OptionValueJudge<'c>,
+    values: &'w mut OptionValueChecker<'c>,
     field_site: for<'p> fn(&'p str) -> ListSite<'p>,
 }
 

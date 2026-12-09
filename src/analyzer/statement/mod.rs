@@ -9,7 +9,7 @@ use crate::catalog::Catalog;
 use crate::error::{Error, Result};
 use crate::options::AnalyzeOptions;
 use crate::product::post_resolver;
-use crate::product::tables_before_analysis::string_literal_table_answers_first;
+use crate::product::tables_before_analysis::string_literal_table_rejected_first;
 use crate::resolved as r;
 use std::borrow::Cow;
 
@@ -28,7 +28,7 @@ pub(crate) fn analyze(
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.prefetch.root = Some(Node::Statement(stmt));
     let resolved = resolve(&mut analyzer, stmt)
-        .map_err(|e| string_literal_table_answers_first(stmt, src, e.with_source(src)))?;
+        .map_err(|e| string_literal_table_rejected_first(stmt, src, e.with_source(src)))?;
     finish_analysis(analyzer, resolved, src, false, None)
 }
 
@@ -39,7 +39,7 @@ pub(crate) fn analyze_request(
     analyze_options: &AnalyzeOptions,
 ) -> Result<Analysis> {
     analyze_request_in_service_order(stmt, src, catalog, analyze_options)
-        .map_err(|e| string_literal_table_answers_first(stmt, src, e))
+        .map_err(|e| string_literal_table_rejected_first(stmt, src, e))
 }
 
 fn analyze_request_in_service_order(

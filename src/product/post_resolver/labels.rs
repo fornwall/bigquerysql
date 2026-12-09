@@ -1,4 +1,4 @@
-use super::option_constant_expression::{OptionValueJudge, incompatible_value};
+use super::option_constant_expression::{OptionValueChecker, incompatible_value};
 use super::*;
 use crate::product::namespace::Namespace;
 
@@ -6,7 +6,7 @@ use crate::product::namespace::Namespace;
 /// sets. They are checked after the statement's option values, field names and query, and before
 /// its clustering, keys and partition count. A clone or copy keeps its source's rules, and a
 /// schema's labels are checked at their own place among its option values.
-pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueJudge<'_>) -> Result<()> {
+pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueChecker<'_>) -> Result<()> {
     match labelled_options(stmt) {
         Some((site, options)) => label_values(options, &site, values),
         None => Ok(()),
@@ -20,7 +20,7 @@ pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueJudge<'_>) -> 
 pub(super) fn label_values<'o>(
     options: impl IntoIterator<Item = &'o r::ResolvedOption>,
     site: &ListSite<'_>,
-    values: &mut OptionValueJudge<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     for option in options {
         if !option.name.eq_ignore_ascii_case("labels") {

@@ -71,7 +71,7 @@ pub(crate) struct ResolverFacts<'a> {
 fn labels_then_clustering(
     stmt: &r::Statement,
     checking: Checking,
-    values: &mut option_constant_expression::OptionValueJudge<'_>,
+    values: &mut option_constant_expression::OptionValueChecker<'_>,
 ) -> Result<()> {
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         labels::labels(stmt, values)?;
@@ -134,7 +134,7 @@ pub(crate) fn validate(
     namespace::required_option(stmt)?;
     cluster_by::cluster_by_unsupported_shapes(stmt)?;
     constraints::key_constraints(stmt)?;
-    let mut values = option_constant_expression::OptionValueJudge::new(request_catalog);
+    let mut values = option_constant_expression::OptionValueChecker::new(request_catalog);
     let outcome = rules_from_table_option_values(
         stmt,
         checking,
@@ -154,7 +154,7 @@ fn rules_from_table_option_values(
     options: &crate::AnalyzeOptions,
     folded_script: bool,
     catalog: &dyn crate::Catalog,
-    values: &mut option_constant_expression::OptionValueJudge<'_>,
+    values: &mut option_constant_expression::OptionValueChecker<'_>,
 ) -> Result<()> {
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         option_constant_expression::table_option_values(stmt, values)?;

@@ -158,14 +158,14 @@ fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()>
             ),
         ));
     }
-    let reason = match read(&default.expression) {
-        Reading::UnsupportedCall(name) => {
+    let reason = match check_default(&default.expression) {
+        DefaultCheck::UnsupportedCall(name) => {
             crate::product::option_setting::unsupported_function_call(&name)
         }
-        Reading::ATreeWithNoCallToName => {
+        DefaultCheck::NotConstant => {
             crate::product::option_setting::NOT_A_CONSTANT_EXPRESSION.to_string()
         }
-        Reading::Constant | Reading::OutsideTheRule => return Ok(()),
+        DefaultCheck::Constant | DefaultCheck::Unchecked => return Ok(()),
     };
     Err(Error::invalid_column_default(
         None,
@@ -173,31 +173,38 @@ fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()>
     ))
 }
 
-enum Reading {
+/// What the column default rule finds in a default value expression.
+enum DefaultCheck {
+    /// Literals, and casts, structs, field accesses and allowed calls over them.
     Constant,
+    /// A call to a function a default value may not call, named as the message names it.
     UnsupportedCall(String),
-    ATreeWithNoCallToName,
-    OutsideTheRule,
+    /// A call rejected as not a constant expression, without naming the function.
+    NotConstant,
+    /// An expression this rule leaves to other checks.
+    Unchecked,
 }
 
-fn read(expr: &r::Expr) -> Reading {
+fn check_default(expr: &r::Expr) -> DefaultCheck {
     match expr {
-        r::Expr::Literal { .. } => Reading::Constant,
+        r::Expr::Literal { .. } => DefaultCheck::Constant,
         r::Expr::Cast { expr, format, .. } => {
             let format = format
                 .as_deref()
                 .into_iter()
                 .flat_map(|cast| std::iter::once(&cast.format).chain(cast.time_zone.iter()));
-            read_each(std::iter::once(expr.as_ref()).chain(format))
+            check_each(std::iter::once(expr.as_ref()).chain(format))
         }
-        r::Expr::MakeStruct { fields, .. } => read_each(fields.iter()),
-        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => read(expr),
+        r::Expr::MakeStruct { fields, .. } => check_each(fields.iter()),
+        r::Expr::GetStructField { expr, .. } | r::Expr::GetJsonField { expr, .. } => {
+            check_default(expr)
+        }
         r::Expr::FunctionCall { function, args, .. } => match function {
             Function::Builtin(builtin) if builtin.allowed_in_column_default() => {
-                read_each(args.iter())
+                check_each(args.iter())
             }
-            Function::Builtin(builtin) => read_disallowed_builtin(*builtin),
-            Function::UserDefined(_) => Reading::OutsideTheRule,
+            Function::Builtin(builtin) => check_disallowed_builtin(*builtin),
+            Function::UserDefined(_) => DefaultCheck::Unchecked,
         },
         r::Expr::ColumnRef { .. }
         | r::Expr::CatalogColumnRef { .. }
@@ -212,31 +219,31 @@ fn read(expr: &r::Expr) -> Reading {
         | r::Expr::SubqueryExpr(_)
         | r::Expr::GetProtoField { .. }
         | r::Expr::WithExpr(_)
-        | r::Expr::GraphGetElementProperty(_) => Reading::OutsideTheRule,
+        | r::Expr::GraphGetElementProperty(_) => DefaultCheck::Unchecked,
     }
 }
 
-fn read_each<'a>(exprs: impl Iterator<Item = &'a r::Expr>) -> Reading {
-    let mut reading = Reading::Constant;
+fn check_each<'a>(exprs: impl Iterator<Item = &'a r::Expr>) -> DefaultCheck {
+    let mut result = DefaultCheck::Constant;
     for expr in exprs {
-        let read = read(expr);
-        match read {
-            Reading::OutsideTheRule => return Reading::OutsideTheRule,
-            Reading::UnsupportedCall(_) | Reading::ATreeWithNoCallToName => {
-                if matches!(reading, Reading::Constant) {
-                    reading = read;
+        let checked = check_default(expr);
+        match checked {
+            DefaultCheck::Unchecked => return DefaultCheck::Unchecked,
+            DefaultCheck::UnsupportedCall(_) | DefaultCheck::NotConstant => {
+                if matches!(result, DefaultCheck::Constant) {
+                    result = checked;
                 }
             }
-            Reading::Constant => {}
+            DefaultCheck::Constant => {}
         }
     }
-    reading
+    result
 }
 
-fn read_disallowed_builtin(builtin: BuiltinFunction) -> Reading {
+fn check_disallowed_builtin(builtin: BuiltinFunction) -> DefaultCheck {
     use BuiltinFunction::*;
     match builtin {
-        Typeof => Reading::UnsupportedCall("IF".to_string()),
+        Typeof => DefaultCheck::UnsupportedCall("IF".to_string()),
         ArrayFirst
         | ArrayLast
         | ArraySlice
@@ -250,7 +257,7 @@ fn read_disallowed_builtin(builtin: BuiltinFunction) -> Reading {
         | InternalNotLikeAll
         | InternalNotLikeAllArray
         | InternalNotLikeAny
-        | InternalNotLikeAnyArray => Reading::ATreeWithNoCallToName,
-        _ => Reading::UnsupportedCall(builtin.sql_name()),
+        | InternalNotLikeAnyArray => DefaultCheck::NotConstant,
+        _ => DefaultCheck::UnsupportedCall(builtin.sql_name()),
     }
 }

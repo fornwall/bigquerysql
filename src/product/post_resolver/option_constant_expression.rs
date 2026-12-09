@@ -17,14 +17,14 @@ use crate::product::option_setting::{
     specified_more_than_once as specified_more_than_once_in,
 };
 
-pub(super) struct OptionValueJudge<'c> {
+pub(super) struct OptionValueChecker<'c> {
     request_catalog: Option<&'c dyn crate::Catalog>,
     passed_an_unevaluated_value: bool,
 }
 
-impl<'c> OptionValueJudge<'c> {
+impl<'c> OptionValueChecker<'c> {
     pub(super) fn new(request_catalog: Option<&'c dyn crate::Catalog>) -> Self {
-        OptionValueJudge {
+        OptionValueChecker {
             request_catalog,
             passed_an_unevaluated_value: false,
         }
@@ -187,7 +187,7 @@ pub(super) fn namespace_option_values(stmt: &r::Statement) -> Result<()> {
 
 pub(super) fn table_option_values(
     stmt: &r::Statement,
-    values: &mut OptionValueJudge<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let Some(table) = TableCreation::of(stmt) else {
         return Ok(());

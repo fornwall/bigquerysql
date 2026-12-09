@@ -21,7 +21,7 @@ pub(crate) struct TablesLookedUpFirst<'a> {
 /// rejects there the first string literal standing for a table. The resolver rejects each such
 /// literal it reaches, so only a failing statement can hold one; its first literal's error
 /// then replaces `failure`.
-pub(crate) fn string_literal_table_answers_first(
+pub(crate) fn string_literal_table_rejected_first(
     stmt: &ast::Statement,
     src: &str,
     failure: Error,

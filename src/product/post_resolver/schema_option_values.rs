@@ -47,7 +47,7 @@ pub(super) fn rejected_create_schema_option(options: &[r::ResolvedOption]) -> Re
 
 pub(super) fn schema_expirations_are_positive(
     stmt: &mut r::Statement,
-    values: &mut option_constant_expression::OptionValueJudge<'_>,
+    values: &mut option_constant_expression::OptionValueChecker<'_>,
 ) -> Result<()> {
     let (site, lists): (_, Vec<_>) = match stmt {
         r::Statement::CreateSchema(schema) => (ListSite::Schema, vec![&mut schema.option_list]),
@@ -98,12 +98,12 @@ pub(super) fn schema_expirations_are_positive(
 /// schema's after them; both before the time travel window.
 pub(super) fn schema_table_expiration_labels_then_time_travel(
     stmt: &r::Statement,
-    values: &mut option_constant_expression::OptionValueJudge<'_>,
+    values: &mut option_constant_expression::OptionValueChecker<'_>,
 ) -> Result<()> {
     let Some((site, options)) = schema_options(stmt) else {
         return Ok(());
     };
-    let labels = |values: &mut option_constant_expression::OptionValueJudge<'_>| {
+    let labels = |values: &mut option_constant_expression::OptionValueChecker<'_>| {
         super::labels::label_values(options.iter().copied(), &site, values)
     };
     if matches!(site, ListSite::AlterSchema) {

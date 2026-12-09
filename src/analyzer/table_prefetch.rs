@@ -8,7 +8,7 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::options::AnalyzeOptions;
 use crate::product::tables_before_analysis::{
-    ReadingStatement, TablesLookedUpFirst, string_literal_table_answers_first,
+    ReadingStatement, TablesLookedUpFirst, string_literal_table_rejected_first,
     tables_looked_up_before_analysis,
 };
 use crate::resolved as r;
@@ -145,7 +145,7 @@ pub(crate) fn read_snapshot_times_before_ids(
         return Ok(());
     }
     read_statement_snapshot_times(stmt, src, catalog, analyze_options)
-        .map_err(|error| string_literal_table_answers_first(stmt, src, error))
+        .map_err(|error| string_literal_table_rejected_first(stmt, src, error))
 }
 
 fn read_statement_snapshot_times(
