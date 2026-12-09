@@ -146,11 +146,16 @@ fn non_constant_part_before_evaluation(
                 let name = match function {
                     Function::UserDefined(_) => function.name().into_owned(),
                     Function::Builtin(builtin) => {
-                        match reading(builtin.option_constant_expression_support(), evaluator) {
-                            Reading::Evaluated => continue,
-                            Reading::ByName => builtin.sql_name(),
-                            Reading::AsAClause => return Some(NonConstantPart::StatementOrClause),
-                            Reading::AsAnArray => {
+                        match call_treatment(
+                            builtin.option_constant_expression_support(),
+                            evaluator,
+                        ) {
+                            CallTreatment::Evaluated => continue,
+                            CallTreatment::RejectedByName => builtin.sql_name(),
+                            CallTreatment::RejectedAsAClause => {
+                                return Some(NonConstantPart::StatementOrClause);
+                            }
+                            CallTreatment::ArrayOfLiteralsOnly => {
                                 if args.iter().all(collapses_to_a_literal) {
                                     continue;
                                 }
@@ -185,28 +190,36 @@ fn non_constant_part_before_evaluation(
     None
 }
 
-enum Reading {
+/// How an option value evaluator treats a call to a builtin function.
+enum CallTreatment {
+    /// Evaluates the call.
     Evaluated,
-    ByName,
-    AsAClause,
-    AsAnArray,
+    /// Rejects the call as an unsupported function, by its name.
+    RejectedByName,
+    /// Rejects the call as a statement or clause that is not a constant expression.
+    RejectedAsAClause,
+    /// Evaluates the call only when every argument collapses to a literal.
+    ArrayOfLiteralsOnly,
 }
 
-fn reading(support: OptionConstantExpressionSupport, evaluator: OptionEvaluator) -> Reading {
+fn call_treatment(
+    support: OptionConstantExpressionSupport,
+    evaluator: OptionEvaluator,
+) -> CallTreatment {
     match support {
         OptionConstantExpressionSupport::Evaluated
-        | OptionConstantExpressionSupport::RejectedWhenCollated => Reading::Evaluated,
+        | OptionConstantExpressionSupport::RejectedWhenCollated => CallTreatment::Evaluated,
         OptionConstantExpressionSupport::Rejected
-        | OptionConstantExpressionSupport::Unavailable => Reading::ByName,
-        OptionConstantExpressionSupport::StatementOrClause => Reading::AsAClause,
-        OptionConstantExpressionSupport::ArrayLiteralOnly => Reading::AsAnArray,
+        | OptionConstantExpressionSupport::Unavailable => CallTreatment::RejectedByName,
+        OptionConstantExpressionSupport::StatementOrClause => CallTreatment::RejectedAsAClause,
+        OptionConstantExpressionSupport::ArrayLiteralOnly => CallTreatment::ArrayOfLiteralsOnly,
         OptionConstantExpressionSupport::RequestStatementOrClause => match evaluator {
-            OptionEvaluator::Ddl => Reading::Evaluated,
-            OptionEvaluator::Request => Reading::AsAClause,
+            OptionEvaluator::Ddl => CallTreatment::Evaluated,
+            OptionEvaluator::Request => CallTreatment::RejectedAsAClause,
         },
         OptionConstantExpressionSupport::RejectedOrRequestStatementOrClause => match evaluator {
-            OptionEvaluator::Ddl => Reading::ByName,
-            OptionEvaluator::Request => Reading::AsAClause,
+            OptionEvaluator::Ddl => CallTreatment::RejectedByName,
+            OptionEvaluator::Request => CallTreatment::RejectedAsAClause,
         },
     }
 }
