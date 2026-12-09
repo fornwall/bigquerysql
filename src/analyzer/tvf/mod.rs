@@ -1,4 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
+use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -77,6 +78,14 @@ struct TvfArgumentResolution {
     span: Option<Span>,
 }
 
+/// A TVF call resolved up to its output schema, before its columns are allocated.
+struct ResolvedTvfCall {
+    identity: r::TableValuedFunctionIdentity,
+    bound: BoundArguments,
+    result_schema: Vec<Column>,
+    history_bounds: Option<r::HistoryBounds>,
+}
+
 impl Analyzer<'_> {
     pub(super) fn resolve_tvf(
         &mut self,
@@ -127,31 +136,68 @@ impl Analyzer<'_> {
         scope: &Scope,
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        if let [name] = tvf.name.names.as_slice()
-            && let Some(builtin) = r::BuiltinTableValuedFunction::lookup(&name.name)
-        {
-            return self.resolve_builtin_tvf(builtin, tvf, scope, implicit_relation);
-        }
         self.check_postfix_table_operators(tvf.pivot.is_some(), &tvf.postfix)?;
         let hint_list = self.resolve_hint(tvf.hint.as_deref())?;
+        let builtin = match tvf.name.names.as_slice() {
+            [name] => r::BuiltinTableValuedFunction::lookup(&name.name),
+            _ => None,
+        };
+        let (name, call) = match builtin {
+            Some(builtin) => (
+                Cow::Borrowed(builtin.name()),
+                self.resolve_builtin_tvf(builtin, tvf, scope, implicit_relation)?,
+            ),
+            None => {
+                let (name, call) = self.resolve_named_tvf(tvf, scope, implicit_relation)?;
+                (Cow::Owned(name), call)
+            }
+        };
+        let (column_list, names) = self.tvf_output_columns(&name, &call.result_schema);
+        Ok((
+            r::Scan::Tvf(Box::new(r::TvfScan {
+                hint_list,
+                tvf: call.identity,
+                signature: r::ConcreteTvfSignature {
+                    arguments: call.bound.concrete,
+                    result_schema: call.result_schema,
+                },
+                function_call_signature: call.bound.signature,
+                argument_list: call.bound.arguments,
+                column_index_list: (0..column_list.len()).collect(),
+                alias: tvf.alias.as_ref().map(|alias| alias.name.name.clone()),
+                node_source: None,
+                history_bounds: call.history_bounds,
+                column_list,
+            })),
+            names,
+        ))
+    }
+
+    /// Resolves a call to a catalog TVF or to `GRAPH_EXPAND`, returning its written name.
+    fn resolve_named_tvf(
+        &mut self,
+        tvf: &ast::Tvf,
+        scope: &Scope,
+        implicit_relation: Option<TvfArgumentResolution>,
+    ) -> Result<(String, ResolvedTvfCall)> {
         if tvf.is_lateral {
             return Err(Error::unsupported("LATERAL TVF resolution"));
         }
         let path = super::name_strs(&tvf.name);
         let name = path.join(".");
-        let (identity, bound, result_schema) = if calls_graph_expand(tvf) {
+        let call = if calls_graph_expand(tvf) {
             let (call, bound) =
                 self.resolve_graph_expand(tvf, scope, implicit_relation.is_some())?;
             let TableValuedFunctionResult::RelationWithSchema(columns) = &bound.signature.result
             else {
                 unreachable!("resolve_graph_expand gives GRAPH_EXPAND a fixed schema")
             };
-            let columns = columns.clone();
-            (
-                r::TableValuedFunctionIdentity::GraphExpand(call),
+            ResolvedTvfCall {
+                identity: r::TableValuedFunctionIdentity::GraphExpand(call),
+                result_schema: columns.clone(),
                 bound,
-                columns,
-            )
+                history_bounds: None,
+            }
         } else {
             let (function, bound) =
                 self.resolve_catalog_tvf(tvf, scope, &path, implicit_relation)?;
@@ -168,31 +214,14 @@ impl Analyzer<'_> {
                     Error::catalog_failure(Some(tvf.span), invalid_tvf_sentence(&name))
                 })?;
             self.facts.reads_stored_body = true;
-            (
-                r::TableValuedFunctionIdentity::Catalog(function),
+            ResolvedTvfCall {
+                identity: r::TableValuedFunctionIdentity::Catalog(function),
                 bound,
                 result_schema,
-            )
-        };
-        let (column_list, names) = self.tvf_output_columns(&name, &result_schema);
-        Ok((
-            r::Scan::Tvf(Box::new(r::TvfScan {
-                hint_list,
-                tvf: identity,
-                signature: r::ConcreteTvfSignature {
-                    arguments: bound.concrete,
-                    result_schema,
-                },
-                function_call_signature: bound.signature,
-                argument_list: bound.arguments,
-                column_index_list: (0..column_list.len()).collect(),
-                alias: tvf.alias.as_ref().map(|alias| alias.name.name.clone()),
-                node_source: None,
                 history_bounds: None,
-                column_list,
-            })),
-            names,
-        ))
+            }
+        };
+        Ok((name, call))
     }
 
     fn resolve_catalog_tvf(
