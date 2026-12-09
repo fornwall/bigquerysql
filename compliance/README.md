@@ -109,8 +109,11 @@ Comparing resolved trees with the reference implementation needs
 command-line wrapper around GoogleSQL's parser and analyzer, on `PATH`:
 
 ```sh
-cargo test -p bigquerysql-compliance --test upstream_analyze -- --ignored
+cargo test -p bigquerysql-compliance -- --ignored
 ```
+
+`scripts/gate.sh --commit` runs these tests whenever `googlesql-frontend` is on
+`PATH`, and says so when it is not.
 
 ## Examples
 

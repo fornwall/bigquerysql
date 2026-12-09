@@ -1,7 +1,9 @@
 #!/bin/sh
 # Run the local checks: clippy, rustfmt and the Python script tests. `--commit`
 # adds what CI also checks: shellcheck, actionlint, cargo-deny, rustdoc,
-# nextest, doctests, the stack checks and the compliance run.
+# nextest, doctests, the stack checks and the compliance run, plus the
+# comparison with GoogleSQL's own resolved trees where `googlesql-frontend` is
+# on PATH.
 #
 #   scripts/gate.sh [--commit]
 set -eu
@@ -85,5 +87,15 @@ run cargo test --test stack --release
 
 run cargo run -p bigquerysql-compliance
 
+# The ignored compliance tests compare resolved trees with GoogleSQL's own
+# analyzer, so they need its binary; nothing else runs them.
+if command -v googlesql-frontend >/dev/null 2>&1; then
+    run cargo test -p bigquerysql-compliance -- --ignored
+    reference=', reference trees'
+else
+    printf '\ngate: googlesql-frontend is not on PATH: reference trees NOT compared\n' >&2
+    reference=''
+fi
+
 printf '\ngate: commit tier passed (clippy, fmt, python, shellcheck, actionlint,'
-printf ' cargo-deny, doc, nextest, doctests, stack, compliance)\n'
+printf ' cargo-deny, doc, nextest, doctests, stack, compliance%s)\n' "$reference"
