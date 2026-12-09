@@ -169,9 +169,8 @@ fn a_duplicate_aliased_query_is_refused_before_any_query_resolves() {
     // BigQuery resolves the modifier away; refusing it avoids dropping a clause silently.
     assert_divergences(&[(
         "CREATE MODEL m OPTIONS(model_type='linear_reg') AS (a AS (SELECT 1 AS x) WITH DEPTH)",
-        "unsupported: an aliased query modifier on a `CREATE MODEL` query (upstream's \
-         `ResolveCreateModelAliasedQueryList` resolves the query alone, and \
-         `ResolvedCreateModelAliasedQuery` has no field the modifier could reach)",
+        "unsupported: a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` \
+         (GoogleSQL resolves the query without it)",
         "Invalid query alias: a.",
     )]);
 }

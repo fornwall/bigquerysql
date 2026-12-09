@@ -179,9 +179,9 @@ impl Analyzer<'_> {
             let column_ref = self.resolve_expr(&item.expr, scope)?;
             let r::Expr::ColumnRef { column, .. } = &column_ref else {
                 return Err(Error::unsupported(format!(
-                    "a CREATE {} key expression that is not a column of the indexed table \
-                     (GoogleSQL resolves it into `computed_columns_list`; BigQuery's response is \
-                     not known)",
+                    "a CREATE {} key that names something other than a column of the indexed \
+                     table, such as a field of one (GoogleSQL indexes it as a computed column; \
+                     BigQuery's response is not known)",
                     kind.written()
                 )));
             };
@@ -296,8 +296,7 @@ fn reject_unmodeled_index_clause(
 ) -> Result<()> {
     if stmt.unnest.is_some() {
         return Err(Error::unsupported(format!(
-            "the UNNEST clause of CREATE {} (GoogleSQL resolves it into \
-             `unnest_expressions_list`; BigQuery's response is not known)",
+            "the UNNEST clause of CREATE {} (BigQuery's response to it is not known)",
             kind.written()
         )));
     }

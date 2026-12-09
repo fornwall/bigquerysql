@@ -245,9 +245,8 @@ fn reject_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
     for aliased in stmt.queries.iter().flat_map(|list| list.queries.iter()) {
         if aliased.modifiers.is_some() {
             return Err(Error::unsupported(
-                "an aliased query modifier on a `CREATE MODEL` query (upstream's \
-                 `ResolveCreateModelAliasedQueryList` resolves the query alone, and \
-                 `ResolvedCreateModelAliasedQuery` has no field the modifier could reach)",
+                "a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` \
+                 (GoogleSQL resolves the query without it)",
             ));
         }
     }

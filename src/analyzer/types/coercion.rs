@@ -1,6 +1,6 @@
 use super::cast::explicit_cast_allowed;
 use super::conversion::{
-    add_cast_or_convert_literal, coerce_null, unported_float32_literal_coercion,
+    add_cast_or_convert_literal, coerce_null, unsupported_float32_literal_coercion,
 };
 use super::literal::{is_untyped_argument, is_untyped_empty_array};
 use super::supertype::{Arg, Fields, Operand, supertypes};
@@ -167,7 +167,7 @@ fn operand_implicitly_coerces_to<'a>(
         return Ok(true);
     }
     if operand.literal && *target == Type::Float32 && is_float_literal_coercion(from, target) {
-        return Err(unported_float32_literal_coercion());
+        return Err(unsupported_float32_literal_coercion());
     }
     if coerces_by_value(operand, target) {
         return Ok(true);

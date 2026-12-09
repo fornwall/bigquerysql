@@ -147,7 +147,7 @@ pub(in crate::analyzer) fn add_cast_or_convert_literal(
                 decimal_of_written_float(&e, *v, *float_literal_id, target, env)?
             }
             _ if !has_explicit_type && is_float_literal_coercion(e.ty(), target) => {
-                return Err(unported_float32_literal_coercion());
+                return Err(unsupported_float32_literal_coercion());
             }
             _ => {
                 if !coerces_implicitly(e.ty(), target) {
@@ -256,9 +256,9 @@ fn cast_failure_with_trailer(
             format!("Could not cast literal {image} to type {target}{trailer}"),
         ),
         None => Error::unsupported(format!(
-            "the literal {image} does not fit {target} (upstream's `Could not cast literal \
-             {image} to type {target}{trailer}` is positioned at the literal, and this coercion \
-             was reached from a site that threads no span)"
+            "the literal {image} does not fit {target} where the error has no position \
+             (GoogleSQL reports `Could not cast literal {image} to type {target}{trailer}` at \
+             the literal)"
         )),
     }
 }
@@ -282,10 +282,10 @@ fn enum_literal_coercion_failure(
     cast_failure_with_trailer(at, &format!("{name:?}"), target, trailer)
 }
 
-pub(in crate::analyzer) fn unported_float32_literal_coercion() -> Error {
+pub(in crate::analyzer) fn unsupported_float32_literal_coercion() -> Error {
     Error::unsupported(
-        "coercing a FLOAT64 literal to FLOAT32 (no FLOAT32 value model; the type is not \
-         BigQuery's and is only reachable through a catalog column)",
+        "coercing a FLOAT64 literal to FLOAT32 (FLOAT32 is not a BigQuery type; only a catalog \
+         column can have it)",
     )
 }
 

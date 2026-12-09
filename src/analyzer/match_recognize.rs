@@ -465,7 +465,7 @@ impl Analyzer<'_> {
         if modifiers.is_some() || hint.is_some() || chained_base.is_some() {
             return Err(Error::unsupported(format!(
                 "`IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on \
-                 {}, which upstream resolves as the ordinary scalar function it is",
+                 {}, which GoogleSQL resolves as the ordinary scalar function it is",
                 simple.to_upper()
             )));
         }

@@ -2934,7 +2934,7 @@ unsupported option zz_not_an_option
 ERROR: Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() [at 1:37]
 
 == analyze::data_movement::load_data_partition_clauses_are_unsupported :: LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris=['gs://b/x.csv'])
-the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it as it accepts the statement without the clause, and GoogleSQL resolves its filter into `partition_filter` over the destination's own columns, a scope not confirmed against BigQuery)
+the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it, but whether its filter may name only the destination's columns, as in GoogleSQL, is not known)
 
 == analyze::data_movement::load_data_partition_clauses_are_unsupported :: LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv']) WITH PARTITION COLUMNS (p INT64)
 the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)

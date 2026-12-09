@@ -743,11 +743,9 @@ fn match_relation_schema(
         *wanted.collation() != Collation::Unspecified
             || *wanted.type_parameter_tree() != TypeParameterTree::default()
     }) {
-        return Err(SignatureMismatch::Unported(
-            "a table-valued function whose required relation schema declares a collation or a \
-             type parameter on a column: upstream's CoerceOrRearrangeTVFRelationArgColumns casts \
-             each provided column with those type modifiers applied, where the projection built \
-             here casts to the required type alone and would drop them",
+        return Err(SignatureMismatch::Unsupported(
+            "a table argument to a table-valued function whose declared schema gives a column a \
+             collation or type parameters",
         ));
     }
     let provided_is_value_table = provided.len() == 1 && provided[0].is_value_table_column;

@@ -171,8 +171,8 @@ fn a_float64_literal_to_a_catalog_float32_is_unsupported() {
         "floats",
         vec![Column::new("f", Type::Float32)],
     ));
-    let refusal = "unsupported: coercing a FLOAT64 literal to FLOAT32 (no FLOAT32 value model; \
-                   the type is not BigQuery's and is only reachable through a catalog column)";
+    let refusal = "unsupported: coercing a FLOAT64 literal to FLOAT32 (FLOAT32 is not a \
+                   BigQuery type; only a catalog column can have it)";
     assert_outcomes_against(
         &catalog,
         &[

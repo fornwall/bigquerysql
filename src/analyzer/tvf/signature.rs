@@ -6,7 +6,7 @@ pub(super) enum SignatureMismatch {
     Signature(String),
     Argument { index: usize, reason: String },
     BadArgument { index: usize, message: String },
-    Unported(&'static str),
+    Unsupported(&'static str),
 }
 
 pub(super) fn wrong_argument_kind(
@@ -274,7 +274,7 @@ pub(super) fn tvf_signature_error(
         );
     };
     let reason = match mismatch {
-        SignatureMismatch::Unported(reason) => return Error::unsupported(*reason),
+        SignatureMismatch::Unsupported(feature) => return Error::unsupported(*feature),
         SignatureMismatch::BadArgument { index, message } => {
             return Error::no_matching_signature(
                 resolutions[*index].span.or(Some(tvf.span)),

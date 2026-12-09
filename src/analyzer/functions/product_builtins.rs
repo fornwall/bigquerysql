@@ -403,7 +403,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
     fn convert(schema: &ast::ColumnSchema, depth: usize, span: Span) -> Result<Type> {
         if depth > 64 {
             return Err(Error::unsupported(
-                "AI output_schema nesting exceeds the frontend resource budget",
+                "an AI function output_schema nested more than 64 levels deep",
             ));
         }
         if schema.parameters.is_some()

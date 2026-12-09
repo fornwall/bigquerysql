@@ -1191,9 +1191,8 @@ pub(in crate::analyzer) fn attach_call_hints(
         | r::Expr::ArrayAggregate(_)
         | r::Expr::GraphGetElementProperty(_) => {
             return Err(Error::unsupported(
-                "a hint on a call that bigquerysql resolves to something other than a function \
-                 call (GoogleSQL attaches a call hint to ResolvedFunctionCallBase, which this \
-                 resolved expression is not)",
+                "a hint on a call that resolves to something other than a function call, such \
+                 as a CAST (GoogleSQL attaches a hint to function calls only)",
             ));
         }
     };

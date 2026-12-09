@@ -333,9 +333,8 @@ fn slot_signature<'s>(
             && kinds.any(|kind| kind != first)
         {
             return Err(Error::unsupported(
-                "a TVF whose overloads disagree on what kind of thing an argument position \
-                 takes, which upstream settles by re-resolving the arguments once per \
-                 candidate signature",
+                "a table-valued function whose signatures disagree on whether an argument \
+                 is a table, a model, a connection, a descriptor or a scalar",
             ));
         }
     }

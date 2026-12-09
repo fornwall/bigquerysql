@@ -1121,7 +1121,7 @@ fn overloads_disagreeing_on_a_slots_kind_are_unsupported() {
         "SELECT out FROM tvf_overload_int64_or_relation_arg(TABLE KeyValue)",
     );
     assert!(
-        error.kind() == ErrorKind::Unsupported && error.message().contains("overloads disagree"),
+        error.kind() == ErrorKind::Unsupported && error.message().contains("signatures disagree"),
         "{error:?}"
     );
 }

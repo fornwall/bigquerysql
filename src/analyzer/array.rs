@@ -154,8 +154,7 @@ impl Analyzer<'_> {
         };
         if matches!(*element_type, Type::Array(_)) {
             return Err(Error::unsupported(
-                "UNNEST of a nested array (upstream wraps the argument in a ResolvedFlatten \
-                 carrying an unwrap depth, which is not modelled)",
+                "UNNEST of an array whose elements are arrays",
             ));
         }
 

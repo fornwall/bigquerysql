@@ -228,9 +228,8 @@ impl Analyzer<'_> {
     ) -> Result<r::AlterAction> {
         let Some(table) = alter.table_or_none()?.cloned() else {
             return Err(Error::unsupported(
-                "`ALTER TABLE IF EXISTS <missing table> ALTER COLUMN ... SET DATA TYPE` (upstream \
-                 leaves `updated_type` null where the table is absent, and a typeless action is \
-                 not modelled)",
+                "`ALTER COLUMN ... SET DATA TYPE` in `ALTER TABLE IF EXISTS` on a table that does \
+                 not exist",
             ));
         };
         let existing = column_named(&table, &action.name.name);

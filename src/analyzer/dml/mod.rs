@@ -53,10 +53,10 @@ fn verify_update_target_is_writable(target: &r::Expr, at: Span) -> Result<()> {
                 constant.name()
             ),
         )),
+        // GoogleSQL fails an internal check on any other target; no target path is known to
+        // resolve to one.
         _ => Err(Error::unsupported(
-            "`UPDATE ... SET` on a target upstream's VerifyUpdateTargetIsWritable has no arm \
-             for — it RET_CHECKs there, so every shape a DML target's path expression is \
-             known to resolve to is answered above",
+            "`UPDATE ... SET` on a target that is not a column or a field of one",
         )),
     }
 }
