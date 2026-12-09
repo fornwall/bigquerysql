@@ -25,10 +25,10 @@ be rejected, and valid GoogleSQL the crate cannot yet analyze must fail with
 | --- | --- |
 | `src/lexer/`, `src/parser/` | Tokens and the recursive-descent parser, following GoogleSQL's grammar and syntax errors |
 | `src/ast/` | The syntax tree the parser builds |
-| `src/analyzer/` | Name resolution, type checking and coercion, producing the resolved tree |
+| `src/analyzer/` | Name resolution, type checking and coercion, producing the resolved tree; `functions/builtins.rs` is the builtin function registry |
 | `src/resolved/` | The resolved tree, its traversal, `debug_string` rendering and invariant checks |
 | `src/types/` | The type system: types, type parameters, collations |
-| `src/function.rs` | The builtin function registry: identity, signatures and rendering |
+| `src/function.rs` | How the resolved tree names a called function, and the trait for user-defined functions |
 | `src/product/` | BigQuery's own rules on top of GoogleSQL, and the checks that run after resolution (`post_resolver/`) |
 | `src/catalog.rs`, `src/catalog/` | The `Catalog` trait, the object traits and `SimpleCatalog` |
 | `src/service.rs`, `src/script.rs` | Rules BigQuery applies around analysis when it runs requests and scripts |
