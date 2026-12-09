@@ -113,6 +113,7 @@ fn resolved(sql: &str) -> String {
     analyzed(sql).debug_string()
 }
 
+/// The debug string of the tree `sql` resolves to with `options`.
 #[track_caller]
 fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
     let stmt = analyze_with(sql, &catalog(), options)
@@ -122,12 +123,14 @@ fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
     stmt.debug_string()
 }
 
-/// Analyzes `sql` through the service's request entry point, which adds the request checks.
+/// Analyzes `sql` through `bigquerysql::service::analyze_request`, which adds the checks BigQuery
+/// applies to a whole request.
 fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
     let parsed = parse(sql)?;
     bigquerysql::service::analyze_request(&parsed, sql, catalog, &AnalyzeOptions::default())
 }
 
+/// Checks that the tree each `(sql, fragment)` row resolves to contains `fragment`.
 #[track_caller]
 fn assert_trees_contain(cases: &[(&str, &str)]) {
     for (sql, fragment) in cases {
@@ -136,6 +139,7 @@ fn assert_trees_contain(cases: &[(&str, &str)]) {
     }
 }
 
+/// Checks that each statement analyzes into a well-formed tree.
 #[track_caller]
 fn assert_resolves<S: AsRef<str>>(sqls: &[S]) {
     for sql in sqls {
@@ -173,6 +177,7 @@ fn assert_product_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
     }
 }
 
+/// Checks that each statement is valid GoogleSQL this crate does not support yet.
 #[track_caller]
 fn assert_unsupported(sqls: &[&str]) {
     for sql in sqls {
