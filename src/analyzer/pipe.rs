@@ -8,6 +8,7 @@ use super::{
 };
 use crate::analysis::DeprecationKind;
 use crate::ascii::CaseInsensitiveName;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
@@ -664,7 +665,7 @@ fn reject_ambiguous_pipe_column(scope: &Scope, name: &str, at: Span, operator: &
         .columns
         .entries()
         .iter()
-        .filter(|entry| entry.name.eq_ignore_ascii_case(name));
+        .filter(|entry| entry.name.eq_ignore_case(name));
     let (Some(_), Some(second)) = (matches.next(), matches.next()) else {
         return Ok(());
     };
@@ -740,11 +741,7 @@ fn pipe_target_kind(scope: &Scope, name: &str) -> Option<PipeTargetKind> {
 }
 
 fn without_shadowed_names(scope: Scope, names: &[&str], columns: Vec<NamedColumn>) -> Scope {
-    let shadowed = |candidate: &str| {
-        names
-            .iter()
-            .any(|name| candidate.eq_ignore_ascii_case(name))
-    };
+    let shadowed = |candidate: &str| names.iter().any(|name| candidate.eq_ignore_case(name));
     let range_vars = scope
         .range_vars
         .iter()

@@ -2,6 +2,7 @@ use crate::analyzer::expr::WrittenArguments;
 use crate::analyzer::expr::call::WrittenCall;
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{BuiltinFunction, SpecialArgumentFamily as Family};
@@ -25,7 +26,7 @@ fn special_argument(family: Family, index: usize) -> Option<Special> {
 }
 
 pub(super) fn is_count_star(name: &str, args: WrittenArguments<'_>) -> bool {
-    name.eq_ignore_ascii_case("count")
+    name.eq_ignore_case("count")
         && args.len() == 1
         && matches!(args.first(), Some(ast::Expr::Star { .. }))
 }
@@ -62,7 +63,7 @@ pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
     }
     let applies = match &name.names[..] {
         [_] => true,
-        [prefix, _] => prefix.name.eq_ignore_ascii_case(functions::SAFE_PREFIX),
+        [prefix, _] => prefix.name.eq_ignore_case(functions::SAFE_PREFIX),
         _ => false,
     };
     if !applies {

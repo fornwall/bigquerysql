@@ -9,6 +9,7 @@ use crate::analyzer::query::QueryRole;
 use crate::analyzer::types::implicitly_coerces_to;
 use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryName};
 use crate::analyzer::{Analyzer, NamedColumn, functions};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -464,7 +465,7 @@ fn validate_recursive_term(
                     .expect("every RecursiveRefScan has analyzer source information");
                 if !info
                     .recursive_query_name
-                    .eq_ignore_ascii_case(recursive_query_name)
+                    .eq_ignore_case(recursive_query_name)
                 {
                     return Err(Error::invalid_clause(
                         Some(info.span),

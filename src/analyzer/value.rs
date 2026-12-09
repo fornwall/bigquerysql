@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::encoding::temporal::{
     self, NANOS_PER_DAY, PICOS_PER_SECOND, TIMESTAMP_PICOS, civil_nanos_epoch_day, civil_seconds,
     nanos_of_day, normalized_zone_offset, render_civil_picos, render_date, render_datetime,
@@ -313,9 +314,9 @@ fn fold_value(value: &r::Value, from: &Type, to: &Type, env: FoldEnv<'_>) -> Fol
             To(r::Value::Int64(rounded as i64))
         }
         (r::Value::String(s), Type::Bool) => {
-            if s.eq_ignore_ascii_case("true") {
+            if s.eq_ignore_case("true") {
                 To(r::Value::Bool(true))
-            } else if s.eq_ignore_ascii_case("false") {
+            } else if s.eq_ignore_case("false") {
                 To(r::Value::Bool(false))
             } else {
                 Failed

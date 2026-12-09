@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 /// A table-valued function BigQuery provides, such as `VECTOR_SEARCH`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinTableValuedFunction {
@@ -46,6 +47,6 @@ impl BuiltinTableValuedFunction {
         Self::ALL
             .iter()
             .copied()
-            .find(|function| name.eq_ignore_ascii_case(function.name()))
+            .find(|function| name.eq_ignore_case(function.name()))
     }
 }

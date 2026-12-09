@@ -3,6 +3,7 @@ use super::{
     table_prefetch,
 };
 use crate::analysis::Analysis;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::catalog::Catalog;
@@ -87,7 +88,7 @@ fn analyze_request_in_service_order(
         };
         let options: Vec<_> = options
             .iter_mut()
-            .filter(|option| option.name.eq_ignore_ascii_case("kms_key_name"))
+            .filter(|option| option.name.eq_ignore_case("kms_key_name"))
             .collect();
         if options.len() != keys.len() {
             return Err(Error::catalog_failure(

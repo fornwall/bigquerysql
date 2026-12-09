@@ -13,7 +13,7 @@ pub(super) fn evaluate_options(
         crate::product::materialized_view_sources::read_resolved(query, catalog)?;
     }
     for option in &mut view.base.option_list {
-        if option.name.eq_ignore_ascii_case("kms_key_name") {
+        if option.name.eq_ignore_case("kms_key_name") {
             continue;
         }
         let value = crate::catalog::evaluated_request_option(catalog, option)?;
@@ -405,7 +405,7 @@ fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColu
                     argument
                         .name
                         .as_ref()
-                        .is_some_and(|argument| argument.eq_ignore_ascii_case(name))
+                        .is_some_and(|argument| argument.eq_ignore_case(name))
                 })?;
                 expr = args.get(index)?;
                 scope = parent;

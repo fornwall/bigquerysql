@@ -1,4 +1,5 @@
 use super::ExprEntry;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -211,7 +212,7 @@ impl Parser<'_> {
         let is_update_call = match &expr {
             Expr::FunctionCall { name, .. } => matches!(
                 name.names.as_slice(),
-                [only] if only.name.eq_ignore_ascii_case("update")
+                [only] if only.name.eq_ignore_case("update")
                     && !self.text(only.span).starts_with('`')
             ),
             _ => false,

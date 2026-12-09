@@ -1,6 +1,7 @@
 use super::AlterObjectActions;
 use super::gates::column_not_found;
 use crate::analyzer::{Analyzer, column_default, types};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::ddl_option::OptionSite;
@@ -82,7 +83,7 @@ impl Analyzer<'_> {
             && table
                 .columns()
                 .iter()
-                .any(|c| c.name.eq_ignore_ascii_case(&name.name))
+                .any(|c| c.name.eq_ignore_case(&name.name))
         {
             return Err(Error::duplicate_name(
                 Some(name.span),
@@ -111,7 +112,7 @@ impl Analyzer<'_> {
                 table
                     .columns()
                     .iter()
-                    .any(|c| c.name.eq_ignore_ascii_case(&name.name))
+                    .any(|c| c.name.eq_ignore_case(&name.name))
             });
         if !kept_as_it_stands {
             self.note_rejected_altered_field_name(reserved_column_name_rejection(
@@ -209,7 +210,7 @@ impl Analyzer<'_> {
             table
                 .columns()
                 .iter()
-                .find(|c| c.name.eq_ignore_ascii_case(&action.name.name))
+                .find(|c| c.name.eq_ignore_case(&action.name.name))
                 .map(|c| c.ty.clone())
         });
         let scope = column_default::scope_rejecting_every_column(
@@ -245,7 +246,7 @@ impl Analyzer<'_> {
         let existing = table
             .columns()
             .iter()
-            .find(|c| c.name.eq_ignore_ascii_case(&action.name.name));
+            .find(|c| c.name.eq_ignore_case(&action.name.name));
         alter.reject_missing_or_pseudo_column_named(
             &action.name,
             action.is_if_exists,
@@ -337,7 +338,7 @@ fn preserve_struct_field_spelling(existing: &Type, updated: &mut Type) {
                     .name
                     .as_deref()
                     .unwrap_or("")
-                    .eq_ignore_ascii_case(updated.name.as_deref().unwrap_or(""))
+                    .eq_ignore_case(updated.name.as_deref().unwrap_or(""))
                 {
                     updated.name.clone_from(&existing.name);
                     preserve_struct_field_spelling(&existing.ty, &mut updated.ty);
@@ -408,7 +409,7 @@ impl<'a> AlterObjectActions<'a> {
                 && table
                     .columns()
                     .iter()
-                    .any(|c| c.name.eq_ignore_ascii_case(&new_name.name))
+                    .any(|c| c.name.eq_ignore_case(&new_name.name))
             {
                 return Err(Error::duplicate_name(
                     Some(new_name.span),
@@ -455,7 +456,7 @@ impl<'a> AlterObjectActions<'a> {
     fn renamed_to(&self, name: &str) -> Option<usize> {
         self.columns_renamed_from
             .iter()
-            .position(|(new_name, _)| new_name.eq_ignore_ascii_case(name))
+            .position(|(new_name, _)| new_name.eq_ignore_case(name))
     }
 }
 

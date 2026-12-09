@@ -4,6 +4,7 @@ use super::coercion::{
 };
 use super::literal::{is_literal, is_untyped_argument, is_untyped_empty_array};
 use super::properties::ungroupable_description;
+use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, TypeIdentity};
@@ -482,10 +483,7 @@ fn common_graph_element_supertype(
     }
     let mut tables = a.element_table_names().to_vec();
     for table in b.element_table_names() {
-        if !tables
-            .iter()
-            .any(|existing| existing.eq_ignore_ascii_case(table))
-        {
+        if !tables.iter().any(|existing| existing.eq_ignore_case(table)) {
             tables.push(table.clone());
         }
     }

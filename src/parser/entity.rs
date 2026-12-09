@@ -1,4 +1,5 @@
 use super::Parser;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{id, kw};
@@ -73,7 +74,7 @@ impl Parser<'_> {
         let options = self.parse_optional_options_list()?;
         let as_kw = self.eat_keyword_span(kw!("as"));
         let body = self.parse_if(as_kw.is_some(), Self::parse_generic_entity_body)?;
-        let is_a_data_policy = entity_type.name.eq_ignore_ascii_case("data_policy");
+        let is_a_data_policy = entity_type.name.eq_ignore_case("data_policy");
         let with_condition = self.parse_if(
             is_a_data_policy
                 && self.at_keyword(kw!("with"))
@@ -114,7 +115,7 @@ impl Parser<'_> {
     pub(super) fn parse_alter_entity_tail(&mut self, start: Span) -> Result<Statement> {
         let entity_type = self.parse_generic_entity_type()?;
         let is_if_exists = self.parse_if_exists()?;
-        let (name, actions) = if entity_type.name.eq_ignore_ascii_case("data_policy") {
+        let (name, actions) = if entity_type.name.eq_ignore_case("data_policy") {
             let name = self.parse_path_expression()?;
             if !self.at_keyword(kw!("set")) {
                 return Err(self.expected_dot_or(Expectation::Keyword("set")));

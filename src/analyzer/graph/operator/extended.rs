@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -309,7 +310,7 @@ fn align_graph_set_branches(
                         branch
                             .names
                             .iter()
-                            .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
+                            .find(|candidate| candidate.name.eq_ignore_case(name))
                             .cloned()
                     })
                     .collect::<Option<Vec<NamedColumn>>>()

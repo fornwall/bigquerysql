@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -205,7 +206,7 @@ pub(in crate::parser) fn typed_literal_kind(name: &str) -> Option<TypedLiteralKi
     ];
     PREFIXES
         .iter()
-        .find(|(prefix, _)| name.eq_ignore_ascii_case(prefix))
+        .find(|(prefix, _)| name.eq_ignore_case(prefix))
         .map(|&(_, kind)| kind)
 }
 

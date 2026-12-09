@@ -542,12 +542,12 @@ impl ListSite<'_> {
             return Some(failed_to_set(option));
         }
         if let ListSite::Function(language) = self
-            && option.eq_ignore_ascii_case("library")
+            && option.eq_ignore_case("library")
         {
-            if language.eq_ignore_ascii_case("js") {
+            if language.eq_ignore_case("js") {
                 return Some(failed_to_set(option));
             }
-            if !language.eq_ignore_ascii_case("SQL") {
+            if !language.eq_ignore_case("SQL") {
                 return None;
             }
         }

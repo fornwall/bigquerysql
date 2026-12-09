@@ -1,5 +1,6 @@
 use crate::analyzer::{Analyzer, NamedColumn, Scope, join::operand_scope, wrap_in_with};
 use crate::ascii;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
 use crate::error::{AnalysisKind, Error, Result};
@@ -246,7 +247,7 @@ impl Analyzer<'_> {
                     .subqueries
                     .last_mut()
                     .expect("recursive resolution leaves its entry registered");
-                debug_assert!(active.name.written.eq_ignore_ascii_case(&entry.name.name));
+                debug_assert!(active.name.written.eq_ignore_case(&entry.name.name));
                 active.column_list.clone_from(&column_list);
                 active.namelist.clone_from(&namelist);
                 active.recursive = false;
@@ -587,10 +588,10 @@ fn entry_references(query: &ast::Query, entries: &[&ast::AliasedQuery]) -> Vec<u
             && let [name] = path.names.as_slice()
             && !shadowed
                 .iter()
-                .any(|active| active.eq_ignore_ascii_case(&name.name))
+                .any(|active| active.eq_ignore_case(&name.name))
             && let Some(index) = entries
                 .iter()
-                .position(|entry| entry.name.name.eq_ignore_ascii_case(&name.name))
+                .position(|entry| entry.name.name.eq_ignore_case(&name.name))
         {
             found[index] = true;
         }
@@ -613,11 +614,8 @@ pub(super) fn references_table_path(query: &ast::Query, target: &[String]) -> bo
             return false;
         };
         ascii::same_names(target, super::name_parts(path))
-            && !shadowable.is_some_and(|single| {
-                shadowed
-                    .iter()
-                    .any(|name| name.eq_ignore_ascii_case(single))
-            })
+            && !shadowable
+                .is_some_and(|single| shadowed.iter().any(|name| name.eq_ignore_case(single)))
     })
 }
 

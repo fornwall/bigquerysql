@@ -1,5 +1,6 @@
 use super::{create_modifiers, create_statement_options, identifier_vector};
 use crate::analyzer::{Analyzer, ExprContext, Scope, WrittenStatement, join};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::{NameSet, same_names};
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -303,7 +304,7 @@ impl Analyzer<'_> {
                 };
                 if label_declarations
                     .iter()
-                    .any(|held| held.name.eq_ignore_ascii_case(&declaration.name))
+                    .any(|held| held.name.eq_ignore_case(&declaration.name))
                 {
                     return Err(Error::duplicate_name(
                         Some(item.span),
@@ -365,15 +366,25 @@ impl Analyzer<'_> {
                     }
                 }
                 let context = GraphMeasureContext {
-                    properties: resolved.iter().map(|(definition, _)| {
-                        let name = &definition.property_declaration_name;
-                        let same_name_column = matches!(&definition.expr,
-                            r::Expr::ColumnRef { column, .. } if column.name.eq_ignore_ascii_case(name));
-                        MeasureScalarProperty { name: name.clone(), ty: definition.expr.ty().clone(), same_name_column }
-                    }).collect(),
-                    measure_names: list.properties.iter()
+                    properties: resolved
+                        .iter()
+                        .map(|(definition, _)| {
+                            let name = &definition.property_declaration_name;
+                            let same_name_column = matches!(&definition.expr,
+                            r::Expr::ColumnRef { column, .. } if column.name.eq_ignore_case(name));
+                            MeasureScalarProperty {
+                                name: name.clone(),
+                                ty: definition.expr.ty().clone(),
+                                same_name_column,
+                            }
+                        })
+                        .collect(),
+                    measure_names: list
+                        .properties
+                        .iter()
                         .filter(|property| is_measure_property(&property.expr))
-                        .map(property_name).collect::<Result<_>>()?,
+                        .map(property_name)
+                        .collect::<Result<_>>()?,
                     aggregate_depth: 0,
                 };
                 let saved = self.graph_measure.replace(context);
@@ -441,7 +452,7 @@ fn resolve_all_columns_properties(
             if !input_scan
                 .column_list
                 .iter()
-                .any(|column| column.name.eq_ignore_ascii_case(&name.name))
+                .any(|column| column.name.eq_ignore_case(&name.name))
             {
                 return Err(Error::name_not_found(
                     Some(name.span),
@@ -451,10 +462,7 @@ fn resolve_all_columns_properties(
                     ),
                 ));
             }
-            if excluded
-                .iter()
-                .any(|held| held.eq_ignore_ascii_case(&name.name))
-            {
+            if excluded.iter().any(|held| held.eq_ignore_case(&name.name)) {
                 return Err(Error::duplicate_name(
                     Some(name.span),
                     format!(
@@ -472,7 +480,7 @@ fn resolve_all_columns_properties(
         .filter(|column| {
             !excluded
                 .iter()
-                .any(|name| name.eq_ignore_ascii_case(&column.name))
+                .any(|name| name.eq_ignore_case(&column.name))
         })
         .map(|column| r::GraphPropertyDefinition {
             is_measure: false,
@@ -502,7 +510,7 @@ fn resolve_node_table_reference(
     )?;
     let node_table = known_node_tables
         .iter()
-        .find(|held| held.alias.eq_ignore_ascii_case(&reference.table.name))
+        .find(|held| held.alias.eq_ignore_case(&reference.table.name))
         .ok_or_else(|| {
             Error::name_not_found(
                 Some(reference.table.span),
@@ -601,7 +609,7 @@ fn is_measure_property(expr: &ast::Expr) -> bool {
     let [only] = &name.names[..] else {
         return false;
     };
-    only.name.eq_ignore_ascii_case("MEASURE") && args.len() == 1
+    only.name.eq_ignore_case("MEASURE") && args.len() == 1
 }
 
 fn column_refs(scan: &r::TableScan, offsets: &[usize]) -> Vec<r::Expr> {
@@ -620,7 +628,7 @@ fn resolve_named_column_offsets(
     for name in &columns.names {
         let offset = available
             .iter()
-            .position(|column| column.name.eq_ignore_ascii_case(&name.name))
+            .position(|column| column.name.eq_ignore_case(&name.name))
             .ok_or_else(|| {
                 Error::name_not_found(
                     Some(name.span),
@@ -748,7 +756,7 @@ fn merge_property_definition(
 ) -> Result<()> {
     match definitions.iter().find(|held| {
         held.property_declaration_name
-            .eq_ignore_ascii_case(&definition.property_declaration_name)
+            .eq_ignore_case(&definition.property_declaration_name)
     }) {
         Some(held)
             if held.is_measure == definition.is_measure
@@ -780,7 +788,7 @@ fn dedupe_property_declarations(
         let current = &declaration.resolved;
         match kept
             .iter()
-            .find(|held| held.resolved.name.eq_ignore_ascii_case(&current.name))
+            .find(|held| held.resolved.name.eq_ignore_case(&current.name))
         {
             Some(held) if declaration.is_measure || held.is_measure => {
                 return Err(Error::invalid_clause_argument(
@@ -820,7 +828,7 @@ fn dedupe_labels(labels: Vec<(r::GraphElementLabel, Span)>) -> Result<Vec<r::Gra
     for (label, span) in labels {
         let Some(held) = kept
             .iter()
-            .find(|held| held.name.eq_ignore_ascii_case(&label.name))
+            .find(|held| held.name.eq_ignore_case(&label.name))
         else {
             kept.push(label);
             continue;

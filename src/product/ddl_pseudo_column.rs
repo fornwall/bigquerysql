@@ -1,4 +1,5 @@
 use crate::Column;
+use crate::ascii::EqIgnoreCase as _;
 use crate::types::Type;
 
 /// A pseudo-column of an ingestion-time partitioned table, which DDL such as
@@ -38,7 +39,7 @@ impl DdlPseudoColumn {
     pub fn named(name: &str) -> Option<DdlPseudoColumn> {
         DdlPseudoColumn::ALL
             .into_iter()
-            .find(|column| name.eq_ignore_ascii_case(column.name()))
+            .find(|column| name.eq_ignore_case(column.name()))
     }
 }
 
@@ -46,7 +47,7 @@ pub(crate) fn write_is_rejected_after_resolution(column: &Column) -> bool {
     let partition_date = DdlPseudoColumn::PartitionDate;
     column.is_pseudo_column()
         && !column.is_writable_column()
-        && column.name().eq_ignore_ascii_case(partition_date.name())
+        && column.name().eq_ignore_case(partition_date.name())
         && *column.ty() == partition_date.ty()
 }
 

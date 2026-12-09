@@ -1,6 +1,7 @@
 use super::expr::name::implicit_field_name;
 use super::scope::{NameList, RangeVariable};
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -126,7 +127,7 @@ impl ColumnRange {
         match (self, other) {
             (ColumnRange::AllInputRows, ColumnRange::AllInputRows) => true,
             (ColumnRange::PatternVariable(held), ColumnRange::PatternVariable(name)) => {
-                held.eq_ignore_ascii_case(name)
+                held.eq_ignore_case(name)
             }
             _ => false,
         }
@@ -160,7 +161,7 @@ impl SpecialCall {
             ("classifier", SpecialCall::Classifier),
         ]
         .into_iter()
-        .find_map(|(spelling, call)| name.eq_ignore_ascii_case(spelling).then_some(call))
+        .find_map(|(spelling, call)| name.eq_ignore_case(spelling).then_some(call))
     }
 
     fn is_navigation(self) -> bool {
@@ -401,7 +402,7 @@ impl Analyzer<'_> {
         };
         let (safe, simple) = match &name.names[..] {
             [simple] => (false, simple.name.as_str()),
-            [qualifier, simple] if qualifier.name.eq_ignore_ascii_case("safe") => {
+            [qualifier, simple] if qualifier.name.eq_ignore_case("safe") => {
                 (true, simple.name.as_str())
             }
             _ => return Ok(None),
@@ -666,7 +667,7 @@ impl Analyzer<'_> {
         let mut seen = false;
         for (entry, option) in list.entries.iter().zip(&options) {
             let at = Some(entry.name.span);
-            if !option.name.eq_ignore_ascii_case("use_longest_match") {
+            if !option.name.eq_ignore_case("use_longest_match") {
                 return Err(Error::invalid_clause_argument(
                     at,
                     format!("Unrecognized MATCH_RECOGNIZE option `{}`", option.name),
@@ -750,11 +751,7 @@ impl Analyzer<'_> {
         } else {
             super::wrap_in_project(input, computed)
         };
-        let overridden = |candidate: &str| {
-            names
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(candidate))
-        };
+        let overridden = |candidate: &str| names.iter().any(|name| name.eq_ignore_case(candidate));
         let excluded: Vec<String> = names.iter().map(ToString::to_string).collect();
         let overriding = names
             .iter()

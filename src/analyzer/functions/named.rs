@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 
 use crate::analyzer::expr::WrittenArguments;
@@ -178,7 +179,7 @@ fn bind_to<'a>(
         let by_name = declared.and_then(|declared| {
             written
                 .iter()
-                .position(|entry| entry.is_some_and(|e| e.name.eq_ignore_ascii_case(declared)))
+                .position(|entry| entry.is_some_and(|e| e.name.eq_ignore_case(declared)))
         });
         if first_named.is_none_or(|first| positional < first)
             && (positional < written.len() || declared.is_none())
@@ -274,7 +275,7 @@ fn undeclared_name<'a>(
         !params.iter().any(|param| {
             param
                 .named_argument_name()
-                .is_some_and(|declared| declared.eq_ignore_ascii_case(name))
+                .is_some_and(|declared| declared.eq_ignore_case(name))
         })
     })
 }
@@ -400,7 +401,7 @@ pub(in crate::analyzer) fn duplicates_positional_argument(declared: &str, slot: 
 
 fn full_name(builtin: BuiltinFunction) -> String {
     let namespace = match builtin.sql().name.and_then(|name| name.split_once(':')) {
-        Some((namespace, _)) if namespace.eq_ignore_ascii_case("bigquerygooglesql") => {
+        Some((namespace, _)) if namespace.eq_ignore_case("bigquerygooglesql") => {
             "BigQueryGoogleSQL"
         }
         _ => "GoogleSQL",
@@ -572,9 +573,9 @@ pub(in crate::analyzer) fn slot_of_declared_name(
     slot_names: &[Option<&str>],
     written: &str,
 ) -> Option<usize> {
-    slot_names.iter().position(|declared| {
-        declared.is_some_and(|declared| declared.eq_ignore_ascii_case(written))
-    })
+    slot_names
+        .iter()
+        .position(|declared| declared.is_some_and(|declared| declared.eq_ignore_case(written)))
 }
 
 pub(in crate::analyzer) fn declared_tvf_slot(
@@ -585,7 +586,7 @@ pub(in crate::analyzer) fn declared_tvf_slot(
         argument
             .name
             .as_deref()
-            .is_some_and(|declared| declared.eq_ignore_ascii_case(written))
+            .is_some_and(|declared| declared.eq_ignore_case(written))
     })
 }
 

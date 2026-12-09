@@ -3,6 +3,7 @@ use super::{
     Analyzer, ExprContext, LimitOperandClause, NamedColumn, Scope, TableNames, WrittenStatement,
     join, prune, types,
 };
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -810,7 +811,7 @@ fn insert_columns(
             .columns
             .iter()
             .chain(&names.pseudo_columns)
-            .filter(|nc| nc.name.eq_ignore_ascii_case(name))
+            .filter(|nc| nc.name.eq_ignore_case(name))
             .nth(1)
             .is_some()
     };
@@ -838,7 +839,7 @@ fn insert_columns(
             .columns
             .iter()
             .chain(&names.pseudo_columns)
-            .filter(|nc| nc.name.eq_ignore_ascii_case(&name.name));
+            .filter(|nc| nc.name.eq_ignore_case(&name.name));
         match (hits.next(), hits.next()) {
             (Some(_), Some(_)) => return Err(ambiguous_column(&name.name, name.span)),
             (Some(nc), None) => {
@@ -886,7 +887,7 @@ fn resolve_merge_insert_columns(
             .columns
             .iter()
             .chain(target_scope.pseudo_columns.iter())
-            .find(|column| column.name.eq_ignore_ascii_case(&name.name));
+            .find(|column| column.name.eq_ignore_case(&name.name));
         let Some(found) = found else {
             return Err(Error::name_not_found(
                 Some(name.span),

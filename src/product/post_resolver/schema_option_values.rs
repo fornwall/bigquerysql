@@ -68,11 +68,11 @@ pub(super) fn schema_expirations_are_positive(
     for option in lists.into_iter().flatten() {
         if !EXPIRATIONS
             .iter()
-            .any(|name| option.name.eq_ignore_ascii_case(name))
+            .any(|name| option.name.eq_ignore_case(name))
         {
             continue;
         }
-        if option.name.eq_ignore_ascii_case(EXPIRATIONS[0])
+        if option.name.eq_ignore_case(EXPIRATIONS[0])
             && literal_of(&option.value).is_none()
             && let Some(value) = values
                 .value(option, &site)?
@@ -170,6 +170,6 @@ fn option_named<'a>(
 ) -> Option<&'a r::ResolvedOption> {
     options
         .iter()
-        .find(|option| option.name.eq_ignore_ascii_case(name))
+        .find(|option| option.name.eq_ignore_case(name))
         .copied()
 }

@@ -1,5 +1,6 @@
 use super::limit::non_negative_operand;
 use super::{Analyzer, ExprContext, PartitioningClause, Scope};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -72,7 +73,7 @@ impl Analyzer<'_> {
         let partition_by_list = match &sample.size.partition_by {
             None => Vec::new(),
             Some(partition) => {
-                if !sample.method.name.eq_ignore_ascii_case("reservoir") {
+                if !sample.method.name.eq_ignore_case("reservoir") {
                     return Err(Error::invalid_clause_argument(
                         Some(partition.span),
                         format!(

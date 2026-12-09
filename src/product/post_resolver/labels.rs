@@ -23,7 +23,7 @@ pub(super) fn label_values<'o>(
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     for option in options {
-        if !option.name.eq_ignore_ascii_case("labels") {
+        if !option.name.eq_ignore_case("labels") {
             continue;
         }
         if let Some(value) = values.value(option, site)? {

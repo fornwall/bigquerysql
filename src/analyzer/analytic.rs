@@ -4,6 +4,7 @@ use super::types;
 use super::value;
 use super::{AnalyticContext, Analyzer, ExprContext, Scope, null_order_mode, order_by_item};
 use crate::analysis::DeprecationKind;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{
@@ -315,7 +316,7 @@ impl<'a> Analyzer<'a> {
             .analytic
             .named_windows
             .iter()
-            .find(|w| w.name.eq_ignore_ascii_case(&base.name))
+            .find(|w| w.name.eq_ignore_case(&base.name))
             .map(|w| &w.window);
         let Some(referenced) = referenced else {
             return Err(Error::name_not_found(

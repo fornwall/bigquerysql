@@ -1,4 +1,5 @@
 use super::{Ctx, IdSet, Named, Validator, ViolationKind, field_path_root};
+use crate::ascii::EqIgnoreCase as _;
 use crate::catalog::TableValuedFunctionResult;
 use crate::resolved::visit::{Node, Visitable};
 use crate::resolved::{
@@ -916,7 +917,7 @@ impl Validator<'_> {
                 self.report_if(
                     !c.label_list
                         .iter()
-                        .any(|held| held.name.eq_ignore_ascii_case(label)),
+                        .any(|held| held.name.eq_ignore_case(label)),
                     ViolationKind::BadGraphReference,
                     "GraphElementTable",
                     || format!("label {label} is not in the statement's label_list"),
@@ -938,7 +939,7 @@ impl Validator<'_> {
                                         !property.is_measure
                                             && property
                                                 .property_declaration_name
-                                                .eq_ignore_ascii_case(name)
+                                                .eq_ignore_case(name)
                                     });
                                 self.report_if(property.is_none_or(|property| property.expr.ty() != ty),
                                     ViolationKind::BadGraphReference, "CatalogColumnRef",
@@ -957,7 +958,7 @@ impl Validator<'_> {
                 match c
                     .property_declaration_list
                     .iter()
-                    .find(|held| held.name.eq_ignore_ascii_case(name))
+                    .find(|held| held.name.eq_ignore_case(name))
                 {
                     Some(declaration) if &declaration.ty != definition.expr.ty() => {
                         self.report(
@@ -1016,7 +1017,7 @@ impl Validator<'_> {
                 if !c
                     .property_declaration_list
                     .iter()
-                    .any(|held| held.name.eq_ignore_ascii_case(name))
+                    .any(|held| held.name.eq_ignore_case(name))
                 {
                     self.report(
                         ViolationKind::BadGraphReference,

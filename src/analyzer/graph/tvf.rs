@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -143,7 +144,7 @@ fn yield_names(call: &ast::GqlNamedCall, names: &[NamedColumn]) -> Result<Vec<Na
     for item in &yield_items.items {
         let matches: Vec<&NamedColumn> = names
             .iter()
-            .filter(|named| named.name.eq_ignore_ascii_case(&item.name.name))
+            .filter(|named| named.name.eq_ignore_case(&item.name.name))
             .collect();
         let source = match &matches[..] {
             [source] => *source,
@@ -164,7 +165,7 @@ fn yield_names(call: &ast::GqlNamedCall, names: &[NamedColumn]) -> Result<Vec<Na
         };
         if yielded
             .iter()
-            .any(|previous: &NamedColumn| previous.name.eq_ignore_ascii_case(name))
+            .any(|previous: &NamedColumn| previous.name.eq_ignore_case(name))
         {
             return Err(Error::duplicate_name(
                 Some(location),

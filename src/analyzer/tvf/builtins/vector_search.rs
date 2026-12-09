@@ -1,4 +1,5 @@
 use crate::analyzer::Analyzer;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::catalog::{
     CatalogError, Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
@@ -64,7 +65,7 @@ pub(super) fn resolve(
     });
     let generated_column = string(&concrete[1]).and_then(|name| {
         base.iter()
-            .find(|column| column.name().eq_ignore_ascii_case(name))
+            .find(|column| column.name().eq_ignore_case(name))
             .filter(|column| generated_embedding_type(column.ty()))
     });
     let generation_metadata = generated_column.map(|column| {
@@ -133,11 +134,7 @@ fn checked_generation_metadata(
             .table
             .columns()
             .iter()
-            .find(|column| {
-                column
-                    .name()
-                    .eq_ignore_ascii_case(&metadata.embedding_column)
-            })
+            .find(|column| column.name().eq_ignore_case(&metadata.embedding_column))
             .is_some_and(|column| embedding_result_type(column.ty()))
     {
         return Err(CatalogError::Failed(
@@ -209,9 +206,9 @@ fn query_input_type(ty: &Type, generated_embedding: bool) -> bool {
 
 fn embedding_result_type(ty: &Type) -> bool {
     matches!(ty, Type::Struct(fields) if fields.len() == 2
-        && fields[0].name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case("result"))
+        && fields[0].name.as_deref().is_some_and(|name| name.eq_ignore_case("result"))
         && vector(&fields[0].ty)
-        && fields[1].name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case("status"))
+        && fields[1].name.as_deref().is_some_and(|name| name.eq_ignore_case("status"))
         && fields[1].ty == Type::String)
 }
 
@@ -223,12 +220,12 @@ fn generated_query_needs_diagnostic(
         if let Some(name) = string(&concrete[3]) {
             return query
                 .iter()
-                .find(|column| column.name().eq_ignore_ascii_case(name))
+                .find(|column| column.name().eq_ignore_case(name))
                 .is_some_and(|column| !query_input_type(column.ty(), true));
         }
         if let Some(name) = string(&concrete[1])
             && query.iter().any(|column| {
-                column.name().eq_ignore_ascii_case(name) && query_input_type(column.ty(), true)
+                column.name().eq_ignore_case(name) && query_input_type(column.ty(), true)
             })
         {
             return false;
@@ -265,7 +262,7 @@ fn generated_embedding_type(ty: &Type) -> bool {
                 field
                     .name
                     .as_ref()
-                    .is_some_and(|actual| actual.eq_ignore_ascii_case(name))
+                    .is_some_and(|actual| actual.eq_ignore_case(name))
                     && field.ty == ty
             })
 }
@@ -318,7 +315,7 @@ fn service_error(
         }
         let Some(column) = base
             .iter()
-            .find(|column| column.name().eq_ignore_ascii_case(name))
+            .find(|column| column.name().eq_ignore_case(name))
         else {
             return Some(format!(
                 "{name} should exist in 1st argument of VECTOR_SEARCH."
@@ -360,7 +357,7 @@ fn service_error(
     if let Some(distance) = string(&concrete[8])
         && !["EUCLIDEAN", "COSINE", "DOT_PRODUCT"]
             .iter()
-            .any(|supported| distance.eq_ignore_ascii_case(supported))
+            .any(|supported| distance.eq_ignore_case(supported))
     {
         return Some(format!(
             "distance_type argument of VECTOR_SEARCH should be one of: EUCLIDEAN, COSINE, \
@@ -383,7 +380,7 @@ fn service_error(
             }
             let Some(column) = query
                 .iter()
-                .find(|column| column.name().eq_ignore_ascii_case(name))
+                .find(|column| column.name().eq_ignore_case(name))
             else {
                 return Some(format!(
                     "{name} should exist in 3rd argument of VECTOR_SEARCH."
@@ -400,7 +397,7 @@ fn service_error(
             }
         } else if let Some(name) = column_name
             && !query.iter().any(|column| {
-                column.name().eq_ignore_ascii_case(name)
+                column.name().eq_ignore_case(name)
                     && query_input_type(column.ty(), generated_embedding)
             })
             && query
@@ -507,7 +504,7 @@ fn lexical_columns_error(
         }
         let Some(column) = base
             .iter()
-            .find(|column| column.name().eq_ignore_ascii_case(name))
+            .find(|column| column.name().eq_ignore_case(name))
         else {
             return Some(
                 "Columns provided in lexical_search_columns should exist in the 1st argument of \

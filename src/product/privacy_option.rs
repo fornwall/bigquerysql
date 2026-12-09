@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
 use crate::error::{Error, Span};
@@ -91,7 +92,7 @@ pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option
             let entry = list
                 .entries
                 .iter()
-                .find(|entry| entry.name.name.eq_ignore_ascii_case(rejected))?;
+                .find(|entry| entry.name.name.eq_ignore_case(rejected))?;
             Some(Error::product_restriction(
                 Some(Span::new(list.span.start, list.span.start)),
                 format!("{} is not supported", entry.name.name),
@@ -107,7 +108,7 @@ pub(crate) fn option_value_not_enabled(
         list.entries
             .iter()
             .zip(resolved)
-            .find(|(entry, _)| entry.name.name.eq_ignore_ascii_case(name))
+            .find(|(entry, _)| entry.name.name.eq_ignore_case(name))
     };
     if let Some((entry, option)) = named("max_groups_contributed")
         && !is_a_contribution_bound(&option.value)
@@ -204,10 +205,10 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
             }
             r::Scan::With(with) => stack.push(&with.query),
             r::Scan::WithRef(reference) => {
-                if policy_entries.iter().any(|name| {
-                    name.as_ref()
-                        .eq_ignore_ascii_case(&reference.with_query_name)
-                }) {
+                if policy_entries
+                    .iter()
+                    .any(|name| name.as_ref().eq_ignore_case(&reference.with_query_name))
+                {
                     return true;
                 }
             }

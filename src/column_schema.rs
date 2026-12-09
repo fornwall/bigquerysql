@@ -7,6 +7,7 @@
 //! [`ColumnType::to_frontend`] and [`StoredTypeParameters::to_frontend`]
 //! produce the [`Type`] and [`TypeParameterTree`] a catalog hands to analysis.
 
+use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use crate::encoding::range::RangeElement;
@@ -494,7 +495,7 @@ impl RoundingMode {
     pub fn from_name(written: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .find(|mode| mode.as_str().eq_ignore_ascii_case(written))
+            .find(|mode| mode.as_str().eq_ignore_case(written))
     }
 }
 

@@ -1,6 +1,7 @@
 use super::Parser;
 use super::expr::ExprEntry;
 use super::group_by::GroupByAllSupport;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{KeywordId, kw};
@@ -129,9 +130,8 @@ impl Parser<'_> {
 
         let first_unquoted = matches!(self.kind(), TokenKind::Identifier { quoted: false, .. });
         let path = self.parse_path_expression()?;
-        let is_value = first_unquoted
-            && path.names.len() == 1
-            && path.names[0].name.eq_ignore_ascii_case("value");
+        let is_value =
+            first_unquoted && path.names.len() == 1 && path.names[0].name.eq_ignore_case("value");
         let span = start.to(path.span);
         let mode = if is_value {
             SelectAsMode::Value

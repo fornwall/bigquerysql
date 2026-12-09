@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::marker::PhantomData;
@@ -152,7 +153,7 @@ impl<'a> TypeComparisons<'a> {
                                 .name
                                 .as_deref()
                                 .unwrap_or("")
-                                .eq_ignore_ascii_case(b.name.as_deref().unwrap_or("")),
+                                .eq_ignore_case(b.name.as_deref().unwrap_or("")),
                             Comparison::Equivalent => true,
                         };
                         names_equal && self.types(&a.ty, &b.ty, comparison)
@@ -261,8 +262,7 @@ impl<'a> TypeComparisons<'a> {
                 .iter()
                 .zip(right.property_types())
                 .all(|(a, b)| {
-                    a.name().eq_ignore_ascii_case(b.name())
-                        && self.types(a.ty(), b.ty(), comparison)
+                    a.name().eq_ignore_case(b.name()) && self.types(a.ty(), b.ty(), comparison)
                 })
     }
 }

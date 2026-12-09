@@ -449,7 +449,7 @@ impl<'c> Published<'c> {
                 definition
                     .declaration()
                     .name()
-                    .eq_ignore_ascii_case(column.name())
+                    .eq_ignore_case(column.name())
             }) {
                 values.push(GraphPropertyValue::InputColumn(*key));
                 self.column(element, column.name(), column.ty())?;
@@ -532,7 +532,7 @@ fn edge_publishes_columns(edge: &GraphEdgeTable) -> bool {
             && columns.get(*input_column).is_some_and(|column| {
                 column
                     .name()
-                    .eq_ignore_ascii_case(definition.declaration().name())
+                    .eq_ignore_case(definition.declaration().name())
             })
     };
     !edge

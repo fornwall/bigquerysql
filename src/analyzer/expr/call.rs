@@ -2,6 +2,7 @@ use super::special_args;
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
@@ -106,7 +107,7 @@ enum Spelling {
 }
 
 fn rejects_chained_call(path: &[&str]) -> bool {
-    matches!(path, [only] if only.eq_ignore_ascii_case("grouping"))
+    matches!(path, [only] if only.eq_ignore_case("grouping"))
 }
 
 fn chained_call_not_supported(written_name: &str, span: Span) -> Error {
@@ -488,7 +489,7 @@ impl Analyzer<'_> {
     ) -> Result<CalledName<'p>> {
         let single = (path.names.len() == 1).then(|| path.names[0].name.as_str());
         if self.expr_context.is_graph_measure
-            && single.is_some_and(|name| name.eq_ignore_ascii_case("AGG"))
+            && single.is_some_and(|name| name.eq_ignore_case("AGG"))
         {
             return Err(Error::unsupported(
                 "derived graph measures referencing other measures",
@@ -1037,13 +1038,13 @@ impl Analyzer<'_> {
     ) -> Option<String> {
         if prefix
             .last()
-            .is_some_and(|last| last.eq_ignore_ascii_case(functions::SAFE_PREFIX))
+            .is_some_and(|last| last.eq_ignore_case(functions::SAFE_PREFIX))
         {
             return None;
         }
         let looked_up = match function {
             [first, rest @ ..]
-                if !rest.is_empty() && first.eq_ignore_ascii_case(functions::SAFE_PREFIX) =>
+                if !rest.is_empty() && first.eq_ignore_case(functions::SAFE_PREFIX) =>
             {
                 rest
             }
@@ -1095,11 +1096,8 @@ impl Analyzer<'_> {
     }
 
     pub(in crate::analyzer) fn safe_qualifier(name: &ast::PathExpression) -> Option<&str> {
-        (name.names.len() > 1
-            && name.names[0]
-                .name
-                .eq_ignore_ascii_case(functions::SAFE_PREFIX))
-        .then(|| name.names[0].name.as_str())
+        (name.names.len() > 1 && name.names[0].name.eq_ignore_case(functions::SAFE_PREFIX))
+            .then(|| name.names[0].name.as_str())
     }
 
     pub(in crate::analyzer) fn strip_safe_prefix(

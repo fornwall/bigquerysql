@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
@@ -216,11 +217,9 @@ impl DdlOption {
 }
 
 pub(crate) fn lookup(site: OptionSite, name: &str) -> Option<&'static DdlOption> {
-    site.scopes().iter().find_map(|&scope| {
-        options(scope)
-            .iter()
-            .find(|o| o.name.eq_ignore_ascii_case(name))
-    })
+    site.scopes()
+        .iter()
+        .find_map(|&scope| options(scope).iter().find(|o| o.name.eq_ignore_case(name)))
 }
 
 ddl_options! {

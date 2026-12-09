@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::{KeywordId, kw};
@@ -57,7 +58,7 @@ impl Parser<'_> {
 
     fn at_name(&self, name: &str) -> bool {
         matches!(self.kind(), TokenKind::Identifier { quoted: false, .. })
-            && self.text(self.span()).eq_ignore_ascii_case(name)
+            && self.text(self.span()).eq_ignore_case(name)
     }
 
     fn at_bare_current_date_time(&self) -> bool {

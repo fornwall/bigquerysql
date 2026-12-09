@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::collections::HashMap;
 use std::ops::Deref;
 
@@ -13,7 +14,7 @@ pub(in crate::analyzer) struct RangeVariables {
 impl RangeVariables {
     pub(in crate::analyzer) fn lookup(&self, name: &str) -> Option<&RangeVariable> {
         self.candidates(name)
-            .find(|entry| entry.name.eq_ignore_ascii_case(name))
+            .find(|entry| entry.name.eq_ignore_case(name))
     }
 
     fn candidates(&self, name: &str) -> impl Iterator<Item = &RangeVariable> {
@@ -142,7 +143,7 @@ mod tests {
             aliases.retain(|entry| entry.name != "t0");
             assert_eq!(aliases.lookup("t0").unwrap().name, "T0");
             assert_eq!(original.lookup("T0").unwrap().name, "t0");
-            aliases.retain(|entry| entry.name.eq_ignore_ascii_case("t0"));
+            aliases.retain(|entry| entry.name.eq_ignore_case("t0"));
             assert_eq!(aliases.lookup("t0").unwrap().name, "T0");
             assert!(aliases.lookup("Åa").is_none());
         }

@@ -346,9 +346,10 @@ impl<'a> Definition<'a> {
                         let mut lookup = scope;
                         while let Some(index) = lookup {
                             let (parent, entries, source_namespace) = scopes[index];
-                            if let Some(entry) = entries.iter().find(|entry| {
-                                entry.name.eq_ignore_ascii_case(&reference.with_query_name)
-                            }) {
+                            if let Some(entry) = entries
+                                .iter()
+                                .find(|entry| entry.name.eq_ignore_case(&reference.with_query_name))
+                            {
                                 result.normalized.input(
                                     scan,
                                     namespace,

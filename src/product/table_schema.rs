@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::column_schema::{ColumnType, ScalarType, StoredColumn, StoredField, StoredForeignKey};
 use crate::error::plural;
 use crate::product::resource::derived_name_index;
@@ -51,7 +52,7 @@ pub(crate) fn too_many_clustering_columns(count: usize) -> Option<String> {
 }
 
 fn clustering_column<'c>(columns: &'c [StoredColumn], field: &str) -> Option<&'c StoredColumn> {
-    columns.iter().find(|c| c.name.eq_ignore_ascii_case(field))
+    columns.iter().find(|c| c.name.eq_ignore_case(field))
 }
 
 /// The fields below `ty`, through any array.
@@ -75,11 +76,8 @@ fn names_nested_field(columns: &[StoredColumn], path: &str) -> bool {
     let mut ty = &column.ty;
     let mut descended = false;
     for name in names {
-        let found = nested_fields(ty).and_then(|fields| {
-            fields
-                .iter()
-                .find(|field| field.name.eq_ignore_ascii_case(name))
-        });
+        let found = nested_fields(ty)
+            .and_then(|fields| fields.iter().find(|field| field.name.eq_ignore_case(name)));
         let Some(field) = found else {
             return false;
         };
@@ -175,10 +173,7 @@ pub fn validate_query_clustering(
         ));
     }
     for (index, field) in fields.iter().enumerate() {
-        if fields[..index]
-            .iter()
-            .any(|f| f.eq_ignore_ascii_case(field))
-        {
+        if fields[..index].iter().any(|f| f.eq_ignore_case(field)) {
             return Err(InvalidQuery(format!(
                 "Same column cannot be used multiple times as clustering column: '{field}'"
             )));
@@ -316,7 +311,7 @@ fn key_column<'a, C: SchemaColumn>(
 ) -> Result<&'a C, ConstraintError> {
     let Some(column) = columns
         .iter()
-        .find(|c| c.column_name().eq_ignore_ascii_case(name))
+        .find(|c| c.column_name().eq_ignore_case(name))
     else {
         return Err(ConstraintError::Other(format!(
             "{} column {name} is not a top-level column of the table",
@@ -368,7 +363,7 @@ fn key_columns<C: SchemaColumn>(
         if surface == ConstraintSurface::Ddl
             && resolved
                 .iter()
-                .any(|f| f.eq_ignore_ascii_case(column.column_name()))
+                .any(|f| f.eq_ignore_case(column.column_name()))
         {
             return Err(ConstraintError::Other(format!(
                 "duplicate {} column {name}",
@@ -418,7 +413,7 @@ pub fn validate_foreign_key_target(
     }
     let mut resolved = Vec::with_capacity(referenced_columns.len());
     for column in referenced_columns {
-        let Some(declared) = primary_key.iter().find(|c| c.eq_ignore_ascii_case(column)) else {
+        let Some(declared) = primary_key.iter().find(|c| c.eq_ignore_case(column)) else {
             return Err(foreign_key_references_a_non_key_column(
                 declared_name,
                 column,

@@ -1,4 +1,5 @@
 use super::Table;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::resolved::Expr;
 use crate::resolved::visit::Visitable;
@@ -59,9 +60,7 @@ pub trait PropertyGraph: fmt::Debug + Send + Sync {
 }
 
 fn find_named<'a, T>(values: &'a [T], name: &str, key: impl Fn(&T) -> &str) -> Option<&'a T> {
-    values
-        .iter()
-        .find(|value| key(value).eq_ignore_ascii_case(name))
+    values.iter().find(|value| key(value).eq_ignore_case(name))
 }
 
 /// Whether a graph property holds a value or a measure.

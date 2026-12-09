@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 pub(in crate::analyzer) mod call;
 mod cast;
 mod composite;
@@ -82,7 +83,7 @@ impl Analyzer<'_> {
     fn braced_extension_error(&self, expr: &ast::Expr, span: crate::Span) -> Error {
         if let ast::Expr::Path(path) = expr.unparenthesized()
             && let [name] = path.names.as_slice()
-            && name.name.eq_ignore_ascii_case("map")
+            && name.name.eq_ignore_case("map")
             && !name.span.text(self.src).starts_with('`')
         {
             return Error::feature_not_enabled(

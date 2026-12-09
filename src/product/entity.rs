@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::product::statement_type::StatementType;
 use crate::product::{DdlVerb, VerbRejection, name_parts};
 use std::borrow::Cow;
@@ -90,7 +91,7 @@ impl Entity {
         Entity::ALL
             .iter()
             .copied()
-            .find(|entity| written.eq_ignore_ascii_case(entity.written()))
+            .find(|entity| written.eq_ignore_case(entity.written()))
     }
 
     pub(crate) const fn written(self) -> &'static str {

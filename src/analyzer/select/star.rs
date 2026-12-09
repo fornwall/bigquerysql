@@ -2,6 +2,7 @@ use crate::analyzer::{
     Analyzer, ExprContext, NameList, Scope, SelectForm, SelectItem, is_internal_alias, scope,
 };
 use crate::ascii::CaseInsensitiveName;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
@@ -45,7 +46,7 @@ impl<'a> StarReplacements<'a> {
             };
             if excluded_fields
                 .iter()
-                .any(|excluded| excluded.eq_ignore_ascii_case(&name))
+                .any(|excluded| excluded.eq_ignore_case(&name))
                 || self.is_excluded(&name)
             {
                 continue;
@@ -104,7 +105,7 @@ impl<'a> StarDomain<'a> {
                         && !column
                             .excluded_field_names
                             .iter()
-                            .any(|excluded| excluded.eq_ignore_ascii_case(name))
+                            .any(|excluded| excluded.eq_ignore_case(name))
                     {
                         count_name(&mut names, name);
                     }
@@ -136,7 +137,7 @@ impl<'a> StarDomain<'a> {
                     field
                         .name
                         .as_deref()
-                        .is_some_and(|field_name| field_name.eq_ignore_ascii_case(name))
+                        .is_some_and(|field_name| field_name.eq_ignore_case(name))
                 })
                 .count(),
             StarDomain::Indexed(names) => {

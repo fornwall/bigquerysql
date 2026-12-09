@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
 use crate::error::Error;
@@ -96,7 +97,7 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
     options
         .iter()
         .flat_map(|options| &options.entries)
-        .filter(|entry| entry.name.as_str().eq_ignore_ascii_case("kms_key_name"))
+        .filter(|entry| entry.name.as_str().eq_ignore_case("kms_key_name"))
         .collect()
 }
 
@@ -117,7 +118,7 @@ pub(crate) fn location_read_before_analysis(
         .entries
         .iter()
         .rev()
-        .find(|entry| entry.name.as_str().eq_ignore_ascii_case("location"))?;
+        .find(|entry| entry.name.as_str().eq_ignore_case("location"))?;
     Some((entry, site))
 }
 

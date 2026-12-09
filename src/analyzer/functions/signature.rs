@@ -1,4 +1,5 @@
 use crate::analyzer::types::is_string_literal;
+use crate::ascii::EqIgnoreCase as _;
 use crate::error::plural;
 use crate::function::{
     ArgumentCardinality, BuiltinArgumentNameKind, BuiltinArgumentType, FunctionKind,
@@ -509,7 +510,7 @@ impl Signature {
                     self.params.iter().position(|param| {
                         param
                             .named_argument_name()
-                            .is_some_and(|declared| declared.eq_ignore_ascii_case(name))
+                            .is_some_and(|declared| declared.eq_ignore_case(name))
                     })
                 })
                 .unwrap_or_else(|| {

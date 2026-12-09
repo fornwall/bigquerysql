@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 
 use crate::ast;
@@ -23,7 +24,7 @@ impl Analyzer<'_> {
             .filter(|previous| {
                 !names
                     .iter()
-                    .any(|local| local.name.eq_ignore_ascii_case(&previous.name))
+                    .any(|local| local.name.eq_ignore_case(&previous.name))
             })
             .map(|previous| {
                 let name =
@@ -100,7 +101,7 @@ impl Analyzer<'_> {
             let is_correlated = index < correlated;
             let Some(&(first, first_is_correlated)) = unique
                 .iter()
-                .find(|(existing, _)| existing.name.eq_ignore_ascii_case(&named.name))
+                .find(|(existing, _)| existing.name.eq_ignore_case(&named.name))
             else {
                 unique.push((named, is_correlated));
                 continue;

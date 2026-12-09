@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 pub(crate) mod data_movement;
 pub(crate) mod dcl;
 pub(crate) mod ddl_option;
@@ -122,7 +123,7 @@ pub fn supports_generic_entity_type(name: &str) -> bool {
 pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
     GENERIC_SUB_ENTITY_TYPES
         .iter()
-        .any(|known| name.eq_ignore_ascii_case(known))
+        .any(|known| name.eq_ignore_case(known))
 }
 
 /// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer

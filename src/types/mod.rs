@@ -18,6 +18,7 @@
 //! [`Collation`]; [`AnalyzedType`] holds all three. The module also defines the protocol
 //! buffer, enum, graph and measure types that [`Type`] refers to.
 
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::product::type_name::ProductMode;
 use std::borrow::Cow;
@@ -666,7 +667,7 @@ impl ProtoType {
     pub fn find_field(&self, name: &str) -> Option<&ProtoField> {
         self.fields
             .iter()
-            .find(|field| field.extension.is_none() && field.name.eq_ignore_ascii_case(name))
+            .find(|field| field.extension.is_none() && field.name.eq_ignore_case(name))
     }
 
     /// The extension a parenthesized path such as `(pkg.ext)` names.
@@ -998,7 +999,7 @@ impl NormalizeMode {
     pub(crate) fn parse(name: &str) -> Option<NormalizeMode> {
         [Self::Nfc, Self::Nfkc, Self::Nfd, Self::Nfkd]
             .into_iter()
-            .find(|mode| mode.to_sql().eq_ignore_ascii_case(name))
+            .find(|mode| mode.to_sql().eq_ignore_case(name))
     }
 }
 
@@ -1023,7 +1024,7 @@ impl DateTimestampPart {
         DateTimestampPart::ALL
             .iter()
             .copied()
-            .find(|p| p.name().eq_ignore_ascii_case(name))
+            .find(|p| p.name().eq_ignore_case(name))
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 mod aggregate;
 mod aggregation_threshold;
 mod alter;
@@ -635,7 +636,7 @@ fn has_option(options: &[r::ResolvedOption], name: &str) -> bool {
 fn named_option<'o>(options: &'o [r::ResolvedOption], name: &str) -> Option<&'o r::ResolvedOption> {
     options
         .iter()
-        .find(|option| option.name.eq_ignore_ascii_case(name))
+        .find(|option| option.name.eq_ignore_case(name))
 }
 
 fn any_list_has_option(lists: &[&[r::ResolvedOption]], name: &str) -> bool {

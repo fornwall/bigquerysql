@@ -36,6 +36,23 @@ impl Lowered {
     }
 }
 
+/// ASCII case-insensitive equality of names, compiled once.
+///
+/// `str::eq_ignore_ascii_case` inlines its byte loop wherever it is called, and LLVM
+/// unrolls searches of constant name lists into one inlined loop per name. Names are
+/// compared this way at hundreds of sites, so calling one shared copy keeps them small.
+pub(crate) trait EqIgnoreCase {
+    /// Whether `self` and `other` are equal when ASCII letters are compared without case.
+    fn eq_ignore_case(&self, other: &str) -> bool;
+}
+
+impl EqIgnoreCase for str {
+    #[inline(never)]
+    fn eq_ignore_case(&self, other: &str) -> bool {
+        self.eq_ignore_ascii_case(other)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct CaseInsensitiveName<'a>(pub(crate) &'a str);
 
@@ -58,7 +75,7 @@ impl Hash for CaseInsensitiveName<'_> {
 
 impl PartialEq for CaseInsensitiveName<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.0.eq_ignore_ascii_case(other.0)
+        self.0.eq_ignore_case(other.0)
     }
 }
 
@@ -113,7 +130,7 @@ pub(crate) fn starts_with_names(
     prefix.into_iter().all(|part| {
         names
             .next()
-            .is_some_and(|name| name.as_ref().eq_ignore_ascii_case(part.as_ref()))
+            .is_some_and(|name| name.as_ref().eq_ignore_case(part.as_ref()))
     })
 }
 

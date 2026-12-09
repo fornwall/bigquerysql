@@ -2,6 +2,7 @@ use crate::analyzer::expr::name::implicit_field_name;
 use crate::analyzer::expr::suggestion::closest_name;
 use crate::analyzer::types::{add_cast_or_convert_literal, resolve_constructor_type};
 use crate::analyzer::{Analyzer, Scope};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
@@ -182,7 +183,7 @@ pub(super) fn get_proto_field(
     let presence = field
         .name
         .get(..4)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("has_"))
+        .filter(|prefix| prefix.eq_ignore_case("has_"))
         .and_then(|_| field.name.get(4..))
         .and_then(|name| proto.find_field(name));
     let (descriptor, get_has_bit) = match (direct, presence) {

@@ -158,7 +158,7 @@ fn is_ddl_pseudo(table: PartitionedCreation<'_>, column: &r::ResolvedColumn, nam
     table
         .pseudo_column_list()
         .iter()
-        .any(|pseudo| pseudo.id == column.id && pseudo.name.eq_ignore_ascii_case(name))
+        .any(|pseudo| pseudo.id == column.id && pseudo.name.eq_ignore_case(name))
 }
 
 fn date_part_is(expr: &r::Expr, allowed: &[DateTimestampPart]) -> bool {

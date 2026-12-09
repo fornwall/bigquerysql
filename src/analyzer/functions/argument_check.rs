@@ -1,4 +1,5 @@
 use crate::analyzer::types;
+use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::function::{ArgumentCheck, BuiltinFunction};
 use crate::resolved as r;
@@ -331,7 +332,7 @@ fn path_concatenation(args: &[r::Expr], span: Span) -> Result<()> {
                 .graph_reference()
                 .iter()
                 .zip(next.graph_reference())
-                .all(|(a, b)| a.eq_ignore_ascii_case(b));
+                .all(|(a, b)| a.eq_ignore_case(b));
         let message = if !same_graph {
             "Cannot concatenate paths from different graphs"
         } else if !next

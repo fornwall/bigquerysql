@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::sync::{Arc, LazyLock};
 
 use crate::ast;
@@ -235,7 +236,7 @@ pub fn canonical_location(text: &str) -> Option<&'static str> {
     MULTI_REGION_LOCATIONS
         .iter()
         .chain(REGION_LOCATIONS)
-        .find(|known| known.eq_ignore_ascii_case(text))
+        .find(|known| known.eq_ignore_case(text))
         .copied()
 }
 

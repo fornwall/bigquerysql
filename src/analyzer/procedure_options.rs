@@ -2,6 +2,7 @@ use super::hint_or_option::{
     OPTION_CLAUSE, expected_type_failed_to_set, resolved_assignment_op, unknown_option_message,
 };
 use super::{Analyzer, ExprContext, Scope, types};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -44,7 +45,7 @@ impl Analyzer<'_> {
         list.entries
             .iter()
             .map(|entry| {
-                let value = if entry.name.name.eq_ignore_ascii_case(STRICT_MODE) {
+                let value = if entry.name.name.eq_ignore_case(STRICT_MODE) {
                     self.resolve_strict_mode(&entry.value)?
                 } else {
                     self.resolve_procedure_option_value(&entry.value)?
@@ -194,9 +195,9 @@ impl Analyzer<'_> {
             return Err(Error::script_step_restriction(Some(statement), rejection));
         }
         let is_set = |name: &str| {
-            options.iter().any(|option| {
-                option.name.eq_ignore_ascii_case(name) && !option.value.is_null_literal()
-            })
+            options
+                .iter()
+                .any(|option| option.name.eq_ignore_case(name) && !option.value.is_null_literal())
         };
         let Some(language) = &stmt.language else {
             return match routine_language::a_sql_procedure_sets_a_spark_option(is_set) {
@@ -250,8 +251,7 @@ fn option_setting_rejection(
         return Ok(None);
     }
     let r::Expr::Literal { value, .. } = value else {
-        return if written.eq_ignore_ascii_case(STRICT_MODE) || written.eq_ignore_ascii_case(ENGINE)
-        {
+        return if written.eq_ignore_case(STRICT_MODE) || written.eq_ignore_case(ENGINE) {
             Err(Error::unsupported(
                 "a procedure's strict_mode or engine option set to a value other than a literal, \
                  which BigQuery checks once evaluated",
@@ -265,7 +265,7 @@ fn option_setting_rejection(
             Some(routine_language::null_is_not_allowed_for_a_procedure_option(written))
         }
         r::Value::String(engine)
-            if written.eq_ignore_ascii_case(ENGINE)
+            if written.eq_ignore_case(ENGINE)
                 && !routine_language::names_the_spark_engine(engine) =>
         {
             Some(invalid_option_value(engine, written, OptionList::Procedure))

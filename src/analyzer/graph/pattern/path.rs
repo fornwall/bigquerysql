@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use crate::ast;
@@ -108,7 +109,7 @@ fn common_element_type(
         for table_name in element.element_table_names() {
             if !element_table_names
                 .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(table_name))
+                .any(|existing| existing.eq_ignore_case(table_name))
             {
                 element_table_names.push(table_name.clone());
             }
@@ -116,7 +117,7 @@ fn common_element_type(
         for property in element.property_types() {
             if !properties
                 .iter()
-                .any(|existing| existing.name().eq_ignore_ascii_case(property.name()))
+                .any(|existing| existing.name().eq_ignore_case(property.name()))
             {
                 properties.push(property.clone());
             }

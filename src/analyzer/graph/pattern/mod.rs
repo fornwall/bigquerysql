@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::collections::HashMap;
 
 use crate::ast;
@@ -510,7 +511,7 @@ fn reject_redeclared_group_variable(
 ) -> Result<()> {
     let redeclared = working_names.iter().find_map(|old| {
         pattern_names.iter().find(|new| {
-            old.name.eq_ignore_ascii_case(&new.name)
+            old.name.eq_ignore_case(&new.name)
                 && is_graph_group_variable(&old.column.ty)
                 && is_graph_group_variable(&new.column.ty)
         })

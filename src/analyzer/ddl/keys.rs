@@ -1,5 +1,6 @@
 use super::columns::column_attributes;
 use crate::analyzer::{Analyzer, types};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -247,7 +248,7 @@ impl Analyzer<'_> {
                 .columns()
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| c.name.eq_ignore_ascii_case(&to.name));
+                .filter(|(_, c)| c.name.eq_ignore_case(&to.name));
             let referenced_offset = match (hits.next(), hits.next()) {
                 (Some((i, _)), None) => i,
                 (Some(_), Some(_)) => {
@@ -326,7 +327,7 @@ impl<'a> ColumnIndex<'a> {
     fn find(&self, name: &str) -> Option<usize> {
         self.entries
             .iter()
-            .rposition(|(n, _)| n.eq_ignore_ascii_case(name))
+            .rposition(|(n, _)| n.eq_ignore_case(name))
     }
 }
 

@@ -1,4 +1,5 @@
 use super::Parser;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{KeywordId, kw};
@@ -180,7 +181,7 @@ impl Parser<'_> {
 
         let closing = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
         let end = match closing {
-            Some(closing) if !closing.name.eq_ignore_ascii_case(&label.name.name) => {
+            Some(closing) if !closing.name.eq_ignore_case(&label.name.name) => {
                 return Err(self.error_unprefixed(
                     closing.span,
                     format!(

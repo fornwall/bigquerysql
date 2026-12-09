@@ -7,6 +7,7 @@ use super::{
     Alias, Expr, ForVersionClause, PathExpression, PipeOperator, PipeOperatorKind, Statement,
     StatementKind, TableClauseSource, TablePathBase, WindowClause, WithClause,
 };
+use crate::ascii::EqIgnoreCase as _;
 
 #[derive(Clone, Copy)]
 pub(crate) struct CatalogTablePath<'a> {
@@ -361,7 +362,7 @@ fn is_catalog_path(path: &PathExpression, scope: &Scope<'_>) -> bool {
     };
     !shadowing
         .iter()
-        .any(|name| name.eq_ignore_ascii_case(first.as_str()))
+        .any(|name| name.eq_ignore_case(first.as_str()))
 }
 
 fn push_children<'a>(stack: &mut Vec<Action<'a>>, children: &[Node<'a>], scope: usize) {

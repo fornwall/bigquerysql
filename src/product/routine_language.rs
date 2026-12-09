@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 pub(crate) const SQL: &str = "SQL";
 pub(crate) const JAVASCRIPT: &str = "js";
 pub(crate) const PYTHON: &str = "python";
@@ -28,7 +29,7 @@ pub(crate) fn library_is_mistyped(ty: &crate::types::Type) -> String {
 pub(crate) fn a_procedure_language_runs_on_an_engine(language: &str) -> bool {
     ["python", "java", "scala"]
         .iter()
-        .any(|engine_language| language.eq_ignore_ascii_case(engine_language))
+        .any(|engine_language| language.eq_ignore_case(engine_language))
 }
 
 pub(crate) fn procedure_does_not_support(language: &str) -> String {
@@ -45,14 +46,14 @@ pub(crate) fn missing_engine_option(language: &str) -> String {
 /// Whether a procedure's `engine` option names Spark, the only engine BigQuery offers, in any
 /// case.
 pub(crate) fn names_the_spark_engine(engine: &str) -> bool {
-    engine.eq_ignore_ascii_case("SPARK")
+    engine.eq_ignore_case("SPARK")
 }
 
 /// Whether BigQuery rejects setting procedure option `option`, named in any case, to `NULL`.
 pub(crate) fn a_procedure_option_is_not_nullable(option: &str) -> bool {
     ["strict_mode", "runtime_version"]
         .iter()
-        .any(|name| option.eq_ignore_ascii_case(name))
+        .any(|name| option.eq_ignore_case(name))
 }
 
 pub(crate) fn null_is_not_allowed_for_a_procedure_option(written: &str) -> String {

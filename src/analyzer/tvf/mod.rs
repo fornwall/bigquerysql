@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -606,7 +607,7 @@ fn pipe_input_slot(
     written: &[Option<WrittenName<'_>>],
 ) -> Result<usize> {
     debug_assert!(
-        !(path.len() == 1 && path[0].eq_ignore_ascii_case("GRAPH_EXPAND")),
+        !(path.len() == 1 && path[0].eq_ignore_case("GRAPH_EXPAND")),
         "GRAPH_EXPAND resolves a pipe CALL from its property graph"
     );
     let [signature] = signatures else {
@@ -726,7 +727,7 @@ fn match_relation_schema(
     for (provided_index, column) in provided.iter().enumerate() {
         if !required
             .iter()
-            .any(|wanted| wanted.name().eq_ignore_ascii_case(&column.name))
+            .any(|wanted| wanted.name().eq_ignore_case(&column.name))
         {
             if extra_input_columns_allowed || provided_is_value_table {
                 continue;
@@ -742,7 +743,7 @@ fn match_relation_schema(
         }
         if supplying
             .iter()
-            .any(|(seen, _)| seen.eq_ignore_ascii_case(&column.name))
+            .any(|(seen, _)| seen.eq_ignore_case(&column.name))
         {
             return Err(SignatureMismatch::BadArgument {
                 index,
@@ -759,7 +760,7 @@ fn match_relation_schema(
     for wanted in required {
         let Some(&(_, provided_index)) = supplying
             .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(wanted.name()))
+            .find(|(name, _)| name.eq_ignore_case(wanted.name()))
         else {
             return Err(SignatureMismatch::BadArgument {
                 index,
@@ -814,5 +815,5 @@ fn is_written_string_reference(expr: &r::Expr) -> bool {
 }
 
 pub(super) fn calls_graph_expand(tvf: &ast::Tvf) -> bool {
-    matches!(tvf.name.names.as_slice(), [name] if name.name.eq_ignore_ascii_case("GRAPH_EXPAND"))
+    matches!(tvf.name.names.as_slice(), [name] if name.name.eq_ignore_case("GRAPH_EXPAND"))
 }

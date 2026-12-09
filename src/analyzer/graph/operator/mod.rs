@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -555,7 +556,7 @@ fn restore_multiply_declared_names(
         .filter(|named| {
             !working_names
                 .iter()
-                .any(|working| working.name.eq_ignore_ascii_case(&named.name))
+                .any(|working| working.name.eq_ignore_case(&named.name))
         })
         .collect();
     working_names.extend(added);

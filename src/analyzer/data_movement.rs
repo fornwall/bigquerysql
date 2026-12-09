@@ -2,6 +2,7 @@ use super::Analyzer;
 use super::ddl::{CreateTableAst, CreateTableParts, identifier_vector};
 use super::hint_or_option::reject_unpositioned_option_names;
 use super::{WrittenStatement, output_columns};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::data_movement::{
@@ -21,7 +22,7 @@ fn written_options(list: Option<&ast::OptionsList>) -> &[ast::OptionsEntry] {
 fn is_written(entries: &[ast::OptionsEntry], name: &str) -> bool {
     entries
         .iter()
-        .any(|entry| entry.name.name.eq_ignore_ascii_case(name))
+        .any(|entry| entry.name.name.eq_ignore_case(name))
 }
 
 fn insertion_mode(written: ast::LoadInsertionMode) -> r::LoadInsertionMode {
@@ -39,7 +40,7 @@ impl Analyzer<'_> {
         let entries = written_options(stmt.options.as_ref());
         for entry in entries
             .iter()
-            .filter(|entry| entry.name.name.eq_ignore_ascii_case(EXPORT_DATA_URI))
+            .filter(|entry| entry.name.name.eq_ignore_case(EXPORT_DATA_URI))
         {
             self.resolve_request_option(entry, OptionSite::ExportData)?;
         }

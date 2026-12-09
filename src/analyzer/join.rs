@@ -1,6 +1,7 @@
 use crate::analyzer::array::ArraySource;
 use crate::analyzer::scope::{self, NameList, SharedNames};
 use crate::analyzer::{Analyzer, ExprContext, NamedColumn, RangeVariable, Scope, types};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::function::BuiltinFunction;
@@ -280,7 +281,7 @@ impl Analyzer<'_> {
             )?;
             predicates.push(equal);
 
-            if seen.iter().any(|n| n.eq_ignore_ascii_case(&name.name)) {
+            if seen.iter().any(|n| n.eq_ignore_case(&name.name)) {
                 continue;
             }
             seen.push(name.name.clone());
@@ -336,10 +337,7 @@ impl Analyzer<'_> {
         using_at: Span,
     ) -> Result<Scope> {
         for column in left.columns.iter().chain(right.columns.iter()) {
-            if !seen
-                .iter()
-                .any(|name| column.name.eq_ignore_ascii_case(name))
-            {
+            if !seen.iter().any(|name| column.name.eq_ignore_case(name)) {
                 output.push(scope::exclude_using_fields(column, seen));
             }
         }
@@ -372,7 +370,7 @@ impl Analyzer<'_> {
     ) -> Result<r::ResolvedColumn> {
         if let Some(field) = fields
             .iter()
-            .find(|field| field.column.name.eq_ignore_ascii_case(&name.name))
+            .find(|field| field.column.name.eq_ignore_case(&name.name))
         {
             return Ok(field.column.clone());
         }
@@ -496,7 +494,7 @@ impl Analyzer<'_> {
             let rhs = rhs_field.unwrap_or_else(|| r::Expr::local_column_ref(rhs_column));
             let equal = self.using_equality(name, r::Expr::local_column_ref(lhs.clone()), rhs)?;
             predicates.push(equal);
-            if !seen.iter().any(|old| old.eq_ignore_ascii_case(&name.name)) {
+            if !seen.iter().any(|old| old.eq_ignore_case(&name.name)) {
                 seen.push(name.name.clone());
                 output.push(NamedColumn::explicit(name.name.as_str(), lhs));
             }
@@ -641,7 +639,7 @@ fn merge_scopes(
     let hidden = |name: &str| {
         range_vars_hidden_by_using
             .iter()
-            .any(|key| key.eq_ignore_ascii_case(name))
+            .any(|key| key.eq_ignore_case(name))
     };
     let mut scope = left;
     if range_vars_hidden_by_using
@@ -681,11 +679,7 @@ fn pseudo_columns_not_named_by_using(
         left.pseudo_columns
             .iter()
             .chain(right.pseudo_columns.iter())
-            .filter(|column| {
-                !using_keys
-                    .iter()
-                    .any(|key| column.name.eq_ignore_ascii_case(key))
-            })
+            .filter(|column| !using_keys.iter().any(|key| column.name.eq_ignore_case(key)))
             .cloned()
             .collect(),
     )

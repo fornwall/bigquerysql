@@ -112,7 +112,7 @@ fn non_literal_threshold_value(scan: &r::AggregationThresholdAggregateScan) -> O
     scan.option_list
         .iter()
         .any(|option| {
-            option.name.eq_ignore_ascii_case("threshold")
+            option.name.eq_ignore_case("threshold")
                 && !matches!(option.value, r::Expr::Literal { .. })
         })
         .then(|| {

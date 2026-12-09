@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 mod argument_check;
 mod argument_set;
 pub(crate) mod builtins;
@@ -105,8 +106,7 @@ pub(super) fn is_bigquery_routine(name: &str) -> bool {
 }
 
 pub(super) fn is_table_valued_routine(name: &str) -> bool {
-    r::BuiltinTableValuedFunction::lookup(name).is_some()
-        || name.eq_ignore_ascii_case("graph_expand")
+    r::BuiltinTableValuedFunction::lookup(name).is_some() || name.eq_ignore_case("graph_expand")
 }
 
 pub(super) fn function_not_found(

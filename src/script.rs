@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -383,9 +384,7 @@ impl SuppliedParameters<'_> {
 
     fn holds(self, name: &str) -> bool {
         match self {
-            SuppliedParameters::Named(names) => {
-                names.iter().any(|held| held.eq_ignore_ascii_case(name))
-            }
+            SuppliedParameters::Named(names) => names.iter().any(|held| held.eq_ignore_case(name)),
             SuppliedParameters::Positional(_) => false,
         }
     }
@@ -453,19 +452,19 @@ impl<'a> DeclaredVariables<'a> {
             && self
                 .arguments
                 .iter()
-                .any(|held| held.name.eq_ignore_ascii_case(&name.name))
+                .any(|held| held.name.eq_ignore_case(&name.name))
         {
             self.first_shadowed_argument = Some(name);
         }
         if self
             .variables
             .iter()
-            .any(|held| held.name.eq_ignore_ascii_case(&name.name))
+            .any(|held| held.name.eq_ignore_case(&name.name))
             || (!replace_session
                 && self
                     .session_variables
                     .iter()
-                    .any(|held| held.eq_ignore_ascii_case(&name.name)))
+                    .any(|held| held.eq_ignore_case(&name.name)))
         {
             return Err(Error::duplicate_name(
                 Some(name.span),
@@ -480,7 +479,7 @@ impl<'a> DeclaredVariables<'a> {
         if let Some(at) = self
             .variables
             .iter()
-            .rposition(|held| held.name.eq_ignore_ascii_case(&name.name))
+            .rposition(|held| held.name.eq_ignore_case(&name.name))
         {
             self.variables.remove(at);
         }
@@ -776,7 +775,7 @@ impl<'a> Labels<'a> {
         self.enclosing
             .iter()
             .rev()
-            .find(|held| held.name.name.eq_ignore_ascii_case(&name.name))
+            .find(|held| held.name.name.eq_ignore_case(&name.name))
     }
 
     fn in_construct<T>(

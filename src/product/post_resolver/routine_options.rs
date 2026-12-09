@@ -17,10 +17,10 @@ pub(super) fn temporary_function_option(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn scalar_option_value(language: &str, option: &r::ResolvedOption) -> Result<()> {
-    if option.name.eq_ignore_ascii_case("data_governance_type") {
+    if option.name.eq_ignore_case("data_governance_type") {
         return data_governance_type(&option.value);
     }
-    if option.name.eq_ignore_ascii_case("library") {
+    if option.name.eq_ignore_case("library") {
         return library(language, &option.value);
     }
     Ok(())
@@ -72,7 +72,7 @@ fn data_governance_type(value: &r::Expr) -> Result<()> {
         r::Expr::Literal {
             value: r::Value::String(value),
             ..
-        } if !value.eq_ignore_ascii_case("DATA_MASKING") => reject(format!(
+        } if !value.eq_ignore_case("DATA_MASKING") => reject(format!(
             "'{value}' is not a valid value; failed to set 'data_governance_type' in function \
              OPTIONS"
         )),

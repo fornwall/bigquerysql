@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -174,7 +175,7 @@ impl Analyzer<'_> {
             let local: Vec<&NamedColumn> = input
                 .names
                 .iter()
-                .filter(|column| column.name.eq_ignore_ascii_case(&name.name))
+                .filter(|column| column.name.eq_ignore_case(&name.name))
                 .collect();
             let (column, name_is_written, is_correlated) = match &local[..] {
                 [only] => (&only.column, only.name_is_written, false),

@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 mod range_variables;
 
 use range_variables::RangeVariables;
@@ -224,7 +225,7 @@ impl NameList {
             let mut hits = self
                 .entries
                 .iter()
-                .filter(|entry| entry.name.eq_ignore_ascii_case(name));
+                .filter(|entry| entry.name.eq_ignore_case(name));
             return match (hits.next(), hits.next()) {
                 (Some(_), Some(_)) => Lookup::Ambiguous,
                 (Some(entry), None) => entry.as_lookup(),
@@ -237,7 +238,7 @@ impl NameList {
         let target = bucket
             .as_slice()
             .iter()
-            .find(|target| self.entries[target.first].name.eq_ignore_ascii_case(name));
+            .find(|target| self.entries[target.first].name.eq_ignore_case(name));
         match target {
             Some(NameTarget {
                 ambiguous: true, ..
@@ -255,7 +256,7 @@ impl NameList {
         let same_name = |target: &NameTarget| {
             self.entries[target.first]
                 .name
-                .eq_ignore_ascii_case(&self.entries[at].name)
+                .eq_ignore_case(&self.entries[at].name)
         };
         match self
             .by_hash
@@ -400,11 +401,11 @@ pub(super) fn star_column_count(columns: &NameList, name: &str) -> usize {
             if !column
                 .excluded_field_names
                 .iter()
-                .any(|excluded| excluded.eq_ignore_ascii_case(name))
+                .any(|excluded| excluded.eq_ignore_case(name))
             {
                 found += struct_field_hits(&column.column.ty, name);
             }
-        } else if column.name.eq_ignore_ascii_case(name) {
+        } else if column.name.eq_ignore_case(name) {
             found += 1;
         }
         if found > 1 {
@@ -435,7 +436,7 @@ fn value_table_field_from<'a>(
             || entry
                 .excluded_field_names
                 .iter()
-                .any(|excluded| excluded.eq_ignore_ascii_case(name))
+                .any(|excluded| excluded.eq_ignore_case(name))
         {
             continue;
         }
@@ -461,11 +462,7 @@ fn struct_field_hits(ty: &Type, name: &str) -> usize {
     };
     fields
         .iter()
-        .filter(|f| {
-            f.name
-                .as_deref()
-                .is_some_and(|n| n.eq_ignore_ascii_case(name))
-        })
+        .filter(|f| f.name.as_deref().is_some_and(|n| n.eq_ignore_case(name)))
         .take(2)
         .count()
 }
@@ -480,7 +477,7 @@ pub(super) fn exclude_using_fields(column: &NamedColumn, using: &[String]) -> Na
             && !column
                 .excluded_field_names
                 .iter()
-                .any(|old| old.eq_ignore_ascii_case(name))
+                .any(|old| old.eq_ignore_case(name))
         {
             Rc::make_mut(&mut column.excluded_field_names).push(name.as_str().into());
         }
@@ -546,7 +543,7 @@ impl Scope {
     pub(super) fn alias_error(&self, name: &str) -> Option<&str> {
         self.alias_errors
             .iter()
-            .find(|(alias, _)| alias.eq_ignore_ascii_case(name))
+            .find(|(alias, _)| alias.eq_ignore_case(name))
             .map(|(_, message)| message.as_ref())
     }
 

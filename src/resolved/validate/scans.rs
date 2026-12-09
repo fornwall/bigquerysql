@@ -1,4 +1,5 @@
 use super::{Ctx, IdSet, Named, Validator, ViolationKind};
+use crate::ascii::EqIgnoreCase as _;
 use crate::resolved::{
     BuiltinTableValuedFunction, ConcreteTvfArgument, Expr, HistoryInput, PivotScan, SampleUnit,
     Scan, SetOperationItem, TableScan, TableValuedFunctionIdentity, TvfArgument, TvfScan,
@@ -602,7 +603,7 @@ impl Validator<'_> {
             );
         }
         if !s.partition_by_list.is_empty()
-            && (s.unit != SampleUnit::Rows || !s.method.eq_ignore_ascii_case("reservoir"))
+            && (s.unit != SampleUnit::Rows || !s.method.eq_ignore_case("reservoir"))
         {
             self.report(
                 ViolationKind::TypeMismatch,

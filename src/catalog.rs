@@ -7,6 +7,7 @@
 //! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
 //! as its documentation shows.
 
+use crate::ascii::EqIgnoreCase as _;
 use crate::resolved::{ProcedureSignature, Value};
 use crate::types::{Collation, StructField, Type, TypeParameterTree, TypeParameters};
 use std::collections::HashMap;
@@ -1086,7 +1087,7 @@ impl Catalog for SimpleCatalog {
         };
         self.constants
             .iter()
-            .find(|c| c.name().eq_ignore_ascii_case(first))
+            .find(|c| c.name().eq_ignore_case(first))
             .map(|c| (Arc::clone(c) as Arc<dyn Constant>, 1))
             .ok_or(CatalogError::NotFound)
     }
@@ -1193,12 +1194,12 @@ impl SimpleTable {
         let source = self
             .columns
             .iter()
-            .position(|column| column.name().eq_ignore_ascii_case(source))
+            .position(|column| column.name().eq_ignore_case(source))
             .expect("the embedding source belongs to the table schema");
         let embedding = self
             .columns
             .iter()
-            .position(|column| column.name().eq_ignore_ascii_case(embedding))
+            .position(|column| column.name().eq_ignore_case(embedding))
             .expect("the generated embedding belongs to the table schema");
         let ai_embed_result = Type::Struct(Arc::new(vec![
             StructField::named("result", Type::Array(Arc::new(Type::Float64))),
@@ -1271,7 +1272,7 @@ impl SimpleTable {
         let column = self
             .columns
             .iter()
-            .find(|column| column.name().eq_ignore_ascii_case(first))
+            .find(|column| column.name().eq_ignore_case(first))
             .unwrap_or_else(|| {
                 panic!(
                     "anonymization user-id column `{first}` does not exist in `{}`",
@@ -1293,7 +1294,7 @@ impl SimpleTable {
                     field
                         .name
                         .as_deref()
-                        .is_some_and(|name| name.eq_ignore_ascii_case(field_name))
+                        .is_some_and(|name| name.eq_ignore_case(field_name))
                 })
                 .unwrap_or_else(|| {
                     panic!(
@@ -1348,7 +1349,7 @@ impl Table for SimpleTable {
         let source = self
             .columns
             .iter()
-            .position(|column| column.name().eq_ignore_ascii_case(name));
+            .position(|column| column.name().eq_ignore_case(name));
         Ok(self
             .vector_search_embeddings
             .iter()

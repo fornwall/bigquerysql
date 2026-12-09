@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -58,7 +59,7 @@ impl ReservedFieldPrefixes {
     fn reserves(self, name: &str) -> bool {
         self.prefixes().iter().any(|prefix| {
             name.get(..prefix.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+                .is_some_and(|head| head.eq_ignore_case(prefix))
         })
     }
 

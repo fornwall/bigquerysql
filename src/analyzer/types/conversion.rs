@@ -6,6 +6,7 @@ use crate::analyzer::value::{
     FoldEnv, Folded, fold_cast, fold_float_image_to_decimal, literal_debug_string,
     zone_database_unsupported,
 };
+use crate::ascii::EqIgnoreCase as _;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{EnumType, Type};
@@ -274,7 +275,7 @@ fn enum_literal_coercion_failure(
         enum_type.values().iter().map(|value| value.name.as_str()),
     ) {
         let _ = write!(trailer, "; Did you mean '{suggestion}'?");
-        if suggestion.eq_ignore_ascii_case(name) {
+        if suggestion.eq_ignore_case(name) {
             trailer.push_str(" (Note: ENUM values are case sensitive)");
         }
     }

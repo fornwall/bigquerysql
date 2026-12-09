@@ -1,6 +1,7 @@
 use crate::analyzer::expr::suggestion::closest_name;
 use crate::analyzer::scope::{FieldHit, value_table_field};
 use crate::analyzer::{Analyzer, Lookup, Scope, lookup_with_pseudo};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
@@ -206,7 +207,7 @@ impl Analyzer<'_> {
         let property = context
             .properties
             .iter()
-            .find(|property| property.name.eq_ignore_ascii_case(&first.name));
+            .find(|property| property.name.eq_ignore_case(&first.name));
         match scope.lookup_unqualified(&first.name) {
             Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_) | Lookup::FieldOf(_) => {
                 match property {
@@ -251,7 +252,7 @@ impl Analyzer<'_> {
                 None if context
                     .measure_names
                     .iter()
-                    .any(|name| name.eq_ignore_ascii_case(&first.name)) =>
+                    .any(|name| name.eq_ignore_case(&first.name)) =>
                 {
                     return Err(Error::unsupported(
                         "derived graph measures referencing other measures",
@@ -288,7 +289,7 @@ impl Analyzer<'_> {
             [..self.expr_context.with_expression_columns_forbidden_below];
         let Some(introduced) = forbidden
             .iter()
-            .find(|entry| entry.name.eq_ignore_ascii_case(name))
+            .find(|entry| entry.name.eq_ignore_case(name))
         else {
             return Ok(());
         };
@@ -395,7 +396,7 @@ pub(in crate::analyzer) fn get_struct_field(
     let mut hits = struct_fields.iter().enumerate().filter(|(_, f)| {
         f.name
             .as_deref()
-            .is_some_and(|n| n.eq_ignore_ascii_case(&field.name))
+            .is_some_and(|n| n.eq_ignore_case(&field.name))
     });
     match (hits.next(), hits.next()) {
         (Some(_), Some(_)) => Err(Error::name_ambiguous(

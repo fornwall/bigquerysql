@@ -2,6 +2,7 @@ use super::{create_mode, identifier_vector};
 use crate::analyzer::hint_or_option::reject_unpositioned_option_names;
 use crate::analyzer::scope::Scope;
 use crate::analyzer::{Analyzer, ExprContext};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::index::{
@@ -127,7 +128,7 @@ impl Analyzer<'_> {
         if kind.options_precede_the_catalog()
             && !resolved
                 .iter()
-                .any(|option| option.name.eq_ignore_ascii_case(VECTOR_INDEX_TYPE))
+                .any(|option| option.name.eq_ignore_case(VECTOR_INDEX_TYPE))
         {
             return Err(Error::product_restriction(
                 None,

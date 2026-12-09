@@ -1,4 +1,5 @@
 use super::{Analyzer, NamedColumn};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -67,7 +68,7 @@ impl Analyzer<'_> {
             .graph
             .call_captures
             .iter()
-            .any(|captured| captured.name.eq_ignore_ascii_case(name))
+            .any(|captured| captured.name.eq_ignore_case(name))
         {
             return Err(Error::name_ambiguous(
                 Some(span),

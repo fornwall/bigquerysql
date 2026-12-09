@@ -1,6 +1,7 @@
 //! `RANGE` values: their endpoints, text and JSON forms, and parser.
 
 use super::temporal;
+use crate::ascii::EqIgnoreCase as _;
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -303,7 +304,7 @@ fn endpoint(
     element: RangeElement,
     decode_timestamp: &mut dyn FnMut(&str) -> Decoded,
 ) -> Result<Option<i128>, ParseFailure> {
-    if text.eq_ignore_ascii_case(UNBOUNDED) || text.eq_ignore_ascii_case("NULL") {
+    if text.eq_ignore_case(UNBOUNDED) || text.eq_ignore_case("NULL") {
         return Ok(None);
     }
     let decoded = match element {

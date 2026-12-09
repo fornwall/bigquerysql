@@ -1,4 +1,5 @@
 use crate::analyzer::{Analyzer, ExprContext, Scope};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -76,7 +77,7 @@ impl Analyzer<'_> {
         let mut argument_list = Vec::with_capacity(ast.args.len());
         for (written, parameter) in ast.args.iter().zip(&signature.arguments) {
             if let Some(name) = crate::analyzer::functions::named::written_argument_name(written)
-                && !name.name.eq_ignore_ascii_case(&parameter.name)
+                && !name.name.eq_ignore_case(&parameter.name)
             {
                 return Err(Error::invalid_clause(
                     Some(name.span),

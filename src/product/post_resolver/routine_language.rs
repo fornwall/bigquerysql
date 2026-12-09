@@ -13,7 +13,7 @@ pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     }
     let language = function.language.as_str();
-    if language == SQL || language == JAVASCRIPT || language.eq_ignore_ascii_case(REMOTE) {
+    if language == SQL || language == JAVASCRIPT || language.eq_ignore_case(REMOTE) {
         return Ok(());
     }
     let rejection = if language != PYTHON {
@@ -38,7 +38,7 @@ pub(super) fn unmodelled_language(stmt: &r::Statement) -> Result<()> {
             "a python function (its entry_point and runtime_version options are not modelled)",
         ));
     }
-    if function.language.eq_ignore_ascii_case(REMOTE) {
+    if function.language.eq_ignore_case(REMOTE) {
         return Err(Error::unsupported(
             "LANGUAGE remote on CREATE FUNCTION (BigQuery reads it as a REMOTE function)",
         ));

@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use super::ddl::function::FunctionArgument;
@@ -153,7 +154,7 @@ impl Analyzer<'_> {
                 && path
                     .iter()
                     .zip(function.name_path())
-                    .all(|(a, b)| a.eq_ignore_ascii_case(b))
+                    .all(|(a, b)| a.eq_ignore_case(b))
         }) {
             return Err(Error::invalid_clause(
                 Some(span),

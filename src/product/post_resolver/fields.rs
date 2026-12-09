@@ -197,7 +197,7 @@ fn published_field_repeated(fields: &[crate::types::StructField]) -> Option<Stri
         !name.is_ascii()
             || name
                 .get(..GENERATED_FIELD_PREFIX.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(GENERATED_FIELD_PREFIX))
+                .is_some_and(|head| head.eq_ignore_case(GENERATED_FIELD_PREFIX))
     });
     if could_repeat {
         let names: Vec<&str> = fields.iter().map(field_name_of).collect();

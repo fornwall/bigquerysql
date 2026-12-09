@@ -153,7 +153,7 @@ impl ColumnWalk<'_, '_> {
         let mut deferred = None;
         ordered_option_values(options, &site, |option| {
             let value = self.values.value(option, &site)?;
-            if option.name.eq_ignore_ascii_case("rounding_mode")
+            if option.name.eq_ignore_case("rounding_mode")
                 && let Some(value) = &value
             {
                 rounding_mode_value(value, "rounding_mode", OptionList::Field(path))?;

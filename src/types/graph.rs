@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -58,7 +59,7 @@ impl GraphPropertyType {
 
 impl PartialEq for GraphPropertyType {
     fn eq(&self, other: &Self) -> bool {
-        self.name.eq_ignore_ascii_case(&other.name) && self.ty == other.ty
+        self.name.eq_ignore_case(&other.name) && self.ty == other.ty
     }
 }
 
@@ -316,7 +317,7 @@ fn has_adjacent_ascii_case_duplicate<'a>(mut sorted: impl Iterator<Item = &'a st
     let Some(mut previous) = sorted.next() else {
         return false;
     };
-    sorted.any(|name| std::mem::replace(&mut previous, name).eq_ignore_ascii_case(name))
+    sorted.any(|name| std::mem::replace(&mut previous, name).eq_ignore_case(name))
 }
 
 #[cfg(test)]

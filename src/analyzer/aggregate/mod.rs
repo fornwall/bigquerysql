@@ -7,6 +7,7 @@ use super::{
     AnalyticContext, Analyzer, ExprContext, LimitOperandClause, Scope, SelectItem, functions,
     is_internal_alias,
 };
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -88,7 +89,7 @@ impl PrivacyMode {
             PrivacyMode::AggregationThreshold,
         ]
         .into_iter()
-        .find(|mode| written.eq_ignore_ascii_case(mode.keyword()))
+        .find(|mode| written.eq_ignore_case(mode.keyword()))
     }
 }
 

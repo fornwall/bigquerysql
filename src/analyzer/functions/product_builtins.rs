@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -329,7 +330,7 @@ fn named_object_ref(ty: &Type) -> bool {
                 field
                     .name
                     .as_ref()
-                    .is_some_and(|actual| actual.eq_ignore_ascii_case(name))
+                    .is_some_and(|actual| actual.eq_ignore_case(name))
             })
 }
 

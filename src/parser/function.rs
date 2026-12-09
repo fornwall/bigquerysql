@@ -1,4 +1,5 @@
 use super::Parser;
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
@@ -402,7 +403,7 @@ impl Parser<'_> {
             ("type", TemplatedTypeKind::AnyType),
             ("string", TemplatedTypeKind::AnyString),
         ] {
-            if name.name.eq_ignore_ascii_case(word) {
+            if name.name.eq_ignore_case(word) {
                 return Ok(TemplatedParameterType {
                     kind,
                     span: start.to(name.span),

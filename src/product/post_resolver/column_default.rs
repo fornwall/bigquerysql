@@ -132,9 +132,7 @@ fn user_defined_call(default: &r::ColumnDefaultValue) -> Option<String> {
                 .map(crate::ast::Identifier::as_str)
                 .collect();
             let called = match names.as_slice() {
-                [safe, called @ ..] if safe.eq_ignore_ascii_case("SAFE") && !called.is_empty() => {
-                    called
-                }
+                [safe, called @ ..] if safe.eq_ignore_case("SAFE") && !called.is_empty() => called,
                 names => names,
             };
             let builtin = match called {

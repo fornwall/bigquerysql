@@ -708,7 +708,7 @@ impl<'a> SelectAliases<'a> {
             .map_or(&[][..], Bucket::as_slice)
             .iter()
             .copied()
-            .filter(move |&index| self.items[index].name().eq_ignore_ascii_case(alias))
+            .filter(move |&index| self.items[index].name().eq_ignore_case(alias))
     }
 }
 

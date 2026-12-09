@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::catalog::{
     Column, TableKind, TableValuedFunctionArgument, TableValuedFunctionResult,
@@ -100,8 +101,7 @@ pub(super) fn resolve(
             ));
         }
         Input::BaseTable(scan)
-            if written_as_table_clause
-                && tvf.name.names[0].name.eq_ignore_ascii_case("CHANGES") =>
+            if written_as_table_clause && tvf.name.names[0].name.eq_ignore_case("CHANGES") =>
         {
             match scan.table.change_history_enabled() {
                 Some(true) => {}

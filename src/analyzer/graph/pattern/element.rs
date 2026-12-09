@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use crate::ast;
@@ -162,7 +163,7 @@ impl Analyzer<'_> {
         if working_names
             .iter()
             .chain(&self.graph.call_captures)
-            .any(|existing| existing.name.eq_ignore_ascii_case(&name.name))
+            .any(|existing| existing.name.eq_ignore_case(&name.name))
         {
             return Ok(());
         }
@@ -415,7 +416,7 @@ fn element_type<'a>(
             let declaration = definition.declaration();
             if !properties
                 .iter()
-                .any(|property| property.name().eq_ignore_ascii_case(declaration.name()))
+                .any(|property| property.name().eq_ignore_case(declaration.name()))
             {
                 properties.push(GraphPropertyType::new(
                     declaration.name(),

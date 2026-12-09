@@ -4,6 +4,7 @@
 //! Coordinates are `[longitude, latitude]` pairs in degrees on the sphere.
 
 use super::double::format_g;
+use crate::ascii::EqIgnoreCase as _;
 
 mod polygon;
 
@@ -135,10 +136,10 @@ fn from_text_at_depth(text: &str, oriented: bool, depth: usize) -> Result<Geogra
         .unwrap_or(text.len());
     let (kind, body) = text.split_at(kind_end);
     let body = super::trim_ascii_space(body);
-    if body.eq_ignore_ascii_case("EMPTY")
+    if body.eq_ignore_case("EMPTY")
         && ["POINT", "LINESTRING", "POLYGON", "GEOMETRYCOLLECTION"]
             .iter()
-            .any(|candidate| kind.eq_ignore_ascii_case(candidate))
+            .any(|candidate| kind.eq_ignore_case(candidate))
     {
         return Ok(Geography::Empty);
     }
@@ -146,10 +147,10 @@ fn from_text_at_depth(text: &str, oriented: bool, depth: usize) -> Result<Geogra
         .strip_prefix('(')
         .and_then(|s| s.strip_suffix(')'))
         .ok_or(Error::Unsupported)?;
-    if kind.eq_ignore_ascii_case("POLYGON") {
+    if kind.eq_ignore_case("POLYGON") {
         return polygon::from_text(body, oriented, depth != 0).map(Geography::Polygon);
     }
-    if kind.eq_ignore_ascii_case("LINESTRING") {
+    if kind.eq_ignore_case("LINESTRING") {
         if body.bytes().filter(|byte| *byte == b',').count() >= 4096 {
             return Err(Error::Unsupported);
         }
@@ -170,7 +171,7 @@ fn from_text_at_depth(text: &str, oriented: bool, depth: usize) -> Result<Geogra
         validate_line(&vertices)?;
         return Ok(Geography::LineString(vertices));
     }
-    if kind.eq_ignore_ascii_case("GEOMETRYCOLLECTION") {
+    if kind.eq_ignore_case("GEOMETRYCOLLECTION") {
         let mut points = Vec::new();
         let mut lines = Vec::new();
         let mut start = 0;
@@ -231,7 +232,7 @@ fn from_text_at_depth(text: &str, oriented: bool, depth: usize) -> Result<Geogra
             }
         };
     }
-    if !kind.eq_ignore_ascii_case("POINT") {
+    if !kind.eq_ignore_case("POINT") {
         return Err(Error::Unsupported);
     }
     let [longitude, latitude] = parse_coordinate(body)?;

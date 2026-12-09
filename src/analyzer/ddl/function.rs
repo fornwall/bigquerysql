@@ -2,6 +2,7 @@ use crate::analyzer::{
     Analyzer, ExprContext, QUERY_PRODUCER, Scope, WrittenStatement, aggregate, functions,
     is_internal_alias, project_scan, select::select_as, types,
 };
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::Visitable;
@@ -81,7 +82,7 @@ fn scalar_function_language(stmt: &ast::CreateFunctionStatement) -> Result<Strin
             "Non-SQL functions must specify a return type",
         ));
     }
-    if language.name.eq_ignore_ascii_case("SQL") {
+    if language.name.eq_ignore_case("SQL") {
         return Err(Error::invalid_clause(
             Some(language.span),
             "To write SQL functions, omit the LANGUAGE clause and write the function body \
@@ -106,7 +107,7 @@ fn table_function_language(
         }
         return Ok(if has_query_body { "SQL" } else { "UNDECLARED" }.to_string());
     };
-    if language.name.eq_ignore_ascii_case("SQL") {
+    if language.name.eq_ignore_case("SQL") {
         return Err(Error::invalid_clause(
             Some(language.span),
             "To write SQL table-valued functions, omit the LANGUAGE clause and write the \
@@ -119,7 +120,7 @@ fn table_function_language(
             "Function cannot specify a LANGUAGE and include a SQL body",
         ));
     }
-    if !language.name.eq_ignore_ascii_case("REMOTE") && stmt.returns.is_none() {
+    if !language.name.eq_ignore_case("REMOTE") && stmt.returns.is_none() {
         return Err(Error::invalid_clause(
             Some(stmt.span),
             format!(
@@ -561,7 +562,7 @@ impl Analyzer<'_> {
 
         let mut language_string = String::new();
         if let Some(language) = &stmt.language {
-            if language.name.eq_ignore_ascii_case("SQL") {
+            if language.name.eq_ignore_case("SQL") {
                 return Err(Error::invalid_clause(
                     Some(language.span),
                     "To write SQL procedure, write the function body using 'BEGIN ... END'",
@@ -950,7 +951,7 @@ impl Analyzer<'_> {
         for (index, output) in provided.iter().enumerate() {
             if first_by_name
                 .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case(&output.name))
+                .any(|(name, _)| name.eq_ignore_case(&output.name))
             {
                 duplicated.insert(&output.name);
             } else {
@@ -965,7 +966,7 @@ impl Analyzer<'_> {
             } else {
                 let Some((_, index)) = first_by_name
                     .iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case(column.name()))
+                    .find(|(name, _)| name.eq_ignore_case(column.name()))
                 else {
                     return Err(required_column_not_returned(column.name(), at));
                 };
@@ -1049,7 +1050,7 @@ impl Analyzer<'_> {
             } else {
                 source.name.as_ref()
             };
-            let reused = source.ty == *column.ty() && renamed.eq_ignore_ascii_case(&source.name);
+            let reused = source.ty == *column.ty() && renamed.eq_ignore_case(&source.name);
             let output_column = if reused {
                 source.clone()
             } else {
@@ -1276,7 +1277,7 @@ pub(in crate::analyzer) fn relation_argument<'a>(
     name: &str,
 ) -> Option<&'a FunctionArgument> {
     arguments.iter().find(|argument| {
-        argument.name.eq_ignore_ascii_case(name)
+        argument.name.eq_ignore_case(name)
             && matches!(argument.kind, r::ProcedureArgumentKind::Relation(_))
     })
 }
@@ -1286,7 +1287,7 @@ pub(in crate::analyzer) fn scalar_argument<'a>(
     name: &str,
 ) -> Option<(&'a str, &'a Type, r::ArgumentKind)> {
     arguments.iter().find_map(|argument| match &argument.kind {
-        r::ProcedureArgumentKind::Scalar(ty) if argument.name.eq_ignore_ascii_case(name) => {
+        r::ProcedureArgumentKind::Scalar(ty) if argument.name.eq_ignore_case(name) => {
             Some((argument.name.as_str(), ty, argument.argument_kind))
         }
         _ => None,

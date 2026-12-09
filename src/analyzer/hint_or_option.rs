@@ -1,5 +1,6 @@
 use super::expr::literal::parse_int_literal;
 use super::{Analyzer, ExprContext, Scope, types};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
@@ -85,7 +86,7 @@ impl Analyzer<'_> {
             return Ok(());
         };
         for entry in &list.entries {
-            if !entry.name.name.eq_ignore_ascii_case("library") {
+            if !entry.name.name.eq_ignore_case("library") {
                 continue;
             }
             let option = self.resolve_hint_or_option(

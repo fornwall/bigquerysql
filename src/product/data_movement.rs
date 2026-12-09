@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Movement {
     ExportData,
@@ -27,7 +28,7 @@ const LOAD_DATA_ICEBERG_TABLE_OPTIONS: [&str; 3] = ["file_format", "storage_uri"
 pub(crate) fn names_an_iceberg_table_option(written: &str) -> bool {
     LOAD_DATA_ICEBERG_TABLE_OPTIONS
         .iter()
-        .any(|name| written.eq_ignore_ascii_case(name))
+        .any(|name| written.eq_ignore_case(name))
 }
 
 impl Movement {

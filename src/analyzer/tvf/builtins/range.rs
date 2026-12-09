@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::sync::LazyLock;
 
 use crate::analyzer::types;
@@ -104,7 +105,7 @@ pub(super) fn column_index(columns: &[Column], name: &str) -> std::result::Resul
     let mut matches = columns
         .iter()
         .enumerate()
-        .filter(|(_, column)| column.name().eq_ignore_ascii_case(name));
+        .filter(|(_, column)| column.name().eq_ignore_case(name));
     let Some((index, _)) = matches.next() else {
         return Err(format!("Unrecognized column {name}"));
     };

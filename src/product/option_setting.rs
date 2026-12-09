@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 
 use crate::error::{Error, Result};
@@ -11,7 +12,7 @@ const STORAGE_BILLING_MODELS: [&str; 2] = ["LOGICAL", "PHYSICAL"];
 pub(crate) fn names_a_storage_billing_model(written: &str) -> bool {
     STORAGE_BILLING_MODELS
         .iter()
-        .any(|model| model.eq_ignore_ascii_case(written))
+        .any(|model| model.eq_ignore_case(written))
 }
 
 /// The `OPTIONS` list an option is set in, as option error messages name it.

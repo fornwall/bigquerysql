@@ -1,3 +1,4 @@
+use crate::ascii::EqIgnoreCase as _;
 mod by_name;
 mod recursive;
 
@@ -671,7 +672,7 @@ fn same_by_list(a: &ast::SetOperationMetadata, b: &ast::SetOperationMetadata) ->
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| match (a, b) {
             (ast::IdentifierOrUnpack::Identifier(a), ast::IdentifierOrUnpack::Identifier(b)) => {
-                a.name.eq_ignore_ascii_case(&b.name)
+                a.name.eq_ignore_case(&b.name)
             }
             _ => false,
         })

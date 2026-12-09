@@ -1,4 +1,5 @@
 use crate::analyzer::{Analyzer, types};
+use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::catalog::{
@@ -144,7 +145,7 @@ pub(super) fn resolve(
     for (name, method) in values {
         let index = super::range::column_index(input, name).map_err(invalid)?;
         let ty = input[index].ty();
-        if method.eq_ignore_ascii_case("linear") && !ty.is_numeric() {
+        if method.eq_ignore_case("linear") && !ty.is_numeric() {
             return Err(invalid(format!(
                 "Column {name} ({}) is not allowed for linear interpolation. Only columns with \
                  numeric types are allowed",
@@ -217,7 +218,7 @@ fn value_methods(expr: &r::Expr) -> std::result::Result<Vec<(&str, &str)>, Strin
             };
             if !["null", "locf", "linear"]
                 .iter()
-                .any(|allowed| method.eq_ignore_ascii_case(allowed))
+                .any(|allowed| method.eq_ignore_case(allowed))
             {
                 return Err(format!("Unsupported gap filling method '{method}'"));
             }

@@ -121,7 +121,7 @@ fn type_change_allowed(from: &Type, to: &Type) -> bool {
             from.name
                 .as_deref()
                 .unwrap_or("")
-                .eq_ignore_ascii_case(to.name.as_deref().unwrap_or(""))
+                .eq_ignore_case(to.name.as_deref().unwrap_or(""))
         })
         && from_fields
             .iter()
