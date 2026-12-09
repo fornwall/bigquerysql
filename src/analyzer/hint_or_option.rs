@@ -1,5 +1,5 @@
 use super::expr::literal::parse_int_literal;
-use super::{Analyzer, ExprContext, Scope, types};
+use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
@@ -240,9 +240,7 @@ impl Analyzer<'_> {
             ast::Expr::Path(path) if path.names.len() == 1 && identifiers_are_strings => {
                 self.option_identifier_value(value, path.names[0].name.clone())
             }
-            _ => self.in_context(ExprContext::clause(clause), |analyzer| {
-                analyzer.resolve_expr(value, &Scope::empty())
-            }),
+            _ => self.resolve_expr_in_clause(clause, value, &Scope::empty()),
         }
     }
 

@@ -1,4 +1,4 @@
-use crate::analyzer::{Analyzer, ExprContext, Scope};
+use crate::analyzer::{Analyzer, Scope};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
@@ -124,9 +124,7 @@ impl Analyzer<'_> {
                 "calling a procedure whose parameter is templated or a relation",
             ));
         };
-        let resolved = self.in_context(ExprContext::clause(CALL_ARGUMENT_CLAUSE), |analyzer| {
-            analyzer.resolve_expr(expr, &Scope::empty())
-        })?;
+        let resolved = self.resolve_expr_in_clause(CALL_ARGUMENT_CLAUSE, expr, &Scope::empty())?;
         Ok(r::CallArgument {
             expr: self.assign_written_expression(resolved, expr, target)?,
             mode: parameter.mode,

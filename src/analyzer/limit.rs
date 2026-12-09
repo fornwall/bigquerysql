@@ -1,4 +1,4 @@
-use super::{Analyzer, ExprContext, Scope, value};
+use super::{Analyzer, Scope, value};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -63,9 +63,7 @@ impl Analyzer<'_> {
         clause: LimitOperandClause,
     ) -> Result<r::Expr> {
         let clause_name = clause.name();
-        let resolved = self.in_context(ExprContext::clause(LIMIT_OFFSET_CLAUSE), |analyzer| {
-            analyzer.resolve_expr(expr, scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause(LIMIT_OFFSET_CLAUSE, expr, scope)?;
         if let r::Expr::Cast { ty, .. } = &resolved
             && *ty == Type::Int64
             && value::unfoldable_cast_over_literal(&resolved, self.fold_env())?.is_some()

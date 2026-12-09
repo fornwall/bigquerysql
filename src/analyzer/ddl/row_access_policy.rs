@@ -1,5 +1,5 @@
 use super::{create_modifiers, create_statement_options, identifier_vector};
-use crate::analyzer::{Analyzer, ExprContext, WrittenStatement};
+use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ast;
 use crate::ast::unparse::expression_sql;
 use crate::error::{Error, Result, Span};
@@ -95,9 +95,7 @@ impl Analyzer<'_> {
         clause: &'static str,
     ) -> Result<(r::TableScan, r::Expr)> {
         let (table_scan, target_scope) = self.scan_table_operand(target, None)?;
-        let resolved = self.in_context(ExprContext::clause(clause), |analyzer| {
-            analyzer.resolve_expr(predicate, &target_scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause(clause, predicate, &target_scope)?;
         let resolved = self.coerce_to_bool(resolved, BOOL_CLAUSE, predicate.span())?;
         Ok((table_scan, resolved))
     }

@@ -1,5 +1,5 @@
 use super::limit::non_negative_operand;
-use super::{Analyzer, ExprContext, PartitioningClause, Scope};
+use super::{Analyzer, PartitioningClause, Scope};
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -57,9 +57,7 @@ impl Analyzer<'_> {
         mut scope: Scope,
     ) -> Result<(r::Scan, Scope)> {
         let empty = Scope::empty();
-        let size = self.in_context(ExprContext::clause(TABLESAMPLE_CLAUSE), |a| {
-            a.resolve_expr(&sample.size.value, &empty)
-        })?;
+        let size = self.resolve_expr_in_clause(TABLESAMPLE_CLAUSE, &sample.size.value, &empty)?;
         let (size, unit) = match sample.size.unit {
             ast::SampleUnit::Rows => (
                 self.validate_sample_integer("ROWS", &sample.size.value, size)?,
@@ -110,9 +108,8 @@ impl Analyzer<'_> {
         {
             None => None,
             Some(repeatable) => {
-                let resolved = self.in_context(ExprContext::clause(TABLESAMPLE_CLAUSE), |a| {
-                    a.resolve_expr(&repeatable.value, &empty)
-                })?;
+                let resolved =
+                    self.resolve_expr_in_clause(TABLESAMPLE_CLAUSE, &repeatable.value, &empty)?;
                 Some(self.validate_sample_integer("REPEATABLE", &repeatable.value, resolved)?)
             }
         };

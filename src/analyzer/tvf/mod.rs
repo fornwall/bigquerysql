@@ -26,7 +26,7 @@ use super::functions::{
     WrittenName, duplicate_or_trailing_positional, misplaced_argument, not_found_in_signature,
 };
 use super::scope::{Lookup, NameList};
-use super::{Analyzer, ExprContext, NamedColumn, Scope, types};
+use super::{Analyzer, NamedColumn, Scope, types};
 
 mod arguments;
 mod builtins;
@@ -465,9 +465,7 @@ impl Analyzer<'_> {
             ast::TvfArgumentValue::Graph(_) => Err(Error::unsupported("graph TVF arguments")),
             ast::TvfArgumentValue::Expr(expr) => match slot {
                 ArgumentSlot::Scalar => Ok(plain(r::TvfArgument::Expr(
-                    self.in_context(ExprContext::clause(FROM_CLAUSE), |analyzer| {
-                        analyzer.resolve_expr(named_argument_value(expr), scope)
-                    })?,
+                    self.resolve_expr_in_clause(FROM_CLAUSE, named_argument_value(expr), scope)?,
                 ))),
                 ArgumentSlot::Relation => {
                     let unparenthesized = named_argument_value(expr).unparenthesized();

@@ -1,6 +1,6 @@
 use crate::analyzer::array::ArraySource;
 use crate::analyzer::scope::{self, NameList, SharedNames};
-use crate::analyzer::{Analyzer, ExprContext, NamedColumn, RangeVariable, Scope, types};
+use crate::analyzer::{Analyzer, NamedColumn, RangeVariable, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result};
@@ -566,9 +566,7 @@ impl Analyzer<'_> {
                 format!("ON clause cannot be used with {}", kind.name),
             ));
         }
-        let resolved = self.in_context(ExprContext::clause(JOIN_ON_CLAUSE), |analyzer| {
-            analyzer.resolve_expr(expr, scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause(JOIN_ON_CLAUSE, expr, scope)?;
         let resolved = self.coerce_to_bool(resolved, JOIN_ON_CLAUSE, expr.span())?;
         Ok(Some(resolved))
     }

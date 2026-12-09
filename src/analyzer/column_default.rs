@@ -1,5 +1,5 @@
 use super::types::CoercionMode;
-use super::{Analyzer, ExprContext, ParameterlessBody, Scope};
+use super::{Analyzer, ParameterlessBody, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Result};
 use crate::resolved as r;
@@ -38,11 +38,7 @@ impl Analyzer<'_> {
         let written = expr.unparenthesized().span();
         let resolved = self.enclosed(
             |enclosure| enclosure.parameterless_body = Some(ParameterlessBody::ColumnDefault),
-            |analyzer| {
-                analyzer.in_context(ExprContext::clause(CLAUSE), |analyzer| {
-                    analyzer.resolve_expr(expr, scope)
-                })
-            },
+            |analyzer| analyzer.resolve_expr_in_clause(CLAUSE, expr, scope),
         )?;
         let expression = match column_type {
             Some(ty) => self.coerce_expr_to_type(

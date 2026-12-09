@@ -123,9 +123,7 @@ impl Analyzer<'_> {
             ArraySource::Unnest(unnest) => {
                 self.validate_unnest_arity(unnest)?;
                 let arg = &unnest.args[0];
-                self.in_context(ExprContext::clause(UNNEST_CLAUSE), |analyzer| {
-                    analyzer.resolve_expr(&arg.expr, outer_scope)
-                })?
+                self.resolve_expr_in_clause(UNNEST_CLAUSE, &arg.expr, outer_scope)?
             }
             ArraySource::FieldPath(path) => {
                 reject_array_path_with_invalid_head(path, outer_scope)?;
@@ -270,9 +268,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_array_join_condition(&mut self, expr: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
-        let resolved = self.in_context(ExprContext::clause(ARRAY_ON_CLAUSE), |analyzer| {
-            analyzer.resolve_expr(expr, scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause(ARRAY_ON_CLAUSE, expr, scope)?;
         self.coerce_to_bool(resolved, "JOIN ON clause", expr.span())
     }
 }

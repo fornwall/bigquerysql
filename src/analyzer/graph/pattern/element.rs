@@ -10,7 +10,7 @@ use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
 
 use super::super::super::scope::Lookup;
-use super::super::super::{Analyzer, ExprContext, NamedColumn};
+use super::super::super::{Analyzer, NamedColumn};
 
 pub(super) struct BoundElement {
     pub(super) scan: r::Scan,
@@ -244,10 +244,8 @@ impl Analyzer<'_> {
                 property: declaration,
                 ty: property_type.ty().clone(),
             }));
-            let value = self
-                .in_context(ExprContext::clause("Property value expr"), |analyzer| {
-                    analyzer.resolve_expr(&property.value, &scope)
-                })?;
+            let value =
+                self.resolve_expr_in_clause("Property value expr", &property.value, &scope)?;
             let value_span = property.value.unparenthesized().span();
             equalities.push(self.resolve_operator(
                 BuiltinFunction::InternalEqual,

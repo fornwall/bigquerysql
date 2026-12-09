@@ -1,7 +1,7 @@
 use super::{exclusive_create_mode, identifier_vector};
+use crate::analyzer::Analyzer;
 use crate::analyzer::hint_or_option::reject_unpositioned_option_names;
 use crate::analyzer::scope::Scope;
-use crate::analyzer::{Analyzer, ExprContext};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
@@ -74,11 +74,11 @@ impl Analyzer<'_> {
         let mut storing_expression_list = Vec::new();
         if let Some(storing) = &stmt.storing {
             for expr in &storing.exprs {
-                storing_expression_list.push(
-                    self.in_context(ExprContext::clause("INDEX STORING Items"), |analyzer| {
-                        analyzer.resolve_expr(expr, &scope)
-                    })?,
-                );
+                storing_expression_list.push(self.resolve_expr_in_clause(
+                    "INDEX STORING Items",
+                    expr,
+                    &scope,
+                )?);
             }
         }
 

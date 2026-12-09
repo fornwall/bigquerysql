@@ -1,6 +1,6 @@
 use crate::analyzer::{
-    Analyzer, ExprContext, QUERY_PRODUCER, Scope, WrittenStatement, aggregate, functions,
-    is_internal_alias, project_scan, select::select_as, types,
+    Analyzer, QUERY_PRODUCER, Scope, WrittenStatement, aggregate, functions, is_internal_alias,
+    project_scan, select::select_as, types,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
@@ -889,10 +889,7 @@ impl Analyzer<'_> {
         expr: &ast::Expr,
     ) -> Result<r::Expr> {
         self.with_function_arguments(arguments, |analyzer| {
-            analyzer.in_context(
-                ExprContext::clause(NON_AGGREGATE_SQL_FUNCTION_BODY),
-                |analyzer| analyzer.resolve_expr(expr, &Scope::empty()),
-            )
+            analyzer.resolve_expr_in_clause(NON_AGGREGATE_SQL_FUNCTION_BODY, expr, &Scope::empty())
         })
     }
 

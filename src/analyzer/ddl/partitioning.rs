@@ -1,5 +1,5 @@
 use crate::analyzer::scope::shared_names;
-use crate::analyzer::{Analyzer, ExprContext, NamedColumn, PartitioningClause, Scope, types};
+use crate::analyzer::{Analyzer, NamedColumn, PartitioningClause, Scope, types};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::resolved as r;
@@ -60,11 +60,7 @@ impl Analyzer<'_> {
         for expr in exprs {
             let resolved = self.enclosed(
                 |enclosure| enclosure.partitioning = Some(clause),
-                |a| {
-                    a.in_context(ExprContext::clause(clause_name), |a| {
-                        a.resolve_expr(expr, scope)
-                    })
-                },
+                |a| a.resolve_expr_in_clause(clause_name, expr, scope),
             )?;
             if matches!(resolved.ty(), Type::Float32 | Type::Float64) {
                 return Err(Error::type_mismatch(

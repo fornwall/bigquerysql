@@ -3,7 +3,7 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
-use super::super::super::{Analyzer, ExprContext, NamedColumn, types};
+use super::super::super::{Analyzer, NamedColumn, types};
 
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_edge_cost(
@@ -16,9 +16,7 @@ impl Analyzer<'_> {
             return Ok(None);
         };
         let scope = self.graph_pattern_filter_scope(std::slice::from_ref(element), working_names);
-        let resolved = self.in_context(ExprContext::clause("COST expression"), |analyzer| {
-            analyzer.resolve_expr(cost, &scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause("COST expression", cost, &scope)?;
         if resolved.is_null_literal() {
             return Err(Error::invalid_clause(
                 Some(cost.span()),

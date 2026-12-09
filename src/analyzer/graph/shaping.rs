@@ -108,10 +108,7 @@ impl Analyzer<'_> {
                     self.add_graph_table_shape_column(name, resolved, &mut exprs, &mut names);
                 }
                 ast::SelectColumn::DotStar { expr, span } => {
-                    let element = self
-                        .in_context(ExprContext::clause("graph table shape"), |analyzer| {
-                            analyzer.resolve_expr(expr, &scope)
-                        })?;
+                    let element = self.resolve_expr_in_clause("graph table shape", expr, &scope)?;
                     let Type::GraphElement(element_type) = element.ty() else {
                         return Err(Error::type_mismatch(
                             Some(*span),

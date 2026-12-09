@@ -1,7 +1,7 @@
 use super::hint_or_option::{
     OPTION_CLAUSE, expected_type_failed_to_set, resolved_assignment_op, unknown_option_message,
 };
-use super::{Analyzer, ExprContext, Scope, types};
+use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
@@ -68,9 +68,7 @@ impl Analyzer<'_> {
             return Err(rejection);
         }
         let resolved = self
-            .in_context(ExprContext::clause(OPTION_CLAUSE), |analyzer| {
-                analyzer.resolve_expr(value, &Scope::empty())
-            })
+            .resolve_expr_in_clause(OPTION_CLAUSE, value, &Scope::empty())
             .map_err(|mut error| {
                 if error.analysis_kind().is_some() {
                     let _ = write!(error.message_mut(), "; {}", failed_to_set(STRICT_MODE));

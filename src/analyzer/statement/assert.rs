@@ -1,4 +1,4 @@
-use crate::analyzer::{Analyzer, ExprContext, Scope};
+use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::Result;
 use crate::resolved as r;
@@ -8,10 +8,8 @@ const ASSERT_BOOL_CLAUSE: &str = "ASSERT expression";
 
 impl Analyzer<'_> {
     pub(super) fn resolve_assert(&mut self, ast: &ast::AssertStatement) -> Result<r::Statement> {
-        let expression = self
-            .in_context(ExprContext::clause(ASSERT_SCALAR_CLAUSE), |analyzer| {
-                analyzer.resolve_expr(&ast.expr, &Scope::empty())
-            })?;
+        let expression =
+            self.resolve_expr_in_clause(ASSERT_SCALAR_CLAUSE, &ast.expr, &Scope::empty())?;
         let expression = self.coerce_to_bool(expression, ASSERT_BOOL_CLAUSE, ast.expr.span())?;
         let description = match &ast.description {
             None => String::new(),

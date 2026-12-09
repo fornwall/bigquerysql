@@ -630,6 +630,20 @@ impl Analyzer<'_> {
         out
     }
 
+    /// Resolves `expr` in the plain context of `clause`, as [`ExprContext::clause`] builds it.
+    /// Unlike [`Self::in_context`], it adds no closure frame to the recursion.
+    fn resolve_expr_in_clause(
+        &mut self,
+        clause: &'static str,
+        expr: &ast::Expr,
+        scope: &Scope,
+    ) -> Result<r::Expr> {
+        let saved = self.enter_context(ExprContext::clause(clause));
+        let resolved = self.resolve_expr(expr, scope);
+        self.leave_context(saved);
+        resolved
+    }
+
     // Out of line, as is leave_context: in_context is compiled at each of its callers, and
     // inlined there, moving the contexts and dropping the replaced one took about 140 bytes.
     #[inline(never)]

@@ -519,9 +519,7 @@ impl Analyzer<'_> {
         pred_ast: &ast::Expr,
         scope: &Scope,
     ) -> Result<r::Scan> {
-        let resolved = self.in_context(ExprContext::clause("WHERE clause"), |analyzer| {
-            analyzer.resolve_expr(pred_ast, scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause("WHERE clause", pred_ast, scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", pred_ast.span())?;
         Ok(wrap_in_filter(input, predicate))
     }

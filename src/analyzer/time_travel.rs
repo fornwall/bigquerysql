@@ -1,4 +1,4 @@
-use super::{Analyzer, ExprContext, Scope, types, value};
+use super::{Analyzer, Scope, types, value};
 use crate::ast;
 use crate::ast::visit::Visitable;
 use crate::catalog::{CatalogError, SnapshotChecks, SnapshotEvaluation, TableSnapshot};
@@ -35,9 +35,11 @@ impl Analyzer<'_> {
         let expression = self.enclosed(
             |enclosure| enclosure.query_snapshot = true,
             |analyzer| {
-                analyzer.in_context(ExprContext::clause("standalone expression"), |analyzer| {
-                    analyzer.resolve_expr(&clause.expr, &Scope::empty())
-                })
+                analyzer.resolve_expr_in_clause(
+                    "standalone expression",
+                    &clause.expr,
+                    &Scope::empty(),
+                )
             },
         );
         self.function_arguments = function_arguments;

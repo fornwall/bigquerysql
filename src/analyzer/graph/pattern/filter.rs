@@ -57,10 +57,7 @@ impl Analyzer<'_> {
         let resolved = if allows_horizontal_aggregation {
             self.resolve_graph_scalar_expr(&where_clause.expr, scope, "WHERE clause")?
         } else {
-            self.in_context(
-                crate::analyzer::ExprContext::clause("WHERE clause"),
-                |analyzer| analyzer.resolve_expr(&where_clause.expr, scope),
-            )?
+            self.resolve_expr_in_clause("WHERE clause", &where_clause.expr, scope)?
         };
         Ok(Some(self.coerce_to_bool(
             resolved,

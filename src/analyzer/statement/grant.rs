@@ -1,5 +1,5 @@
 use crate::analyzer::ddl::identifier_vector;
-use crate::analyzer::{Analyzer, ExprContext, Scope};
+use crate::analyzer::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::dcl::{self, DCL_OBJECT_TYPE_IS_REQUIRED, DclVerb};
@@ -76,9 +76,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_grantee(&mut self, grantee: &ast::Expr) -> Result<r::Expr> {
-        let resolved = self.in_context(ExprContext::clause(GRANTEE_CLAUSE), |analyzer| {
-            analyzer.resolve_expr(grantee, &Scope::empty())
-        })?;
+        let resolved = self.resolve_expr_in_clause(GRANTEE_CLAUSE, grantee, &Scope::empty())?;
         if *resolved.ty() != Type::String
             && !self.analyze_options.query_parameters().allows_undeclared()
         {

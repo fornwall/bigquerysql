@@ -539,9 +539,7 @@ impl Analyzer<'_> {
         }
 
         let all_scope = merge_merge_scope(source_scope.clone(), &target_scope);
-        let merge_expr = self.in_context(ExprContext::clause("merge condition"), |a| {
-            a.resolve_expr(&stmt.on, &all_scope)
-        })?;
+        let merge_expr = self.resolve_expr_in_clause("merge condition", &stmt.on, &all_scope)?;
         let merge_expr = self.coerce_to_bool(merge_expr, "merge condition", stmt.on.span())?;
 
         let mut when_clause_list = Vec::with_capacity(stmt.when_clauses.clauses.len());
@@ -563,10 +561,8 @@ impl Analyzer<'_> {
                 .condition
                 .as_ref()
                 .map(|condition| {
-                    let resolved = self
-                        .in_context(ExprContext::clause("match condition"), |a| {
-                            a.resolve_expr(condition, visible_scope)
-                        })?;
+                    let resolved =
+                        self.resolve_expr_in_clause("match condition", condition, visible_scope)?;
                     self.coerce_to_bool(resolved, "match condition", condition.span())
                 })
                 .transpose()?;
@@ -718,8 +714,7 @@ impl Analyzer<'_> {
         scope: &Scope,
         clause: &'static str,
     ) -> Result<r::Expr> {
-        let resolved =
-            self.in_context(ExprContext::clause(clause), |a| a.resolve_expr(expr, scope))?;
+        let resolved = self.resolve_expr_in_clause(clause, expr, scope)?;
         self.coerce_to_bool(resolved, "WHERE clause", expr.span())
     }
 
@@ -734,9 +729,7 @@ impl Analyzer<'_> {
         if let ast::Expr::DefaultLiteral { .. } = value {
             return Ok(r::DmlValue::Default(target.clone()));
         }
-        let resolved = self.in_context(ExprContext::clause(clause), |a| {
-            a.resolve_expr(value, scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause(clause, value, scope)?;
         let resolved = types::coerce_null(resolved, target, self.fold_env());
         self.coerce_dml_value(resolved, target, value.span(), message)
     }

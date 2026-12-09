@@ -970,9 +970,10 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            let resolved = self.in_context(
-                ExprContext::clause("MATCH_RECOGNIZE DEFINE predicate"),
-                |analyzer| analyzer.resolve_expr(expr, pattern_scope),
+            let resolved = self.resolve_expr_in_clause(
+                "MATCH_RECOGNIZE DEFINE predicate",
+                expr,
+                pattern_scope,
             )?;
             let predicate =
                 self.coerce_to_bool(resolved, "MATCH_RECOGNIZE DEFINE predicate", expr.span())?;
@@ -1135,10 +1136,7 @@ impl Analyzer<'_> {
     }
 
     fn resolve_quantifier_bound(&mut self, bound: &ast::Expr, scope: &Scope) -> Result<r::Expr> {
-        let resolved = self
-            .in_context(ExprContext::clause("MATCH_RECOGNIZE pattern"), |analyzer| {
-                analyzer.resolve_expr(bound, scope)
-            })?;
+        let resolved = self.resolve_expr_in_clause("MATCH_RECOGNIZE pattern", bound, scope)?;
         if !matches!(
             resolved,
             r::Expr::Literal {

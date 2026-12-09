@@ -1,4 +1,4 @@
-use crate::analyzer::{Analyzer, ExprContext, wrap_in_filter};
+use crate::analyzer::{Analyzer, wrap_in_filter};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::rejection_priority::RejectionPriority;
@@ -27,9 +27,10 @@ impl Analyzer<'_> {
         for_system_time: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
         let scope = crate::analyzer::Scope::empty().correlated_by(self.correlation.clone());
-        self.in_context(
-            ExprContext::clause("FOR SYSTEM_TIME AS OF clause"),
-            |analyzer| analyzer.resolve_expr(&for_system_time.expr, &scope),
+        self.resolve_expr_in_clause(
+            "FOR SYSTEM_TIME AS OF clause",
+            &for_system_time.expr,
+            &scope,
         )
     }
 
@@ -79,9 +80,7 @@ impl Analyzer<'_> {
         let Some(where_clause) = where_clause else {
             return Ok(scan);
         };
-        let resolved = self.in_context(ExprContext::clause("WHERE clause"), |analyzer| {
-            analyzer.resolve_expr(&where_clause.expr, &scope)
-        })?;
+        let resolved = self.resolve_expr_in_clause("WHERE clause", &where_clause.expr, &scope)?;
         let predicate = self.coerce_to_bool(resolved, "WHERE clause", where_clause.expr.span())?;
         Ok(wrap_in_filter(scan, predicate))
     }
