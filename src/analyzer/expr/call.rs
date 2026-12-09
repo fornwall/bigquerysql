@@ -1,4 +1,5 @@
 use super::special_args;
+use crate::analyzer::functions::builtins::Dispatch;
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
@@ -6,7 +7,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, Dispatch, Function, FunctionKind, UserDefinedFunction};
+use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
 use crate::resolved as r;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -507,7 +508,7 @@ impl Analyzer<'_> {
         if self.enclosure.request_option
             && let Some(function) = builtin
             && function.option_constant_expression_support()
-                == crate::function::OptionConstantExpressionSupport::Unavailable
+                == crate::product::option_setting::OptionConstantExpressionSupport::Unavailable
         {
             return Err(Error::name_not_found(
                 Some(span),

@@ -1,6 +1,7 @@
 use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 
+use super::signature::BuiltinArgumentNameKind;
 use crate::analyzer::expr::WrittenArguments;
 use crate::analyzer::expr::special_args::ArgumentSpans;
 use crate::analyzer::value::FoldEnv;
@@ -8,7 +9,7 @@ use crate::ascii;
 use crate::ast;
 use crate::catalog::TableValuedFunctionArgument;
 use crate::error::{Error, Result, Span};
-use crate::function::{ArgumentCardinality, BuiltinArgumentNameKind, BuiltinFunction};
+use crate::function::{ArgumentCardinality, BuiltinFunction};
 use crate::resolved as r;
 
 use super::signature::{CallInput, DefaultArgument, Param, Signature};

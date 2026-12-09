@@ -289,8 +289,7 @@ pub(super) fn match_analytic_call(call: Call<'_>, distinct: bool) -> Result<Reso
         call.function.is_aggregate_call()
             || matches!(
                 call.function.dispatch(),
-                crate::function::Dispatch::AnalyticOnly
-                    | crate::function::Dispatch::AggregateOverOnly
+                builtins::Dispatch::AnalyticOnly | builtins::Dispatch::AggregateOverOnly
             ),
         "`{}` cannot be called with an OVER clause",
         call.function.name()
@@ -441,7 +440,7 @@ pub(super) fn resolve_operator(
     env: FoldEnv<'_>,
 ) -> Result<r::Expr> {
     debug_assert!(
-        matches!(b.dispatch(), crate::function::Dispatch::Operator),
+        matches!(b.dispatch(), builtins::Dispatch::Operator),
         "`{}` is not an operator",
         b.name()
     );
@@ -1067,7 +1066,7 @@ mod tests {
 
     #[test]
     fn the_registry_names_every_row_whose_argument_is_parsed_as_a_keyword() {
-        use crate::function::SpecialArgumentFamily as Family;
+        use crate::analyzer::expr::special_args::SpecialArgumentFamily as Family;
 
         let rows = |family: Family| {
             let mut names = BuiltinFunction::ALL

@@ -1,16 +1,49 @@
+use crate::analyzer::expr::special_args::SpecialArgumentFamily;
 use crate::ascii;
-use crate::function::{
-    ArgumentCardinality, ArgumentCheck, BuiltinArgumentNameKind, BuiltinArgumentType,
-    CollationPropagation, CollationUse, Dispatch, FunctionKind, OptionConstantExpressionSupport,
-    SafeErrorMode, SpecialArgumentFamily, WindowOrdering, WindowSupport,
-};
+use crate::function::{ArgumentCardinality, FunctionKind, WindowOrdering, WindowSupport};
 use crate::lexer::keyword::{str_eq, str_lt};
+use crate::product::option_setting::OptionConstantExpressionSupport;
 
+use super::argument_check::ArgumentCheck;
+use super::collation::{CollationPropagation, CollationUse};
 use super::constraint::{ArgConstraint, Comparability};
+use super::signature::BuiltinArgumentNameKind;
 use super::signature::{
     CALL, Constraint, DefaultArgument, NoMatch, Param, Render, Signature, Sql, concat_coercible,
     constrained, named_opt, opt, pos_named, pos_or_named, rep, req, sig,
 };
+use super::slot::BuiltinArgumentType;
+
+/// Whether a builtin accepts the `SAFE.` prefix, and where a rejection is reported.
+#[derive(Clone, Copy)]
+pub(crate) enum SafeErrorMode {
+    Allowed,
+    /// Rejected after resolution: "SAFE with function ... not supported".
+    Rejected,
+    /// Rejected at the call: "Function ... does not support SAFE error mode".
+    RejectedByResolver,
+    /// No written call reaches the check: the function is internal or has no signatures.
+    Unreachable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dispatch {
+    Scalar,
+    Aggregate,
+    Operator,
+    AnalyticOnly,
+    AggregateOverOnly,
+}
+
+impl Dispatch {
+    pub(crate) const fn kind(self) -> FunctionKind {
+        match self {
+            Dispatch::Scalar | Dispatch::Operator => FunctionKind::Scalar,
+            Dispatch::Aggregate | Dispatch::AggregateOverOnly => FunctionKind::Aggregate,
+            Dispatch::AnalyticOnly => FunctionKind::Analytic,
+        }
+    }
+}
 
 const MUST_BE_LITERAL_OR_PARAMETER: ArgConstraint = ArgConstraint {
     not_aggregate: true,

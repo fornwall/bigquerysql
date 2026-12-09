@@ -1,8 +1,25 @@
 use super::matcher::Matched;
 use crate::error::{Error, Result, Span};
-use crate::function::{BuiltinFunction, CollationPropagation, CollationUse};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{Collation, Type};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CollationUse {
+    Propagates,
+    Operates,
+    OperatesOnCaseComparands,
+    Rejects,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CollationPropagation {
+    EveryArgument,
+    NoArgument,
+    FirstArgument,
+    CaseResults,
+    CaseWithValueResults,
+}
 
 pub(in crate::analyzer) fn merge_collation(
     accumulated: &mut Collation,

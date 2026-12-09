@@ -5,9 +5,18 @@ use crate::ascii;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
-use crate::function::{BuiltinFunction, SpecialArgumentFamily as Family};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SpecialArgumentFamily {
+    DateAdd,
+    DateDiff,
+    DateTrunc,
+    GenerateChronoArray,
+    StringNormalize,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Special {
@@ -16,11 +25,15 @@ enum Special {
     NormalizeMode,
 }
 
-fn special_argument(family: Family, index: usize) -> Option<Special> {
+fn special_argument(family: SpecialArgumentFamily, index: usize) -> Option<Special> {
     match (family, index) {
-        (Family::DateAdd, 1) | (Family::GenerateChronoArray, 2) => Some(Special::Interval),
-        (Family::DateDiff, 2) | (Family::DateTrunc, 1) => Some(Special::DatePart),
-        (Family::StringNormalize, 1) => Some(Special::NormalizeMode),
+        (SpecialArgumentFamily::DateAdd, 1) | (SpecialArgumentFamily::GenerateChronoArray, 2) => {
+            Some(Special::Interval)
+        }
+        (SpecialArgumentFamily::DateDiff, 2) | (SpecialArgumentFamily::DateTrunc, 1) => {
+            Some(Special::DatePart)
+        }
+        (SpecialArgumentFamily::StringNormalize, 1) => Some(Special::NormalizeMode),
         _ => None,
     }
 }

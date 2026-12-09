@@ -2,10 +2,31 @@ use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 
 use crate::error::{Error, Result};
-use crate::function::{Function, OptionConstantExpressionSupport};
+use crate::function::Function;
 use crate::product::ddl_option::{self, OptionSite};
 use crate::resolved as r;
 use crate::types::Collation;
+
+/// How an option value's constant expression treats a call to the builtin.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OptionConstantExpressionSupport {
+    /// The call is evaluated.
+    Evaluated,
+    /// The call is rejected by the function's name.
+    Rejected,
+    /// The call is evaluated unless it carries a collation.
+    RejectedWhenCollated,
+    /// The call makes the value not a constant expression.
+    StatementOrClause,
+    /// Evaluated in a DDL option; not a constant expression in a request option.
+    RequestStatementOrClause,
+    /// Rejected by name in a DDL option; not a constant expression in a request option.
+    RejectedOrRequestStatementOrClause,
+    /// Rejected by name; a request option does not find the function at all.
+    Unavailable,
+    /// Evaluated only when every argument is a literal, as in an array literal.
+    ArrayLiteralOnly,
+}
 
 const STORAGE_BILLING_MODELS: [&str; 2] = ["LOGICAL", "PHYSICAL"];
 

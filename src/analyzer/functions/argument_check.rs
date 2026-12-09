@@ -1,13 +1,41 @@
 use crate::analyzer::types;
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
-use crate::function::{ArgumentCheck, BuiltinFunction};
+use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 
 use super::matcher::input_argument_type;
 use super::message::argument_debug_string;
 use std::fmt::Write as _;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArgumentCheck {
+    Format,
+    RawKeyType(usize),
+    KeysetKeyType(usize),
+    ProductBuiltin,
+    Collate,
+    Equality(&'static str),
+    Ordering(&'static str),
+    Grouping(&'static str),
+    GreatestLeast,
+    ArrayConcat,
+    PathConcatenation,
+    ArrayAgg,
+    ArrayIsDistinct,
+    DatePartTrunc,
+    DatePartDiff,
+    DatePartAddSub,
+    DatePartTimeAddSub,
+    DatePartLastDay,
+    RangeBucket,
+    RangeConstructor,
+    RangeArgumentsMustBeTyped(&'static [usize]),
+    GenerateDateArray,
+    GenerateTimestampArray,
+    ArrayElementEquality,
+}
 
 fn date_part_literal(e: &r::Expr) -> Option<crate::types::DateTimestampPart> {
     match e {

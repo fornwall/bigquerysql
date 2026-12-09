@@ -1,15 +1,22 @@
 use crate::analyzer::types::is_string_literal;
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::plural;
-use crate::function::{
-    ArgumentCardinality, BuiltinArgumentNameKind, BuiltinArgumentType, FunctionKind,
-};
+use crate::function::{ArgumentCardinality, FunctionKind};
 use crate::resolved as r;
 use crate::types::Type;
 
 use super::constraint::ArgConstraint;
 use super::named::NamedCall;
+use super::slot::BuiltinArgumentType;
 use std::fmt::Write as _;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum BuiltinArgumentNameKind {
+    PositionalOnlyUnnamed,
+    PositionalOnlyNamed(&'static str),
+    NamedOnly(&'static str),
+    PositionalOrNamed(&'static str),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Explain {
