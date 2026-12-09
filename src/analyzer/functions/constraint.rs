@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use crate::analyzer::types;
-use crate::analyzer::value::{Declined, FoldEnv, declined_fold_over_literal};
+use crate::analyzer::value::{FoldEnv, UnfoldableCast, unfoldable_cast_over_literal};
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
@@ -144,7 +144,7 @@ impl ArgConstraint {
             ))
         };
         let r::Expr::Literal { value, .. } = arg else {
-            if let Declined::Fold { null_possible } = declined_fold_over_literal(arg, env)?
+            if let Some(UnfoldableCast { null_possible }) = unfoldable_cast_over_literal(arg, env)?
                 && (self.min.is_some() || self.max.is_some() || (self.non_null && null_possible))
             {
                 return Err(Error::unsupported(format!(

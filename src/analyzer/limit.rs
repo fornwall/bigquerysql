@@ -68,8 +68,7 @@ impl Analyzer<'_> {
         })?;
         if let r::Expr::Cast { ty, .. } = &resolved
             && *ty == Type::Int64
-            && let value::Declined::Fold { .. } =
-                value::declined_fold_over_literal(&resolved, self.fold_env())?
+            && value::unfoldable_cast_over_literal(&resolved, self.fold_env())?.is_some()
         {
             return Err(Error::unsupported(format!(
                 "`CAST(<literal> AS INT64)` as a {clause_name} operand that bigquerysql cannot \

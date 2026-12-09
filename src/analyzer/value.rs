@@ -533,16 +533,19 @@ pub(super) fn fold_float_image_to_decimal(image: &str, to: &Type) -> Option<r::V
     decimal::from_string(image, decimal_kind(to)).map(r::Value::Decimal)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Declined {
-    Nothing,
-    Fold { null_possible: bool },
+/// A chain of casts over a literal that this crate cannot fold into a literal.
+pub(super) struct UnfoldableCast {
+    /// Whether the cast that cannot be folded, or one enclosing it, is a `SAFE_CAST`, so the
+    /// value may be NULL.
+    pub(super) null_possible: bool,
 }
 
-pub(super) fn declined_fold_over_literal(
+/// Whether `arg` is a chain of casts over a literal that this crate cannot fold. A chain whose
+/// fold fails is not: it errors, or answers NULL, as BigQuery's does.
+pub(super) fn unfoldable_cast_over_literal(
     arg: &r::Expr,
     env: FoldEnv<'_>,
-) -> crate::error::Result<Declined> {
+) -> crate::error::Result<Option<UnfoldableCast>> {
     let mut levels: Vec<(&Type, bool)> = Vec::new();
     let mut expr = arg;
     while let r::Expr::Cast {
@@ -557,7 +560,7 @@ pub(super) fn declined_fold_over_literal(
         expr = inner;
     }
     let r::Expr::Literal { value, ty, .. } = expr else {
-        return Ok(Declined::Nothing);
+        return Ok(None);
     };
     let (mut value, mut from) = (value.clone(), ty);
     for (level, &(to, _)) in levels.iter().enumerate().rev() {
@@ -566,16 +569,16 @@ pub(super) fn declined_fold_over_literal(
                 value = v;
                 from = to;
             }
-            Folded::FailedFieldsNulled(_) | Folded::Failed => return Ok(Declined::Nothing),
+            Folded::FailedFieldsNulled(_) | Folded::Failed => return Ok(None),
             Folded::Unmodelled => {
-                return Ok(Declined::Fold {
+                return Ok(Some(UnfoldableCast {
                     null_possible: levels[..=level].iter().any(|&(_, safe)| safe),
-                });
+                }));
             }
             Folded::NeedsZoneDatabase(zone) => return Err(zone_database_unsupported(&zone, to)),
         }
     }
-    Ok(Declined::Nothing)
+    Ok(None)
 }
 
 pub(super) fn parse_date(s: &str) -> Option<i32> {
@@ -860,7 +863,7 @@ mod tests {
             fold(r::Value::Bytes(Vec::new()), &Type::Bytes, &Type::Int64),
             None,
             "BYTES → INT64 is not a cast GoogleSQL has, so it reaches the `Unmodelled` arm \
-             `declined_fold_over_literal` turns into an `Unsupported`. Every pair a written \
+             `unfoldable_cast_over_literal` turns into an `Unsupported`. Every pair a written \
              CAST can reach folds"
         );
         #[rustfmt::skip]
