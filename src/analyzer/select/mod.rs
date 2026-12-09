@@ -38,15 +38,23 @@ pub(super) struct SelectProjects {
     pub(super) subqueries: super::expr::subquery::SelectSubqueries,
 }
 
-pub(super) struct SelectFinding {
-    pub(super) column: usize,
+/// Whether an expression aggregates or calls a window function, directly or through a column
+/// it reads.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Findings {
     pub(super) has_aggregation: bool,
     pub(super) has_analytic: bool,
 }
 
+impl Findings {
+    pub(super) fn any(self) -> bool {
+        self.has_aggregation || self.has_analytic
+    }
+}
+
 pub(super) struct SelectOutput {
     pub(super) named: NamedColumn,
-    pub(super) finding: SelectFinding,
+    pub(super) findings: Findings,
     pub(super) computed: Option<r::ComputedColumn>,
     pub(super) source_span: Span,
     distinct_source: Option<r::Expr>,
@@ -175,13 +183,12 @@ pub(super) enum EveryItemMustContain {
 }
 
 impl EveryItemMustContain {
-    pub(super) fn missing_from(self, findings: (bool, bool)) -> Option<&'static str> {
-        let (has_aggregation, has_analytic) = findings;
+    pub(super) fn missing_from(self, findings: Findings) -> Option<&'static str> {
         match self {
             EveryItemMustContain::Anything => None,
-            EveryItemMustContain::AnAggregate => (!has_aggregation)
+            EveryItemMustContain::AnAggregate => (!findings.has_aggregation)
                 .then_some("Pipe AGGREGATE cannot include non-aggregate expressions"),
-            EveryItemMustContain::AWindowFunction => (!has_analytic).then_some(
+            EveryItemMustContain::AWindowFunction => (!findings.has_analytic).then_some(
                 "Pipe WINDOW expression must include a window function call (with an OVER clause)",
             ),
         }
@@ -190,88 +197,74 @@ impl EveryItemMustContain {
 
 const SELECT_LIST_SECOND_PASS_CLAUSE: &str = "SELECT list";
 
-pub(super) enum SelectItem<'a> {
+/// One column of a select list: an expression, or a column or field a star expands to.
+pub(super) struct SelectItem<'a> {
+    pub(super) name: Arc<str>,
+    pub(super) resolved: r::Expr,
+    pub(super) kind: SelectItemKind<'a>,
+}
+
+pub(super) enum SelectItemKind<'a> {
     Expr {
         ast: &'a ast::Expr,
-        name: Arc<str>,
-        resolved: r::Expr,
-        contains_group_by_modifiers: bool,
-        has_outer_analytic: bool,
+        /// For an expression that calls an aggregate with GROUP BY modifiers, which resolves
+        /// only after the query's GROUP BY: what it computes, read from its syntax.
+        group_by_modifier_findings: Option<Findings>,
         is_dot_star_replacement: bool,
     },
     Star {
         span: crate::Span,
-        name: Arc<str>,
-        resolved: r::Expr,
         name_is_written: bool,
         dot_star_source: Option<Rc<DeferredDotStar<'a>>>,
     },
 }
 
-impl SelectItem<'_> {
-    pub(super) fn name(&self) -> &str {
-        match self {
-            SelectItem::Expr { name, .. } | SelectItem::Star { name, .. } => name,
-        }
-    }
-
-    pub(super) fn shared_name(&self) -> Arc<str> {
-        match self {
-            SelectItem::Expr { name, .. } | SelectItem::Star { name, .. } => Arc::clone(name),
-        }
-    }
-
+impl<'a> SelectItem<'a> {
     fn name_is_written(&self) -> bool {
-        match self {
-            SelectItem::Expr { .. } => true,
-            SelectItem::Star {
+        match &self.kind {
+            SelectItemKind::Expr { .. } => true,
+            SelectItemKind::Star {
                 name_is_written, ..
             } => *name_is_written,
         }
     }
 
-    pub(super) fn resolved(&self) -> &r::Expr {
-        match self {
-            SelectItem::Expr { resolved, .. } | SelectItem::Star { resolved, .. } => resolved,
+    /// The expression the item was written as; `None` for a star's expansion.
+    fn ast(&self) -> Option<&'a ast::Expr> {
+        match self.kind {
+            SelectItemKind::Expr { ast, .. } => Some(ast),
+            SelectItemKind::Star { .. } => None,
         }
     }
 
+    pub(super) fn calls_group_by_modifiers(&self) -> bool {
+        matches!(
+            self.kind,
+            SelectItemKind::Expr {
+                group_by_modifier_findings: Some(_),
+                ..
+            }
+        )
+    }
+
     pub(super) fn span(&self) -> crate::Span {
-        match self {
-            SelectItem::Expr { ast, .. } => ast.span(),
-            SelectItem::Star { span, .. } => *span,
+        match &self.kind {
+            SelectItemKind::Expr { ast, .. } => ast.span(),
+            SelectItemKind::Star { span, .. } => *span,
         }
     }
 
     fn expression_span(&self) -> crate::Span {
-        match self {
-            SelectItem::Expr { ast, .. } => ast.unparenthesized().span(),
-            SelectItem::Star { span, .. } => *span,
-        }
-    }
-
-    pub(super) fn replace_resolved(&mut self, with: r::Expr) -> r::Expr {
-        match self {
-            SelectItem::Expr { resolved, .. } | SelectItem::Star { resolved, .. } => {
-                std::mem::replace(resolved, with)
-            }
-        }
-    }
-
-    fn into_parts(self) -> (Arc<str>, bool, r::Expr) {
-        match self {
-            SelectItem::Expr { name, resolved, .. } => (name, true, resolved),
-            SelectItem::Star {
-                name,
-                resolved,
-                name_is_written,
-                ..
-            } => (name, name_is_written, resolved),
+        match &self.kind {
+            SelectItemKind::Expr { ast, .. } => ast.unparenthesized().span(),
+            SelectItemKind::Star { span, .. } => *span,
         }
     }
 }
 
-pub(super) fn deferred_select_item_findings(expr: &ast::Expr, src: &str) -> (bool, bool) {
+/// What an expression that calls an aggregate with GROUP BY modifiers computes, read from its
+/// syntax; `None` when it calls none.
+pub(super) fn group_by_modifier_findings(expr: &ast::Expr, src: &str) -> Option<Findings> {
     if !expr
         .span()
         .text(src)
@@ -279,7 +272,7 @@ pub(super) fn deferred_select_item_findings(expr: &ast::Expr, src: &str) -> (boo
         .windows(b"group".len())
         .any(|window| window.eq_ignore_ascii_case(b"group"))
     {
-        return (false, false);
+        return None;
     }
     let mut contains_group_by_modifiers = false;
     let mut has_outer_analytic = false;
@@ -298,7 +291,10 @@ pub(super) fn deferred_select_item_findings(expr: &ast::Expr, src: &str) -> (boo
             _ => {}
         }
     }
-    (contains_group_by_modifiers, has_outer_analytic)
+    contains_group_by_modifiers.then_some(Findings {
+        has_aggregation: true,
+        has_analytic: has_outer_analytic,
+    })
 }
 
 fn select_may_aggregate(select: &ast::Select, form: SelectForm) -> bool {
@@ -772,7 +768,7 @@ impl Analyzer<'_> {
         force_output_column: bool,
         source_span: Span,
     ) -> SelectOutput {
-        let (has_aggregation, has_analytic) = self.expr_findings(&expr);
+        let findings = self.expr_findings(&expr);
         let (column, computed) = if force_output_column {
             let column = self.new_column_for_expr(query_alias, Arc::clone(&name), &expr);
             let computed = Some(r::ComputedColumn {
@@ -790,11 +786,7 @@ impl Analyzer<'_> {
             self.literal_column_spans.insert(column.id, source_span);
         }
         SelectOutput {
-            finding: SelectFinding {
-                column: column.id,
-                has_aggregation,
-                has_analytic,
-            },
+            findings,
             named: if name_is_written {
                 NamedColumn::explicit(name, column)
             } else {
@@ -928,9 +920,8 @@ impl Analyzer<'_> {
             return Err(unnamed_column(column.span()));
         }
         let name = output_name(alias.as_ref().map(|a| &a.name), expr, index);
-        let (contains_group_by_modifiers, has_outer_analytic) =
-            deferred_select_item_findings(expr, self.src);
-        let resolved = if contains_group_by_modifiers && select.group_by.is_some() {
+        let group_by_modifier_findings = group_by_modifier_findings(expr, self.src);
+        let resolved = if group_by_modifier_findings.is_some() && select.group_by.is_some() {
             self.mark_deferred_aggregation();
             types::lit(r::Value::Null, Type::Int64)
         } else {
@@ -938,13 +929,14 @@ impl Analyzer<'_> {
                 a.resolve_expr(expr, scope)
             })?
         };
-        items.push(SelectItem::Expr {
-            ast: expr,
+        items.push(SelectItem {
             name,
             resolved,
-            contains_group_by_modifiers,
-            has_outer_analytic,
-            is_dot_star_replacement: false,
+            kind: SelectItemKind::Expr {
+                ast: expr,
+                group_by_modifier_findings,
+                is_dot_star_replacement: false,
+            },
         });
         Ok(())
     }
@@ -971,7 +963,7 @@ impl Analyzer<'_> {
         let mut distinct_sources = if select.distinct && has_tail {
             items
                 .iter()
-                .map(|item| item.resolved().clone())
+                .map(|item| item.resolved.clone())
                 .collect::<Vec<_>>()
                 .into_iter()
         } else {
@@ -985,16 +977,14 @@ impl Analyzer<'_> {
         if let Some(group_by) = &select.group_by {
             self.resolve_group_by(group_by, scope, &items, form.is_pipe_aggregate)?;
             for item in &mut items {
-                if let SelectItem::Expr {
+                if let SelectItemKind::Expr {
                     ast,
-                    name,
-                    resolved,
-                    contains_group_by_modifiers: true,
+                    group_by_modifier_findings: Some(_),
                     ..
-                } = item
+                } = item.kind
                 {
-                    *resolved = self.in_context(
-                        form.select_context(name, Some(ast), false, false),
+                    item.resolved = self.in_context(
+                        form.select_context(&item.name, Some(ast), false, false),
                         |analyzer| analyzer.resolve_expr(ast, scope),
                     )?;
                 }
@@ -1008,11 +998,11 @@ impl Analyzer<'_> {
             for item in items {
                 self.retain_dot_star_first_pass(&item);
                 let source_span = item.expression_span();
-                let (name, name_is_written, expr) = item.into_parts();
+                let name_is_written = item.name_is_written();
                 let mut output = self.finalize_select_item(
-                    name,
+                    item.name,
                     name_is_written,
-                    expr,
+                    item.resolved,
                     query_alias,
                     force_output_columns,
                     source_span,
@@ -1044,13 +1034,9 @@ impl Analyzer<'_> {
         self.reset_analytic();
         let mut resolved = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
-            let name = item.shared_name();
-            let top_level = match item {
-                SelectItem::Expr { ast, .. } => Some(*ast),
-                SelectItem::Star { .. } => None,
-            };
+            let name = Arc::clone(&item.name);
             let expr = self.in_context(
-                form.select_context(&name, top_level, true, aggregating),
+                form.select_context(&name, item.ast(), true, aggregating),
                 |a| {
                     if let Some(expr) = a.resolve_dot_star_second_pass(item, scope)? {
                         Ok(expr)
@@ -1067,13 +1053,12 @@ impl Analyzer<'_> {
                 false,
                 item.expression_span(),
             );
-            if let SelectItem::Star {
+            if let SelectItemKind::Star {
                 dot_star_source: Some(source),
                 ..
-            } = item
+            } = &item.kind
             {
-                output.finding.has_aggregation = source.has_aggregation;
-                output.finding.has_analytic = source.has_analytic;
+                output.findings = source.findings;
             }
             output.distinct_source = distinct_sources.next();
             resolved.push(output);
@@ -1105,16 +1090,15 @@ impl Analyzer<'_> {
             return Ok(());
         }
         for item in items {
-            if matches!(
-                item,
-                SelectItem::Expr {
-                    contains_group_by_modifiers: true,
-                    ..
-                } | SelectItem::Expr {
-                    is_dot_star_replacement: true,
-                    ..
-                }
-            ) {
+            if item.calls_group_by_modifiers()
+                || matches!(
+                    item.kind,
+                    SelectItemKind::Expr {
+                        is_dot_star_replacement: true,
+                        ..
+                    }
+                )
+            {
                 continue;
             }
             let findings = self.select_item_findings(item);
@@ -1134,12 +1118,11 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
         for item in items {
-            let name = item.name();
-            if is_internal_alias(name) {
+            if is_internal_alias(&item.name) {
                 continue;
             }
-            let name = item.shared_name();
-            let column = match item.resolved() {
+            let name = Arc::clone(&item.name);
+            let column = match &item.resolved {
                 r::Expr::ColumnRef { column, .. } => column.clone(),
                 expr => self.new_column(query_alias, Arc::clone(&name), expr.ty().clone()),
             };
@@ -1180,7 +1163,7 @@ impl Analyzer<'_> {
         let resolved_item_count = resolved_items.len() + kept_input_columns.len();
         let mut exprs = Vec::with_capacity(resolved_item_count);
         let mut select_columns: Vec<NamedColumn> = Vec::with_capacity(resolved_item_count);
-        let mut findings: Vec<SelectFinding> = Vec::with_capacity(resolved_item_count);
+        let mut findings: Vec<(usize, Findings)> = Vec::with_capacity(resolved_item_count);
         let kept_input_column_count = kept_input_columns.len();
         let mut item_spans: Vec<Span> =
             Vec::with_capacity(if distinct { resolved_items.len() } else { 0 });
@@ -1195,7 +1178,7 @@ impl Analyzer<'_> {
         select_columns.extend(kept_input_columns);
         for item in resolved_items {
             distinct_sources.extend(item.distinct_source);
-            findings.push(item.finding);
+            findings.push((item.named.column.id, item.findings));
             if distinct {
                 item_spans.push(item.source_span);
             }

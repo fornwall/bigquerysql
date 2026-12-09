@@ -4,28 +4,30 @@ use crate::analyzer::scope::RangeVariable;
 use crate::analyzer::select::SelectOutput;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn select_item_findings(&self, item: &SelectItem<'_>) -> (bool, bool) {
-        match item {
-            SelectItem::Expr {
-                contains_group_by_modifiers: true,
-                has_outer_analytic,
+    pub(in crate::analyzer) fn select_item_findings(&self, item: &SelectItem<'_>) -> Findings {
+        match &item.kind {
+            SelectItemKind::Expr {
+                group_by_modifier_findings: Some(findings),
                 ..
-            } => (true, *has_outer_analytic),
-            SelectItem::Star {
+            } => *findings,
+            SelectItemKind::Star {
                 dot_star_source: Some(source),
                 ..
-            } => (source.has_aggregation, source.has_analytic),
-            _ => self.expr_findings(item.resolved()),
+            } => source.findings,
+            _ => self.expr_findings(&item.resolved),
         }
     }
 
-    pub(in crate::analyzer) fn expr_findings(&self, expr: &r::Expr) -> (bool, bool) {
+    pub(in crate::analyzer) fn expr_findings(&self, expr: &r::Expr) -> Findings {
         let has_aggregation = self
             .aggregation
             .as_ref()
             .is_some_and(|agg| agg.reads_aggregate(expr))
             || reads_column(expr, &|id| self.analytic.computes_from_aggregate(id));
-        (has_aggregation, self.reads_analytic(expr))
+        Findings {
+            has_aggregation,
+            has_analytic: self.reads_analytic(expr),
+        }
     }
 
     pub(in crate::analyzer) fn validate_column_for_aggregate_or_analytic_support(
@@ -34,14 +36,11 @@ impl Analyzer<'_> {
         written: &str,
         at: Span,
     ) -> Result<()> {
-        let Some(finding) = self
-            .select_findings
-            .iter()
-            .find(|finding| finding.column == column.id)
+        let Some(&(_, findings)) = self.select_findings.iter().find(|(id, _)| *id == column.id)
         else {
             return Ok(());
         };
-        if finding.has_analytic
+        if findings.has_analytic
             && let AnalyticContext::InAnalyticArgument(at) = self.expr_context.analytic
         {
             return Err(Error::invalid_clause(
@@ -49,16 +48,7 @@ impl Analyzer<'_> {
                 "Analytic function cannot be an argument of another analytic function",
             ));
         }
-        validate_aggregate_and_analytic_support(
-            AggregateAndAnalyticFindings {
-                contains_group_by_modifiers: false,
-                has_aggregation: finding.has_aggregation,
-                has_analytic: finding.has_analytic,
-            },
-            written,
-            &self.expr_context,
-            at,
-        )
+        validate_aggregate_and_analytic_support(findings, false, written, &self.expr_context, at)
     }
 
     pub(in crate::analyzer) fn reads_analytic(&self, expr: &r::Expr) -> bool {
@@ -83,15 +73,7 @@ impl Analyzer<'_> {
         {
             return Ok(r::Expr::local_column_ref(column.clone()));
         }
-        let SelectItem::Expr {
-            ast,
-            name: _,
-            resolved,
-            contains_group_by_modifiers: _,
-            has_outer_analytic: _,
-            is_dot_star_replacement: _,
-        } = item
-        else {
+        let SelectItemKind::Expr { ast, .. } = item.kind else {
             let reject = |named: &str| {
                 Err(Error::not_grouped_or_aggregated(
                     Some(item.span()),
@@ -101,8 +83,8 @@ impl Analyzer<'_> {
                     ),
                 ))
             };
-            let r::Expr::ColumnRef { column, .. } = item.resolved() else {
-                return reject(item.name());
+            let r::Expr::ColumnRef { column, .. } = &item.resolved else {
+                return reject(&item.name);
             };
             let agg = self
                 .aggregation
@@ -116,7 +98,7 @@ impl Analyzer<'_> {
         let Some(key) = self
             .aggregation
             .as_ref()
-            .and_then(|agg| agg.expression_key(resolved))
+            .and_then(|agg| agg.expression_key(&item.resolved))
             .cloned()
         else {
             return self.resolve_expr(ast, scope);
@@ -196,21 +178,23 @@ impl Analyzer<'_> {
             if self.aggregation.is_none() {
                 return;
             }
-            let (has_aggregate, has_analytic) = self.select_item_findings(item);
-            if has_aggregate || has_analytic || is_internal_alias(item.name()) {
+            if self.select_item_findings(item).any() || is_internal_alias(&item.name) {
                 continue;
             }
-            let existing = match item.resolved() {
+            let existing = match &item.resolved {
                 r::Expr::ColumnRef { column, .. } => Some(column.clone()),
                 _ => None,
             };
             let column = match existing {
                 Some(column) => column,
                 None => {
-                    let name = item.shared_name();
+                    let name = Arc::clone(&item.name);
                     let column =
-                        self.new_column_for_expr(PRE_GROUP_BY_PRODUCER, name, item.resolved());
-                    let expr = item.replace_resolved(r::Expr::local_column_ref(column.clone()));
+                        self.new_column_for_expr(PRE_GROUP_BY_PRODUCER, name, &item.resolved);
+                    let expr = std::mem::replace(
+                        &mut item.resolved,
+                        r::Expr::local_column_ref(column.clone()),
+                    );
                     self.recorded_column_access.insert(column.id);
                     let agg = self
                         .aggregation
@@ -249,23 +233,25 @@ impl Analyzer<'_> {
         let mut alias_errors = Vec::new();
         let select_aliases = SelectAliases::new(items);
         for (index, (item, output)) in items.iter().zip(outputs).enumerate() {
-            let name = item.name();
+            let name = &item.name;
             let duplicated = select_aliases.is_ambiguous(name);
-            let column =
-                agg.pre_group_by_column(index)
-                    .cloned()
-                    .or_else(|| match item.resolved() {
-                        r::Expr::ColumnRef { column, .. } => Some(column.clone()),
-                        _ => None,
-                    });
+            let column = agg
+                .pre_group_by_column(index)
+                .cloned()
+                .or_else(|| match &item.resolved {
+                    r::Expr::ColumnRef { column, .. } => Some(column.clone()),
+                    _ => None,
+                });
             if let Some(column) = column {
-                aliases.push(NamedColumn::explicit(item.shared_name(), column));
+                aliases.push(NamedColumn::explicit(Arc::clone(name), column));
             }
             let rejection = if duplicated {
                 None
-            } else if output.finding.has_aggregation || self.select_item_findings(item).0 {
+            } else if output.findings.has_aggregation
+                || self.select_item_findings(item).has_aggregation
+            {
                 Some("Aggregations of aggregations are not allowed")
-            } else if output.finding.has_analytic {
+            } else if output.findings.has_analytic {
                 Some("Analytic functions cannot be arguments to aggregate functions")
             } else {
                 None

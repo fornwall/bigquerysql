@@ -253,13 +253,12 @@ impl Analyzer<'_> {
     fn resolve_group_by_all(&mut self, select_columns: &[SelectItem<'_>]) -> Result<()> {
         let mut candidates = Vec::new();
         for (index, item) in select_columns.iter().enumerate() {
-            let (has_aggregate, has_analytic) = self.select_item_findings(item);
-            if has_aggregate || has_analytic {
+            if self.select_item_findings(item).any() {
                 continue;
             }
             let written = match self.aggregation.as_ref() {
-                Some(agg) => agg.pre_group_by_expr(item.resolved()),
-                None => item.resolved(),
+                Some(agg) => agg.pre_group_by_expr(&item.resolved),
+                None => &item.resolved,
             }
             .clone();
             let mut referenced = Vec::new();
@@ -311,12 +310,12 @@ impl Analyzer<'_> {
 
         for index in selected {
             let item = &select_columns[index];
-            let subject = if is_internal_alias(item.name()) {
+            let subject = if is_internal_alias(&item.name) {
                 format!("Column in position {}", index + 1)
             } else {
-                format!("Column `{}`", item.name())
+                format!("Column `{}`", item.name)
             };
-            if contains_volatile_function(item.resolved()) {
+            if contains_volatile_function(&item.resolved) {
                 return Err(Error::invalid_clause_argument(
                     Some(item.span()),
                     format!(
@@ -327,7 +326,7 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            if let Some(description) = types::ungroupable_description(item.resolved().ty()) {
+            if let Some(description) = types::ungroupable_description(item.resolved.ty()) {
                 return Err(Error::type_mismatch(
                     Some(item.span()),
                     format!(
@@ -336,7 +335,7 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            let column = self.group_by_all_key(item.shared_name(), item.resolved().clone());
+            let column = self.group_by_all_key(Arc::clone(&item.name), item.resolved.clone());
             self.aggregation
                 .as_mut()
                 .expect("GROUP BY state")
@@ -486,7 +485,7 @@ impl Analyzer<'_> {
         }
 
         let (key, name) = match matched {
-            Some((_, item)) => (item.resolved().clone(), item.shared_name()),
+            Some((_, item)) => (item.resolved.clone(), Arc::clone(&item.name)),
             None => {
                 let key = resolved.expect("one of the two branches produced an expression");
                 let ordinal = self.group_by_len() + 1;
@@ -593,20 +592,9 @@ impl Analyzer<'_> {
         written: &str,
         at: Span,
     ) -> Result<()> {
-        let (has_aggregation, has_analytic) = self.select_item_findings(item);
-        let findings = AggregateAndAnalyticFindings {
-            contains_group_by_modifiers: matches!(
-                item,
-                SelectItem::Expr {
-                    contains_group_by_modifiers: true,
-                    ..
-                }
-            ),
-            has_aggregation,
-            has_analytic,
-        };
         validate_aggregate_and_analytic_support(
-            findings,
+            self.select_item_findings(item),
+            item.calls_group_by_modifiers(),
             written,
             &ExprContext::clause("GROUP BY"),
             at,
@@ -674,7 +662,7 @@ impl<'a> SelectAliases<'a> {
         for (index, item) in items.iter().enumerate() {
             insert_hash_index(
                 &mut by_hash,
-                case_insensitive_fingerprint(item.name()),
+                case_insensitive_fingerprint(&item.name),
                 index,
             );
         }
@@ -709,7 +697,7 @@ impl<'a> SelectAliases<'a> {
             .map_or(&[][..], Bucket::as_slice)
             .iter()
             .copied()
-            .filter(move |&index| self.items[index].name().eq_ignore_case(alias))
+            .filter(move |&index| self.items[index].name.eq_ignore_case(alias))
     }
 }
 

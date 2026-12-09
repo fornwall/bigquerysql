@@ -79,8 +79,8 @@ use scope::{
 use select::dot_star::DeferredDotStar;
 use select::star::{StarDomain, StarReplacements};
 use select::{
-    DistinctSite, SelectFinding, SelectForm, SelectItem, SelectProjects,
-    deferred_select_item_findings, names_itself, output_name, unnamed_column,
+    DistinctSite, Findings, SelectForm, SelectItem, SelectItemKind, SelectProjects,
+    group_by_modifier_findings, names_itself, output_name, unnamed_column,
 };
 pub(crate) use statement::{analyze, analyze_request};
 use with::WithClauses;
@@ -254,7 +254,9 @@ struct Analyzer<'a> {
     privacy_policy: privacy::PrivacyPolicyReads,
     analytic: AnalyticState<'a>,
     window_clauses: WindowClauses<'a>,
-    select_findings: Vec<SelectFinding>,
+    /// The findings of each select-list column, by column id, while the clauses that read the
+    /// list's output resolve.
+    select_findings: Vec<(usize, Findings)>,
     select_projects: SelectProjects,
     function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_functions: templated_function::TemplatedFunctions<'a>,

@@ -4,8 +4,7 @@ use std::cell::{OnceCell, RefCell};
 pub(in crate::analyzer) struct DeferredDotStar<'a> {
     ast: &'a ast::Expr,
     column: r::ResolvedColumn,
-    pub has_aggregation: bool,
-    pub has_analytic: bool,
+    pub(in crate::analyzer) findings: Findings,
     first_pass_computed: RefCell<Option<r::ComputedColumn>>,
     resolved_column: OnceCell<r::ResolvedColumn>,
 }
@@ -51,17 +50,14 @@ impl Analyzer<'_> {
         }
 
         let resolved = self.in_context(form.expr_context(), |a| a.resolve_expr(expr, scope))?;
-        if deferred_select_item_findings(expr, self.src).0 {
+        if group_by_modifier_findings(expr, self.src).is_some() {
             return Err(Error::invalid_clause_argument(
                 Some(expr.span()),
                 "Dot-star and star expansion is not permitted on expressions that use GROUP BY modifiers on an aggregate function.",
             ));
         }
-        let (has_aggregation, has_analytic) = self.expr_findings(&resolved);
-        if let Some(message) = form
-            .every_item_must_contain
-            .missing_from((has_aggregation, has_analytic))
-        {
+        let findings = self.expr_findings(&resolved);
+        if let Some(message) = form.every_item_must_contain.missing_from(findings) {
             return Err(Error::invalid_clause(Some(expr.span()), message));
         }
         let Type::Struct(fields) = resolved.ty() else {
@@ -93,8 +89,7 @@ impl Analyzer<'_> {
             None => StarReplacements::default(),
         };
         let mut computed = computed;
-        if !has_aggregation
-            && !has_analytic
+        if !findings.any()
             && let Some(computed) = computed.take()
         {
             self.recorded_column_access.insert(computed.column.id);
@@ -103,8 +98,7 @@ impl Analyzer<'_> {
         let source = Rc::new(DeferredDotStar {
             ast: expr,
             column: column.clone(),
-            has_aggregation,
-            has_analytic,
+            findings,
             first_pass_computed: RefCell::new(computed),
             resolved_column: OnceCell::new(),
         });
@@ -123,11 +117,11 @@ impl Analyzer<'_> {
             ));
         }
         for item in &mut items[before..] {
-            match item {
-                SelectItem::Star {
+            match &mut item.kind {
+                SelectItemKind::Star {
                     dot_star_source, ..
                 } => *dot_star_source = Some(Rc::clone(&source)),
-                SelectItem::Expr {
+                SelectItemKind::Expr {
                     is_dot_star_replacement,
                     ..
                 } => *is_dot_star_replacement = true,
@@ -137,10 +131,10 @@ impl Analyzer<'_> {
     }
 
     pub(in crate::analyzer) fn retain_dot_star_first_pass(&mut self, item: &SelectItem<'_>) {
-        if let SelectItem::Star {
+        if let SelectItemKind::Star {
             dot_star_source: Some(source),
             ..
-        } = item
+        } = &item.kind
             && let Some(computed) = source.first_pass_computed.take()
         {
             self.select_projects.after_analytic.push(computed);
@@ -152,15 +146,14 @@ impl Analyzer<'_> {
         item: &SelectItem<'_>,
         scope: &Scope,
     ) -> Result<Option<r::Expr>> {
-        let SelectItem::Star {
+        let SelectItemKind::Star {
             dot_star_source: Some(source),
-            resolved,
             ..
-        } = item
+        } = &item.kind
         else {
             return Ok(None);
         };
-        if !source.has_aggregation && !source.has_analytic && self.aggregates() {
+        if !source.findings.any() && self.aggregates() {
             return Ok(None);
         }
         let column = if let Some(column) = source.resolved_column.get() {
@@ -182,9 +175,9 @@ impl Analyzer<'_> {
                         column: source.column.clone(),
                         expr,
                     };
-                    if source.has_analytic {
+                    if source.findings.has_analytic {
                         self.select_projects.after_analytic.push(computed);
-                    } else if source.has_aggregation {
+                    } else if source.findings.has_aggregation {
                         self.select_projects.after_aggregation.push(computed);
                     } else if let Some(previous) = self
                         .select_projects
@@ -210,7 +203,7 @@ impl Analyzer<'_> {
             field_idx,
             field_expr_is_positional,
             ..
-        } = resolved
+        } = &item.resolved
         else {
             unreachable!("a deferred dot-star expands to struct field getters");
         };

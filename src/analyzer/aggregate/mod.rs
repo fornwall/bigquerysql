@@ -4,8 +4,8 @@ use super::scope::CorrelationScope;
 use super::scope::case_insensitive_fingerprint;
 use super::types;
 use super::{
-    AnalyticContext, Analyzer, ExprContext, LimitOperandClause, Scope, SelectItem, functions,
-    is_internal_alias,
+    AnalyticContext, Analyzer, ExprContext, Findings, LimitOperandClause, Scope, SelectItem,
+    SelectItemKind, functions, is_internal_alias,
 };
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;
@@ -703,20 +703,14 @@ impl Analyzer<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct AggregateAndAnalyticFindings {
-    contains_group_by_modifiers: bool,
-    has_aggregation: bool,
-    has_analytic: bool,
-}
-
 fn validate_aggregate_and_analytic_support(
-    findings: AggregateAndAnalyticFindings,
+    findings: Findings,
+    contains_group_by_modifiers: bool,
     written: &str,
     context: &ExprContext,
     at: Span,
 ) -> Result<()> {
-    if findings.contains_group_by_modifiers && !context.allows_aggregation {
+    if contains_group_by_modifiers && !context.allows_aggregation {
         return Err(Error::invalid_clause(
             Some(at),
             format!(

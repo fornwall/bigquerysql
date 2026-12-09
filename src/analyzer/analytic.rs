@@ -760,7 +760,7 @@ impl<'a> Analyzer<'a> {
             .expr_context
             .column_alias_for_top_level(span, || format!("$analytic{ordinal}"));
         let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &call);
-        let has_aggregation = self.expr_findings(&call).0
+        let has_aggregation = self.expr_findings(&call).has_aggregation
             || [
                 flattened.partition_by.map(|clause| clause.span),
                 flattened.order_by.map(|clause| clause.span),
@@ -771,7 +771,7 @@ impl<'a> Analyzer<'a> {
                 self.analytic.items(at).iter().any(|item| {
                     item.expr
                         .as_ref()
-                        .is_some_and(|expr| self.expr_findings(expr).0)
+                        .is_some_and(|expr| self.expr_findings(expr).has_aggregation)
                 })
             });
         if has_aggregation {

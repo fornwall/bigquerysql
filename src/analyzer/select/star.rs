@@ -1,5 +1,6 @@
 use crate::analyzer::{
-    Analyzer, ExprContext, NameList, Scope, SelectForm, SelectItem, is_internal_alias, scope,
+    Analyzer, ExprContext, NameList, Scope, SelectForm, SelectItem, SelectItemKind,
+    is_internal_alias, scope,
 };
 use crate::ascii::CaseInsensitiveName;
 use crate::ascii::EqIgnoreCase as _;
@@ -55,8 +56,7 @@ impl<'a> StarReplacements<'a> {
                 items.push(replacement);
                 continue;
             }
-            items.push(SelectItem::Star {
-                span,
+            items.push(SelectItem {
                 name,
                 resolved: r::Expr::GetStructField {
                     ty: field.ty.clone(),
@@ -64,8 +64,11 @@ impl<'a> StarReplacements<'a> {
                     field_idx: idx,
                     field_expr_is_positional: false,
                 },
-                name_is_written: false,
-                dot_star_source: None,
+                kind: SelectItemKind::Star {
+                    span,
+                    name_is_written: false,
+                    dot_star_source: None,
+                },
             });
         }
     }
@@ -209,12 +212,14 @@ impl Analyzer<'_> {
                 items.push(replacement);
                 continue;
             }
-            items.push(SelectItem::Star {
-                span,
+            items.push(SelectItem {
                 name: Arc::clone(&nc.name),
                 resolved: self.column_ref(&nc.column),
-                name_is_written: nc.name_is_written,
-                dot_star_source: None,
+                kind: SelectItemKind::Star {
+                    span,
+                    name_is_written: nc.name_is_written,
+                    dot_star_source: None,
+                },
             });
         }
         if items.len() == before {
@@ -331,13 +336,14 @@ impl Analyzer<'_> {
             }
             replacements.replaced.insert(
                 CaseInsensitiveName(&item.name.name),
-                Cell::new(Some(SelectItem::Expr {
-                    ast: &item.expr,
+                Cell::new(Some(SelectItem {
                     name,
                     resolved,
-                    contains_group_by_modifiers: false,
-                    has_outer_analytic: false,
-                    is_dot_star_replacement: false,
+                    kind: SelectItemKind::Expr {
+                        ast: &item.expr,
+                        group_by_modifier_findings: None,
+                        is_dot_star_replacement: false,
+                    },
                 })),
             );
         }
