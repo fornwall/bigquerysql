@@ -22,7 +22,8 @@ scripts/fuzz.sh [seconds]
   and prefer explicit, conservative rejection when uncertain. Follow documented,
   observed BigQuery over upstream GoogleSQL. For unspecified or variable behavior,
   choose simple, deterministic behavior and document differences.
-- `Unsupported` means valid, unported GoogleSQL; `Parse` and `Lex` mean invalid input.
+- `Unsupported` means valid GoogleSQL not implemented yet; `Parse` and `Lex` mean
+  invalid input.
 - Mark intentional shortcuts `SHORTCUT` with the required replacement; link
   upstream workarounds to a repository issue. Remove obsolete APIs and aliases.
 - Count a shortcut resolved only after verifying and fully eliminating the limitation

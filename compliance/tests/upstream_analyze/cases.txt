@@ -15,7 +15,7 @@
 # The FLOAT64-to-FLOAT32 literal conversion below remains unimplemented.
 SELECT int64 > uint64 FROM SimpleTypes
 SELECT ARRAY_CONCAT([1.5], [CAST(1 AS NUMERIC)])
-KNOWN UNPORTED a FLOAT64 to FLOAT32 literal conversion this port lacks: SELECT float > 1.0 FROM SimpleTypes
+KNOWN UNSUPPORTED a FLOAT64 to FLOAT32 literal conversion bigquerysql lacks: SELECT float > 1.0 FROM SimpleTypes
 SELECT int32 > 3000000000 FROM SimpleTypes
 # The sample catalog's builtin signatures follow the requested BigQuery
 # language options, including unsupported unsigned arithmetic and comparisons.
@@ -1762,7 +1762,7 @@ FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (
 FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (x AS n)
 KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s, COUNT(*) OVER () AS n).* REPLACE (7 AS n)
 FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(1 AS s).* REPLACE (SUM(x) AS s)
-KNOWN UNPORTED-REJECTED removing every window result makes upstream fail an internal scan assertion and BigQuery returned an unpositioned internal error on 2026-09-15: FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s).* REPLACE (7 AS s)
+KNOWN UNSUPPORTED-REJECTED removing every window result makes upstream fail an internal scan assertion and BigQuery returned an unpositioned internal error on 2026-09-15: FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s).* REPLACE (7 AS s)
 
 # INSERT assignment casts retain source columns and fold direct literals.
 INSERT INTO SimpleTypes (double) SELECT 1

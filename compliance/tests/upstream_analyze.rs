@@ -156,7 +156,7 @@ struct Answer {
 enum Kind {
     Tree,
     Rejected,
-    Unported,
+    Unsupported,
     ProductRestriction,
 }
 
@@ -167,8 +167,8 @@ enum Verdict {
     IdsDiffer,
     TreeDiffers,
     ErrorDiffers,
-    Unported,
-    UnportedButRejected,
+    Unsupported,
+    UnsupportedButRejected,
     SpuriousAccept,
     SpuriousReject,
     ProductRestriction,
@@ -182,8 +182,8 @@ impl Verdict {
         Verdict::IdsDiffer,
         Verdict::TreeDiffers,
         Verdict::ErrorDiffers,
-        Verdict::Unported,
-        Verdict::UnportedButRejected,
+        Verdict::Unsupported,
+        Verdict::UnsupportedButRejected,
         Verdict::SpuriousAccept,
         Verdict::SpuriousReject,
         Verdict::ProductRestriction,
@@ -195,8 +195,8 @@ impl Verdict {
             Verdict::IdsDiffer => Some("IDS-DIFFER"),
             Verdict::TreeDiffers => Some("TREE-DIFFERS"),
             Verdict::ErrorDiffers => Some("ERROR-DIFFERS"),
-            Verdict::Unported => Some("UNPORTED"),
-            Verdict::UnportedButRejected => Some("UNPORTED-REJECTED"),
+            Verdict::Unsupported => Some("UNSUPPORTED"),
+            Verdict::UnsupportedButRejected => Some("UNSUPPORTED-REJECTED"),
             Verdict::SpuriousAccept => Some("SPURIOUS-ACCEPT"),
             Verdict::SpuriousReject => Some("SPURIOUS-REJECT"),
             Verdict::ProductRestriction => Some("PRODUCT-RESTRICTION"),
@@ -225,9 +225,9 @@ impl Verdict {
             Verdict::IdsDiffer => "DIFF (column ids only)",
             Verdict::TreeDiffers => "DIFF (resolved tree)",
             Verdict::ErrorDiffers => "DIFF (analysis error)",
-            Verdict::Unported => "UNPORTED (upstream resolves it)",
-            Verdict::UnportedButRejected => {
-                "UNPORTED, BUT UPSTREAM REJECTS IT (should be an analysis error)"
+            Verdict::Unsupported => "UNSUPPORTED (upstream resolves it)",
+            Verdict::UnsupportedButRejected => {
+                "UNSUPPORTED, BUT UPSTREAM REJECTS IT (should be an analysis error)"
             }
             Verdict::SpuriousAccept => "SPURIOUS ACCEPT (upstream rejects it)",
             Verdict::SpuriousReject => "SPURIOUS REJECT (upstream resolves it)",
@@ -249,8 +249,8 @@ fn classify(ours: &Answer, theirs: &Answer) -> Verdict {
         (Kind::Tree, Kind::Tree) => Verdict::TreeDiffers,
         (Kind::Rejected, Kind::Rejected) if ours.text == theirs.text => Verdict::MatchRejected,
         (Kind::Rejected, Kind::Rejected) => Verdict::ErrorDiffers,
-        (Kind::Unported, Kind::Tree) => Verdict::Unported,
-        (Kind::Unported, Kind::Rejected) => Verdict::UnportedButRejected,
+        (Kind::Unsupported, Kind::Tree) => Verdict::Unsupported,
+        (Kind::Unsupported, Kind::Rejected) => Verdict::UnsupportedButRejected,
         (Kind::Tree, Kind::Rejected) => Verdict::SpuriousAccept,
         (Kind::Rejected, Kind::Tree) => Verdict::SpuriousReject,
         (Kind::ProductRestriction, Kind::Tree) => Verdict::ProductRestriction,
@@ -258,7 +258,7 @@ fn classify(ours: &Answer, theirs: &Answer) -> Verdict {
             Verdict::MatchRejected
         }
         (Kind::ProductRestriction, Kind::Rejected) => Verdict::ErrorDiffers,
-        (_, Kind::Unported) => unreachable!("upstream has no Unsupported"),
+        (_, Kind::Unsupported) => unreachable!("upstream has no Unsupported"),
         (_, Kind::ProductRestriction) => {
             unreachable!("upstream has no post-resolver product validator")
         }
@@ -367,7 +367,7 @@ fn our_answer(catalog: &dyn bigquerysql::Catalog, options: &AnalyzeOptions, sql:
         Err(e) => Answer {
             text: e.upstream_string(),
             kind: match e.kind() {
-                ErrorKind::Unsupported => Kind::Unported,
+                ErrorKind::Unsupported => Kind::Unsupported,
                 ErrorKind::Analysis(
                     AnalysisKind::ProductRestriction
                     | AnalysisKind::ScriptStepRestriction

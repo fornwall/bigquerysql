@@ -127,7 +127,7 @@ struct Answer {
 enum Kind {
     Tree,
     Rejected,
-    Unported,
+    Unsupported,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -135,8 +135,8 @@ enum Verdict {
     Match,
     TreeDiffers,
     ErrorDiffers,
-    Unported,
-    UnportedButRejected,
+    Unsupported,
+    UnsupportedButRejected,
     SpuriousAccept,
     SpuriousReject,
 }
@@ -147,9 +147,9 @@ impl Verdict {
             Verdict::Match => "MATCH",
             Verdict::TreeDiffers => "DIFF (tree shape)",
             Verdict::ErrorDiffers => "DIFF (error message)",
-            Verdict::Unported => "UNPORTED (upstream parses it)",
-            Verdict::UnportedButRejected => {
-                "UNPORTED, BUT UPSTREAM REJECTS IT (should be a Parse error)"
+            Verdict::Unsupported => "UNSUPPORTED (upstream parses it)",
+            Verdict::UnsupportedButRejected => {
+                "UNSUPPORTED, BUT UPSTREAM REJECTS IT (should be a Parse error)"
             }
             Verdict::SpuriousAccept => "SPURIOUS ACCEPT (upstream rejects it)",
             Verdict::SpuriousReject => "SPURIOUS REJECT (upstream parses it)",
@@ -163,11 +163,11 @@ fn classify(ours: &Answer, theirs: &Answer) -> Verdict {
         (Kind::Tree, Kind::Tree) => Verdict::TreeDiffers,
         (Kind::Rejected, Kind::Rejected) if ours.text == theirs.text => Verdict::Match,
         (Kind::Rejected, Kind::Rejected) => Verdict::ErrorDiffers,
-        (Kind::Unported, Kind::Tree) => Verdict::Unported,
-        (Kind::Unported, Kind::Rejected) => Verdict::UnportedButRejected,
+        (Kind::Unsupported, Kind::Tree) => Verdict::Unsupported,
+        (Kind::Unsupported, Kind::Rejected) => Verdict::UnsupportedButRejected,
         (Kind::Tree, Kind::Rejected) => Verdict::SpuriousAccept,
         (Kind::Rejected, Kind::Tree) => Verdict::SpuriousReject,
-        (_, Kind::Unported) => unreachable!("upstream has no Unsupported"),
+        (_, Kind::Unsupported) => unreachable!("upstream has no Unsupported"),
     }
 }
 
@@ -189,7 +189,7 @@ fn our_dump(sql: &str, start_symbol: ParseRoot) -> Answer {
         Err(e) => Answer {
             text: e.upstream_string(),
             kind: match e.kind() {
-                bigquerysql::ErrorKind::Unsupported => Kind::Unported,
+                bigquerysql::ErrorKind::Unsupported => Kind::Unsupported,
                 _ => Kind::Rejected,
             },
         },

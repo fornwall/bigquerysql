@@ -100,9 +100,9 @@ impl Reason {
         match self {
             Reason::NotUtf8 => "input is not valid UTF-8",
             Reason::NoExpectedOutput => "no expected output recorded",
-            Reason::Unsupported => "Unsupported (not ported yet)",
+            Reason::Unsupported => "Unsupported (not implemented yet)",
             Reason::UnsupportedButRejected => {
-                "Unsupported claimed, but the input is rejected (nothing to port)"
+                "Unsupported, but an error is expected (nothing to implement)"
             }
             Reason::WrongTree => "wrong tree",
             Reason::NoTree => "tree expected, we errored",

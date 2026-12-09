@@ -438,9 +438,9 @@ impl Reason {
             }
             Reason::UnmodelledContext => "needs analyzer context we cannot set",
             Reason::DdlPseudoColumns => "recorded with a DDL pseudo-column callback",
-            Reason::Unsupported => "Unsupported (not ported yet)",
+            Reason::Unsupported => "Unsupported (not implemented yet)",
             Reason::UnsupportedButRejected => {
-                "Unsupported claimed, but the input is rejected (nothing to port)"
+                "Unsupported, but an error is expected (nothing to implement)"
             }
             Reason::CatalogGap => "catalog fixture does not model the table",
             Reason::PropertyGraphGap => "catalog fixture does not model the property graph",
