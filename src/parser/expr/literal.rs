@@ -27,7 +27,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_range_literal(&mut self) -> Result<Expr> {
-        let ty = Box::new(self.parse_range_type()?);
+        let ty = Box::new(self.parse_type_without_suffixes()?);
         let value = self.expect_string_literal()?;
         let span = ty.span.to(value.span());
         Ok(Expr::RangeLiteral {

@@ -410,7 +410,7 @@ impl Parser<'_> {
 
     #[inline(never)]
     fn parse_typed_array_constructor(&mut self, start: Span) -> Result<Expr> {
-        let ty = Box::new(self.parse_array_type()?);
+        let ty = Box::new(self.parse_type_without_suffixes()?);
         self.parse_array_constructor(start, Some(ty))
     }
 

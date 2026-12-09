@@ -37,10 +37,12 @@ impl Parser<'_> {
 
     fn parse_raw_type(&mut self) -> Result<TypeKind> {
         if self.at_keyword(kw!("array")) {
-            return self.parse_array_type_kind();
+            let element = self.parse_bracketed_template(Self::parse_type)?;
+            return Ok(TypeKind::Array(Box::new(element)));
         }
         if self.at_keyword(kw!("range")) {
-            return self.parse_range_type_kind();
+            let element = self.parse_bracketed_template(Self::parse_type)?;
+            return Ok(TypeKind::Range(Box::new(element)));
         }
         if self.at_keyword(kw!("struct")) {
             return self.parse_struct_type_kind();
@@ -73,26 +75,6 @@ impl Parser<'_> {
         Ok(TypeKind::Map { key, value })
     }
 
-    pub(in crate::parser) fn parse_type_name(&mut self) -> Result<Type> {
-        self.parse_suffixless_type(Self::parse_type_name_kind)
-    }
-
-    pub(in crate::parser) fn parse_map_type(&mut self) -> Result<Type> {
-        self.parse_suffixless_type(Self::parse_map_type_kind)
-    }
-
-    fn parse_array_type_kind(&mut self) -> Result<TypeKind> {
-        Ok(TypeKind::Array(Box::new(
-            self.parse_bracketed_template(Self::parse_type)?,
-        )))
-    }
-
-    fn parse_range_type_kind(&mut self) -> Result<TypeKind> {
-        Ok(TypeKind::Range(Box::new(
-            self.parse_bracketed_template(Self::parse_type)?,
-        )))
-    }
-
     fn parse_struct_type_kind(&mut self) -> Result<TypeKind> {
         self.bump();
         self.expect_token(&TokenKind::Lt)?;
@@ -101,16 +83,15 @@ impl Parser<'_> {
         Ok(TypeKind::Struct(fields))
     }
 
-    pub(in crate::parser) fn parse_array_type(&mut self) -> Result<Type> {
-        self.parse_suffixless_type(Self::parse_array_type_kind)
+    /// A type written without parameters or `COLLATE`, as the `STRUCT<x INT64>` of the
+    /// constructor `STRUCT<x INT64>(1)` or the `RANGE<DATE>` of a range literal.
+    pub(in crate::parser) fn parse_type_without_suffixes(&mut self) -> Result<Type> {
+        self.parse_suffixless_type(Self::parse_raw_type)
     }
 
-    pub(in crate::parser) fn parse_range_type(&mut self) -> Result<Type> {
-        self.parse_suffixless_type(Self::parse_range_type_kind)
-    }
-
-    pub(in crate::parser) fn parse_struct_type(&mut self) -> Result<Type> {
-        self.parse_suffixless_type(Self::parse_struct_type_kind)
+    /// The type name that `NEW` constructs, such as `my.package.Message`.
+    pub(in crate::parser) fn parse_type_name(&mut self) -> Result<Type> {
+        self.parse_suffixless_type(Self::parse_type_name_kind)
     }
 
     fn parse_suffixless_type(

@@ -101,7 +101,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_struct_keyword(&mut self, start: Span) -> Result<Expr> {
         let ty = if self.peek_token(1, &TokenKind::Lt) {
-            Some(Box::new(self.parse_struct_type()?))
+            Some(Box::new(self.parse_type_without_suffixes()?))
         } else {
             self.expect_keyword(kw!("struct"))?;
             None

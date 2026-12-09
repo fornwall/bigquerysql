@@ -152,7 +152,7 @@ impl Parser<'_> {
     pub(super) fn parse_new_constructor(&mut self, start: Span) -> Result<Expr> {
         self.bump();
         if self.at_keyword(kw!("map")) && self.peek_token(1, &TokenKind::Lt) {
-            let ty = Box::new(self.parse_map_type()?);
+            let ty = Box::new(self.parse_type_without_suffixes()?);
             let ctor = self.parse_braced_constructor()?;
             let span = start.to(ctor.span);
             return Ok(Expr::TypedBracedConstructor { ty, ctor, span });
