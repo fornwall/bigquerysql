@@ -8,7 +8,7 @@ use crate::parser::group_by::GroupByAllSupport;
 use crate::parser::list::ListCloser;
 use crate::parser::path::path_of;
 
-use super::{AWAITING_BETWEEN_AND, BETWEEN_BINDING_POWER};
+use super::{AWAITING_BETWEEN_AND, binding_power};
 
 type CallArgs = (bool, Vec<Expr>, Option<Box<CallModifiers>>);
 
@@ -215,7 +215,7 @@ impl Parser<'_> {
     fn parse_clamped_between(&mut self) -> Result<ClampedBetweenModifier> {
         let start = self.expect_keyword(kw!("clamped"))?;
         self.expect_keyword(kw!("between"))?;
-        let low = self.parse_expr(BETWEEN_BINDING_POWER)?;
+        let low = self.parse_expr(binding_power::COMPARISON)?;
         if !self.eat_keyword(kw!("and")) {
             return Err(self.expected_one_of(AWAITING_BETWEEN_AND));
         }

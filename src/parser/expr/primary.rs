@@ -1,6 +1,6 @@
 use super::call::FUNCTION_NAME_KEYWORDS;
 use super::literal::typed_literal_kind;
-use super::{ExprEntry, UNARY_NOT_PRECEDENCE, UNARY_PRECEDENCE};
+use super::{ExprEntry, binding_power};
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::{id, kw};
@@ -21,14 +21,18 @@ impl Parser<'_> {
     pub(super) fn parse_prefix(&mut self, entry: ExprEntry) -> Result<Expr> {
         let start = self.span();
         let atom = match self.kind() {
-            TokenKind::Minus => return self.parse_unary(UnaryOp::Minus, start, UNARY_PRECEDENCE),
-            TokenKind::Plus => return self.parse_unary(UnaryOp::Plus, start, UNARY_PRECEDENCE),
-            TokenKind::Tilde => return self.parse_unary(UnaryOp::BitNot, start, UNARY_PRECEDENCE),
+            TokenKind::Minus => {
+                return self.parse_unary(UnaryOp::Minus, start, binding_power::UNARY);
+            }
+            TokenKind::Plus => return self.parse_unary(UnaryOp::Plus, start, binding_power::UNARY),
+            TokenKind::Tilde => {
+                return self.parse_unary(UnaryOp::BitNot, start, binding_power::UNARY);
+            }
             TokenKind::Keyword(id::NOT) if self.at_any_not_special() => {
                 return Err(self.unexpected());
             }
             TokenKind::Keyword(id::NOT) => {
-                return self.parse_unary(UnaryOp::Not, start, UNARY_NOT_PRECEDENCE);
+                return self.parse_unary(UnaryOp::Not, start, binding_power::NOT);
             }
             TokenKind::DoubleStar => self.parse_unpack_expression()?,
             _ => self.parse_atom_at_braced_field_start(entry == ExprEntry::BracedFieldStart)?,
@@ -69,7 +73,7 @@ impl Parser<'_> {
                 span: open.to(close),
             }));
         }
-        let operand = self.parse_expr(UNARY_PRECEDENCE)?;
+        let operand = self.parse_expr(binding_power::UNARY)?;
         Ok(unpack(operand))
     }
 

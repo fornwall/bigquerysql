@@ -242,7 +242,7 @@ impl Parser<'_> {
         self.bump();
         let for_expr = self.parse_expr_entering(
             ExprEntry::SuppressTopLevelIn,
-            super::expr::COMPARISON_BINDING_POWER,
+            super::expr::binding_power::COMPARISON,
         )?;
 
         if !self.eat_keyword(kw!("in")) {

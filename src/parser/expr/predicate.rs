@@ -1,7 +1,4 @@
-use super::{
-    AWAITING_BETWEEN_AND, BETWEEN_BINDING_POWER, COMPARISON_BINDING_POWER, IS_BINDING_POWER,
-    LIKE_BINDING_POWER, NonassocLeft, PredicateState, binary,
-};
+use super::{AWAITING_BETWEEN_AND, NonassocLeft, PredicateState, binary, binding_power};
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::{KeywordId, id, kw};
@@ -91,7 +88,7 @@ impl Parser<'_> {
             Some(InfixPredicate::In)
         } else if self.at_predicate_start(kw!("like")) {
             Some(InfixPredicate::Like)
-        } else if let Some((op, COMPARISON_BINDING_POWER)) = self.peek_infix() {
+        } else if let Some((op, binding_power::COMPARISON)) = self.peek_infix() {
             Some(InfixPredicate::Comparison(op, self.peek_quantifier(1)))
         } else {
             None
@@ -138,8 +135,10 @@ impl Parser<'_> {
         state: &mut PredicateState,
     ) -> Result<Expr> {
         self.bump();
-        let right =
-            deferred_survives(&mut deferred, self.parse_expr(COMPARISON_BINDING_POWER + 1))?;
+        let right = deferred_survives(
+            &mut deferred,
+            self.parse_expr(binding_power::COMPARISON + 1),
+        )?;
         self.reject_unparenthesized_not(&right)?;
         state.pending_reduction = deferred;
         state.left = NonassocLeft::Open;
@@ -158,7 +157,7 @@ impl Parser<'_> {
 
         if self.eat_keyword(kw!("distinct")) {
             self.expect_keyword(kw!("from"))?;
-            let right = self.parse_expr(IS_BINDING_POWER + 1)?;
+            let right = self.parse_expr(binding_power::COMPARISON + 1)?;
             let op = if negated {
                 BinaryOp::IsNotDistinctFrom
             } else {
@@ -199,7 +198,7 @@ impl Parser<'_> {
             let source = self.at_keyword(kw!("source"));
             self.bump();
             self.eat_keyword(kw!("of"));
-            let right = self.parse_expr(IS_BINDING_POWER + 1)?;
+            let right = self.parse_expr(binding_power::COMPARISON + 1)?;
             let op = match (source, negated) {
                 (true, false) => BinaryOp::IsSourceOf,
                 (true, true) => BinaryOp::IsNotSourceOf,
@@ -262,14 +261,17 @@ impl Parser<'_> {
         let negated = self.eat_keyword(kw!("not"));
         let between_loc = self.span();
         self.expect_keyword(kw!("between"))?;
-        let low = deferred_survives(&mut deferred, self.parse_expr(BETWEEN_BINDING_POWER))?;
+        let low = deferred_survives(&mut deferred, self.parse_expr(binding_power::COMPARISON))?;
         if self.at_keyword(kw!("or")) {
             return Err(self.error(low.span(), "Expression in BETWEEN must be parenthesized"));
         }
         if !self.eat_keyword(kw!("and")) {
             return Err(self.expected_one_of(AWAITING_BETWEEN_AND));
         }
-        let high = deferred_survives(&mut deferred, self.parse_expr(BETWEEN_BINDING_POWER + 1))?;
+        let high = deferred_survives(
+            &mut deferred,
+            self.parse_expr(binding_power::COMPARISON + 1),
+        )?;
         let reduction = deferred.or_else(|| {
             (!is_allowed_in_comparison(&low))
                 .then(|| self.error(low.span(), "Expression in BETWEEN must be parenthesized"))
@@ -444,7 +446,10 @@ impl Parser<'_> {
             state.pending_reduction = None;
             return self.parse_quantified(left, op, like_loc, quantifier, deferred);
         }
-        let right = deferred_survives(&mut deferred, self.parse_expr(LIKE_BINDING_POWER + 1))?;
+        let right = deferred_survives(
+            &mut deferred,
+            self.parse_expr(binding_power::COMPARISON + 1),
+        )?;
         self.reject_unparenthesized_not(&right)?;
 
         let op = if negated {

@@ -15,22 +15,23 @@ use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use predicate::InfixPredicate;
 
-pub(super) const COMPARISON_BINDING_POWER: u8 = 40;
-
-const IS_BINDING_POWER: u8 = COMPARISON_BINDING_POWER;
-const BETWEEN_BINDING_POWER: u8 = IS_BINDING_POWER;
-const LIKE_BINDING_POWER: u8 = IS_BINDING_POWER;
-const NOT_SPECIAL_BINDING_POWER: u8 = IS_BINDING_POWER;
-
-const UNARY_PRECEDENCE: u8 = 70;
-
-const UNARY_NOT_PRECEDENCE: u8 = 30;
-
-const CONCAT_BINDING_POWER: u8 = 54;
-
-const AND_BINDING_POWER: u8 = 20;
-
-const OR_BINDING_POWER: u8 = 10;
+/// How tightly each operator holds its operands: an operand extends over every operator
+/// of higher binding power. `IS`, `BETWEEN`, `IN`, `LIKE` and their `NOT` forms bind like
+/// the comparisons.
+pub(in crate::parser) mod binding_power {
+    pub(in crate::parser) const OR: u8 = 10;
+    pub(in crate::parser) const AND: u8 = 20;
+    pub(in crate::parser) const NOT: u8 = 30;
+    pub(in crate::parser) const COMPARISON: u8 = 40;
+    pub(in crate::parser) const BIT_OR: u8 = 42;
+    pub(in crate::parser) const BIT_XOR: u8 = 44;
+    pub(in crate::parser) const BIT_AND: u8 = 46;
+    pub(in crate::parser) const SHIFT: u8 = 48;
+    pub(in crate::parser) const ADDITIVE: u8 = 50;
+    pub(in crate::parser) const CONCAT: u8 = 54;
+    pub(in crate::parser) const MULTIPLICATIVE: u8 = 60;
+    pub(in crate::parser) const UNARY: u8 = 70;
+}
 
 pub(super) const AWAITING_BETWEEN_AND: &[Expectation] = &[
     Expectation::Keyword("and"),
@@ -210,7 +211,7 @@ impl Parser<'_> {
                 raise_deferred(predicate_state.pending_reduction.take())?;
             }
             if let Some(predicate) = self.peek_infix_predicate() {
-                if COMPARISON_BINDING_POWER < min_bp {
+                if binding_power::COMPARISON < min_bp {
                     break;
                 }
                 let deferred = self.nonassoc_left_error(predicate_state.left, predicate.name())?;
@@ -229,7 +230,7 @@ impl Parser<'_> {
                 continue;
             }
             if self.at_not_special(kw!("distinct")) {
-                if NOT_SPECIAL_BINDING_POWER < min_bp {
+                if binding_power::COMPARISON < min_bp {
                     break;
                 }
                 if predicate_state.left == NonassocLeft::Open {
@@ -269,11 +270,11 @@ impl Parser<'_> {
 
     fn peek_associative_infix(&self) -> Option<(InfixOperator, u8)> {
         let (chain, bp) = if self.at_token(&TokenKind::ConcatOp) {
-            (OpenChain::Concat, CONCAT_BINDING_POWER)
+            (OpenChain::Concat, binding_power::CONCAT)
         } else if self.at_keyword(kw!("and")) {
-            (OpenChain::And, AND_BINDING_POWER)
+            (OpenChain::And, binding_power::AND)
         } else if self.at_keyword(kw!("or")) {
-            (OpenChain::Or, OR_BINDING_POWER)
+            (OpenChain::Or, binding_power::OR)
         } else {
             return self
                 .peek_infix()
@@ -300,13 +301,13 @@ impl Parser<'_> {
     }
 
     fn nonassoc_lookahead_preempts(&self, min_bp: u8) -> bool {
-        COMPARISON_BINDING_POWER >= min_bp
+        binding_power::COMPARISON >= min_bp
             && (self.at_keyword(kw!("is"))
                 || self.at_predicate_start(kw!("between"))
                 || self.at_predicate_start(kw!("in"))
                 || self.at_predicate_start(kw!("like"))
                 || self.at_not_special(kw!("distinct"))
-                || matches!(self.peek_infix(), Some((_, COMPARISON_BINDING_POWER))))
+                || matches!(self.peek_infix(), Some((_, binding_power::COMPARISON))))
     }
 
     fn nonassoc_left_error(
@@ -346,22 +347,22 @@ impl Parser<'_> {
 
     fn peek_infix(&self) -> Option<(BinaryOp, u8)> {
         Some(match self.kind() {
-            TokenKind::Eq => (BinaryOp::Eq, COMPARISON_BINDING_POWER),
-            TokenKind::NotEq => (BinaryOp::NotEq, COMPARISON_BINDING_POWER),
-            TokenKind::NotEqAngle => (BinaryOp::NotEqAngle, COMPARISON_BINDING_POWER),
-            TokenKind::Lt => (BinaryOp::Lt, COMPARISON_BINDING_POWER),
-            TokenKind::LtEq => (BinaryOp::LtEq, COMPARISON_BINDING_POWER),
-            TokenKind::Gt => (BinaryOp::Gt, COMPARISON_BINDING_POWER),
-            TokenKind::GtEq => (BinaryOp::GtEq, COMPARISON_BINDING_POWER),
-            TokenKind::Pipe => (BinaryOp::BitOr, 42),
-            TokenKind::Caret => (BinaryOp::BitXor, 44),
-            TokenKind::Amp => (BinaryOp::BitAnd, 46),
-            TokenKind::Shl => (BinaryOp::Shl, 48),
-            TokenKind::Shr => (BinaryOp::Shr, 48),
-            TokenKind::Plus => (BinaryOp::Add, 50),
-            TokenKind::Minus => (BinaryOp::Sub, 50),
-            TokenKind::Star => (BinaryOp::Mul, 60),
-            TokenKind::Slash => (BinaryOp::Div, 60),
+            TokenKind::Eq => (BinaryOp::Eq, binding_power::COMPARISON),
+            TokenKind::NotEq => (BinaryOp::NotEq, binding_power::COMPARISON),
+            TokenKind::NotEqAngle => (BinaryOp::NotEqAngle, binding_power::COMPARISON),
+            TokenKind::Lt => (BinaryOp::Lt, binding_power::COMPARISON),
+            TokenKind::LtEq => (BinaryOp::LtEq, binding_power::COMPARISON),
+            TokenKind::Gt => (BinaryOp::Gt, binding_power::COMPARISON),
+            TokenKind::GtEq => (BinaryOp::GtEq, binding_power::COMPARISON),
+            TokenKind::Pipe => (BinaryOp::BitOr, binding_power::BIT_OR),
+            TokenKind::Caret => (BinaryOp::BitXor, binding_power::BIT_XOR),
+            TokenKind::Amp => (BinaryOp::BitAnd, binding_power::BIT_AND),
+            TokenKind::Shl => (BinaryOp::Shl, binding_power::SHIFT),
+            TokenKind::Shr => (BinaryOp::Shr, binding_power::SHIFT),
+            TokenKind::Plus => (BinaryOp::Add, binding_power::ADDITIVE),
+            TokenKind::Minus => (BinaryOp::Sub, binding_power::ADDITIVE),
+            TokenKind::Star => (BinaryOp::Mul, binding_power::MULTIPLICATIVE),
+            TokenKind::Slash => (BinaryOp::Div, binding_power::MULTIPLICATIVE),
             _ => return None,
         })
     }
