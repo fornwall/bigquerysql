@@ -1,9 +1,8 @@
 use crate::ascii;
 use crate::function::{
     ArgumentCardinality, ArgumentCheck, BuiltinArgumentNameKind, BuiltinArgumentType,
-    BuiltinConstantExpressionSupport, CollationPropagation, CollationUse, Dispatch, FunctionKind,
-    OptionConstantExpressionSupport, SafeErrorMode, SpecialArgumentFamily, WindowOrdering,
-    WindowSupport,
+    CollationPropagation, CollationUse, Dispatch, FunctionKind, OptionConstantExpressionSupport,
+    SafeErrorMode, SpecialArgumentFamily, WindowOrdering, WindowSupport,
 };
 use crate::lexer::keyword::{str_eq, str_lt};
 
@@ -504,6 +503,7 @@ pub(crate) enum ScriptEvaluation {
 macro_rules! builtin_functions {
     ($($variant:ident => $name:literal = $dispatch:ident {
         constant_expression: $constant_expression:ident,
+        $(column_default: $column_default:expr,)?
         safe: $safe:ident,
         $(safe_qualified_name: $safe_qualified_name:expr,)?
         script_evaluation: $script_evaluation:ident,
@@ -578,16 +578,12 @@ macro_rules! builtin_functions {
                 }
             }
 
-            const fn constant_expression_support(self) -> BuiltinConstantExpressionSupport {
-                match self {
-                    $(Self::$variant => BuiltinConstantExpressionSupport::$constant_expression),+
-                }
-            }
-
             pub(crate) const fn option_constant_expression_support(
                 self,
             ) -> OptionConstantExpressionSupport {
-                self.constant_expression_support().option()
+                match self {
+                    $(Self::$variant => OptionConstantExpressionSupport::$constant_expression),+
+                }
             }
 
             pub(crate) fn script_evaluation(self, args: &[crate::resolved::Expr]) -> ScriptEvaluation {
@@ -610,8 +606,12 @@ macro_rules! builtin_functions {
                 }
             }
 
+            /// Whether a column's `DEFAULT` expression may call the function.
             pub(crate) const fn allowed_in_column_default(self) -> bool {
-                self.constant_expression_support().allowed_in_column_default()
+                match self {
+                    $($(Self::$variant => $column_default,)?)+
+                    _ => false,
+                }
             }
 
             pub(in crate::analyzer) const fn dispatch(self) -> Dispatch {
@@ -869,7 +869,7 @@ macro_rules! builtin_functions {
 
 builtin_functions! {
     Abs => "abs" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int32)] -> Int32),
@@ -882,10 +882,10 @@ builtin_functions! {
             sig!([req!(BigNumeric)] -> BigNumeric),
         ],
     },
-    Acos => "acos" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Acosh => "acosh" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Acos => "acos" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Acosh => "acosh" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     Agg => "agg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: NonScalar,
         distinct: false,
         having_modifier: false,
@@ -893,15 +893,15 @@ builtin_functions! {
         group_by_modifier: false,
         signatures: &[sig!([req!(MeasureAny1)] -> Any1)],
     },
-    AllDifferent => "all_different" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
+    AllDifferent => "all_different" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
     AnyValue => "any_value" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: ANY_TO_SAME_TYPE,
     },
     ApproxCountDistinct => "approx_count_distinct" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         collation: Operates,
@@ -910,7 +910,7 @@ builtin_functions! {
         ],
     },
     ApproxQuantiles => "approx_quantiles" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { null_handling: true, ..AGGREGATE_WINDOW },
         collation: Rejects,
@@ -920,7 +920,7 @@ builtin_functions! {
         ],
     },
     ApproxTopCount => "approx_top_count" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         collation: Rejects,
@@ -930,7 +930,7 @@ builtin_functions! {
         ],
     },
     ApproxTopSum => "approx_top_sum" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         collation: Rejects,
@@ -948,7 +948,7 @@ builtin_functions! {
         ],
     },
     ArrayAgg => "array_agg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { null_handling: true, ..AGGREGATE_WINDOW },
         order_by_arguments: true,
@@ -959,7 +959,7 @@ builtin_functions! {
         ],
     },
     ArrayConcat => "array_concat" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::ArrayConcat,
         signatures: &[
@@ -967,7 +967,7 @@ builtin_functions! {
         ],
     },
     ArrayConcatAgg => "array_concat_agg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         order_by_arguments: true,
@@ -975,18 +975,18 @@ builtin_functions! {
         signatures: ARRAY_TO_SAME_ARRAY,
     },
     ArrayFirst => "array_first" = Scalar {
-        constant_expression: OptionRequestStatementOrClause,
+        constant_expression: RequestStatementOrClause,
         safe: Rejected, script_evaluation: Deferred,
         array_element_arguments: &[0],
         signatures: INPUT_ARRAY_TO_ELEMENT,
     },
     ArrayFirstN => "array_first_n" = Scalar {
-        constant_expression: OptionRequestStatementOrClause,
+        constant_expression: RequestStatementOrClause,
         safe: Rejected, script_evaluation: Deferred, wraps_array_result: true,
         signatures: &[sig!([req!(ArrayAny1), req!(Int64)] -> ArrayAny1)],
     },
     ArrayIncludes => "array_includes" = Scalar {
-        constant_expression: OptionRequestStatementOrClause,
+        constant_expression: RequestStatementOrClause,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         post: ArgumentCheck::ArrayElementEquality,
         collation: Operates,
@@ -1003,7 +1003,7 @@ builtin_functions! {
         ],
     },
     ArrayIncludesAll => "array_includes_all" = Scalar {
-        constant_expression: OptionRefusedOrRequestStatementOrClause,
+        constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         post: ArgumentCheck::ArrayElementEquality,
         collation: Operates,
@@ -1011,7 +1011,7 @@ builtin_functions! {
         signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
     },
     ArrayIncludesAny => "array_includes_any" = Scalar {
-        constant_expression: OptionRefusedOrRequestStatementOrClause,
+        constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         post: ArgumentCheck::ArrayElementEquality,
         collation: Operates,
@@ -1019,7 +1019,7 @@ builtin_functions! {
         signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
     },
     ArrayIsDistinct => "array_is_distinct" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::ArrayIsDistinct,
         signatures: &[
@@ -1027,25 +1027,25 @@ builtin_functions! {
         ],
     },
     ArrayLast => "array_last" = Scalar {
-        constant_expression: OptionRequestStatementOrClause,
+        constant_expression: RequestStatementOrClause,
         safe: Rejected, script_evaluation: Deferred,
         array_element_arguments: &[0],
         signatures: INPUT_ARRAY_TO_ELEMENT,
     },
     ArrayLength => "array_length" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(ArrayAny1)] -> Int64),
         ],
     },
     ArrayReverse => "array_reverse" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: ARRAY_TO_SAME_ARRAY,
     },
     ArraySlice => "array_slice" = Scalar {
-        constant_expression: OptionRequestStatementOrClause,
+        constant_expression: RequestStatementOrClause,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([
@@ -1056,7 +1056,7 @@ builtin_functions! {
         ],
     },
     ArrayToString => "array_to_string" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         array_element_arguments: &[0],
         signatures: &[
@@ -1065,28 +1065,28 @@ builtin_functions! {
         ],
     },
     ArrayTransform => "array_transform" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         signatures: &[sig!([req!(ArrayAny1), req!(LambdaAny1ToAny2)] -> ArrayAny2)],
     },
     Ascii => "ascii" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: TEXT_TO_INT64,
     },
-    Asin => "asin" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Asinh => "asinh" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Atan => "atan" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Asin => "asin" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Asinh => "asinh" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Atan => "atan" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     Atan2 => "atan2" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Float64), req!(Float64)] -> Float64),
         ],
     },
-    Atanh => "atanh" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Atanh => "atanh" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     Avg => "avg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[
@@ -1099,20 +1099,20 @@ builtin_functions! {
         ],
     },
     BagOfWords => "bag_of_words" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:BAG_OF_WORDS"), ..CALL },
         wraps_array_result: true,
         signatures: &[sig!([req!(ArrayString)] -> ArrayTermCount)],
     },
     BitAnd => "bit_and" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BITWISE_AGGREGATE,
     },
     BitCount => "bit_count" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int32)] -> Int64),
@@ -1122,65 +1122,65 @@ builtin_functions! {
         ],
     },
     BitOr => "bit_or" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BITWISE_AGGREGATE,
     },
     BitXor => "bit_xor" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BITWISE_AGGREGATE,
     },
     Bool => "bool" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: JSON_TO_BOOL,
     },
     ByteLength => "byte_length" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         aliases: &["octet_length"],
         signatures: TEXT_TO_INT64,
     },
-    Cbrt => "cbrt" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
-    Ceil => "ceil" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, aliases: &["ceiling"], signatures: CEIL_FLOOR, },
+    Cbrt => "cbrt" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
+    Ceil => "ceil" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, aliases: &["ceiling"], signatures: CEIL_FLOOR, },
     CharLength => "char_length" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         aliases: &["character_length"],
         signatures: STRING_TO_INT64,
     },
     Chr => "chr" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int64)] -> String),
         ],
     },
-    Classifier => "classifier" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
+    Classifier => "classifier" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
     Coalesce => "coalesce" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: SAME_TYPE_VARARGS,
     },
     CodePointsToBytes => "code_points_to_bytes" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(ArrayInt64)] -> Bytes),
         ],
     },
     CodePointsToString => "code_points_to_string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(ArrayInt64)] -> String),
         ],
     },
     Collate => "collate" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::Collate,
         collation_propagation: NoArgument,
@@ -1190,7 +1190,7 @@ builtin_functions! {
         ],
     },
     Concat => "concat" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([concat_coercible(req!(String)), concat_coercible(rep!(String))] -> String),
@@ -1198,7 +1198,7 @@ builtin_functions! {
         ],
     },
     ContainsSubstr => "contains_substr" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql {
             name: Some("DREMELGOOGLESQL:CONTAINS_SUBSTR"),
@@ -1211,29 +1211,29 @@ builtin_functions! {
         ] -> Bool)],
     },
     Corr => "corr" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         refuses_distinct_by_name: true,
         signatures: BIVARIATE_STATISTIC,
     },
-    Cos => "cos" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Cosh => "cosh" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Cos => "cos" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Cosh => "cosh" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     CosineDistance => "cosine_distance" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: VECTOR_DISTANCE,
     },
-    Cot => "cot" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Coth => "coth" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Cot => "cot" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Coth => "coth" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     Count => "count" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: ANY_TO_INT64,
     },
     Countif => "countif" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[
@@ -1241,55 +1241,55 @@ builtin_functions! {
         ],
     },
     CovarPop => "covar_pop" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         refuses_distinct_by_name: true,
         signatures: BIVARIATE_STATISTIC,
     },
     CovarSamp => "covar_samp" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         refuses_distinct_by_name: true,
         signatures: BIVARIATE_STATISTIC,
     },
-    Csc => "csc" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Csch => "csch" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Csc => "csc" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Csch => "csch" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     CumeDist => "cume_dist" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: false, null_handling: false },
         signatures: NO_ARGS_TO_FLOAT64,
     },
     CurrentDate => "current_date" = Scalar {
-        constant_expression: NoOptionRefusalAndColumnDefault,
+        constant_expression: Evaluated, column_default: true,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([opt!(String)] -> Date),
         ],
     },
     CurrentDatetime => "current_datetime" = Scalar {
-        constant_expression: NoOptionRefusalAndColumnDefault,
+        constant_expression: Evaluated, column_default: true,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([opt!(String)] -> Datetime),
         ],
     },
     CurrentTime => "current_time" = Scalar {
-        constant_expression: NoOptionRefusalAndColumnDefault,
+        constant_expression: Evaluated, column_default: true,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([opt!(String)] -> Time),
         ],
     },
     CurrentTimestamp => "current_timestamp" = Scalar {
-        constant_expression: NoOptionRefusalAndColumnDefault,
+        constant_expression: Evaluated, column_default: true,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([] -> Timestamp)],
     },
     Date => "date" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Timestamp), opt!(String)] -> Date),
@@ -1300,7 +1300,7 @@ builtin_functions! {
         ],
     },
     DateAdd => "date_add" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartAddSub,
@@ -1308,12 +1308,12 @@ builtin_functions! {
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
     DateBucket => "date_bucket" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: TEMPORAL_BUCKET_DATE_FIRST,
     },
     DateDiff => "date_diff" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::DatePartDiff,
         special_args: SpecialArgumentFamily::DateDiff,
@@ -1324,14 +1324,14 @@ builtin_functions! {
         ],
     },
     DateFromUnixDate => "date_from_unix_date" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int64)] -> Date),
         ],
     },
     DateSub => "date_sub" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartAddSub,
@@ -1339,7 +1339,7 @@ builtin_functions! {
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
     DateTrunc => "date_trunc" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::DatePartTrunc,
         special_args: SpecialArgumentFamily::DateTrunc,
@@ -1350,7 +1350,7 @@ builtin_functions! {
         ],
     },
     Datetime => "datetime" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int64), req!(Int64), req!(Int64), req!(Int64), req!(Int64), req!(Int64)] -> Datetime),
@@ -1362,7 +1362,7 @@ builtin_functions! {
         ],
     },
     DatetimeAdd => "datetime_add" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartAddSub,
@@ -1370,12 +1370,12 @@ builtin_functions! {
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
     DatetimeBucket => "datetime_bucket" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: TEMPORAL_BUCKET_DATETIME_FIRST,
     },
     DatetimeDiff => "datetime_diff" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         post: ArgumentCheck::DatePartDiff,
         special_args: SpecialArgumentFamily::DateDiff,
@@ -1385,7 +1385,7 @@ builtin_functions! {
         ],
     },
     DatetimeSub => "datetime_sub" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartAddSub,
@@ -1393,7 +1393,7 @@ builtin_functions! {
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
     DatetimeTrunc => "datetime_trunc" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::DatePartTrunc,
         special_args: SpecialArgumentFamily::DateTrunc,
@@ -1403,51 +1403,51 @@ builtin_functions! {
         ],
     },
     DenseRank => "dense_rank" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: false, null_handling: false },
         signatures: NO_ARGS_TO_INT64,
     },
     DestinationNodeId => "destination_node_id" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: NonScalar,
         graph_scalar: true,
         suggestible: false,
     },
     DeterministicDecryptBytes => "deterministic_decrypt_bytes" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: DECRYPT_BYTES,
     },
     DeterministicDecryptString => "deterministic_decrypt_string" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: DECRYPT_STRING,
     },
     DeterministicEncrypt => "deterministic_encrypt" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: ENCRYPT,
     },
-    Div => "div" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DIV_MOD, },
+    Div => "div" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DIV_MOD, },
     DlpDeterministicDecrypt => "dlp_deterministic_decrypt" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:DLP_DETERMINISTIC_DECRYPT"), ..CALL },
         signatures: DLP_CRYPT,
     },
     DlpDeterministicEncrypt => "dlp_deterministic_encrypt" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:DLP_DETERMINISTIC_ENCRYPT"), ..CALL },
         signatures: DLP_CRYPT,
     },
     DlpKeyChain => "dlp_key_chain" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:DLP_KEY_CHAIN"), ..CALL },
         signatures: &[sig!([constrained(req!(String), &NON_NULL_NON_AGGREGATE), constrained(req!(Bytes), &NON_NULL_NON_AGGREGATE)] -> StructDlpKeyChain)],
     },
-    Edges => "edges" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Edges => "edges" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
     EditDistance => "edit_distance" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(String), req!(String), named_opt!(Int64, "max_distance")] -> Int64),
@@ -1455,14 +1455,14 @@ builtin_functions! {
         ],
     },
     ElementDefinitionName => "element_definition_name" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         graph_scalar: true,
         suggestible: false,
     },
-    ElementId => "element_id" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    ElementId => "element_id" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
     ElementwiseAvg => "elementwise_avg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[
@@ -1474,7 +1474,7 @@ builtin_functions! {
         ],
     },
     ElementwiseSum => "elementwise_sum" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[
@@ -1486,29 +1486,29 @@ builtin_functions! {
         ],
     },
     EndsWith => "ends_with" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         collation: Operates,
         signatures: TEXT_PAIR_TO_BOOL,
     },
     Error => "error" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: STRING_TO_INT64,
     },
     EuclideanDistance => "euclidean_distance" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: VECTOR_DISTANCE,
     },
-    Exp => "exp" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
+    Exp => "exp" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
     FarmFingerprint => "farm_fingerprint" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([req!(Bytes)] -> Int64), sig!([req!(String)] -> Int64)],
     },
     First => "first" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: NonScalar,
         distinct: false,
         match_row_number_order: true,
@@ -1518,14 +1518,14 @@ builtin_functions! {
         signatures: ANY_TO_SAME_TYPE,
     },
     FirstValue => "first_value" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: true, null_handling: true },
         signatures: NON_NULL_ANY_TO_SAME_TYPE,
     },
-    Flatten => "flatten" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
+    Flatten => "flatten" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
     Float64 => "float64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -1534,9 +1534,9 @@ builtin_functions! {
             ] -> Float64),
         ],
     },
-    Floor => "floor" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: CEIL_FLOOR, },
+    Floor => "floor" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: CEIL_FLOOR, },
     Format => "format" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         post: ArgumentCheck::Format,
         collation_propagation: FirstArgument,
@@ -1545,7 +1545,7 @@ builtin_functions! {
         ],
     },
     FormatDate => "format_date" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(Date)] -> String),
@@ -1554,7 +1554,7 @@ builtin_functions! {
         ],
     },
     FormatDatetime => "format_datetime" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(Datetime)] -> String),
@@ -1562,14 +1562,14 @@ builtin_functions! {
         ],
     },
     FormatTime => "format_time" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(Time)] -> String),
         ],
     },
     FormatTimestamp => "format_timestamp" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(Timestamp), opt!(String)] -> String),
@@ -1577,30 +1577,30 @@ builtin_functions! {
         ],
     },
     FpeDecrypt => "fpe_decrypt" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Deferred, wraps_array_result: true, signatures: FPE,
     },
     FpeEncrypt => "fpe_encrypt" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Deferred, wraps_array_result: true, signatures: FPE,
     },
     FromBase32 => "from_base32" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: STRING_TO_BYTES,
     },
     FromBase64 => "from_base64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: STRING_TO_BYTES,
     },
     FromHex => "from_hex" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: STRING_TO_BYTES,
     },
     GenerateArray => "generate_array" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Int64), req!(Int64), opt!(Int64)] -> ArrayInt64),
@@ -1611,7 +1611,7 @@ builtin_functions! {
         ],
     },
     GenerateDateArray => "generate_date_array" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { render: Render::GenerateChronoArray, ..CALL },
         pre: ArgumentCheck::GenerateDateArray,
@@ -1621,7 +1621,7 @@ builtin_functions! {
         ],
     },
     GenerateRangeArray => "generate_range_array" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         pre: ArgumentCheck::RangeArgumentsMustBeTyped(&[0]),
         signatures: &[
@@ -1631,7 +1631,7 @@ builtin_functions! {
         ],
     },
     GenerateTimestampArray => "generate_timestamp_array" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { render: Render::GenerateChronoArray, ..CALL },
         pre: ArgumentCheck::GenerateTimestampArray,
@@ -1641,20 +1641,20 @@ builtin_functions! {
         ],
     },
     GenerateUuid => "generate_uuid" = Scalar {
-        constant_expression: OptionRefusedAndColumnDefault,
+        constant_expression: Rejected, column_default: true,
         safe: Rejected, script_evaluation: Fold,
         volatile: true,
         signatures: NO_ARGS_TO_STRING,
     },
     Greatest => "greatest" = Scalar {
-        constant_expression: OptionRefusedWhenCollated,
+        constant_expression: RejectedWhenCollated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::GreatestLeast,
         collation: Operates,
         signatures: SAME_TYPE_VARARGS,
     },
     Grouping => "grouping" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: NonScalar,
         distinct: false,
         having_modifier: false,
@@ -1664,7 +1664,7 @@ builtin_functions! {
         signatures: ANY_TO_INT64,
     },
     IeeeDivide => "ieee_divide" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Float64), req!(Float64)] -> Float64),
@@ -1672,19 +1672,19 @@ builtin_functions! {
         ],
     },
     If => "if" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Bool), req!(Any1), req!(Any1)] -> Any1),
         ],
     },
     Ifnull => "ifnull" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: SAME_TYPE_PAIR,
     },
     Initcap => "initcap" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: &[
@@ -1692,7 +1692,7 @@ builtin_functions! {
         ],
     },
     Instr => "instr" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Operates,
         signatures: &[
@@ -1701,37 +1701,37 @@ builtin_functions! {
         ],
     },
     Int64 => "int64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: JSON_TO_INT64,
     },
-    IsAcyclic => "is_acyclic" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    IsAcyclic => "is_acyclic" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
     IsFirst => "is_first" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Optional, framing: false, null_handling: false },
         signatures: LITERAL_OR_PARAMETER_INT64_TO_BOOL,
     },
     IsInf => "is_inf" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: FLOAT64_TO_BOOL,
     },
     IsLast => "is_last" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Optional, framing: false, null_handling: false },
         signatures: LITERAL_OR_PARAMETER_INT64_TO_BOOL,
     },
     IsNan => "is_nan" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: FLOAT64_TO_BOOL,
     },
-    IsSimple => "is_simple" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
-    IsTrail => "is_trail" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    IsSimple => "is_simple" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    IsTrail => "is_trail" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
     JsonArray => "json_array" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         suggestible: false,
         signatures: &[
@@ -1739,7 +1739,7 @@ builtin_functions! {
         ],
     },
     JsonArrayAppend => "json_array_append" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -1753,7 +1753,7 @@ builtin_functions! {
         ],
     },
     JsonArrayInsert => "json_array_insert" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -1767,31 +1767,31 @@ builtin_functions! {
         ],
     },
     JsonExtract => "json_extract" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_SAME_TYPE,
     },
     JsonExtractArray => "json_extract_array" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_SAME_TYPE_ARRAY,
     },
     JsonExtractScalar => "json_extract_scalar" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_STRING,
     },
     JsonExtractStringArray => "json_extract_string_array" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_STRING_ARRAY,
     },
     JsonFlatten => "json_flatten" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Deferred,
         suggestible: false,
         signatures: &[
@@ -1799,7 +1799,7 @@ builtin_functions! {
         ],
     },
     JsonKeys => "json_keys" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -1810,7 +1810,7 @@ builtin_functions! {
         ],
     },
     JsonObject => "json_object" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         suggestible: false,
         signatures: &[
@@ -1819,19 +1819,19 @@ builtin_functions! {
         ],
     },
     JsonQuery => "json_query" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_SAME_TYPE,
     },
     JsonQueryArray => "json_query_array" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_SAME_TYPE_ARRAY,
     },
     JsonRemove => "json_remove" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -1842,7 +1842,7 @@ builtin_functions! {
         ],
     },
     JsonSet => "json_set" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -1856,7 +1856,7 @@ builtin_functions! {
         ],
     },
     JsonStripNulls => "json_strip_nulls" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         suggestible: false,
         signatures: &[
@@ -1869,46 +1869,46 @@ builtin_functions! {
         ],
     },
     JsonType => "json_type" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: JSON_TO_STRING,
     },
     JsonValue => "json_value" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_STRING,
     },
     JsonValueArray => "json_value_array" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: JSON_PATH_TO_STRING_ARRAY,
     },
     JustifyDays => "justify_days" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: INTERVAL_TO_INTERVAL,
     },
     JustifyHours => "justify_hours" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: INTERVAL_TO_INTERVAL,
     },
     JustifyInterval => "justify_interval" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: INTERVAL_TO_INTERVAL,
     },
-    Labels => "labels" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Labels => "labels" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
     Lag => "lag" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: false, null_handling: false },
         signatures: OFFSET_WITH_DEFAULT,
     },
     Last => "last" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: NonScalar,
         distinct: false,
         match_row_number_order: true,
@@ -1918,7 +1918,7 @@ builtin_functions! {
         signatures: ANY_TO_SAME_TYPE,
     },
     LastDay => "last_day" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::DatePartLastDay,
         special_args: SpecialArgumentFamily::DateTrunc,
@@ -1928,58 +1928,58 @@ builtin_functions! {
         ],
     },
     LastValue => "last_value" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: true, null_handling: true },
         signatures: NON_NULL_ANY_TO_SAME_TYPE,
     },
     LaxBool => "lax_bool" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         suggestible: false,
         signatures: JSON_TO_BOOL,
     },
     LaxFloat64 => "lax_float64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Json)] -> Float64),
         ],
     },
     LaxInt64 => "lax_int64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         suggestible: false,
         signatures: JSON_TO_INT64,
     },
     LaxString => "lax_string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         suggestible: false,
         signatures: JSON_TO_STRING,
     },
     Lead => "lead" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: false, null_handling: false },
         signatures: OFFSET_WITH_DEFAULT,
     },
     Least => "least" = Scalar {
-        constant_expression: OptionRefusedWhenCollated,
+        constant_expression: RejectedWhenCollated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::GreatestLeast,
         collation: Operates,
         signatures: SAME_TYPE_VARARGS,
     },
-    Left => "left" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: VALUE_AND_COUNT, },
+    Left => "left" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: VALUE_AND_COUNT, },
     Length => "length" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: TEXT_TO_INT64,
     },
-    Ln => "ln" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
+    Ln => "ln" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
     Log => "log" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Float64), opt!(Float64)] -> Float64),
@@ -1987,28 +1987,28 @@ builtin_functions! {
             sig!([req!(BigNumeric), opt!(BigNumeric)] -> BigNumeric, BigNumeric),
         ],
     },
-    Log10 => "log10" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
+    Log10 => "log10" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
     LogicalAnd => "logical_and" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BOOL_TO_BOOL,
     },
     LogicalOr => "logical_or" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BOOL_TO_BOOL,
     },
     Lower => "lower" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: TEXT_TO_SAME_TYPE,
     },
-    Lpad => "lpad" = Scalar { constant_expression: OptionRefused, safe: Allowed, script_evaluation: Deferred, signatures: PAD, },
-    Ltrim => "ltrim" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: TRIM_LIKE, },
+    Lpad => "lpad" = Scalar { constant_expression: Rejected, safe: Allowed, script_evaluation: Deferred, signatures: PAD, },
+    Ltrim => "ltrim" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: TRIM_LIKE, },
     MakeInterval => "make_interval" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([
             pos_or_named!(Int64, "year" = 0),
@@ -2019,10 +2019,10 @@ builtin_functions! {
             pos_or_named!(Int64, "second" = 0)
         ] -> Interval)],
     },
-    MatchNumber => "match_number" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
-    MatchRowNumber => "match_row_number" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
+    MatchNumber => "match_number" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
+    MatchRowNumber => "match_row_number" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
     Max => "max" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         pre: ArgumentCheck::Ordering("MAX"),
@@ -2030,16 +2030,16 @@ builtin_functions! {
         signatures: ANY_TO_SAME_TYPE,
     },
     MaxBy => "max_by" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         sql: Sql { name: Some("bigquerygooglesql:max_by"), ..CALL },
         distinct: false,
         having_modifier: false,
         signatures: BY_EXTREME,
     },
-    Md5 => "md5" = Scalar { constant_expression: NoOptionRefusal, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
+    Md5 => "md5" = Scalar { constant_expression: Evaluated, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
     Min => "min" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         pre: ArgumentCheck::Ordering("MIN"),
@@ -2047,30 +2047,30 @@ builtin_functions! {
         signatures: ANY_TO_SAME_TYPE,
     },
     MinBy => "min_by" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         sql: Sql { name: Some("bigquerygooglesql:min_by"), ..CALL },
         distinct: false,
         having_modifier: false,
         signatures: BY_EXTREME,
     },
-    Mod => "mod" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DIV_MOD, },
-    Next => "next" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
-    Nodes => "nodes" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Mod => "mod" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DIV_MOD, },
+    Next => "next" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
+    Nodes => "nodes" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
     Normalize => "normalize" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         special_args: SpecialArgumentFamily::StringNormalize,
         signatures: STRING_WITH_NORMALIZE_MODE,
     },
     NormalizeAndCasefold => "normalize_and_casefold" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         special_args: SpecialArgumentFamily::StringNormalize,
         signatures: STRING_WITH_NORMALIZE_MODE,
     },
     NthValue => "nth_value" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: true, null_handling: true },
         signatures: &[
@@ -2078,7 +2078,7 @@ builtin_functions! {
         ],
     },
     Ntile => "ntile" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: false, null_handling: false },
         signatures: &[
@@ -2086,35 +2086,35 @@ builtin_functions! {
         ],
     },
     Nullif => "nullif" = Scalar {
-        constant_expression: OptionRefusedWhenCollated,
+        constant_expression: RejectedWhenCollated,
         safe: Rejected, script_evaluation: Fold,
         post: ArgumentCheck::Equality("NULLIF"),
         collation: Operates,
         signatures: SAME_TYPE_PAIR,
     },
     ParseBignumeric => "parse_bignumeric" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String)] -> BigNumeric),
         ],
     },
     ParseDate => "parse_date" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(String)] -> Date),
         ],
     },
     ParseDatetime => "parse_datetime" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(String)] -> Datetime),
         ],
     },
     ParseJson => "parse_json" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -2124,38 +2124,38 @@ builtin_functions! {
         ],
     },
     ParseNumeric => "parse_numeric" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String)] -> Numeric),
         ],
     },
     ParseTime => "parse_time" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(String)] -> Time),
         ],
     },
     ParseTimestamp => "parse_timestamp" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(String), opt!(String)] -> Timestamp),
         ],
     },
-    Path => "path" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
-    PathFirst => "path_first" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
-    PathLast => "path_last" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
-    PathLength => "path_length" = Scalar { constant_expression: NoOptionRefusal, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Path => "path" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
+    PathFirst => "path_first" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    PathLast => "path_last" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    PathLength => "path_length" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
     PercentRank => "percent_rank" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: false, null_handling: false },
         signatures: NO_ARGS_TO_FLOAT64,
     },
     PercentileCont => "percentile_cont" = AggregateOverOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Unsupported, framing: false, null_handling: true },
         distinct: false,
@@ -2168,7 +2168,7 @@ builtin_functions! {
         ],
     },
     PercentileDisc => "percentile_disc" = AggregateOverOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Unsupported, framing: false, null_handling: true },
         distinct: false,
@@ -2185,27 +2185,27 @@ builtin_functions! {
         ],
     },
     Pow => "pow" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         aliases: &["power"],
         signatures: DECIMAL_BINARY,
     },
-    Prev => "prev" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
+    Prev => "prev" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
     PropertyExists => "property_exists" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         graph_scalar: true,
         suggestible: false,
     },
     PropertyNames => "property_names" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         graph_scalar: true,
         suggestible: false,
     },
-    Rand => "rand" = Scalar { constant_expression: OptionRefusedAndColumnDefault, safe: Rejected, script_evaluation: Fold, volatile: true, signatures: NO_ARGS_TO_FLOAT64, },
+    Rand => "rand" = Scalar { constant_expression: Rejected, column_default: true, safe: Rejected, script_evaluation: Fold, volatile: true, signatures: NO_ARGS_TO_FLOAT64, },
     Range => "range" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::RangeConstructor,
         signatures: &[
@@ -2215,7 +2215,7 @@ builtin_functions! {
         ],
     },
     RangeBucket => "range_bucket" = Scalar {
-        constant_expression: OptionRefusedWhenCollated,
+        constant_expression: RejectedWhenCollated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::RangeBucket,
         collation: Operates,
@@ -2225,7 +2225,7 @@ builtin_functions! {
         ],
     },
     RangeContains => "range_contains" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::RangeArgumentsMustBeTyped(&[0]),
         signatures: &[
@@ -2234,43 +2234,43 @@ builtin_functions! {
         ],
     },
     RangeEnd => "range_end" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::RangeArgumentsMustBeTyped(&[0]),
         signatures: RANGE_TO_BOUND,
     },
     RangeIntersect => "range_intersect" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::RangeArgumentsMustBeTyped(&[0]),
         signatures: &[sig!([req!(RangeAny1), req!(RangeAny1)] -> RangeAny1)],
     },
     RangeOverlaps => "range_overlaps" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::RangeArgumentsMustBeTyped(&[0, 1]),
         signatures: &[sig!([req!(RangeAny1), req!(RangeAny1)] -> Bool)],
     },
     RangeStart => "range_start" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         pre: ArgumentCheck::RangeArgumentsMustBeTyped(&[0]),
         signatures: RANGE_TO_BOUND,
     },
     Rank => "rank" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Required, framing: false, null_handling: false },
         signatures: NO_ARGS_TO_INT64,
     },
     RegexpContains => "regexp_contains" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: TEXT_PAIR_TO_BOOL,
     },
     RegexpExtract => "regexp_extract" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         aliases: &["regexp_substr"],
@@ -2280,7 +2280,7 @@ builtin_functions! {
         ],
     },
     RegexpExtractAll => "regexp_extract_all" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         collation: Rejects,
         signatures: &[
@@ -2289,7 +2289,7 @@ builtin_functions! {
         ],
     },
     RegexpInstr => "regexp_instr" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: &[
@@ -2298,26 +2298,26 @@ builtin_functions! {
         ],
     },
     RegexpReplace => "regexp_replace" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         collation: Rejects,
         signatures: TEXT_TRIPLE_TO_SAME_TYPE,
     },
-    Repeat => "repeat" = Scalar { constant_expression: OptionRefused, safe: Allowed, script_evaluation: Deferred, signatures: VALUE_AND_COUNT, },
+    Repeat => "repeat" = Scalar { constant_expression: Rejected, safe: Allowed, script_evaluation: Deferred, signatures: VALUE_AND_COUNT, },
     Replace => "replace" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Operates,
         signatures: TEXT_TRIPLE_TO_SAME_TYPE,
     },
     Reverse => "reverse" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: TEXT_TO_SAME_TYPE,
     },
-    Right => "right" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: VALUE_AND_COUNT, },
+    Right => "right" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: VALUE_AND_COUNT, },
     Round => "round" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Float32)] -> Float32),
@@ -2333,49 +2333,49 @@ builtin_functions! {
         ],
     },
     RowNumber => "row_number" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Optional, framing: false, null_handling: false },
         signatures: NO_ARGS_TO_INT64,
     },
-    Rpad => "rpad" = Scalar { constant_expression: OptionRefused, safe: Allowed, script_evaluation: Deferred, signatures: PAD, },
-    Rtrim => "rtrim" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: TRIM_LIKE, },
+    Rpad => "rpad" = Scalar { constant_expression: Rejected, safe: Allowed, script_evaluation: Deferred, signatures: PAD, },
+    Rtrim => "rtrim" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: TRIM_LIKE, },
     S2Cellidfrompoint => "s2_cellidfrompoint" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), pos_or_named!(Int64, "level" = 30)] -> Int64),
         ],
     },
     S2Coveringcellids => "s2_coveringcellids" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), named_opt!(Int64, "min_level" = 0), named_opt!(Int64, "max_level" = 30), named_opt!(Int64, "max_cells" = 8), named_opt!(Float64, "buffer" = 0.0)] -> ArrayInt64),
         ],
     },
     SafeAdd => "safe_add" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: ARITHMETIC_BINARY,
     },
     SafeConvertBytesToString => "safe_convert_bytes_to_string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: BYTES_TO_STRING,
     },
     SafeDivide => "safe_divide" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: DECIMAL_BINARY,
     },
     SafeMultiply => "safe_multiply" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: ARITHMETIC_BINARY,
     },
     SafeNegate => "safe_negate" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         coercible: false,
         signatures: &[
@@ -2388,7 +2388,7 @@ builtin_functions! {
         ],
     },
     SafeSubtract => "safe_subtract" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int64), req!(Int64)] -> Int64),
@@ -2398,21 +2398,21 @@ builtin_functions! {
             sig!([req!(Float64), req!(Float64)] -> Float64, FloatingPoint),
         ],
     },
-    Same => "same" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
+    Same => "same" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
     Search => "search" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:SEARCH"), ..CALL },
         signatures: &[sig!([req!(Arbitrary), constrained(req!(String), &MUST_BE_CONSTANT_EXPRESSION), named_opt!(String, "json_scope"), named_opt!(String, "analyzer"), named_opt!(String, "analyzer_options")] -> Bool)],
     },
-    Sec => "sec" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Sech => "sech" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    SessionUser => "session_user" = Scalar { constant_expression: OptionRefusedAndColumnDefault, safe: Rejected, script_evaluation: Deferred, signatures: NO_ARGS_TO_STRING, },
-    Sha1 => "sha1" = Scalar { constant_expression: NoOptionRefusal, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
-    Sha256 => "sha256" = Scalar { constant_expression: NoOptionRefusal, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
-    Sha512 => "sha512" = Scalar { constant_expression: NoOptionRefusal, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
+    Sec => "sec" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Sech => "sech" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    SessionUser => "session_user" = Scalar { constant_expression: Rejected, column_default: true, safe: Rejected, script_evaluation: Deferred, signatures: NO_ARGS_TO_STRING, },
+    Sha1 => "sha1" = Scalar { constant_expression: Evaluated, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
+    Sha256 => "sha256" = Scalar { constant_expression: Evaluated, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
+    Sha512 => "sha512" = Scalar { constant_expression: Evaluated, safe: Rejected, script_evaluation: Fold, signatures: DIGEST, },
     Sign => "sign" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int32)] -> Int32),
@@ -2425,21 +2425,21 @@ builtin_functions! {
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
         ],
     },
-    Sin => "sin" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Sinh => "sinh" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Sin => "sin" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Sinh => "sinh" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     Soundex => "soundex" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: STRING_TO_STRING,
     },
     SourceNodeId => "source_node_id" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
         graph_scalar: true,
         suggestible: false,
     },
     Split => "split" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         collation: Operates,
         wraps_array_result: true,
@@ -2448,97 +2448,97 @@ builtin_functions! {
             sig!([req!(Bytes), req!(Bytes)] -> ArrayBytes),
         ],
     },
-    Sqrt => "sqrt" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
+    Sqrt => "sqrt" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
     StartsWith => "starts_with" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         collation: Operates,
         signatures: TEXT_PAIR_TO_BOOL,
     },
     StddevPop => "stddev_pop" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: UNARY_STATISTIC,
     },
     StAngle => "st_angle" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Geography), req!(Geography)] -> Float64),
         ],
     },
     StArea => "st_area" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_MEASURE,
     },
     StAsbinary => "st_asbinary" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography)] -> Bytes),
         ],
     },
     StAsgeojson => "st_asgeojson" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_WITH_PRECISION_TO_STRING,
     },
     StAstext => "st_astext" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_STRING,
     },
     StAzimuth => "st_azimuth" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_FLOAT64,
     },
     StBoundary => "st_boundary" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StBoundingbox => "st_boundingbox" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_BOUNDING_BOX,
     },
     StBuffer => "st_buffer" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Float64), pos_or_named!(Float64, "num_seg_quarter_circle" = 8.0), pos_or_named!(Bool, "use_spheroid" = false), named_opt!(String, "endcap" = "ROUND"), named_opt!(String, "side" = "BOTH")] -> Geography),
         ],
     },
     StBufferwithtolerance => "st_bufferwithtolerance" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Float64), Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(Float64, "tolerance_meters") }, pos_or_named!(Bool, "use_spheroid" = false), named_opt!(String, "endcap" = "ROUND"), named_opt!(String, "side" = "BOTH")] -> Geography),
         ],
     },
     StCentroid => "st_centroid" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StCentroidAgg => "st_centroid_agg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StClosestpoint => "st_closestpoint" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Geography), opt!(Bool)] -> Geography),
         ],
     },
     StClusterdbscan => "st_clusterdbscan" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: WindowSupport { ordering: WindowOrdering::Optional, framing: false, null_handling: false },
         signatures: &[
@@ -2546,82 +2546,82 @@ builtin_functions! {
         ],
     },
     StContains => "st_contains" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StConvexhull => "st_convexhull" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StCoveredby => "st_coveredby" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StCovers => "st_covers" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StDifference => "st_difference" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_GEOGRAPHY,
     },
     StDimension => "st_dimension" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_INT64,
     },
     StDisjoint => "st_disjoint" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StDistance => "st_distance" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_MEASURE,
     },
     StDump => "st_dump" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), opt!(Int64)] -> ArrayGeography),
         ],
     },
     StDwithin => "st_dwithin" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Geography), req!(Float64), opt!(Bool)] -> Bool),
         ],
     },
     StEndpoint => "st_endpoint" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StEquals => "st_equals" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StExtent => "st_extent" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: GEOGRAPHY_TO_BOUNDING_BOX,
     },
     StExteriorring => "st_exteriorring" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StGeogfrom => "st_geogfrom" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Bytes)] -> Geography),
@@ -2629,7 +2629,7 @@ builtin_functions! {
         ],
     },
     StGeogfromgeojson => "st_geogfromgeojson" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(String)] -> Geography),
@@ -2637,7 +2637,7 @@ builtin_functions! {
         ],
     },
     StGeogfromtext => "st_geogfromtext" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(String), constrained(opt!(Bool), &MUST_BE_LITERAL_OR_PARAMETER)] -> Geography),
@@ -2650,7 +2650,7 @@ builtin_functions! {
         ],
     },
     StGeogfromwkb => "st_geogfromwkb" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Bytes)] -> Geography),
@@ -2660,135 +2660,135 @@ builtin_functions! {
         ],
     },
     StGeogpoint => "st_geogpoint" = Scalar {
-        constant_expression: OptionRefusedAndColumnDefault,
+        constant_expression: Rejected, column_default: true,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Float64), req!(Float64)] -> Geography),
         ],
     },
     StGeogpointfromgeohash => "st_geogpointfromgeohash" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(String)] -> Geography),
         ],
     },
     StGeohash => "st_geohash" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_WITH_PRECISION_TO_STRING,
     },
     StGeometrytype => "st_geometrytype" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_STRING,
     },
     StHausdorffdistance => "st_hausdorffdistance" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Geography), named_opt!(Bool, "directed" = false)] -> Float64),
         ],
     },
     StHausdorffdwithin => "st_hausdorffdwithin" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Geography), req!(Float64), named_opt!(Bool, "directed" = false)] -> Bool),
         ],
     },
     StInteriorrings => "st_interiorrings" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography)] -> ArrayGeography),
         ],
     },
     StIntersection => "st_intersection" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_GEOGRAPHY,
     },
     StIntersects => "st_intersects" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StIntersectsbox => "st_intersectsbox" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Float64), req!(Float64), req!(Float64), req!(Float64)] -> Bool),
         ],
     },
     StIsclosed => "st_isclosed" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_BOOL,
     },
     StIscollection => "st_iscollection" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_BOOL,
     },
     StIsempty => "st_isempty" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_BOOL,
     },
     StIsring => "st_isring" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_BOOL,
     },
     StLength => "st_length" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_MEASURE,
     },
     StLineinterpolatepoint => "st_lineinterpolatepoint" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_AND_FLOAT64_TO_GEOGRAPHY,
     },
     StLinelocatepoint => "st_linelocatepoint" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_FLOAT64,
     },
     StLinesubstring => "st_linesubstring" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Float64), req!(Float64)] -> Geography),
         ],
     },
     StMakeline => "st_makeline" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY,
     },
     StMakepolygon => "st_makepolygon" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), opt!(ArrayGeography)] -> Geography),
         ],
     },
     StMakepolygonoriented => "st_makepolygonoriented" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(ArrayGeography)] -> Geography),
         ],
     },
     StMaxdistance => "st_maxdistance" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_MEASURE,
     },
     StNearestNeighbors => "st_nearest_neighbors" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[
@@ -2796,34 +2796,34 @@ builtin_functions! {
         ],
     },
     StNpoints => "st_npoints" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_INT64,
     },
     StNumgeometries => "st_numgeometries" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_INT64,
     },
     StNumpoints => "st_numpoints" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_INT64,
     },
     StPerimeter => "st_perimeter" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_MEASURE,
     },
     StPointn => "st_pointn" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Geography), req!(Int64)] -> Geography),
         ],
     },
     StRegionstats => "st_regionstats" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("bigquerygooglesql:st_regionstats"), ..CALL },
         signatures: &[
@@ -2831,60 +2831,60 @@ builtin_functions! {
         ],
     },
     StSimplify => "st_simplify" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_AND_FLOAT64_TO_GEOGRAPHY,
     },
     StSnaptogrid => "st_snaptogrid" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_AND_FLOAT64_TO_GEOGRAPHY,
     },
     StStartpoint => "st_startpoint" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StTouches => "st_touches" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StUnion => "st_union" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_OR_ARRAY_TO_GEOGRAPHY,
     },
     StUnionAgg => "st_union_agg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: GEOGRAPHY_TO_GEOGRAPHY,
     },
     StWithin => "st_within" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_PAIR_TO_BOOL,
     },
     StX => "st_x" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_FLOAT64,
     },
     StY => "st_y" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: GEOGRAPHY_TO_FLOAT64,
     },
     StddevSamp => "stddev_samp" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         aliases: &["stddev"],
         signatures: UNARY_STATISTIC,
     },
     String => "string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Timestamp), opt!(String)] -> String),
@@ -2895,7 +2895,7 @@ builtin_functions! {
         ],
     },
     StringAgg => "string_agg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         order_by_arguments: true,
@@ -2907,7 +2907,7 @@ builtin_functions! {
         ],
     },
     Strpos => "strpos" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         collation: Operates,
         signatures: &[
@@ -2916,7 +2916,7 @@ builtin_functions! {
         ],
     },
     Substr => "substr" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         aliases: &["substring"],
         signatures: &[
@@ -2925,7 +2925,7 @@ builtin_functions! {
         ],
     },
     Sum => "sum" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[
@@ -2937,17 +2937,17 @@ builtin_functions! {
             sig!([req!(Interval)] -> Interval),
         ],
     },
-    Tan => "tan" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
-    Tanh => "tanh" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Tan => "tan" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
+    Tanh => "tanh" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
     TextAnalyze => "text_analyze" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:TEXT_ANALYZE"), ..CALL },
         wraps_array_result: true,
         signatures: &[sig!([req!(String), named_opt!(String, "analyzer"), named_opt!(String, "analyzer_options")] -> ArrayString)],
     },
     TfIdf => "tf_idf" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:TF_IDF"), ..CALL },
         window: WindowSupport { ordering: WindowOrdering::Unsupported, framing: false, null_handling: false },
@@ -2956,7 +2956,7 @@ builtin_functions! {
         signatures: &[sig!([req!(ArrayString), constrained(opt!(Int64), &TF_IDF_VOCABULARY_SIZE), constrained(opt!(Int64), &NOT_AGGREGATE_NON_NEGATIVE)] -> ArrayIndexValue)],
     },
     Time => "time" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int64), req!(Int64), req!(Int64)] -> Time),
@@ -2966,7 +2966,7 @@ builtin_functions! {
         ],
     },
     TimeAdd => "time_add" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartTimeAddSub,
@@ -2974,7 +2974,7 @@ builtin_functions! {
         signatures: TIME_SHIFT_BY_PART,
     },
     TimeDiff => "time_diff" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::DatePartDiff,
         special_args: SpecialArgumentFamily::DateDiff,
@@ -2983,7 +2983,7 @@ builtin_functions! {
         ],
     },
     TimeSub => "time_sub" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartTimeAddSub,
@@ -2991,7 +2991,7 @@ builtin_functions! {
         signatures: TIME_SHIFT_BY_PART,
     },
     TimeTrunc => "time_trunc" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::DatePartTrunc,
         special_args: SpecialArgumentFamily::DateTrunc,
@@ -3000,7 +3000,7 @@ builtin_functions! {
         ],
     },
     Timestamp => "timestamp" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), opt!(String)] -> Timestamp),
@@ -3010,7 +3010,7 @@ builtin_functions! {
         ],
     },
     TimestampAdd => "timestamp_add" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartAddSub,
@@ -3018,12 +3018,12 @@ builtin_functions! {
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
     TimestampBucket => "timestamp_bucket" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: TEMPORAL_BUCKET_TIMESTAMP_FIRST,
     },
     TimestampDiff => "timestamp_diff" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         post: ArgumentCheck::DatePartDiff,
         special_args: SpecialArgumentFamily::DateDiff,
@@ -3033,40 +3033,40 @@ builtin_functions! {
         ],
     },
     TimestampFromUnixMicros => "timestamp_from_unix_micros" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         suggestible: false,
         signatures: INT64_OR_TIMESTAMP_TO_TIMESTAMP,
     },
     TimestampFromUnixMillis => "timestamp_from_unix_millis" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         suggestible: false,
         signatures: INT64_OR_TIMESTAMP_TO_TIMESTAMP,
     },
     TimestampFromUnixSeconds => "timestamp_from_unix_seconds" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         suggestible: false,
         signatures: INT64_OR_TIMESTAMP_TO_TIMESTAMP,
     },
     TimestampMicros => "timestamp_micros" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: INT64_TO_TIMESTAMP,
     },
     TimestampMillis => "timestamp_millis" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: INT64_TO_TIMESTAMP,
     },
     TimestampSeconds => "timestamp_seconds" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: INT64_TO_TIMESTAMP,
     },
     TimestampSub => "timestamp_sub" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         sql: Sql { render: Render::DateAddOrSub, ..CALL },
         pre: ArgumentCheck::DatePartAddSub,
@@ -3074,7 +3074,7 @@ builtin_functions! {
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
     TimestampTrunc => "timestamp_trunc" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         pre: ArgumentCheck::DatePartTrunc,
         special_args: SpecialArgumentFamily::DateTrunc,
@@ -3084,17 +3084,17 @@ builtin_functions! {
         ],
     },
     ToBase32 => "to_base32" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: BYTES_TO_STRING,
     },
     ToBase64 => "to_base64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: BYTES_TO_STRING,
     },
     ToCodePoints => "to_code_points" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String)] -> ArrayInt64),
@@ -3102,12 +3102,12 @@ builtin_functions! {
         ],
     },
     ToHex => "to_hex" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: BYTES_TO_STRING,
     },
     ToJson => "to_json" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([
@@ -3117,7 +3117,7 @@ builtin_functions! {
         ],
     },
     ToJsonString => "to_json_string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         collation_propagation: NoArgument,
         signatures: &[
@@ -3125,14 +3125,14 @@ builtin_functions! {
         ],
     },
     Translate => "translate" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation: Rejects,
         signatures: TEXT_TRIPLE_TO_SAME_TYPE,
     },
-    Trim => "trim" = Scalar { constant_expression: NoOptionRefusal, safe: Allowed, script_evaluation: Fold, signatures: TRIM_LIKE, },
+    Trim => "trim" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: TRIM_LIKE, },
     Trunc => "trunc" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Float32)] -> Float32),
@@ -3146,7 +3146,7 @@ builtin_functions! {
         ],
     },
     Typeof => "typeof" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         collation_propagation: NoArgument,
         signatures: &[
@@ -3154,76 +3154,76 @@ builtin_functions! {
         ],
     },
     Unicode => "unicode" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: STRING_TO_INT64,
     },
     UnixDate => "unix_date" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Date)] -> Int64),
         ],
     },
     UnixMicros => "unix_micros" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: TIMESTAMP_TO_INT64,
     },
     UnixMillis => "unix_millis" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: TIMESTAMP_TO_INT64,
     },
     UnixSeconds => "unix_seconds" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: TIMESTAMP_TO_INT64,
     },
     Upper => "upper" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: TEXT_TO_SAME_TYPE,
     },
     VarPop => "var_pop" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: UNARY_STATISTIC,
     },
     VarSamp => "var_samp" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         aliases: &["variance"],
         signatures: UNARY_STATISTIC,
     },
     AeadDecryptBytes => "aead.decrypt_bytes" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: DECRYPT_BYTES,
     },
     AeadDecryptString => "aead.decrypt_string" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: DECRYPT_STRING,
     },
     AeadEncrypt => "aead.encrypt" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, volatile: true, signatures: ENCRYPT,
     },
     AeadEnvelopeDecryptBytes => "aead.envelope_decrypt_bytes" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: &[sig!([req!(String), req!(Bytes), req!(Bytes), req!(Bytes)] -> Bytes)],
     },
     AeadEnvelopeDecryptString => "aead.envelope_decrypt_string" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: &[sig!([req!(String), req!(Bytes), req!(Bytes), req!(String)] -> String)],
     },
     AeadEnvelopeEncrypt => "aead.envelope_encrypt" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, volatile: true, signatures: &[sig!([req!(String), req!(Bytes), req!(String), req!(String)] -> Bytes), sig!([req!(String), req!(Bytes), req!(Bytes), req!(Bytes)] -> Bytes)],
     },
     AiAgg => "ai.agg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.AGG"), ..CALL },
@@ -3246,7 +3246,7 @@ builtin_functions! {
         ],
     },
     AiClassify => "ai.classify" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.CLASSIFY"), ..CALL },
         signatures: &[
@@ -3276,7 +3276,7 @@ builtin_functions! {
         ],
     },
     AiCountTokens => "ai.count_tokens" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.COUNT_TOKENS"), ..CALL },
         signatures: &[
@@ -3289,7 +3289,7 @@ builtin_functions! {
         ],
     },
     AiEmbed => "ai.embed" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.EMBED"), ..CALL },
         signatures: &[
@@ -3315,7 +3315,7 @@ builtin_functions! {
         ],
     },
     AiGenerate => "ai.generate" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.GENERATE"), ..CALL },
         signatures: &[
@@ -3330,25 +3330,25 @@ builtin_functions! {
         ],
     },
     AiGenerateBool => "ai.generate_bool" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.GENERATE_BOOL"), ..CALL },
         signatures: AI_GENERATE_SCALAR,
     },
     AiGenerateDouble => "ai.generate_double" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.GENERATE_DOUBLE"), ..CALL },
         signatures: AI_GENERATE_SCALAR,
     },
     AiGenerateInt => "ai.generate_int" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.GENERATE_INT"), ..CALL },
         signatures: AI_GENERATE_SCALAR,
     },
     AiIf => "ai.if" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.IF"), ..CALL },
         signatures: &[
@@ -3365,7 +3365,7 @@ builtin_functions! {
         ],
     },
     AiScore => "ai.score" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.SCORE"), ..CALL },
         signatures: &[
@@ -3379,7 +3379,7 @@ builtin_functions! {
         ],
     },
     AiSimilarity => "ai.similarity" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.SIMILARITY"), ..CALL },
         signatures: &[
@@ -3398,7 +3398,7 @@ builtin_functions! {
         ],
     },
     AiTranslate => "ai.translate" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:AI.TRANSLATE"), ..CALL },
         signatures: &[
@@ -3413,12 +3413,12 @@ builtin_functions! {
         ],
     },
     HllCountExtract => "hll_count.extract" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: BYTES_TO_INT64,
     },
     HllCountInit => "hll_count.init" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         collation: Operates,
@@ -3432,23 +3432,23 @@ builtin_functions! {
         ],
     },
     HllCountMerge => "hll_count.merge" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BYTES_TO_INT64,
     },
     HllCountMergePartial => "hll_count.merge_partial" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BYTES_TO_BYTES,
     },
     KeysAddKeyFromRawBytes => "keys.add_key_from_raw_bytes" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, pre: ArgumentCheck::RawKeyType(1), signatures: &[sig!([req!(Bytes), req!(String), req!(Bytes)] -> Bytes)],
     },
     KeysKeysetChain => "keys.keyset_chain" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred,
         signatures: &[
             sig!([constrained(req!(String), &NON_NULL_NON_AGGREGATE), constrained(req!(Bytes), &NON_NULL_CONSTANT_EXPRESSION), req!(Bytes)] -> StructKeysetChain),
@@ -3456,61 +3456,61 @@ builtin_functions! {
         ],
     },
     KeysKeysetFromJson => "keys.keyset_from_json" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: STRING_TO_BYTES,
     },
     KeysKeysetLength => "keys.keyset_length" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: BYTES_TO_INT64,
     },
     KeysKeysetToJson => "keys.keyset_to_json" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: BYTES_TO_STRING,
     },
     KeysNewKeyset => "keys.new_keyset" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, pre: ArgumentCheck::KeysetKeyType(0), volatile: true, signatures: STRING_TO_BYTES,
     },
     KeysNewWrappedKeyset => "keys.new_wrapped_keyset" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred, pre: ArgumentCheck::KeysetKeyType(1), volatile: true, signatures: &[sig!([req!(String), req!(String)] -> Bytes)],
     },
     KeysRewrapKeyset => "keys.rewrap_keyset" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred, volatile: true, signatures: &[sig!([req!(String), req!(String), req!(Bytes)] -> Bytes)],
     },
     KeysRotateKeyset => "keys.rotate_keyset" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, pre: ArgumentCheck::KeysetKeyType(1), volatile: true, signatures: &[sig!([req!(Bytes), req!(String)] -> Bytes)],
     },
     KeysRotateWrappedKeyset => "keys.rotate_wrapped_keyset" = Scalar {
-        constant_expression: OptionRefused,
+        constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred, pre: ArgumentCheck::KeysetKeyType(2), volatile: true, signatures: &[sig!([req!(String), req!(Bytes), req!(String)] -> Bytes)],
     },
     KllQuantilesExtractFloat64 => "kll_quantiles.extract_float64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Deferred,
         suggestible: false,
         signatures: &[sig!([req!(Bytes), constrained(req!(Int64), &KLL_QUANTILE_COUNT)] -> ArrayFloat64)],
     },
     KllQuantilesExtractInt64 => "kll_quantiles.extract_int64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([req!(Bytes), constrained(req!(Int64), &KLL_QUANTILE_COUNT)] -> ArrayInt64)],
     },
     KllQuantilesExtractPointFloat64 => "kll_quantiles.extract_point_float64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Deferred,
         suggestible: false,
         signatures: &[sig!([req!(Bytes), constrained(req!(Float64), &KLL_PHI)] -> Float64)],
     },
     KllQuantilesExtractPointInt64 => "kll_quantiles.extract_point_int64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([req!(Bytes), constrained(req!(Float64), &KLL_PHI)] -> Int64)],
     },
     KllQuantilesInitFloat64 => "kll_quantiles.init_float64" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         suggestible: false,
@@ -3521,7 +3521,7 @@ builtin_functions! {
         ] -> Bytes)],
     },
     KllQuantilesInitInt64 => "kll_quantiles.init_int64" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[sig!([
@@ -3531,39 +3531,39 @@ builtin_functions! {
         ] -> Bytes)],
     },
     KllQuantilesMergeFloat64 => "kll_quantiles.merge_float64" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         suggestible: false,
         signatures: &[sig!([req!(Bytes), constrained(req!(Int64), &NOT_AGGREGATE_POSITIVE)] -> ArrayFloat64)],
     },
     KllQuantilesMergeInt64 => "kll_quantiles.merge_int64" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[sig!([req!(Bytes), constrained(req!(Int64), &NOT_AGGREGATE_POSITIVE)] -> ArrayInt64)],
     },
     KllQuantilesMergePartial => "kll_quantiles.merge_partial" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: BYTES_TO_BYTES,
     },
     KllQuantilesMergePointFloat64 => "kll_quantiles.merge_point_float64" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         suggestible: false,
         signatures: &[sig!([req!(Bytes), constrained(req!(Float64), &PERCENTILE)] -> Float64)],
     },
     KllQuantilesMergePointInt64 => "kll_quantiles.merge_point_int64" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
         signatures: &[sig!([req!(Bytes), constrained(req!(Float64), &PERCENTILE)] -> Int64)],
     },
     MlBagOfWords => "ml.bag_of_words" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.BAG_OF_WORDS"), ..CALL },
@@ -3572,7 +3572,7 @@ builtin_functions! {
         signatures: ML_ARRAY_ENCODER,
     },
     MlBucketize => "ml.bucketize" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.BUCKETIZE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3581,7 +3581,7 @@ builtin_functions! {
         ],
     },
     MlConvertColorSpace => "ml.convert_color_space" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.CONVERT_COLOR_SPACE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3591,7 +3591,7 @@ builtin_functions! {
         ],
     },
     MlConvertImageType => "ml.convert_image_type" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.CONVERT_IMAGE_TYPE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3600,7 +3600,7 @@ builtin_functions! {
         ],
     },
     MlDecodeImage => "ml.decode_image" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.DECODE_IMAGE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3609,7 +3609,7 @@ builtin_functions! {
         ],
     },
     MlDistance => "ml.distance" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.DISTANCE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3618,13 +3618,13 @@ builtin_functions! {
         ],
     },
     MlFeatureCross => "ml.feature_cross" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.FEATURE_CROSS"), ..CALL },
         signatures: ML_STRUCT_EXPANSION,
     },
     MlHashBucketize => "ml.hash_bucketize" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.HASH_BUCKETIZE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3633,7 +3633,7 @@ builtin_functions! {
         ],
     },
     MlImputer => "ml.imputer" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.IMPUTER"), ..CALL },
@@ -3645,7 +3645,7 @@ builtin_functions! {
         ],
     },
     MlLabelEncoder => "ml.label_encoder" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.LABEL_ENCODER"), ..CALL },
@@ -3656,7 +3656,7 @@ builtin_functions! {
         ],
     },
     MlLpNorm => "ml.lp_norm" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.LP_NORM"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3665,7 +3665,7 @@ builtin_functions! {
         ],
     },
     MlMaxAbsScaler => "ml.max_abs_scaler" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.MAX_ABS_SCALER"), ..CALL },
@@ -3674,7 +3674,7 @@ builtin_functions! {
         signatures: DOUBLE_TO_DOUBLE,
     },
     MlMinMaxScaler => "ml.min_max_scaler" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.MIN_MAX_SCALER"), ..CALL },
@@ -3683,7 +3683,7 @@ builtin_functions! {
         signatures: DOUBLE_TO_DOUBLE,
     },
     MlMultiHotEncoder => "ml.multi_hot_encoder" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.MULTI_HOT_ENCODER"), ..CALL },
@@ -3692,7 +3692,7 @@ builtin_functions! {
         signatures: ML_ARRAY_ENCODER,
     },
     MlNgrams => "ml.ngrams" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.NGRAMS"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3701,7 +3701,7 @@ builtin_functions! {
         ],
     },
     MlNormalizer => "ml.normalizer" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.NORMALIZER"), ..CALL },
         signatures: &[
@@ -3709,7 +3709,7 @@ builtin_functions! {
         ],
     },
     MlOneHotEncoder => "ml.one_hot_encoder" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.ONE_HOT_ENCODER"), ..CALL },
@@ -3720,13 +3720,13 @@ builtin_functions! {
         ],
     },
     MlPolynomialExpand => "ml.polynomial_expand" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.POLYNOMIAL_EXPAND"), ..CALL },
         signatures: ML_STRUCT_EXPANSION,
     },
     MlQuantileBucketize => "ml.quantile_bucketize" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.QUANTILE_BUCKETIZE"), ..CALL },
@@ -3737,7 +3737,7 @@ builtin_functions! {
         ],
     },
     MlResizeImage => "ml.resize_image" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.RESIZE_IMAGE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3747,7 +3747,7 @@ builtin_functions! {
         ],
     },
     MlRobustScaler => "ml.robust_scaler" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.ROBUST_SCALER"), ..CALL },
@@ -3758,7 +3758,7 @@ builtin_functions! {
         ],
     },
     MlStandardScaler => "ml.standard_scaler" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.STANDARD_SCALER"), ..CALL },
@@ -3767,7 +3767,7 @@ builtin_functions! {
         signatures: DOUBLE_TO_DOUBLE,
     },
     MlTfdvValidate => "ml.tfdv_validate" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.TFDV_VALIDATE"), ..CALL },
         final_check: ArgumentCheck::ProductBuiltin,
@@ -3776,7 +3776,7 @@ builtin_functions! {
         ],
     },
     MlTfIdf => "ml.tf_idf" = AnalyticOnly {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected,
         safe_qualified_name: true, script_evaluation: NonScalar,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.TF_IDF"), ..CALL },
@@ -3787,62 +3787,62 @@ builtin_functions! {
         ],
     },
     NetHost => "net.host" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: STRING_TO_STRING,
     },
     NetIpFromString => "net.ip_from_string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: STRING_TO_BYTES,
     },
     NetIpInNet => "net.ip_in_net" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[sig!([req!(String), req!(String)] -> Bool)],
     },
     NetIpNetMask => "net.ip_net_mask" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([req!(Int64), req!(Int64)] -> Bytes)],
     },
     NetIpToString => "net.ip_to_string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: BYTES_TO_STRING,
     },
     NetIpTrunc => "net.ip_trunc" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([req!(Bytes), req!(Int64)] -> Bytes)],
     },
     NetIpv4FromInt64 => "net.ipv4_from_int64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[sig!([req!(Int64)] -> Bytes)],
     },
     NetIpv4ToInt64 => "net.ipv4_to_int64" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: BYTES_TO_INT64,
     },
     NetPublicSuffix => "net.public_suffix" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: STRING_TO_STRING,
     },
     NetRegDomain => "net.reg_domain" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: STRING_TO_STRING,
     },
     NetSafeIpFromString => "net.safe_ip_from_string" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: STRING_TO_BYTES,
     },
     ObjFetchMetadata => "obj.fetch_metadata" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:OBJ.FETCH_METADATA"), ..CALL },
         signatures: &[
@@ -3851,7 +3851,7 @@ builtin_functions! {
         ],
     },
     ObjGetAccessUrl => "obj.get_access_url" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:OBJ.GET_ACCESS_URL"), ..CALL },
         signatures: &[
@@ -3861,7 +3861,7 @@ builtin_functions! {
         ],
     },
     ObjGetReadUrl => "obj.get_read_url" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:OBJ.GET_READ_URL"), ..CALL },
         signatures: &[
@@ -3870,7 +3870,7 @@ builtin_functions! {
         ],
     },
     ObjMakeRef => "obj.make_ref" = Scalar {
-        constant_expression: OptionUnavailable,
+        constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:OBJ.MAKE_REF"), ..CALL },
         signatures: &[
@@ -3881,7 +3881,7 @@ builtin_functions! {
         ],
     },
     InternalAdd => "$add" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("+"), operator: true, render: Render::Infix, ..CALL },
         signatures: &[
@@ -3902,25 +3902,25 @@ builtin_functions! {
         ],
     },
     InternalAnd => "$and" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, render: Render::Infix, ..CALL },
         signatures: LOGICAL_VARIADIC,
     },
     InternalArrayAtOffset => "$array_at_offset" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("array[offset()]"), ..CALL },
         array_element_arguments: &[0],
     },
     InternalArrayAtOrdinal => "$array_at_ordinal" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("array[ordinal()]"), ..CALL },
         array_element_arguments: &[0],
     },
     InternalBetween => "$between" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, render: Render::Between, ..CALL },
         post: ArgumentCheck::Ordering("BETWEEN"),
@@ -3930,19 +3930,19 @@ builtin_functions! {
         ],
     },
     InternalBitwiseAnd => "$bitwise_and" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("&"), operator: true, render: Render::Infix, ..CALL },
         signatures: BITWISE_BINARY,
     },
     InternalBitwiseLeftShift => "$bitwise_left_shift" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("<<"), operator: true, render: Render::Infix, ..CALL },
         signatures: BITWISE_SHIFT,
     },
     InternalBitwiseNot => "$bitwise_not" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("~"), operator: true, render: Render::PreUnary("~"), ..CALL },
         signatures: &[
@@ -3954,38 +3954,38 @@ builtin_functions! {
         ],
     },
     InternalBitwiseOr => "$bitwise_or" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("|"), operator: true, render: Render::Infix, ..CALL },
         signatures: BITWISE_BINARY,
     },
     InternalBitwiseRightShift => "$bitwise_right_shift" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some(">>"), operator: true, render: Render::Infix, ..CALL },
         signatures: BITWISE_SHIFT,
     },
     InternalBitwiseXor => "$bitwise_xor" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("^"), operator: true, render: Render::Infix, ..CALL },
         signatures: BITWISE_BINARY,
     },
     InternalCaseNoValue => "$case_no_value" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("case"), ..CALL },
         collation_propagation: CaseResults,
     },
     InternalCaseWithValue => "$case_with_value" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("case"), ..CALL },
         collation: OperatesOnCaseComparands,
         collation_propagation: CaseWithValueResults,
     },
     InternalConcatOp => "$concat_op" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("||"), operator: true, render: Render::Infix, ..CALL },
         pre: ArgumentCheck::PathConcatenation,
@@ -3997,7 +3997,7 @@ builtin_functions! {
         ],
     },
     InternalCountStar => "$count_star" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql {
             name: Some("count(*)"),
@@ -4007,7 +4007,7 @@ builtin_functions! {
         signatures: NO_ARGS_TO_INT64,
     },
     InternalDifferentialPrivacyApproxCountDistinct => "$differential_privacy_approx_count_distinct" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("approx_count_distinct"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4023,7 +4023,7 @@ builtin_functions! {
         ] -> Int64)],
     },
     InternalDifferentialPrivacyApproxQuantiles => "$differential_privacy_approx_quantiles" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("approx_quantiles"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4044,7 +4044,7 @@ builtin_functions! {
         ],
     },
     InternalDifferentialPrivacyAvg => "$differential_privacy_avg" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("avg"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4067,7 +4067,7 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyCount => "$differential_privacy_count" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("count"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4086,7 +4086,7 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyCountStar => "$differential_privacy_count_star" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("count(*)"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4103,7 +4103,7 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyPercentileCont => "$differential_privacy_percentile_cont" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("percentile_cont"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4118,7 +4118,7 @@ builtin_functions! {
         ],
     },
     InternalDifferentialPrivacyStddevPop => "$differential_privacy_stddev_pop" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("stddev_pop"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4127,7 +4127,7 @@ builtin_functions! {
         signatures: DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW,
     },
     InternalDifferentialPrivacySum => "$differential_privacy_sum" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("sum"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4158,7 +4158,7 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyVarPop => "$differential_privacy_var_pop" = Aggregate {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: NonScalar,
         sql: Sql { name: Some("var_pop"), operator: true, no_match: NoMatch::DifferentialPrivacy, ..CALL },
         distinct: false,
@@ -4167,7 +4167,7 @@ builtin_functions! {
         signatures: DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW,
     },
     InternalDivide => "$divide" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("/"), operator: true, render: Render::Infix, ..CALL },
         signatures: &[
@@ -4178,7 +4178,7 @@ builtin_functions! {
         ],
     },
     InternalEqual => "$equal" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("="), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Equality("Equality"),
@@ -4186,7 +4186,7 @@ builtin_functions! {
         signatures: EQUALITY,
     },
     InternalExtract => "$extract" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: extract_sql(None),
         signatures: &[
@@ -4198,7 +4198,7 @@ builtin_functions! {
         ],
     },
     InternalExtractDate => "$extract_date" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: extract_sql(Some("DATE")),
         signatures: &[
@@ -4207,7 +4207,7 @@ builtin_functions! {
         ],
     },
     InternalExtractDatetime => "$extract_datetime" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: extract_sql(Some("DATETIME")),
         signatures: &[
@@ -4215,7 +4215,7 @@ builtin_functions! {
         ],
     },
     InternalExtractTime => "$extract_time" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: extract_sql(Some("TIME")),
         signatures: &[
@@ -4224,7 +4224,7 @@ builtin_functions! {
         ],
     },
     InternalGreater => "$greater" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some(">"), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Ordering("Greater than"),
@@ -4232,7 +4232,7 @@ builtin_functions! {
         signatures: COMPARISON,
     },
     InternalGreaterOrEqual => "$greater_or_equal" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some(">="), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Ordering("Greater than"),
@@ -4240,7 +4240,7 @@ builtin_functions! {
         signatures: COMPARISON,
     },
     InternalIn => "$in" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, no_match: NoMatch::FirstAgainstTheRest(None), hide_signatures: true, ..CALL },
         post: ArgumentCheck::Equality("IN"),
@@ -4250,7 +4250,7 @@ builtin_functions! {
         ],
     },
     InternalInArray => "$in_array" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("in unnest"), operator: true, render: Render::Call, no_match: NoMatch::InlineOverAnArray(None), hide_signatures: true, },
         collation: Operates,
@@ -4260,14 +4260,14 @@ builtin_functions! {
         ],
     },
     InternalInterval => "$interval" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int64), req!(DatePart)] -> Interval),
         ],
     },
     InternalIsDistinctFrom => "$is_distinct_from" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, render: Render::Infix, ..CALL },
         post: ArgumentCheck::Grouping("Grouping"),
@@ -4275,13 +4275,13 @@ builtin_functions! {
         signatures: COMPARISON,
     },
     InternalIsFalse => "$is_false" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: None, operator: true, render: Render::PostUnary(" IS FALSE"), ..CALL },
         signatures: BOOL_TO_BOOL,
     },
     InternalIsNotDistinctFrom => "$is_not_distinct_from" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, render: Render::Infix, ..CALL },
         post: ArgumentCheck::Grouping("Grouping"),
@@ -4289,7 +4289,7 @@ builtin_functions! {
         signatures: COMPARISON,
     },
     InternalIsNull => "$is_null" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: None, operator: true, render: Render::PostUnary(" IS NULL"), ..CALL },
         signatures: &[
@@ -4297,13 +4297,13 @@ builtin_functions! {
         ],
     },
     InternalIsTrue => "$is_true" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: None, operator: true, render: Render::PostUnary(" IS TRUE"), ..CALL },
         signatures: BOOL_TO_BOOL,
     },
     InternalLess => "$less" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("<"), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Ordering("Less than"),
@@ -4311,7 +4311,7 @@ builtin_functions! {
         signatures: COMPARISON,
     },
     InternalLessOrEqual => "$less_or_equal" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("<="), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Ordering("Less than"),
@@ -4319,21 +4319,21 @@ builtin_functions! {
         signatures: COMPARISON,
     },
     InternalLike => "$like" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, render: Render::Infix, no_match: NoMatch::Inline, ..CALL },
         collation: Operates,
         signatures: TEXT_PAIR_TO_BOOL,
     },
     InternalLikeAll => "$like_all" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { operator: true, no_match: NoMatch::FirstAgainstTheRest(None), hide_signatures: true, ..CALL },
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalLikeAllArray => "$like_all_array" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { name: Some("like all unnest"), operator: true, no_match: NoMatch::InlineOverAnArray(None), hide_signatures: true, ..CALL },
         collation: Operates,
@@ -4341,23 +4341,23 @@ builtin_functions! {
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalLikeAny => "$like_any" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { operator: true, no_match: NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME")), hide_signatures: true, ..CALL },
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalLikeAnyArray => "$like_any_array" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { name: Some("like any unnest"), operator: true, no_match: NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST")), hide_signatures: true, ..CALL },
         collation: Operates,
         array_element_arguments: &[1],
         signatures: LIKE_EXPR_ARRAY,
     },
-    InternalMakeArray => "$make_array" = Scalar { constant_expression: OptionArrayLiteralOnlyAndColumnDefault, safe: Unreachable, script_evaluation: Fold, wraps_array_result: true, },
+    InternalMakeArray => "$make_array" = Scalar { constant_expression: ArrayLiteralOnly, column_default: true, safe: Unreachable, script_evaluation: Fold, wraps_array_result: true, },
     InternalMultiply => "$multiply" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("*"), operator: true, render: Render::Infix, ..CALL },
         signatures: &[
@@ -4371,13 +4371,13 @@ builtin_functions! {
         ],
     },
     InternalNot => "$not" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, render: Render::PreUnary("NOT "), ..CALL },
         signatures: BOOL_TO_BOOL,
     },
     InternalNotEqual => "$not_equal" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("!="), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Equality("Inequality"),
@@ -4385,14 +4385,14 @@ builtin_functions! {
         signatures: EQUALITY,
     },
     InternalNotLikeAll => "$not_like_all" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { operator: true, no_match: NoMatch::FirstAgainstTheRest(None), hide_signatures: true, ..CALL },
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalNotLikeAllArray => "$not_like_all_array" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { name: Some("not like all unnest"), operator: true, no_match: NoMatch::InlineOverAnArray(None), hide_signatures: true, ..CALL },
         collation: Operates,
@@ -4400,14 +4400,14 @@ builtin_functions! {
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalNotLikeAny => "$not_like_any" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { operator: true, no_match: NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME")), hide_signatures: true, ..CALL },
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalNotLikeAnyArray => "$not_like_any_array" = Operator {
-        constant_expression: OptionStatementOrClause,
+        constant_expression: StatementOrClause,
         safe: Unreachable, script_evaluation: Deferred,
         sql: Sql { name: Some("not like any unnest"), operator: true, no_match: NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST")), hide_signatures: true, ..CALL },
         collation: Operates,
@@ -4415,27 +4415,27 @@ builtin_functions! {
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalOr => "$or" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, render: Render::Infix, ..CALL },
         signatures: LOGICAL_VARIADIC,
     },
-    InternalProtoMapAtKey => "$proto_map_at_key" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
+    InternalProtoMapAtKey => "$proto_map_at_key" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
     InternalSafeArrayAtOffset => "$safe_array_at_offset" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("array[safe_offset()]"), ..CALL },
         array_element_arguments: &[0],
     },
     InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = Scalar {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("array[safe_ordinal()]"), ..CALL },
         array_element_arguments: &[0],
     },
-    InternalSafeProtoMapAtKey => "$safe_proto_map_at_key" = Scalar { constant_expression: NoOptionRefusal, safe: Unreachable, script_evaluation: Unsupported, },
+    InternalSafeProtoMapAtKey => "$safe_proto_map_at_key" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
     InternalSubscript => "$subscript" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { operator: true, no_match: NoMatch::Subscript, hide_signatures: true, ..CALL },
         signatures: &[
@@ -4444,7 +4444,7 @@ builtin_functions! {
         ],
     },
     InternalSubtract => "$subtract" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("-"), operator: true, render: Render::Infix, ..CALL },
         signatures: &[
@@ -4465,7 +4465,7 @@ builtin_functions! {
         ],
     },
     InternalUnaryMinus => "$unary_minus" = Operator {
-        constant_expression: NoOptionRefusal,
+        constant_expression: Evaluated,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("-"), operator: true, render: Render::PreUnary("-"), ..CALL },
         coercible: false,

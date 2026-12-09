@@ -184,18 +184,17 @@ enum Reading {
 
 fn reading(support: OptionConstantExpressionSupport, evaluator: OptionEvaluator) -> Reading {
     match support {
-        OptionConstantExpressionSupport::NoOptionRefusal
-        | OptionConstantExpressionSupport::RefusedWhenCollated => Reading::Evaluated,
-        OptionConstantExpressionSupport::Refused | OptionConstantExpressionSupport::Unavailable => {
-            Reading::ByName
-        }
+        OptionConstantExpressionSupport::Evaluated
+        | OptionConstantExpressionSupport::RejectedWhenCollated => Reading::Evaluated,
+        OptionConstantExpressionSupport::Rejected
+        | OptionConstantExpressionSupport::Unavailable => Reading::ByName,
         OptionConstantExpressionSupport::StatementOrClause => Reading::AsAClause,
         OptionConstantExpressionSupport::ArrayLiteralOnly => Reading::AsAnArray,
         OptionConstantExpressionSupport::RequestStatementOrClause => match evaluator {
             OptionEvaluator::Ddl => Reading::Evaluated,
             OptionEvaluator::Request => Reading::AsAClause,
         },
-        OptionConstantExpressionSupport::RefusedOrRequestStatementOrClause => match evaluator {
+        OptionConstantExpressionSupport::RejectedOrRequestStatementOrClause => match evaluator {
             OptionEvaluator::Ddl => Reading::ByName,
             OptionEvaluator::Request => Reading::AsAClause,
         },
@@ -227,7 +226,7 @@ fn offence_met_in_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Opt
             return Some(Offence::Alias(alias));
         }
         if builtin.option_constant_expression_support()
-            == OptionConstantExpressionSupport::RefusedWhenCollated
+            == OptionConstantExpressionSupport::RejectedWhenCollated
             && collation_list
                 .operation()
                 .is_some_and(Collation::is_specified)

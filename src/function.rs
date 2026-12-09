@@ -201,72 +201,25 @@ pub(crate) enum SafeErrorMode {
     Unreachable,
 }
 
+/// How an option value's constant expression treats a call to the builtin.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OptionConstantExpressionSupport {
-    NoOptionRefusal,
-    Refused,
-    RefusedWhenCollated,
+    /// The call is evaluated.
+    Evaluated,
+    /// The call is rejected by the function's name.
+    Rejected,
+    /// The call is evaluated unless it carries a collation.
+    RejectedWhenCollated,
+    /// The call makes the value not a constant expression.
     StatementOrClause,
+    /// Evaluated in a DDL option; not a constant expression in a request option.
     RequestStatementOrClause,
-    RefusedOrRequestStatementOrClause,
+    /// Rejected by name in a DDL option; not a constant expression in a request option.
+    RejectedOrRequestStatementOrClause,
+    /// Rejected by name; a request option does not find the function at all.
     Unavailable,
+    /// Evaluated only when every argument is a literal, as in an array literal.
     ArrayLiteralOnly,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BuiltinConstantExpressionSupport {
-    NoOptionRefusal,
-    NoOptionRefusalAndColumnDefault,
-    OptionRefused,
-    OptionRefusedWhenCollated,
-    OptionStatementOrClause,
-    OptionRequestStatementOrClause,
-    OptionRefusedOrRequestStatementOrClause,
-    OptionUnavailable,
-    OptionRefusedAndColumnDefault,
-    OptionArrayLiteralOnlyAndColumnDefault,
-}
-
-impl BuiltinConstantExpressionSupport {
-    pub(crate) const fn option(self) -> OptionConstantExpressionSupport {
-        match self {
-            BuiltinConstantExpressionSupport::NoOptionRefusal
-            | BuiltinConstantExpressionSupport::NoOptionRefusalAndColumnDefault => {
-                OptionConstantExpressionSupport::NoOptionRefusal
-            }
-            BuiltinConstantExpressionSupport::OptionRefused
-            | BuiltinConstantExpressionSupport::OptionRefusedAndColumnDefault => {
-                OptionConstantExpressionSupport::Refused
-            }
-            BuiltinConstantExpressionSupport::OptionRefusedWhenCollated => {
-                OptionConstantExpressionSupport::RefusedWhenCollated
-            }
-            BuiltinConstantExpressionSupport::OptionStatementOrClause => {
-                OptionConstantExpressionSupport::StatementOrClause
-            }
-            BuiltinConstantExpressionSupport::OptionRequestStatementOrClause => {
-                OptionConstantExpressionSupport::RequestStatementOrClause
-            }
-            BuiltinConstantExpressionSupport::OptionRefusedOrRequestStatementOrClause => {
-                OptionConstantExpressionSupport::RefusedOrRequestStatementOrClause
-            }
-            BuiltinConstantExpressionSupport::OptionUnavailable => {
-                OptionConstantExpressionSupport::Unavailable
-            }
-            BuiltinConstantExpressionSupport::OptionArrayLiteralOnlyAndColumnDefault => {
-                OptionConstantExpressionSupport::ArrayLiteralOnly
-            }
-        }
-    }
-
-    pub(crate) const fn allowed_in_column_default(self) -> bool {
-        matches!(
-            self,
-            BuiltinConstantExpressionSupport::NoOptionRefusalAndColumnDefault
-                | BuiltinConstantExpressionSupport::OptionRefusedAndColumnDefault
-                | BuiltinConstantExpressionSupport::OptionArrayLiteralOnlyAndColumnDefault
-        )
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
