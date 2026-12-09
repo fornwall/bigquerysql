@@ -79,7 +79,7 @@ SELECT CAST(NULL AS ARRAY<INT64>)
 # STRING-to-decimal folding covers both scales, rounding, failed SAFE_CAST,
 # and chained NUMERIC-to-DOUBLE coercion in percentile calls.
 SELECT CAST('5e-10' AS NUMERIC), CAST('-0.0000000005' AS NUMERIC), CAST('5e-39' AS BIGNUMERIC), SAFE_CAST('abc' AS NUMERIC)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST('0.5' AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_CONT(x, CAST('0.5' AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
 # Decimal-to-STRING folding drops trailing fractional zeros and negative zero,
 # and renders both scales without exponent notation.
 SELECT CAST(NUMERIC '1.50' AS STRING), CAST(NUMERIC '-0.0' AS STRING), CAST(NUMERIC '1e-9' AS STRING)
@@ -100,9 +100,9 @@ SELECT CAST(NUMERIC '9.999999999' AS INT64), CAST(NUMERIC '0.999999999' AS INT64
 SELECT CAST(NUMERIC '9223372036854775807.5' AS INT64), CAST(NUMERIC '-9223372036854775808.5' AS INT64), CAST(BIGNUMERIC '9223372036854775807.5' AS INT64)
 # Folded decimal arguments also reach value constraints, window frame bounds,
 # and LIMIT operands.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(NUMERIC '2' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN CAST(NUMERIC '1' AS INT64) PRECEDING AND CURRENT ROW) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(NUMERIC '1.5' AS STRING)) OVER (ORDER BY Key) FROM KeyValue
+SELECT NTILE(CAST(NUMERIC '2' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN CAST(NUMERIC '1' AS INT64) PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT FIRST_VALUE(CAST(NUMERIC '1.5' AS STRING)) OVER (ORDER BY Key) FROM KeyValue
 SELECT Key FROM KeyValue LIMIT CAST(NUMERIC '2' AS INT64)
 # A chain of two folded decimal pairs, and the identity/widening pair beside it.
 SELECT CAST(CAST(NUMERIC '1' AS STRING) AS INT64), CAST(NUMERIC '1.5' AS BIGNUMERIC), CAST(BIGNUMERIC '1.0000000005' AS NUMERIC)
@@ -128,10 +128,10 @@ SELECT CAST(1e400 AS STRING), SAFE_CAST(1e400 AS STRING), CAST(CAST('-inf' AS FL
 SELECT CAST(CAST(1e15 AS STRING) AS INT64), CAST(CAST(2.0 AS STRING) AS INT64), CAST(CAST(1e2 AS STRING) AS INT64)
 # Folded strings reach argument-value constraints, frame bounds, LIMIT, and
 # must_be_non_null slots.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(CAST(2.0 AS STRING) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN CAST(CAST(1.0 AS STRING) AS INT64) PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT NTILE(CAST(CAST(2.0 AS STRING) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN CAST(CAST(1.0 AS STRING) AS INT64) PRECEDING AND CURRENT ROW) FROM KeyValue
 SELECT Key FROM KeyValue LIMIT CAST(CAST(2.0 AS STRING) AS INT64)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(1.5 AS STRING)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(CAST(1.5 AS STRING)) OVER (ORDER BY Key) FROM KeyValue
 # FLOAT64 literals cast to decimal from their written image to preserve
 # precision (ConvertLiteralToType). An inner cast consumes that image, so a
 # subsequent decimal cast reads the rounded binary value instead.
@@ -153,13 +153,13 @@ SELECT CAST(- +2.0 AS NUMERIC), SAFE_CAST(+1e29 AS NUMERIC)
 SELECT CAST(1e29 AS NUMERIC), SAFE_CAST(1e29 AS NUMERIC), CAST(1e400 AS NUMERIC), SAFE_CAST(1e400 AS NUMERIC), CAST(1e39 AS BIGNUMERIC)
 # Decimal-image folding reaches argument-value constraints, frame bounds,
 # LIMIT, and must_be_non_null slots.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST(0.5 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(CAST(2.0 AS NUMERIC) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CURRENT ROW AND CAST(1.5 AS NUMERIC) FOLLOWING) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER w FROM KeyValue WINDOW w AS (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW)
+SELECT PERCENTILE_CONT(x, CAST(0.5 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT NTILE(CAST(CAST(2.0 AS NUMERIC) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CURRENT ROW AND CAST(1.5 AS NUMERIC) FOLLOWING) FROM KeyValue
+SELECT SUM(Key) OVER w FROM KeyValue WINDOW w AS (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(1.5 AS NUMERIC) PRECEDING AND CURRENT ROW)
 SELECT Key FROM KeyValue LIMIT CAST(CAST(2.0 AS NUMERIC) AS INT64)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(1.5 AS NUMERIC)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(CAST(1.5 AS NUMERIC)) OVER (ORDER BY Key) FROM KeyValue
 # Without a cached literal image, NumericValue::FromDouble and
 # BigNumericValue::FromDouble convert the binary value. The 0.1 and 5e-39 rows
 # expose its difference from decimal-image conversion.
@@ -185,12 +185,12 @@ SELECT CAST(CAST(-5.7896044618658096e38 AS FLOAT64) AS BIGNUMERIC), SAFE_CAST(CA
 SELECT CAST(CAST('inf' AS FLOAT64) AS NUMERIC), SAFE_CAST(CAST('nan' AS FLOAT64) AS NUMERIC)
 # Binary-value decimal folding reaches argument constraints, frame bounds,
 # LIMIT and NTILE. A retained Cast keeps value checks deferred.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST(1e29 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(x, CAST(CAST(0.5 AS FLOAT64) AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(CAST(1.5 AS FLOAT64) AS NUMERIC) PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT PERCENTILE_CONT(x, CAST(1e29 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_CONT(x, CAST(CAST(0.5 AS FLOAT64) AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT SUM(Key) OVER (ORDER BY CAST(Key AS NUMERIC) RANGE BETWEEN CAST(CAST(1.5 AS FLOAT64) AS NUMERIC) PRECEDING AND CURRENT ROW) FROM KeyValue
 SELECT Key FROM KeyValue LIMIT CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST(CAST(1.5 AS FLOAT64) AS NUMERIC)) OVER (ORDER BY Key) FROM KeyValue
+SELECT NTILE(CAST(CAST(CAST(2.0 AS FLOAT64) AS NUMERIC) AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(CAST(CAST(1.5 AS FLOAT64) AS NUMERIC)) OVER (ORDER BY Key) FROM KeyValue
 # CONCAT coerces FLOAT64 with the same STRING encoder; 1e15 exposes its
 # exponent formatting.
 SELECT CONCAT(1.5, 'a'), CONCAT(1e15, 'a'), CONCAT(-0.0, 'a'), 1.5 || 'a'
@@ -219,11 +219,11 @@ SELECT CHAR_LENGTH('abc'), BYTE_LENGTH(b'abc'), STRPOS('abc', 'b'), REVERSE('abc
 SELECT LTRIM(' a'), RTRIM('a '), RIGHT('abc', 1), LEFT('abc', 1), INSTR('abc', 'b')
 SELECT TO_HEX(b'ab'), FROM_HEX('6162'), TO_BASE64(b'ab'), FROM_BASE64('YWI=')
 SELECT FROM_BASE32('MFRGG===')
-KNOWN TREE-DIFFERS upstream materializes the registered INT64_MAX default into the omitted named-only tail and this port leaves the 2-argument call as written (the engine reads that arity as max_distance unset, the same cap INT64_MAX clamps to): SELECT EDIT_DISTANCE('kitten', 'sitting')
+KNOWN TREE-DIFFERS upstream materializes the registered INT64_MAX default into the omitted named-only tail and bigquerysql leaves the 2-argument call as written (the engine reads that arity as max_distance unset, the same cap INT64_MAX clamps to): SELECT EDIT_DISTANCE('kitten', 'sitting')
 # The EDIT_DISTANCE concrete signature includes the optional named-only
 # max_distance slot.
 SELECT EDIT_DISTANCE('abcdefg', 'a', max_distance => 2)
-KNOWN TREE-DIFFERS upstream materializes the registered INT64_MAX default into the omitted named-only tail and this port leaves the 2-argument call as written (the engine reads that arity as max_distance unset, the same cap INT64_MAX clamps to): SELECT EDIT_DISTANCE(b'ab', b'cd')
+KNOWN TREE-DIFFERS upstream materializes the registered INT64_MAX default into the omitted named-only tail and bigquerysql leaves the 2-argument call as written (the engine reads that arity as max_distance unset, the same cap INT64_MAX clamps to): SELECT EDIT_DISTANCE(b'ab', b'cd')
 SELECT REGEXP_CONTAINS('abc', 'b'), REGEXP_EXTRACT('abc', 'b'), REGEXP_REPLACE('abc', 'b', 'x')
 SELECT ABS(-1), CEIL(1.5), FLOOR(1.5), ROUND(1.55, 1), SQRT(4.0), POW(2, 3)
 SELECT LN(1.0), LOG(1.0), LOG10(1.0), EXP(1.0), SIGN(-1), TRUNC(1.5)
@@ -350,15 +350,15 @@ SELECT a + 1 AS t FROM (SELECT 1 AS a, 'x' AS b) t GROUP BY a ORDER BY t
 SELECT Key + 1 AS KeyValue FROM KeyValue GROUP BY Key ORDER BY KeyValue
 # An analytic item read back where the clause allows one, and through a
 # correlated reference the guard deliberately does not reach.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () AS r FROM KeyValue ORDER BY r
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () AS r FROM KeyValue ORDER BY (SELECT r)
+SELECT ROW_NUMBER() OVER () AS r FROM KeyValue ORDER BY r
+SELECT ROW_NUMBER() OVER () AS r FROM KeyValue ORDER BY (SELECT r)
 # `GetColumnAliasForTopLevelExpression`: the item's alias names the aggregate's
 # or the analytic call's column only when that call *is* the whole item, and
 # parentheses do not stop it being one.
 SELECT COUNT(*) + 1 AS n FROM (SELECT 1 AS a)
 SELECT (COUNT(*)) AS n FROM (SELECT 1 AS a)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () + 1 AS rn FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (ROW_NUMBER() OVER ()) AS rn FROM KeyValue
+SELECT ROW_NUMBER() OVER () + 1 AS rn FROM KeyValue
+SELECT (ROW_NUMBER() OVER ()) AS rn FROM KeyValue
 
 # --- ordering and limits -----------------------------------------------------
 SELECT Key FROM KeyValue ORDER BY Key ASC, Value DESC
@@ -525,7 +525,7 @@ SELECT Key, 1 + (SELECT Key) FROM KeyValue kv GROUP BY Key
 SELECT Key FROM KeyValue kv WHERE (SELECT kv.Value) = 'x' GROUP BY Key
 SELECT Key FROM KeyValue kv GROUP BY Key HAVING (SELECT Key) > 0
 SELECT Key FROM KeyValue kv GROUP BY Key ORDER BY (SELECT Key)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves three unused column ids before a scalar subquery in an aggregating select list, likely a discarded first resolution of the subquery, and the port does not; allocating its columns that way clears this row: SELECT SUM(Key), (SELECT COUNT(*) FROM KeyValue) FROM KeyValue
+KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves three unused column ids before a scalar subquery in an aggregating select list, likely a discarded first resolution of the subquery, and bigquerysql does not; allocating its columns that way clears this row: SELECT SUM(Key), (SELECT COUNT(*) FROM KeyValue) FROM KeyValue
 SELECT Key, EXISTS(SELECT 1 FROM KeyValue2 k2 WHERE k2.Key = kv.Key) FROM KeyValue kv GROUP BY Key
 SELECT Key, ARRAY(SELECT Key) FROM KeyValue kv GROUP BY Key
 SELECT Key, (SELECT (SELECT Key)) FROM KeyValue kv GROUP BY Key
@@ -585,8 +585,8 @@ SELECT (SELECT COUNT(*) AS n FROM KeyValue GROUP BY o.s.a ORDER BY o.s.a LIMIT 1
 # A bare correlated column reference is reused directly by both the
 # pre-aggregation and analytic-window passes.
 SELECT (SELECT o.x AS c FROM KeyValue GROUP BY c ORDER BY o.x LIMIT 1) FROM (SELECT 1 AS x) o
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (SELECT COUNT(*) OVER (ORDER BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
+SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
+SELECT (SELECT COUNT(*) OVER (ORDER BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
 SELECT (SELECT m FROM KeyValue MATCH_RECOGNIZE(ORDER BY o.x MEASURES MAX(Key) AS m PATTERN (a) DEFINE a AS TRUE)) FROM (SELECT 1 AS x) o
 # A value table with fields expands to those **fields**, so the star's own
 # columns are `GetStructField`s and `EXCEPT`/`REPLACE` land on a field name.
@@ -660,63 +660,63 @@ SELECT Key, SUM(Key) OVER () FROM KeyValue GROUP BY Key
 SELECT COUNT(*), RANK() OVER (ORDER BY COUNT(*)) FROM KeyValue
 SELECT Value, SUM(Key), RANK() OVER (PARTITION BY Value ORDER BY SUM(Key) DESC) FROM KeyValue GROUP BY Value
 SELECT Value, SUM(Key) FROM KeyValue GROUP BY Value QUALIFY RANK() OVER (ORDER BY SUM(Key)) = 1
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT RANK() OVER (PARTITION BY Value ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT DENSE_RANK() OVER (PARTITION BY Value ORDER BY Key DESC) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(4) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENT_RANK() OVER (ORDER BY Key), CUME_DIST() OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (PARTITION BY Value) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT AVG(Key) OVER (ORDER BY Key RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY Value ORDER BY Key ROWS UNBOUNDED PRECEDING) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key) OVER (ORDER BY Key), LEAD(Key, 1) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(Key) OVER (ORDER BY Key), LAST_VALUE(Key) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key, COUNT(*) OVER w FROM KeyValue WINDOW w AS (PARTITION BY Value)
+SELECT ROW_NUMBER() OVER (ORDER BY Key) FROM KeyValue
+SELECT RANK() OVER (PARTITION BY Value ORDER BY Key) FROM KeyValue
+SELECT DENSE_RANK() OVER (PARTITION BY Value ORDER BY Key DESC) FROM KeyValue
+SELECT NTILE(4) OVER (ORDER BY Key) FROM KeyValue
+SELECT PERCENT_RANK() OVER (ORDER BY Key), CUME_DIST() OVER (ORDER BY Key) FROM KeyValue
+SELECT SUM(Key) OVER (PARTITION BY Value) FROM KeyValue
+SELECT SUM(Key) OVER (ORDER BY Key ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT AVG(Key) OVER (ORDER BY Key RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM KeyValue
+SELECT COUNT(*) OVER (PARTITION BY Value ORDER BY Key ROWS UNBOUNDED PRECEDING) FROM KeyValue
+SELECT LAG(Key) OVER (ORDER BY Key), LEAD(Key, 1) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(Key) OVER (ORDER BY Key), LAST_VALUE(Key) OVER (ORDER BY Key) FROM KeyValue
+SELECT Key, COUNT(*) OVER w FROM KeyValue WINDOW w AS (PARTITION BY Value)
 # Nonanalytic select expressions project below the analytic scan; expressions
 # using analytic results project above it. Written select order determines the
 # interleaving of query and analytic column ids.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ROW_NUMBER() OVER () AS rn, 1 AS c FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key+1 AS c, ROW_NUMBER() OVER (ORDER BY Key) AS rn FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, ROW_NUMBER() OVER () + 1 AS rn FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key, ROW_NUMBER() OVER (PARTITION BY Value) AS rn, Key*2 AS d FROM KeyValue
+SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM KeyValue
+SELECT ROW_NUMBER() OVER () AS rn, 1 AS c FROM KeyValue
+SELECT Key+1 AS c, ROW_NUMBER() OVER (ORDER BY Key) AS rn FROM KeyValue
+SELECT 1 AS c, ROW_NUMBER() OVER () + 1 AS rn FROM KeyValue
+SELECT Key, ROW_NUMBER() OVER (PARTITION BY Value) AS rn, Key*2 AS d FROM KeyValue
 SELECT Key+1 AS c FROM KeyValue QUALIFY ROW_NUMBER() OVER (ORDER BY Key) = 1
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM KeyValue ORDER BY c
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT 1 AS c, SUM(Key) OVER () AS s FROM KeyValue LIMIT 3
+SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM KeyValue ORDER BY c
+SELECT 1 AS c, SUM(Key) OVER () AS s FROM KeyValue LIMIT 3
 # Both halves of the analytic projection split preserve expression order.
 # The wrapper sorts column_list by id, but does not sort expr_list.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key + 1 AS a, ROW_NUMBER() OVER () + 1 AS r1, Key + 2 AS b, RANK() OVER (ORDER BY Key) + 3 AS r2, Key + 4 AS c FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT RANK() OVER (ORDER BY Key) + 3 AS r2, Key + 4 AS c, ROW_NUMBER() OVER () + 1 AS r1, Key + 1 AS a, Key + 2 AS b FROM KeyValue
+SELECT Key + 1 AS a, ROW_NUMBER() OVER () + 1 AS r1, Key + 2 AS b, RANK() OVER (ORDER BY Key) + 3 AS r2, Key + 4 AS c FROM KeyValue
+SELECT RANK() OVER (ORDER BY Key) + 3 AS r2, Key + 4 AS c, ROW_NUMBER() OVER () + 1 AS r1, Key + 1 AS a, Key + 2 AS b FROM KeyValue
 # Window-clause ordinals remain constant partition/order keys, rather than
 # select-list references. BigQuery accepted both shapes on 2026-07-29.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY 1) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (PARTITION BY 1) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (PARTITION BY 1 ORDER BY 2) FROM KeyValue
+SELECT SUM(Key) OVER (ORDER BY 1) FROM KeyValue
+SELECT SUM(Key) OVER (PARTITION BY 1) FROM KeyValue
+SELECT SUM(Key) OVER (PARTITION BY 1 ORDER BY 2) FROM KeyValue
 # `has_explicit_type` is what upstream's ordinal test excludes, and the tree is
 # the same constant key either way.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) OVER (ORDER BY CAST(1 AS INT64)) FROM KeyValue
+SELECT SUM(Key) OVER (ORDER BY CAST(1 AS INT64)) FROM KeyValue
 # Window expressions use their path alias when available, otherwise
 # $partitionbycol<N> or $orderbycol<N>. The counter advances for every item.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY s.a DESC) FROM (SELECT STRUCT(1 AS a) AS s)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY Key, MOD(Key, 2)) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY Key + 1) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY s.a, s.b) FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY (s.a)) FROM (SELECT STRUCT(1 AS a) AS s)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY t.s.a) FROM (SELECT STRUCT(1 AS a) AS s) t
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY s.a ORDER BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER w, SUM(Key) OVER w FROM KeyValue WINDOW w AS (PARTITION BY LENGTH(Value))
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (PARTITION BY CAST(Key AS STRING)) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT COUNT(*) OVER (ORDER BY s.a), SUM(Key) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s, 2 AS Key)
+SELECT COUNT(*) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
+SELECT COUNT(*) OVER (ORDER BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
+SELECT COUNT(*) OVER (ORDER BY s.a DESC) FROM (SELECT STRUCT(1 AS a) AS s)
+SELECT COUNT(*) OVER (ORDER BY Key, MOD(Key, 2)) FROM KeyValue
+SELECT COUNT(*) OVER (PARTITION BY Key + 1) FROM KeyValue
+SELECT COUNT(*) OVER (PARTITION BY s.a, s.b) FROM (SELECT STRUCT(1 AS a, 2 AS b) AS s)
+SELECT COUNT(*) OVER (PARTITION BY (s.a)) FROM (SELECT STRUCT(1 AS a) AS s)
+SELECT COUNT(*) OVER (PARTITION BY t.s.a) FROM (SELECT STRUCT(1 AS a) AS s) t
+SELECT COUNT(*) OVER (PARTITION BY s.a ORDER BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
+SELECT COUNT(*) OVER w, SUM(Key) OVER w FROM KeyValue WINDOW w AS (PARTITION BY LENGTH(Value))
+SELECT COUNT(*) OVER (PARTITION BY CAST(Key AS STRING)) FROM KeyValue
+SELECT COUNT(*) OVER (ORDER BY s.a), SUM(Key) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s, 2 AS Key)
 SELECT Key FROM KeyValue QUALIFY ROW_NUMBER() OVER (PARTITION BY Value ORDER BY Key) = 1
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT Key, RANK() OVER (ORDER BY Key) AS r FROM KeyValue QUALIFY r <= 3
+SELECT Key, RANK() OVER (ORDER BY Key) AS r FROM KeyValue QUALIFY r <= 3
 # RemoveWrappingCasts treats an argument as literal through retained casts.
 # These compare upstream trees; the live service's internal errors provide no
 # semantic evidence for these cases.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LEAD(Key, CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT NTILE(CAST('2' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT NTILE(CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT LEAD(Key, CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT NTILE(CAST('2' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
 
 # STRING-to-FLOAT64 success produces a typed literal. Failed CAST retains its
 # node, while failed SAFE_CAST produces NULL.
@@ -732,9 +732,9 @@ SELECT CAST('ab€' AS FLOAT64), CAST('1.é' AS FLOAT64), CAST('日本語' AS FL
 SELECT SAFE_CAST('abc' AS FLOAT64), SAFE_CAST('0.5' AS FLOAT64)
 SELECT [CAST('1' AS FLOAT64), 2.0]
 # Folded casts in argument constraints, frame boundaries, and LIMIT.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT MIN(Key) OVER (ORDER BY CAST(Key AS FLOAT64) RANGE BETWEEN CAST('inf' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(Key, CAST('0.5' AS FLOAT64)) OVER () FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST('0.5' AS FLOAT64)) OVER (ORDER BY Key) FROM KeyValue
+SELECT MIN(Key) OVER (ORDER BY CAST(Key AS FLOAT64) RANGE BETWEEN CAST('inf' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM KeyValue
+SELECT PERCENTILE_CONT(Key, CAST('0.5' AS FLOAT64)) OVER () FROM KeyValue
+SELECT FIRST_VALUE(SAFE_CAST('0.5' AS FLOAT64)) OVER (ORDER BY Key) FROM KeyValue
 
 # STRING-to-TIMESTAMP/DATETIME/TIME folding retains explicit zones where
 # written and uses the shared UTC default otherwise.
@@ -752,8 +752,8 @@ SELECT SAFE_CAST('10000-01-01 00:00:00+00' AS TIMESTAMP), CAST('10000-01-01 00:0
 # Temporal folds reach must_be_non_null constraints: a folded NULL is checked,
 # while a retained Cast defers the value check. FoldEnv tests cover temporal
 # precision policies separately.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST('2020-01-01 00:00:00+00' AS TIMESTAMP)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST('abc' AS TIMESTAMP)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(SAFE_CAST('2020-01-01 00:00:00+00' AS TIMESTAMP)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(CAST('abc' AS TIMESTAMP)) OVER (ORDER BY Key) FROM KeyValue
 # Temporal frame-boundary refusals are covered in frontend tests. LIMIT's
 # literal-folding path requires INT64, so temporal casts cannot reach it.
 
@@ -791,8 +791,8 @@ SELECT CAST(TIMESTAMP '2006-01-02 03:04:05.123456+00' AS DATETIME)
 SELECT CAST(CAST(DATETIME '2006-01-02 03:04:05.123456' AS DATE) AS STRING), CAST(CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME) AS STRING)
 # Cross-temporal SAFE_CAST folding exposes NULL to must_be_non_null checks;
 # a retained Cast keeps the value unknown during analysis.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST(DATETIME '2006-01-02 03:04:05.123456' AS DATE)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(SAFE_CAST(DATETIME '2006-01-02 03:04:05.123456' AS DATE)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(SAFE_CAST(DATETIME '2006-01-02 03:04:05.123456' AS TIME)) OVER (ORDER BY Key) FROM KeyValue
 
 # STRING-to-INTERVAL selects ISO 8601 only for a leading P; other inputs use
 # field inference from spaces, colons, and dashes. Neither conversion direction
@@ -824,7 +824,7 @@ SELECT SAFE_CAST('P9223372036854775807Y' AS INTERVAL), SAFE_CAST('PT999999999999
 # The sniff is `StartsWith("P")` and nothing more — case-sensitive, untrimmed —
 # so a lowercase `p` and a leading space take the other branch.
 SELECT SAFE_CAST('p1Y' AS INTERVAL), SAFE_CAST(' P1Y' AS INTERVAL), SAFE_CAST('P1Y2M<3D' AS INTERVAL)
-KNOWN TREE-DIFFERS BigQuery executed 2026-12-05 still ends an ISO interval image at a NUL byte, so the port folds these casts where upstream now leaves them for evaluation: SELECT CAST('P\x001Y' AS INTERVAL), CAST('P1Y\x00' AS INTERVAL), SAFE_CAST('\x00P1Y' AS INTERVAL)
+KNOWN TREE-DIFFERS BigQuery executed 2026-12-05 still ends an ISO interval image at a NUL byte, so bigquerysql folds these casts where upstream now leaves them for evaluation: SELECT CAST('P\x001Y' AS INTERVAL), CAST('P1Y\x00' AS INTERVAL), SAFE_CAST('\x00P1Y' AS INTERVAL)
 # INTERVAL rendering uses unpadded components with independent signs and
 # fractional groups of three digits. It does not normalize across components,
 # so 720 hours remains 720 hours. Rendering cannot fail.
@@ -837,9 +837,9 @@ SELECT CAST(CAST('1-2 3 4:5:6.789' AS INTERVAL) AS STRING), CAST(CAST('P1Y' AS I
 # Folded INTERVAL values reach FIRST_VALUE's must_be_non_null constraint;
 # rendered STRING values reach STRING_AGG's delimiter constraints. INTERVAL
 # cannot serve as a frame offset, NTILE argument, or LIMIT operand.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST('1-2' AS INTERVAL)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(CAST('abc' AS INTERVAL)) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT FIRST_VALUE(SAFE_CAST(CAST('1-2' AS INTERVAL) AS STRING)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(SAFE_CAST('1-2' AS INTERVAL)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(CAST('abc' AS INTERVAL)) OVER (ORDER BY Key) FROM KeyValue
+SELECT FIRST_VALUE(SAFE_CAST(CAST('1-2' AS INTERVAL) AS STRING)) OVER (ORDER BY Key) FROM KeyValue
 SELECT STRING_AGG(Value, CAST(INTERVAL '1' DAY AS STRING)) FROM KeyValue
 SELECT STRING_AGG(Value, CAST(CAST('1-2' AS INTERVAL) AS STRING)) FROM KeyValue
 # INTERVAL <int> <part> is a function call and retains an enclosing STRING
@@ -901,14 +901,14 @@ SELECT numeric_col + 1 FROM NumericTypeTable
 SELECT json_col FROM JSONTable
 # PERCENTILE_CONT's decimal constraint examines all arguments;
 # PERCENTILE_DISC's examines only the percentile argument.
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS NUMERIC), 1) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(CAST(x AS NUMERIC), 1) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS NUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(CAST(x AS NUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS BIGNUMERIC), CAST(1 AS BIGNUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(CAST(x AS BIGNUMERIC), CAST(1 AS BIGNUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_CONT(CAST(x AS BIGNUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT PERCENTILE_DISC(x, CAST(1 AS NUMERIC)) OVER () FROM (SELECT 'a' AS x)
+SELECT PERCENTILE_CONT(CAST(x AS NUMERIC), 1) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_DISC(CAST(x AS NUMERIC), 1) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_CONT(CAST(x AS NUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_DISC(CAST(x AS NUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_CONT(CAST(x AS BIGNUMERIC), CAST(1 AS BIGNUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_DISC(CAST(x AS BIGNUMERIC), CAST(1 AS BIGNUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_CONT(CAST(x AS BIGNUMERIC), CAST(1 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)
+SELECT PERCENTILE_DISC(x, CAST(1 AS NUMERIC)) OVER () FROM (SELECT 'a' AS x)
 # Every JSON field or subscript access returns JSON. JSON grouping and ordering
 # are rejected under BigQuery's feature list.
 SELECT CAST(NULL AS JSON).a
@@ -1043,9 +1043,9 @@ SELECT ARRAY_CONCAT([1], [2], [3])
 SELECT FORMAT('%d', 1)
 SELECT STRING_AGG(Value) FROM KeyValue
 SELECT STRING_AGG(Value, ',') FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key, 1) OVER (ORDER BY Key) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT LAG(Key, 1, 0) OVER (ORDER BY Key) FROM KeyValue
+SELECT LAG(Key) OVER (ORDER BY Key) FROM KeyValue
+SELECT LAG(Key, 1) OVER (ORDER BY Key) FROM KeyValue
+SELECT LAG(Key, 1, 0) OVER (ORDER BY Key) FROM KeyValue
 SELECT SAFE.SUBSTR('abc', 1)
 SELECT * FROM KeyValue a JOIN KeyValue b USING (Key, Key, Value, Key)
 SELECT FORMAT('%%')
@@ -1112,9 +1112,9 @@ SELECT CAST((STRUCT(TIMESTAMP '1678-01-01' AS x, 'b' AS y), Key) AS STRUCT<c STR
 
 # Skipping a no-op inner CAST can expose a range-variable MakeStruct without
 # written field expressions. Upstream and BigQuery return an internal error
-# (live measurement 2026-08-05); this port retains a struct Cast instead.
+# (live measurement 2026-08-05); bigquerysql retains a struct Cast instead.
 # The intentional divergence is tracked by fornwall/smallquery#197.
-KNOWN SPURIOUS-ACCEPT upstream and the service both answer an internal error here and this port answers a struct Cast: SELECT CAST(CAST(kv AS STRUCT<Key INT64, Value STRING>) AS STRUCT<c STRING, d STRING>) FROM KeyValue kv
+KNOWN SPURIOUS-ACCEPT upstream and BigQuery both answer an internal error here and bigquerysql answers a struct Cast: SELECT CAST(CAST(kv AS STRUCT<Key INT64, Value STRING>) AS STRUCT<c STRING, d STRING>) FROM KeyValue kv
 
 # --- pipe operators and the standalone FROM query -----------------------------
 # Resolved trees for supported pipe operators, chains, and standalone FROM.
@@ -1129,13 +1129,13 @@ FROM KeyValue |> SELECT DISTINCT Key
 FROM KeyValue |> SELECT AS STRUCT Key
 FROM KeyValue |> EXTEND Key + 1 AS k1
 FROM KeyValue |> EXTEND Key + 1 AS k1 |> EXTEND k1 + 1 AS k2
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW COUNT(*) OVER () AS c
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW SUM(Key) OVER (ORDER BY Value) AS running
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW SUM(Key) OVER () + 1 AS s
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW COUNT(*) OVER () AS c, ROW_NUMBER() OVER (ORDER BY Key) AS r
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW SUM(Key) OVER (PARTITION BY Value)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> WINDOW COUNT(*) OVER () AS c |> WHERE c > 1
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM KeyValue |> EXTEND COUNT(*) OVER () AS c
+FROM KeyValue |> WINDOW COUNT(*) OVER () AS c
+FROM KeyValue |> WINDOW SUM(Key) OVER (ORDER BY Value) AS running
+FROM KeyValue |> WINDOW SUM(Key) OVER () + 1 AS s
+FROM KeyValue |> WINDOW COUNT(*) OVER () AS c, ROW_NUMBER() OVER (ORDER BY Key) AS r
+FROM KeyValue |> WINDOW SUM(Key) OVER (PARTITION BY Value)
+FROM KeyValue |> WINDOW COUNT(*) OVER () AS c |> WHERE c > 1
+FROM KeyValue |> EXTEND COUNT(*) OVER () AS c
 FROM KeyValue |> SET Key = Key + 1
 FROM KeyValue |> SET Key = Key + 1, Value = 'x'
 FROM KeyValue |> DROP Value
@@ -1230,7 +1230,7 @@ create function myfunc(s struct<a int64>) as (s.a)
 create function mypackage.myfunc() as (42) options (a=b, bruce=lee)
 create function myfunc() returns string language testlang
 create function myfunc(x int64) returns string language testlang as "return 'a';"
-KNOWN TREE-DIFFERS upstream stamps rejects_collation on a non-SQL function's signature under FEATURE_COLLATION_SUPPORT and BigQuery does not enforce it on a call, so this port does not model the flag: create temp function jsf(x float64) returns float64 not deterministic language js as "return x+1;"
+KNOWN TREE-DIFFERS upstream stamps rejects_collation on a non-SQL function's signature under FEATURE_COLLATION_SUPPORT and BigQuery does not enforce it on a call, so bigquerysql does not model the flag: create temp function jsf(x float64) returns float64 not deterministic language js as "return x+1;"
 create function myfunc() returns int64 sql security invoker as (1)
 create function anyf(x any type) as (x)
 create function anyf(x any type) returns int64 as (x)
@@ -1253,7 +1253,7 @@ create table function tf(n int64) sql security invoker as select n as c
 create table function tf() as with q as (select 1 as c) select * from q
 create table function tf(n int64) as (select n as c union all select 2)
 create table function tf(t any table, n any type) as select * from t
-KNOWN TREE-DIFFERS upstream stamps rejects_collation on a non-SQL function's signature under FEATURE_COLLATION_SUPPORT and BigQuery does not enforce it on a call, so this port does not model the flag: create function f(x int64) returns int64 deterministic language js as "return x;"
+KNOWN TREE-DIFFERS upstream stamps rejects_collation on a non-SQL function's signature under FEATURE_COLLATION_SUPPORT and BigQuery does not enforce it on a call, so bigquerysql does not model the flag: create function f(x int64) returns int64 deterministic language js as "return x;"
 create table function tf(t table<a int64, b string>) returns table<a int64> as select a from t
 create table function tf(t table<a int64, b string>) returns table<b string, a int64> as select * from t
 create function f(x int64) as (case when x > 0 then 'a' else 'b' end)
@@ -1330,8 +1330,8 @@ SELECT 'abc'.normalize(NFC)
 SELECT (Key).sum() FROM KeyValue
 SELECT (Value).count(distinct) FROM KeyValue
 SELECT (Key).sum(), (Value).count().abs() FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (Key).sum() OVER () FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT (Key).sum() OVER ().abs() FROM KeyValue
+SELECT (Key).sum() OVER () FROM KeyValue
+SELECT (Key).sum() OVER ().abs() FROM KeyValue
 SELECT (Key).array_agg(RESPECT NULLS) FROM KeyValue
 
 # --- row access policies ------------------------------------------------------
@@ -1428,15 +1428,15 @@ CREATE MATERIALIZED VIEW mv AS /* lead */ (SELECT Key AS k FROM KeyValue)
 CREATE MATERIALIZED VIEW mv AS SELECT 'é☃' AS a /* trail */
 
 # The one view kind BigQuery refuses before it resolves anything, so upstream
-# builds a tree where this port answers the service's own sentence.
+# builds a tree where bigquerysql answers BigQuery's own sentence.
 CREATE APPROX VIEW v AS SELECT Key AS k FROM KeyValue
 
 # CREATE EXTERNAL TABLE and CREATE MODEL trees, including sample-catalog
 # connections and the $connection_default spelling.
-CREATE EXTERNAL TABLE et (x INT64, y STRING) OPTIONS(a = 1, b = "two")
-CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL OPTIONS(description = "d")) OPTIONS(a = 1)
+CREATE EXTERNAL TABLE et (x INT64, y STRING) OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
+CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL OPTIONS(description = "d")) OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
 CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS()
-CREATE EXTERNAL TABLE et WITH CONNECTION connection1 OPTIONS(a = 1)
+CREATE EXTERNAL TABLE et WITH CONNECTION connection1 OPTIONS(format = "CSV", uris = ["gs://bucket/f.csv"])
 CREATE EXTERNAL TABLE et WITH CONNECTION nested_catalog.NestedConnection OPTIONS()
 CREATE EXTERNAL TABLE et (x INT64) WITH CONNECTION DEFAULT OPTIONS()
 CREATE MODEL m OPTIONS(model_type = "linear_reg") AS SELECT 1 AS label, 2 AS f
@@ -1487,7 +1487,7 @@ SELECT t FROM DuplicateColumns t
 # carries an analytic call, so the select list's second pass re-resolves `kv`
 # and burns a second id before the one the tree keeps.
 SELECT kv, kv FROM KeyValue kv
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT kv, ROW_NUMBER() OVER () FROM KeyValue kv
+SELECT kv, ROW_NUMBER() OVER () FROM KeyValue kv
 
 # Pattern-variable columns are visible in MEASURES aggregates, but the
 # pattern variable itself is not a row value.
@@ -1579,11 +1579,11 @@ CREATE VIEW v AS SELECT Key FROM KeyValue GROUP @123 BY Key
 CREATE VIEW v AS SELECT Key FROM KeyValue ORDER @{a=1} BY Key
 CREATE VIEW v AS SELECT 1 AS x UNION @5 ALL SELECT 2
 CREATE VIEW v AS SELECT y FROM UNNEST([1,2]) @{a=1} AS y
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: CREATE VIEW v AS SELECT SUM(Key) OVER (PARTITION @123 @{a=1, b=2} BY Value ORDER @567 @{c=3, d=4} BY Key) AS y FROM KeyValue
+CREATE VIEW v AS SELECT SUM(Key) OVER (PARTITION @123 @{a=1, b=2} BY Value ORDER @567 @{c=3, d=4} BY Key) AS y FROM KeyValue
 SELECT LENGTH(Value) @{a=1} FROM KeyValue
 SELECT COUNT(*) @{a=1} FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) @{a=1} OVER () FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT SUM(Key) @{a=@bad_param} OVER () FROM KeyValue
+SELECT SUM(Key) @{a=1} OVER () FROM KeyValue
+SELECT SUM(Key) @{a=@bad_param} OVER () FROM KeyValue
 SELECT EXISTS @{a=1} (SELECT 1)
 SELECT 1 IN @{a=1} (SELECT 1)
 WITH w AS (SELECT 1 AS x) SELECT * FROM w @{a=1}
@@ -1670,7 +1670,7 @@ SELECT APPROX_QUANTILES(NULL, 2) FROM KeyValue
 SELECT APPROX_QUANTILES(Key, CAST(2 AS INT32)) FROM KeyValue
 SELECT APPROX_QUANTILES(Key, CAST(CAST(2 AS INT32) AS INT64)) FROM KeyValue
 SELECT APPROX_QUANTILES(Key, @test_param_int32) FROM KeyValue
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT APPROX_QUANTILES(Key, 2 RESPECT NULLS) OVER () FROM KeyValue
+SELECT APPROX_QUANTILES(Key, 2 RESPECT NULLS) OVER () FROM KeyValue
 SELECT APPROX_TOP_COUNT(Value, 2)[OFFSET(0)].value FROM KeyValue
 SELECT APPROX_TOP_COUNT(Value, 2)[OFFSET(0)].count FROM KeyValue
 SELECT APPROX_TOP_SUM(Value, Key, 2)[OFFSET(0)].sum FROM KeyValue
@@ -1719,8 +1719,8 @@ WITH q AS (SELECT 1 AS x) (SELECT x FROM q) ORDER BY x LIMIT 1
 SELECT ARRAY(((SELECT 1 AS x) ORDER BY x LIMIT 1) ORDER BY x + outer_x LIMIT 1) FROM UNNEST([3]) outer_x
 (SELECT 1 AS x) ORDER BY ROW_NUMBER() OVER (ORDER BY x + 1) + 1
 (SELECT 1 AS x) ORDER BY SUM(x) OVER (PARTITION BY x + 1 ORDER BY x * 2) + 1
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: (SELECT ROW_NUMBER() OVER w AS x FROM KeyValue WINDOW w AS (ORDER BY Key)) ORDER BY ROW_NUMBER() OVER (ORDER BY x + 1)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT ARRAY((SELECT x FROM UNNEST([1, 2]) x) ORDER BY (SELECT ROW_NUMBER() OVER w FROM KeyValue WINDOW w AS (ORDER BY Key) LIMIT 1), ROW_NUMBER() OVER (ORDER BY x)) FROM UNNEST([3]) y
+(SELECT ROW_NUMBER() OVER w AS x FROM KeyValue WINDOW w AS (ORDER BY Key)) ORDER BY ROW_NUMBER() OVER (ORDER BY x + 1)
+SELECT ARRAY((SELECT x FROM UNNEST([1, 2]) x) ORDER BY (SELECT ROW_NUMBER() OVER w FROM KeyValue WINDOW w AS (ORDER BY Key) LIMIT 1), ROW_NUMBER() OVER (ORDER BY x)) FROM UNNEST([3]) y
 ((SELECT 1 AS x) AS a) AS b ORDER BY a.x
 ((SELECT 1 AS x) AS a) AS b ORDER BY b.x
 (FROM PassthroughTableWithPseudoColumn) AS q ORDER BY q._PSEUDO
@@ -1731,19 +1731,19 @@ KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per selec
 
 # SELECT ordering windows and aggregate/window dot-star sources; BigQuery measured 2026-09-15.
 SELECT x+1 AS y FROM UNNEST([3,1,2]) x ORDER BY SUM(y) OVER (PARTITION BY y) DESC LIMIT 2
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT x, ROW_NUMBER() OVER w AS n FROM UNNEST([3,1,2]) x WINDOW w AS (ORDER BY x) ORDER BY ROW_NUMBER() OVER (ORDER BY x DESC)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([3,1,2]) x ORDER BY n DESC
+SELECT x, ROW_NUMBER() OVER w AS n FROM UNNEST([3,1,2]) x WINDOW w AS (ORDER BY x) ORDER BY ROW_NUMBER() OVER (ORDER BY x DESC)
+SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([3,1,2]) x ORDER BY n DESC
 SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* EXCEPT (n) REPLACE (7 AS s) FROM UNNEST([1,2]) x
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s, x AS n).* REPLACE (9 AS s) FROM UNNEST([1,2]) x ORDER BY n
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([1,2]) x QUALIFY n=1
+SELECT STRUCT(SUM(x) OVER () AS s, x AS n).* REPLACE (9 AS s) FROM UNNEST([1,2]) x ORDER BY n
+SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([1,2]) x QUALIFY n=1
 SELECT STRUCT(SUM(t.x) AS s, t.k AS k).* FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t GROUP BY t.k ORDER BY ROW_NUMBER() OVER (ORDER BY s DESC)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT DISTINCT STRUCT(SUM(x) OVER () AS s).* FROM UNNEST([1,2]) x ORDER BY s
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(SUM(x) OVER () AS s).*, (SELECT AS STRUCT 7 AS n).* FROM UNNEST([1,2]) x
+SELECT DISTINCT STRUCT(SUM(x) OVER () AS s).* FROM UNNEST([1,2]) x ORDER BY s
+SELECT STRUCT(SUM(x) OVER () AS s).*, (SELECT AS STRUCT 7 AS n).* FROM UNNEST([1,2]) x
 SELECT STRUCT(ANY_VALUE(SUM(t.x)) OVER () AS s, t.k AS k).* FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,4)]) t GROUP BY t.k ORDER BY k
 FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t |> AGGREGATE STRUCT(SUM(t.x) AS s, COUNT(*) AS n).*, MAX(t.x) AS m DESC GROUP BY t.k
 FROM UNNEST([STRUCT(1 AS k, 4 AS x), (2,2), (1,3)]) t |> AGGREGATE STRUCT(SUM(t.x) AS s, COUNT(*) AS n).* GROUP AND ORDER BY t.k DESC
 SELECT STRUCT(SUM(x) AS s, x AS k).* REPLACE (1 AS s, 2 AS k) FROM UNNEST([1,2]) x
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: SELECT STRUCT(FIRST_VALUE(STRUCT(x AS a)) OVER (ORDER BY x DESC) AS nested, x AS k).nested.* FROM UNNEST([1,2]) x
+SELECT STRUCT(FIRST_VALUE(STRUCT(x AS a)) OVER (ORDER BY x DESC) AS nested, x AS k).nested.* FROM UNNEST([1,2]) x
 SELECT STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (MAX(x) AS n) FROM UNNEST([1,2]) x
 SELECT ROW_NUMBER() OVER (ORDER BY x) AS n FROM UNNEST([1,2]) x ORDER BY SUM(n) OVER ()
 SELECT x FROM UNNEST([1,2]) x WINDOW w AS (ORDER BY x) ORDER BY ROW_NUMBER() OVER w
@@ -1760,7 +1760,7 @@ SELECT STRUCT(SUM(x) OVER () AS s).* FROM UNNEST([1,2]) x ORDER BY SUM(s) OVER (
 SELECT STRUCT(ROW_NUMBER() OVER (ORDER BY SUM(x)) AS s).* FROM UNNEST([1,2]) x GROUP BY s
 FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (7 AS n)
 FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(SUM(x) AS s, COUNT(*) AS n).* REPLACE (x AS n)
-KNOWN IDS-DIFFER googlesql-frontend 0.13.0 leaves one unused column id per select-list analytic call, likely a discarded first resolution that analytic_functions.test also records, and the port does not; allocating analytic columns that way clears this row: FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s, COUNT(*) OVER () AS n).* REPLACE (7 AS n)
+FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s, COUNT(*) OVER () AS n).* REPLACE (7 AS n)
 FROM UNNEST([1,2]) x |> AGGREGATE STRUCT(1 AS s).* REPLACE (SUM(x) AS s)
 KNOWN UNSUPPORTED-REJECTED removing every window result makes upstream fail an internal scan assertion and BigQuery returned an unpositioned internal error on 2026-09-15: FROM UNNEST([1,2]) x |> WINDOW STRUCT(SUM(x) OVER () AS s).* REPLACE (7 AS s)
 
