@@ -219,10 +219,8 @@ pub(super) enum Constraint {
     LastArgumentNumericOrBigNumeric,
     Interval,
     NoStringLiterals,
-    NoLiteralOrParameterStringAtSecond,
-    NoLiteralOrParameterStringAtFirst,
-    NoLiteralOrParameterStringAtFirstOrSecond,
-    NoLiteralOrParameterStringAtFirstOrThird,
+    /// No string literal or string query parameter at these zero-based argument positions.
+    NoLiteralOrParameterStringAt(&'static [usize]),
 }
 
 impl Constraint {
@@ -262,17 +260,8 @@ impl Constraint {
                     explain.say(|| format!("Argument {}: no string literal can be provided", i + 1))
                 })
             }),
-            Constraint::NoLiteralOrParameterStringAtSecond => {
-                no_literal_or_parameter_string(args, &[1], explain)
-            }
-            Constraint::NoLiteralOrParameterStringAtFirst => {
-                no_literal_or_parameter_string(args, &[0], explain)
-            }
-            Constraint::NoLiteralOrParameterStringAtFirstOrSecond => {
-                no_literal_or_parameter_string(args, &[0, 1], explain)
-            }
-            Constraint::NoLiteralOrParameterStringAtFirstOrThird => {
-                no_literal_or_parameter_string(args, &[0, 2], explain)
+            Constraint::NoLiteralOrParameterStringAt(positions) => {
+                no_literal_or_parameter_string(args, positions, explain)
             }
         }
     }
@@ -801,11 +790,11 @@ macro_rules! sig {
             constraint: None,
         }
     };
-    ([$($p:expr),* $(,)?] -> $ret:ident, $c:ident) => {
+    ([$($p:expr),* $(,)?] -> $ret:ident, $c:ident $(($($arg:tt)*))?) => {
         Signature {
             params: const { &[$($p),*] },
             ret: BuiltinArgumentType::$ret,
-            constraint: Some(Constraint::$c),
+            constraint: Some(Constraint::$c $(($($arg)*))?),
         }
     };
 }

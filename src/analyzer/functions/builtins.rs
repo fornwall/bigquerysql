@@ -226,14 +226,15 @@ const BUCKET_DATETIME: Signature =
     sig!([req!(Datetime), req!(Interval), opt!(Datetime)] -> Datetime);
 const BUCKET_TIMESTAMP: Signature =
     sig!([req!(Timestamp), req!(Interval), opt!(Timestamp)] -> Timestamp);
-const ALIAS_BUCKET_DATE: Signature = sig!([req!(Date), req!(Interval), opt!(Date)] -> Date, NoLiteralOrParameterStringAtFirstOrThird);
+const ALIAS_BUCKET_DATE: Signature =
+    sig!([req!(Date), req!(Interval), opt!(Date)] -> Date, NoLiteralOrParameterStringAt(&[0, 2]));
 const ALIAS_BUCKET_DATETIME: Signature = sig!(
     [req!(Datetime), req!(Interval), opt!(Datetime)] -> Datetime,
-    NoLiteralOrParameterStringAtFirstOrThird
+    NoLiteralOrParameterStringAt(&[0, 2])
 );
 const ALIAS_BUCKET_TIMESTAMP: Signature = sig!(
     [req!(Timestamp), req!(Interval), opt!(Timestamp)] -> Timestamp,
-    NoLiteralOrParameterStringAtFirstOrThird
+    NoLiteralOrParameterStringAt(&[0, 2])
 );
 
 const TEMPORAL_BUCKET_DATE_FIRST: &[Signature] =
@@ -349,13 +350,13 @@ const NO_ARGS_TO_FLOAT64: &[Signature] = &[sig!([] -> Float64)];
 
 const TEMPORAL_SHIFT_DATE_FIRST: &[Signature] = &[
     sig!([req!(Date), req!(Int64), req!(DatePart)] -> Date),
-    sig!([req!(Datetime), req!(Int64), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAtFirst),
-    sig!([req!(Timestamp), req!(Int64), req!(DatePart)] -> Timestamp, NoLiteralOrParameterStringAtFirst),
+    sig!([req!(Datetime), req!(Int64), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAt(&[0])),
+    sig!([req!(Timestamp), req!(Int64), req!(DatePart)] -> Timestamp, NoLiteralOrParameterStringAt(&[0])),
 ];
 
 const TEMPORAL_SHIFT_DATETIME_FIRST: &[Signature] = &[
     sig!([req!(Datetime), req!(Int64), req!(DatePart)] -> Datetime),
-    sig!([req!(Timestamp), req!(Int64), req!(DatePart)] -> Timestamp, NoLiteralOrParameterStringAtFirst),
+    sig!([req!(Timestamp), req!(Int64), req!(DatePart)] -> Timestamp, NoLiteralOrParameterStringAt(&[0])),
 ];
 
 const NO_ARGS_TO_INT64: &[Signature] = &[sig!([] -> Int64)];
@@ -445,7 +446,7 @@ const TIME_SHIFT_BY_PART: &[Signature] = &[sig!([req!(Time), req!(Int64), req!(D
 
 const TEMPORAL_SHIFT_TIMESTAMP_FIRST: &[Signature] = &[
     sig!([req!(Timestamp), req!(Int64), req!(DatePart)] -> Timestamp),
-    sig!([req!(Datetime), req!(Int64), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAtFirst),
+    sig!([req!(Datetime), req!(Int64), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAt(&[0])),
 ];
 
 const INT64_TO_TIMESTAMP: &[Signature] = &[sig!([req!(Int64)] -> Timestamp)];
@@ -1362,8 +1363,8 @@ builtin_functions! {
         special_args: SpecialArgumentFamily::DateDiff,
         signatures: &[
             sig!([req!(Date), req!(Date), req!(DatePart)] -> Int64),
-            sig!([req!(Datetime), req!(Datetime), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAtFirstOrSecond),
-            sig!([req!(Timestamp), req!(Timestamp), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAtFirstOrSecond),
+            sig!([req!(Datetime), req!(Datetime), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
+            sig!([req!(Timestamp), req!(Timestamp), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
         ],
     },
     DateFromUnixDate => "date_from_unix_date" = Scalar {
@@ -1388,8 +1389,8 @@ builtin_functions! {
         special_args: SpecialArgumentFamily::DateTrunc,
         signatures: &[
             sig!([req!(Date), req!(DatePart)] -> Date),
-            sig!([req!(Datetime), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAtFirstOrSecond),
-            sig!([req!(Timestamp), req!(DatePart), opt!(String)] -> Timestamp, NoLiteralOrParameterStringAtFirstOrSecond),
+            sig!([req!(Datetime), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAt(&[0, 1])),
+            sig!([req!(Timestamp), req!(DatePart), opt!(String)] -> Timestamp, NoLiteralOrParameterStringAt(&[0, 1])),
         ],
     },
     Datetime => "datetime" = Scalar {
@@ -1424,7 +1425,7 @@ builtin_functions! {
         special_args: SpecialArgumentFamily::DateDiff,
         signatures: &[
             sig!([req!(Datetime), req!(Datetime), req!(DatePart)] -> Int64),
-            sig!([req!(Timestamp), req!(Timestamp), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAtFirstOrSecond),
+            sig!([req!(Timestamp), req!(Timestamp), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
         ],
     },
     DatetimeSub => "datetime_sub" = Scalar {
@@ -1442,7 +1443,7 @@ builtin_functions! {
         special_args: SpecialArgumentFamily::DateTrunc,
         signatures: &[
             sig!([req!(Datetime), req!(DatePart)] -> Datetime),
-            sig!([req!(Timestamp), req!(DatePart), opt!(String)] -> Timestamp, NoLiteralOrParameterStringAtFirstOrSecond),
+            sig!([req!(Timestamp), req!(DatePart), opt!(String)] -> Timestamp, NoLiteralOrParameterStringAt(&[0, 1])),
         ],
     },
     DenseRank => "dense_rank" = AnalyticOnly {
@@ -1592,8 +1593,8 @@ builtin_functions! {
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(Date)] -> String),
-            sig!([req!(String), req!(Datetime)] -> String, NoLiteralOrParameterStringAtSecond),
-            sig!([req!(String), req!(Timestamp), opt!(String)] -> String, NoLiteralOrParameterStringAtSecond),
+            sig!([req!(String), req!(Datetime)] -> String, NoLiteralOrParameterStringAt(&[1])),
+            sig!([req!(String), req!(Timestamp), opt!(String)] -> String, NoLiteralOrParameterStringAt(&[1])),
         ],
     },
     FormatDatetime => "format_datetime" = Scalar {
@@ -1601,7 +1602,7 @@ builtin_functions! {
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(Datetime)] -> String),
-            sig!([req!(String), req!(Timestamp), opt!(String)] -> String, NoLiteralOrParameterStringAtSecond),
+            sig!([req!(String), req!(Timestamp), opt!(String)] -> String, NoLiteralOrParameterStringAt(&[1])),
         ],
     },
     FormatTime => "format_time" = Scalar {
@@ -1616,7 +1617,7 @@ builtin_functions! {
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
             sig!([req!(String), req!(Timestamp), opt!(String)] -> String),
-            sig!([req!(String), req!(Datetime)] -> String, NoLiteralOrParameterStringAtSecond),
+            sig!([req!(String), req!(Datetime)] -> String, NoLiteralOrParameterStringAt(&[1])),
         ],
     },
     FpeDecrypt => "fpe_decrypt" = Scalar {
@@ -3082,7 +3083,7 @@ builtin_functions! {
         special_args: SpecialArgumentFamily::DateDiff,
         signatures: &[
             sig!([req!(Timestamp), req!(Timestamp), req!(DatePart)] -> Int64),
-            sig!([req!(Datetime), req!(Datetime), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAtFirstOrSecond),
+            sig!([req!(Datetime), req!(Datetime), req!(DatePart)] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
         ],
     },
     TimestampFromUnixMicros => "timestamp_from_unix_micros" = Scalar {
@@ -3133,7 +3134,7 @@ builtin_functions! {
         special_args: SpecialArgumentFamily::DateTrunc,
         signatures: &[
             sig!([req!(Timestamp), req!(DatePart), opt!(String)] -> Timestamp),
-            sig!([req!(Datetime), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAtFirstOrSecond),
+            sig!([req!(Datetime), req!(DatePart)] -> Datetime, NoLiteralOrParameterStringAt(&[0, 1])),
         ],
     },
     ToBase32 => "to_base32" = Scalar {
