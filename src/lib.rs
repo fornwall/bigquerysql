@@ -34,6 +34,7 @@
 //! [`column_schema`]: column_schema
 //! [`encoding`]: encoding
 //! [`service`]: service
+//! [`dialect`]: dialect
 //! [`REQUIRED_STACK_SIZE`]: REQUIRED_STACK_SIZE
 #![doc = include_str!("../README.md")]
 

@@ -137,9 +137,16 @@ location carries a byte span and a line and column. Displaying an error
 renders it as BigQuery does (`... at [1:8]`), and [`caret_string`] adds the
 source line with a caret under the position.
 
-The [`types`] module holds the type system, [`column_schema`] a stored table
-schema, [`encoding`] BigQuery's text formats for values, and [`service`] the
-rules BigQuery applies around analysis when it runs requests, for emulators.
+**Types** live in the [`types`] module: the resolved type of a value, the
+length, precision and scale parameters written with it, and its collation.
+
+**Beyond analysis**, three modules serve programs that also run SQL, such as
+an emulator; parsing and analyzing SQL needs none of them. [`service`] holds
+the rules BigQuery applies around analysis when it runs a request, with the
+messages it returns, [`encoding`] BigQuery's text and binary encodings of
+values, and [`column_schema`] a table's stored schema. [`dialect`] states how
+BigQuery narrows GoogleSQL, for tools that compare this crate with
+GoogleSQL's own test corpora.
 
 ## Stack size
 
