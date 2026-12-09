@@ -1,3 +1,7 @@
+//! The tables a statement or expression reads from the catalog, found as BigQuery collects
+//! them before analysis: every table path except references to a `WITH` entry and paths
+//! rooted in a range variable in scope, such as `t.arr`.
+
 use super::visit::{Descendants, Node};
 use super::{
     Alias, Expr, ForVersionClause, PathExpression, PipeOperator, PipeOperatorKind, Statement,

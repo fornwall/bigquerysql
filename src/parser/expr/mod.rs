@@ -59,20 +59,32 @@ pub(super) const AWAITING_BETWEEN_AND: &[Expectation] = &[
     Expectation::Token("/"),
 ];
 
+/// Where an expression starts, for the few places that change what it may contain.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum ExprEntry {
+    /// Anywhere else.
     #[default]
     Plain,
+    /// A `PIVOT` input column, which ends before a top-level `IN (`.
     SuppressTopLevelIn,
+    /// A select-list item, which may end in `.*`.
     DotStarAllowed,
+    /// The key of a braced constructor field.
     BracedFieldStart,
 }
 
+/// What the left operand of a comparison-level predicate allows, as GoogleSQL's grammar
+/// makes these predicates nonassociative.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NonassocLeft {
+    /// The left operand is no predicate.
     None,
+    /// A predicate ending in an operand, such as `a = b`: another predicate is unexpected.
     Open,
+    /// A predicate ending in a keyword or parentheses, such as `a IS NULL` or `a IN (...)`:
+    /// another predicate needs it parenthesized, and a postfix operator may follow it.
     Closed,
+    /// A predicate GoogleSQL has already reduced to an expression, such as `a IS UNKNOWN`.
     Reduced,
 }
 
@@ -81,6 +93,8 @@ struct PredicateState {
     pending_reduction: Option<Error>,
 }
 
+/// The variadic operator, `||`, `AND` or `OR`, whose node the next operand of the same
+/// operator joins rather than nesting it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpenChain {
     None,

@@ -1,3 +1,6 @@
+//! Renders a row access policy's filter expression back to SQL, formatted as GoogleSQL's
+//! unparser formats it, for the policy's resolved `predicate_str`.
+
 use super::expr::UnaryOp;
 use super::{Expr, PathExpression};
 use crate::error::{Error, Result};

@@ -1,3 +1,6 @@
+//! Renders a syntax tree as the indented text of
+//! [`Visitable::debug_string`](super::visit::Visitable::debug_string).
+
 use crate::ascii::is_space_char;
 use crate::error::Span;
 use std::fmt::Write as _;
