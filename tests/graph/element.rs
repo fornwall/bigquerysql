@@ -610,27 +610,272 @@ fn graph_path_and_element_scalar_functions_keep_graph_dependent_result_types() {
 }
 
 #[test]
-fn graph_scalar_functions_reject_the_wrong_graph_shape() {
-    for (sql, function) in [
-        ("GRAPH g MATCH (a:Person) RETURN NODES(a) AS value", "NODES"),
-        (
-            "GRAPH g MATCH (a:Person) RETURN PATH_LENGTH(a) AS n",
-            "PATH_LENGTH",
-        ),
-        (
-            "GRAPH g MATCH (a:Person) RETURN SOURCE_NODE_ID(a) AS value",
-            "SOURCE_NODE_ID",
-        ),
-    ] {
-        let error = rejected(sql);
-        assert!(
-            error
-                .message()
-                .starts_with(&format!("No matching signature for function {function}")),
-            "{}",
-            error.message()
-        );
-    }
+fn graph_functions_match_graph_element_node_edge_and_path_signatures() {
+    use crate::analysis::{ACCEPTED, assert_outcomes_against};
+    // BigQuery dry runs on 2026-12-09 against sq_scratch.g4 through scripts/bq_oracle.py,
+    // matching `(a:Person)-[e]->(b:Other)`; the graph name and element types are replaced
+    // with this catalog's.
+    let call = |call: &str| format!("GRAPH g MATCH (a:Person)-[e]->(b:Person) RETURN {call}");
+    let node = "GRAPH_NODE(g)<id INT64>";
+    let edge = "GRAPH_EDGE(g)<since DATE>";
+    let path_signature = "Signature: PATH(GRAPH_NODE, [[GRAPH_EDGE, GRAPH_NODE], ...])";
+    let mismatch = |function: &str, arguments: &str, signature: &str, reason: &str, at: u32| {
+        format!(
+            "No matching signature for function {function}\n  Argument types: {arguments}\n  \
+             Signature: {signature}\n    {reason} at [1:{at}]"
+        )
+    };
+    assert_outcomes_against(
+        &fixture().catalog,
+        &[
+            (call("SAME(a, b) AS s"), ACCEPTED.to_string()),
+            (
+                call("SAME(a, b, a, b) AS s, ALL_DIFFERENT(a, b) AS d"),
+                ACCEPTED.to_string(),
+            ),
+            (call("ALL_DIFFERENT(a, b, a) AS s"), ACCEPTED.to_string()),
+            (call("ALL_DIFFERENT(e, e) AS s"), ACCEPTED.to_string()),
+            (
+                call("SAME(a) AS s"),
+                "Function SAME() requires at least 2 arguments at [1:49]".to_string(),
+            ),
+            (
+                call("SAME(a, e) AS s"),
+                mismatch(
+                    "SAME",
+                    &format!("{node}, {edge}"),
+                    "SAME([GRAPH_ELEMENT, ...])",
+                    &format!(
+                        "Unable to find common supertype for templated argument \
+                         <graph_element>\n      Input types for <graph_element>: \
+                         {{{edge}, {node}}}"
+                    ),
+                    49,
+                ),
+            ),
+            (
+                call("SAME(a, NULL) AS s"),
+                mismatch(
+                    "SAME",
+                    &format!("{node}, NULL"),
+                    "SAME([GRAPH_ELEMENT, ...])",
+                    "Argument 2: expected GRAPH_ELEMENT, found NULL",
+                    49,
+                ),
+            ),
+            (
+                call("SAME(NULL, NULL) AS s"),
+                mismatch(
+                    "SAME",
+                    "NULL, NULL",
+                    "SAME([GRAPH_ELEMENT, ...])",
+                    "Argument 1: expected GRAPH_ELEMENT, found NULL",
+                    49,
+                ),
+            ),
+            (
+                call("SAME(a, x => b) AS s"),
+                mismatch(
+                    "SAME",
+                    &format!("{node}, x => {node}"),
+                    "SAME([GRAPH_ELEMENT, ...])",
+                    "Named argument `x` does not exist in signature",
+                    49,
+                ),
+            ),
+            (
+                call("SAFE.SAME(a, b) AS s"),
+                "Function SAME does not support SAFE error mode at [1:49]".to_string(),
+            ),
+            (
+                call("SAME(a, b) OVER () AS s"),
+                "Function SAME does not support an OVER clause at [1:49]".to_string(),
+            ),
+            (
+                call("SAME(DISTINCT a, b) AS s"),
+                "Non-aggregate function SAME cannot be called with DISTINCT at [1:49]".to_string(),
+            ),
+            (
+                call("PATH_LENGTH(PATH(a, e, b)) AS s"),
+                ACCEPTED.to_string(),
+            ),
+            (call("PATH_LENGTH(PATH(a)) AS s"), ACCEPTED.to_string()),
+            (
+                "GRAPH g MATCH (a:Person)-[e]->(b:Person) LET p = PATH(a, e, b) \
+                 RETURN PATH_LENGTH(p) AS s"
+                    .to_string(),
+                ACCEPTED.to_string(),
+            ),
+            (
+                call("PATH(a) AS s"),
+                "Returning expressions of type GRAPH_PATH is not allowed at [1:1]".to_string(),
+            ),
+            (
+                call("PATH_LENGTH(PATH()) AS s"),
+                format!(
+                    "No matching signature for function PATH with no arguments\n  \
+                     {path_signature}\n    Signature requires at least 1 argument, found 0 \
+                     arguments at [1:61]"
+                ),
+            ),
+            (
+                call("PATH_LENGTH(PATH(a, b, e)) AS s"),
+                mismatch(
+                    "PATH",
+                    &format!("{node}, {node}, {edge}"),
+                    &path_signature["Signature: ".len()..],
+                    &format!("Argument 2: expected GRAPH_EDGE, found {node}"),
+                    61,
+                ),
+            ),
+            (
+                call("PATH_LENGTH(PATH(a, e, b, e)) AS s"),
+                mismatch(
+                    "PATH",
+                    &format!("{node}, {edge}, {node}, {edge}"),
+                    &path_signature["Signature: ".len()..],
+                    "Wrong number of repeated arguments provided. Expected a multiple of 2 but \
+                     got 3 repeated arguments",
+                    61,
+                ),
+            ),
+            (
+                call("PATH_LENGTH(PATH(e)) AS s"),
+                mismatch(
+                    "PATH",
+                    edge,
+                    &path_signature["Signature: ".len()..],
+                    &format!("Argument 1: expected GRAPH_NODE, found {edge}"),
+                    61,
+                ),
+            ),
+            (
+                call("PATH_LENGTH(PATH(a, NULL, b)) AS s"),
+                mismatch(
+                    "PATH",
+                    &format!("{node}, NULL, {node}"),
+                    &path_signature["Signature: ".len()..],
+                    "Argument 2: expected GRAPH_EDGE, found NULL",
+                    61,
+                ),
+            ),
+            (
+                call("PATH_LENGTH(SAFE.PATH(a)) AS s"),
+                "Function PATH does not support SAFE error mode at [1:61]".to_string(),
+            ),
+            (
+                call("LABELS(1) AS s"),
+                mismatch(
+                    "LABELS",
+                    "INT64",
+                    "LABELS(GRAPH_ELEMENT)",
+                    "Argument 1: expected GRAPH_ELEMENT, found INT64",
+                    49,
+                ),
+            ),
+            (
+                call("LABELS(NULL) AS s"),
+                mismatch(
+                    "LABELS",
+                    "NULL",
+                    "LABELS(GRAPH_ELEMENT)",
+                    "Argument 1: expected GRAPH_ELEMENT, found NULL",
+                    49,
+                ),
+            ),
+            (
+                call("PROPERTY_NAMES(e, e) AS s"),
+                mismatch(
+                    "PROPERTY_NAMES",
+                    &format!("{edge}, {edge}"),
+                    "PROPERTY_NAMES(GRAPH_ELEMENT)",
+                    "Signature accepts at most 1 argument, found 2 arguments",
+                    49,
+                ),
+            ),
+            (
+                call("ELEMENT_ID() AS s"),
+                "No matching signature for function ELEMENT_ID with no arguments\n  \
+                 Signature: ELEMENT_ID(GRAPH_ELEMENT)\n    Signature requires at least 1 \
+                 argument, found 0 arguments at [1:49]"
+                    .to_string(),
+            ),
+            (
+                call("SOURCE_NODE_ID(a) AS s"),
+                mismatch(
+                    "SOURCE_NODE_ID",
+                    node,
+                    "SOURCE_NODE_ID(GRAPH_EDGE)",
+                    &format!("Argument 1: expected GRAPH_EDGE, found {node}"),
+                    49,
+                ),
+            ),
+            (
+                call("DESTINATION_NODE_ID(x => e) AS s"),
+                mismatch(
+                    "DESTINATION_NODE_ID",
+                    &format!("x => {edge}"),
+                    "DESTINATION_NODE_ID(GRAPH_EDGE)",
+                    "Named argument `x` does not exist in signature",
+                    49,
+                ),
+            ),
+            (
+                call("NODES(a) AS s"),
+                mismatch(
+                    "NODES",
+                    node,
+                    "NODES(GRAPH_PATH)",
+                    &format!("Argument 1: expected GRAPH_PATH, found {node}"),
+                    49,
+                ),
+            ),
+            (
+                call("IS_ACYCLIC(NULL) AS s"),
+                mismatch(
+                    "IS_ACYCLIC",
+                    "NULL",
+                    "IS_ACYCLIC(GRAPH_PATH)",
+                    "Argument 1: expected GRAPH_PATH, found NULL",
+                    49,
+                ),
+            ),
+            (
+                call("PATH_LENGTH() AS s"),
+                "No matching signature for function PATH_LENGTH with no arguments\n  \
+                 Signature: PATH_LENGTH(GRAPH_PATH)\n    Signature requires at least 1 \
+                 argument, found 0 arguments at [1:49]"
+                    .to_string(),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn path_builds_its_type_from_the_common_node_and_edge_types() {
+    let statement = analyzed(
+        "GRAPH g MATCH (a:Person)-[e]->(b:Person) \
+         LET p = PATH(a, e, b), q = PATH(a) RETURN PATH_LENGTH(p) + PATH_LENGTH(q) AS n",
+    );
+    use r::visit::{Node, Visitable};
+    let paths: Vec<_> = statement
+        .descendants()
+        .filter_map(|node| match node {
+            Node::Expr(r::Expr::FunctionCall { function, ty, .. }) if function.name() == "path" => {
+                Some(ty.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    let [Type::GraphPath(full), Type::GraphPath(node_only)] = paths.as_slice() else {
+        panic!("two PATH calls returning paths, got {paths:?}");
+    };
+    assert_eq!(full.node_type().property_types()[0].name(), "id");
+    assert_eq!(full.edge_type().property_types()[0].name(), "since");
+    assert_eq!(node_only.node_type(), full.node_type());
+    // Without an edge argument the path's edge type has no properties, in the node's graph.
+    assert!(node_only.edge_type().property_types().is_empty());
+    assert_eq!(node_only.edge_type().graph_reference(), ["g"]);
 }
 
 #[test]

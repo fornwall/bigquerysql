@@ -239,12 +239,10 @@ fn an_unknown_function_suggests_a_similar_builtin() {
 #[test]
 fn no_registered_builtin_name_is_reported_as_not_found() {
     // SHORTCUT: these builtins have no signatures, so a call is reported as not found.
-    // BigQuery has them; its dry runs answer `SELECT f()` with `Function ALL_DIFFERENT()
-    // requires at least 2 arguments`, `Number of arguments does not match for function
-    // FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64])`, `No matching
-    // signature for function PATH with no arguments` and `Function SAME() requires at least
-    // 2 arguments`. Port their signatures and empty this list.
-    let without_signatures = ["ALL_DIFFERENT", "FLATTEN", "PATH", "SAME"];
+    // BigQuery has them; its dry runs answer `SELECT f()` with `Number of arguments does not
+    // match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64])`.
+    // Port their signatures and empty this list.
+    let without_signatures = ["FLATTEN"];
     let not_found: Vec<String> = BuiltinFunction::ALL
         .iter()
         .filter(|builtin| !builtin.name().starts_with('$'))

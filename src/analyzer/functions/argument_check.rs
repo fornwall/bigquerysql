@@ -35,6 +35,8 @@ pub(crate) enum ArgumentCheck {
     GenerateDateArray,
     GenerateTimestampArray,
     ArrayElementEquality,
+    /// At least this many arguments, counted before any signature is matched.
+    MinimumArguments(usize),
 }
 
 fn date_part_literal(e: &r::Expr) -> Option<crate::types::DateTimestampPart> {
@@ -131,6 +133,18 @@ impl ArgumentCheck {
             }
             ArgumentCheck::GenerateTimestampArray => {
                 return generate_array_date_part(b, args, span, false);
+            }
+            ArgumentCheck::MinimumArguments(minimum) => {
+                if args.len() >= minimum {
+                    return Ok(());
+                }
+                return Err(Error::no_matching_signature(
+                    Some(span),
+                    format!(
+                        "Function {}() requires at least {minimum} arguments",
+                        b.sql_name()
+                    ),
+                ));
             }
             ArgumentCheck::ArrayElementEquality => {
                 for arg in args {

@@ -452,6 +452,18 @@ const INT64_TO_TIMESTAMP: &[Signature] = &[sig!([req!(Int64)] -> Timestamp)];
 
 const TIMESTAMP_TO_INT64: &[Signature] = &[sig!([req!(Timestamp)] -> Int64)];
 
+const GRAPH_ELEMENTS_TO_BOOL: &[Signature] = &[sig!([rep!(GraphElement)] -> Bool)];
+
+const GRAPH_ELEMENT_TO_STRING: &[Signature] = &[sig!([req!(GraphElement)] -> String)];
+
+const GRAPH_ELEMENT_TO_ARRAY_STRING: &[Signature] = &[sig!([req!(GraphElement)] -> ArrayString)];
+
+const GRAPH_EDGE_TO_STRING: &[Signature] = &[sig!([req!(GraphEdge)] -> String)];
+
+const GRAPH_PATH_TO_BOOL: &[Signature] = &[sig!([req!(GraphPath)] -> Bool)];
+
+const GRAPH_PATH_TO_RESULT: &[Signature] = &[sig!([req!(GraphPath)] -> GraphResult)];
+
 const GEOGRAPHY_TO_GEOGRAPHY: &[Signature] = &[sig!([req!(Geography)] -> Geography)];
 
 const GEOGRAPHY_TO_BOOL: &[Signature] = &[sig!([req!(Geography)] -> Bool)];
@@ -557,7 +569,6 @@ macro_rules! builtin_functions {
         $(collation_propagation: $collation_propagation:ident,)?
         $(wraps_array_result: $wraps:expr,)?
         $(array_element_arguments: $elements:expr,)?
-        $(graph_scalar: $graph:expr,)?
         $(aliases: &[$($alias:literal),* $(,)?],)?
         $(volatile: $volatile:expr,)?
         $(suggestible: $suggestible:expr,)?
@@ -856,13 +867,6 @@ macro_rules! builtin_functions {
                 }
             }
 
-            pub(in crate::analyzer) const fn is_graph_scalar(self) -> bool {
-                match self {
-                    $($(Self::$variant => $graph,)?)+
-                    _ => false,
-                }
-            }
-
             pub(super) const fn is_suggestible(self) -> bool {
                 match self {
                     $($(Self::$variant => $suggestible,)?)+
@@ -926,7 +930,13 @@ builtin_functions! {
         group_by_modifier: false,
         signatures: &[sig!([req!(MeasureAny1)] -> Any1)],
     },
-    AllDifferent => "all_different" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
+    AllDifferent => "all_different" = Scalar {
+        constant_expression: Evaluated,
+        safe: RejectedByResolver, script_evaluation: Unsupported,
+        pre: ArgumentCheck::MinimumArguments(2),
+        suggestible: false,
+        signatures: GRAPH_ELEMENTS_TO_BOOL,
+    },
     AnyValue => "any_value" = Aggregate {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
@@ -1444,8 +1454,8 @@ builtin_functions! {
     DestinationNodeId => "destination_node_id" = Scalar {
         constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: NonScalar,
-        graph_scalar: true,
         suggestible: false,
+        signatures: GRAPH_EDGE_TO_STRING,
     },
     DeterministicDecryptBytes => "deterministic_decrypt_bytes" = Scalar {
         constant_expression: Rejected,
@@ -1478,7 +1488,7 @@ builtin_functions! {
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:DLP_KEY_CHAIN"), ..CALL },
         signatures: &[sig!([constrained(req!(String), &NON_NULL_NON_AGGREGATE), constrained(req!(Bytes), &NON_NULL_NON_AGGREGATE)] -> StructDlpKeyChain)],
     },
-    Edges => "edges" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Edges => "edges" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_PATH_TO_RESULT, },
     EditDistance => "edit_distance" = Scalar {
         constant_expression: Rejected,
         safe: Rejected, script_evaluation: Deferred,
@@ -1490,10 +1500,10 @@ builtin_functions! {
     ElementDefinitionName => "element_definition_name" = Scalar {
         constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
-        graph_scalar: true,
         suggestible: false,
+        signatures: GRAPH_ELEMENT_TO_STRING,
     },
-    ElementId => "element_id" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    ElementId => "element_id" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_ELEMENT_TO_STRING, },
     ElementwiseAvg => "elementwise_avg" = Aggregate {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
@@ -1738,7 +1748,7 @@ builtin_functions! {
         safe: Allowed, script_evaluation: Fold,
         signatures: JSON_TO_INT64,
     },
-    IsAcyclic => "is_acyclic" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    IsAcyclic => "is_acyclic" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_PATH_TO_BOOL, },
     IsFirst => "is_first" = AnalyticOnly {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
@@ -1761,8 +1771,8 @@ builtin_functions! {
         safe: Rejected, script_evaluation: Fold,
         signatures: FLOAT64_TO_BOOL,
     },
-    IsSimple => "is_simple" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
-    IsTrail => "is_trail" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    IsSimple => "is_simple" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_PATH_TO_BOOL, },
+    IsTrail => "is_trail" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_PATH_TO_BOOL, },
     JsonArray => "json_array" = Scalar {
         constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
@@ -1933,7 +1943,7 @@ builtin_functions! {
         safe: Rejected, script_evaluation: Fold,
         signatures: INTERVAL_TO_INTERVAL,
     },
-    Labels => "labels" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Labels => "labels" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_ELEMENT_TO_ARRAY_STRING, },
     Lag => "lag" = AnalyticOnly {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
@@ -2089,7 +2099,7 @@ builtin_functions! {
     },
     Mod => "mod" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DIV_MOD, },
     Next => "next" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, },
-    Nodes => "nodes" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Nodes => "nodes" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_PATH_TO_RESULT, },
     Normalize => "normalize" = Scalar {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
@@ -2177,10 +2187,15 @@ builtin_functions! {
             sig!([req!(String), req!(String), opt!(String)] -> Timestamp),
         ],
     },
-    Path => "path" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
-    PathFirst => "path_first" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
-    PathLast => "path_last" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
-    PathLength => "path_length" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, graph_scalar: true, suggestible: false, },
+    Path => "path" = Scalar {
+        constant_expression: Evaluated,
+        safe: RejectedByResolver, script_evaluation: Unsupported,
+        suggestible: false,
+        signatures: &[sig!([req!(GraphNode), rep!(GraphEdge), rep!(GraphNode)] -> GraphResult)],
+    },
+    PathFirst => "path_first" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_PATH_TO_RESULT, },
+    PathLast => "path_last" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: GRAPH_PATH_TO_RESULT, },
+    PathLength => "path_length" = Scalar { constant_expression: Evaluated, safe: RejectedByResolver, script_evaluation: Unsupported, suggestible: false, signatures: &[sig!([req!(GraphPath)] -> Int64)], },
     PercentRank => "percent_rank" = AnalyticOnly {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
@@ -2227,14 +2242,13 @@ builtin_functions! {
     PropertyExists => "property_exists" = Scalar {
         constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
-        graph_scalar: true,
         suggestible: false,
     },
     PropertyNames => "property_names" = Scalar {
         constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
-        graph_scalar: true,
         suggestible: false,
+        signatures: GRAPH_ELEMENT_TO_ARRAY_STRING,
     },
     Rand => "rand" = Scalar { constant_expression: Rejected, column_default: true, safe: Rejected, script_evaluation: Fold, volatile: true, signatures: NO_ARGS_TO_FLOAT64, },
     Range => "range" = Scalar {
@@ -2431,7 +2445,13 @@ builtin_functions! {
             sig!([req!(Float64), req!(Float64)] -> Float64, FloatingPoint),
         ],
     },
-    Same => "same" = Scalar { constant_expression: Evaluated, safe: Unreachable, script_evaluation: Unsupported, suggestible: false, },
+    Same => "same" = Scalar {
+        constant_expression: Evaluated,
+        safe: RejectedByResolver, script_evaluation: Unsupported,
+        pre: ArgumentCheck::MinimumArguments(2),
+        suggestible: false,
+        signatures: GRAPH_ELEMENTS_TO_BOOL,
+    },
     Search => "search" = Scalar {
         constant_expression: Unavailable,
         safe: Rejected, script_evaluation: Deferred,
@@ -2468,8 +2488,8 @@ builtin_functions! {
     SourceNodeId => "source_node_id" = Scalar {
         constant_expression: Evaluated,
         safe: RejectedByResolver, script_evaluation: Unsupported,
-        graph_scalar: true,
         suggestible: false,
+        signatures: GRAPH_EDGE_TO_STRING,
     },
     Split => "split" = Scalar {
         constant_expression: Evaluated,
@@ -4717,8 +4737,8 @@ mod tests {
     #[test]
     fn exactly_the_functions_no_written_call_reaches_have_no_safe_verdict() {
         for &function in BuiltinFunction::ALL {
-            let resolves_a_written_call =
-                !function.is_internal() && (function.is_resolvable() || function.is_graph_scalar());
+            let resolves_a_written_call = !function.is_internal()
+                && (function.is_resolvable() || function == BuiltinFunction::PropertyExists);
             let unreachable = matches!(function.safe_error_mode(), SafeErrorMode::Unreachable);
             assert_eq!(
                 resolves_a_written_call,

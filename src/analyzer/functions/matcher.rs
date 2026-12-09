@@ -9,7 +9,7 @@ use crate::analyzer::types::{
 use crate::analyzer::value::FoldEnv;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::Type;
+use crate::types::{GraphElementKind, Type};
 
 use super::argument_set::{KindTypeSet, SetKind};
 use super::message::{Member, argument_user_facing_name, member_type_set};
@@ -39,7 +39,7 @@ enum ArgMismatch {
     ExpectedArray { found: Type },
     ExpectedRange { found: Type },
     ExpectedStruct { found: Type },
-    ExpectedGraphPath { found: String },
+    ExpectedGraph { expected: String, found: String },
     ExpectedLambda { lambda: Lambda, found: String },
 }
 
@@ -56,8 +56,8 @@ impl ArgMismatch {
             ArgMismatch::ExpectedStruct { found } => {
                 format!("expected STRUCT but found {}", short(found))
             }
-            ArgMismatch::ExpectedGraphPath { found } => {
-                format!("expected GRAPH_PATH, found {found}")
+            ArgMismatch::ExpectedGraph { expected, found } => {
+                format!("expected {expected}, found {found}")
             }
             ArgMismatch::ExpectedRange { found } => {
                 format!("expected range type but found {}", short(found))
@@ -248,8 +248,8 @@ fn match_one(
             })));
         }
         let param = match slot.slot.kind() {
-            SlotKind::TopStruct(_) | SlotKind::ProductResult => {
-                unreachable!("a top-struct slot is a computed result type, never a parameter")
+            SlotKind::TopStruct(_) | SlotKind::ProductResult | SlotKind::GraphResult => {
+                unreachable!("a computed result type is never a parameter")
             }
             SlotKind::Arbitrary => continue,
             SlotKind::StructAny => {
@@ -272,12 +272,36 @@ fn match_one(
             SlotKind::GraphPath => {
                 if !matches!(arg.ty(), Type::GraphPath(_)) {
                     return Ok(Err(explain.say(|| {
-                        ArgMismatch::ExpectedGraphPath {
+                        ArgMismatch::ExpectedGraph {
+                            expected: slot.slot.user_facing_name(),
                             found: argument_user_facing_name(arg),
                         }
                         .at(i, input)
                     })));
                 }
+                continue;
+            }
+            SlotKind::Templated(
+                kind @ (Templated::GraphElement | Templated::GraphNode | Templated::GraphEdge),
+            ) => {
+                let fits = match arg.ty() {
+                    Type::GraphElement(element) => match kind {
+                        Templated::GraphNode => element.element_kind() == GraphElementKind::Node,
+                        Templated::GraphEdge => element.element_kind() == GraphElementKind::Edge,
+                        _ => true,
+                    },
+                    _ => false,
+                };
+                if !fits {
+                    return Ok(Err(explain.say(|| {
+                        ArgMismatch::ExpectedGraph {
+                            expected: slot.slot.user_facing_name(),
+                            found: argument_user_facing_name(arg),
+                        }
+                        .at(i, input)
+                    })));
+                }
+                templated.entry(kind).insert_typed(Member::Written(arg));
                 continue;
             }
             SlotKind::Lambda(lambda) => {
@@ -495,11 +519,17 @@ pub(super) struct ResolvedTemplated {
     /// The types `ANY TYPE` 1 to 4 bind.
     any: [Type; 4],
     measure_any1: Option<Type>,
+    /// The common supertypes of the graph element, node and edge arguments; `None` for a
+    /// kind no argument matched.
+    graph_element: Option<Type>,
+    graph_node: Option<Type>,
+    graph_edge: Option<Type>,
 }
 
 impl ResolvedTemplated {
-    fn concrete(&self, kind: Templated) -> Type {
-        match kind {
+    /// The type `kind` binds; `None` for a measure or graph kind no argument matched.
+    fn bound(&self, kind: Templated) -> Option<Type> {
+        Some(match kind {
             Templated::Any1 | Templated::Any2 | Templated::Any3 | Templated::Any4 => {
                 self.any[kind as usize].clone()
             }
@@ -507,14 +537,19 @@ impl ResolvedTemplated {
             | Templated::ArrayAny2
             | Templated::ArrayAny3
             | Templated::ArrayAny4 => Type::Array(Arc::new(
-                self.concrete(kind.array_element().expect("an array kind has an element")),
+                self.bound(kind.array_element().expect("an array kind has an element"))?,
             )),
             Templated::RangeAny1 => Type::Range(Arc::new(self.any[0].clone())),
-            Templated::MeasureAny1 => self
-                .measure_any1
-                .clone()
-                .expect("a measure argument preserves its input type"),
-        }
+            Templated::MeasureAny1 => return self.measure_any1.clone(),
+            Templated::GraphElement => return self.graph_element.clone(),
+            Templated::GraphNode => return self.graph_node.clone(),
+            Templated::GraphEdge => return self.graph_edge.clone(),
+        })
+    }
+
+    fn concrete(&self, kind: Templated) -> Type {
+        self.bound(kind)
+            .expect("a measure or graph kind is bound by the argument it matched")
     }
 }
 
@@ -570,11 +605,17 @@ fn resolve_templated_arguments(
         unify_templated(templated, Templated::Any3, explain)?,
         unify_templated(templated, Templated::Any4, explain)?,
     ];
-    let measure_any1 = match templated.get(Templated::MeasureAny1) {
-        Some(_) => Some(unify_templated(templated, Templated::MeasureAny1, explain)?),
-        None => None,
+    let bind = |kind| match templated.get(kind) {
+        Some(_) => unify_templated(templated, kind, explain).map(Some),
+        None => Ok(None),
     };
-    let resolved = ResolvedTemplated { any, measure_any1 };
+    let resolved = ResolvedTemplated {
+        any,
+        measure_any1: bind(Templated::MeasureAny1)?,
+        graph_element: bind(Templated::GraphElement)?,
+        graph_node: bind(Templated::GraphNode)?,
+        graph_edge: bind(Templated::GraphEdge)?,
+    };
     for kind in [
         Templated::ArrayAny1,
         Templated::ArrayAny2,
@@ -638,9 +679,9 @@ impl Matched {
     fn declared_type(&self, param: &Param) -> Result<Option<Type>> {
         match param.slot.kind() {
             SlotKind::Concrete(ty) => Ok(Some(ty)),
-            SlotKind::Templated(kind) => Ok(Some(self.templated.concrete(kind))),
-            SlotKind::TopStruct(_) | SlotKind::ProductResult => {
-                unreachable!("a top-struct slot is a computed result type, never a parameter")
+            SlotKind::Templated(kind) => Ok(self.templated.bound(kind)),
+            SlotKind::TopStruct(_) | SlotKind::ProductResult | SlotKind::GraphResult => {
+                unreachable!("a computed result type is never a parameter")
             }
             SlotKind::Lambda(_) => {
                 unreachable!("a lambda argument is rejected before any signature is matched")
@@ -791,6 +832,7 @@ pub(super) fn result_type(
                 .collect::<Vec<_>>();
             super::product_builtins::result(builtin, coerced, &names, span)?
         }
+        SlotKind::GraphResult => crate::analyzer::graph::result_type(builtin, coerced),
         SlotKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),
         SlotKind::GraphPath => {
             // BigQuery resolves a path concatenation, rejecting some by the paths' element

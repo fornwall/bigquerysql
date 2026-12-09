@@ -71,6 +71,11 @@ pub(crate) enum BuiltinArgumentType {
     AiTranslateDetails,
     StructAny,
     GraphPath,
+    GraphElement,
+    GraphNode,
+    GraphEdge,
+    /// A graph function's result type, computed from its arguments' graph types.
+    GraphResult,
     Any1,
     Any2,
     ArrayAny1,
@@ -96,6 +101,7 @@ pub(super) enum SlotKind {
     TopStruct(TopStructField),
     Arbitrary,
     ProductResult,
+    GraphResult,
     StructAny,
     GraphPath,
     Lambda(Lambda),
@@ -492,6 +498,10 @@ impl BuiltinArgumentType {
             BuiltinArgumentType::ProductResult => SlotKind::ProductResult,
             BuiltinArgumentType::StructAny => SlotKind::StructAny,
             BuiltinArgumentType::GraphPath => SlotKind::GraphPath,
+            BuiltinArgumentType::GraphElement => SlotKind::Templated(Templated::GraphElement),
+            BuiltinArgumentType::GraphNode => SlotKind::Templated(Templated::GraphNode),
+            BuiltinArgumentType::GraphEdge => SlotKind::Templated(Templated::GraphEdge),
+            BuiltinArgumentType::GraphResult => SlotKind::GraphResult,
             BuiltinArgumentType::AiEmbedding => concrete(&AI_EMBEDDING),
             BuiltinArgumentType::AiTranslateDetails => concrete(&AI_TRANSLATE_DETAILS),
             BuiltinArgumentType::LambdaAny1ToBool => SlotKind::Lambda(Lambda::Any1ToBool),
@@ -523,9 +533,13 @@ impl BuiltinArgumentType {
             SlotKind::Templated(Templated::ArrayAny1) => "ARRAY<T1>".to_string(),
             SlotKind::Templated(Templated::RangeAny1) => "RANGE".to_string(),
             SlotKind::Templated(Templated::MeasureAny1) => "MEASURE<T1>".to_string(),
-            SlotKind::TopStruct(_) | SlotKind::Arbitrary | SlotKind::ProductResult => {
-                "ANY".to_string()
-            }
+            SlotKind::Templated(Templated::GraphElement) => "GRAPH_ELEMENT".to_string(),
+            SlotKind::Templated(Templated::GraphNode) => "GRAPH_NODE".to_string(),
+            SlotKind::Templated(Templated::GraphEdge) => "GRAPH_EDGE".to_string(),
+            SlotKind::TopStruct(_)
+            | SlotKind::Arbitrary
+            | SlotKind::ProductResult
+            | SlotKind::GraphResult => "ANY".to_string(),
             SlotKind::Lambda(lambda) => lambda.user_facing_name().to_string(),
         }
     }
@@ -588,6 +602,10 @@ impl BuiltinArgumentType {
             | BuiltinArgumentType::AiTranslateDetails
             | BuiltinArgumentType::StructAny
             | BuiltinArgumentType::GraphPath
+            | BuiltinArgumentType::GraphElement
+            | BuiltinArgumentType::GraphNode
+            | BuiltinArgumentType::GraphEdge
+            | BuiltinArgumentType::GraphResult
             | BuiltinArgumentType::MlSparse
             | BuiltinArgumentType::AiGenerateString
             | BuiltinArgumentType::AiGenerateBool
@@ -632,10 +650,13 @@ pub(super) enum Templated {
     ArrayAny4,
     RangeAny1,
     MeasureAny1,
+    GraphElement,
+    GraphNode,
+    GraphEdge,
 }
 
 impl Templated {
-    pub(super) const COUNT: usize = 10;
+    pub(super) const COUNT: usize = 13;
 
     pub(super) fn index(self) -> usize {
         self as usize
@@ -652,7 +673,10 @@ impl Templated {
             | Self::Any3
             | Self::Any4
             | Self::RangeAny1
-            | Self::MeasureAny1 => None,
+            | Self::MeasureAny1
+            | Self::GraphElement
+            | Self::GraphNode
+            | Self::GraphEdge => None,
         }
     }
 
@@ -668,6 +692,9 @@ impl Templated {
             Templated::ArrayAny4 => "<array<T4>>",
             Templated::RangeAny1 => "<range<T>>",
             Templated::MeasureAny1 => "<measure<T1>>",
+            Templated::GraphElement => "<graph_element>",
+            Templated::GraphNode => "<graph_node>",
+            Templated::GraphEdge => "<graph_edge>",
         }
     }
 }

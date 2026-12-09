@@ -214,7 +214,7 @@ fn no_matching_user_defined_signature(
 }
 
 enum CallTarget {
-    Graph(BuiltinFunction),
+    PropertyExists,
     Aggregate(BuiltinFunction),
     Analytic(BuiltinFunction),
     Scalar(BuiltinFunction),
@@ -321,7 +321,7 @@ fn reject_unsupported_modifiers(
         && (modifiers.with_report.is_some() || modifiers.clamped_between.is_some())
         && (found
             .builtin
-            .is_some_and(|f| f.is_resolvable() || f.is_graph_scalar())
+            .is_some_and(|f| f.is_resolvable() || f == BuiltinFunction::PropertyExists)
             || found.user_defined.is_some())
     {
         if count_star && !dp_aggregate {
@@ -348,7 +348,7 @@ fn reject_unsupported_modifiers(
         && (is_aggregate
             || count_star
             || builtin.is_some_and(BuiltinFunction::is_scalar_call)
-            || builtin.is_some_and(BuiltinFunction::is_graph_scalar))
+            || builtin == Some(BuiltinFunction::PropertyExists))
         && builtin.is_some_and(BuiltinFunction::resolver_rejects_safe_prefix)
     {
         return Err(functions::safe_error_mode_not_supported(
@@ -356,7 +356,7 @@ fn reject_unsupported_modifiers(
         ));
     }
     let rejected_with_the_scalar_modifiers = builtin.is_some_and(|f| {
-        (f.is_resolvable() || f.is_graph_scalar())
+        (f.is_resolvable() || f == BuiltinFunction::PropertyExists)
             && matches!(f.dispatch(), Dispatch::Scalar | Dispatch::AnalyticOnly)
     });
     if call.modifiers.is_some_and(|m| m.null_handling.is_some())
@@ -453,14 +453,10 @@ impl Analyzer<'_> {
                 crate::analyzer::aggregate::differential_privacy_variant(function).is_some()
             });
         reject_unsupported_modifiers(&found, &call, dp_aggregate)?;
-        if found.single.is_some()
-            && let Some(graph_scalar) = found.builtin.filter(|f| f.is_graph_scalar())
-        {
-            if graph_scalar == BuiltinFunction::PropertyExists {
-                crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
-            }
+        if found.single.is_some() && found.builtin == Some(BuiltinFunction::PropertyExists) {
+            crate::analyzer::graph::property_exists_arity(call.args, call.span)?;
             reject_scalar_call_modifiers(&call)?;
-            return Ok((CallTarget::Graph(graph_scalar), call));
+            return Ok((CallTarget::PropertyExists, call));
         }
         if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
             let not_found = functions::unresolvable_builtin_not_found(unported, span);
@@ -626,9 +622,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::Expr> {
         match target {
-            CallTarget::Graph(function) => {
-                self.resolve_graph_scalar_function(function, call.name, call.args, call.span, scope)
-            }
+            CallTarget::PropertyExists => self.resolve_property_exists(call.args, call.span, scope),
             CallTarget::Aggregate(function) => self.resolve_aggregate_call(function, call, scope),
             CallTarget::UserAggregate(function) => {
                 self.resolve_user_defined_aggregate_call(function, call, scope)

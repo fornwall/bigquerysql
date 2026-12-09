@@ -1,68 +1,57 @@
 use std::sync::Arc;
 
-use super::super::{Analyzer, Scope, functions};
+use super::super::{Analyzer, Scope};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::types::{GraphElementKind, GraphPathType, Type};
+use crate::types::{GraphElementKind, GraphElementType, GraphPathType, Type};
+
+/// The result type of a graph function whose signature computes it from its arguments: the
+/// path functions read their path's node and edge types, and `PATH` builds its path type from
+/// the node and edge arguments, which matching has already cast to their common supertypes.
+pub(in crate::analyzer) fn result_type(function: BuiltinFunction, args: &[r::Expr]) -> Type {
+    let element = |arg: &r::Expr| match arg.ty() {
+        Type::GraphElement(element) => Arc::clone(element),
+        other => unreachable!("a graph element slot matched a {other} argument"),
+    };
+    if function == BuiltinFunction::Path {
+        let node = element(&args[0]);
+        let edge = args.get(1).map_or_else(
+            || {
+                Arc::new(GraphElementType::new(
+                    node.graph_reference().iter().cloned(),
+                    GraphElementKind::Edge,
+                    Vec::new(),
+                ))
+            },
+            element,
+        );
+        return Type::GraphPath(Arc::new(GraphPathType::new(node, edge)));
+    }
+    let Type::GraphPath(path) = args[0].ty() else {
+        unreachable!("`{}` takes a graph path", function.name());
+    };
+    match function {
+        BuiltinFunction::Nodes => {
+            Type::Array(Arc::new(Type::GraphElement(Arc::clone(path.node_type()))))
+        }
+        BuiltinFunction::Edges => {
+            Type::Array(Arc::new(Type::GraphElement(Arc::clone(path.edge_type()))))
+        }
+        BuiltinFunction::PathFirst | BuiltinFunction::PathLast => {
+            Type::GraphElement(Arc::clone(path.node_type()))
+        }
+        _ => unreachable!("`{}` does not compute a graph result", function.name()),
+    }
+}
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn resolve_graph_scalar_function(
-        &mut self,
-        function: BuiltinFunction,
-        name: &str,
-        args: crate::analyzer::expr::WrittenArguments<'_>,
-        span: Span,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
-        if function == BuiltinFunction::PropertyExists {
-            return self.resolve_property_exists(args, span, scope);
-        }
-        let resolved = args
-            .iter()
-            .map(|arg| self.resolve_expr(arg, scope))
-            .collect::<Result<Vec<_>>>()?;
-        let result_type = match function {
-            BuiltinFunction::PathLength => {
-                path_argument(name, &resolved, span)?;
-                Type::Int64
-            }
-            BuiltinFunction::Nodes => Type::Array(Arc::new(Type::GraphElement(Arc::clone(
-                path_argument(name, &resolved, span)?.node_type(),
-            )))),
-            BuiltinFunction::Edges => Type::Array(Arc::new(Type::GraphElement(Arc::clone(
-                path_argument(name, &resolved, span)?.edge_type(),
-            )))),
-            BuiltinFunction::PathFirst | BuiltinFunction::PathLast => Type::GraphElement(
-                Arc::clone(path_argument(name, &resolved, span)?.node_type()),
-            ),
-            BuiltinFunction::IsAcyclic | BuiltinFunction::IsTrail | BuiltinFunction::IsSimple => {
-                path_argument(name, &resolved, span)?;
-                Type::Bool
-            }
-            BuiltinFunction::Labels | BuiltinFunction::PropertyNames => {
-                element_argument(name, &resolved, span, None)?;
-                Type::Array(Arc::new(Type::String))
-            }
-            BuiltinFunction::ElementId | BuiltinFunction::ElementDefinitionName => {
-                element_argument(name, &resolved, span, None)?;
-                Type::String
-            }
-            BuiltinFunction::SourceNodeId | BuiltinFunction::DestinationNodeId => {
-                element_argument(name, &resolved, span, Some(GraphElementKind::Edge))?;
-                Type::String
-            }
-            _ => unreachable!("the graph scalar function name was recognized"),
-        };
-        Ok(graph_scalar_call(function, resolved, result_type))
-    }
-
     /// `PROPERTY_EXISTS(element, property)`, whose second argument names a property the graph
     /// declares rather than an expression: BigQuery resolves the element, then reads the name
     /// as written, as a STRING literal.
-    fn resolve_property_exists(
+    pub(in crate::analyzer) fn resolve_property_exists(
         &mut self,
         args: crate::analyzer::expr::WrittenArguments<'_>,
         span: Span,
@@ -108,11 +97,16 @@ impl Analyzer<'_> {
             has_explicit_type: false,
             float_literal_id: crate::resolved::FloatLiteralId::default(),
         };
-        Ok(graph_scalar_call(
-            BuiltinFunction::PropertyExists,
-            vec![resolved_element, name_literal],
-            Type::Bool,
-        ))
+        Ok(r::Expr::FunctionCall {
+            hint_list: Vec::new(),
+            function: Function::Builtin(BuiltinFunction::PropertyExists),
+            written_alias: r::WrittenAlias::Canonical,
+            signature: r::CallSignature::each_argument_required(),
+            args: vec![resolved_element, name_literal],
+            ty: Type::Bool,
+            error_mode: r::ErrorMode::DefaultErrorMode,
+            collation_list: r::OperationCollation::new(),
+        })
     }
 }
 
@@ -136,65 +130,4 @@ fn not_a_property_identifier(span: Span) -> Error {
         Some(span),
         "Second argument of PROPERTY_EXISTS must be identifier of the property",
     )
-}
-
-fn graph_scalar_call(function: BuiltinFunction, args: Vec<r::Expr>, ty: Type) -> r::Expr {
-    r::Expr::FunctionCall {
-        hint_list: Vec::new(),
-        function: Function::Builtin(function),
-        written_alias: r::WrittenAlias::Canonical,
-        signature: r::CallSignature::each_argument_required(),
-        args,
-        ty,
-        error_mode: r::ErrorMode::DefaultErrorMode,
-        collation_list: r::OperationCollation::new(),
-    }
-}
-
-fn path_argument<'a>(
-    name: &str,
-    args: &'a [r::Expr],
-    span: Span,
-) -> Result<&'a Arc<GraphPathType>> {
-    let [path] = args else {
-        return Err(signature_error(name, args, span));
-    };
-    let Type::GraphPath(path_type) = path.ty() else {
-        return Err(signature_error(name, args, span));
-    };
-    Ok(path_type)
-}
-
-fn element_argument(
-    name: &str,
-    args: &[r::Expr],
-    span: Span,
-    required_kind: Option<GraphElementKind>,
-) -> Result<()> {
-    let [element] = args else {
-        return Err(signature_error(name, args, span));
-    };
-    let Type::GraphElement(element_type) = element.ty() else {
-        return Err(signature_error(name, args, span));
-    };
-    if required_kind.is_some_and(|kind| kind != element_type.element_kind()) {
-        return Err(signature_error(name, args, span));
-    }
-    Ok(())
-}
-
-fn signature_error(name: &str, args: &[r::Expr], span: Span) -> Error {
-    let message = functions::message::no_matching_call(
-        "function",
-        &name.to_ascii_uppercase(),
-        args,
-        " for argument types: ",
-        || {
-            args.iter()
-                .map(|arg| arg.ty().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        },
-    );
-    Error::no_matching_signature(Some(span), message)
 }
