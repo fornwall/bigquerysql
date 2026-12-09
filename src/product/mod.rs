@@ -25,7 +25,6 @@ pub(crate) mod temporary_table;
 pub(crate) mod time_travel;
 pub(crate) mod type_name;
 pub(crate) mod unicode;
-pub(crate) mod unimplemented_function;
 pub(crate) mod with_recursive;
 
 use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
@@ -49,6 +48,29 @@ pub fn reservable_keyword_names() -> &'static [&'static str] {
 /// The pieces between the dots of a resolved name path's identifiers.
 pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
     temporary_table::dotted_pieces(name_path.iter().map(String::as_str)).collect()
+}
+
+/// The error, without a position, for a call to a builtin function BigQuery names but has not
+/// implemented.
+pub(crate) fn unimplemented_function(
+    builtin: crate::function::BuiltinFunction,
+) -> Option<crate::error::Error> {
+    use crate::function::BuiltinFunction;
+    matches!(
+        builtin,
+        BuiltinFunction::TimestampFromUnixMicros
+            | BuiltinFunction::TimestampFromUnixMillis
+            | BuiltinFunction::TimestampFromUnixSeconds
+    )
+    .then(|| {
+        crate::error::Error::product_restriction(
+            None,
+            format!(
+                "Function {} is not yet implemented",
+                builtin.name().to_ascii_uppercase()
+            ),
+        )
+    })
 }
 
 pub(crate) fn syntax_error_hint(error: &crate::error::Error) -> &'static str {

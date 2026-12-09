@@ -575,7 +575,7 @@ impl Analyzer<'_> {
         }
         if let Some(refusal) = found
             .builtin
-            .and_then(crate::product::unimplemented_function::rejected_at_the_function_name)
+            .and_then(crate::product::unimplemented_function)
         {
             self.function_name_refusals.refuse(refusal)?;
         }
