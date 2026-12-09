@@ -4,10 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The crate is
 experimental: any release may change its API.
 
-## Unreleased
+## 0.2.0 - 2026-12-09
+
+This release reshapes the public API. Every changed item is listed below with
+its replacement.
 
 ### Added
 
+- `ZSTD_COMPRESS`, `ZSTD_DECOMPRESS_TO_BYTES` and `ZSTD_DECOMPRESS_TO_STRING`
+  resolve, with new `resolved::BuiltinFunction` variants.
+- The graph functions `SAME`, `ALL_DIFFERENT` and `PATH` resolve.
 - `Analysis::output_columns()` returns the result columns of a query, and
   `Analysis::table_scans()` the table scans of any statement, so the common
   questions need neither a match on the statement nor a tree walk.
@@ -21,6 +27,11 @@ experimental: any release may change its API.
 - `TableValuedFunction::uses_upper_case_sql_name` and
   `unsupported_call_reason` have defaults, `false` and `None`, so an
   implementation leaves them out.
+- `types::EnumType` and `types::ProtoType` expose `descriptor_name()`, and
+  `EnumType::find_number()`, `ProtoType::find_field()`,
+  `ProtoField::extension_name_path()` and `MeasureType::result_type()` are
+  public.
+- `service::message::OptionList` has an `ExternalTable` variant.
 
 ### Changed
 
@@ -101,14 +112,21 @@ experimental: any release may change its API.
   `prefetch::tables_looked_up_before_analysis`.
 - `service::alter_table_if_exists_refusal(statement)` is
   `service::alter_table_if_exists_error(statement, sql)`, and
-  `service::alter_view_clause_rejection(alter, sql)` is
+  `service::alter_view_clause_refusal(ParsedIn::new(alter, sql))` is
   `service::alter_view_action_error(statement, sql)`, which takes the whole
   statement. Both return the error positioned in `sql`.
-- In `service::resource`, `reserved_field_name_rejection` and
-  `reserved_column_name_rejection` are `reserved_field_name_error` and
-  `reserved_column_name_error`, and `QueryClusteringRejection` is
+- In `service::resource`, `reserved_field_name_refusal` and
+  `reserved_column_name_refusal` are `reserved_field_name_error` and
+  `reserved_column_name_error`, and `QueryClusteringRefusal` is
   `QueryClusteringError`. `dialect::is_report_format_refusal` is
   `dialect::is_report_format_error`.
+- In `service::script`, `refuse_mixed_using`, `refuse_repeated_into_targets`,
+  `refuse_repeated_assignment_targets` and `refuse_unsupplied_placeholders`
+  are `reject_mixed_using`, `reject_repeated_into_targets`,
+  `reject_repeated_assignment_targets` and `reject_unsupplied_placeholders`,
+  and `statement_kind_refused_by_dynamic_sql` is
+  `statement_kind_rejected_by_dynamic_sql`.
+- `encoding::range::ParseFailure::Refused` is `ParseFailure::Invalid`.
 - In `column_schema`, `ScalarType::to_frontend` and `ColumnType::to_frontend`
   are `to_type`, `ColumnType::from_frontend` is `from_type`, and
   `StoredTypeParameters::to_frontend` is `to_type_parameter_tree`.
@@ -147,15 +165,33 @@ experimental: any release may change its API.
   as `GROUPING`, not only for `CORR`, `COVAR_POP` and `COVAR_SAMP`. Replace
   `f.refuses_distinct_by_name()` with `!f.allows_distinct()` where `f` is one
   of the aggregates that take `DISTINCT` or one of those three.
-
-## 0.2.0 - 2026-12-09
+- A `SELECT` list with window functions and no aggregation is resolved twice,
+  as GoogleSQL resolves it, so the column ids in its resolved tree are
+  GoogleSQL's.
+- The messages of `ErrorKind::Unsupported` errors name the unsupported SQL
+  rather than GoogleSQL's internals.
 
 ### Fixed
 
 - More SQL that BigQuery rejects is rejected with BigQuery's error, among
-  others `OVER` on a differential privacy aggregate, an aggregate over a
-  `SELECT` alias that computes a window function, a temporary model's name,
-  and a `NULL` or quoted `group_selection_strategy`.
+  others:
+  - `OVER` on a differential privacy aggregate, and an aggregate over a
+    `SELECT` alias that computes a window function;
+  - a temporary model's name, and a `NULL` or quoted
+    `group_selection_strategy`;
+  - `rounding_mode` on a field that is neither `NUMERIC` nor `BIGNUMERIC`;
+  - a determinism specifier on a stored SQL function, and `IMMUTABLE`,
+    `STABLE` or `VOLATILE` on a stored JavaScript function;
+  - `MAP` and `FUNCTION` types in columns and routine signatures, which were
+    reported as `ErrorKind::Unsupported`.
+- `CREATE EXTERNAL TABLE` follows BigQuery's rules: it requires `uris`, and
+  `format` unless `object_metadata` is set; it checks format names and
+  collations, and which columns and column options an external table may have.
+- `JOIN` reports a duplicate table alias ahead of a missing join condition, as
+  BigQuery does.
+- A `WITH(...)` expression in parentheses parses wherever an expression may
+  stand, as in `1 + (WITH(x AS 1, x + 1))`.
+- A key written twice in one grouping set is grouped once.
 
 ## 0.1.0 - 2026-12-08
 
