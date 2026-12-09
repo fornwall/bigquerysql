@@ -72,7 +72,7 @@ fn configuration_bigquery_lacks(evaluation: &Evaluation) -> Option<String> {
         applicability::unpivot_correlation_wording_bigquery_keeps,
         applicability::materialized_view_base_table_bigquery_adds,
         applicability::ddl_pseudo_columns_in_a_ctas_bigquery_lacks,
-        applicability::measured_refusal,
+        applicability::measured_error,
     ];
     CHECKS.iter().find_map(|check| check(evaluation))
 }
@@ -143,11 +143,11 @@ const RECLASSIFICATIONS: &[(Reclassification, Reason)] = &[
         Reason::FeatureOffBigQueryHasIt,
     ),
     (
-        civiltime::recorded_missing_builtin_answered_with_its_date_part_refusal,
+        civiltime::recorded_missing_builtin_answered_with_its_date_part_error,
         Reason::FeatureOffBigQueryHasIt,
     ),
     (
-        civiltime::recorded_gate_error_answered_with_a_date_part_refusal,
+        civiltime::recorded_gate_error_answered_with_a_date_part_error,
         Reason::FeatureOffBigQueryHasIt,
     ),
     (
@@ -159,7 +159,7 @@ const RECLASSIFICATIONS: &[(Reclassification, Reason)] = &[
         Reason::FeatureOffBigQueryHasIt,
     ),
     (
-        applicability::recorded_module_context_refusal,
+        applicability::recorded_module_context_error,
         Reason::ConfigurationBigQueryLacks,
     ),
     (

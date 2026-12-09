@@ -8,18 +8,18 @@ use crate::harness::word::uses_word;
 use bigquerysql::dialect::ErrorExt as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RefusalPosition {
+enum ErrorPosition {
     Positioned,
     Unpositioned,
     At(&'static str),
 }
 
-impl RefusalPosition {
+impl ErrorPosition {
     fn admits(self, position: Option<&str>) -> bool {
         match self {
-            RefusalPosition::Positioned => position.is_some(),
-            RefusalPosition::Unpositioned => position.is_none(),
-            RefusalPosition::At(at) => position == Some(at),
+            ErrorPosition::Positioned => position.is_some(),
+            ErrorPosition::Unpositioned => position.is_none(),
+            ErrorPosition::At(at) => position == Some(at),
         }
     }
 }
@@ -50,7 +50,7 @@ pub fn product_mode_bigquery_lacks(case: &Case, evaluation: &Evaluation) -> Opti
     if let Some(literal) = an_integer_literal_only_internal_reads(case, evaluation) {
         return Some(format!(
             "`{literal}` is above INT64_MAX, so PRODUCT_INTERNAL reads it as UINT64 while \
-             PRODUCT_EXTERNAL, which has no UINT64, refuses it at the literal; real_bigquery on \
+             PRODUCT_EXTERNAL, which has no UINT64, refuses it at the literal; BigQuery on \
              2026-11-07: `SELECT 18446744073709551615` answers `Invalid integer literal: \
              18446744073709551615 at [1:8]`, `SELECT x = 10000000000000000000 FROM (SELECT \
              NUMERIC '1' AS x)` answers `Invalid integer literal: 10000000000000000000 at [1:12]` \
@@ -82,10 +82,10 @@ pub fn product_mode_bigquery_lacks(case: &Case, evaluation: &Evaluation) -> Opti
     None
 }
 
-/// Our refusal of a decimal or hex literal in (INT64_MAX, UINT64_MAX], when the recording does
-/// not refuse the statement earlier: an earlier recorded refusal is one bigquerysql missed.
-/// Both products fold a unary minus into the literal it negates, so a refusal of a negated
-/// literal is a port regression whatever the recording.
+/// Our error for a decimal or hex literal in (INT64_MAX, UINT64_MAX], when the recording does
+/// not refuse the statement earlier: an earlier recorded error is one bigquerysql missed.
+/// Both products fold a unary minus into the literal it negates, so an error for a negated
+/// literal is a bigquerysql regression whatever the recording.
 fn an_integer_literal_only_internal_reads(case: &Case, evaluation: &Evaluation) -> Option<String> {
     let (ours, position) = split_position(evaluation.actual.trim_end());
     let position = position?;
@@ -164,13 +164,13 @@ pub fn reserved_keyword_bigquery_lacks(case: &Case) -> Option<String> {
 /// The sentence bigquerysql answered with, `ERROR: ` stripped, and whether it
 /// carried a position. Which of the two a rule requires is the rule's whole
 /// claim about BigQuery, so it is stated rather than left to a bare `?`.
-fn our_refusal_with_position(evaluation: &Evaluation) -> Option<(&str, Option<&str>)> {
+fn our_error_with_position(evaluation: &Evaluation) -> Option<(&str, Option<&str>)> {
     let (sentence, position) = split_position(evaluation.actual.trim_end());
     Some((sentence.strip_prefix("ERROR: ")?, position))
 }
 
-fn our_refusal(evaluation: &Evaluation, want: RefusalPosition) -> Option<&str> {
-    let (ours, position) = our_refusal_with_position(evaluation)?;
+fn our_error(evaluation: &Evaluation, want: ErrorPosition) -> Option<&str> {
+    let (ours, position) = our_error_with_position(evaluation)?;
     want.admits(position).then_some(ours)
 }
 
@@ -264,35 +264,35 @@ fn sets_operate_on_private_data(recorded: &str) -> bool {
     false
 }
 
-/// A refusal BigQuery is measured to raise where upstream records something else.
+/// An error BigQuery is measured to raise where upstream records something else.
 /// Each pattern is our sentence after `ERROR: `, split at holes that match any text:
 /// one part is the whole sentence, `[opening, ""]` an opening, `["", ending]` an ending.
-struct MeasuredRefusal {
+struct MeasuredError {
     patterns: &'static [&'static [&'static str]],
-    position: RefusalPosition,
+    position: ErrorPosition,
     recorded: Recorded,
     evidence: &'static str,
 }
 
-const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
-    MeasuredRefusal {
+const MEASURED_ERRORS: &[MeasuredError] = &[
+    MeasuredError {
         patterns: &[&["CREATE APPROX VIEW is not supported"]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised before name resolution, so no configuration of upstream reaches the \
                    tree the recording holds",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["CREATE TEMP EXTERNAL TABLE is not supported"],
             &["CREATE TEMP PROCEDURE is not supported"],
         ],
-        position: RefusalPosition::Positioned,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised before name resolution, so no configuration of upstream reaches the \
                    tree the recording holds",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Unsupported target type INDEX in DROP statement"],
             &["Unsupported target type CONSTANT in DROP statement"],
@@ -302,34 +302,34 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             &["Unsupported target type LIVE TABLE in DROP statement"],
             &["Unsupported target type PROPERTY GRAPH TYPE in DROP statement"],
         ],
-        position: RefusalPosition::Positioned,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::TreeOrError,
         evidence: "measured as dry runs against bigquerytest-503519 on 2026-09-17, where \
                    upstream carries the target type and resolves the DropStmt the recording \
                    holds",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&[
             "ANY TYPE parameter can only be used with procedure having \
              OPTIONS(strict_mode=false): ",
             "",
         ]],
-        position: RefusalPosition::Positioned,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised for every non-scalar procedure parameter unless the statement writes \
                    OPTIONS(strict_mode=false), a rule upstream has at no configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["ANY TYPE arguments are not supported for aggregate functions"],
             &["User defined aggregate function does not support template argument"],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised for every templated argument on an aggregate declaration, \
                    a rule upstream has at no configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Unsupported having modifier in the aggregate function count."],
             &["Unsupported having modifier in the aggregate function $count_star."],
@@ -338,14 +338,14 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             &["Unsupported having modifier in the aggregate function string_agg."],
             &["WHERE clause not supported in ARRAY_AGG without IGNORE NULLS behavior"],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "measured by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24, with successful ANY_VALUE HAVING and ARRAY_AGG IGNORE NULLS \
                    WHERE controls; upstream resolves more modifier combinations than the \
                    service accepts",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Unsupported sampling method RESERVOIR for TABLESAMPLE."],
             &["Unsupported sampling method BERNOULLI for TABLESAMPLE."],
@@ -356,14 +356,14 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             &["WITH WEIGHT is unsupported with TABLESAMPLE."],
             &["TABLESAMPLE SYSTEM can only be applied directly to base tables."],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24, with a successful base-table SYSTEM PERCENT control; upstream \
                    resolves these sampling methods and clause combinations before the service \
                    refuses them",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &[
                 "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS \
@@ -372,14 +372,14 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             &["Only UNION ALL is supported for WITH RECURSIVE."],
             &["WITH is not allowed inside WITH RECURSIVE."],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24, with successful top-level recursion and main-query WITH \
                    controls; upstream resolves these nested WITH and recursive UNION DISTINCT \
                    shapes before the service refuses them",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Collation 'binary' in collate function is not supported."],
             &["Collation 'en-us' in collate function is not supported."],
@@ -388,34 +388,34 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             &["Collation 'und:cs' is unsupported."],
             &["Collation 'unicode:ci' is unsupported."],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 and \
                    smallquery-billing on 2026-10-24, with successful und:ci and empty-name \
                    controls; upstream resolves these collation names before the service \
                    refuses them",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["Parameterized types are not allowed in CAST expressions."]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24; upstream resolves these typed-operand CAST and SAFE_CAST forms, \
                    while untyped NULL and empty-array controls remain accepted by the service \
                    and our analyzer",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&[
             "Struct constructors are not supported within group by keys of type STRUCT.",
         ]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24; upstream resolves constructors in ordinary, ROLLUP, and \
                    multi-level grouping keys, while struct-column and scalar-column controls \
                    remain accepted by the service and our analyzer",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Language \"", "\" is unsupported"],
             &[
@@ -423,36 +423,36 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                 " is not supported",
             ],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery runs SQL and js routines only, a rule upstream has at no \
                    configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Only 'js' or 'python' is supported as the 'language' for CREATE [TEMP] FUNCTION."],
             &["CREATE TEMP FUNCTION with language \"python\" is not supported"],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised for a temporary function in any language but js, a rule upstream has \
                    at no configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["Illegal field name: field ", " has no name"]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised for an unnamed field of every stored schema, a rule upstream has at \
                    no configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["Field ", " has maximum length ", ""]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "raised for a column DEFAULT longer than its declared length, a rule \
                    upstream has at no configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &[
                 "Unsupported option for SELECT WITH DIFFERENTIAL_PRIVACY: ",
@@ -461,13 +461,13 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             &["Differential Privacy Epsilon option must be a FLOAT64 literal."],
             &["Differential Privacy Epsilon option must be non-null and > 0."],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "raised for this option over a view carrying a privacy policy, BigQuery's \
                    one way to give a table the privacy unit the sample catalog's \
                    anonymization tables carry; upstream has the rule at no configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Epsilon must be finite and positive, but is ", ""],
             &[
@@ -478,42 +478,42 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             &["Differential privacy option EPSILON must be set and non-NULL."],
             &["Differential privacy option DELTA must be set and non-NULL."],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "raised for a differential privacy clause's epsilon, delta or \
                    max_groups_contributed, or for an epsilon or delta left unset over data \
                    without a privacy policy, before the service builds the clause; upstream \
                    records the tree its resolver builds ahead of that check",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["", " with PUBLIC or PRIVATE modifiers is not supported"]],
-        position: RefusalPosition::Positioned,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::TreeOrError,
         evidence: "upstream's CONTEXT_DEFAULT branch, which the recording escaped by being \
                    taken under CONTEXT_MODULE, a statement context BigQuery does not have",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&[
             "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
              AGGREGATION_THRESHOLD but got: ",
             "",
         ]],
-        position: RefusalPosition::Positioned,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery has two SELECT WITH modes and names both in the sentence, so no \
                    configuration of upstream reaches the tree the recording holds",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["ALTER TABLE with constraint changes does not support IF EXISTS clause"],
             &["ALTER TABLE with schema changes does not support IF EXISTS clause"],
         ],
-        position: RefusalPosition::At("1:1"),
+        position: ErrorPosition::At("1:1"),
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery's ALTER TABLE IF EXISTS refusal at the statement, which upstream \
                    has no rule for at any configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["ALTER TABLE supports only one SET OPTIONS action"],
             &["ALTER VIEW supports only one SET OPTIONS action"],
@@ -527,28 +527,28 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             ],
             &["ALTER ", " does not support mixing ", " actions"],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery's post-resolver refusal of a second SET OPTIONS action on one \
                    object or of an action list mixing two action classes, which upstream \
                    resolves at every configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["object_type is required, but missing"],
             &["Invalid object type for ", ""],
         ],
-        position: RefusalPosition::Positioned,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery requires one of its five object types on GRANT and REVOKE, where \
                    upstream resolves the statement or refuses it for something else",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported."],
             &["INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported."],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::NoSetOperationOnPrivateData,
         evidence: "upstream resolves the operation. A set operation reading a privacy-policy \
                    view is refused first, ALL or DISTINCT, with or without SELECT WITH \
@@ -556,7 +556,7 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    one combining two SELECT WITH DIFFERENTIAL_PRIVACY results keeps this refusal \
                    (bigquerytest-503519, dry runs, 2026-11-08)",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &[
                 "Measure type rewriter expects argument to AGG function to be a direct column \
@@ -574,62 +574,62 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
             ],
             &["Measure type rewriter does not support scalar subqueries that emit measure columns"],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::Tree,
         evidence: "BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on \
                    bigquerytest-503519, 2026-11-07, refuse each shape with this sentence once \
                    the statement calls AGG; upstream records the tree from before its measure \
                    type rewriter, which raises the same refusal as a rewrite error",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["SIMPLE path mode not supported"]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "measured 2026-08-14 and pinned in graph/match.yml, where GoogleSQL resolves \
                    the mode like the other three",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Unsupported INSERT statement mode."],
             &["Unsupported INSERT statement."],
             &["Unsupported DELETE statement."],
             &["Unsupported UPDATE statement."],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery's post-resolver DML refusal, which upstream has no rule for at any \
                    configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["TRUNCATE TABLE with WHERE clause is not supported."]],
-        position: RefusalPosition::At("1:1"),
+        position: ErrorPosition::At("1:1"),
         recorded: Recorded::TreeOrError,
         evidence: "raised at the statement, where upstream resolves a TRUNCATE TABLE WHERE \
                    clause at every configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Enforcement of primary keys is not supported"],
             &["Enforcement of foreign keys is not supported yet"],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "upstream has no rule for key enforcement at any configuration",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Invalid cast from GEOGRAPHY to JSON"],
             &["Invalid cast from ARRAY<GEOGRAPHY> to JSON"],
             &["Invalid cast from STRUCT<geo GEOGRAPHY> to JSON"],
         ],
-        position: RefusalPosition::At("1:13"),
+        position: ErrorPosition::At("1:13"),
         recorded: Recorded::QueryStmt,
         evidence: "BigQuery dry runs of the three CAST expressions measured 2026-10-24 refuse \
                    GEOGRAPHY, ARRAY<GEOGRAPHY>, and STRUCT<geo GEOGRAPHY> as JSON with this \
                    exact diagnostic and position; pinned in \
                    functions/json/cast-geography-to-json.yml",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[
             &["Entries in the CLUSTER BY clause must be column names"],
             &["In the CLUSTER BY list, ", ""],
@@ -652,14 +652,14 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                 "",
             ],
         ],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::TreeOrError,
         evidence: "BigQuery's post-resolver CLUSTER BY and PARTITION BY validation, which \
                    upstream has no rule for at any configuration",
     },
-    MeasuredRefusal {
-        patterns: GRAPH_DDL_REFUSALS,
-        position: RefusalPosition::Positioned,
+    MeasuredError {
+        patterns: GRAPH_DDL_ERRORS,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::CreatePropertyGraphStmtOrErrorNoEarlier,
         evidence: "measured 2026-11-07 as dry runs against bigquerytest-503519 over \
                    sq_run_graph_20261107, a copy of the sample catalog's graph tables with their \
@@ -672,9 +672,9 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    and after any earlier element table's own errors, as we now do, so a recorded \
                    error ahead of ours is no evidence and the rule declines it",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["Dynamic label is not supported"]],
-        position: RefusalPosition::Positioned,
+        position: ErrorPosition::Positioned,
         recorded: Recorded::GraphWideDynamicLabelError,
         evidence: "measured 2026-11-07 as dry runs against bigquerytest-503519 over \
                    sq_run_graph_20261107: the create_property_graph.test statements upstream \
@@ -687,9 +687,9 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    supported at [1:100]`; BigQuery refuses the clause before any rule over the \
                    whole graph",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&["WITH RECURSIVE is not supported in pipe syntax."]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::QueryStmtOrErrorLike(&[
             &["Pipe WITH not supported"],
             &["RECURSIVE is not supported in the WITH clause"],
@@ -707,12 +707,12 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    its depth modifier, or the dependency cycle upstream finds in its entries is \
                    excused",
     },
-    MeasuredRefusal {
+    MeasuredError {
         patterns: &[&[
             "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS \
              SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.",
         ]],
-        position: RefusalPosition::Unpositioned,
+        position: ErrorPosition::Unpositioned,
         recorded: Recorded::ErrorLike(&[
             &[
                 "Table '",
@@ -746,31 +746,31 @@ const GRAPH_WIDE_DYNAMIC_LABEL_ERRORS: [&str; 4] = [
     "Cannot define more than one edge table when using dynamic labels",
 ];
 
-const GRAPH_DDL_REFUSALS: &[&[&str]] = &[
+const GRAPH_DDL_ERRORS: &[&[&str]] = &[
     &["Inlined edge definition is not supported"],
     &["Dynamic label is not supported"],
     &["Dynamic properties are not supported"],
 ];
 
 /// SampleAnnotation (testdata/sample_annotation.h) propagates annotations through resolved
-/// expressions and refuses none of these element-table clauses, so the measured refusal is
-/// reached under it as without it. Only a refusal the measured rule accepts is let through.
-pub fn graph_ddl_refusal_precedes_annotation_context(case: &Case, evaluation: &Evaluation) -> bool {
+/// expressions and refuses none of these element-table clauses, so the measured error is
+/// reached under it as without it. Only an error the measured rule accepts is let through.
+pub fn graph_ddl_error_precedes_annotation_context(case: &Case, evaluation: &Evaluation) -> bool {
     case.config.unreproducible_options.len() == 1
         && case
             .config
             .unreproducible_options
             .contains("enable_sample_annotation")
-        && our_refusal(evaluation, RefusalPosition::Positioned).is_some_and(|ours| {
-            GRAPH_DDL_REFUSALS
+        && our_error(evaluation, ErrorPosition::Positioned).is_some_and(|ours| {
+            GRAPH_DDL_ERRORS
                 .iter()
                 .any(|parts| matches_pattern(parts, ours))
         })
-        && measured_refusal(evaluation).is_some()
+        && measured_error(evaluation).is_some()
 }
 
 /// Pruning runs only after successful resolution (resolver_stmt.cc's
-/// FinishResolveStatement), so it cannot move a feature gate's refusal.
+/// FinishResolveStatement), so it cannot move a feature gate's error.
 pub fn feature_gate_precedes_pruning_context(case: &Case, evaluation: &Evaluation) -> bool {
     case.config.unreproducible_options.len() == 1
         && case
@@ -802,24 +802,24 @@ fn matches_pattern(parts: &[&str], sentence: &str) -> bool {
     })
 }
 
-pub fn measured_refusal(evaluation: &Evaluation) -> Option<String> {
-    let (ours, position) = our_refusal_with_position(evaluation)?;
-    let refusal = MEASURED_REFUSALS.iter().find(|refusal| {
-        refusal.position.admits(position)
-            && refusal.recorded.admits(&evaluation.expected, position)
-            && refusal
+pub fn measured_error(evaluation: &Evaluation) -> Option<String> {
+    let (ours, position) = our_error_with_position(evaluation)?;
+    let error = MEASURED_ERRORS.iter().find(|error| {
+        error.position.admits(position)
+            && error.recorded.admits(&evaluation.expected, position)
+            && error
                 .patterns
                 .iter()
                 .any(|parts| matches_pattern(parts, ours))
     })?;
     Some(format!(
         "we answered with the service's own refusal — {ours} — {}",
-        refusal.evidence
+        error.evidence
     ))
 }
 
 pub fn connection_name_bigquery_cannot_place(evaluation: &Evaluation) -> Option<String> {
-    let ours = our_refusal(evaluation, RefusalPosition::Unpositioned)?;
+    let ours = our_error(evaluation, ErrorPosition::Unpositioned)?;
     let name = ours
         .strip_prefix("connection name \"")?
         .strip_suffix("\" cannot be resolved: cannot determine project name or location.")?;
@@ -876,7 +876,7 @@ pub fn unpivot_correlation_wording_bigquery_keeps(evaluation: &Evaluation) -> Op
         })
 }
 
-const MEASURE_OUTPUT_REFUSAL: &str = "ERROR: Returning expressions of type MEASURE is not allowed";
+const MEASURE_OUTPUT_ERROR: &str = "ERROR: Returning expressions of type MEASURE is not allowed";
 
 const UPSTREAM_AGG_HINT: &str = ". Use AGG to aggregate MEASURE types.";
 
@@ -884,7 +884,7 @@ pub fn measure_output_hint_bigquery_omits(case: &Case, evaluation: &Evaluation) 
     let position = evaluation
         .actual
         .trim_end()
-        .strip_prefix(MEASURE_OUTPUT_REFUSAL)?;
+        .strip_prefix(MEASURE_OUTPUT_ERROR)?;
     let creates_a_temporary_table_function = bigquerysql::parse(&case.sql).is_ok_and(|parsed| {
         matches!(
             &parsed.kind,
@@ -895,7 +895,7 @@ pub fn measure_output_hint_bigquery_omits(case: &Case, evaluation: &Evaluation) 
     (!creates_a_temporary_table_function
         && position.starts_with(" [at ")
         && evaluation.expected.trim_end()
-            == format!("{MEASURE_OUTPUT_REFUSAL}{UPSTREAM_AGG_HINT}{position}"))
+            == format!("{MEASURE_OUTPUT_ERROR}{UPSTREAM_AGG_HINT}{position}"))
     .then(|| {
         "BigQuery dry runs on bigquerytest-503519, 2026-11-07, of a query, CREATE VIEW, CREATE \
          TABLE AS SELECT, CREATE TABLE FUNCTION, CREATE FUNCTION and CREATE AGGREGATE FUNCTION \
@@ -911,7 +911,7 @@ const MATERIALIZED_VIEW_BIGQUERY_ADDS: &str =
 
 pub fn materialized_view_base_table_bigquery_adds(evaluation: &Evaluation) -> Option<String> {
     // A `[parse_multiple]` case records one section per statement, so the
-    // refusal can sit behind the trees of the statements before it.
+    // error can sit behind the trees of the statements before it.
     evaluation
         .actual
         .trim_end()
@@ -965,36 +965,36 @@ enum SentenceShape {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ModuleOnlyRefusal {
+struct ModuleOnlyError {
     pub shape: SentenceShape,
     pub sentence: &'static str,
     pub upstream: &'static str,
 }
 
-const REFUSALS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE: &[ModuleOnlyRefusal] = &[
-    ModuleOnlyRefusal {
+const ERRORS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE: &[ModuleOnlyError] = &[
+    ModuleOnlyError {
         shape: SentenceShape::Prefix,
         sentence: "Statement not supported inside modules: ",
         upstream: "resolver_stmt.cc:414-434",
     },
-    ModuleOnlyRefusal {
+    ModuleOnlyError {
         shape: SentenceShape::Prefix,
         sentence: "Modules do not support CREATE OR REPLACE for ",
         upstream: "resolver_stmt.cc:1367-1372",
     },
-    ModuleOnlyRefusal {
+    ModuleOnlyError {
         shape: SentenceShape::Prefix,
         sentence: "Modules do not support IF NOT EXISTS for ",
         upstream: "resolver_stmt.cc:1375-1379",
     },
-    ModuleOnlyRefusal {
+    ModuleOnlyError {
         shape: SentenceShape::Suffix,
         sentence: " requires the PUBLIC or PRIVATE modifier when used inside a module",
         upstream: "resolver_stmt.cc:1386-1394",
     },
 ];
 
-pub fn recorded_module_context_refusal(case: &Case, evaluation: &Evaluation) -> Option<String> {
+pub fn recorded_module_context_error(case: &Case, evaluation: &Evaluation) -> Option<String> {
     if !case.config.statement_context_is_module
         || evaluation.actual != crate::analyzer::outcome::RESOLVED_SUCCESSFULLY
     {
@@ -1002,23 +1002,22 @@ pub fn recorded_module_context_refusal(case: &Case, evaluation: &Evaluation) -> 
     }
     let (recorded, _) = split_position(&evaluation.expected);
     let recorded = recorded.strip_prefix("ERROR: ")?;
-    let refusal =
-        REFUSALS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE
-            .iter()
-            .find(|refusal| match refusal.shape {
-                SentenceShape::Prefix => recorded.starts_with(refusal.sentence),
-                SentenceShape::Suffix => recorded.ends_with(refusal.sentence),
-            })?;
+    let error = ERRORS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE
+        .iter()
+        .find(|error| match error.shape {
+            SentenceShape::Prefix => recorded.starts_with(error.sentence),
+            SentenceShape::Suffix => recorded.ends_with(error.sentence),
+        })?;
     Some(format!(
         "the recording was taken under CONTEXT_MODULE and holds a refusal upstream guards on \
          exactly that context ({}), so the service — which has only CONTEXT_DEFAULT — never \
          answers this case with an error at all, and what bigquerysql gave is that acceptance",
-        refusal.upstream,
+        error.upstream,
     ))
 }
 
 pub fn generic_object_type_bigquery_lacks(evaluation: &Evaluation) -> Option<String> {
-    let ours = our_refusal(evaluation, RefusalPosition::Positioned)?;
+    let ours = our_error(evaluation, ErrorPosition::Positioned)?;
     let (written, noun, bigquerys_set) = match ours.strip_suffix(" is not a supported object type")
     {
         Some(name) => (
@@ -1054,8 +1053,8 @@ pub fn vector_configuration_bigquery_lacks(case: &Case, evaluation: &Evaluation)
         return None;
     }
     let (sentence, position) = split_position(&evaluation.actual);
-    let refusal = sentence.strip_prefix("ERROR: ")?;
-    (position.is_some() && feature.info().is_analyzer_gate_error(refusal))
+    let error = sentence.strip_prefix("ERROR: ")?;
+    (position.is_some() && feature.info().is_analyzer_gate_error(error))
         .then(|| feature.info().note.to_string())
 }
 
@@ -1070,7 +1069,7 @@ pub fn gate_error_for_a_feature_bigquery_lacks(
         let info = f.info();
         info.analyzer_gate_errors
             .iter()
-            .any(|gate| is_the_gate_refusal(gate, ours, position.is_some()))
+            .any(|gate| is_the_gate_error(gate, ours, position.is_some()))
             || info
                 .gate_errors
                 .iter()
@@ -1091,8 +1090,8 @@ const NOT_FOUND_HEADS: [&str; 3] = [
 
 /// A not-found gate sentence names what the statement wrote, in the spelling it wrote, so the
 /// name compares without regard to case while a `; Did you mean …?` tail compares exactly. Such
-/// a refusal is always positioned on the name, and an unpositioned one is something else.
-fn is_the_gate_refusal(gate: &str, ours: &str, positioned: bool) -> bool {
+/// an error is always positioned on the name, and an unpositioned one is something else.
+fn is_the_gate_error(gate: &str, ours: &str, positioned: bool) -> bool {
     match NOT_FOUND_HEADS
         .iter()
         .find_map(|head| Some((not_found_name_and_tail(gate, head)?, head)))
@@ -1143,7 +1142,7 @@ pub fn missing_name_of_a_feature_bigquery_has(
     ))
 }
 
-/// The feature among `features` whose BigQuery setting leaves out the name our refusal names.
+/// The feature among `features` whose BigQuery setting leaves out the name our error names.
 /// BigQuery refuses such a name before the call's own arguments resolve, so a recording that
 /// refuses the statement earlier than we do points at a check bigquerysql missed, as does a
 /// statement BigQuery refuses before resolving its query.
@@ -1163,7 +1162,7 @@ fn feature_leaving_out_the_name_we_refuse(
         f.info()
             .names_bigquery_lacks
             .iter()
-            .any(|name| is_the_gate_refusal(name, ours, position.is_some()))
+            .any(|name| is_the_gate_error(name, ours, position.is_some()))
     })
 }
 
@@ -1223,7 +1222,7 @@ pub fn recorded_error_of_a_feature_bigquery_lacks(
 
 const OPERATOR_SIGNATURE_MISMATCH: &str = "No matching signature for operator ";
 
-/// The case turned on LATERAL_COLUMN_REFERENCES, which BigQuery lacks, and our refusal sits on
+/// The case turned on LATERAL_COLUMN_REFERENCES, which BigQuery lacks, and our error sits on
 /// a lateral reference: a name in a SELECT's select list or WHERE clause, possibly inside a
 /// subquery there, that another item of that select list outputs and that no FROM item of that
 /// SELECT or of a subquery between provides. The feature resolves such a reference to the
@@ -1235,7 +1234,7 @@ pub fn lateral_reference_bigquery_lacks(case: &Case, evaluation: &Evaluation) ->
     if feature.enabled() || !case.config.features.contains(&feature) {
         return None;
     }
-    let (ours, position) = our_refusal_with_position(evaluation)?;
+    let (ours, position) = our_error_with_position(evaluation)?;
     let (line, column) = line_and_column(position)?;
     let offset = bigquerysql::Position { line, column }.byte_offset(&case.sql)?;
     let statement = bigquerysql::parse(&case.sql).ok()?;
@@ -1474,7 +1473,7 @@ fn query_output_names<'a>(
 const STATEMENT_NOT_SUPPORTED: &str = "Statement not supported: ";
 
 pub fn statement_kind_bigquery_does_not_analyze(evaluation: &Evaluation) -> Option<String> {
-    let ours = our_refusal(evaluation, RefusalPosition::Positioned)?;
+    let ours = our_error(evaluation, ErrorPosition::Positioned)?;
     let kind = ours.strip_prefix(STATEMENT_NOT_SUPPORTED)?;
     (!bigquerysql::dialect::analyzes_statement_kind(kind)).then(|| {
         format!(
@@ -1489,8 +1488,8 @@ pub fn aggregate_shape_bigquery_refuses(evaluation: &Evaluation) -> Option<Strin
     if evaluation.expected.starts_with("ERROR: ") {
         return None;
     }
-    let ours = our_refusal(evaluation, RefusalPosition::Unpositioned)?;
-    let supported_refusal = if ours == "WHERE clause is not supported inside Window function call" {
+    let ours = our_error(evaluation, ErrorPosition::Unpositioned)?;
+    let supported_error = if ours == "WHERE clause is not supported inside Window function call" {
         true
     } else {
         let rest = ours.strip_prefix("Function ")?;
@@ -1504,7 +1503,7 @@ pub fn aggregate_shape_bigquery_refuses(evaluation: &Evaluation) -> Option<Strin
             |function| function.kind() == bigquerysql::resolved::FunctionKind::Aggregate,
         )
     };
-    supported_refusal.then(|| {
+    supported_error.then(|| {
         format!(
             "we answered with the service's own aggregate-shape refusal — {ours} — measured \
              by dry runs and execution against bigquerytest-503519 on 2026-10-24 and pinned \
@@ -1518,7 +1517,7 @@ pub fn multilevel_rewrite_bigquery_refuses(evaluation: &Evaluation) -> Option<St
     if evaluation.expected.starts_with("ERROR: ") {
         return None;
     }
-    let ours = our_refusal(evaluation, RefusalPosition::Unpositioned)?;
+    let ours = our_error(evaluation, ErrorPosition::Unpositioned)?;
     let measured = match ours {
         "Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior"
         | "Multi-level aggregation not supported in STRING_AGG with ORDER BY"
@@ -1656,7 +1655,7 @@ pub fn plain_create_index_bigquery_refuses(case: &Case, evaluation: &Evaluation)
     })
 }
 
-pub fn plain_index_refusal_precedes_duplicate_option_context(
+pub fn plain_index_error_precedes_duplicate_option_context(
     case: &Case,
     evaluation: &Evaluation,
 ) -> bool {
@@ -1801,7 +1800,7 @@ pub fn quantified_comparison_bigquery_refuses(
     })
 }
 
-fn like_subquery_refusal_matches(
+fn like_subquery_error_matches(
     case: &Case,
     evaluation: &Evaluation,
     quantifier: bigquerysql::ast::AnySomeAll,
@@ -1842,7 +1841,7 @@ pub fn like_subquery_bigquery_refuses(case: &Case, evaluation: &Evaluation) -> O
     else {
         return None;
     };
-    like_subquery_refusal_matches(case, evaluation, *quantifier, query).then(|| {
+    like_subquery_error_matches(case, evaluation, *quantifier, query).then(|| {
         "we answered with the service's LIKE subquery refusal for a single outer expression \
          in a bare SELECT, with its exact quantifier and subquery position; parse probes \
          and exact corpus dry runs against bigquerytest-503519 on 2026-10-24 establish \
@@ -1992,7 +1991,7 @@ pub fn like_fixture_subquery_bigquery_refuses(
     };
     (matches!(left.unparenthesized(), Expr::StringLiteral { .. })
         && is_measured_like_fixture_query(query, *quantifier)
-        && like_subquery_refusal_matches(case, evaluation, *quantifier, query))
+        && like_subquery_error_matches(case, evaluation, *quantifier, query))
     .then(|| {
         "we answered with the service's exact LIKE subquery refusal for a measured known-fixture \
          query shape; exact corpus dry runs with a run-owned default dataset against \
@@ -2005,9 +2004,9 @@ pub fn like_fixture_subquery_bigquery_refuses(
     })
 }
 
-pub fn like_fixture_refusal_precedes_pruning_context(case: &Case, evaluation: &Evaluation) -> bool {
+pub fn like_fixture_error_precedes_pruning_context(case: &Case, evaluation: &Evaluation) -> bool {
     // Pruning runs only after successful resolution (resolver_stmt.cc's
-    // FinishResolveStatement); it cannot affect these measured early refusals.
+    // FinishResolveStatement); it cannot affect these measured early errors.
     case.config.unreproducible_options.len() == 1
         && case
             .config
@@ -2075,7 +2074,7 @@ pub fn procedure_option_bigquery_refuses(case: &Case, evaluation: &Evaluation) -
     if !declares_a_procedure {
         return None;
     }
-    let ours = our_refusal(evaluation, RefusalPosition::Positioned)?;
+    let ours = our_error(evaluation, ErrorPosition::Positioned)?;
     (ours.starts_with("Unknown option: ") || ours == "Parameters are not supported").then(|| {
         format!(
             "we answered with the service's own refusal of a procedure option — {ours} — \
@@ -2354,16 +2353,16 @@ fn evaluation_of(expected: &Expected, actual: &str) -> Evaluation {
     }
 }
 
-/// Our answers each measured refusal is pinned by, written out rather than derived from
+/// Our answers each measured error is pinned by, written out rather than derived from
 /// `MEASURED_REFUSALS` so that a row cannot widen without a probe going red: `+` fires and
 /// `-` does not, over a recorded `QueryStmt` tree (`T`), a `CreatePropertyGraphStmt` tree
 /// (`G`), another tree (`C`), a recorded error at 1:8 (`E`) or at 5:21 (`L`), upstream's
-/// graph-wide dynamic-label refusal at 2:14 (`D`), the pipe WITH gate (`W`), an inner
+/// graph-wide dynamic-label error at 2:14 (`D`), the pipe WITH gate (`W`), an inner
 /// recursive reference (`R`), a tree with a set operation beneath a privacy aggregation
 /// (`P`), one with privacy aggregations beneath a set operation (`S`) or one with neither
 /// beneath the other (`A`).
 #[cfg(test)]
-const MEASURED_REFUSAL_PROBES: &[&str] = &[
+const MEASURED_ERROR_PROBES: &[&str] = &[
     "+E ERROR: CREATE APPROX VIEW is not supported",
     "-T ERROR: CREATE APPROX VIEW is not supported [at 1:1]",
     "-T ERROR: CREATE APPROX VIEW is not supported here",
@@ -2570,7 +2569,7 @@ const MEASURED_REFUSAL_PROBES: &[&str] = &[
 ];
 
 #[test]
-fn each_measured_refusal_fires_on_its_probes_and_on_none_of_their_near_misses() {
+fn each_measured_error_fires_on_its_probes_and_on_none_of_their_near_misses() {
     let recording = |code: char| match code {
         'T' => Expected::Tree("QueryStmt\n+-query=".to_string()),
         'C' => Expected::Tree("CreateTableStmt\n+-name_path=t".to_string()),
@@ -2610,28 +2609,28 @@ fn each_measured_refusal_fires_on_its_probes_and_on_none_of_their_near_misses() 
         other => panic!("no recording is coded {other:?}"),
     };
     let mut fired = Vec::new();
-    for probe in MEASURED_REFUSAL_PROBES {
+    for probe in MEASURED_ERROR_PROBES {
         let (code, ours) = probe.split_at(3);
         let mut code = code.chars();
         let (Some(sign), Some(recorded)) = (code.next(), code.next()) else {
             panic!("{probe}");
         };
         let evaluation = evaluation_of(&recording(recorded), ours);
-        let answered = measured_refusal(&evaluation)
+        let answered = measured_error(&evaluation)
             .or_else(|| connection_name_bigquery_cannot_place(&evaluation));
         assert_eq!(answered.is_some(), sign == '+', "{probe}");
         if sign == '+' {
             fired.push(
-                our_refusal_with_position(&evaluation)
+                our_error_with_position(&evaluation)
                     .expect("an error")
                     .0
                     .to_owned(),
             );
         }
     }
-    for refusal in MEASURED_REFUSALS {
-        assert!(!refusal.evidence.is_empty());
-        for parts in refusal.patterns {
+    for error in MEASURED_ERRORS {
+        assert!(!error.evidence.is_empty());
+        for parts in error.patterns {
             assert!(
                 fired.iter().any(|ours| matches_pattern(parts, ours)),
                 "{parts:?} has no probe it fires on",
@@ -2767,17 +2766,17 @@ fn an_anon_aggregate_is_missing_unless_bigquery_refuses_its_model_first() {
             "CREATE MODEL m OPTIONS(model_type='linear_reg') AS\nSELECT anon_count(*) AS \
              label\nFROM KeyValue"
         ),
-        "real_bigquery on 2026-11-07: `CREATE MODEL sq_scratch.fr2_never_model \
+        "BigQuery on 2026-11-07: `CREATE MODEL sq_scratch.fr2_never_model \
          OPTIONS(model_type='linear_reg') AS SELECT anon_count(*) AS label FROM (SELECT 1 AS x)` \
          answers `Function not found: anon_count at [1:84]`",
     );
     assert!(
         !fires("CREATE MODEL m AS\nSELECT anon_count(*) AS anon_count\nFROM KeyValue"),
-        "real_bigquery on 2026-11-07: `CREATE MODEL sq_scratch.fr2_never_model AS SELECT nosuch \
+        "BigQuery on 2026-11-07: `CREATE MODEL sq_scratch.fr2_never_model AS SELECT nosuch \
          FROM (SELECT 1 AS x)` answers the unpositioned `training options cannot be empty` \
          before the query resolves",
     );
-    for (sql, real_bigquery) in [
+    for (sql, bigquery) in [
         (
             "CREATE MODEL m OPTIONS() AS\nSELECT anon_count(*) AS label\nFROM KeyValue",
             "`training options cannot be empty`",
@@ -2795,8 +2794,8 @@ fn an_anon_aggregate_is_missing_unless_bigquery_refuses_its_model_first() {
     ] {
         assert!(
             !fires(sql),
-            "real_bigquery on 2026-11-08 answers the analogue over sq_scratch with \
-             {real_bigquery} before the query resolves: {sql}",
+            "BigQuery on 2026-11-08 answers the analogue over sq_scratch with \
+             {bigquery} before the query resolves: {sql}",
         );
     }
 }
@@ -2833,7 +2832,7 @@ fn a_name_a_disable_feature_removes_is_missing_where_the_case_left_it_off() {
 }
 
 #[test]
-fn absent_vector_type_and_builtins_require_their_feature_and_exact_refusal() {
+fn absent_vector_type_and_builtins_require_their_feature_and_exact_error() {
     let recorded = Expected::Tree("QueryStmt\n".to_owned());
     let mut case = case_for(
         "SELECT ENCODE_VECTOR([1.0, 2.0])",
@@ -3078,21 +3077,21 @@ fn an_integer_literal_a_unary_minus_negates_is_never_excused() {
             "SELECT - /* c */ 9223372036854775808",
             "ERROR: Invalid integer literal: 9223372036854775808 [at 1:18]",
         ),
-        "real_bigquery on 2026-11-08: `SELECT - 9223372036854775808` is accepted",
+        "BigQuery on 2026-11-08: `SELECT - 9223372036854775808` is accepted",
     );
     assert!(
         !fires(
             "SELECT -0x8000000000000000",
             "ERROR: Invalid hex integer literal: 0x8000000000000000 [at 1:9]",
         ),
-        "real_bigquery on 2026-11-08: `SELECT -0x8000000000000000` is accepted",
+        "BigQuery on 2026-11-08: `SELECT -0x8000000000000000` is accepted",
     );
     assert!(
         fires(
             "SELECT -(9223372036854775808)",
             "ERROR: Invalid integer literal: 9223372036854775808 [at 1:10]",
         ),
-        "real_bigquery on 2026-11-08: `SELECT -(9223372036854775808)` answers `Invalid integer \
+        "BigQuery on 2026-11-08: `SELECT -(9223372036854775808)` answers `Invalid integer \
          literal: 9223372036854775808 at [1:10]`",
     );
     assert!(fires(
@@ -3104,7 +3103,7 @@ fn an_integer_literal_a_unary_minus_negates_is_never_excused() {
             "SELECT 1, -1, 0xFFFFFFFFFFFFFFFF",
             "ERROR: Invalid hex integer literal: 0xFFFFFFFFFFFFFFFF [at 1:15]",
         ),
-        "real_bigquery on 2026-11-08: `SELECT 0xFFFFFFFFFFFFFFFF` answers `Invalid hex integer \
+        "BigQuery on 2026-11-08: `SELECT 0xFFFFFFFFFFFFFFFF` answers `Invalid hex integer \
          literal: 0xFFFFFFFFFFFFFFFF at [1:8]`",
     );
     assert!(!fires(
@@ -3353,12 +3352,12 @@ fn a_module_case(recorded: &str) -> Case {
 }
 
 #[test]
-fn the_module_refusal_rule_needs_the_context_the_recording_and_our_acceptance() {
+fn the_module_error_rule_needs_the_context_the_recording_and_our_acceptance() {
     let fires = |recorded: &str, module: bool, actual: &str| {
         let mut case = a_module_case(recorded);
         case.config.statement_context_is_module = module;
         let expected = case.expected.clone().expect("a recorded error");
-        recorded_module_context_refusal(&case, &evaluation_of(&expected, actual)).is_some()
+        recorded_module_context_error(&case, &evaluation_of(&expected, actual)).is_some()
     };
     let resolved = crate::analyzer::outcome::RESOLVED_SUCCESSFULLY;
 
@@ -3400,18 +3399,18 @@ fn the_module_refusal_rule_needs_the_context_the_recording_and_our_acceptance() 
 }
 
 #[test]
-fn every_listed_module_refusal_excuses_a_case() {
+fn every_listed_module_error_excuses_a_case() {
     let catalog = crate::reference::catalog::sample_catalog();
     let cases = crate::analyzer::corpus::read(&crate::analyzer::testdata_dir());
     let mut unused: Vec<&str> = Vec::new();
-    for refusal in REFUSALS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE {
+    for error in ERRORS_UPSTREAM_RAISES_ONLY_INSIDE_A_MODULE {
         let reached = cases.iter().any(|case| {
             let evaluation = crate::analyzer::outcome::evaluate(case, &catalog, None);
-            recorded_module_context_refusal(case, &evaluation)
-                .is_some_and(|why| why.contains(refusal.upstream))
+            recorded_module_context_error(case, &evaluation)
+                .is_some_and(|why| why.contains(error.upstream))
         });
         if !reached {
-            unused.push(refusal.sentence);
+            unused.push(error.sentence);
         }
     }
     assert!(
@@ -3526,7 +3525,7 @@ fn the_report_format_rule_reads_our_positioned_answer_and_a_recording_of_the_sam
 }
 
 #[test]
-fn the_differential_privacy_function_rule_reads_our_positioned_lookup_refusal() {
+fn the_differential_privacy_function_rule_reads_our_positioned_lookup_error() {
     let tree = Expected::Tree("QueryStmt".to_string());
     let fires = |actual: &str| {
         differential_privacy_function_bigquery_lacks(&evaluation_of(&tree, actual)).is_some()
@@ -3623,7 +3622,7 @@ fn the_grantee_shape_witness_needs_the_same_grantees_and_the_same_rest() {
 }
 
 #[test]
-fn measured_aggregate_shape_refusals_replace_upstream_success_trees() {
+fn measured_aggregate_shape_errors_replace_upstream_success_trees() {
     let catalog = bigquerysql::SimpleCatalog::new();
     let recorded = Expected::Tree("QueryStmt".to_string());
     for (sql, measured) in [
@@ -3670,7 +3669,7 @@ fn measured_aggregate_shape_refusals_replace_upstream_success_trees() {
 }
 
 #[test]
-fn aggregate_shape_overrides_require_complete_unpositioned_builtin_refusals() {
+fn aggregate_shape_overrides_require_complete_unpositioned_builtin_errors() {
     let recorded = Expected::Tree("QueryStmt".to_string());
     let fires = |actual: &str| {
         aggregate_shape_bigquery_refuses(&evaluation_of(&recorded, actual)).is_some()
@@ -3705,7 +3704,7 @@ fn aggregate_shape_overrides_require_complete_unpositioned_builtin_refusals() {
 }
 
 #[test]
-fn measured_multilevel_rewrite_refusals_replace_upstream_success_trees() {
+fn measured_multilevel_rewrite_errors_replace_upstream_success_trees() {
     let catalog = bigquerysql::SimpleCatalog::new();
     let recorded = Expected::Tree("QueryStmt".to_string());
     for (sql, measured) in [
@@ -3788,7 +3787,7 @@ fn multilevel_rewrite_overrides_refuse_unmeasured_sentences_and_recorded_errors(
 }
 
 #[test]
-fn measured_braced_constructor_refusals_match_the_constructor_position() {
+fn measured_braced_constructor_errors_match_the_constructor_position() {
     let catalog = bigquerysql::SimpleCatalog::new();
     let recorded = Expected::Tree("QueryStmt".to_string());
     for (sql, position) in [
@@ -3870,7 +3869,7 @@ fn braced_constructor_overrides_exclude_different_service_errors_and_recorded_fa
 }
 
 #[test]
-fn measured_map_expression_type_refusals_match_the_first_resolved_map_type() {
+fn measured_map_expression_type_errors_match_the_first_resolved_map_type() {
     let catalog = bigquerysql::SimpleCatalog::new();
     let recorded = Expected::Tree("QueryStmt".to_string());
     for (sql, position) in [
@@ -3969,7 +3968,7 @@ fn map_type_overrides_require_expression_context_exact_position_and_recorded_suc
 }
 
 #[test]
-fn measured_plain_create_index_refusals_precede_catalog_and_clause_errors() {
+fn measured_plain_create_index_errors_precede_catalog_and_clause_errors() {
     let catalog = bigquerysql::SimpleCatalog::new();
     let recorded = Expected::Tree("CreateIndexStmt".to_string());
     for (prefix, suffix) in [
@@ -4063,7 +4062,7 @@ fn plain_create_index_overrides_exclude_other_index_forms_and_unmatched_diagnost
 }
 
 #[test]
-fn measured_plain_index_refusals_replace_later_recorded_errors_but_preserve_syntax_errors() {
+fn measured_plain_index_errors_replace_later_recorded_errors_but_preserve_syntax_errors() {
     let catalog = bigquerysql::SimpleCatalog::new();
     for (sql, message, position) in [
         (
@@ -4131,7 +4130,7 @@ fn measured_plain_index_refusals_replace_later_recorded_errors_but_preserve_synt
 }
 
 #[test]
-fn measured_quantified_comparison_refusals_are_analysis_errors_for_each_operator_and_quantifier() {
+fn measured_quantified_comparison_errors_are_analysis_errors_for_each_operator_and_quantifier() {
     let catalog = bigquerysql::SimpleCatalog::new();
     let recorded = Expected::Tree("QueryStmt".to_string());
     for operator in ["=", "!=", "<>", "<", "<=", ">", ">="] {
@@ -4264,7 +4263,7 @@ fn quantified_comparison_overrides_match_the_outer_operator_and_exact_quantifier
 }
 
 #[test]
-fn quantified_comparison_overrides_reject_fabricated_refusals_in_other_resolution_contexts() {
+fn quantified_comparison_overrides_reject_fabricated_errors_in_other_resolution_contexts() {
     let recorded = Expected::Tree("QueryStmt".to_string());
     let accepted: Vec<_> = [
         (
@@ -4310,7 +4309,7 @@ fn quantified_comparison_overrides_reject_fabricated_refusals_in_other_resolutio
 }
 
 #[test]
-fn measured_like_subquery_refusals_are_analysis_errors_for_every_quantifier_and_negation() {
+fn measured_like_subquery_errors_are_analysis_errors_for_every_quantifier_and_negation() {
     let catalog = bigquerysql::SimpleCatalog::new();
     let recorded = Expected::Tree("QueryStmt".to_string());
     for quantifier in ["ANY", "SOME", "ALL"] {
@@ -4448,7 +4447,7 @@ fn like_subquery_overrides_require_the_exact_sentence_quantifier_and_subquery_po
 }
 
 #[test]
-fn like_subquery_overrides_reject_fabricated_inner_later_and_catalog_dependent_refusals() {
+fn like_subquery_overrides_reject_fabricated_inner_later_and_catalog_dependent_errors() {
     let recorded = Expected::Tree("QueryStmt".to_string());
     for (sql, column) in [
         ("SELECT unknown_function('a' LIKE ANY (SELECT 'a'))", 39),
@@ -4508,7 +4507,7 @@ fn like_subquery_overrides_reject_fabricated_inner_later_and_catalog_dependent_r
 }
 
 #[test]
-fn measured_like_fixture_refusals_precede_column_checks_without_claiming_complete_schemas() {
+fn measured_like_fixture_errors_precede_column_checks_without_claiming_complete_schemas() {
     use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::Collation};
 
     let catalog = SimpleCatalog::new()
@@ -4755,7 +4754,7 @@ fn case_with_only(features: &[LanguageFeature], expected: Expected) -> Case {
 #[test]
 fn recorded_gate_sentences_never_excuse_inputs_bigquery_refuses_for_another_reason() {
     let catalog = crate::reference::catalog::sample_catalog();
-    for (sql, recorded, real_bigquery) in [
+    for (sql, recorded, bigquery) in [
         (
             "select cast(123 as time)\n",
             "ERROR: Type not found: time [at 1:20]",
@@ -4815,8 +4814,8 @@ fn recorded_gate_sentences_never_excuse_inputs_bigquery_refuses_for_another_reas
         };
         let evaluation = crate::analyzer::outcome::evaluate(&case, &catalog, None);
         assert_eq!(
-            evaluation.actual, real_bigquery,
-            "{sql}: the corpus records a feature-off gate sentence here, but real_bigquery \
+            evaluation.actual, bigquery,
+            "{sql}: the corpus records a feature-off gate sentence here, but BigQuery \
              refuses the input for another reason; our refusal is what keeps the gate rule \
              from substituting an acceptance",
         );

@@ -2569,7 +2569,7 @@ macro_rules! catalog_value_table {
         "a catalog value table (`set_is_value_table(true)`) of a value type BigQuery lacks, or \
          with metadata still to transcribe; `SimpleTable::value_table` models the value table \
          itself, as `sample_value_tables` does for its STRUCT, INT32, INT64 and ARRAY siblings. \
-         real_bigquery stores no value *table* (CREATE TABLE, VIEW and MATERIALIZED VIEW AS \
+         BigQuery stores no value *table* (CREATE TABLE, VIEW and MATERIALIZED VIEW AS \
          SELECT AS [VALUE|STRUCT] are refused), but a query reads one exactly as it reads these \
          fixtures through a WITH table, whose unaliased name is its range variable: \
          `WITH Int32ValueTable AS (SELECT AS VALUE 1) SELECT Int32ValueTable FROM \

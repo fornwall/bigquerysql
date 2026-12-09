@@ -234,7 +234,7 @@ fn refusal(status_code: &str, status_name: &str) -> String {
 }
 
 #[test]
-fn a_refusal_the_grpc_status_calls_something_other_than_invalid_argument_says_so() {
+fn an_error_the_grpc_status_calls_something_other_than_invalid_argument_says_so() {
     let mut client = Client::spawn_command(stub_that_answers(&refusal(
         "12",
         r#""statusName":"UNIMPLEMENTED","#,
@@ -274,7 +274,7 @@ fn a_refusal_the_grpc_status_calls_something_other_than_invalid_argument_says_so
 
 #[test]
 #[should_panic(expected = "with no `statusName`")]
-fn a_refusal_whose_status_has_no_name_is_refused_rather_than_read_as_invalid_argument() {
+fn an_error_whose_status_has_no_name_is_refused_rather_than_read_as_invalid_argument() {
     let mut client = Client::spawn_command(stub_that_answers(&refusal("12", "")));
     client.parse(
         "CLONE DATA INTO a FROM b",

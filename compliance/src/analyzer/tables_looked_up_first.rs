@@ -7,7 +7,7 @@ use bigquerysql::ast::Identifier;
 /// Why BigQuery cannot pose a case that reads a fixture table BigQuery cannot have, where it looks
 /// the statement's tables up before analyzing it. On bigquerytest-503519 (2026-11-08), `SELECT WITH
 /// ANONYMIZATION x FROM sq_scratch.no_such_table_zz_review` answers `Not found: Table ...`, while
-/// the same query over a missing table-valued function answers the SELECT WITH mode refusal;
+/// the same query over a missing table-valued function answers the SELECT WITH mode error;
 /// smallquery's spectest query/missing-tables-before-analysis.yml pins both. A missing table as a
 /// table-valued function's TABLE argument (HOP and TUMBLE included, and under a missing function),
 /// a TABLE statement, or in a hint, a SELECT WITH OPTIONS subquery, a FOR SYSTEM_TIME read, a LIKE

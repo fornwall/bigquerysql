@@ -1,4 +1,4 @@
-//! Option refusals real_bigquery raises before it reads the rest of a statement, where
+//! Option errors BigQuery raises before it reads the rest of a statement, where
 //! upstream resolves any option name and records the tree or a later error.
 
 use std::collections::HashSet;
@@ -17,7 +17,7 @@ const MISSING_EXPORT_URI: &str = "ERROR: Option 'uri' is missing or empty.";
 
 const EMPTY_TRAINING_OPTIONS: &str = "ERROR: training options cannot be empty";
 
-/// Recorded errors real_bigquery was measured to raise only after the statement's first
+/// Recorded errors BigQuery was measured to raise only after the statement's first
 /// option name, each written as an opening and an ending of the sentence.
 const RECORDED_ERRORS_AFTER_THE_FIRST_OPTION_NAME: &[(&str, &str)] = &[
     ("ERROR: CREATE TABLE has columns with duplicate name ", ""),
@@ -41,7 +41,7 @@ enum Target {
     Object,
 }
 
-/// The statement's object path and kind, for the statement shapes real_bigquery was
+/// The statement's object path and kind, for the statement shapes BigQuery was
 /// measured to check option names on before any other clause but its catalog lookups.
 /// Temporary objects, `WITH CONNECTION`, replicas, clones, copies, and ALTER action lists
 /// that do more than set options stay out: each answers something else first or went
@@ -91,8 +91,8 @@ fn measured_target(statement: &Statement) -> Option<(&PathExpression, Target)> {
 
 /// Whether some BigQuery catalog can hold an object at `path`: a schema is
 /// `[project.]dataset` and anything else `[[project.]dataset.]name`, its project well
-/// formed. real_bigquery answers a longer path or a malformed project with a catalog or
-/// project-ID refusal before it reads an option.
+/// formed. BigQuery answers a longer path or a malformed project with a catalog or
+/// project-ID error before it reads an option.
 fn a_catalog_bigquery_can_hold(path: &PathExpression, target: Target) -> bool {
     let segments: Vec<&str> = path
         .names
@@ -136,7 +136,7 @@ fn recording_admits_an_unknown_option(recorded: &str, name: &str) -> bool {
         })
 }
 
-/// We refused the statement's first option name as real_bigquery does, measured on a
+/// We refused the statement's first option name as BigQuery does, measured on a
 /// fixture-qualified form of each shape `measured_target` admits, while upstream resolves
 /// any option name and records a tree carrying the option or a measured later error.
 pub(super) fn unknown_option_bigquery_raises_first(
@@ -160,7 +160,7 @@ pub(super) fn unknown_option_bigquery_raises_first(
     }
     Some(format!(
         "we answered with the service's own refusal of the statement's first option name — \
-         Unknown option: {name} — real_bigquery checks option names before it resolves a \
+         Unknown option: {name} — BigQuery checks option names before it resolves a \
          query body, column type or option value, measured by dry runs of fixture-qualified \
          forms against bigquerytest-503519 on 2026-11-08 (its own catalog lookups of the \
          target's project and dataset come first, which this harness's sample catalog does \
@@ -168,7 +168,7 @@ pub(super) fn unknown_option_bigquery_raises_first(
     ))
 }
 
-/// We refused an EXPORT DATA that writes no `uri` option as real_bigquery does before it
+/// We refused an EXPORT DATA that writes no `uri` option as BigQuery does before it
 /// reads any other option or the query, while upstream resolves the statement.
 pub(super) fn missing_export_uri_bigquery_raises_first(
     case: &Case,
@@ -188,7 +188,7 @@ pub(super) fn missing_export_uri_bigquery_raises_first(
         .any(|entry| entry.name.as_str().eq_ignore_ascii_case("uri"));
     (export.with_connection.is_none() && !writes_a_uri).then(|| {
         "we answered with the service's own refusal — Option 'uri' is missing or empty. — \
-         which real_bigquery raises for an EXPORT DATA without WITH CONNECTION before it reads \
+         which BigQuery raises for an EXPORT DATA without WITH CONNECTION before it reads \
          any other option or the query, missing tables, columns, functions and types included, \
          measured by dry runs against bigquerytest-503519 on 2026-11-08; upstream requires no \
          option at any configuration"
@@ -196,9 +196,9 @@ pub(super) fn missing_export_uri_bigquery_raises_first(
     })
 }
 
-/// We refused a CREATE MODEL that writes no option as real_bigquery does after it looks up
+/// We refused a CREATE MODEL that writes no option as BigQuery does after it looks up
 /// the model's dataset and the tables its queries read and before anything else, while
-/// upstream requires no option. A temporary model stays out: real_bigquery answers a lone
+/// upstream requires no option. A temporary model stays out: BigQuery answers a lone
 /// one with `Use of CREATE TEMPORARY MODEL requires a script or session`, a rule bigquerysql
 /// does not model; so does a name no catalog can hold (`Invalid dataset ID ...`) and a body
 /// reading a property graph, whose lookup comes first and whose found case went unmeasured.
@@ -232,7 +232,7 @@ pub(super) fn missing_training_options_bigquery_raises_first(
         && a_catalog_bigquery_can_hold(&create.name, Target::Object))
     .then(|| {
         "we answered with the service's own refusal — training options cannot be empty — \
-         which real_bigquery raises for a CREATE MODEL without OPTIONS or with an empty list \
+         which BigQuery raises for a CREATE MODEL without OPTIONS or with an empty list \
          ahead of INPUT/OUTPUT, TRANSFORM, WITH CONNECTION, REMOTE and aliased-query clause \
          refusals and of the query's own names, measured by dry runs against \
          bigquerytest-503519 on 2026-11-07 and 2026-11-08; upstream requires no option at any \
@@ -241,7 +241,7 @@ pub(super) fn missing_training_options_bigquery_raises_first(
     })
 }
 
-/// real_bigquery refuses a TRANSFORM list calling an aggregate or analytic function
+/// BigQuery refuses a TRANSFORM list calling an aggregate or analytic function
 /// (`Functions 'SUM' are not supported in TRANSFORM clause`) or repeating an output name
 /// (`Duplicate column names in the TRANSFORM clause are not supported. Found duplicate: A`)
 /// ahead of the training options, measured 2026-11-08; any call stays out, scalar ones
@@ -274,7 +274,7 @@ fn transform_calls_a_function_or_repeats_a_name(create: &CreateModelStatement) -
     calls_a_function || repeats_a_name
 }
 
-/// real_bigquery refuses a repeated alias in an aliased query list before anything else,
+/// BigQuery refuses a repeated alias in an aliased query list before anything else,
 /// `Duplicate alias d for aliased query list at [1:50]`, measured 2026-11-08.
 fn repeats_an_aliased_query_name(create: &CreateModelStatement) -> bool {
     let mut aliases = HashSet::new();
@@ -285,7 +285,7 @@ fn repeats_an_aliased_query_name(create: &CreateModelStatement) -> bool {
         .any(|aliased| !aliases.insert(aliased.name.as_str().to_ascii_lowercase()))
 }
 
-/// A duplicate-option gate recorded on a statement whose first option name real_bigquery
+/// A duplicate-option gate recorded on a statement whose first option name BigQuery
 /// refuses cannot change the service's answer, which names that option before any
 /// repetition: `alter table sq_scratch.sweep set options (x = NULL, x = 2)` answers
 /// `Unknown option: x`.
@@ -325,8 +325,8 @@ mod tests {
     const SET_X: &str = "AlterTableSetOptionsStmt\n+-name_path=a.T\n+-option_list=\n  \
                          +-x := Literal(type=INT64, value=5)\n";
 
-    /// Our refusal of option `name` at its first spelling `name =` in a one-line `sql`.
-    fn refusal_at(sql: &str, name: &str) -> String {
+    /// Our error for option `name` at its first spelling `name =` in a one-line `sql`.
+    fn error_at(sql: &str, name: &str) -> String {
         let column = sql
             .find(&format!("{name} ="))
             .expect("the option is written")
@@ -354,7 +354,7 @@ mod tests {
             "create schema `proj-1`.s options (x = 5)",
         ] {
             assert!(
-                unknown_option_fires(sql, SET_X, &refusal_at(sql, "x")),
+                unknown_option_fires(sql, SET_X, &error_at(sql, "x")),
                 "{sql}"
             );
         }
@@ -364,13 +364,13 @@ mod tests {
     fn a_later_option_a_shape_bigquery_answers_first_or_a_foreign_recording_is_not_excused() {
         let fires = |sql: &str, ours: &str| unknown_option_fires(sql, SET_X, ours);
         let sql = "alter table a.T set options (x = 5)";
-        let ours = refusal_at(sql, "x");
+        let ours = error_at(sql, "x");
         assert!(fires(sql, &ours));
         assert!(!fires(sql, "ERROR: Unknown option: x"));
         assert!(!fires(sql, &ours.replace(":30]", ":31]")));
         assert!(!fires(sql, &ours.replace("option: x", "option: y")));
         let sql = "alter table a.T set options (description = 'd', x = 5)";
-        assert!(!fires(sql, &refusal_at(sql, "x")));
+        assert!(!fires(sql, &error_at(sql, "x")));
         for sql in [
             "alter table a.b.c.T set options (x = 5)",
             "alter table myProject.b.T set options (x = 5)",
@@ -391,14 +391,14 @@ mod tests {
             "@{h=1} create view v options (x = 5) as select 1 a",
         ] {
             assert!(bigquerysql::parse(sql).is_ok(), "{sql}");
-            assert!(!fires(sql, &refusal_at(sql, "x")), "{sql}");
+            assert!(!fires(sql, &error_at(sql, "x")), "{sql}");
         }
     }
 
     #[test]
     fn only_a_recording_that_resolves_the_option_or_a_measured_later_error_is_excused() {
         let sql = "create view v options (x = 5) as select 1 a";
-        let ours = &refusal_at(sql, "x");
+        let ours = &error_at(sql, "x");
         assert!(unknown_option_fires(sql, SET_X, ours));
         assert!(!unknown_option_fires(
             sql,

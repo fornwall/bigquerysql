@@ -23,7 +23,7 @@ pub(super) fn recorded_missing_builtin_with_disabled_feature(
     ))
 }
 
-pub(super) fn recorded_missing_builtin_answered_with_its_date_part_refusal(
+pub(super) fn recorded_missing_builtin_answered_with_its_date_part_error(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -33,13 +33,13 @@ pub(super) fn recorded_missing_builtin_answered_with_its_date_part_refusal(
         return None;
     }
     let (name, feature, written_part) = recorded_missing_builtin_call(case, evaluation)?;
-    let refusal = date_part_refusal(ours.strip_prefix("ERROR: ")?)?;
+    let error = date_part_error(ours.strip_prefix("ERROR: ")?)?;
     let refuses_the_written_part = matches!(
-        refusal,
-        DatePartRefusal::Part { function, part, .. }
+        error,
+        DatePartError::Part { function, part, .. }
             if function == name.to_ascii_uppercase() && Some(part) == written_part.as_deref()
     );
-    (refuses_the_written_part && refusal.is_measured()).then(|| {
+    (refuses_the_written_part && error.is_measured()).then(|| {
         format!(
             "the case left FEATURE_{} off, which removes the builtin {name} from upstream's \
              catalog, but BigQuery registers it and refuses the date part written at this call \
@@ -52,7 +52,7 @@ pub(super) fn recorded_missing_builtin_answered_with_its_date_part_refusal(
     })
 }
 
-pub(super) fn recorded_gate_error_answered_with_a_date_part_refusal(
+pub(super) fn recorded_gate_error_answered_with_a_date_part_error(
     case: &Case,
     evaluation: &Evaluation,
 ) -> Option<String> {
@@ -68,7 +68,7 @@ pub(super) fn recorded_gate_error_answered_with_a_date_part_refusal(
         })?;
     let ours_at = line_and_column(ours_position)?;
     let gate_at = line_and_column(recorded_position)?;
-    let refusal = date_part_refusal(ours.strip_prefix("ERROR: ")?)?;
+    let error = date_part_error(ours.strip_prefix("ERROR: ")?)?;
     let statement = bigquerysql::parse(&case.sql).ok()?;
     let at = |offset: usize| {
         let position = bigquerysql::Position::in_source(&case.sql, offset);
@@ -91,8 +91,8 @@ pub(super) fn recorded_gate_error_answered_with_a_date_part_refusal(
                 ) => {
                     let function = format!("EXTRACT from {}", ty.to_ascii_uppercase());
                     Some(match time_zone {
-                        Some(_) => ExpectedRefusal::TimeZone { function },
-                        None => ExpectedRefusal::Part {
+                        Some(_) => ExpectedDatePartError::TimeZone { function },
+                        None => ExpectedDatePartError::Part {
                             function,
                             part: written_date_part(part)?,
                         },
@@ -106,14 +106,14 @@ pub(super) fn recorded_gate_error_answered_with_a_date_part_refusal(
                         ..
                     },
                     None,
-                ) => Some(ExpectedRefusal::Part {
+                ) => Some(ExpectedDatePartError::Part {
                     function: single_name(name)?,
                     part: written_date_part(args.last()?)?,
                 }),
                 _ => None,
             },
         )?;
-    (expected.is(&refusal) && refusal.is_measured()).then(|| {
+    (expected.is(&error) && error.is_measured()).then(|| {
         format!(
             "the case left FEATURE_{} off, which BigQuery has on, so the recorded gate error is \
              never the service's; it refuses the date part written at the call that contains \
@@ -128,7 +128,7 @@ pub(super) fn recorded_gate_error_answered_with_a_date_part_refusal(
     })
 }
 
-const MEASURED_DATE_PART_REFUSALS: &[(&str, Option<&str>, &[&str])] = &[
+const MEASURED_DATE_PART_ERRORS: &[(&str, Option<&str>, &[&str])] = &[
     ("TIME_ADD", None, TIME_ARITHMETIC_PARTS),
     ("TIME_SUB", None, TIME_ARITHMETIC_PARTS),
     (
@@ -248,10 +248,10 @@ const DATETIME_ARITHMETIC_PARTS: &[&str] = &[
     "TIME",
 ];
 
-const MEASURED_TIME_ZONE_REFUSALS: [&str; 2] = ["EXTRACT from TIME", "EXTRACT from DATETIME"];
+const MEASURED_TIME_ZONE_ERRORS: [&str; 2] = ["EXTRACT from TIME", "EXTRACT from DATETIME"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DatePartRefusal<'a> {
+enum DatePartError<'a> {
     Part {
         function: &'a str,
         part: &'a str,
@@ -262,56 +262,56 @@ enum DatePartRefusal<'a> {
     },
 }
 
-impl DatePartRefusal<'_> {
+impl DatePartError<'_> {
     fn is_measured(self) -> bool {
         match self {
-            DatePartRefusal::Part {
+            DatePartError::Part {
                 function,
                 part,
                 operand,
-            } => MEASURED_DATE_PART_REFUSALS
+            } => MEASURED_DATE_PART_ERRORS
                 .iter()
-                .any(|(refusing, named, parts)| {
-                    *refusing == function && *named == operand && parts.contains(&part)
+                .any(|(function_named, named, parts)| {
+                    *function_named == function && *named == operand && parts.contains(&part)
                 }),
-            DatePartRefusal::TimeZone { function } => {
-                MEASURED_TIME_ZONE_REFUSALS.contains(&function)
-            }
+            DatePartError::TimeZone { function } => MEASURED_TIME_ZONE_ERRORS.contains(&function),
         }
     }
 }
 
-enum ExpectedRefusal {
+enum ExpectedDatePartError {
     Part { function: String, part: String },
     TimeZone { function: String },
 }
 
-impl ExpectedRefusal {
-    fn is(&self, refusal: &DatePartRefusal<'_>) -> bool {
-        match (self, refusal) {
+impl ExpectedDatePartError {
+    fn is(&self, error: &DatePartError<'_>) -> bool {
+        match (self, error) {
             (
-                ExpectedRefusal::Part { function, part },
-                DatePartRefusal::Part {
-                    function: refusing,
-                    part: refused,
+                ExpectedDatePartError::Part { function, part },
+                DatePartError::Part {
+                    function: function_named,
+                    part: unsupported,
                     ..
                 },
-            ) => function == refusing && part == refused,
+            ) => function == function_named && part == unsupported,
             (
-                ExpectedRefusal::TimeZone { function },
-                DatePartRefusal::TimeZone { function: refusing },
-            ) => function == refusing,
+                ExpectedDatePartError::TimeZone { function },
+                DatePartError::TimeZone {
+                    function: function_named,
+                },
+            ) => function == function_named,
             _ => false,
         }
     }
 }
 
-fn date_part_refusal(sentence: &str) -> Option<DatePartRefusal<'_>> {
-    let (function, refused) = sentence.split_once(" does not support ")?;
-    if refused == "AT TIME ZONE" {
-        return Some(DatePartRefusal::TimeZone { function });
+fn date_part_error(sentence: &str) -> Option<DatePartError<'_>> {
+    let (function, unsupported) = sentence.split_once(" does not support ")?;
+    if unsupported == "AT TIME ZONE" {
+        return Some(DatePartError::TimeZone { function });
     }
-    let (part, tail) = refused.strip_prefix("the ")?.split_once(" date part")?;
+    let (part, tail) = unsupported.strip_prefix("the ")?.split_once(" date part")?;
     let operand = match tail {
         "" => None,
         tail => Some(
@@ -319,7 +319,7 @@ fn date_part_refusal(sentence: &str) -> Option<DatePartRefusal<'_>> {
                 .strip_suffix(" type")?,
         ),
     };
-    Some(DatePartRefusal::Part {
+    Some(DatePartError::Part {
         function,
         part,
         operand,
@@ -628,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_builtin_answered_with_its_measured_date_part_refusal_is_overridden() {
+    fn a_missing_builtin_answered_with_its_measured_date_part_error_is_overridden() {
         for (sql, recorded, actual) in [
             (
                 "SELECT TIME_ADD(CURRENT_TIME(), INTERVAL 1 YEAR)",
@@ -645,7 +645,7 @@ mod tests {
             let mut case = case(sql);
             let evaluation = evaluation(recorded, actual);
             assert!(
-                recorded_missing_builtin_answered_with_its_date_part_refusal(&case, &evaluation)
+                recorded_missing_builtin_answered_with_its_date_part_error(&case, &evaluation)
                     .is_some(),
                 "{sql}",
             );
@@ -655,7 +655,7 @@ mod tests {
             );
             case.config.features.insert(LanguageFeature::CivilTime);
             assert!(
-                recorded_missing_builtin_answered_with_its_date_part_refusal(&case, &evaluation)
+                recorded_missing_builtin_answered_with_its_date_part_error(&case, &evaluation)
                     .is_none(),
                 "an enabled registration stays compared: {sql}",
             );
@@ -663,7 +663,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_builtin_override_needs_the_calls_own_date_part_refusal_at_the_call() {
+    fn a_missing_builtin_override_needs_the_calls_own_date_part_error_at_the_call() {
         let year = "SELECT TIME_ADD(CURRENT_TIME(), INTERVAL 1 YEAR)";
         let time_add = "ERROR: Function not found: time_add; Did you mean date_add? [at 1:8]";
         let time_diff = "ERROR: Function not found: time_diff; Did you mean date_diff? [at 1:8]";
@@ -723,7 +723,7 @@ mod tests {
             ),
         ] {
             assert!(
-                recorded_missing_builtin_answered_with_its_date_part_refusal(
+                recorded_missing_builtin_answered_with_its_date_part_error(
                     &case(sql),
                     &evaluation(recorded, actual),
                 )
@@ -732,7 +732,7 @@ mod tests {
             );
         }
         assert!(
-            recorded_missing_builtin_answered_with_its_date_part_refusal(
+            recorded_missing_builtin_answered_with_its_date_part_error(
                 &case("SELECT TIME_DIFF(CURRENT_TIME, TIME '12:34:56', YEAR)"),
                 &evaluation(
                     time_diff,
@@ -746,7 +746,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_civil_type_or_weekday_gate_answered_with_the_calls_refusal_is_overridden() {
+    fn a_recorded_civil_type_or_weekday_gate_answered_with_the_calls_error_is_overridden() {
         for (sql, recorded, actual, features) in [
             (
                 "select extract(YEAR from time '12:34:56')",
@@ -770,7 +770,7 @@ mod tests {
             let mut case = case(sql);
             case.config.features.extend(features);
             assert!(
-                recorded_gate_error_answered_with_a_date_part_refusal(
+                recorded_gate_error_answered_with_a_date_part_error(
                     &case,
                     &evaluation(recorded, actual),
                 )
@@ -781,7 +781,7 @@ mod tests {
                 .features
                 .extend([LanguageFeature::CivilTime, LanguageFeature::WeekWithWeekday]);
             assert!(
-                recorded_gate_error_answered_with_a_date_part_refusal(
+                recorded_gate_error_answered_with_a_date_part_error(
                     &case,
                     &evaluation(recorded, actual),
                 )
@@ -792,7 +792,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_gate_override_needs_a_matching_refusal_before_the_gate() {
+    fn a_recorded_gate_override_needs_a_matching_error_before_the_gate() {
         let sql = "select extract(YEAR from time '12:34:56')";
         for (recorded, actual) in [
             (
@@ -829,7 +829,7 @@ mod tests {
             ),
         ] {
             assert!(
-                recorded_gate_error_answered_with_a_date_part_refusal(
+                recorded_gate_error_answered_with_a_date_part_error(
                     &case(sql),
                     &evaluation(recorded, actual),
                 )
@@ -871,7 +871,7 @@ mod tests {
             ),
         ] {
             assert!(
-                recorded_gate_error_answered_with_a_date_part_refusal(
+                recorded_gate_error_answered_with_a_date_part_error(
                     &case(sql),
                     &evaluation(recorded, actual),
                 )
@@ -880,7 +880,7 @@ mod tests {
             );
         }
         assert!(
-            recorded_gate_error_answered_with_a_date_part_refusal(
+            recorded_gate_error_answered_with_a_date_part_error(
                 &case(two_calls),
                 &evaluation(
                     "ERROR: Type not found: TIME [at 1:26]",

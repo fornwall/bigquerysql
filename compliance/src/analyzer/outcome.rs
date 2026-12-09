@@ -1,7 +1,7 @@
 use crate::analyzer::applicability::{
-    feature_gate_precedes_pruning_context, graph_ddl_refusal_precedes_annotation_context,
-    like_fixture_refusal_precedes_pruning_context,
-    plain_index_refusal_precedes_duplicate_option_context,
+    feature_gate_precedes_pruning_context, graph_ddl_error_precedes_annotation_context,
+    like_fixture_error_precedes_pruning_context,
+    plain_index_error_precedes_duplicate_option_context,
 };
 use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
 use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax_evidence};
@@ -584,13 +584,13 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, override_line: Option<&str>)
             .unreproducible_options
             .iter()
             .find(|option| can_explain(option, &evaluation))
-        && !plain_index_refusal_precedes_duplicate_option_context(case, &evaluation)
-        && !like_fixture_refusal_precedes_pruning_context(case, &evaluation)
-        && !options_context::statement_kind_refusal_precedes_duplicate_option_context(
+        && !plain_index_error_precedes_duplicate_option_context(case, &evaluation)
+        && !like_fixture_error_precedes_pruning_context(case, &evaluation)
+        && !options_context::statement_kind_error_precedes_duplicate_option_context(
             case,
             &evaluation,
         )
-        && !graph_ddl_refusal_precedes_annotation_context(case, &evaluation)
+        && !graph_ddl_error_precedes_annotation_context(case, &evaluation)
         && !feature_gate_precedes_pruning_context(case, &evaluation)
         && !option_names::unknown_option_precedes_duplicate_option_context(case, &evaluation)
     {
@@ -610,7 +610,7 @@ const TREE_DIFFERENCES: &[Reason] = &[Reason::WrongTree, Reason::SharedColumnIdS
 /// `DebugStringConfig`'s two only change how run_analyzer_test.cc renders a resolved tree.
 /// parse_location_record_type also adds resolved_node.cc's `parse_location` field, and the
 /// locations it records can move an error: an option's location exists only under it
-/// (resolver.cc:1033), and the MATCH_RECOGNIZE option refusal (resolver_query.cc:13551-13553)
+/// (resolver.cc:1033), and the MATCH_RECOGNIZE option error (resolver_query.cc:13551-13553)
 /// and a subscript's call error (resolver_expr.cc:8164-8169) are placed by it. No resolver read
 /// of it decides a verdict or a message.
 const BOUNDED_OPTIONS: &[(&str, &[Reason])] = &[
@@ -1626,7 +1626,7 @@ fn an_unreproducible_option_excuses_a_difference_and_not_a_match() {
 }
 
 #[test]
-fn a_measured_plain_index_refusal_is_compared_before_duplicate_option_context() {
+fn a_measured_plain_index_error_is_compared_before_duplicate_option_context() {
     let catalog = crate::reference::catalog::sample_catalog();
     let mut case = a_syntax_error_case(
         "create index i1 on KeyValue(Value) options (x=1, x=2);\n",
@@ -1646,7 +1646,7 @@ fn a_measured_plain_index_refusal_is_compared_before_duplicate_option_context() 
 }
 
 /// An unmodelled context, a foreign catalog and a database preparation each still answer
-/// for `case` ahead of any measured-refusal exception.
+/// for `case` ahead of any measured-error exception.
 #[cfg(test)]
 fn assert_other_contexts_still_outrank(case: &Case, catalog: &dyn Catalog) {
     let mut other_context = case.clone();
@@ -1672,7 +1672,7 @@ fn assert_other_contexts_still_outrank(case: &Case, catalog: &dyn Catalog) {
 }
 
 #[test]
-fn the_plain_index_context_exception_requires_its_exact_refusal_and_only_duplicate_options() {
+fn the_plain_index_context_exception_requires_its_exact_error_and_only_duplicate_options() {
     let catalog = crate::reference::catalog::sample_catalog();
     let case_for = |sql: &str| {
         let mut case =
@@ -1693,7 +1693,7 @@ fn the_plain_index_context_exception_requires_its_exact_refusal_and_only_duplica
     ] {
         let mut evaluation = evaluate_against_recording(&case, &catalog, None);
         evaluation.actual = perturbed;
-        assert!(!plain_index_refusal_precedes_duplicate_option_context(
+        assert!(!plain_index_error_precedes_duplicate_option_context(
             &case,
             &evaluation,
         ));
@@ -1723,7 +1723,7 @@ fn the_plain_index_context_exception_requires_its_exact_refusal_and_only_duplica
             "{sql}: {}",
             evaluation.actual,
         );
-        assert!(!plain_index_refusal_precedes_duplicate_option_context(
+        assert!(!plain_index_error_precedes_duplicate_option_context(
             &case,
             &evaluation,
         ));
@@ -1732,7 +1732,7 @@ fn the_plain_index_context_exception_requires_its_exact_refusal_and_only_duplica
 }
 
 #[test]
-fn a_measured_like_fixture_refusal_is_compared_before_unused_column_pruning_context() {
+fn a_measured_like_fixture_error_is_compared_before_unused_column_pruning_context() {
     let catalog = crate::reference::catalog::sample_catalog();
     let mut case = a_syntax_error_case(
         "SELECT 'abc' LIKE ANY (FROM query_table |> DROP id, query_embedding, embedding, float_embedding)",
@@ -1753,7 +1753,7 @@ fn a_measured_like_fixture_refusal_is_compared_before_unused_column_pruning_cont
 }
 
 #[test]
-fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_refusal() {
+fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_error() {
     let catalog = crate::reference::catalog::sample_catalog();
     let case_for = |sql: &str| {
         let mut case = a_syntax_error_case(sql, "ERROR: Later subquery error [at 1:30]");
@@ -1766,7 +1766,7 @@ fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_ref
     let sql = "SELECT 'abc' LIKE ANY (FROM query_table |> DROP id, query_embedding, embedding, float_embedding)";
     let case = case_for(sql);
     let evaluation = evaluate_against_recording(&case, &catalog, None);
-    assert!(like_fixture_refusal_precedes_pruning_context(
+    assert!(like_fixture_error_precedes_pruning_context(
         &case,
         &evaluation
     ));
@@ -1781,7 +1781,7 @@ fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_ref
             reason: evaluation.reason,
             expected: evaluation.expected.clone(),
         };
-        assert!(!like_fixture_refusal_precedes_pruning_context(
+        assert!(!like_fixture_error_precedes_pruning_context(
             &case, &perturbed
         ));
     }
@@ -1811,7 +1811,7 @@ fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_ref
             "{sql}: {}",
             evaluation.actual
         );
-        assert!(!like_fixture_refusal_precedes_pruning_context(
+        assert!(!like_fixture_error_precedes_pruning_context(
             &case,
             &evaluation
         ));
@@ -2018,7 +2018,7 @@ fn the_pseudo_column_rule_reads_the_directive_and_only_the_directive() {
 }
 
 #[test]
-fn a_measured_graph_ddl_refusal_is_compared_before_the_sample_annotation_context() {
+fn a_measured_graph_ddl_error_is_compared_before_the_sample_annotation_context() {
     let catalog = crate::reference::catalog::sample_catalog();
     let case_for = |sql: &str, options: &[&'static str]| {
         let mut case = a_syntax_error_case(sql, "ERROR: unused [at 1:1]");
@@ -2084,7 +2084,7 @@ fn a_measured_graph_ddl_refusal_is_compared_before_the_sample_annotation_context
 }
 
 #[test]
-fn a_feature_gate_refusal_is_compared_before_unused_column_pruning_context() {
+fn a_feature_gate_error_is_compared_before_unused_column_pruning_context() {
     use crate::feature::LanguageFeature;
 
     let catalog = crate::reference::catalog::sample_catalog();

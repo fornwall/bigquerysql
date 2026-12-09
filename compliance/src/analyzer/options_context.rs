@@ -186,7 +186,7 @@ fn statement_kind_filter(case: &Case, evaluation: &Evaluation) -> Option<String>
 /// BigQuery refuses a statement kind it leaves out at the statement, before it reads
 /// any option, so a duplicate-option gate recorded on such a statement cannot change
 /// the service's answer.
-pub(super) fn statement_kind_refusal_precedes_duplicate_option_context(
+pub(super) fn statement_kind_error_precedes_duplicate_option_context(
     case: &Case,
     evaluation: &Evaluation,
 ) -> bool {
@@ -442,7 +442,7 @@ mod tests {
         let mut evaluation =
             mismatch("ERROR: Statement not supported: AlterSequenceStatement [at 1:1]");
         evaluation.reason = Some(Reason::WrongError);
-        assert!(statement_kind_refusal_precedes_duplicate_option_context(
+        assert!(statement_kind_error_precedes_duplicate_option_context(
             &case,
             &evaluation
         ));
@@ -453,14 +453,14 @@ mod tests {
         ] {
             let changed = mismatch(actual);
             assert!(
-                !statement_kind_refusal_precedes_duplicate_option_context(&case, &changed),
+                !statement_kind_error_precedes_duplicate_option_context(&case, &changed),
                 "{actual}"
             );
         }
         case.config
             .unreproducible_options
             .insert("error_message_mode");
-        assert!(!statement_kind_refusal_precedes_duplicate_option_context(
+        assert!(!statement_kind_error_precedes_duplicate_option_context(
             &case,
             &evaluation
         ));
@@ -491,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn synthetic_hints_require_a_hint_entry_and_the_service_refusal() {
+    fn synthetic_hints_require_a_hint_entry_and_bigquerys_error() {
         let mut case = case("SELECT @{qual.int32_hint='abc'} 1");
         case.config
             .unreproducible_options

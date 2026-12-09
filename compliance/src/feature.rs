@@ -10,7 +10,7 @@ pub struct FeatureInfo {
     pub analyzer_gate_errors: &'static [&'static str],
     pub analyzer_errors_it_raises: &'static [&'static str],
     /// Builtin names whose registration upstream ties to this feature and that BigQuery's
-    /// setting of it leaves out of its catalog, each spelled as BigQuery's measured refusal.
+    /// setting of it leaves out of its catalog, each spelled as BigQuery's measured error.
     pub names_bigquery_lacks: &'static [&'static str],
 }
 
