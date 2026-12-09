@@ -44,31 +44,22 @@ impl Analyzer<'_> {
             .expect("the caller selected a SQL template");
         let parameters = &template.signature.arguments;
         let mismatch = |reason: String| {
-            let by_name = written.iter().any(Option::is_some);
-            let signature = parameters
-                .iter()
-                .map(|argument| {
+            let mut message =
+                functions::message::no_matching_user_defined_call("function", name, &args, written);
+            functions::message::push_user_defined_signature(
+                &mut message,
+                name,
+                parameters.iter().map(|argument| {
                     let ty = match &argument.ty {
                         r::ScalarFunctionSignatureType::Concrete(ty) => ty.short_type_name(),
                         r::ScalarFunctionSignatureType::AnyType => "ANY".to_owned(),
                     };
-                    if by_name {
-                        format!("[{}=>]{ty}", argument.name)
-                    } else {
-                        ty
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            Error::no_matching_signature(
-                Some(span),
-                format!(
-                    "{}\n  Signature: {name}({signature})\n    {reason}",
-                    functions::message::no_matching_user_defined_call(
-                        "function", name, &args, written
-                    )
-                ),
-            )
+                    (Some(argument.name.as_str()), ty)
+                }),
+                written.iter().any(Option::is_some),
+                &reason,
+            );
+            Error::no_matching_signature(Some(span), message)
         };
         let slot_names: Vec<_> = parameters
             .iter()

@@ -255,14 +255,43 @@ fn append_signatures(
             continue;
         }
         listed += 1;
-        message.push_str(SIGNATURE_LISTING);
-        message.push_str(&text(signature));
-        for line in reason.split('\n') {
-            message.push_str(REASON_LINE);
-            message.push_str(line);
-        }
+        push_signature_listing(message, &text(signature), reason);
     }
     listed
+}
+
+/// Appends one candidate signature to a `No matching signature` message, with the reason the
+/// call did not match it indented below.
+fn push_signature_listing(message: &mut String, signature: &str, reason: &str) {
+    message.push_str(SIGNATURE_LISTING);
+    message.push_str(signature);
+    for line in reason.split('\n') {
+        message.push_str(REASON_LINE);
+        message.push_str(line);
+    }
+}
+
+/// Appends a user-defined function's signature, `name(T, ...)`, and the reason a call did not
+/// match it to a `No matching signature` message. `arguments` gives each declared argument's
+/// name and type; when the call names an argument, each declared name shows as `[name=>]T`.
+pub(in crate::analyzer) fn push_user_defined_signature<'n>(
+    message: &mut String,
+    name: &str,
+    arguments: impl Iterator<Item = (Option<&'n str>, String)>,
+    by_name: bool,
+    reason: &str,
+) {
+    let arguments: Vec<String> = arguments
+        .map(|(argument, ty)| match argument.filter(|_| by_name) {
+            Some(argument) => format!("[{argument}=>]{ty}"),
+            None => ty,
+        })
+        .collect();
+    push_signature_listing(
+        message,
+        &format!("{name}({})", arguments.join(", ")),
+        reason,
+    );
 }
 
 const SIGNATURE_LISTING: &str = "\n  Signature: ";

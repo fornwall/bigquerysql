@@ -10,7 +10,6 @@ use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
 use crate::resolved as r;
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -191,25 +190,16 @@ fn no_matching_user_defined_signature(
     let mut message = functions::message::no_matching_user_defined_call(kind, &name, args, written);
     let by_name = written.iter().any(Option::is_some);
     for (signature, mismatch) in function.signatures().iter().zip(mismatches) {
-        let arguments: Vec<String> = signature
-            .arguments
-            .iter()
-            .map(
-                |argument| match argument.name.as_deref().filter(|_| by_name) {
-                    Some(name) => format!("[{name}=>]{}", argument.ty.short_type_name()),
-                    None => argument.ty.short_type_name(),
-                },
-            )
-            .collect();
-        let _ = write!(
-            message,
-            "\n  Signature: {signature_name}({})",
-            arguments.join(", ")
+        functions::message::push_user_defined_signature(
+            &mut message,
+            &signature_name,
+            signature
+                .arguments
+                .iter()
+                .map(|argument| (argument.name.as_deref(), argument.ty.short_type_name())),
+            by_name,
+            mismatch,
         );
-        for line in mismatch.split('\n') {
-            message.push_str("\n    ");
-            message.push_str(line);
-        }
     }
     Error::no_matching_signature(Some(span), message)
 }
@@ -220,8 +210,8 @@ enum CallTarget {
     Analytic(BuiltinFunction),
     Scalar(BuiltinFunction),
     UserAggregate(Arc<dyn UserDefinedFunction>),
-    UserAnalytic(Arc<dyn UserDefinedFunction>),
-    UserScalar(Arc<dyn UserDefinedFunction>),
+    /// A user-defined scalar function, or an analytic one called without OVER.
+    UserDefined(Arc<dyn UserDefinedFunction>),
 }
 
 impl CallTarget {
@@ -231,7 +221,7 @@ impl CallTarget {
     ) -> Result<Self> {
         Ok(match function.kind() {
             FunctionKind::Aggregate => CallTarget::UserAggregate(function),
-            FunctionKind::Analytic => CallTarget::UserAnalytic(function),
+            FunctionKind::Analytic => CallTarget::UserDefined(function),
             FunctionKind::Scalar => {
                 if call.error_mode == r::ErrorMode::SafeErrorMode {
                     return Err(Error::unsupported(
@@ -243,7 +233,7 @@ impl CallTarget {
                         "aggregate modifiers on a user-defined function",
                     ));
                 }
-                CallTarget::UserScalar(function)
+                CallTarget::UserDefined(function)
             }
         })
     }
@@ -639,11 +629,8 @@ impl Analyzer<'_> {
             CallTarget::UserAggregate(function) => {
                 self.resolve_user_defined_aggregate_call(function, call, scope)
             }
-            CallTarget::UserAnalytic(function) => {
-                self.resolve_user_analytic_without_over(&function, &call, scope)
-            }
-            CallTarget::UserScalar(function) => {
-                self.resolve_user_defined_scalar_call(function, call, scope)
+            CallTarget::UserDefined(function) => {
+                self.resolve_user_defined_call_without_over(function, call, scope)
             }
             CallTarget::Analytic(function) | CallTarget::Scalar(function) => {
                 let resolved_args = self.resolve_call_arguments(function, &call, scope)?;
@@ -692,29 +679,9 @@ impl Analyzer<'_> {
         attach_call_hints(resolved, call.hint_list)
     }
 
-    fn resolve_user_analytic_without_over(
-        &mut self,
-        function: &Arc<dyn UserDefinedFunction>,
-        call: &WrittenCall<'_>,
-        scope: &Scope,
-    ) -> Result<r::Expr> {
-        let resolved_args = call
-            .args
-            .iter()
-            .map(|arg| self.resolve_expr(special_args::argument_value(arg), scope))
-            .collect::<Result<Vec<_>>>()?;
-        let written = special_args::written_names(call.args);
-        self.match_user_defined_call(function, resolved_args, &written, call.span)?;
-        Err(Error::invalid_clause(
-            Some(call.span),
-            format!(
-                "Analytic function {} cannot be called without an OVER clause",
-                function.sql_name()
-            ),
-        ))
-    }
-
-    fn resolve_user_defined_scalar_call(
+    /// Resolves a call to a user-defined scalar function. A call to an analytic one is rejected
+    /// for its missing OVER clause once its arguments match.
+    fn resolve_user_defined_call_without_over(
         &mut self,
         function: Arc<dyn UserDefinedFunction>,
         call: WrittenCall<'_>,
@@ -726,6 +693,16 @@ impl Analyzer<'_> {
             .map(|arg| self.resolve_expr(special_args::argument_value(arg), scope))
             .collect::<Result<Vec<_>>>()?;
         let written = special_args::written_names(call.args);
+        if function.kind() == FunctionKind::Analytic {
+            self.match_user_defined_call(&function, resolved_args, &written, call.span)?;
+            return Err(Error::invalid_clause(
+                Some(call.span),
+                format!(
+                    "Analytic function {} cannot be called without an OVER clause",
+                    function.sql_name()
+                ),
+            ));
+        }
         let spans: Vec<_> = call
             .args
             .iter()
