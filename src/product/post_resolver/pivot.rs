@@ -35,9 +35,10 @@ fn rewriter_refusal(call: &r::AggregateCall) -> Option<String> {
         return Some(message);
     }
     call.args.iter().enumerate().find_map(|(index, arg)| {
-        arg.value_collation()
-            .scalar_name()
-            .map(|spec| argument_collation_refusal(spec, index + 1))
+        let collation = arg.value_collation();
+        collation
+            .is_specified()
+            .then(|| argument_collation_refusal(&collation, index + 1))
     })
 }
 
@@ -75,9 +76,11 @@ const HAVING_MODIFIER: &str =
 const RESPECT_NULLS: &str =
     "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is not supported";
 
-fn argument_collation_refusal(spec: &str, argument: usize) -> String {
+/// Names any collation the argument carries, a STRUCT field's or an ARRAY element's included.
+fn argument_collation_refusal(collation: &crate::types::Collation, argument: usize) -> String {
     format!(
-        "Collation \"{spec}\" is not supported on argument {argument} of aggregate function in a \
-         PIVOT clause"
+        "Collation {} is not supported on argument {argument} of aggregate function in a PIVOT \
+         clause",
+        crate::analyzer::collation_debug(collation)
     )
 }

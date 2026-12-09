@@ -13,8 +13,9 @@ mod safe;
 mod signature;
 mod slot;
 
+pub(crate) use collation::collation_debug;
 pub(in crate::analyzer) use collation::{
-    annotation_map_debug, array_element_collation, collation_debug, merge_collation,
+    annotation_map_debug, array_element_collation, merge_collation,
     reject_sql_argument_annotations, scalar_collation_name,
 };
 pub(in crate::analyzer) use constraint::remove_wrapping_casts;

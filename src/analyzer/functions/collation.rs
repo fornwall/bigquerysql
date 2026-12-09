@@ -90,7 +90,7 @@ fn render_collation(collation: &Collation, rendering: CollationRendering) -> Str
     }
 }
 
-pub(in crate::analyzer) fn collation_debug(collation: &Collation) -> String {
+pub(crate) fn collation_debug(collation: &Collation) -> String {
     render_collation(collation, CollationRendering::Debug)
 }
 

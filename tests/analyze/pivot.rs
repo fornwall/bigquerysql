@@ -396,8 +396,8 @@ fn the_pivot_rewriter_outranks_aggregate_rules_not_the_resolver() {
 #[test]
 fn the_pivot_rewriter_refuses_collations_in_measured_order() {
     // the FOR expression's collation, then per pivot expression the call's operation collation,
-    // the aggregate name, and an argument's collation. BigQuery accepts a collated implicit
-    // grouping column; a non-scalar argument collation is left to smallquery-engine
+    // the aggregate name, and an argument's collation, nested in a STRUCT or ARRAY or not.
+    // BigQuery accepts a collated implicit grouping column
     const T: &str = "WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL \
                      SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(";
     let case = |tail: &str| format!("{T}{tail}");
@@ -459,6 +459,19 @@ fn the_pivot_rewriter_refuses_collations_in_measured_order() {
             &case("ARRAY_AGG(val IGNORE NULLS) FOR b IN (1))"),
             "Collation \"und:ci\" is not supported on argument 1 of aggregate function \
                  in a PIVOT clause at [1:135]",
+        ),
+        (
+            &case("ARRAY_AGG(STRUCT(val) IGNORE NULLS) FOR b IN (1))"),
+            "Collation <\"und:ci\"> is not supported on argument 1 of aggregate function \
+                 in a PIVOT clause at [1:135]",
+        ),
+        (
+            &String::from(
+                "WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b) SELECT * FROM t \
+                 PIVOT(ARRAY_AGG(STRUCT(1 AS x, [val] AS y) IGNORE NULLS) FOR b IN (1))",
+            ),
+            "Collation <_,<\"und:ci\">> is not supported on argument 1 of aggregate function \
+                 in a PIVOT clause at [1:80]",
         ),
         (&case("sum(length(val)) FOR b IN (1))"), ACCEPTED_OUTRIGHT),
     ]);
