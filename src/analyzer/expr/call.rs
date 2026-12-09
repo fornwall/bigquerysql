@@ -907,7 +907,7 @@ impl Analyzer<'_> {
                 .filter(|(index, _)| parameter_at(*index).ty == ArgumentType::Any1)
                 .map(|(_, at)| &args[*at])
                 .collect();
-            let any1 = match functions::unify_any1_arguments(&templated)? {
+            let any1 = match functions::unify_any1_arguments(&templated) {
                 Ok(any1) => any1,
                 Err(reason) => {
                     mismatches.push(reason);

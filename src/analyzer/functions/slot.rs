@@ -551,18 +551,7 @@ impl Templated {
     pub(super) const COUNT: usize = 10;
 
     pub(super) fn index(self) -> usize {
-        match self {
-            Templated::Any1 => 0,
-            Templated::Any2 => 1,
-            Templated::Any3 => 2,
-            Templated::Any4 => 3,
-            Templated::ArrayAny1 => 4,
-            Templated::ArrayAny2 => 5,
-            Templated::ArrayAny3 => 6,
-            Templated::ArrayAny4 => 7,
-            Templated::RangeAny1 => 8,
-            Templated::MeasureAny1 => 9,
-        }
+        self as usize
     }
 
     pub(super) fn array_element(self) -> Option<Self> {

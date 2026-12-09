@@ -146,59 +146,21 @@ fn best_signature(
     reasons: &mut Vec<String>,
 ) -> Result<Option<Matched>> {
     let mut best: Option<(&'static Signature, ExpandedSlots, Candidate)> = None;
-    let explaining = explain == Explain::Yes;
     for signature in b.signatures() {
-        if signature.disabled() {
-            if explaining {
-                reasons.push(String::new());
-            }
-            continue;
-        }
-        if let Some(absent) = input
-            .named()
-            .and_then(|named| named.absent_from(signature.params))
-        {
-            if explaining {
-                reasons.push(super::does_not_exist_in_signature(absent));
-            }
-            continue;
-        }
-        let slots = match signature.expand(args.len(), explain, input) {
-            Ok(slots) => slots,
-            Err(reason) => {
-                if explaining {
-                    reasons.push(reason);
-                }
-                continue;
-            }
-        };
-        if input
-            .named()
-            .is_none_or(|named| !named.is_bound() && !named.any_written_by_name())
-            && let Err(reason) = slots.validate_positional(signature, explain)
-        {
-            if explaining {
-                reasons.push(reason);
-            }
-            continue;
-        }
-        match match_one(b, signature, &slots, args, explain, input)? {
-            Ok(matched) => {
-                if explaining {
-                    reasons.push(String::new());
-                }
+        let reason = match try_signature(b, signature, args, explain, input)? {
+            Ok((slots, matched)) => {
                 if best
                     .as_ref()
                     .is_none_or(|(_, _, best)| matched.cost < best.cost)
                 {
                     best = Some((signature, slots, matched));
                 }
+                String::new()
             }
-            Err(reason) => {
-                if explaining {
-                    reasons.push(reason);
-                }
-            }
+            Err(reason) => reason,
+        };
+        if explain == Explain::Yes {
+            reasons.push(reason);
         }
     }
     Ok(best.map(|(signature, mut slots, matched)| {
@@ -221,6 +183,38 @@ fn best_signature(
             templated: matched.templated,
         }
     }))
+}
+
+/// Matches `args` against one signature; the error is why it does not match, empty for a
+/// disabled signature or when not explaining.
+fn try_signature(
+    b: BuiltinFunction,
+    signature: &'static Signature,
+    args: &[r::Expr],
+    explain: Explain,
+    input: CallInput<'_>,
+) -> Result<std::result::Result<(ExpandedSlots, Candidate), String>> {
+    if signature.disabled() {
+        return Ok(Err(String::new()));
+    }
+    if let Some(absent) = input
+        .named()
+        .and_then(|named| named.absent_from(signature.params))
+    {
+        return Ok(Err(super::does_not_exist_in_signature(absent)));
+    }
+    let slots = match signature.expand(args.len(), explain, input) {
+        Ok(slots) => slots,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    if input
+        .named()
+        .is_none_or(|named| !named.is_bound() && !named.any_written_by_name())
+        && let Err(reason) = slots.validate_positional(signature, explain)
+    {
+        return Ok(Err(reason));
+    }
+    Ok(match_one(b, signature, &slots, args, explain, input)?.map(|matched| (slots, matched)))
 }
 
 fn match_one(
@@ -446,7 +440,7 @@ fn match_one(
         templated.entry(kind);
     }
 
-    let resolved = match resolve_templated_arguments(&templated, explain)? {
+    let resolved = match resolve_templated_arguments(&templated, explain) {
         Ok(resolved) => resolved,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -498,25 +492,24 @@ fn match_one(
 
 #[derive(Clone)]
 pub(super) struct ResolvedTemplated {
-    pub(super) any1: Type,
-    pub(super) any2: Type,
-    pub(super) any3: Type,
-    pub(super) any4: Type,
+    /// The types `ANY TYPE` 1 to 4 bind.
+    any: [Type; 4],
     measure_any1: Option<Type>,
 }
 
 impl ResolvedTemplated {
     fn concrete(&self, kind: Templated) -> Type {
         match kind {
-            Templated::Any1 => self.any1.clone(),
-            Templated::Any2 => self.any2.clone(),
-            Templated::Any3 => self.any3.clone(),
-            Templated::Any4 => self.any4.clone(),
-            Templated::ArrayAny1 => Type::Array(Arc::new(self.any1.clone())),
-            Templated::ArrayAny2 => Type::Array(Arc::new(self.any2.clone())),
-            Templated::ArrayAny3 => Type::Array(Arc::new(self.any3.clone())),
-            Templated::ArrayAny4 => Type::Array(Arc::new(self.any4.clone())),
-            Templated::RangeAny1 => Type::Range(Arc::new(self.any1.clone())),
+            Templated::Any1 | Templated::Any2 | Templated::Any3 | Templated::Any4 => {
+                self.any[kind as usize].clone()
+            }
+            Templated::ArrayAny1
+            | Templated::ArrayAny2
+            | Templated::ArrayAny3
+            | Templated::ArrayAny4 => Type::Array(Arc::new(
+                self.concrete(kind.array_element().expect("an array kind has an element")),
+            )),
+            Templated::RangeAny1 => Type::Range(Arc::new(self.any[0].clone())),
             Templated::MeasureAny1 => self
                 .measure_any1
                 .clone()
@@ -529,32 +522,32 @@ fn unify_templated(
     templated: &TemplatedArguments<'_>,
     kind: Templated,
     explain: Explain,
-) -> Result<std::result::Result<Type, String>> {
+) -> std::result::Result<Type, String> {
     let set = templated.get(kind);
-    Ok(Ok(match set.map_or_default(|s| s.kind) {
+    Ok(match set.map_or_default(|s| s.kind) {
         SetKind::UntypedNull => Type::Int64,
         SetKind::UntypedEmptyArray => array_int64(),
         SetKind::Typed => {
             let members = &set.expect("a TYPED set exists").typed;
             let operands: Vec<Operand<'_>> = members.iter().filter_map(Member::operand).collect();
             let Some(ty) = unify_arguments(&operands) else {
-                return Ok(Err(explain.say(|| {
+                return Err(explain.say(|| {
                     let kind = kind.kind_string();
                     format!(
                         "Unable to find common supertype for templated argument {kind}\n  \
                          Input types for {kind}: {}",
                         member_type_set(members)
                     )
-                })));
+                }));
             };
             ty
         }
-    }))
+    })
 }
 
 pub(in crate::analyzer) fn unify_any1_arguments(
     args: &[&r::Expr],
-) -> Result<std::result::Result<Type, String>> {
+) -> std::result::Result<Type, String> {
     let mut templated = TemplatedArguments::default();
     for arg in args {
         let set = templated.entry(Templated::Any1);
@@ -570,35 +563,18 @@ pub(in crate::analyzer) fn unify_any1_arguments(
 fn resolve_templated_arguments(
     templated: &TemplatedArguments<'_>,
     explain: Explain,
-) -> Result<std::result::Result<ResolvedTemplated, String>> {
-    let mut unified = [Type::Int64, Type::Int64, Type::Int64, Type::Int64];
-    for (ty, kind) in unified.iter_mut().zip([
-        Templated::Any1,
-        Templated::Any2,
-        Templated::Any3,
-        Templated::Any4,
-    ]) {
-        match unify_templated(templated, kind, explain)? {
-            Ok(unified) => *ty = unified,
-            Err(reason) => return Ok(Err(reason)),
-        }
-    }
-    let [any1, any2, any3, any4] = unified;
-    let measure_any1 = if templated.get(Templated::MeasureAny1).is_some() {
-        match unify_templated(templated, Templated::MeasureAny1, explain)? {
-            Ok(ty) => Some(ty),
-            Err(reason) => return Ok(Err(reason)),
-        }
-    } else {
-        None
+) -> std::result::Result<ResolvedTemplated, String> {
+    let any = [
+        unify_templated(templated, Templated::Any1, explain)?,
+        unify_templated(templated, Templated::Any2, explain)?,
+        unify_templated(templated, Templated::Any3, explain)?,
+        unify_templated(templated, Templated::Any4, explain)?,
+    ];
+    let measure_any1 = match templated.get(Templated::MeasureAny1) {
+        Some(_) => Some(unify_templated(templated, Templated::MeasureAny1, explain)?),
+        None => None,
     };
-    let resolved = ResolvedTemplated {
-        any1,
-        any2,
-        any3,
-        any4,
-        measure_any1,
-    };
+    let resolved = ResolvedTemplated { any, measure_any1 };
     for kind in [
         Templated::ArrayAny1,
         Templated::ArrayAny2,
@@ -612,17 +588,17 @@ fn resolve_templated_arguments(
             resolved.concrete(kind.array_element().expect("an array kind has an element")),
             Type::Array(_)
         ) {
-            return Ok(Err(explain.say(|| {
+            return Err(explain.say(|| {
                 let kind = kind.kind_string();
                 format!("{kind} is inferred to be array of array, which is not supported")
-            })));
+            }));
         }
         let inferred = resolved.concrete(kind);
         if set.kind == SetKind::Typed {
             for member in &set.typed {
                 let Some(ty) = member.ty() else { continue };
                 if !array_coerces_implicitly(ty, &inferred) {
-                    return Ok(Err(explain.say(|| {
+                    return Err(explain.say(|| {
                         let kind = kind.kind_string();
                         format!(
                             "Unable to coerce type {} to inferred array type {} for argument \
@@ -630,12 +606,12 @@ fn resolve_templated_arguments(
                             member.user_facing_name(),
                             inferred.short_type_name()
                         )
-                    })));
+                    }));
                 }
             }
         }
     }
-    Ok(Ok(resolved))
+    Ok(resolved)
 }
 
 impl Matched {
@@ -896,7 +872,6 @@ mod tests {
                 .insert_typed(element(Type::Array(Arc::new(ty.clone())), false));
         }
         let inferred = resolve_templated_arguments(&arguments, Explain::Yes)
-            .unwrap()
             .unwrap_or_else(|why| panic!("{why}"));
         for (array, ty) in groups {
             assert_eq!(inferred.concrete(array), Type::Array(Arc::new(ty)));
@@ -947,7 +922,6 @@ mod tests {
                         set.insert_typed(element(wrap(graph(table, "id", path)), false));
                     }
                     let inferred = resolve_templated_arguments(&arguments, Explain::Yes)
-                        .unwrap()
                         .unwrap_or_else(|why| panic!("{why}"))
                         .concrete(Templated::Any1);
                     let inner = match &inferred {
