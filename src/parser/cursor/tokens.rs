@@ -52,12 +52,15 @@ impl Tokens {
         self.items.len() - self.gap.len()
     }
 
+    // Every token access in the parser inlines this, so it avoids `Range::len`'s
+    // saturating subtraction (the gap is never inverted) and leaves one select.
     fn physical_index(&self, index: usize) -> usize {
-        if index < self.gap.start {
-            index
+        let skipped = if index < self.gap.start {
+            0
         } else {
-            index + self.gap.len()
-        }
+            self.gap.end - self.gap.start
+        };
+        index + skipped
     }
 
     pub(super) fn get(&self, index: usize) -> Option<&Token> {
