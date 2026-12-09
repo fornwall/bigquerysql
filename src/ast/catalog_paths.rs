@@ -8,6 +8,7 @@ use super::{
     StatementKind, TableClauseSource, TablePathBase, WindowClause, WithClause,
 };
 use crate::ascii::EqIgnoreCase as _;
+use crate::stable_sort;
 
 #[derive(Clone, Copy)]
 pub(crate) struct CatalogTablePath<'a> {
@@ -35,7 +36,7 @@ pub(crate) fn snapshots_in_written_order<'a>(
         .iter()
         .filter_map(|table| Some((table.path, table.for_system_time?)))
         .collect();
-    snapshots.sort_by_key(|(path, _)| path.span.start);
+    stable_sort::sort_by_key(&mut snapshots, |(path, _)| path.span.start);
     snapshots
 }
 

@@ -1,4 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
+use crate::stable_sort;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -213,7 +214,7 @@ impl Analyzer<'_> {
                 is_correlated,
             });
         }
-        parameters.sort_by_key(|parameter| parameter.column.id);
+        stable_sort::sort_by_key(&mut parameters, |parameter| parameter.column.id);
         parameters.dedup_by_key(|parameter| parameter.column.id);
 
         let capture_scope = Scope {

@@ -5,6 +5,7 @@ use crate::resolved::{
     GraphCallScan, GraphLabel, GraphLabelExpr, GraphLabelLogicalOp, GraphPathScan, GraphRefScan,
     ResolvedColumn, Scan,
 };
+use crate::stable_sort;
 use crate::types::{GraphElementKind, Type};
 use std::rc::Rc;
 
@@ -541,7 +542,7 @@ fn same_element_table_names<'a>(
     targets: impl IntoIterator<Item = &'a str>,
 ) -> bool {
     let mut targets: Vec<_> = targets.into_iter().collect();
-    targets.sort_unstable_by_key(|target| CaseInsensitiveName(target));
+    stable_sort::sort_by_key(&mut targets, |target| CaseInsensitiveName(target));
     same_names(retained, targets)
 }
 

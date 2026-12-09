@@ -5,6 +5,7 @@ use crate::error::{Error, Position, Result, Span};
 use crate::options::AnalyzeOptions;
 use crate::product::rejection_priority;
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -762,7 +763,7 @@ fn project(input: r::Scan, exprs: Vec<r::ComputedColumn>, sorted: bool) -> r::Sc
     let mut column_list = input.column_list().to_vec();
     column_list.extend(exprs.iter().map(|c| c.column.clone()));
     if sorted {
-        column_list.sort_by_key(|c| c.id);
+        stable_sort::sort_by_key(&mut column_list, |c| c.id);
     }
     project_scan(input, exprs, column_list)
 }

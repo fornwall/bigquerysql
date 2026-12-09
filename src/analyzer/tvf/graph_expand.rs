@@ -1,5 +1,6 @@
 use super::*;
 use crate::catalog::{GraphElementTable, GraphNodeTableReference, PropertyGraph};
+use crate::stable_sort;
 
 const SQL_NAME: &str = "GRAPH_EXPAND";
 const START_NODE_SLOT: usize = 1;
@@ -425,7 +426,7 @@ impl<'c> Published<'c> {
     fn element(&mut self, element: &GraphElementTable) -> Result<Vec<GraphPropertyValue>> {
         let mut definitions: Vec<&GraphPropertyDefinition> =
             element.property_definitions().iter().collect();
-        definitions.sort_by(|left, right| {
+        stable_sort::sort_by(&mut definitions, |left, right| {
             left.declaration()
                 .name()
                 .as_bytes()

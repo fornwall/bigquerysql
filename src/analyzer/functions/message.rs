@@ -4,6 +4,7 @@ use crate::analyzer::types::{
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 
 use super::argument_set::distinct_members;
@@ -153,7 +154,7 @@ pub(in crate::analyzer) fn argument_type_set(args: &[&r::Expr]) -> String {
 
 pub(super) fn member_type_set(members: &[Member<'_>]) -> String {
     let mut ordered: Vec<&Member<'_>> = members.iter().collect();
-    ordered.sort_by(|a, b| a.set_order(b));
+    stable_sort::sort_by(&mut ordered, |a, b| a.set_order(b));
     let names: Vec<String> = ordered.into_iter().map(Member::set_member_name).collect();
     format!("{{{}}}", names.join(", "))
 }
@@ -504,7 +505,7 @@ pub(in crate::analyzer) fn no_matching_signature_for_case(
 fn case_without_operand(whens: &[r::Expr], thens: &[r::Expr], otherwise: &r::Expr) -> String {
     let caseless_set = |args: &mut dyn Iterator<Item = &r::Expr>| {
         let mut names: Vec<String> = args.map(argument_user_facing_name).collect();
-        names.sort_by_key(|name| name.to_ascii_lowercase());
+        stable_sort::sort_by_key(&mut names, |name| name.to_ascii_lowercase());
         names.dedup_by(|a, b| a.eq_ignore_case(b));
         names
     };

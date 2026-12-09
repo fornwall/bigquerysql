@@ -58,6 +58,7 @@ pub mod resolved;
 mod script;
 pub mod service;
 mod spine;
+mod stable_sort;
 mod stack;
 mod system_variable;
 pub mod types;

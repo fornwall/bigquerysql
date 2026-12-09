@@ -1,4 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
+use crate::stable_sort;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -478,7 +479,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                 ));
             }
         }
-        fields.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+        stable_sort::sort_by(fields, |left, right| left.name.cmp(&right.name));
         Ok(())
     }
     let mut fields = Vec::new();

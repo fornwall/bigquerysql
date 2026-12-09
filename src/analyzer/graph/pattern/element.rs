@@ -1,4 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
+use crate::stable_sort;
 use std::sync::Arc;
 
 use crate::ast;
@@ -61,7 +62,9 @@ impl Analyzer<'_> {
             .filter(|table| label_expr_matches(&label_expr, table.element().labels()))
             .cloned()
             .collect();
-        target_element_table_list.sort_by(|left, right| left.name().cmp(right.name()));
+        stable_sort::sort_by(&mut target_element_table_list, |left, right| {
+            left.name().cmp(right.name())
+        });
         let ty = element_type(
             graph,
             GraphElementKind::Node,
@@ -112,7 +115,9 @@ impl Analyzer<'_> {
             .filter(|table| label_expr_matches(&label_expr, table.element().labels()))
             .cloned()
             .collect();
-        target_element_table_list.sort_by(|left, right| left.name().cmp(right.name()));
+        stable_sort::sort_by(&mut target_element_table_list, |left, right| {
+            left.name().cmp(right.name())
+        });
         let ty = element_type(
             graph,
             GraphElementKind::Edge,

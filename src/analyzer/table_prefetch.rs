@@ -12,6 +12,7 @@ use crate::product::tables_before_analysis::{
     tables_looked_up_before_analysis,
 };
 use crate::resolved as r;
+use crate::stable_sort;
 use std::sync::Arc;
 
 /// What the table prefetch read ahead of analysis, so a table it missed can be
@@ -305,7 +306,7 @@ impl Analyzer<'_> {
                 _ => None,
             })
             .collect();
-        calls.sort_by(|(a, _), (b, _)| path_order(a, b));
+        stable_sort::sort_by(&mut calls, |(a, _), (b, _)| path_order(a, b));
         for (name, in_table_position) in calls {
             answer(self.read_routine(name, in_table_position))?;
         }
@@ -463,11 +464,11 @@ fn prefetched_paths(root: Node<'_>) -> impl Iterator<Item = &ast::PathExpression
 }
 
 pub(super) fn sort_in_path_order(paths: &mut [&ast::PathExpression]) {
-    paths.sort_by(|a, b| path_order(a, b));
+    stable_sort::sort_by(paths, |a, b| path_order(a, b));
 }
 
 fn sort_tables_in_path_order(tables: &mut [CatalogTablePath<'_>]) {
-    tables.sort_by(|a, b| path_order(a.path, b.path));
+    stable_sort::sort_by(tables, |a, b| path_order(a.path, b.path));
 }
 
 // Inlined, this iterator comparison is copied into every kernel of each sort that uses it: tens

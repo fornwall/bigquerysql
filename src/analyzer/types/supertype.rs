@@ -7,6 +7,7 @@ use super::properties::ungroupable_description;
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::{GraphElementType, GraphPathType, GraphPropertyType, Type, TypeIdentity};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -359,7 +360,7 @@ fn unify_set_pass(
         }
         candidates.retain(|c| *c == o.ty || supertypes(o.ty).contains(c));
     }
-    candidates.sort_by_key(|ty| specificity(ty));
+    stable_sort::sort_by_key(&mut candidates, |ty| specificity(ty));
 
     for &candidate in &candidates {
         if !allowed(candidate) {

@@ -1,6 +1,7 @@
 use super::group_key::{GroupKeyMatch, compare_for_group_by};
 use super::*;
 use crate::analyzer::scope::NamedColumn;
+use crate::stable_sort;
 
 const EXTEND_TO_NAME_GROUPING_SET_EXPRESSIONS: &str = "Consider using the EXTEND operator to \
      pre-compute these expressions and assign names, and then reference those columns by name here";
@@ -279,7 +280,7 @@ impl Analyzer<'_> {
                     .map(|(column, names)| (*index, column.id, names.clone()))
             })
             .collect();
-        paths.sort_unstable_by_key(|(index, _, names)| (names.len(), *index));
+        stable_sort::sort_by_key(&mut paths, |(index, _, names)| (names.len(), *index));
         let mut selected = Vec::new();
         let mut selected_paths: Vec<(usize, Vec<String>)> = Vec::new();
         for (index, column, names) in paths {

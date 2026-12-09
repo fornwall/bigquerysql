@@ -1,4 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
+use crate::stable_sort;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -128,10 +129,10 @@ impl GraphElementType {
             element_table_names.iter().all(|name| !name.is_empty()),
             "a graph element table name is never empty"
         );
-        element_table_names.sort_unstable_by(|left, right| {
+        stable_sort::sort_by(&mut element_table_names, |left, right| {
             CaseInsensitiveName(left).cmp(&CaseInsensitiveName(right))
         });
-        property_types.sort_unstable_by(|left, right| {
+        stable_sort::sort_by(&mut property_types, |left, right| {
             CaseInsensitiveName(left.name()).cmp(&CaseInsensitiveName(right.name()))
         });
         assert!(

@@ -3,6 +3,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::error::plural;
 use crate::function::{ArgumentCardinality, FunctionKind};
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 
 use super::constraint::ArgConstraint;
@@ -399,7 +400,7 @@ impl ExpandedSlots {
             keys.push(key);
         }
         let mut order = (0..count).collect::<Vec<_>>();
-        order.sort_by_key(|index| keys[*index]);
+        stable_sort::sort_by_key(&mut order, |index| keys[*index]);
         if order.iter().copied().eq(0..count) {
             return None;
         }

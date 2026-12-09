@@ -9,6 +9,7 @@ use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::product::ddl_option::OptionSite;
 use crate::resolved as r;
+use crate::stable_sort;
 use crate::types::Type;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -1237,8 +1238,9 @@ fn measure_groups(
             });
         }
     }
-    measure_groups
-        .sort_unstable_by(|left, right| left.pattern_variable_ref.cmp(&right.pattern_variable_ref));
+    stable_sort::sort_by(&mut measure_groups, |left, right| {
+        left.pattern_variable_ref.cmp(&right.pattern_variable_ref)
+    });
     measure_groups
 }
 
