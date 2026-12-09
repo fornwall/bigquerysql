@@ -2,6 +2,7 @@ use crate::ascii::lower;
 use crate::ast;
 use crate::error::{Error, Span};
 use crate::resolved as r;
+use crate::types::Type;
 
 const EPSILON_IS_NOT_A_FLOAT64_LITERAL: &str =
     "Differential Privacy Epsilon option must be a FLOAT64 literal.";
@@ -101,7 +102,6 @@ pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option
 pub(crate) fn option_value_not_enabled(
     list: &ast::OptionsList,
     resolved: &[r::ResolvedOption],
-    src: &str,
 ) -> Option<Error> {
     let named = |name: &str| {
         list.entries
@@ -117,15 +117,22 @@ pub(crate) fn option_value_not_enabled(
             "Option MAX_GROUPS_CONTRIBUTED must be an INT64 literal between 1 and 2147483647",
         ));
     }
-    if let Some((entry, _)) = named("group_selection_strategy") {
-        let written = entry.value.span().text(src).trim();
-        if written.eq_ignore_ascii_case("PUBLIC_GROUPS") {
+    if let Some((entry, option)) = named("group_selection_strategy") {
+        let refusal = match (&option.value, option.value.ty()) {
+            (
+                r::Expr::Literal {
+                    value: r::Value::Enum(number),
+                    ..
+                },
+                Type::Enum(strategies),
+            ) => (strategies.find_name(*number) == Some("PUBLIC_GROUPS"))
+                .then_some("PUBLIC_GROUPS has not been enabled"),
+            _ => Some("must be a non-NULL enum literal"),
+        };
+        if let Some(refusal) = refusal {
             return Some(Error::product_restriction(
                 Some(entry.name.span),
-                format!(
-                    "Differential privacy option group_selection_strategy {written} has not been \
-                     enabled"
-                ),
+                format!("Differential privacy option group_selection_strategy {refusal}"),
             ));
         }
     }

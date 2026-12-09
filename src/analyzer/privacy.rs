@@ -205,7 +205,7 @@ impl Analyzer<'_> {
         };
         let value_refusal = match mode {
             PrivacyMode::DifferentialPrivacy => {
-                privacy_option::option_value_not_enabled(entries, &resolved, self.src)
+                privacy_option::option_value_not_enabled(entries, &resolved)
             }
             PrivacyMode::AggregationThreshold => None,
         };
