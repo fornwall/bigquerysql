@@ -13,6 +13,13 @@ pub(super) fn first_rejected_column(
     stmt: &r::Statement,
     values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
+    if let r::Statement::CreateExternalTable(create) = stmt {
+        let mut walk = ColumnWalk {
+            values,
+            field_site: |path| ListSite::ExternalTableField(path),
+        };
+        return walk.annotated_columns(&create.base.column_definition_list);
+    }
     let table = TableCreation::of(stmt);
     let mut walk = ColumnWalk {
         values,
@@ -30,7 +37,7 @@ pub(super) fn first_rejected_column(
         walk.altered_columns(alter)?;
     }
     if let r::Statement::CreateView(view) = stmt {
-        walk.view_columns(&view.base.column_definition_list)?;
+        walk.annotated_columns(&view.base.column_definition_list)?;
     }
     Ok(())
 }
@@ -67,7 +74,7 @@ impl ColumnWalk<'_, '_> {
         Ok(())
     }
 
-    fn view_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
+    fn annotated_columns(&mut self, columns: &[r::ColumnDefinition]) -> Result<()> {
         for column in columns.iter().rev() {
             if let Some(annotations) = &column.annotations {
                 self.annotated_field(&column.name, &column.ty, annotations)?;

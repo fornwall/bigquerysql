@@ -550,6 +550,7 @@ enum ListSite<'a> {
     TableFunction,
     Field(&'a str),
     LoadDataField(&'a str),
+    ExternalTableField(&'a str),
     AlterColumn,
 }
 
@@ -570,7 +571,9 @@ impl ListSite<'_> {
             }
             ListSite::Function(_) => "function OPTIONS",
             ListSite::TableFunction => "table valued function OPTIONS",
-            ListSite::Field(path) | ListSite::LoadDataField(path) => {
+            ListSite::Field(path)
+            | ListSite::LoadDataField(path)
+            | ListSite::ExternalTableField(path) => {
                 return Cow::Owned(crate::product::option_setting::options_for_field(path));
             }
             ListSite::AlterColumn => "ALTER COLUMN options",
@@ -591,7 +594,10 @@ impl ListSite<'_> {
             ListSite::Namespace(namespace) => namespace.option_site(),
             ListSite::Function(_) => OptionSite::Function,
             ListSite::TableFunction => OptionSite::TableFunction,
-            ListSite::Field(_) | ListSite::LoadDataField(_) | ListSite::AlterColumn => return None,
+            ListSite::Field(_)
+            | ListSite::LoadDataField(_)
+            | ListSite::ExternalTableField(_)
+            | ListSite::AlterColumn => return None,
         })
     }
 }
@@ -669,6 +675,12 @@ fn rejected_at_site(site: &ListSite, name: &str, written: &str) -> Option<Option
         ),
         ListSite::LoadDataField(_) => (
             REJECTED_AT_A_COLUMN.contains(&name) || names_a_from_files_option(name),
+            OptionNameRejectionTiming::BeforeValue,
+        ),
+        // The resolver admits the external table's own option names here, and BigQuery
+        // rejects every one of them but `description` on a column.
+        ListSite::ExternalTableField(_) => (
+            name != "description",
             OptionNameRejectionTiming::BeforeValue,
         ),
         ListSite::Schema

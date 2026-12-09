@@ -197,6 +197,7 @@ impl WrittenStatement {
     const fn column_option_site(self) -> crate::product::ddl_option::OptionSite {
         use crate::product::ddl_option::OptionSite;
         match self {
+            Self::CreateExternalTable => OptionSite::ExternalTableColumn,
             Self::LoadData => OptionSite::LoadDataColumn,
             _ => OptionSite::Column,
         }

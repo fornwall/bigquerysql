@@ -531,6 +531,7 @@ impl ListSite<'_> {
             | ListSite::Namespace(_)
             | ListSite::Field(_)
             | ListSite::LoadDataField(_)
+            | ListSite::ExternalTableField(_)
             | ListSite::AlterColumn => true,
         }
     }

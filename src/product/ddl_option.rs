@@ -64,6 +64,8 @@ pub(crate) enum OptionSite {
     Table,
     SnapshotTable,
     ExternalTable,
+    /// A column of `CREATE EXTERNAL TABLE`, whose `OPTIONS` names are the table's.
+    ExternalTableColumn,
     Column,
     TableConstraint,
     AlterTableSetOptions,
@@ -98,7 +100,9 @@ impl OptionSite {
             | OptionSite::TableConstraint
             | OptionSite::AlterTableSetOptions => &[OptionScope::TableStatement],
             OptionSite::SnapshotTable => &[OptionScope::SnapshotTable],
-            OptionSite::ExternalTable => &[OptionScope::ExternalTable],
+            OptionSite::ExternalTable | OptionSite::ExternalTableColumn => {
+                &[OptionScope::ExternalTable]
+            }
             OptionSite::View => &[OptionScope::View],
             OptionSite::ViewColumn => &[OptionScope::ViewColumn],
             OptionSite::MaterializedView => &[
@@ -142,6 +146,7 @@ impl OptionSite {
             OptionSite::Table
             | OptionSite::SnapshotTable
             | OptionSite::ExternalTable
+            | OptionSite::ExternalTableColumn
             | OptionSite::Column
             | OptionSite::TableConstraint
             | OptionSite::AlterTableSetOptions

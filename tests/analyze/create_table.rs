@@ -295,6 +295,107 @@ fn invalid_external_tables_are_rejected() {
 }
 
 #[test]
+fn an_external_table_column_takes_only_a_description_from_its_tables_options() {
+    // BigQuery dry runs on 2026-12-09.
+    let table = "OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])";
+    let cases = [
+        ("(a INT64 OPTIONS(description = 'd'))", ACCEPTED),
+        (
+            "(a INT64 OPTIONS(description = CONCAT('a', 'b')))",
+            ACCEPTED,
+        ),
+        ("(a INT64 NOT NULL OPTIONS(description = 'd'))", ACCEPTED),
+        // A name from the table's own list is known at a column, but refused there.
+        (
+            "(a INT64 OPTIONS(tags = [('a', 'b')]))",
+            "Unsupported option 'tags' in OPTIONS for field a",
+        ),
+        (
+            "(a INT64 OPTIONS(Tags = [('a', 'b')]))",
+            "Unsupported option 'Tags' in OPTIONS for field a",
+        ),
+        (
+            "(a INT64 OPTIONS(uris = NULL))",
+            "Unsupported option 'uris' in OPTIONS for field a",
+        ),
+        (
+            "(a INT64 OPTIONS(format = 'CSV', tags = [('a', 'b')]))",
+            "Unsupported option 'format' in OPTIONS for field a",
+        ),
+        (
+            "(a INT64 OPTIONS(tags = [('a', 'b')], tags = [('a', 'b')]))",
+            "Unsupported option 'tags' in OPTIONS for field a",
+        ),
+        (
+            "(a INT64 OPTIONS(tags = [(CAST(CURRENT_DATE() AS STRING), 'b')]))",
+            "Unsupported option 'tags' in OPTIONS for field a",
+        ),
+        (
+            "(a STRUCT<x INT64 OPTIONS(tags = [('a', 'b')])>)",
+            "Unsupported option 'tags' in OPTIONS for field a.x",
+        ),
+        // Columns are checked last to first.
+        (
+            "(a INT64 OPTIONS(tags = [('a', 'b')]), b INT64 OPTIONS(format = 'CSV'))",
+            "Unsupported option 'format' in OPTIONS for field b",
+        ),
+        // A name only a native table's list holds is unknown, which is reported first.
+        (
+            "(a NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))",
+            "Unknown option: rounding_mode at [1:61]",
+        ),
+        (
+            "(a INT64 OPTIONS(tags = [('a', 'b')], nope = 1))",
+            "Unknown option: nope at [1:80]",
+        ),
+        (
+            "(a INT64 OPTIONS(format = 1))",
+            "Option format value has type INT64 which cannot be coerced to expected type STRING \
+             at [1:68]",
+        ),
+        (
+            "(a INT64 OPTIONS(description = 'a', description = 'b'))",
+            "'description' is specified more than once in OPTIONS for field a",
+        ),
+        (
+            "(a INT64 OPTIONS(description = (SELECT 'x')))",
+            "Expected constant expression but found unsupported statement or clause; failed to \
+             evaluate 'description' in OPTIONS for field a",
+        ),
+        // The checks every created column gets apply too, in the same order.
+        (
+            "(a STRING(MAX) OPTIONS(tags = [('a', 'b')]))",
+            "Field 'a' has unsupported type parameter MAX",
+        ),
+        (
+            "(a ARRAY<INT64 OPTIONS(description = 'd')>)",
+            "OPTIONS cannot be applied to the ARRAY element in field 'a'; please move it to \
+             after ARRAY<>.",
+        ),
+        (
+            "(a ARRAY<INT64> NOT NULL)",
+            "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
+             empty array.",
+        ),
+        (
+            "(a STRING COLLATE 'binary')",
+            "Collation 'binary' is unsupported.",
+        ),
+    ];
+    let statements = cases.map(|(columns, outcome)| {
+        (
+            format!("CREATE EXTERNAL TABLE sq_scratch.probe_t {columns} {table}"),
+            outcome,
+        )
+    });
+    assert_outcomes(
+        &statements
+            .each_ref()
+            .map(|(sql, outcome)| (sql.as_str(), *outcome)),
+    );
+}
+
+#[test]
 fn a_temp_external_table_is_refused_before_anything_resolves() {
     let cases = [
         "CREATE TEMP EXTERNAL TABLE et OPTIONS(uris=['gs://b/y'])",
