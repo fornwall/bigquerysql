@@ -533,7 +533,7 @@ impl std::error::Error for CatalogError {
 /// Where a method returns `None` for "unknown", analysis rejects the SQL that depends on the
 /// answer as unsupported instead of guessing.
 pub trait Table: fmt::Debug + Send + Sync {
-    /// Exposes the concrete implementation for caller-side downcasting.
+    /// Returns `self`, so a caller can downcast to its own type.
     fn as_any(&self) -> &dyn std::any::Any;
 
     /// The table's name, as the resolved tree and error messages show it.
@@ -629,7 +629,7 @@ pub struct VectorSearchEmbedding {
 ///
 /// Its name path must be nonempty. A value may be unavailable during analysis.
 pub trait Constant: fmt::Debug + Send + Sync {
-    /// Exposes the concrete implementation for caller-side downcasting.
+    /// Returns `self`, so a caller can downcast to its own type.
     fn as_any(&self) -> &dyn std::any::Any;
 
     /// The constant's full identifier path.
@@ -650,7 +650,7 @@ pub trait Constant: fmt::Debug + Send + Sync {
 
 /// A stored procedure that a `CALL` statement invokes.
 pub trait Procedure: fmt::Debug + Send + Sync {
-    /// Exposes the concrete implementation for caller-side downcasting.
+    /// Returns `self`, so a caller can downcast to its own type.
     fn as_any(&self) -> &dyn std::any::Any;
     /// The procedure's full identifier path.
     fn name_path(&self) -> &[String];

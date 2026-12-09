@@ -206,7 +206,7 @@ pub trait TableValuedFunction: fmt::Debug + Send + Sync {
         None
     }
 
-    /// Exposes the concrete implementation for caller-side downcasting.
+    /// Returns `self`, so a caller can downcast to its own type.
     fn as_any(&self) -> &dyn std::any::Any;
     /// The function's full identifier path.
     fn name_path(&self) -> &[String];

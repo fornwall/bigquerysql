@@ -11,7 +11,7 @@ use std::sync::Arc;
 ///
 /// The `find_*` lookups match names ignoring ASCII case.
 pub trait PropertyGraph: fmt::Debug + Send + Sync {
-    /// Exposes the concrete implementation for caller-side downcasting.
+    /// Returns `self`, so a caller can downcast to its own type.
     fn as_any(&self) -> &dyn std::any::Any;
 
     /// The graph's full identifier path; never empty.
@@ -548,8 +548,8 @@ impl SimplePropertyGraph {
         Self::with_schema(name_path, Vec::new(), Vec::new(), Vec::new(), Vec::new())
     }
 
-    /// Creates a graph from its schema. The graph owns every declaration, label and node
-    /// table its parts reference, compared by handle identity.
+    /// Creates a graph from its schema. Labels and tables refer to declarations, labels and
+    /// node tables by `Arc`, and each must be the same `Arc` passed here, not an equal copy.
     ///
     /// # Panics
     ///
