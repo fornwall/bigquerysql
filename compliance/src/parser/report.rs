@@ -53,7 +53,9 @@ fn a_changed_feature_set_is_reported_feature_by_feature() {
     );
 }
 
-fn self_judged(report: &mut String, cases: &BTreeMap<String, String>, marker: &str, why: &str) {
+/// Counts by override reason of the overrides whose expected tree is our own
+/// output, recorded under `marker` in the overrides file.
+fn local_trees(report: &mut String, cases: &BTreeMap<String, String>, marker: &str, why: &str) {
     if cases.is_empty() {
         return;
     }
@@ -120,7 +122,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         Reason::label,
         "because there is nothing to compare",
     );
-    self_judged(
+    local_trees(
         &mut report,
         &run.tree_unasked,
         crate::parser::expectations::TREE_UNASKED,
@@ -131,7 +133,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
          cargo run -p bigquerysql-compliance -- --update\n  \
          By override reason:",
     );
-    self_judged(
+    local_trees(
         &mut report,
         &run.unaskable,
         crate::parser::expectations::UNASKABLE,
