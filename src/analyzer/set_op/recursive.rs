@@ -34,7 +34,7 @@ impl Analyzer<'_> {
         let producer = op_type.producer();
         let (pipe_seed, written_seeds) = match &written.branches {
             WrittenBranches::ThePipeInputAndThen(inputs, _) => {
-                let (scan, names) = self.resolve_query_names_with_pipes(
+                let (scan, names) = self.resolve_query_names(
                     query,
                     &format!("{producer}1"),
                     QueryRole::Nested,

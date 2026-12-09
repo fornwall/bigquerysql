@@ -58,20 +58,13 @@ impl Analyzer<'_> {
         alias: &str,
         role: QueryRole,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.resolve_query_names_in(query, alias, role)
+        self.resolve_query_names(query, alias, role, &query.pipe_operators)
             .map(|(scan, names)| (scan, names.into_columns()))
     }
 
-    fn resolve_query_names_in(
-        &mut self,
-        query: &ast::Query,
-        alias: &str,
-        role: QueryRole,
-    ) -> Result<(r::Scan, QueryNames)> {
-        self.resolve_query_names_with_pipes(query, alias, role, &query.pipe_operators)
-    }
-
-    pub(super) fn resolve_query_names_with_pipes(
+    /// Resolves `query` followed by `operators`, the query's own pipe operators or a leading
+    /// part of them.
+    pub(super) fn resolve_query_names(
         &mut self,
         query: &ast::Query,
         alias: &str,
@@ -153,8 +146,12 @@ impl Analyzer<'_> {
         limit_offset: Option<&ast::LimitOffset>,
     ) -> Result<(r::Scan, Scope)> {
         let alias = &aliased.alias.name.name;
-        let (scan, names) =
-            self.resolve_query_names_in(&aliased.query, alias, QueryRole::Nested)?;
+        let (scan, names) = self.resolve_query_names(
+            &aliased.query,
+            alias,
+            QueryRole::Nested,
+            &aliased.query.pipe_operators,
+        )?;
         let scope = names.into_scope(self.correlation.clone());
         let value_table = select_as::is_value_table(&scope.columns);
         let mut columns = Rc::unwrap_or_clone(scope.columns).into_entries();
@@ -234,7 +231,8 @@ impl Analyzer<'_> {
         inner: &ast::Query,
         alias: &str,
     ) -> Result<(r::Scan, QueryNames)> {
-        let (scan, names) = self.resolve_query_names_in(inner, alias, QueryRole::Nested)?;
+        let (scan, names) =
+            self.resolve_query_names(inner, alias, QueryRole::Nested, &inner.pipe_operators)?;
         if query.order_by.is_none() && query.limit_offset.is_none() {
             return Ok((scan, names));
         }
