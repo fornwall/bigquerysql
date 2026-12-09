@@ -101,6 +101,9 @@ experimental: any release may change its API.
   `reserved_column_name_error`, and `QueryClusteringRejection` is
   `QueryClusteringError`. `dialect::is_report_format_refusal` is
   `dialect::is_report_format_error`.
+- In `column_schema`, `ScalarType::to_frontend` and `ColumnType::to_frontend`
+  are `to_type`, `ColumnType::from_frontend` is `from_type`, and
+  `StoredTypeParameters::to_frontend` is `to_type_parameter_tree`.
 
 ## 0.2.0 - 2026-12-09
 

@@ -135,7 +135,7 @@ pub fn validate_clustering(
                  field: {field}."
             ));
         }
-        if !clusters_by(&column.ty.to_frontend()) {
+        if !clusters_by(&column.ty.to_type()) {
             return Err(unsupported_clustering_type(field, column));
         }
     }
@@ -178,7 +178,7 @@ pub fn validate_query_clustering(
                 "Same column cannot be used multiple times as clustering column: '{field}'"
             )));
         }
-        let ty = clustering_column(columns, field).map(|c| c.ty.to_frontend());
+        let ty = clustering_column(columns, field).map(|c| c.ty.to_type());
         if let Some(ty) =
             ty.filter(|ty| matches!(ty, Type::Json | Type::Array(_) | Type::Struct(_)))
         {
@@ -195,7 +195,7 @@ pub fn validate_query_clustering(
         let Some(column) = clustering_column(columns, field) else {
             return Err(Invalid(format!("{CLUSTERING_FIELD_MISSING}{field}")));
         };
-        if !clusters_by(&column.ty.to_frontend()) {
+        if !clusters_by(&column.ty.to_type()) {
             return Err(Invalid(unsupported_clustering_type(field, column)));
         }
     }
@@ -490,7 +490,7 @@ pub(crate) fn schema_type_name(ty: &Type) -> &'static str {
         Type::Array(_) => "ARRAY",
         Type::Range(_) => "RANGE",
         Type::Uuid => "UUID",
-        other => ScalarType::from_frontend(other).map_or("UNKNOWN", ScalarType::legacy_type_name),
+        other => ScalarType::from_type(other).map_or("UNKNOWN", ScalarType::legacy_type_name),
     }
 }
 
@@ -510,6 +510,6 @@ impl SchemaColumn for StoredColumn {
     }
 
     fn column_type(&self) -> Type {
-        self.ty.to_frontend()
+        self.ty.to_type()
     }
 }

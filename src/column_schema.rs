@@ -4,7 +4,7 @@
 //! and written [`StoredTypeParameters`]; [`FieldMetadata`] keeps what the type
 //! does not, such as descriptions and collation. [`Partitioning`] and
 //! [`StoredForeignKey`] describe the table. These types hold data only;
-//! [`ColumnType::to_frontend`] and [`StoredTypeParameters::to_frontend`]
+//! [`ColumnType::to_type`] and [`StoredTypeParameters::to_type_parameter_tree`]
 //! produce the [`Type`] and [`TypeParameterTree`] a catalog hands to analysis.
 
 use crate::ascii::EqIgnoreCase as _;
@@ -84,8 +84,8 @@ impl ScalarType {
         }
     }
 
-    /// The analysis [`Type`] of this scalar; a carrier keeps its own width.
-    pub fn to_frontend(self) -> Type {
+    /// The [`Type`] of this scalar; a carrier keeps its own width.
+    pub fn to_type(self) -> Type {
         match self {
             Self::Bool => Type::Bool,
             Self::Int32 => Type::Int32,
@@ -105,13 +105,11 @@ impl ScalarType {
             Self::Json => Type::Json,
             Self::Interval => Type::Interval,
             Self::Geography => Type::Geography,
-            Self::Range(element) => {
-                Type::Range(Arc::new(range_endpoint_type(element).to_frontend()))
-            }
+            Self::Range(element) => Type::Range(Arc::new(range_endpoint_type(element).to_type())),
         }
     }
 
-    pub(crate) fn from_frontend(ty: &Type) -> Option<Self> {
+    pub(crate) fn from_type(ty: &Type) -> Option<Self> {
         Some(match ty {
             Type::Bool => Self::Bool,
             Type::Int32 => Self::Int32,
@@ -150,16 +148,14 @@ impl ScalarType {
         })
     }
 
-    /// The GoogleSQL name of this scalar, `RANGE<DATE>` for a RANGE. The four
-    /// width carriers have no GoogleSQL spelling: they are named by their
-    /// width (`INT32`) for messages, and [`ScalarType::is_sql_type`] is false
-    /// for them.
+    /// The SQL name of this scalar, `RANGE<DATE>` for a RANGE. The four width
+    /// carriers have no SQL spelling: they are named by their width (`INT32`)
+    /// for messages, and [`ScalarType::is_sql_type`] is false for them.
     pub fn type_name(self) -> String {
-        self.to_frontend().type_name()
+        self.to_type().type_name()
     }
 
-    /// Whether a GoogleSQL type spells this scalar, so a value of it can be
-    /// written.
+    /// Whether a SQL type spells this scalar, so a value of it can be written.
     pub fn is_sql_type(self) -> bool {
         !matches!(
             self,
@@ -199,18 +195,18 @@ impl ColumnType {
         }
     }
 
-    /// The analysis [`Type`] of this column type, whose name is the spelling
-    /// BigQuery's error messages use: `INT64`, not the REST schema's `INTEGER`.
-    pub fn to_frontend(&self) -> Type {
+    /// The [`Type`] of this column type, whose name is the spelling BigQuery's
+    /// error messages use: `INT64`, not the REST schema's `INTEGER`.
+    pub fn to_type(&self) -> Type {
         match self {
-            ColumnType::Scalar(scalar) => scalar.to_frontend(),
-            ColumnType::Array(element) => Type::Array(Arc::new(element.to_frontend())),
+            ColumnType::Scalar(scalar) => scalar.to_type(),
+            ColumnType::Array(element) => Type::Array(Arc::new(element.to_type())),
             ColumnType::Struct(fields) => Type::Struct(Arc::new(
                 fields
                     .iter()
                     .map(|field| StructField {
                         name: (!field.name.is_empty()).then(|| field.name.clone()),
-                        ty: field.ty.to_frontend(),
+                        ty: field.ty.to_type(),
                     })
                     .collect(),
             )),
@@ -219,24 +215,22 @@ impl ColumnType {
 
     /// The column type of `ty`, with every STRUCT field nullable; `None` when
     /// no column can hold `ty`.
-    pub fn from_frontend(ty: &Type) -> Option<ColumnType> {
+    pub fn from_type(ty: &Type) -> Option<ColumnType> {
         Some(match ty {
-            Type::Array(element) => {
-                ColumnType::Array(Box::new(ColumnType::from_frontend(element)?))
-            }
+            Type::Array(element) => ColumnType::Array(Box::new(ColumnType::from_type(element)?)),
             Type::Struct(fields) => ColumnType::Struct(
                 fields
                     .iter()
                     .map(|f| {
                         Some(StoredField {
                             name: f.name.clone().unwrap_or_default(),
-                            ty: ColumnType::from_frontend(&f.ty)?,
+                            ty: ColumnType::from_type(&f.ty)?,
                             required: false,
                         })
                     })
                     .collect::<Option<Vec<_>>>()?,
             ),
-            scalar => ColumnType::Scalar(ScalarType::from_frontend(scalar)?),
+            scalar => ColumnType::Scalar(ScalarType::from_type(scalar)?),
         })
     }
 
@@ -260,8 +254,8 @@ impl ColumnType {
         }
     }
 
-    /// The first scalar, in declaration order, that no GoogleSQL type spells,
-    /// or `None` when a value of this type can be written.
+    /// The first scalar, in declaration order, that no SQL type spells, or
+    /// `None` when a value of this type can be written.
     pub fn unwritable_scalar(&self) -> Option<ScalarType> {
         match self {
             ColumnType::Scalar(s) => (!s.is_sql_type()).then_some(*s),
@@ -305,8 +299,7 @@ pub enum TypeParams {
 }
 
 impl TypeParams {
-    /// The analysis form of these parameters.
-    fn to_frontend(self) -> TypeParameters {
+    fn to_type_parameters(self) -> TypeParameters {
         match self {
             Self::MaxLength(length) => {
                 TypeParameters::StringLength(ParameterBound::Written(length))
@@ -411,16 +404,18 @@ impl StoredTypeParameters {
         self.parameters.is_none() && self.children.iter().all(Self::is_unparameterized)
     }
 
-    /// The tree the analyzer reads for a column of type `ty`.
-    pub fn to_frontend(&self, ty: &ColumnType) -> TypeParameterTree {
-        let parameters = self.parameters.map_or_default(TypeParams::to_frontend);
+    /// The [`TypeParameterTree`] a catalog [`Column`](crate::Column) of type `ty` carries.
+    pub fn to_type_parameter_tree(&self, ty: &ColumnType) -> TypeParameterTree {
+        let parameters = self
+            .parameters
+            .map_or_default(TypeParams::to_type_parameters);
         let children = match ty {
             ColumnType::Scalar(_) => Vec::new(),
-            ColumnType::Array(element) => vec![self.child(0).to_frontend(element)],
+            ColumnType::Array(element) => vec![self.child(0).to_type_parameter_tree(element)],
             ColumnType::Struct(fields) => fields
                 .iter()
                 .enumerate()
-                .map(|(index, field)| self.child(index).to_frontend(&field.ty))
+                .map(|(index, field)| self.child(index).to_type_parameter_tree(&field.ty))
                 .collect(),
         };
         TypeParameterTree {
