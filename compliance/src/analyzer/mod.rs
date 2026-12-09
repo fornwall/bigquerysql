@@ -247,7 +247,7 @@ impl Run {
             let mut substituted = overridden.map(|_| SYNTAX_LEDGER_BUCKET);
 
             if let Some(reason) = evaluation.reason
-                && applicability::is_a_comparison(reason)
+                && reason.is_comparison()
             {
                 if let Some((reason, why)) = comparison_reclassification(case, &evaluation) {
                     evaluation.reason = Some(reason);
@@ -259,9 +259,7 @@ impl Run {
                 }
             }
 
-            let row = if let Some(reason) = evaluation
-                .reason
-                .filter(|reason| !applicability::is_an_override(*reason))
+            let row = if let Some(reason) = evaluation.reason.filter(|reason| !reason.is_override())
             {
                 *run.breakdown.entry(reason).or_insert(0) += 1;
                 if outcome::IS_A_CATALOG_GAP.contains(&reason) {

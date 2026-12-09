@@ -1,5 +1,5 @@
 use super::corpus::{Case, Mode, split_position};
-use super::outcome::Evaluation;
+use super::outcome::{Evaluation, Reason};
 use bigquerysql::ast::visit::Node;
 
 const SYNTHETIC_OPTIONS: &[&str] = &[
@@ -49,11 +49,7 @@ const DRIVER_EXPRESSION_COLUMNS: &[(&str, &str)] = &[
 ];
 
 fn driver_expression_column(case: &Case, evaluation: &Evaluation) -> Option<String> {
-    if case.mode != Mode::Expression
-        || !evaluation
-            .reason
-            .is_some_and(super::applicability::is_a_comparison)
-    {
+    if case.mode != Mode::Expression || !evaluation.reason.is_some_and(Reason::is_comparison) {
         return None;
     }
     let (sentence, position) = split_position(&evaluation.actual);
@@ -76,9 +72,7 @@ fn driver_expression_column(case: &Case, evaluation: &Evaluation) -> Option<Stri
 }
 
 fn duplicate_synthetic_option(case: &Case, evaluation: &Evaluation) -> Option<String> {
-    if !evaluation
-        .reason
-        .is_some_and(super::applicability::is_a_comparison)
+    if !evaluation.reason.is_some_and(Reason::is_comparison)
         || !case.config.other_context.is_empty()
         || case.config.unreproducible_options.len() != 1
         || !case
@@ -221,9 +215,7 @@ fn sets_only_table_options(sql: &str) -> bool {
 }
 
 fn synthetic_registry(case: &Case, evaluation: &Evaluation) -> Option<String> {
-    if !evaluation
-        .reason
-        .is_some_and(super::applicability::is_a_comparison)
+    if !evaluation.reason.is_some_and(Reason::is_comparison)
         || !case.config.other_context.is_empty()
         || case.config.unreproducible_options.len() != 1
         || !case
@@ -292,7 +284,6 @@ fn synthetic_registry(case: &Case, evaluation: &Evaluation) -> Option<String> {
 mod tests {
     use super::*;
     use crate::analyzer::corpus::{Expected, Mode};
-    use crate::analyzer::outcome::Reason;
 
     fn case(sql: &str) -> Case {
         Case::statement(

@@ -1,5 +1,7 @@
 use crate::analyzer::corpus::{Case, Expected, ProductMode, split_position};
-use crate::analyzer::outcome::{Evaluation, Reason};
+use crate::analyzer::outcome::Evaluation;
+#[cfg(test)]
+use crate::analyzer::outcome::Reason;
 use crate::feature::LanguageFeature;
 use crate::harness::word::uses_word;
 #[cfg(test)]
@@ -2251,29 +2253,6 @@ pub fn recorded_concat_listing_without_graph_paths(
 }
 
 const RESERVED_BY_THE_DRIVER_ONLY: [&str; 1] = ["align"];
-
-pub fn is_an_override(reason: Reason) -> bool {
-    matches!(
-        reason,
-        Reason::ConfigurationBigQueryLacks
-            | Reason::FeatureOffBigQueryHasIt
-            | Reason::FeatureOnBigQueryLacksIt
-            | Reason::ProductModeInternal
-    )
-}
-
-pub fn is_a_comparison(reason: Reason) -> bool {
-    matches!(
-        reason,
-        Reason::SharedColumnIdSequence
-            | Reason::WrongTree
-            | Reason::NoTree
-            | Reason::NoError
-            | Reason::WrongErrorMessage
-            | Reason::WrongErrorPosition
-            | Reason::WrongError
-    )
-}
 
 #[test]
 fn the_reserved_keyword_rule_fires_on_the_operator_and_not_on_a_lookalike() {

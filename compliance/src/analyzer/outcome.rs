@@ -1,6 +1,6 @@
 use crate::analyzer::applicability::{
     feature_gate_precedes_pruning_context, graph_ddl_refusal_precedes_annotation_context,
-    is_a_comparison, like_fixture_refusal_precedes_pruning_context,
+    like_fixture_refusal_precedes_pruning_context,
     plain_index_refusal_precedes_duplicate_option_context,
 };
 use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
@@ -459,6 +459,33 @@ impl Reason {
         }
     }
 
+    /// Whether a case failing for this reason passes against BigQuery's own
+    /// answer instead, as a `passing(override)` row.
+    pub fn is_override(self) -> bool {
+        matches!(
+            self,
+            Reason::ConfigurationBigQueryLacks
+                | Reason::FeatureOffBigQueryHasIt
+                | Reason::FeatureOnBigQueryLacksIt
+                | Reason::ProductModeInternal
+        )
+    }
+
+    /// Whether this reason is a difference between our output and the
+    /// expected output, as opposed to a case that could not be compared.
+    pub fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Reason::SharedColumnIdSequence
+                | Reason::WrongTree
+                | Reason::NoTree
+                | Reason::NoError
+                | Reason::WrongErrorMessage
+                | Reason::WrongErrorPosition
+                | Reason::WrongError
+        )
+    }
+
     pub fn reach(self) -> Reach {
         match self {
             Reason::NoExpectedOutput | Reason::ForeignCatalog => Reach::Never,
@@ -531,7 +558,7 @@ pub fn evaluate(case: &Case, catalog: &dyn Catalog, override_line: Option<&str>)
         evaluation.actual = format!("{}\n\n({why})", evaluation.actual);
         return evaluation;
     }
-    if evaluation.reason.is_some_and(is_a_comparison)
+    if evaluation.reason.is_some_and(Reason::is_comparison)
         && let Some(option) = case
             .config
             .unreproducible_options
