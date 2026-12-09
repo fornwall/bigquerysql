@@ -327,6 +327,7 @@ impl QueryParameters {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialect::ErrorExt as _;
 
     #[test]
     fn named_parameters_fold_to_lowercase_and_a_redeclaration_keeps_the_last_type() {

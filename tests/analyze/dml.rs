@@ -4,6 +4,7 @@ use super::{
     catalog, rejected, resolved,
 };
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type, resolved as r};
 
 #[test]

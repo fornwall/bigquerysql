@@ -5,6 +5,7 @@ use bigquerysql::catalog::{
     ResolvedFunctionBody, UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
     UserDefinedFunctionNameOptions, UserDefinedFunctionSignature,
 };
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved::visit::Node;
 use bigquerysql::resolved::{
     self as r, ArgumentCardinality as Cardinality, BuiltinFunction, ErrorMode, Function,

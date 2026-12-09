@@ -1,5 +1,6 @@
 use crate::nestings::ParseRoot;
 use crate::support::{assert_accepts, assert_parses};
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::parse_statements;
 
 #[test]

@@ -2,6 +2,7 @@ use super::{
     assert_analysis_error, assert_outcomes, assert_resolves, catalog, rejected, rejected_with,
     resolved,
 };
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
 #[test]

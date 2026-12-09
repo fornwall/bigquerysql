@@ -1,5 +1,6 @@
 use super::support::inner_linear as linear;
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 use std::sync::Arc;
 
 use bigquerysql::analyze;

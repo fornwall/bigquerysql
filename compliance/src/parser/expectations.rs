@@ -1,3 +1,4 @@
+use bigquerysql::dialect::ErrorExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::corpus::format::{split_bigquery_position, unescape_one_line};

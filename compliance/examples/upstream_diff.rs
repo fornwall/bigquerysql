@@ -7,6 +7,7 @@ use bigquerysql_compliance::harness::report::diff_block;
 use bigquerysql_compliance::reference::googlesql_frontend::{
     self, Client, ParseRoot, feature_enum_names,
 };
+use fe::dialect::ErrorExt as _;
 use std::io::Read;
 
 fn main() {

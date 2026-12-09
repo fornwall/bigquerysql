@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, analyzed_against, assert_outcomes_against, assert_well_formed, rejected_against,
 };
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
 use bigquerysql::{

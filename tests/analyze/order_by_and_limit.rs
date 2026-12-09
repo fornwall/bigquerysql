@@ -4,6 +4,7 @@ use super::{
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze_with;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, QueryParameters, Type, resolved as r};
 
 #[test]

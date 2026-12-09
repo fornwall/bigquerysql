@@ -507,7 +507,7 @@ impl Error {
         sentence
     }
 
-    fn write_sentence(&self, out: &mut impl fmt::Write) -> fmt::Result {
+    pub(crate) fn write_sentence(&self, out: &mut impl fmt::Write) -> fmt::Result {
         if self.kind == ErrorKind::Unsupported {
             out.write_str("unsupported: ")?;
         }
@@ -524,19 +524,6 @@ impl Error {
 
     pub(crate) fn is_unsupported(&self) -> bool {
         self.kind == ErrorKind::Unsupported
-    }
-
-    /// Renders the error as GoogleSQL's tools print it: an `ERROR: ` prefix and, when
-    /// positioned, a `[at line:column]` suffix.
-    #[must_use]
-    pub fn upstream_string(&self) -> String {
-        let mut rendered = String::from("ERROR: ");
-        // Writing to a String cannot fail.
-        let _ = self.write_sentence(&mut rendered);
-        if let Some(position) = self.position {
-            let _ = write!(rendered, " [at {position}]");
-        }
-        rendered
     }
 
     #[cold]
@@ -707,6 +694,7 @@ impl Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialect::ErrorExt as _;
 
     #[test]
     fn diagnostic_lines_without_tabs_remain_borrowed() {

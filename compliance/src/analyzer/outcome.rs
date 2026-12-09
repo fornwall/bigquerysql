@@ -24,6 +24,7 @@ use bigquerysql::{
     SimpleCatalog,
     types::{EnumType, EnumValue},
 };
+use fe::dialect::ErrorExt as _;
 
 fn options_for(case: &Case) -> AnalyzeOptions {
     AnalyzeOptions::default()

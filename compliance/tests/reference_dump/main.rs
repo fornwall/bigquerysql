@@ -37,6 +37,7 @@ use bigquerysql::{
     types::{ParameterBound, TypeParameters},
 };
 use bigquerysql_compliance::reference::dump as upstream_dump;
+use fe::dialect::ErrorExt as _;
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()

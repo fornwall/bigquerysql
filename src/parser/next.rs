@@ -142,6 +142,7 @@ impl std::iter::FusedIterator for Statements<'_> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialect::ErrorExt as _;
     use crate::error::Span;
 
     fn walk(sql: &str) -> (Vec<String>, Option<String>) {

@@ -3,6 +3,7 @@ use super::{
     rejected, resolved,
 };
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalysisKind, Span};
 
 fn folded(sql: &str) -> String {

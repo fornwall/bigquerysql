@@ -208,6 +208,7 @@ fn starts_with_match(ops: &ast::GqlOperatorList) -> bool {
 mod tests {
     use super::super::analyze;
     use crate::catalog::{SimpleCatalog, SimplePropertyGraph};
+    use crate::dialect::ErrorExt as _;
     use crate::error::Error;
     use crate::options::AnalyzeOptions;
 

@@ -1,4 +1,5 @@
 use super::support::{analyzed, assert_outcomes, catalog, rejected_against};
+use bigquerysql::dialect::ErrorExt as _;
 
 #[test]
 fn a_where_and_a_cost_write_their_lines_at_the_depth_of_the_scan_that_owns_them() {

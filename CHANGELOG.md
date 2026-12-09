@@ -47,6 +47,9 @@ experimental: any release may change its API.
   and `caret_bytes()` are removed. A message that quotes a bytes literal cut
   inside a UTF-8 sequence has always rendered the cut with U+FFFD in the string
   renderings, which remain.
+- `Error::upstream_string()`, GoogleSQL's `ERROR: message [at line:column]`
+  rendering, moves to the `dialect::ErrorExt` extension trait: add
+  `use bigquerysql::dialect::ErrorExt as _;` where it is called.
 - `unresolved_table_path()`, `constraint_table_path()`,
   `unresolved_property_graph_path()` and `schema_mismatch_table_path()` are
   replaced by `object_path()`; check `kind()` for the kind of object.

@@ -2,6 +2,7 @@ use super::support::{
     analyzed, assert_outcomes, catalog, graph_table, outer_linear, rejected_against,
 };
 use bigquerysql::analyze;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved as r;
 
 fn inner_linear(statement: &r::Statement) -> &r::GraphLinearScan {

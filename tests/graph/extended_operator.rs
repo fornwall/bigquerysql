@@ -1,6 +1,7 @@
 use super::support::{analyzed, assert_outcomes, catalog, inner_linear, outer_linear};
 use crate::analysis::assert_outcomes_with;
 use bigquerysql::analyze;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleTable, Type, resolved as r};
 
 fn graph_set(statement: &r::Statement) -> &r::SetOperationScan {

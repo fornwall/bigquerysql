@@ -2,6 +2,8 @@ use crate::analyzer::corpus::{Case, Expected, ProductMode, split_position};
 use crate::analyzer::outcome::{Evaluation, Reason};
 use crate::feature::LanguageFeature;
 use crate::harness::word::uses_word;
+#[cfg(test)]
+use bigquerysql::dialect::ErrorExt as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RefusalPosition {

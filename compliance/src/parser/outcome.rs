@@ -5,6 +5,7 @@ use crate::parser::corpus::{self, Case, Expected, Mode};
 use bigquerysql as fe;
 use bigquerysql::ast::visit::Visitable;
 use bigquerysql::{Error, ErrorKind};
+use fe::dialect::ErrorExt as _;
 
 pub fn parse_case(case: &Case, snippets: bool) -> Result<String, Error> {
     parse_case_joined_by(case, snippets, corpus::SECTION_SEPARATOR)

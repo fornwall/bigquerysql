@@ -3,6 +3,7 @@ use super::{
     udf_stub::StubFunction,
 };
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Catalog, Column, QueryParameters, SimpleCatalog, SimpleTable,
     Type,

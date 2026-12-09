@@ -547,6 +547,7 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
+    use crate::dialect::ErrorExt as _;
     #[rustfmt::skip]
     const CHAINS: &[(&str, &str)] = &[
         ("= 3", "\"=\""),

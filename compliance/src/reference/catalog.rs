@@ -4184,7 +4184,7 @@ fn no_declined_function_name_is_one_this_port_ships_as_a_builtin() {
         .iter()
         .filter(|Omission { name, .. }| {
             !matches!(bigquerysql::analyze(&format!("select {name}()"), &empty),
-                Err(e) if e.upstream_string().starts_with("ERROR: Function not found: "))
+                Err(e) if e.message().starts_with("Function not found: "))
         })
         .map(|omission| omission.name)
         .collect();

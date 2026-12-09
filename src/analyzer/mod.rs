@@ -773,6 +773,7 @@ pub(super) fn range_variable_name(alias: Option<String>, implicit: Option<&str>)
 mod tests {
     use super::*;
     use crate::catalog::{Column, SimpleCatalog, SimpleTable};
+    use crate::dialect::ErrorExt as _;
     use crate::error::AnalysisKind;
     use crate::resolved::visit::{Node, Visitable};
     use crate::types::{Collation, CollationName};

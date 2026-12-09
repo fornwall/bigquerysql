@@ -1625,6 +1625,7 @@ fn user_defined_over_clause_not_supported(written: &str, kind: FunctionKind, spa
 #[cfg(test)]
 mod ordinal_tests {
     use super::*;
+    use crate::dialect::ErrorExt as _;
     use crate::types::Type;
 
     fn literal(value: r::Value, ty: Type, has_explicit_type: bool) -> r::Expr {

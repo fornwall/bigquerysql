@@ -11,6 +11,7 @@ use bigquerysql_compliance::reference::googlesql_frontend::{
     self, Client, QueryParameter, feature_enum_names,
 };
 use bigquerysql_compliance::reference::{catalog, parameters};
+use fe::dialect::ErrorExt as _;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};

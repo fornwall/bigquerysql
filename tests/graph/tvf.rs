@@ -1,4 +1,5 @@
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 use std::sync::Arc;
 
 use bigquerysql::resolved::visit::{Node, Visitable};

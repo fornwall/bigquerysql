@@ -1,4 +1,5 @@
 use bigquerysql::analyze_statements;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalyzeOptions, QueryParameters, SimpleCatalog, Type};
 
 #[test]

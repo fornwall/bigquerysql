@@ -2,6 +2,7 @@ use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{assert_outcomes_against, catalog, rejected, resolved};
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
     AnalysisKind, SimpleCatalog, Type,

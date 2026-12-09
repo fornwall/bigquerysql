@@ -8,6 +8,7 @@ use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::ast::{
     Expr, QueryBody, QueryPrimary, SelectColumn, Spine, Statement, StatementKind, TableExpr,
 };
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{Error, ErrorKind, parse};
 
 #[test]

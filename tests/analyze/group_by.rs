@@ -4,6 +4,7 @@ use super::{
 };
 use bigquerysql::AnalysisKind;
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 
 #[test]
 fn select_distinct_groups_by_the_projected_output() {

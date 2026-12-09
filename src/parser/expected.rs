@@ -207,6 +207,7 @@ impl Parser<'_> {
 mod expectation_tests {
     use super::Expectation::{EndOfInput, Hint, Keyword, Text, Token};
     use super::*;
+    use crate::dialect::ErrorExt as _;
 
     fn parser(sql: &'static str) -> Parser<'static> {
         let tokens = crate::lexer::lex(sql).expect("lexes");

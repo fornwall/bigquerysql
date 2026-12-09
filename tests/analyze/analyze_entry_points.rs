@@ -1,5 +1,6 @@
 use super::{assert_well_formed, catalog};
 use bigquerysql::ErrorKind;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     AnalyzeOptions, Error, QueryParameters, SimpleCatalog, Type, UndeclaredParameters, ast,
     resolved as r,

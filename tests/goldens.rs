@@ -6,6 +6,7 @@ mod well_formed;
 use analyze_fixture::catalog;
 use bigquerysql::ErrorKind;
 use bigquerysql::ast::visit::Visitable as _;
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{Error, analyze, parse, parse_expression, parse_script, parse_type};
 use well_formed::analyzed_against;
 

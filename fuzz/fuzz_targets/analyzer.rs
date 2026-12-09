@@ -1,5 +1,6 @@
 #![no_main]
 
+use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     Analysis, AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
     analyze, analyze_statements, analyze_with, catalog::SimplePropertyGraph, types::StructField,
