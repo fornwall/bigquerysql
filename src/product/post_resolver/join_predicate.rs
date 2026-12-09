@@ -7,8 +7,8 @@ pub(super) fn subquery_in_a_join_predicate(stmt: &r::Statement) -> Result<()> {
     let mut at = 0;
     loop {
         walk.collect(root);
-        if let Some(message) = walk.refusal() {
-            return refuse(message);
+        if let Some(message) = walk.rejection() {
+            return reject(message);
         }
         let Some(next) = walk.queries.get(at) else {
             return Ok(());
@@ -70,7 +70,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn refusal(&mut self) -> Option<String> {
+    fn rejection(&mut self) -> Option<String> {
         let mut stack = std::mem::take(&mut self.stack);
         let message = self
             .predicates
@@ -89,14 +89,14 @@ impl<'a> Walk<'a> {
 impl<'a> JoinPredicate<'a> {
     fn unsupported_kind(&self, stack: &mut Vec<Node<'a>>) -> Option<String> {
         self.first_written(stack, |subquery| match subquery.subquery_type {
-            r::SubqueryType::Exists => Some(unsupported_kind_refusal("EXISTS")),
-            r::SubqueryType::In => Some(unsupported_kind_refusal("IN")),
+            r::SubqueryType::Exists => Some(unsupported_kind_rejection("EXISTS")),
+            r::SubqueryType::In => Some(unsupported_kind_rejection("IN")),
             r::SubqueryType::Scalar | r::SubqueryType::Array => None,
         })
     }
 
     fn unmet_dependence(&self, stack: &mut Vec<Node<'a>>) -> Option<String> {
-        self.first_written(stack, |subquery| self.dependence_of(subquery).refusal())
+        self.first_written(stack, |subquery| self.dependence_of(subquery).rejection())
     }
 
     fn first_written(
@@ -150,7 +150,7 @@ struct Dependence {
 }
 
 impl Dependence {
-    fn refusal(&self) -> Option<String> {
+    fn rejection(&self) -> Option<String> {
         match (self.left, self.right, self.elsewhere) {
             (false, false, false) => {
                 Some("Subquery in join predicate should depend on one of join sides.".to_string())
@@ -168,6 +168,6 @@ fn holds(columns: &[r::ResolvedColumn], column: &r::ResolvedColumn) -> bool {
     columns.iter().any(|held| held.id == column.id)
 }
 
-fn unsupported_kind_refusal(kind: &str) -> String {
+fn unsupported_kind_rejection(kind: &str) -> String {
     format!("{kind} subquery is not supported inside join predicate.")
 }

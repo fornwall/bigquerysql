@@ -17,7 +17,7 @@ struct Sources {
 
 pub(in crate::product::post_resolver::materialized_view) struct NormalizedSources {
     pub(in crate::product::post_resolver::materialized_view) reads_base: bool,
-    pub(in crate::product::post_resolver::materialized_view) refused_cross_join: bool,
+    pub(in crate::product::post_resolver::materialized_view) rejected_cross_join: bool,
 }
 
 impl<'a> Normalized<'a> {
@@ -220,7 +220,7 @@ impl<'a> Normalized<'a> {
             }
             sources.insert(scan_key, value);
         }
-        let mut refused_cross_join = false;
+        let mut rejected_cross_join = false;
         let mut pending = vec![(self.root, Vec::<Vec<Column>>::new())];
         let mut visited = HashSet::new();
         while let Some((scan_key, mut filters)) = pending.pop() {
@@ -261,7 +261,7 @@ impl<'a> Normalized<'a> {
                         aliases,
                     )
                 });
-                refused_cross_join |= !own.chain(filters.iter().cloned()).any(|columns| {
+                rejected_cross_join |= !own.chain(filters.iter().cloned()).any(|columns| {
                     columns.iter().any(|column| left.contains(column))
                         && columns.iter().any(|column| right.contains(column))
                 });
@@ -284,7 +284,7 @@ impl<'a> Normalized<'a> {
             reads_base: sources
                 .get(&self.root)
                 .is_some_and(|value| value.reads_base),
-            refused_cross_join,
+            rejected_cross_join,
         })
     }
 }

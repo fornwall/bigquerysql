@@ -374,7 +374,7 @@ fn validator_checks_a_procedures_table_argument_carries_no_out_mode() {
             validate::ViolationKind::ContradictoryStatementModifiers,
             "table argument \"t\" carries mode",
         ),
-        "the resolver refuses `Table parameters cannot have OUT or INOUT mode`, so no such tree reaches the validator"
+        "the resolver rejects `Table parameters cannot have OUT or INOUT mode`, so no such tree reaches the validator"
     );
 }
 
@@ -424,7 +424,7 @@ fn validator_checks_external_security_never_lands_on_a_procedure_with_a_body() {
             validate::ViolationKind::ContradictoryStatementModifiers,
             "external_security is set on a procedure with a BEGIN...END body",
         ),
-        "the resolver refuses `EXTERNAL SECURITY clause cannot be used with BEGIN END statement`"
+        "the resolver rejects `EXTERNAL SECURITY clause cannot be used with BEGIN END statement`"
     );
 }
 

@@ -19,16 +19,16 @@ pub(super) fn alter_column_set_data_type_compatibility(stmt: &r::Statement) -> R
             set.updated_annotations.as_ref(),
             false,
         ) {
-            return refuse(message);
+            return reject(message);
         }
         if !type_change_allowed(existing_type, &set.updated_type) {
             if existing_type.nests_fields() {
-                return refuse_schema_mismatch(
+                return reject_schema_mismatch(
                     &alter.name_path,
                     "Incompatible field change within RECORD column",
                 );
             }
-            return refuse_schema_mismatch(
+            return reject_schema_mismatch(
                 &alter.name_path,
                 format!(
                     "Field {} has changed type from {} to {}",
@@ -49,7 +49,7 @@ pub(super) fn alter_column_set_data_type_compatibility(stmt: &r::Statement) -> R
             } else {
                 "Narrowing type parameters is not compatible"
             };
-            return refuse_schema_mismatch(&alter.name_path, detail);
+            return reject_schema_mismatch(&alter.name_path, detail);
         }
     }
     Ok(())
@@ -105,7 +105,7 @@ fn changed_collation(
     }
 }
 
-fn refuse_schema_mismatch<T>(name_path: &[String], detail: impl Into<String>) -> Result<T> {
+fn reject_schema_mismatch<T>(name_path: &[String], detail: impl Into<String>) -> Result<T> {
     Err(Error::product_restriction(None, detail).naming_the_schema_mismatched_table(name_path))
 }
 
@@ -265,7 +265,7 @@ pub(super) fn alter_object_mixed_actions(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     }
     let written: Vec<&str> = classes.iter().map(|class| class.describe()).collect();
-    refuse(format!(
+    reject(format!(
         "ALTER {} does not support mixing {} actions",
         alter.object.written(),
         written.join(" and ")
@@ -303,11 +303,11 @@ pub(super) fn alter_object_set_options_order(stmt: &r::Statement) -> Result<()> 
     if valid {
         Ok(())
     } else {
-        refuse(set_options_order_refusal(alter.object))
+        reject(set_options_order_rejection(alter.object))
     }
 }
 
-fn set_options_order_refusal(object: r::AlterObject) -> &'static str {
+fn set_options_order_rejection(object: r::AlterObject) -> &'static str {
     match object {
         r::AlterObject::Table => "ALTER TABLE supports only one SET OPTIONS action",
         r::AlterObject::View => "ALTER VIEW supports only one SET OPTIONS action",
@@ -356,7 +356,7 @@ impl ActionClass {
             | r::AlterAction::AlterColumnDropDefault { .. }
             | r::AlterAction::AlterColumnSetDefault(_) => ActionClass::AlterColumn,
             r::AlterAction::Rebuild => unreachable!(
-                "REBUILD resolves only onto an `AlterIndexStmt`, and `resolve_alter` refuses it \
+                "REBUILD resolves only onto an `AlterIndexStmt`, and `resolve_alter` rejects it \
                  for every object an `AlterObjectStmt` can name"
             ),
             r::AlterAction::RenameTo { .. } => ActionClass::RenameTo,

@@ -21,7 +21,7 @@ const EMPTY_INPUT: &str = "attempting to parse an empty input; check that your i
 pub enum WideNumberMode {
     /// Store the nearest double.
     Round,
-    /// Refuse the document.
+    /// Reject the document.
     Exact,
 }
 
@@ -1086,7 +1086,7 @@ mod tests {
                  arrays and objects alike: asked both of these as `SELECT JSON '...'` on \
                  2026-08-04, `googlesql-frontend` built each literal and its dump matched this \
                  port's. It is the reference that gives out first, dying between 85000 and 90000 \
-                 brackets, so a depth limit here would refuse SQL upstream resolves.",
+                 brackets, so a depth limit here would reject SQL upstream resolves.",
             );
             println!("{DEEP_NESTING_NORMALIZED}{DEEP_NESTING} deep");
             return;
@@ -1200,7 +1200,7 @@ mod tests {
         assert_eq!(
             exact(&format!("1.0{}", "0".repeat(1074))).as_deref(),
             Ok("1.0"),
-            "trailing zeros past the scale are discarded rather than refused -- kError rejects a \
+            "trailing zeros past the scale are discarded rather than rejected -- kError rejects a \
              non-zero digit only"
         );
 

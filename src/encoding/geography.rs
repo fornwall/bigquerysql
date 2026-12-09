@@ -396,7 +396,7 @@ mod tests {
     use super::{Geography, from_text};
 
     #[test]
-    fn line_and_collection_guards_refuse_unimplemented_spherical_topology() {
+    fn line_and_collection_guards_reject_unimplemented_spherical_topology() {
         for text in [
             "LINESTRING(0 0,10 0,5 0)",
             "LINESTRING(0 0,1 1,0 1,1 0)",
@@ -421,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn orientation_refusals_do_not_escape_unmodelled_polygon_collections() {
+    fn orientation_rejections_do_not_escape_unmodelled_polygon_collections() {
         for text in [
             "GEOMETRYCOLLECTION(POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,2 1,2 2,1 2,1 1)))",
             "GEOMETRYCOLLECTION(POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,2 1,2 2,1 2,1 1)),POLYGON((10 10,11 10,10 11,10 10)))",

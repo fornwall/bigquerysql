@@ -230,7 +230,7 @@ impl Analyzer<'_> {
             options
                 .resolved
                 .iter()
-                .find_map(privacy_option::refused_differential_privacy_option)
+                .find_map(privacy_option::rejected_differential_privacy_option)
                 .map(|refusal| (RejectionPriority::PrivacyPolicyOption, refusal))
         } else {
             options

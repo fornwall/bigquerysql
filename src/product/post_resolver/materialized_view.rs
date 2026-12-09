@@ -36,7 +36,7 @@ pub(super) fn non_incremental_definition_without_max_staleness(stmt: &r::Stateme
         return Ok(());
     }
     match named_option(&view.base.option_list, "max_staleness").map(|option| &option.value) {
-        None => refuse("The max_staleness must be set for non-incremental materialized views."),
+        None => reject("The max_staleness must be set for non-incremental materialized views."),
         Some(value) if is_a_written_interval(value) => Ok(()),
         Some(_) => Err(Error::unsupported(
             "a non-incremental materialized view whose max_staleness is not a written INTERVAL",
@@ -72,7 +72,7 @@ pub(super) fn materialized_view_operations(
     };
     let non_incremental = allows_non_incremental(&view.base.option_list)?;
     if non_incremental && ordered_output(query) {
-        return refuse(
+        return reject(
             "Materialized views do not support ordered output and may not have a top-level ORDER BY clause. Common alternatives are clustering or filtering on ROW_NUMBER().",
         );
     }
@@ -80,7 +80,7 @@ pub(super) fn materialized_view_operations(
     let definition = definition::Definition::collect(query, &bodies, catalog)?;
     let written = definition::written_sources(query, &bodies, catalog);
     if written.iter().any(|(node, _)| matches!(node.as_scan(), Some(r::Scan::Table(table)) if table.table.kind() == Some(crate::catalog::TableKind::Snapshot))) {
-        return refuse("Materialized views can only reference native tables or BigLake external tables with cached metadata enabled or Iceberg external tables.");
+        return reject("Materialized views can only reference native tables or BigLake external tables with cached metadata enabled or Iceberg external tables.");
     }
     if !definition.blocks[0].has_table
         && !definition.blocks.iter().any(|block| {
@@ -90,7 +90,7 @@ pub(super) fn materialized_view_operations(
             )
         })
     {
-        return refuse(NO_BASE_TABLE);
+        return reject(NO_BASE_TABLE);
     }
     if let Some((tvf, stored)) = written
         .iter()
@@ -115,7 +115,7 @@ pub(super) fn materialized_view_operations(
                 ));
             }
         };
-        return refuse(format!(
+        return reject(format!(
             "Materialized view may not reference TVFs. Referenced '{name}'."
         ));
     }
@@ -161,7 +161,7 @@ pub(super) fn materialized_view_operations(
             ancestor = definition.blocks[index].parent;
         }
         if repeated || in_subquery {
-            return refuse(format!(
+            return reject(format!(
                 "Sampling of table {written} not supported. Possible reasons: (1) sampled table referenced more than once or (2) sampling used inside IN subquery."
             ));
         }
@@ -171,7 +171,7 @@ pub(super) fn materialized_view_operations(
         .any(|node| matches!(node, Node::Scan(r::Scan::Sample(_))));
     if non_incremental {
         return if sampled {
-            refuse(TABLESAMPLE_OPERATOR)
+            reject(TABLESAMPLE_OPERATOR)
         } else {
             Ok(())
         };
@@ -182,7 +182,7 @@ pub(super) fn materialized_view_operations(
             .iter()
             .any(|aggregate| aggregate.block == 0 && !aggregate.ancestors.indirect)
     {
-        return refuse(STRUCTURED_JSON);
+        return reject(STRUCTURED_JSON);
     }
     for aggregate in &definition.aggregates {
         if aggregate.block == 0 && !aggregate.ancestors.indirect {
@@ -197,14 +197,14 @@ pub(super) fn materialized_view_operations(
     });
     if let Some(block) = early_subquery {
         return match block.kind {
-            Some(r::SubqueryType::Array) => refuse(ARRAY_SUBQUERY),
-            _ => refuse(
+            Some(r::SubqueryType::Array) => reject(ARRAY_SUBQUERY),
+            _ => reject(
                 "Incremental materialized view query contains an unsupported feature: possibly contains a subquery or references multiple tables. Please check if the query follows the allowed query pattern in the documentation.",
             ),
         };
     }
     if structured_json && has_aggregation {
-        return refuse(STRUCTURED_JSON);
+        return reject(STRUCTURED_JSON);
     }
     for node in reached {
         match node {
@@ -229,16 +229,16 @@ pub(super) fn materialized_view_operations(
         !aggregate.scan.base.grouping_set_list.is_empty()
             && !aggregate.scan.base.grouping_call_list.is_empty()
     }) {
-        return refuse(
+        return reject(
             "Unsupported aggregation function in Incremental materialized view: GROUPING.",
         );
     }
     if sampled {
-        return refuse(TABLESAMPLE_OPERATOR);
+        return reject(TABLESAMPLE_OPERATOR);
     }
     for (message, block) in &definition.operations {
         if *block == 0 {
-            return refuse(*message);
+            return reject(*message);
         }
     }
     let projected = definition
@@ -250,7 +250,7 @@ pub(super) fn materialized_view_operations(
         .iter()
         .any(|(ancestors, block)| *block == 0 && ancestors.projected_input && !ancestors.aggregated)
     {
-        return refuse(TRANSFORMED_AGGREGATE_OUTPUT);
+        return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
     if definition
         .blocks
@@ -258,7 +258,7 @@ pub(super) fn materialized_view_operations(
         .skip(1)
         .any(|block| block.has_table)
     {
-        return refuse(
+        return reject(
             "Incremental materialized view query contains an unsupported feature (possibly a subquery). Please check if the query follows the allowed query pattern in the documentation.",
         );
     }
@@ -268,35 +268,35 @@ pub(super) fn materialized_view_operations(
         .skip(1)
         .any(|block| block.kind == Some(r::SubqueryType::Exists))
     {
-        return refuse(LIMIT_OPERATION);
+        return reject(LIMIT_OPERATION);
     }
     if let Some((message, _)) = definition.operations.first() {
-        return refuse(*message);
+        return reject(*message);
     }
     if definition.blocks.len() > 1 || definition.constant_relation {
-        return refuse(
+        return reject(
             "The query contains an feature that is not supported in incremental materialized views (possibly a subquery or UDF).",
         );
     }
     if projected {
-        return refuse(TRANSFORMED_AGGREGATE_OUTPUT);
+        return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
     let aggregates = &definition.aggregates;
     let normalized = definition.normalized_sources(catalog)?;
-    if definition.refused_join {
-        return refuse(UNSUPPORTED_JOIN_KIND);
+    if definition.rejected_join {
+        return reject(UNSUPPORTED_JOIN_KIND);
     }
     if nondeterministic {
         return nondeterministic_definition(reached, structured_json);
     }
     if structured_json {
-        return refuse(STRUCTURED_JSON);
+        return reject(STRUCTURED_JSON);
     }
     if aggregates
         .iter()
         .any(|aggregate| !aggregate.scan.base.grouping_set_list.is_empty())
     {
-        return refuse(
+        return reject(
             "GROUPING SETS, ROLLUP, and CUBE are not supported in incremental materialized views",
         );
     }
@@ -319,9 +319,9 @@ pub(super) fn materialized_view_operations(
             _ => continue,
         };
         if matches!(&key.expr, r::Expr::MakeStruct { .. }) {
-            return refuse(STRUCT_OPERATION);
+            return reject(STRUCT_OPERATION);
         }
-        return refuse(format!(
+        return reject(format!(
             "Group by expression of type {kind} is not supported in incremental materialized views"
         ));
     }
@@ -329,10 +329,10 @@ pub(super) fn materialized_view_operations(
     if definition.productions.iter().any(|(ancestors, block)| {
         *block == 0 && (ancestors.filtered || ancestors.relational) && !ancestors.aggregated
     }) {
-        return refuse(TRANSFORMED_AGGREGATE_OUTPUT);
+        return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
-    if normalized.reads_base && normalized.refused_cross_join {
-        return refuse(UNSUPPORTED_JOIN_KIND);
+    if normalized.reads_base && normalized.rejected_cross_join {
+        return reject(UNSUPPORTED_JOIN_KIND);
     }
     if aggregates
         .iter()
@@ -340,16 +340,16 @@ pub(super) fn materialized_view_operations(
         || !multi_level.is_empty()
         || definition.distinct_union
     {
-        return refuse(UNSUPPORTED_FEATURE);
+        return reject(UNSUPPORTED_FEATURE);
     }
     if reached
         .iter()
         .any(|node| node.as_expr().and_then(struct_array_aggregation).is_some())
     {
-        return refuse(STRUCT_OPERATION);
+        return reject(STRUCT_OPERATION);
     }
     if !normalized.reads_base {
-        return refuse(NO_BASE_TABLE);
+        return reject(NO_BASE_TABLE);
     }
     definition.hidden_grouping_key(&view.base.output_column_list)
 }
@@ -383,12 +383,12 @@ fn nondeterministic_definition(
             })
         )
     }) {
-        return refuse("Materialized views may not use the SESSION_USER function.");
+        return reject("Materialized views may not use the SESSION_USER function.");
     }
     if structured_json {
-        return refuse(STRUCTURED_JSON);
+        return reject(STRUCTURED_JSON);
     }
-    refuse("Non-deterministic functions are not supported in incremental materialized views.")
+    reject("Non-deterministic functions are not supported in incremental materialized views.")
 }
 
 fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColumn> {
@@ -456,7 +456,7 @@ fn incremental_aggregate_columns(columns: &[r::ComputedColumn]) -> Result<()> {
         if matches!(column.column.ty, Type::Struct(_))
             && !matches!(&column.expr, r::Expr::AggregateFunctionCall(call) if matches!(call.function, Function::UserDefined(_)))
         {
-            return refuse(UNSUPPORTED_FEATURE);
+            return reject(UNSUPPORTED_FEATURE);
         }
     }
     Ok(())
@@ -469,7 +469,7 @@ fn incremental_aggregation(expr: &r::Expr) -> Result<()> {
         return Ok(());
     };
     if struct_array_aggregation(expr).is_some() && !call.order_by_item_list.is_empty() {
-        return refuse(UNSUPPORTED_FEATURE);
+        return reject(UNSUPPORTED_FEATURE);
     }
     if matches!(
         call.function,
@@ -501,7 +501,7 @@ fn incremental_aggregation(expr: &r::Expr) -> Result<()> {
             .written_alias
             .echoed_name(&call.function)
             .to_ascii_lowercase();
-        return refuse(format!(
+        return reject(format!(
             "Unsupported aggregation function in Incremental materialized view: {name}."
         ));
     }
@@ -537,7 +537,7 @@ fn distinct_aggregation(expr: &r::Expr) -> Result<()> {
         .written_alias
         .echoed_name(&call.function)
         .to_ascii_lowercase();
-    refuse(format!(
+    reject(format!(
         "Incremental materialized views do not support the DISTINCT clause for aggregation function '{name}'."
     ))
 }

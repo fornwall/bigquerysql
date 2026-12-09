@@ -111,7 +111,7 @@ fn array_element_columns_are_not_visible_outside_the_array_aggregate() {
 }
 
 #[test]
-fn array_aggregate_refuses_row_filtering_and_multilevel_aggregate_fields() {
+fn array_aggregate_rejects_row_filtering_and_multilevel_aggregate_fields() {
     let filtered = perturbed(|array| {
         let Expr::AggregateFunctionCall(call) = &mut array.aggregate else {
             panic!("aggregate call")

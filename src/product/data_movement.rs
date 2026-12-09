@@ -40,7 +40,7 @@ impl Movement {
         }
     }
 
-    pub(crate) const fn connection_refusal(self) -> Option<&'static str> {
+    pub(crate) const fn connection_rejection(self) -> Option<&'static str> {
         match self {
             Movement::ExportData => {
                 Some("EXPORT DATA doesn't support using a Connection for the current storage")

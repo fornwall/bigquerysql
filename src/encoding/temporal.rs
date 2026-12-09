@@ -553,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn a_digit_run_refuses_int64_overflow() {
+    fn a_digit_run_rejects_int64_overflow() {
         for (input, want) in [
             ("9223372036854775807", Some(i64::MAX)),
             ("9223372036854775808", None),
@@ -598,7 +598,7 @@ mod tests {
         assert_eq!(
             parse_timestamp("2020-01-01 00:00:00 UTC  Europe/Paris").map(|parts| parts.zone),
             Some(Some(" Europe/Paris")),
-            "the refusal is a zone no database holds, not a parse failure"
+            "the rejection is a zone no database holds, not a parse failure"
         );
     }
 
@@ -615,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn epoch_day_refuses_invalid_or_out_of_domain_calendar_fields() {
+    fn epoch_day_rejects_invalid_or_out_of_domain_calendar_fields() {
         for (year, month, day) in [
             (2020, 0, 1),
             (2020, 13, 1),

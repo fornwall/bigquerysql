@@ -7,7 +7,7 @@ use crate::ascii::is_space;
 /// whitespace and the commas in the integer part, and moves a trailing sign to
 /// the front.
 ///
-/// Returns `None` when `input` has characters `PARSE_NUMERIC` refuses
+/// Returns `None` when `input` has characters `PARSE_NUMERIC` rejects
 /// whatever their position. The result may still not be a number (`"."`
 /// becomes `" ."`); the decimal parser decides that.
 pub fn plain_form(input: &str) -> Option<String> {
@@ -91,7 +91,7 @@ mod tests {
     use super::plain_form;
 
     #[test]
-    fn rewrites_what_from_string_can_read_and_refuses_the_rest() {
+    fn rewrites_what_from_string_can_read_and_rejects_the_rest() {
         for (input, expected) in [
             ("1.5", Some(" 1.5")),
             ("-1.5", Some(" -1.5")),

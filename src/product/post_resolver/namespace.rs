@@ -1,7 +1,7 @@
 use super::*;
 use crate::product::namespace::{
-    CREATE_OR_REPLACE_CONNECTION_IS_NOT_SUPPORTED, EXTERNAL_SCHEMA_REFUSES_TEMP, Namespace,
-    connection_name_refusal,
+    CREATE_OR_REPLACE_CONNECTION_IS_NOT_SUPPORTED, EXTERNAL_SCHEMA_REJECTS_TEMP, Namespace,
+    connection_name_rejection,
 };
 
 pub(super) fn namespace_of(stmt: &r::Statement) -> Option<(Namespace, &[r::ResolvedOption])> {
@@ -28,17 +28,17 @@ fn connection_name_path(stmt: &r::Statement) -> Option<&[String]> {
     }
 }
 
-pub(super) fn refused_statement(stmt: &r::Statement) -> Result<()> {
+pub(super) fn rejected_statement(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateConnection(create)
             if create.create_mode == r::CreateMode::CreateOrReplace =>
         {
-            refuse(CREATE_OR_REPLACE_CONNECTION_IS_NOT_SUPPORTED)
+            reject(CREATE_OR_REPLACE_CONNECTION_IS_NOT_SUPPORTED)
         }
         r::Statement::CreateExternalSchema(create)
             if create.create_scope == r::CreateScope::CreateTemp =>
         {
-            refuse(EXTERNAL_SCHEMA_REFUSES_TEMP)
+            reject(EXTERNAL_SCHEMA_REJECTS_TEMP)
         }
         _ => Ok(()),
     }
@@ -52,7 +52,7 @@ pub(super) fn undrop_snapshot(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     };
     match crate::product::time_travel::snapshot_expression_offence(expression) {
-        Some(crate::product::time_travel::SnapshotOffence::Refused(message)) => refuse(message),
+        Some(crate::product::time_travel::SnapshotOffence::Rejected(message)) => reject(message),
         Some(crate::product::time_travel::SnapshotOffence::Unmeasured(name)) => {
             Err(crate::product::time_travel::unmeasured_snapshot_call(&name))
         }
@@ -64,7 +64,7 @@ pub(super) fn unplaceable_connection_name(stmt: &r::Statement) -> Result<()> {
     let Some(name_path) = connection_name_path(stmt) else {
         return Ok(());
     };
-    connection_name_refusal(name_path).map_or(Ok(()), refuse)
+    connection_name_rejection(name_path).map_or(Ok(()), reject)
 }
 
 pub(super) fn required_option(stmt: &r::Statement) -> Result<()> {
@@ -77,5 +77,5 @@ pub(super) fn required_option(stmt: &r::Statement) -> Result<()> {
     if names_it(options, required.name) {
         return Ok(());
     }
-    refuse(required.missing)
+    reject(required.missing)
 }

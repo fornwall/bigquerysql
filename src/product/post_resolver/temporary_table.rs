@@ -34,7 +34,7 @@ pub(super) fn stored_body_reading_a_temporary_table(stmt: &r::Statement) -> Resu
             _ => None,
         });
     match temporary {
-        Some(scan) => refuse(body.reads_a_temporary_table(&scan.written_path)),
+        Some(scan) => reject(body.reads_a_temporary_table(&scan.written_path)),
         None => Ok(()),
     }
 }

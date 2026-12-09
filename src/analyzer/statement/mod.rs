@@ -144,10 +144,10 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         return Ok(resolved);
     }
 
-    if let Some(refusal) = crate::product::unanalyzed_statement_refusal(&stmt.kind, stmt.span) {
+    if let Some(refusal) = crate::product::unanalyzed_statement_rejection(&stmt.kind, stmt.span) {
         return Err(refusal);
     }
-    let placement = crate::product::with_recursive::with_recursive_refused_before_resolution(
+    let placement = crate::product::with_recursive::with_recursive_rejected_before_resolution(
         stmt,
         analyzer.src,
         analyzer.analyze_options.temporary_table_holder(),
@@ -211,7 +211,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         | ast::StatementKind::Analyze(_)
         | ast::StatementKind::Explain(_)
         | ast::StatementKind::CloneData(_) => {
-            unreachable!("product::unanalyzed_statement_refusal refuses these kinds first")
+            unreachable!("product::unanalyzed_statement_rejection refuses these kinds first")
         }
         ast::StatementKind::CreateFunction(c) => {
             analyzer.defer_body();

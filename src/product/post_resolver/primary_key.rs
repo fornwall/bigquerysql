@@ -11,10 +11,10 @@ pub(super) fn primary_key_shape(stmt: &r::Statement) -> Result<()> {
             continue;
         };
         if !key.constraint_name.is_empty() {
-            return refuse(NAMED_PRIMARY_KEY);
+            return reject(NAMED_PRIMARY_KEY);
         }
         if key.column_offset_list.is_empty() {
-            return refuse(EMPTY_PRIMARY_KEY);
+            return reject(EMPTY_PRIMARY_KEY);
         }
     }
     Ok(())

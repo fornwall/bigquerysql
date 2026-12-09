@@ -9,19 +9,19 @@ pub(super) fn key_constraints(stmt: &r::Statement) -> Result<()> {
         match key {
             Key::Primary(key) => {
                 if !key.unenforced {
-                    return refuse("Enforcement of primary keys is not supported");
+                    return reject("Enforcement of primary keys is not supported");
                 }
                 if !key.option_list.is_empty() {
-                    return refuse("Primary key options are not supported");
+                    return reject("Primary key options are not supported");
                 }
             }
             Key::Foreign(key) => {
                 if key.enforced {
-                    return refuse("Enforcement of foreign keys is not supported yet");
+                    return reject("Enforcement of foreign keys is not supported yet");
                 }
                 foreign_key_referential(key)?;
                 if !key.option_list.is_empty() {
-                    return refuse("Options are not supported for FOREIGN KEY");
+                    return reject("Options are not supported for FOREIGN KEY");
                 }
                 foreign_key_matches_the_primary_key(key)?;
             }
@@ -96,14 +96,14 @@ pub(super) fn view_option_list(stmt: &r::Statement) -> Result<()> {
     let mut seen = crate::ascii::NameSet::default();
     for option in &view.base.option_list {
         if !seen.insert(&option.name) {
-            return refuse(crate::product::option_setting::specified_more_than_once(
+            return reject(crate::product::option_setting::specified_more_than_once(
                 &option.name,
                 &ListSite::View.describe(),
             ));
         }
         let folded = crate::ascii::lower(&option.name);
-        if let Some(refusal) = refused_at_site(&ListSite::View, folded.as_str(), &option.name) {
-            return refuse(refusal.message);
+        if let Some(rejection) = rejected_at_site(&ListSite::View, folded.as_str(), &option.name) {
+            return reject(rejection.message);
         }
     }
     Ok(())
@@ -112,7 +112,7 @@ pub(super) fn view_option_list(stmt: &r::Statement) -> Result<()> {
 fn foreign_key_referential(key: &r::ForeignKey) -> Result<()> {
     match key.match_mode {
         r::ForeignKeyMatchMode::Full | r::ForeignKeyMatchMode::NotDistinct => {
-            return refuse("MATCH is not supported for FOREIGN KEY");
+            return reject("MATCH is not supported for FOREIGN KEY");
         }
         r::ForeignKeyMatchMode::Simple => {}
     }
@@ -121,7 +121,7 @@ fn foreign_key_referential(key: &r::ForeignKey) -> Result<()> {
         ("ON DELETE", key.delete_action),
     ] {
         if takes_an_action(action) {
-            return refuse(format!("{clause} is not supported for FOREIGN KEY"));
+            return reject(format!("{clause} is not supported for FOREIGN KEY"));
         }
     }
     Ok(())
@@ -144,7 +144,7 @@ fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
     let declared_name = Some(key.constraint_name.as_str()).filter(|name| !name.is_empty());
     let table = &key.referenced_written_path;
     if referenced.len() != primary.len() {
-        return refuse(foreign_key_column_count_mismatch(
+        return reject(foreign_key_column_count_mismatch(
             declared_name,
             referenced.len(),
             table,
@@ -157,7 +157,7 @@ fn foreign_key_matches_the_primary_key(key: &r::ForeignKey) -> Result<()> {
     let Some(column) = key.referenced_table.columns().get(offset) else {
         return Ok(());
     };
-    refuse(foreign_key_references_a_non_key_column(
+    reject(foreign_key_references_a_non_key_column(
         declared_name,
         column.name(),
         table,
@@ -202,7 +202,7 @@ pub(super) fn alter_foreign_key_references_self(stmt: &r::Statement) -> Result<(
             continue;
         };
         if answered_at_a_foreign_key(key) && Arc::ptr_eq(target, &key.referenced_table) {
-            return refuse("Foreign key constraints cannot reference the table itself.");
+            return reject("Foreign key constraints cannot reference the table itself.");
         }
     }
     Ok(())

@@ -3,7 +3,7 @@ use super::{
 };
 use bigquerysql::resolved as r;
 use bigquerysql::service::script::{
-    declared_variable, refuse_repeated_assignment_targets, statement_kind_refused_by_dynamic_sql,
+    declared_variable, reject_repeated_assignment_targets, statement_kind_rejected_by_dynamic_sql,
     validate, validate_session,
 };
 use bigquerysql::types::type_is_assignable;
@@ -222,7 +222,7 @@ fn a_variable_assigned_twice_by_one_set_is_positioned_on_the_second_name() {
                 _ => None,
             })
             .expect("a multi-target SET statement");
-        let refusal = refuse_repeated_assignment_targets(targets, sql).unwrap_err();
+        let refusal = reject_repeated_assignment_targets(targets, sql).unwrap_err();
         assert_eq!(refusal.bigquery_string(), reply, "for `{sql}`");
     }
 }
@@ -758,7 +758,7 @@ fn dynamic_sql_refuses_every_statement_the_script_executor_owns() {
             panic!("`{sql}` is one statement");
         };
         assert_eq!(
-            statement_kind_refused_by_dynamic_sql(&statement.kind),
+            statement_kind_rejected_by_dynamic_sql(&statement.kind),
             node,
             "for `{sql}`"
         );

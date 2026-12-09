@@ -27,7 +27,7 @@ pub(super) fn partition_by_shape(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     }
     if entries.len() != 1 {
-        return refuse(format!(
+        return reject(format!(
             "Only a single PARTITION BY expression is supported but found {}",
             entries.len()
         ));
@@ -35,7 +35,7 @@ pub(super) fn partition_by_shape(stmt: &r::Statement) -> Result<()> {
     if partition_expr_allowed(created, &entries[0]) {
         return Ok(());
     }
-    refuse(match created {
+    reject(match created {
         PartitionedCreation::Table(TableCreation::Schema(_) | TableCreation::Load(_)) => {
             SCHEMA_PARTITION_BY_MESSAGE
         }
@@ -200,7 +200,7 @@ pub(super) fn partition_only_table_options(stmt: &r::Statement) -> Result<()> {
     for option in &table.base().option_list {
         let name = option.name.to_ascii_lowercase();
         if is_a_partition_option(&name) && !option.value.is_null_literal() {
-            return refuse(format!(
+            return reject(format!(
                 "{name} value in table OPTIONS is only supported for a CREATE TABLE statement \
                  with a PARTITION BY clause"
             ));
@@ -222,7 +222,7 @@ pub(super) fn clone_or_copy_partition_options(stmt: &r::Statement) -> Result<()>
     for option in &table.base().option_list {
         let name = option.name.to_ascii_lowercase();
         if is_a_partition_option(&name) {
-            return refuse(format!(
+            return reject(format!(
                 "Cannot set the {name} option for table {}, which is not partitioned",
                 source.table.name()
             ));

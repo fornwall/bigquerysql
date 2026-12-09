@@ -24,7 +24,7 @@ pub(crate) fn library_is_mistyped(ty: &crate::types::Type) -> String {
 }
 
 /// Whether a procedure in `language` runs on the engine its options name: BigQuery's
-/// Spark procedures take Python, Java or Scala, and it refuses every other non-SQL language.
+/// Spark procedures take Python, Java or Scala, and it rejects every other non-SQL language.
 pub(crate) fn a_procedure_language_runs_on_an_engine(language: &str) -> bool {
     ["python", "java", "scala"]
         .iter()
@@ -48,7 +48,7 @@ pub(crate) fn names_the_spark_engine(engine: &str) -> bool {
     engine.eq_ignore_ascii_case("SPARK")
 }
 
-/// Whether BigQuery refuses to set procedure option `option`, named in any case, to `NULL`.
+/// Whether BigQuery rejects setting procedure option `option`, named in any case, to `NULL`.
 pub(crate) fn a_procedure_option_is_not_nullable(option: &str) -> bool {
     ["strict_mode", "runtime_version"]
         .iter()
@@ -62,9 +62,9 @@ pub(crate) fn null_is_not_allowed_for_a_procedure_option(written: &str) -> Strin
     )
 }
 
-/// The Spark options a SQL procedure may not set, in the order BigQuery refuses them whatever
+/// The Spark options a SQL procedure may not set, in the order BigQuery rejects them whatever
 /// order they are written in.
-const SPARK_OPTIONS_IN_REFUSAL_ORDER: [&str; 10] = [
+const SPARK_OPTIONS_IN_REJECTION_ORDER: [&str; 10] = [
     "runtime_version",
     "container_image",
     "properties",
@@ -77,10 +77,10 @@ const SPARK_OPTIONS_IN_REFUSAL_ORDER: [&str; 10] = [
     "main_class",
 ];
 
-/// BigQuery's refusal of the first Spark option a SQL procedure sets to a value other than
+/// BigQuery's rejection of the first Spark option a SQL procedure sets to a value other than
 /// `NULL`, as `is_set` answers for each option name.
 pub(crate) fn a_sql_procedure_sets_a_spark_option(is_set: impl Fn(&str) -> bool) -> Option<String> {
-    SPARK_OPTIONS_IN_REFUSAL_ORDER
+    SPARK_OPTIONS_IN_REJECTION_ORDER
         .into_iter()
         .find(|option| is_set(option))
         .map(|option| format!("Invalid {option} option for language SQL"))
@@ -88,8 +88,8 @@ pub(crate) fn a_sql_procedure_sets_a_spark_option(is_set: impl Fn(&str) -> bool)
 
 /// How BigQuery answers a Spark procedure without a connection once its options are set.
 pub(crate) enum SparkProcedureWithoutAConnection {
-    /// The sentence BigQuery refuses it with, reported as an invalid value.
-    Refused(String),
+    /// The sentence BigQuery rejects it with, reported as an invalid value.
+    Rejected(String),
     /// An option value check this analyzer does not model may answer first.
     Unmeasured,
 }
@@ -106,11 +106,11 @@ pub(crate) fn spark_procedure_without_a_connection(
     has_body: bool,
     is_set: impl Fn(&str) -> bool,
 ) -> SparkProcedureWithoutAConnection {
-    use SparkProcedureWithoutAConnection::{Refused, Unmeasured};
+    use SparkProcedureWithoutAConnection::{Rejected, Unmeasured};
     let language = language.to_ascii_uppercase();
     if language == "PYTHON" {
         if has_body == is_set("main_file_uri") {
-            return Refused(format!(
+            return Rejected(format!(
                 "Exactly one of the definition body or the main file URI must exist for language \
                  {language}."
             ));
@@ -119,7 +119,7 @@ pub(crate) fn spark_procedure_without_a_connection(
             return Unmeasured;
         }
         if is_set("main_class") {
-            return Refused(format!("Main class cannot be set for language {language}."));
+            return Rejected(format!("Main class cannot be set for language {language}."));
         }
         // These values have format checks of their own, which this analyzer does not model.
         if [
@@ -134,10 +134,10 @@ pub(crate) fn spark_procedure_without_a_connection(
         {
             return Unmeasured;
         }
-        return Refused("Connection is required to create a spark procedure".to_string());
+        return Rejected("Connection is required to create a spark procedure".to_string());
     }
     if has_body {
-        return Refused(format!(
+        return Rejected(format!(
             "Definition body is not supported for language {language}."
         ));
     }
@@ -146,7 +146,7 @@ pub(crate) fn spark_procedure_without_a_connection(
         return Unmeasured;
     }
     if is_set("main_class") == is_set("main_file_uri") {
-        return Refused(format!(
+        return Rejected(format!(
             "Exactly one of the main class or the main file URI must exist for language \
              {language}."
         ));

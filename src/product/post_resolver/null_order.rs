@@ -7,7 +7,7 @@ pub(super) enum NullOrderOffence {
 }
 
 impl NullOrderOffence {
-    pub(super) fn refusal(self, site: &str) -> String {
+    pub(super) fn rejection(self, site: &str) -> String {
         let (spelling, direction) = match self {
             NullOrderOffence::NullsLastAscending => ("NULLS LAST", "ascending"),
             NullOrderOffence::NullsFirstDescending => ("NULLS FIRST", "descending"),

@@ -33,8 +33,8 @@ pub(super) fn validate(
         }) = node.as_expr()
         {
             has_wrapped_key_call |= wraps_a_keyset(*builtin);
-            if let Some(message) = call_refusal(*builtin, args) {
-                return refuse(message);
+            if let Some(message) = call_rejection(*builtin, args) {
+                return reject(message);
             }
         }
     }
@@ -92,18 +92,18 @@ fn settle_destination_kms_names(
         .iter()
         .all(|malformed| malformed.text() == first.text());
     if one_name && malformed.iter().any(live) {
-        return refuse_destination(first.text());
+        return reject_destination(first.text());
     }
     if !malformed.iter().all(live) {
         return Err(Error::unsupported(
             "the KMS resource name format check of a KEYS.REWRAP_KEYSET call in a WITH query or computed column the statement may never read",
         ));
     }
-    refuse_destination(first.text())
+    reject_destination(first.text())
 }
 
-fn refuse_destination(name: &str) -> Result<()> {
-    refuse(format!(
+fn reject_destination(name: &str) -> Result<()> {
+    reject(format!(
         "KMS Key should be in the following format: gcp-kms://projects/{{project_id}}/locations/{{location}}/keyRings/{{key_ring_name}}/cryptoKeys/{{key_name}}\nProvided: {name}"
     ))
 }
@@ -136,7 +136,7 @@ fn the_keyset_constructor_it_reads(
     }
 }
 
-fn call_refusal(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static str> {
+fn call_rejection(builtin: BuiltinFunction, args: &[r::Expr]) -> Option<&'static str> {
     let first = args.first()?;
     let (constructor, message) = the_keyset_constructor_it_reads(builtin, first)?;
     let r::Expr::FunctionCall {
@@ -191,7 +191,7 @@ fn wrapped_key_arguments<'a>(
             }
         };
         if let Some(problem) = problem {
-            return refuse(format!(
+            return reject(format!(
                 "{} requires argument at index {index} to be {problem}",
                 builtin.name()
             ));

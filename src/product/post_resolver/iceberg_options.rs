@@ -8,9 +8,9 @@ pub(super) fn file_format_and_table_format(stmt: &r::Statement) -> Result<()> {
             _ => return Ok(()),
         },
     };
-    for refused in ["file_format", "table_format"] {
-        if names_it(options, refused) {
-            return refuse(format!("{refused} is not supported"));
+    for rejected in ["file_format", "table_format"] {
+        if names_it(options, rejected) {
+            return reject(format!("{rejected} is not supported"));
         }
     }
     Ok(())

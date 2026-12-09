@@ -8,11 +8,11 @@ pub(super) fn unsupported_collation(spec: &str) -> String {
 
 pub(super) fn collation_name_of_a_schema_or_a_view_column(stmt: &r::Statement) -> Result<()> {
     schema_or_view_collation_outside_the_domain(stmt)
-        .map_or(Ok(()), |spec| refuse(unsupported_collation(spec)))
+        .map_or(Ok(()), |spec| reject(unsupported_collation(spec)))
 }
 
-/// The collation refusals of a call BigQuery checks before reading its arguments: a COLLATE
-/// call's spec, then a function it refuses to call with a collation.
+/// The collation rejections of a call BigQuery checks before reading its arguments: a COLLATE
+/// call's spec, then a function BigQuery does not call with a collation.
 pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()> {
     if let r::Expr::FunctionCall {
         function: Function::Builtin(BuiltinFunction::Collate),
@@ -21,7 +21,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     } = expr
         && let Some(spec) = spec_outside_the_domain(args)
     {
-        return refuse(format!(
+        return reject(format!(
             "Collation '{spec}' in collate function is not supported."
         ));
     }
@@ -49,14 +49,14 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     {
         return Ok(());
     }
-    let Some(reported) = refused_with_a_collation(builtin) else {
+    let Some(reported) = rejected_with_a_collation(builtin) else {
         return Ok(());
     };
     match collation_list
         .operation()
         .filter(|collation| collation.is_specified())
     {
-        Some(spec) => refuse(format!(
+        Some(spec) => reject(format!(
             "Function '{reported}' with collation '{}' is not supported.",
             collation_description(spec)
         )),
@@ -64,7 +64,7 @@ pub(super) fn before_arguments(expr: &r::Expr, folded_script: bool) -> Result<()
     }
 }
 
-/// ARRAY_IS_DISTINCT of collated strings, which BigQuery refuses once it has read the argument.
+/// ARRAY_IS_DISTINCT of collated strings, which BigQuery rejects once it has read the argument.
 pub(super) fn collated_array_is_distinct(expr: &r::Expr) -> Result<()> {
     if let r::Expr::FunctionCall {
         function: Function::Builtin(BuiltinFunction::ArrayIsDistinct),
@@ -77,7 +77,7 @@ pub(super) fn collated_array_is_distinct(expr: &r::Expr) -> Result<()> {
                 && arg.value_collation().is_specified()
         })
     {
-        return refuse("Collation is not supported by ARRAY_IS_DISTINCT function.");
+        return reject("Collation is not supported by ARRAY_IS_DISTINCT function.");
     }
     Ok(())
 }
@@ -98,7 +98,7 @@ fn collation_description(collation: &Collation) -> String {
     }
 }
 
-fn refused_with_a_collation(builtin: BuiltinFunction) -> Option<&'static str> {
+fn rejected_with_a_collation(builtin: BuiltinFunction) -> Option<&'static str> {
     match builtin {
         BuiltinFunction::InternalIsDistinctFrom
         | BuiltinFunction::InternalIsNotDistinctFrom

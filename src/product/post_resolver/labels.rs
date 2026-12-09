@@ -16,7 +16,7 @@ pub(super) fn labels(stmt: &r::Statement, values: &mut OptionValueJudge<'_>) -> 
 /// Checks each `labels` option among `options` as BigQuery checks a resource's labels, after
 /// evaluating it. A `NULL` array or element sets no label, and a `NULL` key or value is empty.
 /// A computed value the catalog does not evaluate passes, as `values` records. BigQuery
-/// reports a refused label as an invalid value, as it does for labels its API sets.
+/// reports a rejected label as an invalid value, as it does for labels its API sets.
 pub(super) fn label_values<'o>(
     options: impl IntoIterator<Item = &'o r::ResolvedOption>,
     site: &ListSite<'_>,
@@ -28,7 +28,7 @@ pub(super) fn label_values<'o>(
         }
         if let Some(value) = values.value(option, site)? {
             crate::product::resource::validate_labels(label_pairs(&value)?)
-                .map_err(|refusal| Error::invalid_option_value(None, refusal))?;
+                .map_err(|rejection| Error::invalid_option_value(None, rejection))?;
         }
     }
     Ok(())

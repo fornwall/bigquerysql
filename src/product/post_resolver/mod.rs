@@ -32,7 +32,7 @@ mod pivot;
 mod pre_order;
 mod primary_key;
 mod query_rules;
-mod refused_calls;
+mod rejected_calls;
 mod routine_language;
 mod routine_options;
 mod schema_option_values;
@@ -67,7 +67,7 @@ pub(crate) struct StatementReads<'a> {
 
 /// The labels, then the clustering rules a table schema answers to; a materialized view's
 /// definition rules and field names come first. A table whose foreign key the catalog leaves
-/// unanswered reaches neither before its key's refusal.
+/// unanswered reaches neither before its key's rejection.
 fn labels_then_clustering(
     stmt: &r::Statement,
     checking: Checking,
@@ -102,21 +102,21 @@ pub(crate) fn validate(
     }
     hints::statement_hint_on_a_ddl_job(stmt)?;
     body_variable::variable_in_a_stored_body(stmt)?;
-    entity::refused_verb(stmt)?;
-    entity::refused_modifier(stmt)?;
-    namespace::refused_statement(stmt)?;
+    entity::rejected_verb(stmt)?;
+    entity::rejected_modifier(stmt)?;
+    namespace::rejected_statement(stmt)?;
     option_constant_expression::entity_option_values(stmt)?;
     option_constant_expression::namespace_option_values(stmt)?;
     namespace::undrop_snapshot(stmt)?;
     entity::single_action_alter(stmt)?;
-    entity::refused_name(stmt)?;
+    entity::rejected_name(stmt)?;
     with_recursive::with_recursive_nesting_then_set_operation(
         stmt,
         checking,
         reads.with_recursive_placed,
     )?;
     if reads.resolves_measure_aggregate {
-        measure_rewriter::refused_shape(stmt)?;
+        measure_rewriter::rejected_shape(stmt)?;
     }
     collected.raise_at(RejectionPriority::MaterializedViewExplicitColumns)?;
     collected.raise_at(RejectionPriority::DdlValueTable)?;
@@ -125,7 +125,7 @@ pub(crate) fn validate(
     dml::column_writes(stmt)?;
     tablesample::tablesample_method(stmt, checking)?;
     collected.raise_at(RejectionPriority::GraphPathModeSimple)?;
-    view_kind::refused_view_kind(stmt)?;
+    view_kind::rejected_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
     option_constant_expression::alter_schema_options(stmt)?;
@@ -162,19 +162,19 @@ fn rules_from_table_option_values(
     }
     collected.raise_at(RejectionPriority::RoutineOptionName)?;
     routine_language::temporary_function_language(stmt)?;
-    routine_language::language_refused_before_option_values(stmt)?;
+    routine_language::language_rejected_before_option_values(stmt)?;
     table_function::duplicate_output_column(stmt)?;
     if checking != Checking::UnansweredForeignKey {
         option_constant_expression::option_values(stmt)?;
     }
     schema_option_values::schema_expirations_are_positive(stmt, values)?;
-    routine_language::language_refused_after_option_values(stmt)?;
+    routine_language::language_rejected_after_option_values(stmt)?;
     collected.raise_at(RejectionPriority::RoutineBody)?;
     iceberg_options::file_format_and_table_format(stmt)?;
     collected.raise_at(RejectionPriority::CloneOrCopyFromPartition)?;
     option_constant_expression::snapshot_table_option_values(stmt)?;
     if checking != Checking::UnansweredForeignKey {
-        column_walk::first_refused_column(stmt, values)?;
+        column_walk::first_rejected_column(stmt, values)?;
     }
     let request_catalog = values.request_catalog();
     option_constant_expression::view_option_values(stmt)?;
@@ -599,7 +599,7 @@ fn bare_echoed_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<
     }
 }
 
-fn refuse<T>(message: impl Into<String>) -> Result<T> {
+fn reject<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::product_restriction(None, message))
 }
 
@@ -639,33 +639,33 @@ fn any_list_names_it(lists: &[&[r::ResolvedOption]], name: &str) -> bool {
     lists.iter().any(|list| names_it(list, name))
 }
 
-fn refused_at_site(site: &ListSite, name: &str, written: &str) -> Option<OptionNameRefusal> {
-    let (refused, timing) = match site {
+fn rejected_at_site(site: &ListSite, name: &str, written: &str) -> Option<OptionNameRejection> {
+    let (rejected, timing) = match site {
         ListSite::Table | ListSite::AlterTable => (
-            REFUSED_AT_A_TABLE.contains(&name),
-            OptionNameRefusalTiming::BeforeValue,
+            REJECTED_AT_A_TABLE.contains(&name),
+            OptionNameRejectionTiming::BeforeValue,
         ),
         ListSite::LoadDataTable => (
-            REFUSED_AT_A_TABLE.contains(&name) || names_a_from_files_option(name),
-            OptionNameRefusalTiming::BeforeValue,
+            REJECTED_AT_A_TABLE.contains(&name) || names_a_from_files_option(name),
+            OptionNameRejectionTiming::BeforeValue,
         ),
         ListSite::View => (
             name == "use_longest_match",
-            OptionNameRefusalTiming::Deferred,
+            OptionNameRejectionTiming::Deferred,
         ),
         ListSite::Field(_) | ListSite::LoadDataField(_) if name == "asynchronous" => {
-            return Some(OptionNameRefusal {
+            return Some(OptionNameRejection {
                 message: "asynchronous option is only supported for generated columns.".to_string(),
-                timing: OptionNameRefusalTiming::AfterValue,
+                timing: OptionNameRejectionTiming::AfterValue,
             });
         }
         ListSite::Field(_) => (
-            REFUSED_AT_A_COLUMN.contains(&name),
-            OptionNameRefusalTiming::BeforeValue,
+            REJECTED_AT_A_COLUMN.contains(&name),
+            OptionNameRejectionTiming::BeforeValue,
         ),
         ListSite::LoadDataField(_) => (
-            REFUSED_AT_A_COLUMN.contains(&name) || names_a_from_files_option(name),
-            OptionNameRefusalTiming::BeforeValue,
+            REJECTED_AT_A_COLUMN.contains(&name) || names_a_from_files_option(name),
+            OptionNameRejectionTiming::BeforeValue,
         ),
         ListSite::Schema
         | ListSite::SnapshotTable
@@ -674,14 +674,14 @@ fn refused_at_site(site: &ListSite, name: &str, written: &str) -> Option<OptionN
         | ListSite::AlterMaterializedView
         | ListSite::Namespace(_) => (
             name == "use_longest_match",
-            OptionNameRefusalTiming::BeforeValue,
+            OptionNameRejectionTiming::BeforeValue,
         ),
         ListSite::AlterSchema
         | ListSite::Function(_)
         | ListSite::TableFunction
-        | ListSite::AlterColumn => (false, OptionNameRefusalTiming::BeforeValue),
+        | ListSite::AlterColumn => (false, OptionNameRejectionTiming::BeforeValue),
     };
-    refused.then(|| OptionNameRefusal {
+    rejected.then(|| OptionNameRejection {
         message: format!("Unsupported option '{written}' in {}", site.describe()),
         timing,
     })
@@ -692,20 +692,20 @@ fn names_a_from_files_option(name: &str) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OptionNameRefusalTiming {
+enum OptionNameRejectionTiming {
     BeforeValue,
     AfterValue,
     Deferred,
 }
 
-struct OptionNameRefusal {
+struct OptionNameRejection {
     message: String,
-    timing: OptionNameRefusalTiming,
+    timing: OptionNameRejectionTiming,
 }
 
-const REFUSED_AT_A_TABLE: [&str; 2] = ["asynchronous", "use_longest_match"];
+const REJECTED_AT_A_TABLE: [&str; 2] = ["asynchronous", "use_longest_match"];
 
-const REFUSED_AT_A_COLUMN: [&str; 15] = [
+const REJECTED_AT_A_COLUMN: [&str; 15] = [
     "default_rounding_mode",
     "enable_change_history",
     "enable_fine_grained_mutations",
@@ -735,7 +735,7 @@ mod tests {
 
     #[test]
     fn a_materialized_view_reaches_the_rules_a_view_body_checked_on_read_skips() {
-        for (body, refusal) in [
+        for (body, rejection) in [
             (
                 "SELECT 1 AS x FROM (SELECT 1 AS y) TABLESAMPLE BERNOULLI (10 PERCENT)",
                 "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
@@ -757,7 +757,7 @@ mod tests {
             );
             assert_eq!(
                 error.bigquery_string(),
-                refusal,
+                rejection,
                 "`{materialized}` answered {error:?}",
             );
             let plain = format!("CREATE VIEW m AS {body}");
@@ -767,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn a_collated_output_column_is_refused_in_both_view_kinds() {
+    fn a_collated_output_column_is_rejected_in_both_view_kinds() {
         for head in ["CREATE VIEW", "CREATE MATERIALIZED VIEW"] {
             let sql = format!("{head} m AS SELECT COLLATE('a', 'binary') AS x");
             let error = crate::analyze(&sql, &SimpleCatalog::new()).expect_err(
@@ -784,11 +784,11 @@ mod tests {
     }
 
     #[test]
-    fn every_refused_name_is_one_the_resolver_admits_at_that_site() {
+    fn every_rejected_name_is_one_the_resolver_admits_at_that_site() {
         for (site, names) in [
-            (OptionSite::Table, &REFUSED_AT_A_TABLE[..]),
-            (OptionSite::AlterTableSetOptions, &REFUSED_AT_A_TABLE[..]),
-            (OptionSite::LoadDataTable, &REFUSED_AT_A_TABLE[..]),
+            (OptionSite::Table, &REJECTED_AT_A_TABLE[..]),
+            (OptionSite::AlterTableSetOptions, &REJECTED_AT_A_TABLE[..]),
+            (OptionSite::LoadDataTable, &REJECTED_AT_A_TABLE[..]),
             (OptionSite::View, &["use_longest_match"][..]),
             (OptionSite::MaterializedView, &["use_longest_match"][..]),
             (
@@ -804,15 +804,15 @@ mod tests {
                     "replica_kms_key",
                 ][..],
             ),
-            (OptionSite::Column, &REFUSED_AT_A_COLUMN[..]),
+            (OptionSite::Column, &REJECTED_AT_A_COLUMN[..]),
             (OptionSite::Column, &["asynchronous"][..]),
-            (OptionSite::LoadDataColumn, &REFUSED_AT_A_COLUMN[..]),
+            (OptionSite::LoadDataColumn, &REJECTED_AT_A_COLUMN[..]),
             (OptionSite::LoadDataColumn, &["asynchronous"][..]),
         ] {
             for name in names {
                 assert!(
                     lookup(site, name).is_some(),
-                    "`{name}` is refused at {site:?} by post_resolver but the resolver \
+                    "`{name}` is rejected at {site:?} by post_resolver but the resolver \
                      never admits it there",
                 );
             }

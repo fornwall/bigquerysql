@@ -16,7 +16,7 @@
 //! - a called SQL function's body is read at its first call, after the call's arguments, and
 //!   answers every rule here but the IS_FIRST count and encryption; creating a function, like
 //!   creating a view, checks none of them;
-//! - multi-level rewrite refusals, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
+//! - multi-level rewrite rejections, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
 //!   aggregate-only spatial and elementwise functions answer after the whole walk, in that
 //!   order.
 
@@ -66,7 +66,7 @@ pub(super) fn first_query_violation<'a>(
         return Err(error);
     }
     if let Some(message) = walk.aggregate_form {
-        return refuse(message);
+        return reject(message);
     }
     Ok(walk.encryption)
 }
@@ -78,7 +78,7 @@ struct Rules {
     /// Aggregate, analytic, composite-type and collation rules, which a table with an
     /// unanswered foreign key never reaches.
     query: bool,
-    /// Refused builtin calls, which only queries, DML and DCL check outside a folded script.
+    /// Rejected builtin calls, which only queries, DML and DCL check outside a folded script.
     function_calls: bool,
 }
 
@@ -128,7 +128,7 @@ impl<'a> Walk<'a, '_> {
                 Step::Enter(visit) => self.enter(visit)?,
                 Step::Leave(visit) => self.leave(visit)?,
                 Step::Release(from) => self.release(from),
-                Step::Shape(call) => multilevel::shape_restriction(call).map_or(Ok(()), refuse)?,
+                Step::Shape(call) => multilevel::shape_restriction(call).map_or(Ok(()), reject)?,
                 Step::SetOperationColumns(scan) => {
                     composite_grouping::set_operation_composite_column(scan)?;
                 }
@@ -141,7 +141,7 @@ impl<'a> Walk<'a, '_> {
         match visit.node {
             Node::Expr(expr) => {
                 if self.rules.function_calls && self.in_a_column_default == 0 {
-                    refused_calls::before_arguments(expr)?;
+                    rejected_calls::before_arguments(expr)?;
                 }
                 if self.rules.query {
                     aggregate::safe_call(expr)?;
@@ -280,7 +280,7 @@ impl<'a> Walk<'a, '_> {
                     self.encryption |=
                         in_the_statement && encryption::checks_the_call(*builtin, args);
                     if self.in_a_column_default == 0 {
-                        refused_calls::after_arguments(expr)?;
+                        rejected_calls::after_arguments(expr)?;
                     }
                 }
                 if rules.query {
@@ -296,7 +296,7 @@ impl<'a> Walk<'a, '_> {
                     self.rewrites.observe_call(call);
                 }
                 if rules.function_calls && self.aggregate_form.is_none() {
-                    self.aggregate_form = refused_calls::aggregate_form_refusal(call);
+                    self.aggregate_form = rejected_calls::aggregate_form_rejection(call);
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack
@@ -322,14 +322,14 @@ impl<'a> Walk<'a, '_> {
                 if rules.query {
                     analytic::range_null_order(call, group)?;
                     // SHORTCUT: the count's liveness walk reads only the statement, so a called
-                    // body's IS_FIRST count, which BigQuery refuses at the call, goes unchecked;
+                    // body's IS_FIRST count, which BigQuery rejects at the call, goes unchecked;
                     // replace with a liveness walk that follows called bodies.
                     self.is_first_count |= in_the_statement
-                        && analytic::is_first_count_may_be_refused(call, self.options);
+                        && analytic::is_first_count_may_be_rejected(call, self.options);
                 }
                 if rules.function_calls && self.nearest_neighbor_argument.is_none() {
                     self.nearest_neighbor_argument =
-                        refused_calls::nearest_neighbor_analytic_argument_refusal(call);
+                        rejected_calls::nearest_neighbor_analytic_argument_rejection(call);
                 }
                 if let Some(where_expr) = &call.where_expr {
                     self.stack

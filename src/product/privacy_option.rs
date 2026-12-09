@@ -21,7 +21,7 @@ pub(crate) fn unsupported_option(clause: &str, name: &str) -> String {
     format!("Unsupported option for SELECT WITH {clause}: {name}")
 }
 
-pub(crate) fn refused_differential_privacy_option(option: &r::ResolvedOption) -> Option<Error> {
+pub(crate) fn rejected_differential_privacy_option(option: &r::ResolvedOption) -> Option<Error> {
     let sentence = match option.name.as_str() {
         "privacy_unit_column" => return None,
         "epsilon" => match &option.value {
@@ -42,7 +42,7 @@ pub(crate) fn refused_differential_privacy_option(option: &r::ResolvedOption) ->
     Some(Error::product_restriction(None, sentence))
 }
 
-pub(crate) fn refused_value(option: &r::ResolvedOption) -> Option<String> {
+pub(crate) fn rejected_value(option: &r::ResolvedOption) -> Option<String> {
     let name = lower(&option.name);
     let name = name.as_str();
     if name == "max_groups_contributed" {
@@ -69,13 +69,13 @@ pub(crate) fn refused_value(option: &r::ResolvedOption) -> Option<String> {
         r::Value::Float64(value) => *value,
         _ => return None,
     };
-    let refusal = match name {
+    let rejection = match name {
         "epsilon" if !(value.is_finite() && value > 0.0) => EPSILON_OUT_OF_RANGE,
         "delta" if !(value.is_finite() && value > 0.0 && value <= 1.0) => DELTA_OUT_OF_RANGE,
         _ => return None,
     };
     Some(format!(
-        "{refusal}{}",
+        "{rejection}{}",
         crate::encoding::double::six_digits(value)
     ))
 }
@@ -87,11 +87,11 @@ pub(crate) fn unset_option(name: &str) -> String {
 pub(crate) fn unsupported_contribution_option(list: &ast::OptionsList) -> Option<Error> {
     ["max_rows_contributed", "min_privacy_units_per_group"]
         .into_iter()
-        .find_map(|refused| {
+        .find_map(|rejected| {
             let entry = list
                 .entries
                 .iter()
-                .find(|entry| entry.name.name.eq_ignore_ascii_case(refused))?;
+                .find(|entry| entry.name.name.eq_ignore_ascii_case(rejected))?;
             Some(Error::product_restriction(
                 Some(Span::new(list.span.start, list.span.start)),
                 format!("{} is not supported", entry.name.name),
@@ -118,7 +118,7 @@ pub(crate) fn option_value_not_enabled(
         ));
     }
     if let Some((entry, option)) = named("group_selection_strategy") {
-        let refusal = match (&option.value, option.value.ty()) {
+        let rejection = match (&option.value, option.value.ty()) {
             (
                 r::Expr::Literal {
                     value: r::Value::Enum(number),
@@ -129,10 +129,10 @@ pub(crate) fn option_value_not_enabled(
                 .then_some("PUBLIC_GROUPS has not been enabled"),
             _ => Some("must be a non-NULL enum literal"),
         };
-        if let Some(refusal) = refusal {
+        if let Some(rejection) = rejection {
             return Some(Error::product_restriction(
                 Some(entry.name.span),
-                format!("Differential privacy option group_selection_strategy {refusal}"),
+                format!("Differential privacy option group_selection_strategy {rejection}"),
             ));
         }
     }

@@ -8,21 +8,21 @@ pub(super) fn cluster_by_unsupported_shapes(stmt: &r::Statement) -> Result<()> {
     let pseudo = created.pseudo_column_list();
     for entry in created.cluster_by_list() {
         let Some(column) = column_entry(entry) else {
-            return refuse("Entries in the CLUSTER BY clause must be column names");
+            return reject("Entries in the CLUSTER BY clause must be column names");
         };
         let name = &column.name;
         let ty = &column.ty;
         if pseudo.iter().any(|p| p.id == column.id) {
-            return refuse(format!(
+            return reject(format!(
                 "In the CLUSTER BY list, {name} is not a regular column. Clustering by \
                  pseudo-columns is not supported"
             ));
         }
         if *ty == Type::Interval {
-            return refuse("Use of INTERVAL type as a CLUSTER BY column is not supported");
+            return reject("Use of INTERVAL type as a CLUSTER BY column is not supported");
         }
         if ty.is_composite() {
-            return refuse(format!(
+            return reject(format!(
                 "CLUSTER BY columns may only have simple types, but column {name} has type {}",
                 ty.short_type_name()
             ));
@@ -33,10 +33,10 @@ pub(super) fn cluster_by_unsupported_shapes(stmt: &r::Statement) -> Result<()> {
 
 pub(super) fn cluster_by_field_count(stmt: &r::Statement) -> Result<()> {
     crate::product::table_schema::too_many_clustering_columns(cluster_by_columns(stmt).count())
-        .map_or(Ok(()), refuse)
+        .map_or(Ok(()), reject)
 }
 
-/// A column clustered twice by a query-defined table, which its query job refuses
+/// A column clustered twice by a query-defined table, which its query job rejects
 /// before any other clustering rule.
 pub(super) fn a_query_clustering_repeat(stmt: &r::Statement) -> Result<()> {
     if !matches!(
@@ -52,7 +52,7 @@ pub(super) fn a_query_clustering_repeat(stmt: &r::Statement) -> Result<()> {
             .take(index)
             .any(|seen| seen.name == column.name)
         {
-            return refuse(format!(
+            return reject(format!(
                 "Same column cannot be used multiple times as clustering column: '{}'",
                 column.name
             ));
@@ -62,7 +62,7 @@ pub(super) fn a_query_clustering_repeat(stmt: &r::Statement) -> Result<()> {
 }
 
 /// A column clustered twice by a table whose schema is declared, or by a
-/// materialized view, which the service refuses after the field count.
+/// materialized view, which the service rejects after the field count.
 pub(super) fn a_schema_clustering_repeat(stmt: &r::Statement) -> Result<()> {
     if !matches!(
         PartitionedCreation::of(stmt),
@@ -76,7 +76,7 @@ pub(super) fn a_schema_clustering_repeat(stmt: &r::Statement) -> Result<()> {
     let names: Vec<String> = cluster_by_columns(stmt)
         .map(|column| column.name.to_string())
         .collect();
-    crate::product::table_schema::repeated_clustering_field(&names).map_or(Ok(()), refuse)
+    crate::product::table_schema::repeated_clustering_field(&names).map_or(Ok(()), reject)
 }
 
 pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {
@@ -91,7 +91,7 @@ pub(super) fn cluster_by_unsupported_types(stmt: &r::Statement) -> Result<()> {
     }
     for column in cluster_by_columns(stmt) {
         if let Some(spelling) = unclusterable(&column.ty) {
-            return refuse(format!(
+            return reject(format!(
                 "Field {} has type {spelling}, which is not supported for clustering.",
                 column.name
             ));
@@ -116,7 +116,7 @@ pub(super) fn cluster_by_collation(stmt: &r::Statement) -> Result<()> {
             continue;
         };
         if definition_has_collation(definition, table_default) {
-            return refuse(format!(
+            return reject(format!(
                 "Fields specified for clustering cannot have collation. Invalid field: {}.",
                 definition.name
             ));

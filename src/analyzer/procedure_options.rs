@@ -217,7 +217,7 @@ impl Analyzer<'_> {
             !code.is_empty(),
             is_set,
         ) {
-            SparkProcedureWithoutAConnection::Refused(refusal) => {
+            SparkProcedureWithoutAConnection::Rejected(refusal) => {
                 Err(Error::invalid_option_value(None, refusal))
             }
             SparkProcedureWithoutAConnection::Unmeasured => Err(Error::unsupported(

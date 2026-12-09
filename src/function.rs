@@ -169,7 +169,7 @@ pub(crate) enum SpecialArgumentFamily {
 /// Whether a window function's `OVER` clause takes an `ORDER BY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowOrdering {
-    /// `ORDER BY` is refused.
+    /// `ORDER BY` is rejected.
     Unsupported,
     /// `ORDER BY` is allowed.
     Optional,
@@ -281,10 +281,10 @@ pub struct UserDefinedFunctionSignature {
     pub result_type: Type,
 }
 
-/// The clauses a plain catalog function accepts that BigQuery refuses on every routine.
+/// The clauses a plain catalog function accepts that BigQuery rejects on every routine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CatalogFunctionOptions {
-    /// `None` refuses an OVER clause.
+    /// `None` rejects an OVER clause.
     pub window: Option<WindowSupport>,
     /// Whether an aggregate call takes `ORDER BY` and `LIMIT` inside its argument list.
     pub order_by_and_limit: bool,
@@ -332,7 +332,7 @@ pub trait UserDefinedFunction: fmt::Debug + Send + Sync {
     }
 
     /// Returns the clauses of a plain catalog function. `None` marks a routine, which keeps
-    /// BigQuery's refusals of OVER and of the aggregate call modifiers.
+    /// BigQuery's rejections of OVER and of the aggregate call modifiers.
     fn catalog_function_options(&self) -> Option<CatalogFunctionOptions> {
         None
     }

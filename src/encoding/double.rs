@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_of_hexadecimal_digits_past_the_reference_limit_is_refused() {
+    fn a_run_of_hexadecimal_digits_past_the_reference_limit_is_rejected() {
         let mut image = "0x".to_owned();
         image.push_str(&"1".repeat(HEX_DIGIT_LIMIT - 1));
         assert!(parse(&image).is_some(), "one digit under the limit");

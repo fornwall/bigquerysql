@@ -48,7 +48,7 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
         | r::SetOperationType::ExceptAll => return Ok(()),
     };
     match scan.column_list.iter().find(|c| c.ty.is_composite()) {
-        Some(column) => refuse(format!(
+        Some(column) => reject(format!(
             "Type {} is not supported in {operation} operation",
             column.ty.external_name()
         )),
@@ -56,7 +56,7 @@ pub(super) fn set_operation_composite_column(scan: &r::SetOperationScan) -> Resu
     }
 }
 
-/// `IS [NOT] DISTINCT FROM` between composite values, which BigQuery refuses once it has read
+/// `IS [NOT] DISTINCT FROM` between composite values, which BigQuery rejects once it has read
 /// the arguments.
 pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
     let r::Expr::FunctionCall { function, args, .. } = expr else {
@@ -68,7 +68,7 @@ pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
         _ => return Ok(()),
     };
     match args.iter().map(r::Expr::ty).find(|ty| ty.is_composite()) {
-        Some(ty) => refuse(format!(
+        Some(ty) => reject(format!(
             "{operator} can't be used with arguments of type {}",
             ty.external_name()
         )),
@@ -76,7 +76,7 @@ pub(super) fn distinct_from_composite(expr: &r::Expr) -> Result<()> {
     }
 }
 
-/// A window partitioned by a composite value, which BigQuery refuses before reading the
+/// A window partitioned by a composite value, which BigQuery rejects before reading the
 /// window's functions.
 pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result<()> {
     let composite = group.partition_by.as_ref().and_then(|partitioning| {
@@ -87,7 +87,7 @@ pub(super) fn partition_by_composite(group: &r::AnalyticFunctionGroup) -> Result
             .find(|ty| ty.is_composite())
     });
     match composite {
-        Some(ty) => refuse(format!(
+        Some(ty) => reject(format!(
             "Partitioning by expressions of type {} is unsupported",
             ty.external_name()
         )),

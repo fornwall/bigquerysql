@@ -1372,7 +1372,7 @@ mod tests {
             assert!(
                 ty.is_composite(),
                 "{ty} takes the element- and field-wise supertype and coercion paths, and is what \
-                 the service refuses in a distinct set operation and in GROUP BY"
+                 the service rejects in a distinct set operation and in GROUP BY"
             );
         }
         #[rustfmt::skip]
@@ -1388,7 +1388,7 @@ mod tests {
             assert!(
                 !ty.is_composite(),
                 "{ty} holds or wraps other values but is compared and coerced whole, so widening \
-                 is_composite to it would route it through composite_supertype and refuse it in a \
+                 is_composite to it would route it through composite_supertype and reject it in a \
                  distinct set operation the service runs"
             );
         }
@@ -1434,7 +1434,7 @@ mod tests {
         assert_eq!(
             descriptor.find_extension(&["pkg.missing"]),
             ExtensionLookup::NotFound,
-            "the refusal above is owed to a quoted whole name that *is* an extension of this \
+            "the rejection above is owed to a quoted whole name that *is* an extension of this \
              descriptor; upstream reaches it through DescriptorPool::FindExtensionByName and \
              answers `Extension `googlesql_test.nonexistent_ext` not found` otherwise, measured \
              the same way"
@@ -1752,7 +1752,7 @@ mod tests {
         assert_eq!(
             max_precision.debug_string(),
             Some("(precision=MAX,scale=5)".to_string()),
-            "BigQuery's post-resolver refuses every MAX keyword before a tree carrying one \
+            "BigQuery's post-resolver rejects every MAX keyword before a tree carrying one \
              leaves the analyzer, so the two MAX renderings are pinned here rather than by a \
              resolved dump — the format is type_parameters.cc:50-66"
         );

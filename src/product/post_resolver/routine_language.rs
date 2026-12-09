@@ -16,14 +16,14 @@ pub(super) fn temporary_function_language(stmt: &r::Statement) -> Result<()> {
     if language == SQL || language == JAVASCRIPT || language.eq_ignore_ascii_case(REMOTE) {
         return Ok(());
     }
-    let refusal = if language != PYTHON {
+    let rejection = if language != PYTHON {
         A_TEMPORARY_FUNCTION_RUNS_JS_OR_PYTHON.to_string()
     } else if function.is_aggregate {
         language_is_unsupported_for_an_aggregate(PYTHON)
     } else {
         A_TEMPORARY_PYTHON_FUNCTION_IS_NOT_SUPPORTED.to_string()
     };
-    Err(Error::script_step_restriction(None, refusal))
+    Err(Error::script_step_restriction(None, rejection))
 }
 
 pub(super) fn unmodelled_language(stmt: &r::Statement) -> Result<()> {
@@ -46,7 +46,7 @@ pub(super) fn unmodelled_language(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn language_refused_before_option_values(stmt: &r::Statement) -> Result<()> {
+pub(super) fn language_rejected_before_option_values(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp
@@ -54,27 +54,27 @@ pub(super) fn language_refused_before_option_values(stmt: &r::Statement) -> Resu
                 && function.language != SQL
                 && function.language != JAVASCRIPT =>
         {
-            refuse(language_is_unsupported_for_an_aggregate(&function.language))
+            reject(language_is_unsupported_for_an_aggregate(&function.language))
         }
         r::Statement::CreateTableFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp
                 && function.language != SQL
                 && function.language != UNDECLARED =>
         {
-            refuse(language_is_unsupported(&function.language))
+            reject(language_is_unsupported(&function.language))
         }
         _ => Ok(()),
     }
 }
 
-pub(super) fn language_refused_after_option_values(stmt: &r::Statement) -> Result<()> {
+pub(super) fn language_rejected_after_option_values(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)
             if function.create_scope != r::CreateScope::CreateTemp
                 && !function.is_aggregate
                 && ![SQL, JAVASCRIPT, PYTHON].contains(&function.language.as_str()) =>
         {
-            refuse(language_is_unsupported(&function.language))
+            reject(language_is_unsupported(&function.language))
         }
         _ => Ok(()),
     }

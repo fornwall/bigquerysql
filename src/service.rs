@@ -151,9 +151,9 @@ pub mod script {
     pub use crate::product::script_evaluation::{ExpressionEvaluation, expression_evaluation};
     pub use crate::script::{
         SuppliedParameters, declared_variable, declares_temporary_function,
-        query_behind_temporary_functions, refuse_mixed_using, refuse_repeated_assignment_targets,
-        refuse_repeated_into_targets, refuse_unsupplied_placeholders,
-        statement_kind_refused_by_dynamic_sql, validate, validate_session,
+        query_behind_temporary_functions, reject_mixed_using, reject_repeated_assignment_targets,
+        reject_repeated_into_targets, reject_unsupplied_placeholders,
+        statement_kind_rejected_by_dynamic_sql, validate, validate_session,
     };
 
     /// Resolves and optionally coerces a script expression before passing it to `fold`.
@@ -226,18 +226,18 @@ pub mod resource {
     pub use crate::product::dcl::{DclObjectKind, dcl_object_kind};
     pub use crate::product::ddl_pseudo_column::DdlPseudoColumn;
     pub use crate::product::field_name::{
-        published_column_name, published_field_names, reserved_column_name_refusal,
-        reserved_field_name_refusal,
+        published_column_name, published_field_names, reserved_column_name_rejection,
+        reserved_field_name_rejection,
     };
     pub use crate::product::resource::{
         KmsKeyNameScope, MAX_RANGE_PARTITIONS, derived_name_index, range_partition_count,
         validate_constraint_name, validate_kms_key_name, validate_labels,
     };
     pub use crate::product::table_schema::{
-        ConstraintError, ConstraintSurface, ForeignKeyTarget, QueryClusteringRefusal, SchemaColumn,
-        allocate_derived_names, repeated_clustering_field, too_many_clustering_fields,
-        validate_clustering, validate_constraints, validate_foreign_key_target,
-        validate_query_clustering,
+        ConstraintError, ConstraintSurface, ForeignKeyTarget, QueryClusteringRejection,
+        SchemaColumn, allocate_derived_names, repeated_clustering_field,
+        too_many_clustering_fields, validate_clustering, validate_constraints,
+        validate_foreign_key_target, validate_query_clustering,
     };
 }
 

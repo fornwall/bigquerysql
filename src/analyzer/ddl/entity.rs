@@ -4,7 +4,7 @@ use crate::analyzer::scope::Scope;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::DdlVerb;
-use crate::product::entity::{AlterActions, Entity, VerbRefusal};
+use crate::product::entity::{AlterActions, Entity, VerbRejection};
 use crate::resolved as r;
 
 fn entity_of(written: &ast::Identifier) -> Entity {
@@ -17,17 +17,17 @@ fn entity_of(written: &ast::Identifier) -> Entity {
 }
 
 fn refuse_entity_verb(entity: Entity, verb: DdlVerb, span: Span) -> Result<()> {
-    match entity.verb_refusal(verb) {
-        Some(VerbRefusal::Positioned) => Err(Error::product_restriction(
+    match entity.verb_rejection(verb) {
+        Some(VerbRejection::Positioned) => Err(Error::product_restriction(
             Some(span),
             format!("{} {} is not supported", verb.written(), entity.written()),
         )),
-        Some(VerbRefusal::Unpositioned) | None => Ok(()),
+        Some(VerbRejection::Unpositioned) | None => Ok(()),
     }
 }
 
 fn refuse_entity_feature(entity: Entity, verb: DdlVerb) -> Result<()> {
-    match entity.feature_refusal(verb) {
+    match entity.feature_rejection(verb) {
         Some(sentence) => Err(Error::product_restriction(None, sentence)),
         None => Ok(()),
     }

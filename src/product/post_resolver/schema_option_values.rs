@@ -8,14 +8,14 @@ const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
 const TIME_TRAVEL_HOURS: std::ops::RangeInclusive<i64> = 48..=168;
 const TIME_TRAVEL_HOURS_STEP: i64 = 24;
-const OPTIONS_CREATE_SCHEMA_REFUSES: [&str; 3] =
+const OPTIONS_CREATE_SCHEMA_REJECTS: [&str; 3] =
     ["primary_replica", "replica_kms_key", "failover_reservation"];
 const EXPIRATIONS: [&str; 2] = [
     "default_table_expiration_days",
     "default_partition_expiration_days",
 ];
 
-pub(super) fn refused_setting(option: &r::ResolvedOption) -> Result<()> {
+pub(super) fn rejected_setting(option: &r::ResolvedOption) -> Result<()> {
     let names_a_value: fn(&str) -> bool = match crate::ascii::lower(&option.name).as_str() {
         "default_rounding_mode" => {
             |written| crate::column_schema::RoundingMode::from_name(written).is_some()
@@ -26,7 +26,7 @@ pub(super) fn refused_setting(option: &r::ResolvedOption) -> Result<()> {
     match literal_of(&option.value) {
         Some(r::Value::Null) => Ok(()),
         Some(r::Value::String(written)) if names_a_value(written) => Ok(()),
-        Some(r::Value::String(written)) => refuse(invalid_option_value(
+        Some(r::Value::String(written)) => reject(invalid_option_value(
             written,
             &option.name,
             OptionList::Schema,
@@ -35,12 +35,12 @@ pub(super) fn refused_setting(option: &r::ResolvedOption) -> Result<()> {
     }
 }
 
-pub(super) fn refused_create_schema_option(options: &[r::ResolvedOption]) -> Result<()> {
-    match OPTIONS_CREATE_SCHEMA_REFUSES
+pub(super) fn rejected_create_schema_option(options: &[r::ResolvedOption]) -> Result<()> {
+    match OPTIONS_CREATE_SCHEMA_REJECTS
         .iter()
         .find(|name| names_it(options, name))
     {
-        Some(name) => refuse(format!("CREATE SCHEMA does not support the option: {name}")),
+        Some(name) => reject(format!("CREATE SCHEMA does not support the option: {name}")),
         None => Ok(()),
     }
 }
@@ -84,7 +84,7 @@ pub(super) fn schema_expirations_are_positive(
             Some(r::Value::Null) => {}
             Some(r::Value::Float64(days)) if *days > 0.0 => {}
             Some(r::Value::Float64(_)) => {
-                return refuse(
+                return reject(
                     "default_partition_expiration_days value in OPTIONS must be positive",
                 );
             }
@@ -113,7 +113,7 @@ pub(super) fn schema_table_expiration_labels_then_time_travel(
         && let Some(r::Value::Float64(days)) = literal_of(&days.value)
         && days * MILLISECONDS_PER_DAY < SHORTEST_TABLE_EXPIRATION_MILLISECONDS
     {
-        return refuse("Table expiration is less than 3600000ms");
+        return reject("Table expiration is less than 3600000ms");
     }
     if matches!(site, ListSite::Schema) {
         labels(values)?;
@@ -123,14 +123,14 @@ pub(super) fn schema_table_expiration_labels_then_time_travel(
     };
     match literal_of(&hours.value) {
         Some(r::Value::Null) => Ok(()),
-        Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => refuse(format!(
+        Some(r::Value::Int64(hours)) if !TIME_TRAVEL_HOURS.contains(hours) => reject(format!(
             "Invalid max_time_travel_hours: The provided value \"{hours}\" is outside the \
              allowed range. Please use a value between \"{}\" and \"{}\", in multiples of \
              {TIME_TRAVEL_HOURS_STEP}.",
             TIME_TRAVEL_HOURS.start(),
             TIME_TRAVEL_HOURS.end(),
         )),
-        Some(r::Value::Int64(hours)) if hours % TIME_TRAVEL_HOURS_STEP != 0 => refuse(format!(
+        Some(r::Value::Int64(hours)) if hours % TIME_TRAVEL_HOURS_STEP != 0 => reject(format!(
             "Invalid max_time_travel_hours: \"{hours}\" has to be multiple of \
              {TIME_TRAVEL_HOURS_STEP}."
         )),

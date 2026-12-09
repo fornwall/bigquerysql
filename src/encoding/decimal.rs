@@ -85,7 +85,7 @@ pub(crate) fn compare_image_to_integer(image: &str, bound: i64) -> std::cmp::Ord
     if negative { order.reverse() } else { order }
 }
 
-/// The image of a `NUMERIC` or `BIGNUMERIC` literal's text, refusing digits
+/// The image of a `NUMERIC` or `BIGNUMERIC` literal's text, rejecting digits
 /// past the type's scale unless they are zeros.
 ///
 /// Accepts what [`from_string`] accepts. `None` means the text is not a
@@ -1324,7 +1324,7 @@ mod tests {
                     super::image_to_int64(&image, DecimalKind::BigNumeric),
                     "`CAST(NUMERIC '{image}' AS INT64)` is the constant fold and the executor's \
                      `numeric::to_int64` column read agreeing; a coefficient past 10^38 - 1 is out \
-                     of `i64` range either way, so both refuse"
+                     of `i64` range either way, so both reject"
                 );
                 assert_eq!(
                     numeric_route,

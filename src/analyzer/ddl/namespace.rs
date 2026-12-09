@@ -7,8 +7,8 @@ use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::ddl_option::OptionSite;
 use crate::product::namespace::{
-    CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE, EXTERNAL_SCHEMA_REFUSES_OR_REPLACE, Namespace,
-    dataset_namespace_refusal,
+    CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE, EXTERNAL_SCHEMA_REJECTS_OR_REPLACE, Namespace,
+    dataset_namespace_rejection,
 };
 use crate::resolved as r;
 
@@ -73,7 +73,7 @@ impl Analyzer<'_> {
         if stmt.is_or_replace {
             return Err(Error::invalid_clause(
                 Some(stmt.span),
-                EXTERNAL_SCHEMA_REFUSES_OR_REPLACE,
+                EXTERNAL_SCHEMA_REJECTS_OR_REPLACE,
             ));
         }
         let (create_scope, create_mode) = create_statement_options(
@@ -128,7 +128,7 @@ impl Analyzer<'_> {
 pub(in crate::analyzer) fn refuse_unplaceable_dataset_namespace(
     name_path: &[String],
 ) -> Result<()> {
-    match dataset_namespace_refusal(name_path) {
+    match dataset_namespace_rejection(name_path) {
         Some(sentence) => Err(Error::product_restriction(None, sentence)),
         None => Ok(()),
     }

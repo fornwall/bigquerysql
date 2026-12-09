@@ -11,7 +11,7 @@ pub(super) fn query_value_table_element_type(stmt: &r::Statement) -> Result<()> 
         return Ok(());
     }
     let ty = output.column.ty.short_type_name();
-    refuse(format!(
+    reject(format!(
         "Only value tables of type struct are supported but result type is {ty}"
     ))
 }

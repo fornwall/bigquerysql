@@ -49,7 +49,7 @@ pub(crate) fn null_snapshot(path: &str) -> Error {
 }
 
 pub(crate) enum SnapshotOffence {
-    Refused(String),
+    Rejected(String),
     Unmeasured(String),
 }
 
@@ -58,7 +58,7 @@ pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<Snapsh
     for node in expression.descendants() {
         let function = match node {
             Node::Expr(r::Expr::SubqueryExpr(_)) => {
-                return Some(SnapshotOffence::Refused(
+                return Some(SnapshotOffence::Rejected(
                     crate::product::option_setting::NOT_A_CONSTANT_EXPRESSION.to_string(),
                 ));
             }
@@ -70,8 +70,8 @@ pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<Snapsh
         };
         match evaluator_reading(function) {
             EvaluatorReading::Evaluated => {}
-            EvaluatorReading::Refused => {
-                return Some(SnapshotOffence::Refused(
+            EvaluatorReading::Rejected => {
+                return Some(SnapshotOffence::Rejected(
                     crate::product::option_setting::unsupported_function_call(
                         &function.name().to_ascii_uppercase(),
                     ),
@@ -87,7 +87,7 @@ pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<Snapsh
 
 enum EvaluatorReading {
     Evaluated,
-    Refused,
+    Rejected,
     Unmeasured,
 }
 
@@ -130,7 +130,7 @@ fn evaluator_reading(function: BuiltinFunction) -> EvaluatorReading {
         | F::Error
         | F::SessionUser
         | F::StGeogpoint
-        | F::StGeogfromtext => EvaluatorReading::Refused,
+        | F::StGeogfromtext => EvaluatorReading::Rejected,
         _ => EvaluatorReading::Unmeasured,
     }
 }
@@ -144,7 +144,7 @@ pub(crate) fn unmeasured_snapshot_call(name: &str) -> Error {
 
 pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> Result<()> {
     match snapshot_expression_offence(expression) {
-        Some(SnapshotOffence::Refused(message)) => Err(Error::product_restriction(
+        Some(SnapshotOffence::Rejected(message)) => Err(Error::product_restriction(
             None,
             table_snapshot_failed_to_evaluate(&message, path),
         )),

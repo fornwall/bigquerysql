@@ -1,7 +1,7 @@
 use super::*;
 use crate::product::DdlVerb;
 use crate::product::entity::{
-    AlterActions, Entity, Modifier, VerbRefusal, modifier_refusal, name_refusal,
+    AlterActions, Entity, Modifier, VerbRejection, modifier_rejection, name_rejection,
 };
 
 struct Written<'a> {
@@ -49,12 +49,12 @@ fn written(stmt: &r::Statement) -> Option<Written<'_>> {
     }
 }
 
-pub(super) fn refused_verb(stmt: &r::Statement) -> Result<()> {
+pub(super) fn rejected_verb(stmt: &r::Statement) -> Result<()> {
     let Some(written) = written(stmt) else {
         return Ok(());
     };
-    if written.entity.verb_refusal(written.verb) == Some(VerbRefusal::Unpositioned) {
-        return refuse(format!(
+    if written.entity.verb_rejection(written.verb) == Some(VerbRejection::Unpositioned) {
+        return reject(format!(
             "{} {} is not supported",
             written.verb.written(),
             written.entity.written()
@@ -63,14 +63,14 @@ pub(super) fn refused_verb(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn refused_modifier(stmt: &r::Statement) -> Result<()> {
+pub(super) fn rejected_modifier(stmt: &r::Statement) -> Result<()> {
     let Some(written) = written(stmt) else {
         return Ok(());
     };
     let Some(modifier) = written.modifier else {
         return Ok(());
     };
-    modifier_refusal(written.entity, modifier).map_or(Ok(()), refuse)
+    modifier_rejection(written.entity, modifier).map_or(Ok(()), reject)
 }
 
 pub(super) fn single_action_alter(stmt: &r::Statement) -> Result<()> {
@@ -83,15 +83,15 @@ pub(super) fn single_action_alter(stmt: &r::Statement) -> Result<()> {
     if entity.alter_actions() != AlterActions::OwnGrammar || alter.alter_action_list.len() == 1 {
         return Ok(());
     }
-    refuse(format!(
+    reject(format!(
         "ALTER {} statements accept and require exactly one action which must be SET OPTIONS.",
         entity.written()
     ))
 }
 
-pub(super) fn refused_name(stmt: &r::Statement) -> Result<()> {
+pub(super) fn rejected_name(stmt: &r::Statement) -> Result<()> {
     let Some(written) = written(stmt) else {
         return Ok(());
     };
-    name_refusal(written.entity, written.name_path).map_or(Ok(()), refuse)
+    name_rejection(written.entity, written.name_path).map_or(Ok(()), reject)
 }

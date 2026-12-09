@@ -1,24 +1,26 @@
 use super::*;
 use crate::function::{BuiltinFunction, Function};
 
-/// The refusal of a builtin call BigQuery checks before reading its arguments: its SAFE prefix.
+/// The rejection of a builtin call BigQuery checks before reading its arguments: its SAFE prefix.
 pub(super) fn before_arguments(expr: &r::Expr) -> Result<()> {
     builtin_call(expr)
-        .and_then(|call| call.safe_prefix_refusal())
-        .map_or(Ok(()), refuse)
+        .and_then(|call| call.safe_prefix_rejection())
+        .map_or(Ok(()), reject)
 }
 
-/// The refusals of a builtin call BigQuery checks once it has read its arguments.
+/// The rejections of a builtin call BigQuery checks once it has read its arguments.
 pub(super) fn after_arguments(expr: &r::Expr) -> Result<()> {
     builtin_call(expr)
         .and_then(|call| {
-            call.not_yet_implemented_refusal()
-                .or_else(|| call.element_type_refusal())
+            call.not_yet_implemented_rejection()
+                .or_else(|| call.element_type_rejection())
         })
-        .map_or(Ok(()), refuse)
+        .map_or(Ok(()), reject)
 }
 
-pub(super) fn nearest_neighbor_analytic_argument_refusal(call: &r::AnalyticCall) -> Option<Error> {
+pub(super) fn nearest_neighbor_analytic_argument_rejection(
+    call: &r::AnalyticCall,
+) -> Option<Error> {
     if call.function != Function::Builtin(BuiltinFunction::StNearestNeighbors) {
         return None;
     }
@@ -47,7 +49,7 @@ pub(super) fn nearest_neighbor_analytic_argument_refusal(call: &r::AnalyticCall)
     ))
 }
 
-pub(super) fn aggregate_form_refusal(call: &r::AggregateCall) -> Option<String> {
+pub(super) fn aggregate_form_rejection(call: &r::AggregateCall) -> Option<String> {
     let Function::Builtin(builtin) = call.function else {
         return None;
     };
@@ -82,12 +84,12 @@ impl BuiltinCall<'_> {
         self.args.first().map(r::Expr::ty)
     }
 
-    fn safe_prefix_refusal(&self) -> Option<String> {
+    fn safe_prefix_rejection(&self) -> Option<String> {
         if self.error_mode != r::ErrorMode::SafeErrorMode {
             return None;
         }
         if self.builtin.bigquery_allows_safe_prefix()
-            && !safe_refused_for_the_matched_overload(self.builtin, self.first_arg_type())
+            && !safe_rejected_for_the_matched_overload(self.builtin, self.first_arg_type())
         {
             return None;
         }
@@ -96,7 +98,7 @@ impl BuiltinCall<'_> {
         ))
     }
 
-    fn not_yet_implemented_refusal(&self) -> Option<String> {
+    fn not_yet_implemented_rejection(&self) -> Option<String> {
         if self.error_mode == r::ErrorMode::DefaultErrorMode
             && matches!(
                 self.builtin,
@@ -121,10 +123,10 @@ impl BuiltinCall<'_> {
         })
     }
 
-    fn element_type_refusal(&self) -> Option<String> {
+    fn element_type_rejection(&self) -> Option<String> {
         match self.builtin {
             BuiltinFunction::ArrayIsDistinct => {
-                array_is_distinct_element_type_refusal(self.first_arg_type())
+                array_is_distinct_element_type_rejection(self.first_arg_type())
             }
             _ => None,
         }
@@ -166,14 +168,14 @@ fn safe_with_function_not_supported(name: &str) -> String {
     format!("SAFE with function {name} is not supported.")
 }
 
-fn safe_refused_for_the_matched_overload(
+fn safe_rejected_for_the_matched_overload(
     builtin: BuiltinFunction,
     first_arg: Option<&Type>,
 ) -> bool {
     let Some(first_arg) = first_arg else {
         return false;
     };
-    let refused = match builtin {
+    let rejected = match builtin {
         BuiltinFunction::Ascii => *first_arg == Type::Bytes,
         BuiltinFunction::Date => matches!(first_arg, Type::Date | Type::String),
         BuiltinFunction::Datetime => matches!(first_arg, Type::Datetime | Type::String),
@@ -197,9 +199,9 @@ fn safe_refused_for_the_matched_overload(
         _ => false,
     };
     debug_assert!(
-        !refused || builtin.bigquery_allows_safe_prefix(),
+        !rejected || builtin.bigquery_allows_safe_prefix(),
         "`{}` reaches this table because the service's verdict splits *within* the name: the \
-         overload named by the first argument's type is refused while another overload of the \
+         overload named by the first argument's type is rejected while another overload of the \
          same name is accepted, so the name-keyed verdict in `builtin_functions!` must stay \
          permissive or this table would be unreachable behind it. Dry runs against \
          bigquerytest-503519, 2026-08-13 for ASCII and 2026-08-19 for the rest: \
@@ -211,10 +213,10 @@ fn safe_refused_for_the_matched_overload(
          00:00:00')` each answer `SAFE with function <name> is not supported.`",
         builtin.name()
     );
-    refused
+    rejected
 }
 
-fn array_is_distinct_element_type_refusal(first_arg: Option<&Type>) -> Option<String> {
+fn array_is_distinct_element_type_rejection(first_arg: Option<&Type>) -> Option<String> {
     let Some(array @ Type::Array(element)) = first_arg else {
         return None;
     };

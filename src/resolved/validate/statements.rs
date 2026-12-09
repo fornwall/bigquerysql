@@ -1257,7 +1257,7 @@ mod tests {
             planted(subquery),
             vec![ViolationKind::NonConstantSnapshot],
             "`UNDROP SCHEMA sq_scratch FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())` is \
-             refused, so no resolved tree may carry that snapshot",
+             rejected, so no resolved tree may carry that snapshot",
         );
         assert_eq!(
             planted(Expr::Literal {

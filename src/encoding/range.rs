@@ -223,7 +223,7 @@ pub enum Decoded {
 #[derive(Debug)]
 pub enum ParseFailure {
     /// The text is invalid; the message is BigQuery's.
-    Refused(String),
+    Rejected(String),
     /// A `TIMESTAMP` endpoint names this time zone, which the decoder could
     /// not resolve.
     Undecidable(String),
@@ -239,7 +239,7 @@ pub enum ParseFailure {
 ///
 /// # Errors
 ///
-/// [`ParseFailure::Refused`] for malformed or unordered ranges, and
+/// [`ParseFailure::Rejected`] for malformed or unordered ranges, and
 /// [`ParseFailure::Undecidable`] when `decode_timestamp` cannot resolve a
 /// zone.
 pub fn parse(
@@ -256,13 +256,13 @@ pub fn parse(
         end,
     };
     if !value.is_ordered() {
-        return Err(ParseFailure::Refused(UNORDERED.to_string()));
+        return Err(ParseFailure::Rejected(UNORDERED.to_string()));
     }
     Ok(value)
 }
 
-fn refused(detail: String) -> ParseFailure {
-    ParseFailure::Refused(format!("Failed to parse range: {detail}"))
+fn rejected(detail: String) -> ParseFailure {
+    ParseFailure::Rejected(format!("Failed to parse range: {detail}"))
 }
 
 const EXACTLY: &str = "range must be formatted exactly as [START, END)";
@@ -271,9 +271,9 @@ fn split(body: &str) -> Result<(&str, &str), ParseFailure> {
     let inner = body
         .strip_prefix('[')
         .and_then(|rest| rest.strip_suffix(')'))
-        .ok_or_else(|| refused(format!("{EXACTLY} (found {body})")))?;
+        .ok_or_else(|| rejected(format!("{EXACTLY} (found {body})")))?;
     let divided = || {
-        refused(format!(
+        rejected(format!(
             "{EXACTLY} with two parts, START and END, divided with \", \""
         ))
     };
@@ -285,12 +285,12 @@ fn split(body: &str) -> Result<(&str, &str), ParseFailure> {
     }
     let end = after_comma.strip_prefix(' ').ok_or_else(divided)?;
     if start != super::trim_ascii_space(start) {
-        return Err(refused(format!(
+        return Err(rejected(format!(
             "{EXACTLY} with START having no leading or trailing spaces, but found: \"{start}\""
         )));
     }
     if end != super::trim_ascii_space(end) {
-        return Err(refused(format!(
+        return Err(rejected(format!(
             "{EXACTLY} with END having no leading or trailing spaces, but found: \
              \"{after_comma}\""
         )));
@@ -317,8 +317,8 @@ fn endpoint(
     };
     match decoded {
         Decoded::To(value) => Ok(Some(value)),
-        Decoded::Invalid => Err(ParseFailure::Refused(element.invalid_endpoint(text))),
-        Decoded::OutOfRange => Err(ParseFailure::Refused(format!(
+        Decoded::Invalid => Err(ParseFailure::Rejected(element.invalid_endpoint(text))),
+        Decoded::OutOfRange => Err(ParseFailure::Rejected(format!(
             "Invalid timestamp string \"{text}\""
         ))),
         Decoded::Undecidable(zone) => Err(ParseFailure::Undecidable(zone)),
@@ -338,10 +338,10 @@ mod tests {
         panic!("a DATE or DATETIME range decodes its own endpoints")
     }
 
-    fn refusal(body: &str, element: RangeElement) -> String {
+    fn rejection(body: &str, element: RangeElement) -> String {
         match parse(body, element, &mut no_timestamps) {
             Ok(value) => panic!("{body} resolved to {value:?}"),
-            Err(ParseFailure::Refused(message)) => message,
+            Err(ParseFailure::Rejected(message)) => message,
             Err(ParseFailure::Undecidable(zone)) => panic!("{body} asked for the zone {zone}"),
         }
     }
@@ -349,7 +349,7 @@ mod tests {
     fn accepted(body: &str, element: RangeElement) -> RangeValue {
         match parse(body, element, &mut no_timestamps) {
             Ok(value) => value,
-            Err(ParseFailure::Refused(message)) => panic!("{body}: {message}"),
+            Err(ParseFailure::Rejected(message)) => panic!("{body}: {message}"),
             Err(ParseFailure::Undecidable(zone)) => panic!("{body} asked for the zone {zone}"),
         }
     }
@@ -363,7 +363,7 @@ mod tests {
             "[2020-01-01, 2020-02-01) ",
         ] {
             assert_eq!(
-                refusal(body, RangeElement::Date),
+                rejection(body, RangeElement::Date),
                 format!("{HEAD} (found {body})"),
                 "{body}"
             );
@@ -376,7 +376,7 @@ mod tests {
             "[2020-01-01,2020-02-01, 2020-03-01)",
         ] {
             assert_eq!(
-                refusal(body, RangeElement::Date),
+                rejection(body, RangeElement::Date),
                 format!("{HEAD} with two parts, START and END, divided with \", \""),
                 "{body}"
             );
@@ -397,7 +397,7 @@ mod tests {
                 "with {which} having no leading or trailing spaces, but found: \"{found}\""
             );
             assert_eq!(
-                refusal(body, RangeElement::Date),
+                rejection(body, RangeElement::Date),
                 format!("{HEAD} {tail}"),
                 "{body}"
             );
@@ -416,7 +416,7 @@ mod tests {
             ("[bogus, 2020-02-01)", RangeElement::Datetime, "Invalid datetime string \"bogus\""),
         ];
         for (body, element, message) in cases {
-            assert_eq!(refusal(body, element), message, "{body}");
+            assert_eq!(rejection(body, element), message, "{body}");
         }
     }
 
@@ -424,7 +424,7 @@ mod tests {
     fn the_start_must_be_smaller_than_the_end() {
         for body in ["[2020-02-01, 2020-01-01)", "[2020-01-01, 2020-01-01)"] {
             assert_eq!(
-                refusal(body, RangeElement::Date),
+                rejection(body, RangeElement::Date),
                 "Range start element must be smaller than range end element",
                 "{body}"
             );
@@ -575,7 +575,7 @@ mod tests {
         ));
         assert!(matches!(
             parse("[bogus, UNBOUNDED)", RangeElement::Timestamp, &mut decode),
-            Err(ParseFailure::Refused(message)) if message == "Invalid timestamp: 'bogus'"
+            Err(ParseFailure::Rejected(message)) if message == "Invalid timestamp: 'bogus'"
         ));
     }
 

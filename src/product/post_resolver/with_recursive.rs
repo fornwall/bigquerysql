@@ -17,7 +17,7 @@ pub(super) fn with_recursive_nesting_then_set_operation(
         match node.as_scan() {
             Some(r::Scan::With(with)) => {
                 if with.recursive && !placed_before_resolution {
-                    return refuse(crate::product::with_recursive::NESTED_WITH_RECURSIVE);
+                    return reject(crate::product::with_recursive::NESTED_WITH_RECURSIVE);
                 }
                 a_with_inside_a_recursive_entry |= inside_recursive_entry;
                 stack.push(r::visit::Node::Scan(&with.query));
@@ -38,10 +38,10 @@ pub(super) fn with_recursive_nesting_then_set_operation(
         stack[children_start..].reverse();
     }
     if a_recursive_union_distinct && checking != Checking::ViewBodyOnRead {
-        return refuse("Only UNION ALL is supported for WITH RECURSIVE.");
+        return reject("Only UNION ALL is supported for WITH RECURSIVE.");
     }
     if a_with_inside_a_recursive_entry && checking != Checking::ViewBodyOnRead {
-        return refuse("WITH is not allowed inside WITH RECURSIVE.");
+        return reject("WITH is not allowed inside WITH RECURSIVE.");
     }
     Ok(())
 }

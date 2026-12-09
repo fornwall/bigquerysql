@@ -5,9 +5,9 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Rewrites {
     subquery: bool,
-    /// The first call's refusal, checking the nesting of its inner aggregation.
+    /// The first call's rejection, checking the nesting of its inner aggregation.
     rewrite: Option<String>,
-    /// The first call's refusal without that check, which a measure ranging over a pattern
+    /// The first call's rejection without that check, which a measure ranging over a pattern
     /// variable skips.
     rewrite_unnested: Option<String>,
     grouping_sets: bool,
@@ -35,7 +35,7 @@ impl Rewrites {
 
     pub(super) fn raise(self) -> Result<()> {
         if self.subquery {
-            return refuse("Subquery in unsupported location: GroupRowsScan.");
+            return reject("Subquery in unsupported location: GroupRowsScan.");
         }
         let rewrite = if self.over_a_pattern_variable {
             self.rewrite_unnested
@@ -43,10 +43,10 @@ impl Rewrites {
             self.rewrite
         };
         if let Some(message) = rewrite {
-            return refuse(message);
+            return reject(message);
         }
         if self.grouping_sets {
-            return refuse(
+            return reject(
                 "Multil-level aggregation cannot be used together with GROUPING SETS/ROLLUP/CUBE.",
             );
         }

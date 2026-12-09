@@ -517,7 +517,7 @@ mod tests {
                 kinds(&stmt).contains(&ViolationKind::TypeMismatch),
                 "a `COLLATE` written on an INT64 column is malformed for {name:?} too, even \
                  though the empty spec resolves to no collation at all; `resolve_column_collation` \
-                 refuses a non-STRING before a `ColumnAnnotations` exists, so only a perturbation \
+                 rejects a non-STRING before a `ColumnAnnotations` exists, so only a perturbation \
                  or an embedder reaches this arm"
             );
         }

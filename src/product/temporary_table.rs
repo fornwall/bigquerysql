@@ -82,7 +82,7 @@ pub enum SessionReading<'a> {
     NotTheSessionDataset,
     /// `_SESSION.name`, naming the session's temporary table `name`.
     Table(&'a str),
-    /// `project._SESSION.name`, which BigQuery refuses.
+    /// `project._SESSION.name`, which BigQuery rejects.
     ProjectQualified,
 }
 

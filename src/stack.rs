@@ -72,24 +72,24 @@ mod tests {
         if !room.has_room() {
             return level;
         }
-        let refused_at = spend(room, level + 1);
+        let rejected_at = spend(room, level + 1);
         std::hint::black_box(padding);
-        refused_at
+        rejected_at
     }
 
-    fn depth_refused_at(budget: usize, thread_stack: usize) -> usize {
+    fn depth_rejected_at(budget: usize, thread_stack: usize) -> usize {
         std::thread::Builder::new()
             .stack_size(thread_stack)
             .spawn(move || spend(&StackRoom::of_this_thread_within(budget), 0))
             .expect("a probe thread spawns")
             .join()
-            .expect("the probe overran its thread stack instead of refusing")
+            .expect("the probe overran its thread stack instead of rejecting")
     }
 
     #[test]
     fn a_deeper_budget_admits_a_deeper_recursion() {
-        let shallow = depth_refused_at(64 * 1024, 8 * 1024 * 1024);
-        let deep = depth_refused_at(1024 * 1024, 8 * 1024 * 1024);
+        let shallow = depth_rejected_at(64 * 1024, 8 * 1024 * 1024);
+        let deep = depth_rejected_at(1024 * 1024, 8 * 1024 * 1024);
         assert!(
             deep > shallow && shallow > 0,
             "a sixteen-fold budget admitted {deep} levels against {shallow}, so \
@@ -101,19 +101,19 @@ mod tests {
     fn the_budget_and_not_the_threads_size_decides_the_depth() {
         const BUDGET: usize = 256 * 1024;
         assert_eq!(
-            depth_refused_at(BUDGET, 4 * 1024 * 1024),
-            depth_refused_at(BUDGET, 64 * 1024 * 1024),
-            "the same budget refused at different depths on a 4 MiB and a 64 MiB thread; a \
-             query the emulator accepts must not become one it refuses because a caller sized \
+            depth_rejected_at(BUDGET, 4 * 1024 * 1024),
+            depth_rejected_at(BUDGET, 64 * 1024 * 1024),
+            "the same budget rejected at different depths on a 4 MiB and a 64 MiB thread; a \
+             query the emulator accepts must not become one it rejects because a caller sized \
              its thread differently",
         );
     }
 
     #[test]
-    fn a_recursion_past_the_budget_refuses_instead_of_overrunning_the_thread() {
+    fn a_recursion_past_the_budget_rejects_instead_of_overrunning_the_thread() {
         assert!(
-            depth_refused_at(128 * 1024, 512 * 1024) > 0,
-            "the guard refused at the very first charge, so the run below the budget it was \
+            depth_rejected_at(128 * 1024, 512 * 1024) > 0,
+            "the guard rejected at the very first charge, so the run below the budget it was \
              given proves nothing about a recursion reaching it",
         );
     }

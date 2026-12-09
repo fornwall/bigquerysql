@@ -726,7 +726,7 @@ mod tests {
                 assert_eq!(
                     triple(from_integer(value, part)).ok(),
                     triple(parse_from_string(&value.to_string(), part)).ok(),
-                    "{value} {part:?}: the two accept the same integers, and only their refusals \
+                    "{value} {part:?}: the two accept the same integers, and only their rejections \
                      are worded apart"
                 );
             }
@@ -734,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn an_integer_and_its_quoted_spelling_are_refused_in_different_words() {
+    fn an_integer_and_its_quoted_spelling_are_rejected_in_different_words() {
         let max = i64::MAX;
         #[rustfmt::skip]
         let cases = [
@@ -764,13 +764,13 @@ mod tests {
                 triple(parse_from_string(&value.to_string(), part)),
                 Err(quoted.clone()),
                 "real_bigquery on bigquerytest-503519, 2026-10-14: `SELECT INTERVAL '{value}' \
-                 {part_name}` is refused at [1:8] with `{quoted}`"
+                 {part_name}` is rejected at [1:8] with `{quoted}`"
             );
         }
     }
 
     #[test]
-    fn surrounding_whitespace_is_refused() {
+    fn surrounding_whitespace_is_rejected() {
         for input in [
             " 1", "1 ", "", " ", "\t1", "1\t", "\n1", "\x0b1", "1\x0b", "\x0c1", "1\x0c", "\r1",
             "1\x0b1",
@@ -938,7 +938,7 @@ mod tests {
         }
 
         #[rustfmt::skip]
-        let refused = [
+        let rejected = [
             ("P", "At least one datetime part must be defined in the interval"),
             ("P--1Y", "Expected number at '-'"),
             ("P-", "Expected number at end of string"),
@@ -956,7 +956,7 @@ mod tests {
             ("PT99999999999999999999999999999H",
              "Cannot convert '99999999999999999999999999999' to integer"),
         ];
-        for (image, want) in refused {
+        for (image, want) in rejected {
             assert_eq!(
                 triple(parse(image)),
                 Err(format!("Invalid INTERVAL value '{image}': {want}")),
@@ -1045,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn the_spelled_out_weekdays_parse_and_are_then_refused() {
+    fn the_spelled_out_weekdays_parse_and_are_then_rejected() {
         assert_eq!(P::parse("week_monday"), Some(P::WeekMonday));
         assert!(P::parse("WEEK_MONDAY").unwrap().is_spelled_out_weekday());
         assert!(!P::parse("WEEK").unwrap().is_spelled_out_weekday());

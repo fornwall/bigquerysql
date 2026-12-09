@@ -133,7 +133,7 @@ impl OptionSite {
         )
     }
 
-    pub(crate) fn unknown_name_refusal(self, written: &str) -> Option<String> {
+    pub(crate) fn unknown_name_rejection(self, written: &str) -> Option<String> {
         match self {
             OptionSite::VectorIndex | OptionSite::ExportModel | OptionSite::LoadDataFromFiles => {
                 Some(format!("unsupported option {written}"))
@@ -1271,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn a_load_data_table_option_list_types_every_from_files_name_and_then_refuses_it() {
+    fn a_load_data_table_option_list_types_every_from_files_name_and_then_rejects_it() {
         const WELL_TYPED: [&str; 30] = [
             "allow_jagged_rows = true",
             "allow_quoted_newlines = true",

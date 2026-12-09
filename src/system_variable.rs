@@ -19,9 +19,9 @@ pub struct SystemVariable {
 pub enum SystemVariableSupport {
     /// `SET @@name = ...` assigns it.
     Writable(Type),
-    /// Assigning it is refused as an assignment to a read-only variable.
+    /// Assigning it is rejected as an assignment to a read-only variable.
     ReadOnly(Type),
-    /// Readable, but assigning it is refused as if the variable did not exist, as for
+    /// Readable, but assigning it is rejected as if the variable did not exist, as for
     /// `@@current_job_id`.
     ReadOnlyAndAbsentFromTheWriteCatalog(Type),
 }
@@ -124,7 +124,7 @@ fn written_path(variable: &ast::Expr) -> (Vec<&str>, Span) {
 }
 
 /// The system variable a `SET @@name = ...` assigns, or the `System variable not found`
-/// error at the variable. A read-only variable is returned; the caller refuses it with
+/// error at the variable. A read-only variable is returned; the caller rejects it with
 /// [`assignment_to_read_only`].
 pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static SystemVariable> {
     let (names, span) = written_path(variable);
@@ -153,19 +153,19 @@ pub fn dataset_id_is_valid(text: &str) -> bool {
         && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn refused_at_the_variable(variable: &ast::Expr, sql: &str, message: String) -> Error {
+fn rejected_at_the_variable(variable: &ast::Expr, sql: &str, message: String) -> Error {
     let (_, span) = written_path(variable);
     Error::invalid_clause(Some(span), message).with_source(sql)
 }
 
-fn refused_at_the_value(value: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
+fn rejected_at_the_value(value: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
     Error::invalid_clause(Some(value.unparenthesized().span()), message).with_source(sql)
 }
 
 /// The error for assigning the invalid dataset ID `text` to `@@dataset_id`, at the
 /// variable.
 pub fn invalid_dataset_id(variable: &ast::Expr, sql: &str, text: &str) -> Error {
-    refused_at_the_variable(
+    rejected_at_the_variable(
         variable,
         sql,
         format!(
@@ -177,7 +177,7 @@ pub fn invalid_dataset_id(variable: &ast::Expr, sql: &str, text: &str) -> Error 
 
 /// The error for assigning the unknown time zone `text` to `@@time_zone`, at the value.
 pub fn invalid_time_zone(value: &ast::Expr, sql: &str, text: &str) -> Error {
-    refused_at_the_value(value, sql, format!("Invalid timezone: {text}"))
+    rejected_at_the_value(value, sql, format!("Invalid timezone: {text}"))
 }
 
 const MULTI_REGION_LOCATIONS: &[&str] = &["EU", "US"];
@@ -263,7 +263,7 @@ pub fn canonical_or_given_location(text: &str) -> &str {
 
 /// The error for assigning the unknown location `text` to `@@location`, at the value.
 pub fn invalid_location(value: &ast::Expr, sql: &str, text: &str) -> Error {
-    refused_at_the_value(
+    rejected_at_the_value(
         value,
         sql,
         crate::product::tables_before_analysis::invalid_location(text),
@@ -272,7 +272,7 @@ pub fn invalid_location(value: &ast::Expr, sql: &str, text: &str) -> Error {
 
 /// The error for assigning `@@location` anything but a string literal, at the value.
 pub fn location_needs_string_literal(value: &ast::Expr, sql: &str) -> Error {
-    refused_at_the_value(
+    rejected_at_the_value(
         value,
         sql,
         "System variable @@location can only be set using a string literal",
@@ -317,7 +317,7 @@ fn query_label_pairs(text: &str) -> std::result::Result<String, String> {
 /// The error for assigning a read-only system variable, at the variable.
 pub fn assignment_to_read_only(variable: &ast::Expr, sql: &str) -> Error {
     let (names, _) = written_path(variable);
-    refused_at_the_variable(
+    rejected_at_the_variable(
         variable,
         sql,
         format!(

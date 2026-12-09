@@ -28,7 +28,7 @@ pub(super) fn variable_in_a_stored_body(stmt: &r::Statement) -> Result<()> {
         return if is_script_variable {
             Err(Error::script_step_restriction(None, message))
         } else {
-            refuse(message)
+            reject(message)
         };
     }
     Ok(())

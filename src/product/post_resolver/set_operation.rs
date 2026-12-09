@@ -1,6 +1,6 @@
 use super::*;
 
-/// INTERSECT ALL or EXCEPT ALL, in a query or a graph query, which BigQuery refuses once the
+/// INTERSECT ALL or EXCEPT ALL, in a query or a graph query, which BigQuery rejects once the
 /// whole statement resolves, when its query walk reaches the operation.
 pub(super) fn all_quantifier(scan: &r::SetOperationScan) -> Result<()> {
     let (all, distinct) = match scan.op_type {

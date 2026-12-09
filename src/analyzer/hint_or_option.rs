@@ -299,7 +299,7 @@ pub(super) fn refuse_unpositioned_option_names(
         if ddl_option::lookup(site, &entry.name.name).is_some() {
             continue;
         }
-        if let Some(sentence) = site.unknown_name_refusal(&entry.name.name) {
+        if let Some(sentence) = site.unknown_name_rejection(&entry.name.name) {
             return Err(Error::product_restriction(None, sentence));
         }
     }

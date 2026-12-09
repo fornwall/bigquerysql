@@ -65,7 +65,7 @@ impl<'c> OptionValueJudge<'c> {
         match evaluation {
             DdlOptionEvaluation::Evaluated(value) => Ok(Some(Cow::Owned(value))),
             DdlOptionEvaluation::EvaluationError(error) => match site.suffix(&option.name) {
-                Some(suffix) => refuse(format!("{error}; {suffix}")),
+                Some(suffix) => reject(format!("{error}; {suffix}")),
                 None => Ok(None),
             },
             DdlOptionEvaluation::NotEvaluated => {
@@ -85,7 +85,7 @@ pub(super) fn rounding_mode_value(
         r::Value::Null => Ok(()),
         r::Value::String(written) => match crate::column_schema::RoundingMode::from_name(written) {
             Some(_) => Ok(()),
-            None => refuse(invalid_option_value(written, option, list)),
+            None => reject(invalid_option_value(written, option, list)),
         },
         r::Value::Int64(_)
         | r::Value::Float64(_)
@@ -112,7 +112,7 @@ fn positive_partition_expiration(days: &r::Value) -> Result<()> {
     match days {
         r::Value::Null => Ok(()),
         r::Value::Float64(days) if *days > 0.0 => Ok(()),
-        r::Value::Float64(_) => refuse(PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE),
+        r::Value::Float64(_) => reject(PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE),
         r::Value::Int64(_)
         | r::Value::Decimal(_)
         | r::Value::Bool(_)
@@ -169,7 +169,7 @@ fn entity_option_noun(entity_type: &str, verb: DdlVerb) -> Option<&'static str> 
 fn entity_options(options: &[r::ResolvedOption], noun: &str) -> Result<()> {
     for option in options {
         if let Some(offence) = first_offence(&option.value, OptionEvaluator::Ddl) {
-            return refuse(offence.message(&failed_to_evaluate(
+            return reject(offence.message(&failed_to_evaluate(
                 &option.name,
                 &format!("{noun} OPTIONS"),
             )));
@@ -214,7 +214,7 @@ pub(super) fn table_option_values(
             if days != r::Value::Null
                 && partition_by::partitions_by_integer_range(table.partition_by_list())
             {
-                return refuse(
+                return reject(
                     "partition_expiration_days in table OPTIONS is only supported for time \
                      partitioned tables.",
                 );
@@ -241,9 +241,9 @@ pub(super) fn option_values(stmt: &r::Statement) -> Result<()> {
             ordered_option_values(
                 &schema.option_list,
                 &ListSite::Schema,
-                schema_option_values::refused_setting,
+                schema_option_values::rejected_setting,
             )?;
-            schema_option_values::refused_create_schema_option(&schema.option_list)?;
+            schema_option_values::rejected_create_schema_option(&schema.option_list)?;
         }
         r::Statement::CreateFunction(function) => ordered_option_values(
             &function.option_list,
@@ -306,16 +306,16 @@ pub(super) fn export_data_option_values(stmt: &r::Statement) -> Result<()> {
     };
     for (index, option) in export.option_list.iter().enumerate() {
         if names_it(&export.option_list[..index], &option.name) {
-            return refuse(repeated_export_data_option(&option.name));
+            return reject(repeated_export_data_option(&option.name));
         }
         if let Some(offence) = first_offence(&option.value, OptionEvaluator::Ddl) {
-            return refuse(
+            return reject(
                 offence.message(&failed_to_evaluate(&option.name, EXPORT_DATA_OPTION_LIST)),
             );
         }
     }
     if !names_it(&export.option_list, EXPORT_DATA_FORMAT) {
-        return refuse(missing_export_data_option(EXPORT_DATA_FORMAT));
+        return reject(missing_export_data_option(EXPORT_DATA_FORMAT));
     }
     Ok(())
 }
@@ -343,7 +343,7 @@ fn replication_interval_seconds_on_a_created_view(
         return Ok(());
     };
     match (&view.replica_source, literal_of(&option.value)) {
-        (None, Some(r::Value::Int64(_))) => refuse(
+        (None, Some(r::Value::Int64(_))) => reject(
             "replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW",
         ),
         (Some(_), _) => Err(Error::unsupported(
@@ -377,20 +377,20 @@ pub(super) fn alter_schema_options(stmt: &r::Statement) -> Result<()> {
         .filter_map(set_options_list)
         .collect();
     if any_list_names_it(&lists, "location") {
-        return refuse("Unknown option: location");
+        return reject("Unknown option: location");
     }
     for list in &lists {
         for (index, option) in list.iter().enumerate() {
             if names_it(&list[..index], &option.name) {
-                return refuse(specified_more_than_once_in(&option.name, "schema OPTIONS"));
+                return reject(specified_more_than_once_in(&option.name, "schema OPTIONS"));
             }
         }
     }
     if any_list_names_it(&lists, "use_longest_match") {
-        return refuse("Unsupported option 'use_longest_match' in schema OPTIONS");
+        return reject("Unsupported option 'use_longest_match' in schema OPTIONS");
     }
     if any_list_names_it(&lists, "replica_kms_key") {
-        return refuse("Unknown option: replica_kms_key");
+        return reject("Unknown option: replica_kms_key");
     }
     Ok(())
 }
@@ -405,12 +405,12 @@ pub(super) fn ordered_option_values(
     mut after_value: impl FnMut(&r::ResolvedOption) -> Result<()>,
 ) -> Result<()> {
     if options.iter().any(|option| {
-        refused_at_site(
+        rejected_at_site(
             site,
             crate::ascii::lower(&option.name).as_str(),
             &option.name,
         )
-        .is_some_and(|refusal| refusal.timing == OptionNameRefusalTiming::Deferred)
+        .is_some_and(|rejection| rejection.timing == OptionNameRejectionTiming::Deferred)
     }) {
         return Ok(());
     }
@@ -420,16 +420,16 @@ pub(super) fn ordered_option_values(
             continue;
         }
         let folded = crate::ascii::lower(&option.name);
-        if let Some(refusal) = refused_at_site(site, folded.as_str(), &option.name)
-            && refusal.timing == OptionNameRefusalTiming::BeforeValue
+        if let Some(rejection) = rejected_at_site(site, folded.as_str(), &option.name)
+            && rejection.timing == OptionNameRejectionTiming::BeforeValue
         {
-            return refuse(refusal.message);
+            return reject(rejection.message);
         }
         if !seen.insert(&option.name) {
             match site {
                 ListSite::View => return Ok(()),
                 ListSite::Namespace(namespace) if !namespace.repeats_an_option_name() => {}
-                _ => return refuse(specified_more_than_once(folded.as_str(), site)),
+                _ => return reject(specified_more_than_once(folded.as_str(), site)),
             }
         }
         constant_option_value(option, site)?;
@@ -441,7 +441,7 @@ pub(super) fn ordered_option_values(
 fn constant_option_value(option: &r::ResolvedOption, site: &ListSite<'_>) -> Result<()> {
     match first_offence(&option.value, OptionEvaluator::Ddl) {
         Some(offence) => match site.suffix(&option.name) {
-            Some(suffix) => refuse(offence.message(&suffix)),
+            Some(suffix) => reject(offence.message(&suffix)),
             None => Ok(()),
         },
         None => Ok(()),
@@ -457,7 +457,7 @@ fn altered_option_values(alter: &r::AlterObjectStmt) -> Result<()> {
                 r::AlterObject::Schema => ordered_option_values(
                     option_list,
                     &ListSite::AlterSchema,
-                    schema_option_values::refused_setting,
+                    schema_option_values::rejected_setting,
                 )?,
                 r::AlterObject::ExternalSchema => option_values_of(
                     option_list,
@@ -474,7 +474,7 @@ fn altered_option_values(alter: &r::AlterObjectStmt) -> Result<()> {
             {
                 for (index, option) in option_list.iter().enumerate() {
                     if names_it(&option_list[..index], &option.name) {
-                        return refuse(specified_more_than_once(
+                        return reject(specified_more_than_once(
                             &option.name,
                             &ListSite::AlterColumn,
                         ));

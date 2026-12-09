@@ -5,7 +5,7 @@ pub(crate) enum DropTarget {
     Analyzed,
     UnsupportedTargetType,
     OwnStatement,
-    RefusedByTheParser,
+    RejectedByTheParser,
 }
 
 pub(crate) const fn drop_target(kind: SchemaObjectKind) -> DropTarget {
@@ -33,7 +33,7 @@ pub(crate) const fn drop_target(kind: SchemaObjectKind) -> DropTarget {
         | SchemaObjectKind::Function
         | SchemaObjectKind::TableFunction
         | SchemaObjectKind::MaterializedView => DropTarget::OwnStatement,
-        SchemaObjectKind::AggregateFunction => DropTarget::RefusedByTheParser,
+        SchemaObjectKind::AggregateFunction => DropTarget::RejectedByTheParser,
     }
 }
 

@@ -155,10 +155,10 @@ fn check_mixed_parameters(script: &ast::Script) -> Result<()> {
 /// The node name BigQuery reports for a statement kind `EXECUTE IMMEDIATE` may not run,
 /// such as `IfStatement`; `None` for a kind it runs.
 #[must_use]
-pub fn statement_kind_refused_by_dynamic_sql(kind: &ast::StatementKind) -> Option<&'static str> {
+pub fn statement_kind_rejected_by_dynamic_sql(kind: &ast::StatementKind) -> Option<&'static str> {
     match kind {
         ast::StatementKind::Hinted(hinted) => {
-            statement_kind_refused_by_dynamic_sql(&hinted.statement.kind)
+            statement_kind_rejected_by_dynamic_sql(&hinted.statement.kind)
         }
         ast::StatementKind::BeginEndBlock(_) => Some("BeginEndBlock"),
         ast::StatementKind::If(_) => Some("IfStatement"),
@@ -292,27 +292,27 @@ pub fn declared_variable<T>(
     })
 }
 
-/// Refuses a `SET (a, b, ...) = ...` that assigns to a variable more than once,
+/// Rejects a `SET (a, b, ...) = ...` that assigns to a variable more than once,
 /// comparing names case-insensitively; spans refer to `script_sql`.
-pub fn refuse_repeated_assignment_targets(
+pub fn reject_repeated_assignment_targets(
     targets: &[ast::Identifier],
     script_sql: &str,
 ) -> Result<()> {
-    refuse_repeated_target(targets, script_sql, |target| {
+    reject_repeated_target(targets, script_sql, |target| {
         format!("Assigning multiple values to variable: {}", target.name)
     })
 }
 
-/// Refuses an `EXECUTE IMMEDIATE ... INTO` that names a variable more than once,
+/// Rejects an `EXECUTE IMMEDIATE ... INTO` that names a variable more than once,
 /// comparing names case-insensitively; spans refer to `script_sql`.
-pub fn refuse_repeated_into_targets(targets: &[ast::Identifier], script_sql: &str) -> Result<()> {
-    refuse_repeated_target(targets, script_sql, |_| {
+pub fn reject_repeated_into_targets(targets: &[ast::Identifier], script_sql: &str) -> Result<()> {
+    reject_repeated_target(targets, script_sql, |_| {
         "EXECUTE IMMEDIATE with INTO clause cannot assign to the same variable multiple times"
             .to_string()
     })
 }
 
-fn refuse_repeated_target(
+fn reject_repeated_target(
     targets: &[ast::Identifier],
     script_sql: &str,
     sentence: impl FnOnce(&ast::Identifier) -> String,
@@ -326,10 +326,10 @@ fn refuse_repeated_target(
     }
 }
 
-/// Refuses an `EXECUTE IMMEDIATE ... USING` list that mixes named and positional
+/// Rejects an `EXECUTE IMMEDIATE ... USING` list that mixes named and positional
 /// arguments or repeats a name; `statement` locates the error for the first, and spans
 /// refer to `script_sql`.
-pub fn refuse_mixed_using(
+pub fn reject_mixed_using(
     arguments: &[ast::ExecuteUsingArgument],
     statement: Span,
     script_sql: &str,
@@ -391,9 +391,9 @@ impl SuppliedParameters<'_> {
     }
 }
 
-/// Refuses a statement that uses a positional parameter beyond those supplied, or a
+/// Rejects a statement that uses a positional parameter beyond those supplied, or a
 /// named parameter that was not supplied.
-pub fn refuse_unsupplied_placeholders(
+pub fn reject_unsupplied_placeholders(
     statement: &ast::Statement,
     sql: &str,
     supplied: SuppliedParameters<'_>,
@@ -560,10 +560,10 @@ fn check_statement_kind(statement: &ast::Statement) -> Result<()> {
     if let ast::StatementKind::Hinted(hinted) = &statement.kind {
         return check_statement_kind(&hinted.statement);
     }
-    if let Some(refusal) =
-        crate::product::unanalyzed_statement_refusal(&statement.kind, statement.span)
+    if let Some(rejection) =
+        crate::product::unanalyzed_statement_rejection(&statement.kind, statement.span)
     {
-        return Err(refusal);
+        return Err(rejection);
     }
     if matches!(statement.kind, ast::StatementKind::CreateProcedure(_)) {
         return Ok(());
@@ -756,7 +756,7 @@ fn is_scripting_statement(kind: &ast::StatementKind) -> bool {
         ast::StatementKind::Hinted(hinted) => is_scripting_statement(&hinted.statement.kind),
         ast::StatementKind::Break(_) | ast::StatementKind::Continue(_) => true,
         ast::StatementKind::Call(_) | ast::StatementKind::ExecuteImmediate(_) => false,
-        _ => statement_kind_refused_by_dynamic_sql(kind).is_some(),
+        _ => statement_kind_rejected_by_dynamic_sql(kind).is_some(),
     }
 }
 

@@ -22,7 +22,7 @@ const CLUSTERING_FIELD_MISSING: &str =
 const CLUSTERING_FIELD_NESTED: &str =
     "Fields specified for clustering can only be top-level fields. Invalid field: ";
 
-/// The refusal of a field named twice, spelled alike, which `tables.insert` and
+/// The rejection of a field named twice, spelled alike, which `tables.insert` and
 /// a query job, dry run included, both make before anything else about a field.
 pub fn repeated_clustering_field(fields: &[String]) -> Option<String> {
     let repeated = fields
@@ -35,12 +35,12 @@ pub fn repeated_clustering_field(fields: &[String]) -> Option<String> {
     ))
 }
 
-/// The refusal of more fields than a table may cluster by.
+/// The rejection of more fields than a table may cluster by.
 pub fn too_many_clustering_fields(fields: &[String]) -> Option<String> {
     too_many_clustering_columns(fields.len())
 }
 
-/// The refusal of clustering by `count` columns, more than a table may.
+/// The rejection of clustering by `count` columns, more than a table may.
 pub(crate) fn too_many_clustering_columns(count: usize) -> Option<String> {
     (count > CLUSTERING_FIELD_LIMIT).then(|| {
         format!(
@@ -112,7 +112,7 @@ fn unsupported_clustering_type(field: &str, column: &StoredColumn) -> String {
     )
 }
 
-/// What a table's own write refuses of a clustering: a field named twice, then
+/// What a table's own write rejects of a clustering: a field named twice, then
 /// each field in order, then how many there are.
 pub fn validate_clustering(
     columns: &[StoredColumn],
@@ -121,8 +121,8 @@ pub fn validate_clustering(
     if fields.is_empty() {
         return Err(CLUSTERING_WITHOUT_FIELDS.to_owned());
     }
-    if let Some(refusal) = repeated_clustering_field(fields) {
-        return Err(refusal);
+    if let Some(rejection) = repeated_clustering_field(fields) {
+        return Err(rejection);
     }
     for field in fields {
         if names_nested_field(columns, field) {
@@ -142,32 +142,32 @@ pub fn validate_clustering(
         }
     }
     match too_many_clustering_fields(fields) {
-        Some(refusal) => Err(refusal),
+        Some(rejection) => Err(rejection),
         None => Ok(fields.to_vec()),
     }
 }
 
 /// How a query job's clustering failed, which its `errorResult` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryClusteringRefusal {
-    /// A refusal BigQuery reports with the `invalid` error reason.
+pub enum QueryClusteringRejection {
+    /// A rejection BigQuery reports with the `invalid` error reason.
     Invalid(String),
-    /// A refusal BigQuery reports with the `invalidQuery` error reason.
+    /// A rejection BigQuery reports with the `invalidQuery` error reason.
     InvalidQuery(String),
 }
 
-/// What a query job refuses of a clustering once its statement has produced
+/// What a query job rejects of a clustering once its statement has produced
 /// `columns`: how many fields there are, an empty one, then a column named twice
 /// or one that cannot be ordered, then each field in order. A field repeated
-/// exactly was refused with the request.
+/// exactly was rejected with the request.
 pub fn validate_query_clustering(
     columns: &[StoredColumn],
     fields: &[String],
-) -> Result<Vec<String>, QueryClusteringRefusal> {
-    use QueryClusteringRefusal::{Invalid, InvalidQuery};
+) -> Result<Vec<String>, QueryClusteringRejection> {
+    use QueryClusteringRejection::{Invalid, InvalidQuery};
 
-    if let Some(refusal) = too_many_clustering_fields(fields) {
-        return Err(Invalid(refusal));
+    if let Some(rejection) = too_many_clustering_fields(fields) {
+        return Err(Invalid(rejection));
     }
     if fields.iter().any(String::is_empty) {
         return Err(InvalidQuery(
@@ -210,7 +210,7 @@ pub fn validate_query_clustering(
 /// Where table constraints are being declared, which changes what BigQuery checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConstraintSurface {
-    /// A DDL statement, which also refuses a column named twice in a key and a foreign
+    /// A DDL statement, which also rejects a column named twice in a key and a foreign
     /// key whose column count differs from the referenced primary key's.
     Ddl,
     /// A table created through the REST API's `tables.insert`.
@@ -219,13 +219,13 @@ pub enum ConstraintSurface {
 
 pub(crate) type ResolvedKeyColumns = (Option<Vec<String>>, Vec<Vec<String>>);
 
-/// A refusal of a table's primary or foreign keys, holding BigQuery's error message.
+/// A rejection of a table's primary or foreign keys, holding BigQuery's error message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConstraintError {
     /// A primary key column of a type keys cannot have, which BigQuery reports with
     /// the `invalid` error reason.
     PrimaryKeyColumnType(String),
-    /// Any other refusal, which BigQuery reports with the `invalidQuery` error reason.
+    /// Any other rejection, which BigQuery reports with the `invalidQuery` error reason.
     Other(String),
 }
 
@@ -383,7 +383,7 @@ fn key_columns<C: SchemaColumn>(
 /// The table a foreign key references, as [`validate_foreign_key_target`] reads it.
 #[derive(Debug, Clone, Copy)]
 pub struct ForeignKeyTarget<'a> {
-    /// The referenced table as the refusals name it.
+    /// The referenced table as the rejections name it.
     pub name: &'a str,
     /// The referenced table's primary key columns; `None` if it has no primary key.
     pub primary_key: Option<&'a [String]>,

@@ -13,7 +13,7 @@ fn refuse_unsupported_drop_target(kind: ast::SchemaObjectKind, span: Span) -> Re
             Some(span),
             unsupported_target_type(kind),
         )),
-        DropTarget::OwnStatement | DropTarget::RefusedByTheParser => unreachable!(
+        DropTarget::OwnStatement | DropTarget::RejectedByTheParser => unreachable!(
             "`parser::drop` never builds a DropStatement carrying {}",
             kind.name()
         ),

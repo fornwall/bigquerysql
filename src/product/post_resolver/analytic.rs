@@ -9,7 +9,7 @@ pub(super) fn distinct_modifier(call: &r::AnalyticCall) -> Result<()> {
     if !call.distinct || DISTINCT_OVER_ALLOWED.contains(&call.function.name().as_ref()) {
         return Ok(());
     }
-    refuse(format!(
+    reject(format!(
         "Analytic function {} does not support DISTINCT.",
         super::bare_echoed_name(call.written_alias, &call.function)
     ))
@@ -27,7 +27,7 @@ pub(super) fn null_handling_modifier(call: &r::AnalyticCall) -> Result<()> {
     {
         return Ok(());
     }
-    refuse(format!(
+    reject(format!(
         "Analytic function {} does not support IGNORE NULLS or RESPECT NULLS.",
         super::bare_echoed_name(call.written_alias, &call.function)
     ))
@@ -39,7 +39,7 @@ pub(super) fn tf_idf_window(
     group: &r::AnalyticFunctionGroup,
 ) -> Result<()> {
     if call.function == Function::Builtin(BuiltinFunction::TfIdf) && group.partition_by.is_some() {
-        return refuse("non-empty OVER() clause is disallowed for function 'tf_idf'");
+        return reject("non-empty OVER() clause is disallowed for function 'tf_idf'");
     }
     Ok(())
 }
@@ -56,14 +56,14 @@ pub(super) fn range_null_order(
         && let Some(ordering) = &group.order_by
         && let Some(offence) = first_offending_key(&ordering.order_by_item_list)
     {
-        return refuse(offence.refusal(ANALYTIC_RANGE_SITE));
+        return reject(offence.rejection(ANALYTIC_RANGE_SITE));
     }
     Ok(())
 }
 
 /// Whether `call` is an IS_FIRST whose count may be NULL or negative, which
 /// [`is_first_count_on_a_read_column`] settles once the walk is over.
-pub(super) fn is_first_count_may_be_refused(
+pub(super) fn is_first_count_may_be_rejected(
     call: &r::AnalyticCall,
     options: &crate::AnalyzeOptions,
 ) -> bool {
@@ -73,7 +73,7 @@ pub(super) fn is_first_count_may_be_refused(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Count {
     Accepted,
-    Refused,
+    Rejected,
     Unknown,
 }
 
@@ -87,8 +87,8 @@ fn is_first_count_of(call: &r::AnalyticCall, options: &crate::AnalyzeOptions) ->
         _ => None,
     };
     match value {
-        Some(r::Value::Null) => Count::Refused,
-        Some(r::Value::Int64(count)) if *count < 0 => Count::Refused,
+        Some(r::Value::Null) => Count::Rejected,
+        Some(r::Value::Int64(count)) if *count < 0 => Count::Rejected,
         Some(r::Value::Int64(_)) => Count::Accepted,
         _ => Count::Unknown,
     }
@@ -114,9 +114,9 @@ pub(super) fn is_first_count_on_a_read_column(
     }
     if sites
         .iter()
-        .any(|(site, count)| *count == Count::Refused && liveness.surely_reads(site))
+        .any(|(site, count)| *count == Count::Rejected && liveness.surely_reads(site))
     {
-        return refuse("The argument to the function is_first() cannot be null or negative");
+        return reject("The argument to the function is_first() cannot be null or negative");
     }
     Err(Error::unsupported(
         "the NULL or negative IS_FIRST count check of an unevaluated argument, or of a call in a WITH query or computed column the statement may never read",

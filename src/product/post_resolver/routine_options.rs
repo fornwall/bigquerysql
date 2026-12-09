@@ -8,7 +8,7 @@ pub(super) fn temporary_function_option(stmt: &r::Statement) -> Result<()> {
     if function.create_scope == r::CreateScope::CreateTemp
         && names_it(&function.option_list, "data_governance_type")
     {
-        return refuse(
+        return reject(
             "Unknown option: data_governance_type; failed to parse CREATE [TEMP] FUNCTION \
              statement",
         );
@@ -40,7 +40,7 @@ fn library(language: &str, value: &r::Expr) -> Result<()> {
         ty == &Type::String || matches!(ty, Type::Array(element) if **element == Type::String);
     if !valid_type {
         return match literal {
-            Some(_) => refuse(format!(
+            Some(_) => reject(format!(
                 "Expected STRING or ARRAY<STRING>; got {ty}; failed to set 'library' in function \
                  OPTIONS"
             )),
@@ -55,7 +55,7 @@ fn library(language: &str, value: &r::Expr) -> Result<()> {
     }
     match literal {
         Some(r::Value::Array(libraries)) if libraries.is_empty() => Ok(()),
-        Some(_) => refuse("Invalid library option for language SQL"),
+        Some(_) => reject("Invalid library option for language SQL"),
         None => Err(Error::unsupported(
             "a library option computed by an expression on a SQL function (BigQuery refuses it \
              unless the expression evaluates to NULL or to an empty array)",
@@ -72,7 +72,7 @@ fn data_governance_type(value: &r::Expr) -> Result<()> {
         r::Expr::Literal {
             value: r::Value::String(value),
             ..
-        } if !value.eq_ignore_ascii_case("DATA_MASKING") => refuse(format!(
+        } if !value.eq_ignore_ascii_case("DATA_MASKING") => reject(format!(
             "'{value}' is not a valid value; failed to set 'data_governance_type' in function \
              OPTIONS"
         )),

@@ -229,7 +229,7 @@ mod tests {
         );
         assert!(
             validate_kms_key_name(version, KmsKeyNameScope::DatasetDefault).is_err(),
-            "real_bigquery refuses a key version as a dataset's default_kms_key_name"
+            "real_bigquery rejects a key version as a dataset's default_kms_key_name"
         );
         assert_eq!(
             validate_kms_key_name(

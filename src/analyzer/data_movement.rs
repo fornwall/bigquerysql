@@ -176,7 +176,7 @@ fn refuse_movement_connection(
     movement: Movement,
     clause: Option<&ast::WithConnectionClause>,
 ) -> Result<()> {
-    match (clause, movement.connection_refusal()) {
+    match (clause, movement.connection_rejection()) {
         (Some(_), Some(sentence)) => Err(Error::product_restriction(None, sentence)),
         _ => Ok(()),
     }

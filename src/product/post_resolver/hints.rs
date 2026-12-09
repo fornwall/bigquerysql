@@ -4,14 +4,14 @@ pub(super) fn statement_hint_on_a_ddl_job(stmt: &r::Statement) -> Result<()> {
     if stmt.hint_list().is_empty() || !runs_as_a_ddl_job(stmt) {
         return Ok(());
     }
-    refuse("Hints (@{...}) are unsupported.")
+    reject("Hints (@{...}) are unsupported.")
 }
 
 pub(super) fn hint_kept_by_the_query_plan(stmt: &r::Statement) -> Result<()> {
     let Some(name) = answered_hint(stmt) else {
         return Ok(());
     };
-    refuse(format!("Unexpected identifier \"{name}\""))
+    reject(format!("Unexpected identifier \"{name}\""))
 }
 
 fn answered_hint(stmt: &r::Statement) -> Option<&str> {

@@ -16,10 +16,10 @@ pub(crate) const CREATE_OR_REPLACE_CONNECTION_IS_NOT_SUPPORTED: &str =
 pub(crate) const CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE: &str =
     "OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION.";
 
-pub(crate) const EXTERNAL_SCHEMA_REFUSES_OR_REPLACE: &str =
+pub(crate) const EXTERNAL_SCHEMA_REJECTS_OR_REPLACE: &str =
     "OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA.";
 
-pub(crate) const EXTERNAL_SCHEMA_REFUSES_TEMP: &str = "CREATE TEMP EXTERNAL SCHEMA is unsupported";
+pub(crate) const EXTERNAL_SCHEMA_REJECTS_TEMP: &str = "CREATE TEMP EXTERNAL SCHEMA is unsupported";
 
 pub(crate) struct RequiredOption {
     pub(crate) name: &'static str,
@@ -93,7 +93,7 @@ impl Namespace {
     }
 }
 
-pub(crate) fn connection_name_refusal(name_path: &[String]) -> Option<String> {
+pub(crate) fn connection_name_rejection(name_path: &[String]) -> Option<String> {
     match name_parts(name_path).as_slice() {
         [only] => Some(format!(
             "connection name \"{only}\" cannot be resolved: cannot determine project name or \
@@ -106,7 +106,7 @@ pub(crate) fn connection_name_refusal(name_path: &[String]) -> Option<String> {
 const COLON_IN_A_DATASET_NAME_HEAD: &str =
     "Project name needs to be separated by dot from dataset name, not by colon in Dataset name \"";
 
-pub(crate) fn dataset_namespace_refusal(name_path: &[String]) -> Option<String> {
+pub(crate) fn dataset_namespace_rejection(name_path: &[String]) -> Option<String> {
     let parts = name_parts(name_path);
     let (dataset, project) = parts.split_last()?;
     let a_colon_in_a_dataset_name =
@@ -149,9 +149,9 @@ mod tests {
         parts.iter().map(|part| (*part).to_string()).collect()
     }
 
-    fn refusal(parts: &[&str]) -> String {
-        dataset_namespace_refusal(&path(parts))
-            .unwrap_or_else(|| panic!("{parts:?} should be refused"))
+    fn rejection(parts: &[&str]) -> String {
+        dataset_namespace_rejection(&path(parts))
+            .unwrap_or_else(|| panic!("{parts:?} should be rejected"))
     }
 
     #[test]
@@ -197,9 +197,9 @@ mod tests {
     }
 
     #[test]
-    fn only_a_one_part_connection_name_is_refused() {
+    fn only_a_one_part_connection_name_is_rejected() {
         assert_eq!(
-            connection_name_refusal(&["admin_conn_bare".to_string()]),
+            connection_name_rejection(&["admin_conn_bare".to_string()]),
             Some(
                 "connection name \"admin_conn_bare\" cannot be resolved: cannot determine project \
                  name or location."
@@ -217,7 +217,7 @@ mod tests {
             vec!["zz_not_a_region".to_string(), "c".to_string()],
         ] {
             assert_eq!(
-                connection_name_refusal(&parts),
+                connection_name_rejection(&parts),
                 None,
                 "{parts:?} dry-runs clean against the service (2026-09-16)"
             );
@@ -226,29 +226,29 @@ mod tests {
 
     #[test]
     fn a_dataset_namespace_reads_every_part_but_the_last_as_the_project() {
-        assert_eq!(dataset_namespace_refusal(&path(&["ds"])), None);
+        assert_eq!(dataset_namespace_rejection(&path(&["ds"])), None);
         assert_eq!(
-            refusal(&["sq_scratch", "zz_ext"]),
+            rejection(&["sq_scratch", "zz_ext"]),
             invalid_project_id("sq_scratch"),
             "every part but the last is the project, so a two-part name reads its first part as \
              one and an underscore there is outside the project-id character set"
         );
         assert_eq!(
-            dataset_namespace_refusal(&path(&["bigquerytest-503519", "zz_ext"])),
+            dataset_namespace_rejection(&path(&["bigquerytest-503519", "zz_ext"])),
             None
         );
         assert_eq!(
-            refusal(&["a", "b", "c"]),
+            rejection(&["a", "b", "c"]),
             invalid_project_id("a.b"),
             "`DROP EXTERNAL SCHEMA `a.b.c`` answers this (dry run 2026-09-16)"
         );
         assert_eq!(
-            refusal(&["a.b.c"]),
+            rejection(&["a.b.c"]),
             invalid_project_id("a.b"),
             "`a.b.c` is one written identifier and three name parts, which is how the service \
              reads it"
         );
-        assert_eq!(connection_name_refusal(&path(&["us.c"])), None);
+        assert_eq!(connection_name_rejection(&path(&["us.c"])), None);
     }
 
     #[test]
@@ -262,7 +262,7 @@ mod tests {
             "p-",
         ] {
             assert_eq!(
-                dataset_namespace_refusal(&path(&[good, "bar"])),
+                dataset_namespace_rejection(&path(&[good, "bar"])),
                 None,
                 "`DROP EXTERNAL SCHEMA `{good}.bar`` answers `Not found: Project {good}` (dry \
                  runs 2026-09-17), so the shape check passed even though the sentence claims a \
@@ -271,13 +271,13 @@ mod tests {
         }
         for bad in ["a.b", "sq_scratch", "foo_bar", "Foo"] {
             assert_eq!(
-                refusal(&[bad, "bar"]),
+                rejection(&[bad, "bar"]),
                 invalid_project_id(bad),
                 "{bad} should not be a well-formed project id"
             );
         }
         assert_eq!(
-            refusal(&["a.b", "c"]),
+            rejection(&["a.b", "c"]),
             "Invalid project ID 'a.b'. Project IDs must contain 6-63 lowercase letters, digits, \
              or dashes. Some project IDs also include domain name separated by a colon. IDs must \
              start with a letter and may not end with a dash."
@@ -288,7 +288,7 @@ mod tests {
     fn a_domain_is_whatever_carries_a_dot_and_only_the_id_half_is_character_checked() {
         for good in ["GOOGLE.com:foo", "foo_bar.com:baz", "google.com:foo"] {
             assert_eq!(
-                dataset_namespace_refusal(&path(&[good, "ds"])),
+                dataset_namespace_rejection(&path(&[good, "ds"])),
                 None,
                 "`DROP EXTERNAL SCHEMA `{good}.ds`` answers `Not found: Project {good}` (dry runs \
                  2026-09-17), so an upper-case letter and an underscore pass in the domain half \
@@ -302,7 +302,7 @@ mod tests {
             "google.com:foo:bar",
         ] {
             assert_eq!(
-                refusal(&[bad, "ds"]),
+                rejection(&[bad, "ds"]),
                 invalid_project_id(bad),
                 "`DROP EXTERNAL SCHEMA `{bad}.ds`` answers this whole project back (dry runs \
                  2026-09-17); the FIRST colon splits domain from id, so a second colon lands in \
@@ -325,7 +325,7 @@ mod tests {
             "a:b.c.ds",
         ] {
             assert_eq!(
-                refusal(&[written]),
+                rejection(&[written]),
                 format!(
                     "Project name needs to be separated by dot from dataset name, not by colon \
                      in Dataset name \"{written}\"."

@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "cannot declare a property name twice")]
-    fn a_property_name_declared_twice_in_any_case_and_order_is_refused() {
+    fn a_property_name_declared_twice_in_any_case_and_order_is_rejected() {
         GraphElementType::new(
             ["catalog", "g"],
             GraphElementKind::Node,
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "cannot retain an element table twice")]
-    fn an_element_table_retained_twice_in_any_case_and_order_is_refused() {
+    fn an_element_table_retained_twice_in_any_case_and_order_is_rejected() {
         GraphElementType::new_with_element_tables(
             ["catalog", "g"],
             GraphElementKind::Node,

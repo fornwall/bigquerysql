@@ -2,14 +2,14 @@ use super::collation::{
     specs_written_by_a_collate_call, unsupported_collation, written_spec_reaching_the_column,
 };
 use super::column_default::added_column_default;
-use super::fields::first_refused_field;
+use super::fields::first_rejected_field;
 use super::option_constant_expression::{
     OptionValueJudge, ordered_option_values, rounding_mode_value,
 };
 use super::*;
 use crate::product::option_setting::OptionList;
 
-pub(super) fn first_refused_column(
+pub(super) fn first_rejected_column(
     stmt: &r::Statement,
     values: &mut OptionValueJudge<'_>,
 ) -> Result<()> {
@@ -40,15 +40,15 @@ struct ColumnWalk<'w, 'c> {
     field_site: for<'p> fn(&'p str) -> ListSite<'p>,
 }
 
-fn refused(message: Option<String>) -> Result<()> {
-    message.map_or(Ok(()), refuse)
+fn rejected(message: Option<String>) -> Result<()> {
+    message.map_or(Ok(()), reject)
 }
 
 impl ColumnWalk<'_, '_> {
     fn created_columns(&mut self, stmt: &r::Statement, table: TableCreation<'_>) -> Result<()> {
         let base = table.base();
         if !matches!(table, TableCreation::Load(_)) {
-            refused(
+            rejected(
                 base.collation_name
                     .outside_bigquerys_domain()
                     .map(unsupported_collation),
@@ -59,7 +59,7 @@ impl ColumnWalk<'_, '_> {
             if let Some(annotations) = &column.annotations {
                 self.annotated_field(&column.name, &column.ty, annotations)?;
             }
-            refused(
+            rejected(
                 written_spec_reaching_the_column(&column.column.collation, &written)
                     .map(unsupported_collation),
             )?;
@@ -108,8 +108,8 @@ impl ColumnWalk<'_, '_> {
         if let Some(annotations) = &column.annotations {
             self.annotated_field(&column.name, &column.ty, annotations)?;
         }
-        refused(first_refused_field(&column.name, &column.ty))?;
-        refused(
+        rejected(first_rejected_field(&column.name, &column.ty))?;
+        rejected(
             column
                 .annotations
                 .as_ref()
@@ -121,7 +121,7 @@ impl ColumnWalk<'_, '_> {
                     )
                 }),
         )?;
-        refused(added_column_default(column))
+        rejected(added_column_default(column))
     }
 
     fn annotated_field(
@@ -130,11 +130,11 @@ impl ColumnWalk<'_, '_> {
         ty: &Type,
         annotations: &r::ColumnAnnotations,
     ) -> Result<()> {
-        refused(not_null_on_an_array(path, ty, annotations))?;
-        refused(max_type_parameter(path, annotations))?;
-        refused(options_on_an_array_element(path, ty, annotations))?;
+        rejected(not_null_on_an_array(path, ty, annotations))?;
+        rejected(max_type_parameter(path, annotations))?;
+        rejected(options_on_an_array_element(path, ty, annotations))?;
         let deferred = self.field_options(path, &annotations.option_list)?;
-        refused(collation_outside_the_domain(annotations))?;
+        rejected(collation_outside_the_domain(annotations))?;
         if let Some(error) = deferred {
             return Err(error);
         }
@@ -159,14 +159,14 @@ impl ColumnWalk<'_, '_> {
                 rounding_mode_value(value, "rounding_mode", OptionList::Field(path))?;
             }
             let folded = crate::ascii::lower(&option.name);
-            if let Some(refusal) = refused_at_site(&site, folded.as_str(), &option.name)
+            if let Some(rejection) = rejected_at_site(&site, folded.as_str(), &option.name)
                 && deferred.is_none()
             {
-                debug_assert_eq!(refusal.timing, OptionNameRefusalTiming::AfterValue);
+                debug_assert_eq!(rejection.timing, OptionNameRejectionTiming::AfterValue);
                 deferred = match value.as_deref() {
                     Some(r::Value::Null) => None,
                     Some(r::Value::Bool(true)) => {
-                        Some(Error::product_restriction(None, refusal.message))
+                        Some(Error::product_restriction(None, rejection.message))
                     }
                     _ => Some(Error::unsupported(format!(
                         "a column's `{}` option set to anything but TRUE or NULL",

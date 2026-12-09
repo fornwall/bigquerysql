@@ -13,14 +13,14 @@ pub(super) fn grouping_set_size_limits(nodes: &Nodes<'_>) -> Result<()> {
         }
         let columns = distinct_grouping_columns(list);
         if columns > MOST_DISTINCT_COLUMNS {
-            return refuse(format!(
+            return reject(format!(
                 "At most {MOST_DISTINCT_COLUMNS} distinct columns are allowed in grouping sets, \
                  but {columns} were provided"
             ));
         }
         let sets = grouping_sets(list);
         if sets > MOST_GROUPING_SETS {
-            return refuse(format!(
+            return reject(format!(
                 "At most {MOST_GROUPING_SETS} grouping sets are allowed, but {sets} were provided"
             ));
         }

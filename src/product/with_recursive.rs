@@ -9,7 +9,7 @@ pub(crate) const NESTED_WITH_RECURSIVE: &str = "WITH RECURSIVE is only allowed a
 pub(crate) const PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED: &str =
     "WITH RECURSIVE is not supported in pipe syntax.";
 
-pub(crate) fn with_recursive_refused_before_resolution(
+pub(crate) fn with_recursive_rejected_before_resolution(
     stmt: &ast::Statement,
     src: &str,
     temporary_tables: crate::service::session::TemporaryTableHolder,
@@ -26,7 +26,7 @@ pub(crate) fn with_recursive_refused_before_resolution(
         Nesting::AtTheTopOf(query) => parenthesized_chain(query),
         Nesting::Nowhere | Nesting::Unchecked => Vec::new(),
     };
-    let refusal = Node::Statement(stmt)
+    let rejection = Node::Statement(stmt)
         .descendants()
         .find_map(|node| match node {
             Node::Query(query)
@@ -34,19 +34,19 @@ pub(crate) fn with_recursive_refused_before_resolution(
                     .with_clause
                     .as_ref()
                     .is_some_and(|with| with.recursive)
-                    && placement.refuses_a_with_recursive_heading(query, &top_level) =>
+                    && placement.rejects_a_with_recursive_heading(query, &top_level) =>
             {
                 Some(NESTED_WITH_RECURSIVE)
             }
             Node::PipeOperator(ast::PipeOperator {
                 kind: ast::PipeOperatorKind::With(with),
                 ..
-            }) if with.recursive && placement.refuses_a_pipe_with_recursive => {
+            }) if with.recursive && placement.rejects_a_pipe_with_recursive => {
                 Some(PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED)
             }
             _ => None,
         });
-    match refusal {
+    match rejection {
         Some(sentence) => Err(Error::product_restriction(None, sentence)),
         None => Ok(()),
     }
@@ -60,7 +60,7 @@ enum Nesting<'a> {
 
 struct Placement<'a> {
     nesting: Nesting<'a>,
-    refuses_a_pipe_with_recursive: bool,
+    rejects_a_pipe_with_recursive: bool,
 }
 
 impl<'a> Placement<'a> {
@@ -69,7 +69,7 @@ impl<'a> Placement<'a> {
         temporary_tables: crate::service::session::TemporaryTableHolder,
     ) -> Self {
         use ast::StatementKind as K;
-        let (nesting, refuses_a_pipe_with_recursive) = match &stmt.kind {
+        let (nesting, rejects_a_pipe_with_recursive) = match &stmt.kind {
             K::Hinted(hinted) => return Placement::of(&hinted.statement, temporary_tables),
             K::Query(query) => (Nesting::AtTheTopOf(&query.query), true),
             K::CreateTable(create)
@@ -176,11 +176,11 @@ impl<'a> Placement<'a> {
         };
         Placement {
             nesting,
-            refuses_a_pipe_with_recursive,
+            rejects_a_pipe_with_recursive,
         }
     }
 
-    fn refuses_a_with_recursive_heading(
+    fn rejects_a_with_recursive_heading(
         &self,
         query: &ast::Query,
         top_level: &[&ast::Query],

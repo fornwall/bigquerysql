@@ -68,7 +68,7 @@ impl ReservedFieldPrefixes {
             .find(|family| family.reserves(name))
     }
 
-    fn refusal(self, name: &str) -> String {
+    fn rejection(self, name: &str) -> String {
         format!(
             "Invalid field name \"{name}\". Field names are not allowed to start with the \
              (case-insensitive) prefixes {}",
@@ -80,21 +80,21 @@ impl ReservedFieldPrefixes {
 /// The error BigQuery reports for a column or field named with a reserved prefix,
 /// such as `_PARTITION` or `_CHANGE_TYPE`, compared case-insensitively; `None` for
 /// an allowed name.
-pub fn reserved_field_name_refusal(name: &str) -> Option<String> {
-    ReservedFieldPrefixes::reserving(name).map(|family| family.refusal(name))
+pub fn reserved_field_name_rejection(name: &str) -> Option<String> {
+    ReservedFieldPrefixes::reserving(name).map(|family| family.rejection(name))
 }
 
-/// Like [`reserved_field_name_refusal`], but also checks the field names nested in `ty`'s
+/// Like [`reserved_field_name_rejection`], but also checks the field names nested in `ty`'s
 /// structs and arrays, reporting the first reserved one.
-pub fn reserved_column_name_refusal(name: &str, ty: &Type) -> Option<String> {
-    reserved_field_name_refusal(name).or_else(|| first_reserved_nested_field_name(ty))
+pub fn reserved_column_name_rejection(name: &str, ty: &Type) -> Option<String> {
+    reserved_field_name_rejection(name).or_else(|| first_reserved_nested_field_name(ty))
 }
 
 fn first_reserved_nested_field_name(ty: &Type) -> Option<String> {
     match ty {
         Type::Array(element) => first_reserved_nested_field_name(element),
         Type::Struct(fields) => fields.iter().find_map(|field| match &field.name {
-            Some(name) => reserved_column_name_refusal(name, &field.ty),
+            Some(name) => reserved_column_name_rejection(name, &field.ty),
             None => first_reserved_nested_field_name(&field.ty),
         }),
         _ => None,
@@ -178,14 +178,14 @@ pub(crate) fn strictly_invalid_field_name(name: &str) -> String {
     )
 }
 
-pub(crate) fn refused_renamed_column(new_name: &str) -> Option<String> {
+pub(crate) fn rejected_renamed_column(new_name: &str) -> Option<String> {
     if !flexible_field_characters(new_name) {
         return Some(invalid_query_field_name(new_name));
     }
     if new_name.chars().count() > MAX_FIELD_NAME_CHARS {
         return Some(strictly_invalid_field_name(new_name));
     }
-    reserved_field_name_refusal(new_name)
+    reserved_field_name_rejection(new_name)
 }
 
 #[cfg(test)]

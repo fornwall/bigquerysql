@@ -96,7 +96,7 @@ pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
 }
 
 /// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
-/// refuses with `Statement not supported`, as BigQuery does.
+/// rejects with `Statement not supported`, as BigQuery does.
 pub const UNANALYZED_STATEMENT_KINDS: &[&str] = &[
     "AbortBatchStatement",
     "AlterAllRowAccessPoliciesStatement",
@@ -135,7 +135,7 @@ pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
     !UNANALYZED_STATEMENT_KINDS.contains(&upstream_node_kind)
 }
 
-pub(crate) fn unanalyzed_statement_refusal(
+pub(crate) fn unanalyzed_statement_rejection(
     kind: &crate::ast::StatementKind,
     span: crate::error::Span,
 ) -> Option<crate::error::Error> {
@@ -195,13 +195,13 @@ pub(crate) const SIMPLE_PATH_MODE_IS_NOT_SUPPORTED: &str = "SIMPLE path mode not
 pub(crate) const CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED: &str =
     "CREATE TEMP EXTERNAL TABLE is not supported";
 
-/// BigQuery's refusal of a `BEGIN` statement that writes any transaction mode, at the statement.
+/// BigQuery's rejection of a `BEGIN` statement that writes any transaction mode, at the statement.
 pub(crate) const TRANSACTION_MODES_ARE_NOT_SUPPORTED: &str = "Transaction modes are not supported.";
 
 pub(crate) const CREATE_TEMP_PROCEDURE_IS_NOT_SUPPORTED: &str =
     "CREATE TEMP PROCEDURE is not supported";
 
-/// BigQuery's refusal of a temporary scalar or aggregate function whose name holds a period,
+/// BigQuery's rejection of a temporary scalar or aggregate function whose name holds a period,
 /// between path parts or inside a quoted name, before anything else about the statement.
 pub(crate) const TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD: &str =
     "Temporary function name contains a period, which is not allowed";
@@ -233,9 +233,9 @@ pub(crate) const AGGREGATE_FUNCTION_ANY_TYPE_ARGUMENT: &str =
 pub(crate) const TRUNCATE_TABLE_WITH_WHERE_IS_NOT_SUPPORTED: &str =
     "TRUNCATE TABLE with WHERE clause is not supported.";
 
-/// The measure type rewriter's refusals of query shapes it cannot rewrite, which the service
+/// The measure type rewriter's rejections of query shapes it cannot rewrite, which the service
 /// raises without a position once a statement calls AGG.
-pub(crate) const MEASURE_TYPE_REWRITER_REFUSALS: [&str; 5] = [
+pub(crate) const MEASURE_TYPE_REWRITER_REJECTIONS: [&str; 5] = [
     "Measure type rewriter expects argument to AGG function to be a direct column reference or \
      a struct field access resolving to measure, or a row field access resolving to measure",
     "Measure type rewriter does not support aggregating measures in a MATCH_RECOGNIZE scan",

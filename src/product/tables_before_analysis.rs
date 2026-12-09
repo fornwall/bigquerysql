@@ -18,7 +18,7 @@ pub(crate) struct TablesLookedUpFirst<'a> {
 }
 
 /// BigQuery extracts the table names a statement reads before it analyzes the statement, and
-/// refuses there the first string literal standing for a table. The resolver refuses each such
+/// rejects there the first string literal standing for a table. The resolver rejects each such
 /// literal it reaches, so only a failing statement can hold one; its first literal then answers
 /// ahead of `failure`.
 pub(crate) fn string_literal_table_answers_first(
@@ -129,9 +129,9 @@ pub(crate) fn unrecognized_location_name(name: &str) -> String {
     failed_to_set_location(&format!("Unrecognized name: {name}"))
 }
 
-pub(crate) fn failed_to_set_location(refusal: &str) -> String {
+pub(crate) fn failed_to_set_location(rejection: &str) -> String {
     format!(
-        "{refusal}; {}",
+        "{rejection}; {}",
         crate::product::option_setting::failed_to_set("location")
     )
 }

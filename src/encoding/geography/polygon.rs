@@ -228,7 +228,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn polygon_guards_refuse_unimplemented_or_ambiguous_topology() {
+    fn polygon_guards_reject_unimplemented_or_ambiguous_topology() {
         for body in [
             "(0 0, 1 0, 0 1)",
             "(0 0, 1 0, 2 0, 0 0)",

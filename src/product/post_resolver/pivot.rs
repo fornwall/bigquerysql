@@ -16,7 +16,7 @@ pub(super) fn pivot_expression_restrictions(nodes: &Nodes<'_>) -> Result<()> {
             let Some(call) = pivot_expr.expr.as_aggregate_call() else {
                 continue;
             };
-            if let Some(message) = rewriter_refusal(call) {
+            if let Some(message) = rewriter_rejection(call) {
                 return Err(Error::product_restriction(
                     Some(pivot_expr.parse_location),
                     message,
@@ -27,22 +27,22 @@ pub(super) fn pivot_expression_restrictions(nodes: &Nodes<'_>) -> Result<()> {
     Ok(())
 }
 
-fn rewriter_refusal(call: &r::AggregateCall) -> Option<String> {
+fn rewriter_rejection(call: &r::AggregateCall) -> Option<String> {
     if call.collation_list.operation().is_some() {
         return Some(CLAUSE_COLLATION.to_string());
     }
-    if let Some(message) = unsupported_aggregate_refusal(call) {
+    if let Some(message) = unsupported_aggregate_rejection(call) {
         return Some(message);
     }
     call.args.iter().enumerate().find_map(|(index, arg)| {
         let collation = arg.value_collation();
         collation
             .is_specified()
-            .then(|| argument_collation_refusal(&collation, index + 1))
+            .then(|| argument_collation_rejection(&collation, index + 1))
     })
 }
 
-fn unsupported_aggregate_refusal(call: &r::AggregateCall) -> Option<String> {
+fn unsupported_aggregate_rejection(call: &r::AggregateCall) -> Option<String> {
     if call.having_modifier.is_some() {
         return Some(HAVING_MODIFIER.to_string());
     }
@@ -77,7 +77,7 @@ const RESPECT_NULLS: &str =
     "Use of RESPECT NULLS in aggregate function used as a PIVOT expression is not supported";
 
 /// Names any collation the argument carries, a STRUCT field's or an ARRAY element's included.
-fn argument_collation_refusal(collation: &crate::types::Collation, argument: usize) -> String {
+fn argument_collation_rejection(collation: &crate::types::Collation, argument: usize) -> String {
     format!(
         "Collation {} is not supported on argument {argument} of aggregate function in a PIVOT \
          clause",

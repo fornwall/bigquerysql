@@ -7,8 +7,8 @@ use crate::error::{Error, Result, Span};
 use crate::product::DdlVerb;
 use crate::product::index::{
     CreateClause, IndexKind, KeyModifier, NON_PATH_KEY_EXPRESSION, VECTOR_INDEX_TYPE,
-    VECTOR_INDEX_TYPE_IS_REQUIRED, VECTOR_OPTIONS_CANNOT_BE_EMPTY, VerbRefusal,
-    create_clause_refusal, repeated_column,
+    VECTOR_INDEX_TYPE_IS_REQUIRED, VECTOR_OPTIONS_CANNOT_BE_EMPTY, VerbRejection,
+    create_clause_rejection, repeated_column,
 };
 use crate::resolved as r;
 
@@ -22,11 +22,11 @@ fn kind_of(index_type: ast::IndexType) -> IndexKind {
 }
 
 fn refuse_index_verb(kind: IndexKind, verb: DdlVerb, span: Span) -> Result<()> {
-    match kind.verb_refusal(verb) {
-        Some(VerbRefusal::Positioned(sentence)) => {
+    match kind.verb_rejection(verb) {
+        Some(VerbRejection::Positioned(sentence)) => {
             Err(Error::product_restriction(Some(span), sentence))
         }
-        Some(VerbRefusal::Unpositioned(sentence)) => {
+        Some(VerbRejection::Unpositioned(sentence)) => {
             Err(Error::product_restriction(None, sentence))
         }
         None => Ok(()),
@@ -51,7 +51,7 @@ impl Analyzer<'_> {
             (CreateClause::Unique, stmt.is_unique),
             (CreateClause::Storing, stmt.storing.is_some()),
         ] {
-            if written && let Some(sentence) = create_clause_refusal(kind, clause) {
+            if written && let Some(sentence) = create_clause_rejection(kind, clause) {
                 return Err(Error::product_restriction(Some(stmt.span), sentence));
             }
         }
@@ -383,6 +383,6 @@ fn refuse_gated_alter_index_action(kind: IndexKind, action: &ast::AlterAction) -
     }
     Err(Error::product_restriction(
         Some(action.span()),
-        kind.alter_action_refusal(&crate::analyzer::alter::written_alter_action(action)),
+        kind.alter_action_rejection(&crate::analyzer::alter::written_alter_action(action)),
     ))
 }

@@ -33,7 +33,7 @@ pub(super) fn templated_aggregate_argument(stmt: &r::Statement) -> Result<()> {
     ))
 }
 
-/// SAFE on an aggregate or analytic call, which BigQuery refuses before reading its arguments.
+/// SAFE on an aggregate or analytic call, which BigQuery rejects before reading its arguments.
 pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     let (kind, function, written_alias, error_mode) = match expr {
         r::Expr::AggregateFunctionCall(call) => (
@@ -53,13 +53,13 @@ pub(super) fn safe_call(expr: &r::Expr) -> Result<()> {
     if error_mode != r::ErrorMode::SafeErrorMode {
         return Ok(());
     }
-    refuse(format!(
+    reject(format!(
         "SAFE is unsupported with {kind} function {}",
         safe_error_name(written_alias, function)
     ))
 }
 
-/// The refusals of an aggregate call BigQuery checks once it has read its arguments, in its
+/// The rejections of an aggregate call BigQuery checks once it has read its arguments, in its
 /// order.
 pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     let r::AggregateCall {
@@ -72,7 +72,7 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
         ..
     } = call;
     if let Some((name, ty)) = argument_type_without_a_sketch(function, *written_alias, args) {
-        return refuse(format!(
+        return reject(format!(
             "Unsupported type {} for aggregate function {name}",
             ty.external_name()
         ));
@@ -82,34 +82,34 @@ pub(super) fn aggregate_call(call: &r::AggregateCall) -> Result<()> {
     }
     if *distinct
         && let Function::Builtin(builtin) = function
-        && refuses_a_distinct_modifier(*builtin)
+        && rejects_a_distinct_modifier(*builtin)
     {
-        return refuse(format!(
+        return reject(format!(
             "Aggregate function {} cannot be used with DISTINCT modifier.",
             builtin.sql_name()
         ));
     }
     if let Some(offence) = first_offending_key(order_by_item_list) {
-        return refuse(offence.refusal(AGGREGATE_SITE));
+        return reject(offence.rejection(AGGREGATE_SITE));
     }
     if having_modifier.is_some()
         && !matches!(function, Function::Builtin(BuiltinFunction::AnyValue))
     {
-        return refuse(format!(
+        return reject(format!(
             "Unsupported having modifier in the aggregate function {}.",
             written_alias.echoed_name(function)
         ));
     }
-    aggregate_where_restriction(call).map_or(Ok(()), refuse)
+    aggregate_where_restriction(call).map_or(Ok(()), reject)
 }
 
-/// The refusals of an analytic call BigQuery checks with those of aggregate calls.
+/// The rejections of an analytic call BigQuery checks with those of aggregate calls.
 pub(super) fn analytic_call(call: &r::AnalyticCall) -> Result<()> {
     if call.distinct {
         composite_distinct("Analytic aggregate functions", &call.args)?;
     }
     if call.where_expr.is_some() {
-        return refuse("WHERE clause is not supported inside Window function call");
+        return reject("WHERE clause is not supported inside Window function call");
     }
     Ok(())
 }
@@ -167,7 +167,7 @@ pub(super) fn call_and_unsupported_modifiers(call: &r::AggregateCall) -> Option<
     Some(format!("{name}{reason}"))
 }
 
-fn refuses_a_distinct_modifier(builtin: BuiltinFunction) -> bool {
+fn rejects_a_distinct_modifier(builtin: BuiltinFunction) -> bool {
     use crate::function::BuiltinFunction as B;
     matches!(
         builtin,
@@ -183,7 +183,7 @@ fn refuses_a_distinct_modifier(builtin: BuiltinFunction) -> bool {
 
 fn composite_distinct(subject: &str, args: &[r::Expr]) -> Result<()> {
     match args.iter().map(r::Expr::ty).find(|ty| ty.is_composite()) {
-        Some(ty) => refuse(format!(
+        Some(ty) => reject(format!(
             "{subject} with DISTINCT cannot be used with arguments of type {}",
             ty.external_name()
         )),

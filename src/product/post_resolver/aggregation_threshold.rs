@@ -1,7 +1,7 @@
 use super::*;
-use crate::product::privacy_option::{reads_privacy_policy, refused_value, unset_option};
+use crate::product::privacy_option::{reads_privacy_policy, rejected_value, unset_option};
 
-/// The refusals of differential privacy and aggregation threshold queries, which BigQuery
+/// The rejections of differential privacy and aggregation threshold queries, which BigQuery
 /// answers before any query rule, whichever query block they are in.
 pub(super) fn privacy_restrictions(
     nodes: &Nodes<'_>,
@@ -39,7 +39,7 @@ pub(super) fn privacy_restrictions(
                 }
                 if !checking.defers_body() {
                     differential_privacy_value = differential_privacy_value
-                        .or_else(|| refused_differential_privacy_value(scan, reads_a_policy));
+                        .or_else(|| rejected_differential_privacy_value(scan, reads_a_policy));
                 }
             }
             _ => {}
@@ -52,18 +52,18 @@ pub(super) fn privacy_restrictions(
     if let Some(error) = differential_privacy_value {
         return Err(error);
     }
-    aggregation_threshold.map_or(Ok(()), refuse)
+    aggregation_threshold.map_or(Ok(()), reject)
 }
 
 fn aggregation_threshold_error(
     scan: &r::AggregationThresholdAggregateScan,
     reads_a_policy: bool,
 ) -> Option<String> {
-    for refused in ["max_groups_contributed", "max_rows_contributed"] {
-        if names_it(&scan.option_list, refused) {
+    for rejected in ["max_groups_contributed", "max_rows_contributed"] {
+        if names_it(&scan.option_list, rejected) {
             return Some(crate::product::privacy_option::unsupported_option(
                 "AGGREGATION_THRESHOLD",
-                refused,
+                rejected,
             ));
         }
     }
@@ -88,14 +88,14 @@ fn missing_privacy_unit_column(
     })
 }
 
-fn refused_differential_privacy_value(
+fn rejected_differential_privacy_value(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
-    let refusal = scan
+    let rejection = scan
         .option_list
         .iter()
-        .find_map(refused_value)
+        .find_map(rejected_value)
         .or_else(|| {
             if reads_a_policy {
                 return None;
@@ -105,7 +105,7 @@ fn refused_differential_privacy_value(
                 .find(|name| !names_it(&scan.option_list, name))
                 .map(unset_option)
         })?;
-    Some(Error::product_restriction(None, refusal))
+    Some(Error::product_restriction(None, rejection))
 }
 
 fn non_literal_threshold_value(scan: &r::AggregationThresholdAggregateScan) -> Option<Error> {

@@ -89,7 +89,7 @@ pub(super) struct Definition<'a> {
     pub(super) aggregates: Vec<Aggregate<'a>>,
     pub(super) operations: Vec<(&'static str, usize)>,
     pub(super) blocks: Vec<Block>,
-    pub(super) refused_join: bool,
+    pub(super) rejected_join: bool,
     pub(super) distinct_union: bool,
     pub(super) constant_relation: bool,
     pub(super) aliases: HashMap<Column, Vec<Column>>,
@@ -223,7 +223,7 @@ impl<'a> Definition<'a> {
             aggregates: Vec::new(),
             operations: Vec::new(),
             blocks: vec![Block::default()],
-            refused_join: false,
+            rejected_join: false,
             distinct_union: false,
             constant_relation: false,
             aliases: HashMap::new(),
@@ -488,7 +488,7 @@ impl<'a> Definition<'a> {
                         visit.ancestors.aggregated = true;
                     }
                     r::Scan::Join(join) => {
-                        result.refused_join |=
+                        result.rejected_join |=
                             matches!(join.join_type, r::JoinType::Right | r::JoinType::Full);
                         visit.ancestors.relational = true;
                     }
@@ -500,7 +500,7 @@ impl<'a> Definition<'a> {
                             r::SetOperationType::ExceptDistinct
                             | r::SetOperationType::IntersectDistinct
                             | r::SetOperationType::ExceptAll
-                            | r::SetOperationType::IntersectAll => result.refused_join = true,
+                            | r::SetOperationType::IntersectAll => result.rejected_join = true,
                         }
                         for input in &set.input_item_list {
                             for (output, input) in
@@ -750,7 +750,7 @@ impl<'a> Definition<'a> {
             }
             for (index, key) in aggregate.scan.base.group_by_list.iter().enumerate() {
                 if !reached.contains(&(aggregate.namespace, key.column.id)) {
-                    return refuse(format!(
+                    return reject(format!(
                         "Grouping key {} of {} is not an output column.",
                         index + 1,
                         aggregate.scan.base.group_by_list.len()
@@ -760,7 +760,7 @@ impl<'a> Definition<'a> {
         }
         for (index, key) in self.pivot_keys.iter().enumerate() {
             if !reached.contains(key) {
-                return refuse(format!(
+                return reject(format!(
                     "Grouping key {} of {} is not an output column.",
                     index + 1,
                     self.pivot_keys.len()
@@ -781,7 +781,7 @@ impl<'a> Definition<'a> {
             .rev()
             .find(|(source, _)| counts[source] > 1)
         {
-            return refuse(format!(
+            return reject(format!(
                 "Incremental materialized view queries may not reference the same table more than once. Table {name} was seen multiple times."
             ));
         }

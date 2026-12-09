@@ -15,7 +15,7 @@ pub(crate) enum Entity {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VerbRefusal {
+pub(crate) enum VerbRejection {
     Positioned,
     Unpositioned,
 }
@@ -144,7 +144,7 @@ impl Entity {
         }
     }
 
-    pub(crate) const fn feature_refusal(self, verb: DdlVerb) -> Option<&'static str> {
+    pub(crate) const fn feature_rejection(self, verb: DdlVerb) -> Option<&'static str> {
         match (self, verb) {
             (Entity::Explore, DdlVerb::Create | DdlVerb::Drop) => {
                 Some(EXPLORE_DDL_IS_NOT_SUPPORTED)
@@ -164,14 +164,14 @@ impl Entity {
         }
     }
 
-    pub(crate) const fn verb_refusal(self, verb: DdlVerb) -> Option<VerbRefusal> {
+    pub(crate) const fn verb_rejection(self, verb: DdlVerb) -> Option<VerbRejection> {
         match (self, verb) {
-            (Entity::Assignment, DdlVerb::Alter) => Some(VerbRefusal::Unpositioned),
-            (Entity::Explore, DdlVerb::Alter) => Some(VerbRefusal::Positioned),
+            (Entity::Assignment, DdlVerb::Alter) => Some(VerbRejection::Unpositioned),
+            (Entity::Explore, DdlVerb::Alter) => Some(VerbRejection::Positioned),
             (
                 Entity::BiCapacity | Entity::Organization | Entity::Project,
                 DdlVerb::Create | DdlVerb::Drop,
-            ) => Some(VerbRefusal::Positioned),
+            ) => Some(VerbRejection::Positioned),
             _ => None,
         }
     }
@@ -332,7 +332,7 @@ impl Modifier {
     }
 }
 
-pub(crate) fn name_refusal(entity: Entity, name_path: &[String]) -> Option<String> {
+pub(crate) fn name_rejection(entity: Entity, name_path: &[String]) -> Option<String> {
     let name_path = name_parts(name_path);
     let (display, shape, trailing_ids) = match entity.name_shape() {
         NameShape::Region {
@@ -363,7 +363,7 @@ pub(crate) fn name_refusal(entity: Entity, name_path: &[String]) -> Option<Strin
     None
 }
 
-pub(crate) fn modifier_refusal(entity: Entity, modifier: Modifier) -> Option<String> {
+pub(crate) fn modifier_rejection(entity: Entity, modifier: Modifier) -> Option<String> {
     let guard = match modifier {
         Modifier::CreateOrReplace => entity.create_or_replace(),
         Modifier::CreateIfNotExists => entity.create_if_not_exists(),
@@ -386,14 +386,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_verb_publishes_a_statement_type_exactly_when_nothing_refuses_it() {
+    fn a_verb_publishes_a_statement_type_exactly_when_nothing_rejects_it() {
         for entity in Entity::ALL {
             for verb in [DdlVerb::Create, DdlVerb::Alter, DdlVerb::Drop] {
-                let refused =
-                    entity.verb_refusal(verb).is_some() || entity.feature_refusal(verb).is_some();
+                let rejected = entity.verb_rejection(verb).is_some()
+                    || entity.feature_rejection(verb).is_some();
                 assert_eq!(
                     entity.statement_type(verb).is_none(),
-                    refused,
+                    rejected,
                     "{} {} disagrees about whether it is offered",
                     verb.written(),
                     entity.written()
@@ -416,37 +416,37 @@ mod tests {
     fn a_name_wants_its_own_shape_when_it_holds_no_location_at_all() {
         let bare = [String::from("admin_res_bare")];
         assert_eq!(
-            name_refusal(Entity::Reservation, &bare).as_deref(),
+            name_rejection(Entity::Reservation, &bare).as_deref(),
             Some(
                 "Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>"
             )
         );
         assert_eq!(
-            name_refusal(Entity::Capacity, &bare).as_deref(),
+            name_rejection(Entity::Capacity, &bare).as_deref(),
             Some(
                 "CapacityCommitment name must be in the format: [<project_id>.]region-<location>.<capacity_commitment_id>"
             )
         );
         assert_eq!(
-            name_refusal(Entity::ReservationGroup, &bare).as_deref(),
+            name_rejection(Entity::ReservationGroup, &bare).as_deref(),
             Some(
                 "Reservation Group name must be in the format: [<project_id>.]region-<location>.<reservation_group_id>"
             )
         );
         assert_eq!(
-            name_refusal(Entity::DataPolicy, &bare).as_deref(),
+            name_rejection(Entity::DataPolicy, &bare).as_deref(),
             Some(
                 "Data policy name must be in the format: [<project_id>.]region-<location>.<data_policy_id>"
             )
         );
         assert_eq!(
-            name_refusal(Entity::BiCapacity, &bare).as_deref(),
+            name_rejection(Entity::BiCapacity, &bare).as_deref(),
             Some(
                 "BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default"
             )
         );
         assert_eq!(
-            name_refusal(Entity::Assignment, &bare).as_deref(),
+            name_rejection(Entity::Assignment, &bare).as_deref(),
             Some(
                 "Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>"
             )
@@ -460,35 +460,35 @@ mod tests {
     #[test]
     fn the_location_is_read_from_the_end_and_the_project_may_be_several_parts() {
         assert_eq!(
-            name_refusal(Entity::Reservation, &path("region-us.r")),
+            name_rejection(Entity::Reservation, &path("region-us.r")),
             None
         );
         assert_eq!(
-            name_refusal(Entity::Reservation, &path("p.region-us.r")),
+            name_rejection(Entity::Reservation, &path("p.region-us.r")),
             None
         );
         assert_eq!(
-            name_refusal(Entity::Reservation, &path("a.b.region-us.r")),
+            name_rejection(Entity::Reservation, &path("a.b.region-us.r")),
             None
         );
         assert_eq!(
-            name_refusal(Entity::Reservation, &path("p.us.r")).as_deref(),
+            name_rejection(Entity::Reservation, &path("p.us.r")).as_deref(),
             Some(LOCATION_MUST_BE_A_REGION)
         );
         assert_eq!(
-            name_refusal(Entity::Assignment, &path("region-us.r.a")),
+            name_rejection(Entity::Assignment, &path("region-us.r.a")),
             None
         );
         assert_eq!(
-            name_refusal(Entity::Assignment, &path("p.region-us.r.a")),
+            name_rejection(Entity::Assignment, &path("p.region-us.r.a")),
             None
         );
         assert_eq!(
-            name_refusal(Entity::Assignment, &path("p.region-us.r.a.more")).as_deref(),
+            name_rejection(Entity::Assignment, &path("p.region-us.r.a.more")).as_deref(),
             Some(LOCATION_MUST_BE_A_REGION)
         );
         assert_eq!(
-            name_refusal(Entity::Assignment, &path("p.region-us.a")).as_deref(),
+            name_rejection(Entity::Assignment, &path("p.region-us.a")).as_deref(),
             Some(
                 "Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>"
             )
@@ -498,15 +498,15 @@ mod tests {
     #[test]
     fn bi_capacity_is_a_singleton_whose_id_must_be_default() {
         assert_eq!(
-            name_refusal(Entity::BiCapacity, &path("region-us.default")),
+            name_rejection(Entity::BiCapacity, &path("region-us.default")),
             None
         );
         assert_eq!(
-            name_refusal(Entity::BiCapacity, &path("p.region-us.default")),
+            name_rejection(Entity::BiCapacity, &path("p.region-us.default")),
             None
         );
         assert_eq!(
-            name_refusal(Entity::BiCapacity, &path("p.region-us.notdefault")).as_deref(),
+            name_rejection(Entity::BiCapacity, &path("p.region-us.notdefault")).as_deref(),
             Some(BI_CAPACITY_PATH_SHAPE)
         );
     }
@@ -514,24 +514,24 @@ mod tests {
     #[test]
     fn the_region_prefix_and_the_bi_capacity_id_are_compared_case_sensitively() {
         assert_eq!(
-            name_refusal(Entity::Reservation, &path("p.REGION-US.r")).as_deref(),
+            name_rejection(Entity::Reservation, &path("p.REGION-US.r")).as_deref(),
             Some(LOCATION_MUST_BE_A_REGION)
         );
         assert_eq!(
-            name_refusal(Entity::Reservation, &path("p.Region-Us.r")).as_deref(),
+            name_rejection(Entity::Reservation, &path("p.Region-Us.r")).as_deref(),
             Some(LOCATION_MUST_BE_A_REGION)
         );
         assert_eq!(
-            name_refusal(Entity::BiCapacity, &path("p.region-us.DEFAULT")).as_deref(),
+            name_rejection(Entity::BiCapacity, &path("p.region-us.DEFAULT")).as_deref(),
             Some(BI_CAPACITY_PATH_SHAPE)
         );
     }
 
     #[test]
     fn an_organization_names_nothing() {
-        assert_eq!(name_refusal(Entity::Organization, &[]), None);
+        assert_eq!(name_rejection(Entity::Organization, &[]), None);
         assert_eq!(
-            name_refusal(Entity::Organization, &path("p.region-us.o")).as_deref(),
+            name_rejection(Entity::Organization, &path("p.region-us.o")).as_deref(),
             Some(ORGANIZATION_TAKES_NO_PATH)
         );
     }

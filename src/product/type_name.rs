@@ -154,7 +154,7 @@ mod tests {
                 builtin_type(name).is_none() && !INT64_ALIASES.contains(name),
                 "{name} sits in `TYPE_NAMES_BIGQUERY_LACKS` and also resolves in `builtin_type` or \
                  `INT64_ALIASES`. \
-                 Two answers for one name is how a refusal gets dropped: `lookup` reads the list \
+                 Two answers for one name is how a rejection gets dropped: `lookup` reads the list \
                  first today, so the resolving row is dead until someone reorders the two checks"
             );
         }

@@ -394,7 +394,7 @@ fn scans_a_table_clause_can_build() -> Vec<Scan> {
 }
 
 #[test]
-fn every_scan_a_table_clause_builds_takes_the_stamp_rather_than_refusing_it() {
+fn every_scan_a_table_clause_builds_takes_the_stamp_rather_than_rejecting_it() {
     for mut scan in scans_a_table_clause_can_build() {
         let kind = scan.as_node().kind();
         assert_eq!(
@@ -406,7 +406,7 @@ fn every_scan_a_table_clause_builds_takes_the_stamp_rather_than_refusing_it() {
         assert_eq!(
             scan.node_source(),
             Some(NodeSource::TableClause),
-            "`resolve_tvf_table_clause` stamps whatever it resolved to and cannot refuse: \
+            "`resolve_tvf_table_clause` stamps whatever it resolved to and cannot reject: \
              `scan_table` yields a TableScan, `resolve_tvf` a TvfScan, and `with_ref_scan` a \
              WithRefScan or -- for a recursive named subquery -- a RecursiveRefScan. Upstream \
              does the same, casting `output_scan` to ResolvedScan and calling set_node_source \
@@ -651,7 +651,7 @@ fn every_base_field_a_scan_carries_reads_back_through_the_row_that_generated_its
                 scan.hint_list(),
                 replacement.as_slice(),
                 "{kind} carries a hint_list, so `set_hint_list` stores into it rather than \
-                 raising the refusal that defends the hintless kinds"
+                 raising the rejection that defends the hintless kinds"
             );
         }
     }

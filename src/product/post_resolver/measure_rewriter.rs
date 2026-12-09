@@ -2,7 +2,7 @@ use super::*;
 use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::visit::Node;
 
-use crate::product::MEASURE_TYPE_REWRITER_REFUSALS as SENTENCES;
+use crate::product::MEASURE_TYPE_REWRITER_REJECTIONS as SENTENCES;
 
 const AGG_ARGUMENT: &str = SENTENCES[0];
 const MATCH_RECOGNIZE_AGGREGATE: &str = SENTENCES[1];
@@ -10,7 +10,7 @@ const WITH_EXPRESSION: &str = SENTENCES[2];
 const WITH_SCAN_DUPLICATE: &str = SENTENCES[3];
 const SCALAR_SUBQUERY: &str = SENTENCES[4];
 
-pub(super) fn refused_shape(stmt: &r::Statement) -> Result<()> {
+pub(super) fn rejected_shape(stmt: &r::Statement) -> Result<()> {
     let root = Node::Statement(stmt);
     if !nodes_a_rule_reads(root).any(|node| is_agg(node.as_expr())) {
         return Ok(());
@@ -18,8 +18,8 @@ pub(super) fn refused_shape(stmt: &r::Statement) -> Result<()> {
     let mut stack = vec![root];
     let mut children = Vec::new();
     while let Some(node) = stack.pop() {
-        if let Some(sentence) = refused(node) {
-            return refuse(sentence);
+        if let Some(sentence) = rejected(node) {
+            return reject(sentence);
         }
         push_children_in_rewriter_order(node, &mut children);
         stack.extend(children.drain(..).rev());
@@ -27,7 +27,7 @@ pub(super) fn refused_shape(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-fn refused(node: Node<'_>) -> Option<&'static str> {
+fn rejected(node: Node<'_>) -> Option<&'static str> {
     match node {
         Node::Expr(r::Expr::SubqueryExpr(subquery))
             if subquery.subquery_type == r::SubqueryType::Scalar

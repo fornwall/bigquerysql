@@ -571,7 +571,7 @@ mod tests {
                 kinds(&stmt),
                 vec![ViolationKind::MalformedAlterAction],
                 "`{sql}` re-labelled as an ALTER {} carries an action the resolver would have \
-                 refused for that object",
+                 rejected for that object",
                 object.written(),
             );
         }

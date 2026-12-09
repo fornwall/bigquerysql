@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::product::field_name::{
     GENERATED_FIELD_PREFIX, UpperCaseless, illegal_declared_field_name, invalid_query_field_name,
-    published_column_name, published_field_names, reserved_column_name_refusal,
+    published_column_name, published_field_names, reserved_column_name_rejection,
 };
 use crate::product::unicode::valid_flexible_field_name;
 
@@ -13,17 +13,17 @@ pub(super) fn ddl_field_names(stmt: &r::Statement) -> Result<()> {
     };
     columns
         .iter()
-        .find_map(|column| first_refused_field(&column.name, &column.ty))
-        .map_or(Ok(()), refuse)
+        .find_map(|column| first_rejected_field(&column.name, &column.ty))
+        .map_or(Ok(()), reject)
 }
 
-pub(super) fn first_refused_field(column: &str, ty: &Type) -> Option<String> {
-    illegal_declared_field_name(column).or_else(|| field_refused_below(column, ty))
+pub(super) fn first_rejected_field(column: &str, ty: &Type) -> Option<String> {
+    illegal_declared_field_name(column).or_else(|| field_rejected_below(column, ty))
 }
 
-fn field_refused_below(path: &str, ty: &Type) -> Option<String> {
+fn field_rejected_below(path: &str, ty: &Type) -> Option<String> {
     let fields = match ty {
-        Type::Array(element) => return field_refused_below(path, element),
+        Type::Array(element) => return field_rejected_below(path, element),
         Type::Struct(fields) => fields,
         _ => return None,
     };
@@ -35,16 +35,16 @@ fn field_refused_below(path: &str, ty: &Type) -> Option<String> {
                 at + 1
             ));
         };
-        if let Some(refusal) = illegal_declared_field_name(name) {
-            return Some(refusal);
+        if let Some(rejection) = illegal_declared_field_name(name) {
+            return Some(rejection);
         }
         if !earlier.insert(name) {
             return Some(format!("Duplicate field name = {name}"));
         }
         if field.ty.nests_fields()
-            && let Some(refusal) = field_refused_below(&format!("{path}.{name}"), &field.ty)
+            && let Some(rejection) = field_rejected_below(&format!("{path}.{name}"), &field.ty)
         {
-            return Some(refusal);
+            return Some(rejection);
         }
     }
     None
@@ -61,7 +61,7 @@ pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> 
                 }
                 _ => None,
             })
-            .map_or(Ok(()), refuse);
+            .map_or(Ok(()), reject);
     }
     let Some(columns) = declared_columns(stmt) else {
         return Ok(());
@@ -69,10 +69,10 @@ pub(super) fn field_repeated_in_another_case(stmt: &r::Statement) -> Result<()> 
     let mut earlier = HashSet::with_capacity(columns.len());
     for column in columns {
         if !earlier.insert(UpperCaseless(&column.name)) {
-            return refuse(already_exists(&column.name));
+            return reject(already_exists(&column.name));
         }
-        if let Some(refusal) = field_repeated_below(Some(&column.name), &column.ty) {
-            return refuse(refusal);
+        if let Some(rejection) = field_repeated_below(Some(&column.name), &column.ty) {
+            return reject(rejection);
         }
     }
     Ok(())
@@ -95,9 +95,9 @@ fn field_repeated_below(parent: Option<&str>, ty: &Type) -> Option<String> {
             return Some(already_exists(&path));
         }
         if field.ty.nests_fields()
-            && let Some(refusal) = field_repeated_below(Some(&path), &field.ty)
+            && let Some(rejection) = field_repeated_below(Some(&path), &field.ty)
         {
-            return Some(refusal);
+            return Some(rejection);
         }
     }
     None
@@ -116,7 +116,7 @@ pub(super) fn query_output_names(stmt: &r::Statement) -> Result<()> {
     }
     for output in &query.output_columns {
         if !output.name.starts_with('$') && !valid_flexible_field_name(&output.name) {
-            return refuse(invalid_query_field_name(&output.name));
+            return reject(invalid_query_field_name(&output.name));
         }
     }
     Ok(())
@@ -132,7 +132,7 @@ fn value_table_field_names(output_columns: &[r::OutputColumn]) -> Result<()> {
     for field in fields.iter() {
         let name = field_name_of(field);
         if name.is_empty() || !valid_flexible_field_name(name) {
-            return refuse(invalid_query_field_name(name));
+            return reject(invalid_query_field_name(name));
         }
     }
     Ok(())
@@ -230,8 +230,8 @@ fn renamed_into_a_repeat(earlier: &str, later: &str) -> String {
     )
 }
 
-fn unanswerable(refusal: String) -> Result<()> {
-    Err(Error::unsupported(refusal))
+fn unanswerable(rejection: String) -> Result<()> {
+    Err(Error::unsupported(rejection))
 }
 
 pub(super) fn reserved_field_name_then_column_default(stmt: &r::Statement) -> Result<()> {
@@ -239,7 +239,7 @@ pub(super) fn reserved_field_name_then_column_default(stmt: &r::Statement) -> Re
         return column_default::first_altered_column_default(stmt);
     };
     for column in columns {
-        reserved_column_name_refusal(&column.name, &column.ty).map_or(Ok(()), refuse)?;
+        reserved_column_name_rejection(&column.name, &column.ty).map_or(Ok(()), reject)?;
         column_default::declared_column_default(column)?;
     }
     Ok(())
