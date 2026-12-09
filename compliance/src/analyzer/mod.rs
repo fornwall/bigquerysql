@@ -12,6 +12,7 @@ mod kll_configuration;
 mod option_names;
 mod options_context;
 pub mod outcome;
+mod pacific_time;
 pub mod report;
 mod tables_looked_up_first;
 mod type_configuration;

@@ -6,7 +6,8 @@ use crate::analyzer::applicability::{
 use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
 use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax_evidence};
 use crate::analyzer::{
-    ddl_pseudo_columns, option_names, options_context, tables_looked_up_first, value_table_targets,
+    ddl_pseudo_columns, option_names, options_context, pacific_time, tables_looked_up_first,
+    value_table_targets,
 };
 pub use crate::harness::outcome::Reach;
 use crate::harness::outcome::{ErrorMismatch, classify_error};
@@ -27,6 +28,8 @@ use fe::dialect::{DeprecationWarningExt as _, ErrorExt as _};
 
 fn options_for(case: &Case) -> AnalyzeOptions {
     AnalyzeOptions::default()
+        .with_default_time_zone(pacific_time::default_time_zone())
+        .with_time_zone_offsets(std::sync::Arc::new(pacific_time::PacificTime))
         .with_temporary_table_holder(TemporaryTableHolder::ScriptOrSession)
         .with_query_parameters(
             match (
