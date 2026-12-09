@@ -1,3 +1,7 @@
+//! Decodes the text between a literal's quotes, or a quoted identifier's backticks,
+//! into the bytes it denotes, with GoogleSQL's escape rules and error messages.
+
+/// Which of `'...'`, `r'...'`, `b'...'` and `rb'...'` a literal is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StringLiteralFlavor {
     Plain,
@@ -57,6 +61,8 @@ impl StringLiteralFlavor {
     }
 }
 
+/// Why a literal fails to decode, and the byte offset into its quoted text where the
+/// error is reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DecodeError {
     pub offset: usize,
@@ -72,6 +78,7 @@ impl DecodeError {
     }
 }
 
+/// Decodes `content`, the text between the quotes, into the bytes the literal denotes.
 pub(crate) fn decode(content: &[u8], flavor: StringLiteralFlavor) -> Result<Vec<u8>, DecodeError> {
     let end = content.len();
     let mut out = Vec::with_capacity(end);
