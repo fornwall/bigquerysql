@@ -528,10 +528,7 @@ impl Analyzer<'_> {
             self.analyze_options.default_time_zone(),
             self.analyze_options.time_zone_offsets(),
             Some(&self.undeclared),
-            Some(float_images::WrittenFloats::new(
-                self.src,
-                &self.float_images,
-            )),
+            Some((self.src, &self.float_images)),
         )
         .with_struct_field_spans(&self.struct_field_spans)
     }

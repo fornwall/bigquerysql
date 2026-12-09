@@ -95,7 +95,7 @@ pub(super) struct FoldEnv<'a> {
     default_time_zone: &'a crate::TimeZone,
     time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
     undeclared: Option<&'a super::undeclared::UndeclaredParameterLog>,
-    written_floats: Option<super::float_images::WrittenFloats<'a>>,
+    written_floats: Option<(&'a str, &'a super::float_images::FloatLiteralImages)>,
     struct_field_spans: Option<&'a std::collections::BTreeMap<usize, Vec<crate::Span>>>,
 }
 
@@ -104,7 +104,7 @@ impl<'a> FoldEnv<'a> {
         default_time_zone: &'a crate::TimeZone,
         time_zone_offsets: Option<&'a dyn crate::TimeZoneOffsets>,
         undeclared: Option<&'a super::undeclared::UndeclaredParameterLog>,
-        written_floats: Option<super::float_images::WrittenFloats<'a>>,
+        written_floats: Option<(&'a str, &'a super::float_images::FloatLiteralImages)>,
     ) -> Self {
         FoldEnv {
             default_time_zone,
@@ -145,7 +145,8 @@ impl<'a> FoldEnv<'a> {
         self,
         id: r::FloatLiteralId,
     ) -> Option<std::borrow::Cow<'a, str>> {
-        self.written_floats.and_then(|floats| floats.spelling(id))
+        self.written_floats
+            .and_then(|(src, images)| images.spelling(src, id))
     }
 
     pub(super) fn default_time_zone(self) -> &'a crate::TimeZone {
