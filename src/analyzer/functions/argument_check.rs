@@ -83,6 +83,7 @@ impl ArgumentCheck {
                 return Ok(());
             }
             ArgumentCheck::ArrayConcat => return array_concat(args, span),
+            ArgumentCheck::PathConcatenation => return path_concatenation(args, span),
             ArgumentCheck::ArrayAgg => return array_agg(args, span),
             ArgumentCheck::ArrayIsDistinct => return array_is_distinct(args, span),
             ArgumentCheck::DatePartTrunc => return trunc_date_part(b, args, span),
@@ -313,6 +314,40 @@ fn array_concat(args: &[r::Expr], span: Span) -> Result<()> {
             argument_debug_string(bad)
         ),
     ))
+}
+
+/// BigQuery refuses, before matching a signature, concatenating paths of two graphs or paths
+/// whose adjacent node types share no property.
+fn path_concatenation(args: &[r::Expr], span: Span) -> Result<()> {
+    let mut nodes = Vec::with_capacity(args.len());
+    for arg in args {
+        let Type::GraphPath(path) = arg.ty() else {
+            return Ok(());
+        };
+        nodes.push(path.node_type());
+    }
+    for (previous, next) in nodes.iter().zip(&nodes[1..]) {
+        let same_graph = previous.graph_reference().len() == next.graph_reference().len()
+            && previous
+                .graph_reference()
+                .iter()
+                .zip(next.graph_reference())
+                .all(|(a, b)| a.eq_ignore_ascii_case(b));
+        let message = if !same_graph {
+            "Cannot concatenate paths from different graphs"
+        } else if !next
+            .property_types()
+            .iter()
+            .any(|property| previous.property_types().contains(property))
+        {
+            "Cannot concatenate paths where the tail of the first path and the head of the second \
+             path have no shared properties"
+        } else {
+            continue;
+        };
+        return Err(Error::type_mismatch(Some(span), message));
+    }
+    Ok(())
 }
 
 fn array_agg(args: &[r::Expr], span: Span) -> Result<()> {

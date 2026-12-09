@@ -39,6 +39,7 @@ enum ArgMismatch {
     ExpectedArray { found: Type },
     ExpectedRange { found: Type },
     ExpectedStruct { found: Type },
+    ExpectedGraphPath { found: String },
     ExpectedLambda { lambda: Lambda, found: String },
 }
 
@@ -54,6 +55,9 @@ impl ArgMismatch {
             }
             ArgMismatch::ExpectedStruct { found } => {
                 format!("expected STRUCT but found {}", short(found))
+            }
+            ArgMismatch::ExpectedGraphPath { found } => {
+                format!("expected GRAPH_PATH, found {found}")
             }
             ArgMismatch::ExpectedRange { found } => {
                 format!("expected range type but found {}", short(found))
@@ -265,6 +269,17 @@ fn match_one(
                     return Ok(Err(explain.say(|| {
                         ArgMismatch::ExpectedStruct {
                             found: arg.ty().clone(),
+                        }
+                        .at(i, input)
+                    })));
+                }
+                continue;
+            }
+            SlotKind::GraphPath => {
+                if !matches!(arg.ty(), Type::GraphPath(_)) {
+                    return Ok(Err(explain.say(|| {
+                        ArgMismatch::ExpectedGraphPath {
+                            found: argument_user_facing_name(arg),
                         }
                         .at(i, input)
                     })));
@@ -654,7 +669,7 @@ impl Matched {
             SlotKind::Lambda(_) => {
                 unreachable!("a lambda argument is refused before any signature is matched")
             }
-            SlotKind::Arbitrary | SlotKind::StructAny => Ok(None),
+            SlotKind::Arbitrary | SlotKind::StructAny | SlotKind::GraphPath => Ok(None),
         }
     }
 
@@ -801,6 +816,13 @@ pub(super) fn result_type(
             super::product_builtins::result(builtin, coerced, &names, span)?
         }
         SlotKind::StructAny => unreachable!("a struct argument slot cannot be a return type"),
+        SlotKind::GraphPath => {
+            // BigQuery resolves a path concatenation, refusing some by the paths' element
+            // properties, and then refuses every one as not yet implemented.
+            return Err(Error::unsupported(
+                "graph path concatenation (`||` on GRAPH_PATH arguments)",
+            ));
+        }
         SlotKind::Arbitrary => {
             return Err(Error::unsupported(
                 "a function with an ARBITRARY result type",

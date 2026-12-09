@@ -677,7 +677,7 @@ fn concat_operator_lowers_by_operand_type() {
 }
 
 #[test]
-fn concat_operator_lists_its_three_overloads() {
+fn concat_operator_lists_its_four_overloads() {
     let listing = |types: &str| {
         format!(
             "ERROR: No matching signature for operator ||\n  \
@@ -687,7 +687,9 @@ fn concat_operator_lists_its_three_overloads() {
              Signature: BYTES || ([BYTES, ...])\n    \
              Argument 2: Unable to coerce type STRING to expected type BYTES\n  \
              Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])\n    \
-             Argument 1: expected array type but found BYTES [at 1:8]"
+             Argument 1: expected array type but found BYTES\n  \
+             Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    \
+             Argument 1: expected GRAPH_PATH, found BYTES [at 1:8]"
         )
     };
     assert_upstream_replies(&[
@@ -714,32 +716,44 @@ fn concat_rejections_name_the_failing_slot() {
     let inferred = "Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])\n    \
                     Unable to coerce type ARRAY<INT64> to inferred array type \
                     ARRAY<FLOAT64> for argument <array<T1>>";
-    for (sql, tail) in [
-        ("SELECT [1] || ['a']", supertype),
-        ("SELECT ['a'] || [1]", supertype),
-        ("SELECT [1] || [1.5]", inferred),
-        ("SELECT [1.5] || [1]", inferred),
-        ("SELECT [x] || [y] FROM (SELECT 1 AS x, 2.5 AS y)", inferred),
+    for (sql, array_mismatch, first) in [
+        ("SELECT [1] || ['a']", supertype, "ARRAY<INT64>"),
+        ("SELECT ['a'] || [1]", supertype, "ARRAY<STRING>"),
+        ("SELECT [1] || [1.5]", inferred, "ARRAY<INT64>"),
+        ("SELECT [1.5] || [1]", inferred, "ARRAY<FLOAT64>"),
+        (
+            "SELECT [x] || [y] FROM (SELECT 1 AS x, 2.5 AS y)",
+            inferred,
+            "ARRAY<INT64>",
+        ),
         (
             "SELECT [x] || [y] FROM (SELECT 'a' AS x, b'b' AS y)",
             "Unable to find common supertype for templated argument <T1>\n      \
              Input types for <T1>: {STRING, BYTES}",
+            "ARRAY<STRING>",
         ),
         (
             "SELECT [1] || [2] || 'a'",
             "Argument 3: expected array type but found STRING",
+            "ARRAY<INT64>",
         ),
         (
             "SELECT STRUCT(1 AS a) || 'b'",
             "Argument 1: expected array type but found STRUCT<a INT64>",
+            "STRUCT<a INT64>",
         ),
         (
             "SELECT JSON '1' || 'b'",
             "Argument 1: expected array type but found JSON",
+            "JSON",
         ),
     ] {
+        let tail = format!(
+            "{array_mismatch}\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    \
+             Argument 1: expected GRAPH_PATH, found {first}"
+        );
         let got = message(&err(sql));
-        assert!(got.ends_with(tail), "for `{sql}`: {got}");
+        assert!(got.ends_with(&tail), "for `{sql}`: {got}");
     }
     for (sql, part) in [
         (
@@ -775,7 +789,8 @@ fn diagnostic_type_sets_keep_literals_and_parameters_apart() {
         ),
         (
             "SELECT [@p] || [x] || [1] FROM (SELECT 'a' AS x)",
-            "Input types for <T1>: {INT64, STRING} [at 1:8]",
+            "Input types for <T1>: {INT64, STRING}\n  Signature: GRAPH_PATH || ([GRAPH_PATH, \
+             ...])\n    Argument 1: expected GRAPH_PATH, found ARRAY<STRING> [at 1:8]",
         ),
     ] {
         let got = err_with(sql, &options).upstream_string();

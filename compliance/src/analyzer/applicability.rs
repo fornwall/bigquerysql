@@ -2222,6 +2222,32 @@ pub fn recorded_body_clause_under_a_feature_bigquery_has(
     })
 }
 
+const GRAPH_PATH_CONCATENATION: &str = "\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n";
+
+/// BigQuery verified (2026-12-09): `SELECT ["abc"] || [2]` lists, after upstream's three `||`
+/// signatures, `Signature: GRAPH_PATH || ([GRAPH_PATH, ...])` and `Argument 1: expected
+/// GRAPH_PATH, found ARRAY<STRING> [at 1:8]`. Upstream registers that signature only under
+/// FEATURE_SQL_GRAPH_PATH_TYPE (builtin_function_internal_3.cc:1169-1175).
+pub fn recorded_concat_listing_without_graph_paths(
+    case: &Case,
+    evaluation: &Evaluation,
+) -> Option<String> {
+    if !features_bigquery_has_that_the_case_left_off(case)
+        .contains(&LanguageFeature::SqlGraphPathType)
+    {
+        return None;
+    }
+    let (actual, at) = split_position(&evaluation.actual);
+    let (listing, mismatch) = actual.split_once(GRAPH_PATH_CONCATENATION)?;
+    let only_the_mismatch = mismatch.lines().all(|line| line.starts_with("    "));
+    (only_the_mismatch && (listing, at) == split_position(&evaluation.expected)).then(|| {
+        "the case left FEATURE_SQL_GRAPH_PATH_TYPE off, which BigQuery has on, and the recording \
+         lists `||`'s signatures without the GRAPH_PATH one upstream registers only with it — \
+         the service lists it last, which is what the port met"
+            .to_string()
+    })
+}
+
 const RESERVED_BY_THE_DRIVER_ONLY: [&str; 1] = ["align"];
 
 pub fn is_an_override(reason: Reason) -> bool {
@@ -4703,6 +4729,47 @@ fn the_function_body_clause_rule_needs_the_feature_off_and_the_rest_of_the_sente
         )
         .is_none(),
         "a recording that never names the clause is not this rule's to excuse",
+    );
+}
+
+#[test]
+fn the_graph_path_listing_rule_needs_the_feature_off_and_only_that_signature_added() {
+    let recorded = |line: &str| Expected::Error {
+        line: line.to_string(),
+        message: line.to_string(),
+        position: None,
+    };
+    let listing = "ERROR: No matching signature for operator ||\n  Argument types: INT64, BYTES\n  \
+                   Signature: BYTES || ([BYTES, ...])\n    Argument 1: Unable to coerce type INT64 \
+                   to expected type BYTES";
+    let off = format!("{listing} [at 1:8]");
+    let on = format!(
+        "{listing}\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    Argument 1: expected \
+         GRAPH_PATH, found INT64 [at 1:8]"
+    );
+    let fires = |features: &[LanguageFeature], actual: &str| {
+        recorded_concat_listing_without_graph_paths(
+            &case_with_only(features, recorded(&off)),
+            &evaluation_of(&recorded(&off), actual),
+        )
+        .is_some()
+    };
+    assert!(fires(&[], &on));
+    assert!(
+        !fires(&[LanguageFeature::SqlGraphPathType], &on),
+        "a case that switched the feature on records the listing the service answers",
+    );
+    assert!(
+        !fires(&[], &on.replace("1:8]", "1:9]")),
+        "the position is part of the sentence",
+    );
+    assert!(
+        !fires(&[], &on.replace("BYTES || ([BYTES", "STRING || ([STRING")),
+        "only the GRAPH_PATH signature may differ",
+    );
+    assert!(
+        !fires(&[], &format!("{on}\n  Signature: OTHER")),
+        "nothing may follow the GRAPH_PATH signature's own mismatch",
     );
 }
 

@@ -154,6 +154,10 @@ const RECLASSIFICATIONS: &[(Reclassification, Reason)] = &[
         Reason::FeatureOffBigQueryHasIt,
     ),
     (
+        applicability::recorded_concat_listing_without_graph_paths,
+        Reason::FeatureOffBigQueryHasIt,
+    ),
+    (
         applicability::recorded_module_context_refusal,
         Reason::ConfigurationBigQueryLacks,
     ),

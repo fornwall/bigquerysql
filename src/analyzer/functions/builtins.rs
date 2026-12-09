@@ -3984,10 +3984,12 @@ builtin_functions! {
         constant_expression: NoOptionRefusal,
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("||"), operator: true, render: Render::Infix, ..CALL },
+        pre: ArgumentCheck::PathConcatenation,
         signatures: &[
             sig!([concat_coercible(req!(String)), concat_coercible(rep!(String))] -> String),
             sig!([req!(Bytes), rep!(Bytes)] -> Bytes),
             sig!([req!(ArrayAny1), rep!(ArrayAny1)] -> ArrayAny1),
+            sig!([req!(GraphPath), rep!(GraphPath)] -> GraphPath),
         ],
     },
     InternalCountStar => "$count_star" = Aggregate {

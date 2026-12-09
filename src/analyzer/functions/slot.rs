@@ -10,6 +10,7 @@ pub(super) enum SlotKind {
     Arbitrary,
     ProductResult,
     StructAny,
+    GraphPath,
     Lambda(Lambda),
 }
 
@@ -403,6 +404,7 @@ impl BuiltinArgumentType {
             BuiltinArgumentType::Arbitrary => SlotKind::Arbitrary,
             BuiltinArgumentType::ProductResult => SlotKind::ProductResult,
             BuiltinArgumentType::StructAny => SlotKind::StructAny,
+            BuiltinArgumentType::GraphPath => SlotKind::GraphPath,
             BuiltinArgumentType::AiEmbedding => concrete(&AI_EMBEDDING),
             BuiltinArgumentType::AiTranslateDetails => concrete(&AI_TRANSLATE_DETAILS),
             BuiltinArgumentType::LambdaAny1ToBool => SlotKind::Lambda(Lambda::Any1ToBool),
@@ -423,6 +425,7 @@ impl BuiltinArgumentType {
         match self.kind() {
             SlotKind::Concrete(ty) => ty.to_string(),
             SlotKind::StructAny => "STRUCT".to_string(),
+            SlotKind::GraphPath => "GRAPH_PATH".to_string(),
             SlotKind::Templated(Templated::Any1) => "T1".to_string(),
             SlotKind::Templated(Templated::Any3) => "T3".to_string(),
             SlotKind::Templated(Templated::Any4) => "T4".to_string(),
@@ -497,6 +500,7 @@ impl BuiltinArgumentType {
             | BuiltinArgumentType::AiEmbedding
             | BuiltinArgumentType::AiTranslateDetails
             | BuiltinArgumentType::StructAny
+            | BuiltinArgumentType::GraphPath
             | BuiltinArgumentType::MlSparse
             | BuiltinArgumentType::AiGenerateString
             | BuiltinArgumentType::AiGenerateBool
