@@ -153,6 +153,161 @@ fn a_function_parameter_default_is_refused() {
 }
 
 #[test]
+fn a_function_typed_parameter_is_refused_at_its_type_naming_the_routine_kind() {
+    // Measured 2026-12-09 by dry runs: the refusal precedes the types the function type names
+    // and every later parameter. Only a parameter's own type gets it; a returned or nested
+    // function type answers `FUNCTION type not supported`.
+    assert_outcomes(&[
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff2(f FUNCTION<()->INT64>) AS (false)",
+            "Function-typed arguments in UDFs are not supported at [1:37]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff3(f FUNCTION<MissingType->INT64>) AS (1)",
+            "Function-typed arguments in UDFs are not supported at [1:37]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff6(f FUNCTION<INT64->INT64>, x MissingType) AS (1)",
+            "Function-typed arguments in UDFs are not supported at [1:37]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff4(x MissingType, f FUNCTION<INT64->INT64>) AS (1)",
+            "Type not found: MissingType at [1:37]",
+        ),
+        (
+            "CREATE AGGREGATE FUNCTION sq_scratch.zz_af(val INT64, f FUNCTION<INT64 -> INT64> \
+             NOT AGGREGATE) AS (SUM(val))",
+            "Function-typed arguments in UDFs are not supported at [1:57]",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_tff(f FUNCTION<INT64->INT64>) AS (SELECT 1 AS y)",
+            "Function-typed arguments in UDFs are not supported at [1:43]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_pf(f FUNCTION<INT64 -> INT64>) BEGIN END",
+            "Function-typed arguments are not supported in procedures at [1:37]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff() RETURNS FUNCTION<INT64->INT64> AS (NULL)",
+            "FUNCTION type not supported at [1:44]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff5(x ARRAY<FUNCTION<INT64->INT64>>) AS (1)",
+            "FUNCTION type not supported at [1:43]",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_tf(t TABLE<f FUNCTION<INT64->INT64>>) AS \
+             (SELECT 1 AS y)",
+            "FUNCTION type not supported at [1:50]",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_tfr() RETURNS TABLE<f FUNCTION<INT64->INT64>> \
+             AS (SELECT 1 AS f)",
+            "FUNCTION type not supported at [1:59]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_fa(x ARRAY<FUNCTION<MissingType->INT64>>) AS (1)",
+            "FUNCTION type not supported at [1:42]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_fs(x STRUCT<a MissingType, f FUNCTION<INT64->INT64>>) \
+             AS (1)",
+            "Type not found: MissingType at [1:45]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_fd(f FUNCTION<INT64->INT64> DEFAULT NULL) AS (1)",
+            "Function arguments with DEFAULT values are not supported at [1:67]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_pf3(OUT f FUNCTION<INT64 -> INT64>) BEGIN END",
+            "Function-typed arguments are not supported in procedures at [1:42]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_pf2(x MissingType, f FUNCTION<INT64 -> INT64>) \
+             BEGIN END",
+            "Type not found: MissingType at [1:38]",
+        ),
+    ]);
+}
+
+#[test]
+fn a_map_type_in_a_routine_signature_is_refused_after_the_types_it_names() {
+    // Measured 2026-12-09 by dry runs, for each routine kind and both directions of a
+    // signature.
+    assert_outcomes(&[
+        (
+            "CREATE FUNCTION sq_scratch.zz_mf(x MAP<STRING, INT64>) AS (1)",
+            "MAP datatype is not supported at [1:36]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_mf2() RETURNS MAP<STRING, INT64> AS (NULL)",
+            "MAP datatype is not supported at [1:45]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_mf4(x ARRAY<MAP<STRING, INT64>>) AS (1)",
+            "MAP datatype is not supported at [1:43]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_mf3(x MAP<STRING, MissingType>) AS (1)",
+            "Type not found: MissingType at [1:49]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_jm(x MAP<STRING, INT64>) RETURNS INT64 LANGUAGE js \
+             AS \"return 1\"",
+            "MAP datatype is not supported at [1:36]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff8(m MAP<STRING, INT64>, f FUNCTION<INT64->INT64>) \
+             AS (1)",
+            "MAP datatype is not supported at [1:37]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_ff7(f FUNCTION<INT64->INT64>, m MAP<STRING, INT64>) \
+             AS (1)",
+            "Function-typed arguments in UDFs are not supported at [1:37]",
+        ),
+        (
+            "CREATE AGGREGATE FUNCTION sq_scratch.zz_am(m MAP<STRING, INT64>) AS (COUNT(*))",
+            "MAP datatype is not supported at [1:46]",
+        ),
+        (
+            "CREATE PROCEDURE sq_scratch.zz_pm(m MAP<STRING, INT64>) BEGIN END",
+            "MAP datatype is not supported at [1:37]",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_tm(m MAP<STRING, INT64>) AS (SELECT 1 AS y)",
+            "MAP datatype is not supported at [1:42]",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_tt(t TABLE<m MAP<STRING, INT64>>) AS \
+             (SELECT 1 AS y)",
+            "MAP datatype is not supported at [1:50]",
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_tr() RETURNS TABLE<m MAP<STRING, INT64>> AS \
+             (SELECT NULL AS m)",
+            "MAP datatype is not supported at [1:58]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_mr() RETURNS MAP<STRING, MissingType> AS (NULL)",
+            "Type not found: MissingType at [1:56]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_mk(x MAP<GEOGRAPHY, INT64>) AS (1)",
+            "MAP datatype is not supported at [1:36]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_mc(x MAP<STRING, INT64> COLLATE 'und:ci') AS (1)",
+            "Collation is not supported on MAP or its key and value types at [1:55]",
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_mp(x MAP<STRING(10), INT64>) AS (1)",
+            "Parameterized types are not supported in function arguments at [1:46]",
+        ),
+    ]);
+}
+
+#[test]
 fn a_table_signature_naming_a_column_twice_is_unsupported() {
     assert_unsupported(&[
         "CREATE TABLE FUNCTION tf(t TABLE<a INT64, a INT64>) AS SELECT 1 AS c",

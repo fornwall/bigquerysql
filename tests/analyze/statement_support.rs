@@ -249,7 +249,6 @@ fn a_check_constraint_is_a_feature_bigquery_leaves_off() {
 fn unported_statements_and_clauses_are_unsupported() {
     assert_unsupported(&[
         "CREATE TABLE t1 (x INT64, y INT64 AS (x + 1))",
-        "CREATE TABLE t1 (x MAP<INT64, STRING>)",
         "CREATE TABLE sq_scratch.h (a INT64 HIDDEN)",
         "ALTER TABLE t REBUILD",
         "ALTER TABLE t SET AS JSON '{}'",

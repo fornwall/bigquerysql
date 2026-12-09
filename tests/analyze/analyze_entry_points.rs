@@ -356,6 +356,27 @@ fn a_variable_type_refusal_inside_the_type_is_positioned_at_the_whole_type() {
 }
 
 #[test]
+fn a_map_or_function_variable_type_is_unsupported() {
+    // Measured 2026-12-09: dry runs of `DECLARE m MAP<STRING, INT64>; SELECT 1` and of the
+    // same with `FUNCTION<INT64->INT64>` answer HTTP 500 internalError, so there is no
+    // behavior to follow.
+    for sql in [
+        "MAP<STRING, INT64>",
+        "FUNCTION<INT64->INT64>",
+        "ARRAY<MAP<STRING, INT64>>",
+    ] {
+        let parsed = bigquerysql::parse_type(sql).expect("parses");
+        let error = bigquerysql::service::script::analyze_variable_type(&parsed, sql, &catalog())
+            .expect_err("the variable type is refused");
+        assert_eq!(
+            error.kind(),
+            bigquerysql::ErrorKind::Unsupported,
+            "for `{sql}`"
+        );
+    }
+}
+
+#[test]
 fn script_folding_distinguishes_evaluable_calls_from_deferred_expressions() {
     use bigquerysql::service::script::ExpressionEvaluation::{Deferred, Fold};
     for (sql, expected) in [

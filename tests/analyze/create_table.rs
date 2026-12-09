@@ -194,6 +194,50 @@ fn invalid_table_definitions_are_rejected() {
 }
 
 #[test]
+fn a_map_column_is_refused_at_the_map_ahead_of_its_key_and_value_types() {
+    // Measured 2026-12-09 by dry runs; `MAP<STRING, MissingType>` measured undated.
+    assert_outcomes(&[
+        (
+            "CREATE TABLE sq_scratch.zz_m4 (x MAP<STRING, INT64> NOT NULL)",
+            "MAP type is not supported at [1:34]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_m7 (x MAP<STRING, INT64> COLLATE 'und:ci')",
+            "MAP type is not supported at [1:34]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_m2 (s STRUCT<m MAP<STRING, INT64>>)",
+            "MAP type is not supported at [1:43]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_m3 (a ARRAY<MAP<STRING, INT64>>)",
+            "MAP type is not supported at [1:40]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.sq_completion_map_type (m MAP<STRING, MissingType>)",
+            "MAP type is not supported at [1:51]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_m11 (y MAP<STRING, INT64>, x MissingType)",
+            "MAP type is not supported at [1:35]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_m10 (x MissingType, y MAP<STRING, INT64>)",
+            "Type not found: MissingType at [1:35]",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.zz_e (m MAP<STRING,INT64>) \
+             OPTIONS(format='CSV', uris=['gs://x/y.csv'])",
+            "MAP type is not supported at [1:42]",
+        ),
+        (
+            "ALTER TABLE KeyValue ADD COLUMN zm MAP<STRING, INT64>",
+            "MAP type is not supported at [1:36]",
+        ),
+    ]);
+}
+
+#[test]
 fn create_table_resolves_its_column_definitions() {
     assert!(resolved("CREATE TABLE a.b.t (x INT64)").contains("a.b.t.x#1"));
     assert!(!resolved("CREATE TABLE t1 (x INT64)").contains("not_null"));

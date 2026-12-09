@@ -715,6 +715,15 @@ impl Analyzer<'_> {
                 ));
             }
             let argument_kind = match &parameter.ty {
+                // Ahead of the types it names: `FUNCTION<MissingType -> INT64>` answers this.
+                ast::FunctionParameterType::Simple(ty)
+                    if matches!(ty.kind, ast::TypeKind::Function { .. }) =>
+                {
+                    return Err(Error::feature_not_enabled(
+                        Some(ty.span),
+                        kind.function_typed_parameter_refusal(),
+                    ));
+                }
                 ast::FunctionParameterType::Simple(ty) => r::ProcedureArgumentKind::Scalar(
                     self.resolve_signature_type(ty, kind.type_context(), kind.type_names())?,
                 ),
@@ -1148,6 +1157,18 @@ impl DeclarationKind {
             self,
             DeclarationKind::TableFunction | DeclarationKind::Procedure
         )
+    }
+
+    /// The refusal of a parameter typed `FUNCTION<…>`, which BigQuery reports at the type.
+    fn function_typed_parameter_refusal(self) -> &'static str {
+        match self {
+            DeclarationKind::ScalarFunction | DeclarationKind::TableFunction => {
+                "Function-typed arguments in UDFs are not supported"
+            }
+            DeclarationKind::Procedure => {
+                "Function-typed arguments are not supported in procedures"
+            }
+        }
     }
 }
 

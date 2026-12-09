@@ -246,9 +246,18 @@ fn resolve_written_type(
             let element_type = resolve_written_type(element, catalog, src, use_)?;
             range_of(element_type.ty, use_.at(element.span))?
         }
-        ast::TypeKind::Map { key, value }
-            if matches!(use_, TypeUse::Cast(_) | TypeUse::BracedConstructor) =>
+        ast::TypeKind::Map { .. } | ast::TypeKind::Function { .. }
+            if matches!(use_, TypeUse::Variable(_)) =>
         {
+            // A dry run of `DECLARE m MAP<STRING, INT64>; SELECT 1`, or of the same with
+            // `FUNCTION<INT64->INT64>`, answers HTTP 500 internalError (measured 2026-12-09), so
+            // there is no behavior to follow.
+            return Err(Error::unsupported(
+                "a MAP or FUNCTION type in a variable declaration (BigQuery answers an internal \
+                 error)",
+            ));
+        }
+        ast::TypeKind::Map { key, value } => {
             if let Some(collate) = &t.collate {
                 return Err(Error::feature_not_enabled(
                     Some(collate.span),
@@ -264,9 +273,12 @@ fn resolve_written_type(
         }
         ast::TypeKind::Simple(path) => resolve_type_path(path, t.span, catalog, use_.names())
             .map_err(|error| use_.at_variable(error))?,
-        ast::TypeKind::Map { .. } | ast::TypeKind::Function { .. } => {
-            return Err(Error::unsupported(
-                "templated type (`ARRAY<…>` / `STRUCT<…>` / …)",
+        // A routine parameter's own `FUNCTION<…>` type is refused before it gets here, with a
+        // sentence that names the routine kind.
+        ast::TypeKind::Function { .. } => {
+            return Err(Error::feature_not_enabled(
+                Some(t.span),
+                "FUNCTION type not supported",
             ));
         }
     };

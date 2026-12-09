@@ -514,6 +514,15 @@ fn a_failing_struct_field_fold_nulls_only_that_field_under_safe_cast() {
 #[test]
 fn composite_cast_targets_resolve_or_reject() {
     assert_outcomes(&[
+        // Measured 2026-12-09 by dry runs.
+        (
+            "SELECT CAST(NULL AS FUNCTION<INT64->INT64>)",
+            "FUNCTION type not supported at [1:21]",
+        ),
+        (
+            "SELECT CAST(NULL AS STRUCT<f FUNCTION<INT64->INT64>>)",
+            "FUNCTION type not supported at [1:30]",
+        ),
         (
             "SELECT CAST(nosuchname AS ARRAY<ARRAY<INT64>>)",
             "Arrays of arrays are not supported at [1:27]",

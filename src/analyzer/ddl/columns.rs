@@ -212,8 +212,13 @@ impl Analyzer<'_> {
                 }
                 types::range_of(element_ty, schema.span)?
             }
+            // Ahead of the key and value types: a column typed `MAP<STRING, MissingType>`
+            // answers this, not that the type is missing.
             ast::ColumnSchemaKind::Map { .. } => {
-                return Err(Error::unsupported("MAP column schemas"));
+                return Err(Error::feature_not_enabled(
+                    Some(schema.span),
+                    "MAP type is not supported",
+                ));
             }
         };
         let type_parameters = schema
