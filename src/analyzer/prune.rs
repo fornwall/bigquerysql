@@ -25,10 +25,10 @@ impl Hasher for ColumnIdHasher {
     }
 }
 
-pub(super) fn prune(stmt: &mut r::Statement, mut referenced: ColumnIdSet) {
-    referenced_column_ids(stmt.as_node(), &mut referenced);
+pub(super) fn prune<T: Visitable + VisitableMut>(root: &mut T, mut referenced: ColumnIdSet) {
+    referenced_column_ids(root.as_node(), &mut referenced);
     let mut shared_columns = r::ColumnPruner::default();
-    stmt.for_each_node_mut(|node| match node {
+    root.for_each_node_mut(|node| match node {
         NodeMut::Scan(scan) => prune_scan(scan, &referenced, &mut shared_columns),
         NodeMut::TableScan(t) => {
             prune_indexed(&mut t.column_list, &mut t.column_index_list, &referenced);

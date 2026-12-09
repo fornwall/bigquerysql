@@ -52,13 +52,13 @@ pub(crate) fn analyze_expression(
         return Err(error.with_source(src));
     }
     let column = analyzer.new_column_for_expr("$query", "$col1", &resolved);
-    let projected = ExpressionAnalysis::new(r::ComputedColumn {
+    let mut projected = ExpressionAnalysis::new(r::ComputedColumn {
         column,
         expr: resolved,
     })
     .into_query()
     .into_statement();
-    let projected = analyzer.finish_statement(projected);
+    analyzer.prune_columns(&mut projected);
     super::statement::finish_analysis(analyzer, projected, src, folded_script, None)
         .map(ExpressionAnalysis::from_analysis)
 }

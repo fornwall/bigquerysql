@@ -144,18 +144,18 @@ impl Analyzer<'_> {
                 }
             }
         }
-        Ok(self.finish_dml(
-            r::Statement::Insert(r::InsertStmt {
-                hint_list: Vec::new(),
-                table_scan,
-                insert_mode,
-                assert_rows_modified,
-                insert_column_list,
-                source,
-                column_access_list: Vec::new(),
-            }),
-            &access,
-        ))
+        let mut insert = r::InsertStmt {
+            hint_list: Vec::new(),
+            table_scan,
+            insert_mode,
+            assert_rows_modified,
+            insert_column_list,
+            source,
+            column_access_list: Vec::new(),
+        };
+        self.prune_columns(&mut insert);
+        insert.column_access_list = access.list_for(&insert.table_scan);
+        Ok(r::Statement::Insert(insert))
     }
 
     fn resolve_insert_row(
@@ -281,16 +281,16 @@ impl Analyzer<'_> {
 
         let mut access = AccessList::default();
         access.record_reads(&where_expr);
-        Ok(self.finish_dml(
-            r::Statement::Delete(r::DeleteStmt {
-                hint_list: Vec::new(),
-                table_scan,
-                assert_rows_modified,
-                column_access_list: Vec::new(),
-                where_expr,
-            }),
-            &access,
-        ))
+        let mut delete = r::DeleteStmt {
+            hint_list: Vec::new(),
+            table_scan,
+            assert_rows_modified,
+            column_access_list: Vec::new(),
+            where_expr,
+        };
+        self.prune_columns(&mut delete);
+        delete.column_access_list = access.list_for(&delete.table_scan);
+        Ok(r::Statement::Delete(delete))
     }
 
     /// BigQuery parses a DELETE's USING clause but looks up every table the statement names
@@ -315,12 +315,10 @@ impl Analyzer<'_> {
             ));
         }
         let (table_scan, _) = self.scan_table(&stmt.target, None)?;
-        Ok(
-            self.finish_statement(r::Statement::Truncate(r::TruncateStmt {
-                hint_list: Vec::new(),
-                table_scan,
-            })),
-        )
+        Ok(r::Statement::Truncate(r::TruncateStmt {
+            hint_list: Vec::new(),
+            table_scan,
+        }))
     }
 
     pub(super) fn resolve_update(&mut self, stmt: &ast::UpdateStatement) -> Result<r::Statement> {
@@ -380,18 +378,18 @@ impl Analyzer<'_> {
                 access.record_reads(e);
             }
         }
-        Ok(self.finish_dml(
-            r::Statement::Update(r::UpdateStmt {
-                hint_list: Vec::new(),
-                table_scan,
-                column_access_list: Vec::new(),
-                assert_rows_modified,
-                where_expr,
-                update_item_list,
-                from_scan,
-            }),
-            &access,
-        ))
+        let mut update = r::UpdateStmt {
+            hint_list: Vec::new(),
+            table_scan,
+            column_access_list: Vec::new(),
+            assert_rows_modified,
+            where_expr,
+            update_item_list,
+            from_scan,
+        };
+        self.prune_columns(&mut update);
+        update.column_access_list = access.list_for(&update.table_scan);
+        Ok(r::Statement::Update(update))
     }
 
     fn resolve_update_item(
@@ -660,17 +658,17 @@ impl Analyzer<'_> {
             });
         }
 
-        Ok(self.finish_dml(
-            r::Statement::Merge(r::MergeStmt {
-                hint_list: Vec::new(),
-                table_scan,
-                column_access_list: Vec::new(),
-                from_scan,
-                merge_expr,
-                when_clause_list,
-            }),
-            &access,
-        ))
+        let mut merge = r::MergeStmt {
+            hint_list: Vec::new(),
+            table_scan,
+            column_access_list: Vec::new(),
+            from_scan,
+            merge_expr,
+            when_clause_list,
+        };
+        self.prune_columns(&mut merge);
+        merge.column_access_list = access.list_for(&merge.table_scan);
+        Ok(r::Statement::Merge(merge))
     }
 
     fn resolve_merge_insert_row(
@@ -797,59 +795,6 @@ impl Analyzer<'_> {
             LimitOperandClause::AssertRowsModified,
         )?;
         Ok(Some(r::AssertRowsModified { rows }))
-    }
-
-    fn finish_dml(&mut self, stmt: r::Statement, access: &AccessList) -> r::Statement {
-        let mut stmt = self.finish_statement(stmt);
-        let (table_scan, column_access_list) = match &mut stmt {
-            r::Statement::Insert(s) => (&s.table_scan, &mut s.column_access_list),
-            r::Statement::Delete(s) => (&s.table_scan, &mut s.column_access_list),
-            r::Statement::Update(s) => (&s.table_scan, &mut s.column_access_list),
-            r::Statement::Merge(s) => (&s.table_scan, &mut s.column_access_list),
-            r::Statement::Query(_)
-            | r::Statement::Truncate(_)
-            | r::Statement::CreateTable(_)
-            | r::Statement::CreateTableAsSelect(_)
-            | r::Statement::CreateExternalTable(_)
-            | r::Statement::CreateModel(_)
-            | r::Statement::CreateView(_)
-            | r::Statement::CreateMaterializedView(_)
-            | r::Statement::CreateSnapshotTable(_)
-            | r::Statement::CreateSchema(_)
-            | r::Statement::CreateFunction(_)
-            | r::Statement::CreateTableFunction(_)
-            | r::Statement::CreateProcedure(_)
-            | r::Statement::CreateRowAccessPolicy(_)
-            | r::Statement::Drop(_)
-            | r::Statement::DropFunction(_)
-            | r::Statement::DropTableFunction(_)
-            | r::Statement::DropMaterializedView(_)
-            | r::Statement::DropSnapshotTable(_)
-            | r::Statement::DropRowAccessPolicy(_)
-            | r::Statement::CreateEntity(_)
-            | r::Statement::AlterEntity(_)
-            | r::Statement::CreateIndex(_)
-            | r::Statement::AlterIndex(_)
-            | r::Statement::DropIndex(_)
-            | r::Statement::ExportData(_)
-            | r::Statement::ExportModel(_)
-            | r::Statement::LoadData(_)
-            | r::Statement::CreateConnection(_)
-            | r::Statement::CreateExternalSchema(_)
-            | r::Statement::Undrop(_)
-            | r::Statement::AlterObject(_)
-            | r::Statement::AlterTableSetOptions(_)
-            | r::Statement::CreatePropertyGraph(_)
-            | r::Statement::Grant(_)
-            | r::Statement::Revoke(_)
-            | r::Statement::Assert(_)
-            | r::Statement::Call(_)
-            | r::Statement::Begin(_)
-            | r::Statement::Commit(_)
-            | r::Statement::Rollback(_) => return stmt,
-        };
-        *column_access_list = access.list_for(table_scan);
-        stmt
     }
 }
 

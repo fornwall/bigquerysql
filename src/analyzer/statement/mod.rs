@@ -284,7 +284,7 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Delete(d) => return analyzer.resolve_delete(d),
         ast::StatementKind::Update(u) => return analyzer.resolve_update(u),
         ast::StatementKind::Merge(m) => return analyzer.resolve_merge(m),
-        ast::StatementKind::Truncate(t) => return analyzer.resolve_truncate(t),
+        ast::StatementKind::Truncate(t) => Ok(analyzer.resolve_truncate(t)?),
         ast::StatementKind::Begin(b) => Ok(analyzer.resolve_begin(b)?),
         ast::StatementKind::SingleAssignment(_)
         | ast::StatementKind::SystemVariableAssignment(_)
@@ -319,12 +319,13 @@ pub(super) fn resolve(analyzer: &mut Analyzer, stmt: &ast::Statement) -> Result<
         ast::StatementKind::Return(_) => Err("RETURN".into()),
         ast::StatementKind::Raise(_) => Err("RAISE".into()),
     };
-    let resolved = resolved.map_err(|head| Error::unsupported(format!("resolving {head}")))?;
+    let mut resolved = resolved.map_err(|head| Error::unsupported(format!("resolving {head}")))?;
     if let Some(refusal) = held_until_tables_resolve {
         return Err(refusal);
     }
     output::reject_unreturnable_types(&resolved, stmt.span)?;
-    Ok(analyzer.finish_statement(resolved))
+    analyzer.prune_columns(&mut resolved);
+    Ok(resolved)
 }
 
 fn all_named_tables_found(analyzer: &Analyzer, stmt: &ast::Statement) -> bool {

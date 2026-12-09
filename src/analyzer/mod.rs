@@ -484,9 +484,12 @@ const QUERY_PRODUCER: &str = "$query";
 const PRE_PROJECT_PRODUCER: &str = "$preproject";
 
 impl Analyzer<'_> {
-    fn finish_statement(&mut self, mut stmt: r::Statement) -> r::Statement {
-        prune::prune(&mut stmt, std::mem::take(&mut self.recorded_column_access));
-        stmt
+    /// Drops the scan columns that neither `root` nor a recorded column access references.
+    fn prune_columns<T>(&mut self, root: &mut T)
+    where
+        T: r::visit::Visitable + r::visit::VisitableMut,
+    {
+        prune::prune(root, std::mem::take(&mut self.recorded_column_access));
     }
 
     fn add_deprecation_warning(&mut self, span: Span, kind: DeprecationKind, message: &str) {
