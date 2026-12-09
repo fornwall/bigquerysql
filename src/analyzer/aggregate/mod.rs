@@ -46,7 +46,7 @@ use modifiers::{
     ModifiedAggregate, builtin_modifier_in_arguments, user_defined_modifier_in_arguments,
 };
 
-const GROUP_BY_PRODUCER: &str = "$groupby";
+pub(super) const GROUP_BY_PRODUCER: &str = "$groupby";
 
 const AGGREGATE_PRODUCER: &str = "$aggregate";
 

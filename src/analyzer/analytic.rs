@@ -15,9 +15,9 @@ use crate::resolved as r;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const ANALYTIC_PRODUCER: &str = "$analytic";
+pub(super) const ANALYTIC_PRODUCER: &str = "$analytic";
 
-const PARTITION_BY_PRODUCER: &str = "$partitionby";
+pub(super) const PARTITION_BY_PRODUCER: &str = "$partitionby";
 
 const PARTITION_BY_CLAUSE: &str = "PARTITION BY";
 

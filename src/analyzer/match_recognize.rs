@@ -1,3 +1,4 @@
+use super::analytic::{ANALYTIC_PRODUCER, PARTITION_BY_PRODUCER};
 use super::expr::name::implicit_field_name;
 use super::scope::RangeVariable;
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope};
@@ -17,7 +18,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 const MATCH_RECOGNIZE_PRODUCER: &str = "$match_recognize";
-const ANALYTIC_PRODUCER: &str = "$analytic";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MatchRecognizePhase {
@@ -731,7 +731,7 @@ impl Analyzer<'_> {
                 continue;
             }
             let replacement = self.new_column_with_collation(
-                "$partitionby",
+                PARTITION_BY_PRODUCER,
                 Arc::clone(&key.column.name),
                 key.column.ty.clone(),
                 key.column.collation.clone(),

@@ -8,6 +8,7 @@ use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPathType, GraphPropertyType, Type};
 
 use super::super::super::{Analyzer, NamedColumn};
+use super::super::GRAPH_TABLE_PRODUCER;
 
 impl Analyzer<'_> {
     pub(super) fn bind_named_graph_path(
@@ -27,7 +28,7 @@ impl Analyzer<'_> {
                 ))
             });
         let ty = Type::GraphPath(Arc::new(GraphPathType::new(node_type, edge_type)));
-        let column = self.new_column("$graph_table", name.name.as_str(), ty);
+        let column = self.new_column(GRAPH_TABLE_PRODUCER, name.name.as_str(), ty);
         self.recorded_column_access.insert(column.id);
         NamedColumn::explicit_of(column)
     }

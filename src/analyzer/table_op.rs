@@ -1,3 +1,4 @@
+use super::aggregate::GROUP_BY_PRODUCER;
 use super::scope::NamedColumn;
 use super::{Analyzer, ExprContext, Scope, functions, join, types};
 use crate::ast;
@@ -11,7 +12,6 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 const PIVOT_PRODUCER: &str = "$pivot";
-const PIVOT_GROUP_BY_PRODUCER: &str = "$groupby";
 const UNPIVOT_PRODUCER: &str = "$unpivot";
 
 impl Analyzer<'_> {
@@ -136,7 +136,7 @@ impl Analyzer<'_> {
                 ));
             }
             let output = self.new_column_with_collation(
-                PIVOT_GROUP_BY_PRODUCER,
+                GROUP_BY_PRODUCER,
                 Arc::clone(&named.name),
                 named.column.ty.clone(),
                 named.column.collation.clone(),
