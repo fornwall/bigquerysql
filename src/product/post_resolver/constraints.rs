@@ -30,13 +30,32 @@ pub(super) fn key_constraints(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn primary_key_shape(stmt: &r::Statement) -> Result<()> {
+    let keys = keys(stmt);
+    if keys.iter().any(|key| key.closes_the_scan()) {
+        return Ok(());
+    }
+    for key in keys {
+        let Key::Primary(key) = key else {
+            continue;
+        };
+        if !key.constraint_name.is_empty() {
+            return reject("Named primary key constraint is not supported.");
+        }
+        if key.column_offset_list.is_empty() {
+            return reject("Primary key constraints must at least have one column.");
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
-pub(super) enum Key<'a> {
+enum Key<'a> {
     Primary(&'a r::PrimaryKey),
     Foreign(&'a r::ForeignKey),
 }
 
-pub(super) fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
+fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
     let mut keys: Vec<Key<'_>> = match (TableCreation::of(stmt), stmt) {
         (Some(table), _) => {
             let base = table.base();
@@ -57,7 +76,7 @@ pub(super) fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
 }
 
 impl Key<'_> {
-    pub(super) fn closes_the_scan(self) -> bool {
+    fn closes_the_scan(self) -> bool {
         matches!(self, Key::Foreign(key) if references_no_primary_key(key))
     }
 }

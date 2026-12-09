@@ -30,7 +30,6 @@ mod option_constant_expression;
 mod partition_by;
 mod pivot;
 mod pre_order;
-mod primary_key;
 mod query_rules;
 mod rejected_calls;
 mod rounding_mode;
@@ -242,7 +241,7 @@ fn rules_from_table_option_values(
         labels_then_clustering(stmt, checking, values)?;
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        primary_key::primary_key_shape(stmt)?;
+        constraints::primary_key_shape(stmt)?;
     }
     constraints::alter_foreign_key_references_self(stmt)?;
     materialized_view::materialized_view_operations(stmt, Some(catalog))?;
