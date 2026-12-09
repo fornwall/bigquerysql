@@ -11,12 +11,19 @@ use super::query::DepthModifierWithoutOverride;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::KeywordId;
 use crate::lexer::token::{Token, TokenKind};
+use std::mem::Discriminant;
 
 /// One parse in progress: the tokens, the cursor into them and the nesting depth. The
 /// grammar's productions are its methods, grouped into modules by construct.
 pub(super) struct Parser<'a> {
     tokens: Tokens,
     pos: usize,
+    // The kind of the token at `pos` and the keyword it is written as, if any. Productions
+    // test the current token against a kind or keyword at well over a thousand places, and
+    // reading these spares each test the lookup in `tokens`. Everything that moves `pos` or
+    // rewrites the tokens from `pos` on calls `refresh_current`.
+    current_kind: Discriminant<TokenKind>,
+    current_keyword: Option<KeywordId>,
     src: &'a str,
     depth: usize,
     stack: crate::stack::StackRoom,
@@ -37,8 +44,14 @@ impl<'a> Parser<'a> {
         mode: &'static str,
         start: usize,
     ) -> Self {
+        let tokens = tokens.into();
+        let current = tokens
+            .get(start)
+            .map_or(&TokenKind::Eof, |token| &token.kind);
         Parser {
-            tokens: tokens.into(),
+            current_kind: std::mem::discriminant(current),
+            current_keyword: current.keyword(),
+            tokens,
             pos: start,
             src,
             depth: 0,
@@ -89,6 +102,12 @@ impl Parser<'_> {
         &self.tokens[self.pos]
     }
 
+    fn refresh_current(&mut self) {
+        let kind = &self.tokens[self.pos].kind;
+        self.current_kind = std::mem::discriminant(kind);
+        self.current_keyword = kind.keyword();
+    }
+
     pub(super) fn kind(&self) -> &TokenKind {
         &self.cur().kind
     }
@@ -121,6 +140,7 @@ impl Parser<'_> {
         let span = self.tokens[self.pos].span;
         if !self.at_eof() {
             self.pos += 1;
+            self.refresh_current();
         }
         span
     }
@@ -168,7 +188,12 @@ impl Parser<'_> {
     /// Whether the current token is the keyword `kw`, written as a bare word: a keyword
     /// in backquotes or after a path's `.` is an identifier.
     pub(super) fn at_keyword(&self, kw: KeywordId) -> bool {
-        self.kind().is_keyword(kw)
+        debug_assert_eq!(
+            self.current_keyword,
+            self.kind().keyword(),
+            "the cursor's keyword is its token's"
+        );
+        self.current_keyword == Some(kw)
     }
 
     pub(super) fn peek_keyword(&self, offset: usize, kw: KeywordId) -> bool {
@@ -219,7 +244,12 @@ impl Parser<'_> {
 
     /// Whether the current token is of `want`'s kind, ignoring the kind's payload.
     pub(super) fn at_token(&self, want: &TokenKind) -> bool {
-        std::mem::discriminant(self.kind()) == std::mem::discriminant(want)
+        debug_assert_eq!(
+            self.current_kind,
+            std::mem::discriminant(self.kind()),
+            "the cursor's kind is its token's"
+        );
+        self.current_kind == std::mem::discriminant(want)
     }
 
     pub(super) fn peek_token(&self, offset: usize, want: &TokenKind) -> bool {

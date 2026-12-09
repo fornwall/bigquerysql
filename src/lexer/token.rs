@@ -118,12 +118,17 @@ impl TokenKind {
     /// Whether this token is the keyword `kw` written as a bare word. A keyword BigQuery
     /// reserves lexes as [`TokenKind::Keyword`], any other as an unquoted identifier.
     pub(crate) fn is_keyword(&self, kw: KeywordId) -> bool {
+        self.keyword() == Some(kw)
+    }
+
+    /// The keyword this token is written as a bare word, as [`TokenKind::is_keyword`] reads it.
+    pub(crate) fn keyword(&self) -> Option<KeywordId> {
         match self {
             TokenKind::Keyword(k)
             | TokenKind::Identifier {
                 keyword: Some(k), ..
-            } => *k == kw,
-            _ => false,
+            } => Some(*k),
+            _ => None,
         }
     }
 

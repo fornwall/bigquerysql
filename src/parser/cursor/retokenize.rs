@@ -78,6 +78,11 @@ impl Parser<'_> {
     /// unless one follows `at`. The re-lexed tokens replace the old ones up to where two
     /// consecutive tokens agree again, re-lexing a window that doubles until they do.
     pub(in crate::parser) fn override_lookback(&mut self, at: usize) {
+        self.relex_after(at);
+        self.refresh_current();
+    }
+
+    fn relex_after(&mut self, at: usize) {
         debug_assert!(
             at + 1 == self.pos || at == self.pos || at == self.pos + 1,
             "re-lexing starts at most one token behind the cursor, which never moves back over \
@@ -125,6 +130,7 @@ impl Parser<'_> {
     /// label, as GoogleSQL's lexer does where a statement starts.
     pub(in crate::parser) fn override_script_label_lookback(&mut self) {
         crate::lexer::retag_script_label_at(self.tokens.suffix_mut(self.pos), 0);
+        self.refresh_current();
     }
 
     /// Splits the first `>` off the run of adjacent `>` and `>>` tokens at the cursor, so
@@ -160,6 +166,7 @@ impl Parser<'_> {
             at += width;
             i += 1;
         }
+        self.refresh_current();
     }
 }
 
