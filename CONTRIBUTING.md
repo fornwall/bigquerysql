@@ -13,7 +13,7 @@ be rejected, and valid GoogleSQL the crate cannot yet analyze must fail with
 | --- | --- |
 | `src/` | The `bigquerysql` library |
 | `tests/` | Parser and analyzer tests, described under [Tests](#tests) |
-| `examples/` | `hello` prints trees, `referenced_columns` walks a resolved tree, `stack_probe` measures stack use |
+| `examples/` | `hello` prints trees, `referenced_columns` lists what a query reads and returns, `stack_probe` measures stack use |
 | `benches/` | Throughput benchmarks, allocation counts (checked by `cargo test`) and type sizes |
 | `compliance/` | The `bigquerysql-compliance` crate, which replays GoogleSQL's test corpora |
 | `fuzz/` | `cargo-fuzz` targets for the parser and analyzer, run by `scripts/fuzz.sh` |

@@ -1,13 +1,10 @@
-//! Lists the tables and columns a query reads and the columns it returns, by analyzing it
-//! against a catalog and walking the resolved tree.
+//! Lists the tables and columns a query reads and the columns it returns.
 //!
 //! ```sh
 //! cargo run --example referenced_columns
 //! cargo run --example referenced_columns -- "SELECT name FROM customers WHERE id > 10"
 //! ```
 
-use bigquerysql::resolved::Statement;
-use bigquerysql::resolved::visit::Visitable as _;
 use bigquerysql::{Column, REQUIRED_STACK_SIZE, SimpleCatalog, SimpleTable, Type, analyze};
 
 const DEFAULT_QUERY: &str = "\
@@ -30,8 +27,8 @@ fn main() {
         .expect("failed to start the analysis thread")
         .join()
         .expect("the analysis thread panicked");
-    if let Err(rejection) = outcome {
-        eprintln!("{rejection}");
+    if let Err(error) = outcome {
+        eprintln!("{error}");
         std::process::exit(1);
     }
 }
@@ -59,23 +56,17 @@ fn report(sql: &str) -> Result<(), String> {
     // An error renders with the offending line and a caret under its position.
     let analysis = analyze(sql, &catalog).map_err(|error| error.caret_string(sql))?;
 
-    // Every table a statement reads appears as a `TableScan` somewhere in its tree. Analysis
-    // prunes each scan's `column_list` to the columns the statement uses.
-    for node in analysis.statement().descendants() {
-        if let Some(scan) = node.base_table() {
-            let columns: Vec<String> = scan
-                .column_list
-                .iter()
-                .map(|column| format!("{} {}", column.name, column.ty))
-                .collect();
-            println!("reads {}: {}", scan.table.name(), columns.join(", "));
-        }
+    // Analysis prunes each table scan's `column_list` to the columns the statement uses.
+    for scan in analysis.table_scans() {
+        let columns: Vec<String> = scan
+            .column_list
+            .iter()
+            .map(|column| format!("{} {}", column.name, column.ty))
+            .collect();
+        println!("reads {}: {}", scan.table.name(), columns.join(", "));
     }
-
-    if let Statement::Query(query) = analysis.statement() {
-        for output in &query.output_columns {
-            println!("returns {} {}", output.name, output.column.ty);
-        }
+    for output in analysis.output_columns().unwrap_or_default() {
+        println!("returns {} {}", output.name, output.column.ty);
     }
     Ok(())
 }

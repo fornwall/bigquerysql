@@ -44,8 +44,6 @@ Build a catalog with a table, analyze a query against it, and inspect the
 result:
 
 ```rust
-use bigquerysql::resolved::Statement;
-use bigquerysql::resolved::visit::Visitable as _;
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
 
 let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
@@ -61,26 +59,19 @@ let sql = "SELECT customer, SUM(amount) AS total FROM orders GROUP BY customer";
 let analysis = analyze(sql, &catalog)?;
 
 // The result columns and their types.
-let Statement::Query(query) = analysis.statement() else {
-    unreachable!("a SELECT is a query statement");
-};
-let columns: Vec<String> = query
-    .output_columns
+let columns: Vec<String> = analysis
+    .output_columns()
+    .expect("a SELECT is a query")
     .iter()
     .map(|output| format!("{} {}", output.name, output.column.ty))
     .collect();
 assert_eq!(columns, ["customer STRING", "total NUMERIC"]);
 
-// The tables the query reads, found by walking the resolved tree.
-let tables: Vec<&str> = analysis
-    .statement()
-    .descendants()
-    .filter_map(|node| node.base_table())
-    .map(|scan| scan.table.name())
-    .collect();
+// The tables the query reads.
+let tables: Vec<&str> = analysis.table_scans().map(|scan| scan.table.name()).collect();
 assert_eq!(tables, ["orders"]);
 
-// Rejections carry BigQuery's message and position.
+// Errors carry BigQuery's message and position.
 let error = analyze("SELECT total FROM orders", &catalog).unwrap_err();
 assert_eq!(error.to_string(), "Unrecognized name: total at [1:8]");
 # Ok::<(), bigquerysql::Error>(())
@@ -121,14 +112,16 @@ returns.
 positional, or undeclared with their types inferred), the default time zone,
 and how statements in scripts and sessions are treated.
 
-**The result** of analysis is an [`Analysis`]. Its `statement()` is the root
-of the resolved tree in the [`resolved`] module: a [`resolved::Statement`]
-whose queries are trees of relational scans (`TableScan`, `FilterScan`,
-`AggregateScan`, ...) computing typed expressions over numbered columns. Node
-and field names follow GoogleSQL's resolved AST. [`resolved::visit`] walks a
-tree, [`debug_string`] prints one, and [`resolved::validate`] checks a tree's
-invariants. An [`Analysis`] also carries deprecation warnings and the inferred
-types of undeclared parameters.
+**The result** of analysis is an [`Analysis`]. It answers the common
+questions directly: `output_columns()` lists a query's result columns and
+their types, and `table_scans()` the tables a statement reads or writes. Its
+`statement()` is the root of the resolved tree in the [`resolved`] module: a
+[`resolved::Statement`] whose queries are trees of relational scans
+(`TableScan`, `FilterScan`, `AggregateScan`, ...) computing typed expressions
+over numbered columns. Node and field names follow GoogleSQL's resolved AST.
+[`resolved::visit`] walks a tree, [`debug_string`] prints one, and
+[`resolved::validate`] checks a tree's invariants. An [`Analysis`] also
+carries deprecation warnings and the inferred types of undeclared parameters.
 
 **Errors** are one [`Error`] type whose [`ErrorKind`] says what went wrong:
 

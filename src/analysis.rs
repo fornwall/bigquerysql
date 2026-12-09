@@ -125,6 +125,34 @@ impl Analysis {
         &self.statement
     }
 
+    /// The columns a query returns, in order, each with its name and type; `None` if the
+    /// statement is not a query.
+    ///
+    /// ```
+    /// use bigquerysql::{SimpleCatalog, Type, analyze};
+    ///
+    /// let analysis = analyze("SELECT 1 AS one, 'a'", &SimpleCatalog::new())?;
+    /// let columns = analysis.output_columns().unwrap();
+    /// assert_eq!(&*columns[0].name, "one");
+    /// assert_eq!(columns[1].column.ty, Type::String);
+    /// # Ok::<(), bigquerysql::Error>(())
+    /// ```
+    pub fn output_columns(&self) -> Option<&[r::OutputColumn]> {
+        match &self.statement {
+            r::Statement::Query(query) => Some(&query.output_columns),
+            _ => None,
+        }
+    }
+
+    /// Every catalog table the statement reads or writes, as the scans of it in the resolved
+    /// tree, in tree order. A table the statement reads twice, as in a self-join, appears twice.
+    pub fn table_scans(&self) -> impl Iterator<Item = &r::TableScan> {
+        use r::visit::Visitable as _;
+        self.statement
+            .descendants()
+            .filter_map(r::visit::Node::base_table)
+    }
+
     /// Consumes the result and returns its statement, discarding warnings and inferred parameters.
     pub fn into_statement(self) -> r::Statement {
         self.statement

@@ -6,6 +6,12 @@ experimental: any release may change its API.
 
 ## Unreleased
 
+### Added
+
+- `Analysis::output_columns()` returns the result columns of a query, and
+  `Analysis::table_scans()` the table scans of any statement, so the common
+  questions need neither a match on the statement nor a tree walk.
+
 ### Changed
 
 - `ParsedIn` is removed. Functions that analyze or check an already parsed
