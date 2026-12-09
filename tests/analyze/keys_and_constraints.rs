@@ -1039,3 +1039,63 @@ fn an_alter_foreign_key_cannot_reference_its_own_table() {
         ],
     );
 }
+
+#[test]
+fn an_analytic_distinct_refusal_defers_to_an_unchecked_foreign_key() {
+    assert_resolves(&[
+        "CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT \
+         ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) \
+         AS n",
+        "CREATE TABLE t1 (x INT64, y INT64, a INT64 REFERENCES t(x) NOT ENFORCED) AS SELECT 1 AS \
+         x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) AS n",
+        "CREATE TABLE t1 (x INT64, y INT64, a INT64, b STRING, FOREIGN KEY (a, b) REFERENCES \
+         `sq_scratch.pk_t`(id, sub) NOT ENFORCED, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) \
+         AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a, 'z' AS b FROM \
+         UNNEST([1,2]) AS n",
+    ]);
+    assert_outcomes(&[
+        (
+            "CREATE TABLE t1 (x INT64, y INT64, a INT64, b STRING, FOREIGN KEY (a, b) REFERENCES \
+             `sq_scratch.pk_t`(id, sub) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER \
+             () AS y, 1 AS a, 'z' AS b FROM UNNEST([1,2]) AS n",
+            "Analytic function bit_and does not support DISTINCT.",
+        ),
+        (
+            "CREATE TABLE t1 (x INT64, y INT64) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS \
+             y FROM UNNEST([1,2]) AS n",
+            "Analytic function bit_and does not support DISTINCT.",
+        ),
+        (
+            "CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES \
+             `sq_scratch.pk_t`(id) NOT ENFORCED) AS SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () \
+             AS y, 1 AS a FROM UNNEST([1,2]) AS n",
+            "Foreign Key constraint references 1 column, but the referenced table \
+             sq_scratch.pk_t has 2 primary keys",
+        ),
+        (
+            "CREATE TABLE t1 (x INT64, y INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x)) AS \
+             SELECT 1 AS x, BIT_AND(DISTINCT n) OVER () AS y, 1 AS a FROM UNNEST([1,2]) AS n",
+            "Enforcement of foreign keys is not supported yet",
+        ),
+    ]);
+}
+
+#[test]
+fn aggregate_refusals_defer_to_an_unchecked_foreign_key() {
+    assert_resolves(&[
+        "CREATE TABLE t1 (x INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS \
+         SELECT SAFE.SUM(n) AS x, 1 AS a FROM UNNEST([1,2]) AS n",
+        "CREATE TABLE t1 (x INT64, a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED) AS \
+         SELECT COUNT(DISTINCT [n]) AS x, 1 AS a FROM UNNEST([1,2]) AS n",
+    ]);
+    assert_outcomes(&[
+        (
+            "CREATE TABLE t1 AS SELECT SAFE.SUM(n) AS x FROM UNNEST([1,2]) AS n",
+            "SAFE is unsupported with aggregate function sum",
+        ),
+        (
+            "CREATE TABLE t1 AS SELECT COUNT(DISTINCT [n]) AS x FROM UNNEST([1,2]) AS n",
+            "Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY",
+        ),
+    ]);
+}

@@ -800,3 +800,54 @@ fn computed_schema_option_values_are_unsupported() {
         "ALTER SCHEMA s SET OPTIONS(storage_billing_model = CONCAT('x', ''))",
     ]);
 }
+
+#[test]
+fn alter_schema_reports_option_list_errors_before_option_values() {
+    // BigQuery judges each option's value before the list refusals this analyzer answers first.
+    const LOCATION: &str = "Unknown option: location";
+    const UUID_LOCATION: &str = "Found unsupported function call 'GENERATE_UUID'; failed to set \
+         'location' in OPTIONS()";
+    const UUID_DESCRIPTION: &str = "Found unsupported function call 'GENERATE_UUID'; failed to \
+         evaluate 'description' in schema OPTIONS";
+    assert_divergences(&[
+        (
+            "ALTER SCHEMA opt_schema SET OPTIONS(location = GENERATE_UUID())",
+            LOCATION,
+            UUID_LOCATION,
+        ),
+        (
+            "ALTER SCHEMA opt_schema SET OPTIONS(location = (SELECT 'US'))",
+            LOCATION,
+            "Expected constant expression but found unsupported statement or clause; failed to \
+             set 'location' in OPTIONS()",
+        ),
+        (
+            "ALTER SCHEMA opt_schema SET OPTIONS(location = GENERATE_UUID(), location = 'US')",
+            LOCATION,
+            UUID_LOCATION,
+        ),
+        (
+            "ALTER SCHEMA opt_schema SET OPTIONS(location = 'US', location = GENERATE_UUID())",
+            LOCATION,
+            UUID_LOCATION,
+        ),
+        (
+            "ALTER SCHEMA opt_schema SET OPTIONS(replica_kms_key = GENERATE_UUID())",
+            "Unknown option: replica_kms_key",
+            "Found unsupported function call 'GENERATE_UUID'; failed to evaluate \
+             'replica_kms_key' in schema OPTIONS",
+        ),
+        (
+            "ALTER SCHEMA opt_schema SET OPTIONS(\
+             replica_kms_key = 'key', description = GENERATE_UUID())",
+            "Unknown option: replica_kms_key",
+            UUID_DESCRIPTION,
+        ),
+        (
+            "ALTER SCHEMA opt_schema SET OPTIONS(\
+             description = GENERATE_UUID(), description = 'literal')",
+            "'description' is specified more than once in schema OPTIONS",
+            UUID_DESCRIPTION,
+        ),
+    ]);
+}

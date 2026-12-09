@@ -47,3 +47,35 @@ fn a_column_definition_list_over_a_value_table_is_refused() {
         "Column definition list cannot be specified when creating a value table at [1:17]",
     )]);
 }
+
+#[test]
+fn a_value_table_is_checked_after_call_rules_and_before_ddl_rules() {
+    assert_outcomes(&[
+        (
+            "SELECT AS VALUE SAFE.SUM(x) FROM t",
+            "SAFE is unsupported with aggregate function sum",
+        ),
+        (
+            "SELECT AS VALUE COUNT(DISTINCT STRUCT(x AS a)) FROM t",
+            "Aggregate functions with DISTINCT cannot be used with arguments of \
+                   type STRUCT",
+        ),
+        (
+            "SELECT AS VALUE BIT_AND(DISTINCT x) OVER () FROM t",
+            "Analytic function bit_and does not support DISTINCT.",
+        ),
+        (
+            "CREATE TABLE tt AS SELECT AS STRUCT 1",
+            "CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported",
+        ),
+        (
+            "CREATE TABLE tt AS SELECT AS STRUCT SAFE.SUM(x) AS a FROM t",
+            "CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported",
+        ),
+        (
+            "CREATE TABLE tt OPTIONS(description='a', description='b') \
+                  AS SELECT AS STRUCT 1 AS a",
+            "CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported",
+        ),
+    ]);
+}

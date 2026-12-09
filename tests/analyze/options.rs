@@ -871,3 +871,31 @@ fn duplicate_option_names_are_refused() {
         ),
     ]);
 }
+
+#[test]
+fn an_option_is_checked_by_name_then_value_then_operator() {
+    assert_outcomes(&[
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) \
+                  OPTIONS(zzz_not_an_option = nosuchcolumn)",
+            "Unknown option: zzz_not_an_option at [1:56]",
+        ),
+        (
+            "ALTER TABLE sq_scratch.sweep SET OPTIONS(zzz_not_an_option += ['a'])",
+            "Unknown option: zzz_not_an_option at [1:42]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description += ['a'])",
+            "Option description value has type ARRAY<STRING> which cannot be coerced to \
+                   expected type STRING at [1:71]",
+        ),
+        (
+            "ALTER TABLE sq_scratch.sweep SET OPTIONS(description += 'a')",
+            "Operators '+=' and '-=' are not allowed for option description at [1:42]",
+        ),
+        (
+            "ALTER TABLE sq_scratch.nosuchtable_zz SET OPTIONS(zzz_not_an_option = 1)",
+            "Unknown option: zzz_not_an_option at [1:51]",
+        ),
+    ]);
+}

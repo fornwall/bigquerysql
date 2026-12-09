@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED, assert_analysis_error, assert_outcomes, assert_outcomes_against, assert_resolves,
-    assert_trees_contain, rejected, resolved,
+    ACCEPTED, assert_analysis_error, assert_divergences, assert_outcomes, assert_outcomes_against,
+    assert_resolves, assert_trees_contain, rejected, resolved,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
@@ -630,4 +630,266 @@ fn a_struct_argument_coerces_field_by_field_to_a_struct_parameter() {
              DLP_KEY_CHAIN function without transformations.",
         ),
     ]);
+}
+
+#[test]
+fn composite_arguments_without_a_supertype_match_no_signature() {
+    assert_outcomes(&[
+        (
+            "SELECT IF(true, CAST(NULL AS ARRAY<INT64>), \
+                  CAST(NULL AS ARRAY<STRING>))",
+            "No matching signature for function IF\n  \
+                   Argument types: BOOL, ARRAY<INT64>, ARRAY<STRING>\n  \
+                   Signature: IF(BOOL, T1, T1)\n    \
+                   Unable to find common supertype for templated argument <T1>\n      \
+                   Input types for <T1>: {ARRAY<INT64>, ARRAY<STRING>} at [1:8]",
+        ),
+        (
+            "SELECT IF(true, STRUCT(1 AS a), STRUCT('x' AS a))",
+            "No matching signature for function IF\n  \
+                   Argument types: BOOL, STRUCT<a INT64>, STRUCT<a STRING>\n  \
+                   Signature: IF(BOOL, T1, T1)\n    \
+                   Unable to find common supertype for templated argument <T1>\n      \
+                   Input types for <T1>: {STRUCT<a INT64>, STRUCT<a STRING>} at [1:8]",
+        ),
+        (
+            "SELECT COALESCE(STRUCT(1 AS a), STRUCT(1.5 AS a), STRUCT('x' AS a))",
+            "No matching signature for function COALESCE\n  \
+                   Argument types: STRUCT<a INT64>, STRUCT<a FLOAT64>, STRUCT<a STRING>\n  \
+                   Signature: COALESCE([T1, ...])\n    \
+                   Unable to find common supertype for templated argument <T1>\n      \
+                   Input types for <T1>: {STRUCT<a DOUBLE>, STRUCT<a INT64>, STRUCT<a STRING>} \
+                   at [1:8]",
+        ),
+        (
+            "SELECT IF(true, STRUCT(STRUCT(1 AS x) AS a, 'x' AS b), \
+                  STRUCT(STRUCT(1.5 AS x) AS a, true AS b))",
+            "No matching signature for function IF\n  \
+                   Argument types: BOOL, STRUCT<a STRUCT<x INT64>, b STRING>, \
+                   STRUCT<a STRUCT<x FLOAT64>, b BOOL>\n  \
+                   Signature: IF(BOOL, T1, T1)\n    \
+                   Unable to find common supertype for templated argument <T1>\n      \
+                   Input types for <T1>: {STRUCT<a STRUCT<x DOUBLE>, b BOOL>, \
+                   STRUCT<a STRUCT<x INT64>, b STRING>} at [1:8]",
+        ),
+    ]);
+}
+
+#[test]
+fn array_is_distinct_on_floats_is_reported_between_aggregate_and_naming_rules() {
+    const REFUSED: &str = "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.";
+    const DISTINCT_ARRAY: &str = "Aggregate functions with DISTINCT cannot be used with \
+        arguments of type ARRAY";
+    assert_outcomes(&[
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) \
+                  FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)",
+            "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS a \
+                  FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)",
+            "Units for SYSTEM sampling must be PERCENT.",
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)), SAFE.COUNT(*) \
+                  FROM UNNEST([1]) AS x",
+            "SAFE is unsupported with aggregate function $count_star",
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)), COUNT(DISTINCT [1]) \
+                  FROM UNNEST([1]) AS x",
+            DISTINCT_ARRAY,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_aid_t3 OPTIONS(use_longest_match = true) \
+                  AS SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS a",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)), \
+                  COLLATE('a', 'binary')",
+            REFUSED,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)), \
+                  ([1] IS DISTINCT FROM [2])",
+            REFUSED,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)), \
+                  ARRAY_AGG(DISTINCT x) OVER () FROM UNNEST([1]) AS x",
+            REFUSED,
+        ),
+        (
+            "SELECT AS VALUE ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>))",
+            REFUSED,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_aid_t2 AS SELECT \
+                  ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS _PARTITIONX",
+            REFUSED,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_aid_t4 CLUSTER BY a, a AS SELECT \
+                  ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS a",
+            REFUSED,
+        ),
+    ]);
+}
+
+#[test]
+fn safe_and_array_is_distinct_refusals_are_reported_in_tree_order() {
+    const ASCII: &str = "SAFE with function ascii is not supported.";
+    const ARRAY: &str = "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.";
+    const LENGTH: &str = "SAFE with function length is not supported.";
+    const MD5: &str = "SAFE with function md5 is not supported.";
+    const DISTINCT: &str = "SAFE with function array_is_distinct is not supported.";
+    const STRUCT: &str =
+        "Type ARRAY<STRUCT<a INT64>> is not supported by ARRAY_IS_DISTINCT function.";
+    const INCLUDES: &str = "Function ARRAY_INCLUDES is not yet implemented.";
+    assert_outcomes(&[
+        (
+            "SELECT SAFE.ASCII(b'a') AS a, SAFE.SUM(x) AS b FROM UNNEST([1]) x",
+            "SAFE is unsupported with aggregate function sum",
+        ),
+        (
+            "SELECT SAFE.SUM(x) AS b, SAFE.ASCII(b'a') AS a FROM UNNEST([1]) x",
+            "SAFE is unsupported with aggregate function sum",
+        ),
+        (
+            "SELECT SAFE.ASCII(b'a') AS a, ARRAY_IS_DISTINCT([1.0]) AS b",
+            ASCII,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT([1.0]) AS b, SAFE.ASCII(b'a') AS a",
+            ARRAY,
+        ),
+        (
+            "SELECT SAFE.ASCII(b'a') AS a FROM (SELECT 1 AS y) \
+                  TABLESAMPLE BERNOULLI (10 PERCENT)",
+            "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
+        ),
+        ("SELECT SAFE.ASCII(b'a') AS a, SAFE.LENGTH('a') AS b", ASCII),
+        (
+            "SELECT SAFE.LENGTH(CAST(ARRAY_IS_DISTINCT([1.0]) AS STRING))",
+            LENGTH,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT([1.0]) OR SAFE.LENGTH('a') IS NULL",
+            ARRAY,
+        ),
+        ("SELECT SAFE.ASCII(SAFE.MD5('a'))", ASCII),
+        ("SELECT SAFE.ASCII(CAST(SAFE.MD5('a') AS STRING))", MD5),
+        ("SELECT SAFE.ASCII('a')", ACCEPTED),
+        ("SELECT SAFE.ARRAY_IS_DISTINCT([1])", DISTINCT),
+        ("SELECT SAFE.ARRAY_IS_DISTINCT([1.0])", DISTINCT),
+        // Neither refusal outranks the other: both answer with the GROUP BY key, the resolved
+        // tree's first.
+        (
+            "SELECT COUNT(ARRAY_IS_DISTINCT([1.0])) FROM UNNEST([1]) AS x GROUP BY SAFE.LENGTH('a')",
+            LENGTH,
+        ),
+        (
+            "SELECT COUNT(SAFE.LENGTH('a')) FROM UNNEST([1]) AS x GROUP BY ARRAY_IS_DISTINCT([1.0])",
+            ARRAY,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT([1.0]) FROM UNNEST([1]) AS x WHERE SAFE.LENGTH('a') > 0",
+            LENGTH,
+        ),
+        (
+            "SELECT SAFE.LENGTH('a') FROM UNNEST([1]) AS x WHERE ARRAY_IS_DISTINCT([1.0])",
+            ARRAY,
+        ),
+    ]);
+    // BigQuery checks SAFE on entering a call and the ARRAY_IS_DISTINCT element type or
+    // ARRAY_INCLUDES on leaving it, so a refused call nested inside answers first.
+    assert_outcomes(&[
+        (
+            "SELECT ARRAY_IS_DISTINCT([CAST(SAFE.ASCII(b'a') AS FLOAT64)])",
+            ASCII,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT([IF(ARRAY_IS_DISTINCT([STRUCT(1 AS a)]), 1.0, 2.0)])",
+            STRUCT,
+        ),
+        (
+            "SELECT ARRAY_INCLUDES([IF(ARRAY_IS_DISTINCT([1.0]), 1, 2)], 1)",
+            ARRAY,
+        ),
+        (
+            "SELECT ARRAY_IS_DISTINCT([IF(ARRAY_INCLUDES([1], 1), 1.0, 2.0)])",
+            INCLUDES,
+        ),
+    ]);
+}
+
+#[test]
+fn array_is_distinct_on_floats_is_allowed_in_stored_bodies() {
+    const REFUSED: &str = "Type ARRAY<DOUBLE> is not supported by ARRAY_IS_DISTINCT function.";
+    const UNGROUPABLE: &str = "ARRAY_IS_DISTINCT cannot be used on argument of type \
+        ARRAY<GEOGRAPHY> because the array's element type does not support grouping at [1:43]";
+    assert_outcomes(&[
+        (
+            "CREATE VIEW sq_scratch.zz_aid_v AS SELECT \
+                  ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
+            ACCEPTED,
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_aid_v AS SELECT \
+                  ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)) AS b",
+            UNGROUPABLE,
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
+                  (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)))",
+            ACCEPTED,
+        ),
+        (
+            "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
+                  (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<GEOGRAPHY>)))",
+            UNGROUPABLE,
+        ),
+        (
+            "CREATE TABLE FUNCTION sq_scratch.zz_aid_tf() AS SELECT \
+                  ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
+            ACCEPTED,
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_aid_t AS SELECT \
+                  ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
+            REFUSED,
+        ),
+        (
+            "ASSERT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>))",
+            REFUSED,
+        ),
+        (
+            "CREATE MODEL sq_scratch.zz_aid_m \
+                  OPTIONS(model_type='linear_reg', input_label_cols=['label']) AS SELECT \
+                  1 AS label, ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS f",
+            REFUSED,
+        ),
+        (
+            "CREATE MATERIALIZED VIEW sq_scratch.zz_aid_mv AS SELECT \
+                  ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b, COUNT(*) AS c \
+                  FROM sq_scratch.gt_person GROUP BY 1",
+            REFUSED,
+        ),
+        (
+            "CREATE TEMP TABLE zz_aid_tt AS SELECT \
+                ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
+            "Use of CREATE TEMPORARY TABLE requires a script or session",
+        ),
+    ]);
+    // BigQuery checks the referenced table's primary key, which this catalog cannot answer,
+    // before this rule.
+    assert_divergences(&[(
+        "CREATE TABLE sq_scratch.zz_aid_fk2 (a INT64, b BOOL, FOREIGN KEY (a) \
+                REFERENCES sq_scratch.gt_person(id) NOT ENFORCED) AS SELECT 1 AS a, \
+                ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>)) AS b",
+        ACCEPTED,
+        "Table sq_scratch.gt_person does not have Primary Key constraints",
+    )]);
 }

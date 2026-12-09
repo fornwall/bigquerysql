@@ -527,3 +527,89 @@ fn partition_options_require_a_single_partition_by_expression() {
         ),
     ]);
 }
+
+#[test]
+fn a_range_bucket_partition_lets_later_rules_report() {
+    const CLUSTER_REPEAT: &str = "Field can only appear once in clustering fields. \
+        Invalid field: x.";
+    const SCHEMA_PARTITION: &str = "PARTITION BY expression must be _PARTITIONDATE, \
+        DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), \
+        DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, \
+        TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), \
+        DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, \
+        GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))";
+    assert_outcomes(&[
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) CLUSTER BY x",
+            ACCEPTED,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) CLUSTER BY UPPER(CAST(x AS STRING))",
+            "Entries in the CLUSTER BY clause must be column names",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64, f FLOAT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) CLUSTER BY f",
+            "CLUSTER BY expression may not be a floating point type at [1:123]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64, PRIMARY KEY (x)) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+            "Enforcement of primary keys is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) OPTIONS(use_longest_match = true)",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64, `bad!name` STRING) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+            "Illegal field name: bad!name",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64, `_file_x` INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+            "Invalid field name \"_file_x\". Field names are not allowed to start with the \
+             (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, \
+             _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64, a ARRAY<INT64> NOT NULL) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10))",
+            "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
+             empty array.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe PARTITION BY \
+             RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM \
+             sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)",
+            "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64, y INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, y, 10)) CLUSTER BY x, x",
+            SCHEMA_PARTITION,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, 10)) CLUSTER BY x, x",
+            CLUSTER_REPEAT,
+        ),
+        (
+            "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, -10)) CLUSTER BY x, x",
+            CLUSTER_REPEAT,
+        ),
+    ]);
+    // BigQuery folds the partition bounds to refuse too many partitions first.
+    assert_divergences(&[(
+        "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
+             RANGE_BUCKET(x, GENERATE_ARRAY(0, 1000000, 1)) CLUSTER BY x, x",
+        CLUSTER_REPEAT,
+        "The number of possible partitions for range partitioning is 1000000, exceeding \
+             the limit of 10000.",
+    )]);
+}

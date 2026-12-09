@@ -469,3 +469,166 @@ fn multi_level_aggregation_over_a_pattern_variable_is_unsupported() {
         ),
     ]);
 }
+
+macro_rules! mr {
+    ($options:literal) => {
+        concat!(
+            "SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m ",
+            "PATTERN (A) DEFINE A AS true OPTIONS(",
+            $options,
+            "))"
+        )
+    };
+}
+
+#[test]
+fn a_match_recognize_option_value_is_checked_before_its_own_rules() {
+    assert_outcomes(&[
+        (
+            mr!("use_longest_match += 1"),
+            "Option use_longest_match value has type INT64 which cannot be coerced to \
+                   expected type BOOL at [1:140]",
+        ),
+        (
+            mr!("use_longest_match = foo"),
+            "Option use_longest_match value has type STRING which cannot be coerced to \
+                   expected type BOOL at [1:139]",
+        ),
+        (
+            mr!("nosuchopt = 1 + 'a'"),
+            "Unknown option: nosuchopt at [1:119]",
+        ),
+        (
+            mr!("nosuchopt += 1"),
+            "Unknown option: nosuchopt at [1:119]",
+        ),
+        (
+            mr!("description += ['a']"),
+            "Unknown option: description at [1:119]",
+        ),
+        (
+            mr!("use_longest_match += true"),
+            "Operators '+=' and '-=' are not allowed for option use_longest_match at [1:119]",
+        ),
+        (
+            mr!("use_longest_match = true, use_longest_match = false"),
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times \
+                   at [1:145]",
+        ),
+        (
+            mr!("use_longest_match = true, use_longest_match = 1"),
+            "Option use_longest_match value has type INT64 which cannot be coerced to \
+                   expected type BOOL at [1:165]",
+        ),
+        (
+            mr!("use_longest_match = 1, use_longest_match = true"),
+            "Option use_longest_match value has type INT64 which cannot be coerced to \
+                   expected type BOOL at [1:139]",
+        ),
+        (
+            mr!("use_longest_match = true, nosuchopt = 1"),
+            "Unknown option: nosuchopt at [1:145]",
+        ),
+        (
+            mr!("nosuchopt = 1, use_longest_match = true"),
+            "Unknown option: nosuchopt at [1:119]",
+        ),
+        (
+            mr!("use_longest_match = true, use_longest_match += true"),
+            "Operators '+=' and '-=' are not allowed for option use_longest_match at [1:145]",
+        ),
+        (
+            mr!("use_longest_match = NULL"),
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be NULL at [1:119]",
+        ),
+        (
+            mr!("use_longest_match = NULL, use_longest_match = false"),
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be NULL at [1:119]",
+        ),
+        (
+            mr!("use_longest_match = false, use_longest_match = NULL"),
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times \
+                   at [1:146]",
+        ),
+        (
+            mr!("use_longest_match = true IS NOT NULL"),
+            "MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or \
+                   parameter at [1:119]",
+        ),
+        (
+            mr!("use_longest_match = (SELECT true)"),
+            "MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or \
+                   parameter at [1:119]",
+        ),
+        (
+            mr!("use_longest_match = COUNT(*)"),
+            "Aggregate function COUNT(*) not allowed in option at [1:139]",
+        ),
+        (
+            mr!("use_longest_match = nosuchcolumn.field"),
+            "Unrecognized name: nosuchcolumn at [1:139]",
+        ),
+        (
+            mr!("use_longest_match = CAST(1 AS BOOL), use_longest_match = true"),
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times \
+                   at [1:156]",
+        ),
+        (
+            mr!("use_longest_match += nosuchcolumn.field"),
+            "Unrecognized name: nosuchcolumn at [1:140]",
+        ),
+        (
+            mr!("use_longest_match = true, use_longest_match = (SELECT true)"),
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times \
+                   at [1:145]",
+        ),
+        (
+            mr!("use_longest_match = (SELECT true), use_longest_match = true"),
+            "MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or \
+                   parameter at [1:119]",
+        ),
+    ]);
+}
+
+// BigQuery declares one MATCH_RECOGNIZE option, typed BOOL, ahead of upstream's checks: an
+// unknown name answers `Unknown option:` and a non-BOOL value the coercion sentence, so
+// upstream's `Unrecognized MATCH_RECOGNIZE option` and `requires a boolean value` never answer.
+#[test]
+fn use_longest_match_is_the_only_match_recognize_option() {
+    assert_outcomes(&[
+        (mr!("nosuchopt = 1"), "Unknown option: nosuchopt at [1:119]"),
+        (
+            mr!("description = 'a'"),
+            "Unknown option: description at [1:119]",
+        ),
+        (
+            mr!("`use longest match` = 1"),
+            "Unknown option: `use longest match` at [1:119]",
+        ),
+        (
+            mr!("USE_LONGEST_MATCH = 1"),
+            "Option USE_LONGEST_MATCH value has type INT64 which cannot be coerced to expected \
+               type BOOL at [1:139]",
+        ),
+        (
+            mr!("use_longest_match = 1"),
+            "Option use_longest_match value has type INT64 which cannot be coerced to expected \
+               type BOOL at [1:139]",
+        ),
+        (
+            mr!("use_longest_match = 'a'"),
+            "Option use_longest_match value has type STRING which cannot be coerced to expected \
+               type BOOL at [1:139]",
+        ),
+        (
+            mr!("use_longest_match = ['a']"),
+            "Option use_longest_match value has type ARRAY<STRING> which cannot be coerced to \
+               expected type BOOL at [1:139]",
+        ),
+        (
+            mr!("use_longest_match = STRUCT(1 AS a)"),
+            "Option use_longest_match value has type STRUCT<a INT64> which cannot be coerced to \
+               expected type BOOL at [1:139]",
+        ),
+    ]);
+}

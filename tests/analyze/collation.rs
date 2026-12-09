@@ -1013,3 +1013,365 @@ fn a_null_order_resolves_and_collate_beside_it_is_refused() {
     ];
     assert_outcomes_against(&catalog, &replies);
 }
+
+const RESERVED_PARTITION: &str = "Invalid field name \"_partition_zz\". Field names are not \
+    allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, \
+    _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_";
+
+const AGGREGATION_THRESHOLD: &str = "SELECT WITH AGGREGATION_THRESHOLD must query at least one \
+    table with privacy policy or specify threshold and privacy_unit_column options.";
+
+#[test]
+fn an_unsupported_ddl_collation_is_reported_between_shape_and_naming_rules() {
+    assert_outcomes(&[
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT AS VALUE COLLATE('a','binary')",
+            "CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x \
+                  FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)",
+            "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') CLUSTER BY UPPER(x)",
+            "Entries in the CLUSTER BY clause must be column names",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', PRIMARY KEY (x))",
+            "Enforcement of primary keys is not supported",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') \
+                  OPTIONS(use_longest_match = true)",
+            "Unsupported option 'use_longest_match' in table OPTIONS",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') \
+                  OPTIONS(require_partition_filter = true)",
+            "require_partition_filter value in table OPTIONS is only supported for \
+                   a CREATE TABLE statement with a PARTITION BY clause",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', \
+                  y ARRAY<INT64> NOT NULL)",
+            "NOT NULL cannot be applied to ARRAY field 'y'. NULL arrays are always \
+                   stored as an empty array.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', `bad!name` INT64)",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', _partition_zz INT64)",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') CLUSTER BY x, x",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', y BYTES) \
+                  CLUSTER BY y",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (a STRING COLLATE 'binary', b STRING, \
+                  c STRING, d STRING, e STRING) CLUSTER BY a, b, c, d, e",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', \
+                  PRIMARY KEY () NOT ENFORCED)",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x \
+                  FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT SAFE.COUNT(*) AS c, \
+                  COLLATE('a','binary') AS x FROM (SELECT 1 AS y)",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT ARRAY_AGG(DISTINCT y) OVER () AS a, \
+                  COLLATE('b','binary') AS x FROM (SELECT 1 AS y)",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'und:ci', \
+                  y STRING COLLATE 'binary') CLUSTER BY x",
+            "Collation 'binary' is unsupported.",
+        ),
+    ]);
+}
+
+#[test]
+fn an_unsupported_collate_call_is_reported_between_ddl_and_naming_rules() {
+    assert_outcomes(&[
+        (
+            "SELECT COLLATE(name,'binary') FROM sq_scratch.gt_person \
+                  TABLESAMPLE SYSTEM (10 ROWS)",
+            "Units for SYSTEM sampling must be PERCENT.",
+        ),
+        (
+            "SELECT SAFE.COUNT(*), COLLATE('a','binary') FROM (SELECT 1 AS x)",
+            "SAFE is unsupported with aggregate function $count_star",
+        ),
+        (
+            "SELECT COUNT(DISTINCT s), COLLATE('a','binary') \
+                  FROM (SELECT STRUCT(1 AS a) AS s)",
+            "Aggregate functions with DISTINCT cannot be used with arguments of \
+                   type STRUCT",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (`bad!name` STRING) \
+                  AS SELECT 'a' AS `bad!name` FROM (SELECT COLLATE('b','binary') AS c)",
+            "Illegal field name: bad!name",
+        ),
+        (
+            "SELECT AS VALUE COLLATE('a','binary')",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "SELECT COLLATE('a','binary') AS `bad!name`",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "SELECT ARRAY_AGG(DISTINCT y) OVER (), COLLATE('a','binary') \
+                  FROM (SELECT 1 AS y)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x BYTES) CLUSTER BY x \
+                  AS SELECT CAST('a' AS BYTES) AS x FROM (SELECT COLLATE('b','binary') AS c)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (_partition_zz STRING) \
+                  AS SELECT 'a' AS _partition_zz FROM (SELECT COLLATE('b','binary') AS c)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING, PRIMARY KEY () NOT ENFORCED) \
+                  AS SELECT 'a' AS x FROM (SELECT COLLATE('b','binary') AS c)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa') \
+                  AS SELECT COLLATE('b','bb') AS x FROM (SELECT COLLATE('c','cc') AS z)",
+            "Collation 'aa' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING) \
+                  AS SELECT COLLATE('a','binary') AS x FROM (SELECT 1)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+    ]);
+}
+
+#[test]
+fn a_view_body_allows_collate_calls_off_its_output() {
+    assert_outcomes(&[
+        (
+            "SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)",
+            ACCEPTED,
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS SELECT LENGTH(COLLATE('a','binary')) AS x",
+            ACCEPTED,
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT 1 AS x FROM (SELECT 1 AS y) WHERE COLLATE('a','binary') = 'z'",
+            ACCEPTED,
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE('a','binary') AS x",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_x22_t AS \
+                  SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_x22_t AS \
+                  SELECT 1 AS x FROM (SELECT 1 AS y) WHERE COLLATE('a','binary') = 'z'",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT AS VALUE STRUCT(1 AS a) FROM (SELECT COLLATE('a','binary') AS c)",
+            "CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS), \
+                  (SELECT COLLATE('a','binary') AS c)",
+            "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT COLLATE('a','aa') AS x FROM (SELECT COLLATE('b','bb') AS c)",
+            "Collation 'aa' is unsupported.",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT 1 AS `bad!name` FROM (SELECT COLLATE('a','binary') AS c)",
+            "Illegal field name: bad!name",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v (`bad!name`) AS \
+                  SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)",
+            "Illegal field name: bad!name",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c \
+                  FROM (SELECT 1 AS uid, COLLATE('a','binary') AS z)",
+            AGGREGATION_THRESHOLD,
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v AS \
+                  SELECT 1 AS _partition_zz FROM (SELECT COLLATE('a','binary') AS c)",
+            RESERVED_PARTITION,
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_x22_v (_partition_zz) AS \
+                  SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)",
+            RESERVED_PARTITION,
+        ),
+    ]);
+}
+
+#[test]
+fn resolver_collation_errors_are_reported_before_an_unsupported_collation_name() {
+    assert_outcomes(&[
+        (
+            "SELECT 1 FROM (SELECT COLLATE('a','und:ci') AS k) a \
+                  JOIN (SELECT COLLATE('b','binary') AS k) b USING (k)",
+            "Column 'k' in USING has types that do not support equality comparison: \
+                   STRING at [1:103]",
+        ),
+        (
+            "SELECT 1 FROM (SELECT COLLATE('a','en:ci') AS k) a \
+                  JOIN (SELECT COLLATE('b','fr:ci') AS k) b USING (k)",
+            "Column 'k' in USING has types that do not support equality comparison: \
+                   STRING at [1:101]",
+        ),
+        (
+            "SELECT 1 FROM (SELECT COLLATE('a','binary') AS k) a \
+                  JOIN (SELECT COLLATE('b','binary') AS k) b USING (k)",
+            "Collation 'binary' in collate function is not supported.",
+        ),
+        (
+            "SELECT COLLATE('a','binary') = COLLATE('b','und:ci')",
+            "Collation conflict: \"und:ci\" vs. \"binary\". Collation on argument 2 \
+                   (\"und:ci\") in function = is not compatible with other arguments at [1:8]",
+        ),
+        (
+            "SELECT SUM(COLLATE('a','binary'))",
+            "No matching signature for aggregate function SUM\n  \
+                   Argument types: STRING\n  Signature: SUM(INT64)\n    \
+                   Argument 1: Unable to coerce type STRING to expected type INT64\n  \
+                   Signature: SUM(FLOAT64)\n    \
+                   Argument 1: Unable to coerce type STRING to expected type FLOAT64\n  \
+                   Signature: SUM(NUMERIC)\n    \
+                   Argument 1: Unable to coerce type STRING to expected type NUMERIC\n  \
+                   Signature: SUM(BIGNUMERIC)\n    \
+                   Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC\n  \
+                   Signature: SUM(INTERVAL)\n    \
+                   Argument 1: Unable to coerce type STRING to expected type INTERVAL \
+                   at [1:8]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', x STRING)",
+            "Duplicate column name x in CREATE TABLE at [1:60]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x INT64 COLLATE 'binary')",
+            "COLLATE can only be applied to columns or expressions of type STRING, \
+                   but was applied to INT64 at [1:41]",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') \
+                  OPTIONS(zzz_nope = 1)",
+            "Unknown option: zzz_nope at [1:68]",
+        ),
+    ]);
+}
+
+#[test]
+fn ddl_reports_its_last_unsupported_collation() {
+    assert_outcomes(&[
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa', y STRING COLLATE 'bb', \
+                  z STRING COLLATE 'cc')",
+            "Collation 'cc' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa', y STRING COLLATE 'bb') \
+                  DEFAULT COLLATE 'cc'",
+            "Collation 'cc' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x STRUCT<a STRING COLLATE 'aa', \
+                  b STRING COLLATE 'bb'>)",
+            "Collation 'bb' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x ARRAY<STRING COLLATE 'aa'>)",
+            "Collation 'aa' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 (x INT64) DEFAULT COLLATE 'binary'",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE('a','aa') AS p, \
+                  COLLATE('b','bb') AS q",
+            "Collation 'bb' is unsupported.",
+        ),
+        (
+            "CREATE VIEW sq_scratch.zz_v39 AS SELECT COLLATE('a','aa') AS p, \
+                  COLLATE('b','bb') AS q",
+            "Collation 'bb' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT STRUCT(COLLATE('a','binary') AS f) AS s",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE TABLE sq_scratch.zz_w39 AS SELECT [COLLATE('a','binary')] AS s",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "SELECT COLLATE('a','aa'), COLLATE('b','bb'), COLLATE('c','cc')",
+            "Collation 'aa' in collate function is not supported.",
+        ),
+        (
+            "SELECT COLLATE(COLLATE('a','aa'), 'bb')",
+            "Collation 'bb' in collate function is not supported.",
+        ),
+        (
+            "SELECT COLLATE('b','bb') FROM (SELECT COLLATE('a','aa') AS z)",
+            "Collation 'aa' in collate function is not supported.",
+        ),
+        (
+            "SELECT x FROM (SELECT COLLATE('a','aa') AS x) WHERE COLLATE('b','bb') = 'z'",
+            "Collation 'aa' in collate function is not supported.",
+        ),
+        (
+            "SELECT (SELECT COLLATE('a','aa')), COLLATE('b','bb')",
+            "Collation 'aa' in collate function is not supported.",
+        ),
+    ]);
+}

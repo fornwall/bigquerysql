@@ -1,3 +1,4 @@
+mod aggregate;
 mod aggregate_and_analytic_modifiers;
 mod aggregate_user_defined_call;
 mod alter_table;
@@ -11,7 +12,6 @@ mod catalog_downcast;
 mod catalog_failures;
 #[path = "../support/catalog_stub.rs"]
 mod catalog_stub;
-mod check_ordering;
 mod cluster_by;
 mod collation;
 mod column_default;
@@ -63,7 +63,7 @@ mod query_parameter;
 mod range;
 mod request_options;
 mod row_access_policy;
-mod safe_prefix_and_view_exemptions;
+mod safe_prefix;
 mod script;
 mod set_operation;
 #[path = "../support/sink.rs"]

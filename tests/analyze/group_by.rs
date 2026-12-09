@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_error, assert_outcomes, assert_product_restrictions, assert_resolves,
-    assert_unsupported, rejected, resolved,
+    assert_analysis_error, assert_divergences, assert_outcomes, assert_product_restrictions,
+    assert_resolves, assert_unsupported, rejected, resolved,
 };
 use bigquerysql::AnalysisKind;
 use bigquerysql::ErrorKind;
@@ -787,4 +787,79 @@ fn a_list_of_plain_grouping_sets_is_counted_as_written() {
         Some("At most 4096 grouping sets are allowed, but 4097 were provided"),
         "dry runs 2026-08-21: duplicates are not collapsed"
     );
+}
+
+#[test]
+fn group_by_alias_is_validated_before_its_field_path() {
+    assert_outcomes(&[
+        (
+            "SELECT SUM(x) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s.a",
+            "Column s contains an aggregation function, which is not allowed in \
+                   GROUP BY at [1:58]",
+        ),
+        (
+            "SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r.a",
+            "Column r contains an analytic function, which is not allowed in \
+                   GROUP BY at [1:72]",
+        ),
+        (
+            "SELECT y AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s.a",
+            "Cannot GROUP BY field references from SELECT list alias s at [1:53]",
+        ),
+        (
+            "SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r",
+            "Column r contains a GROUP BY modifier, which is not allowed in \
+                   GROUP BY at [1:77]",
+        ),
+        (
+            "SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) \
+                  GROUP BY y HAVING r > 0",
+            "Column r contains an analytic function, which is not allowed in \
+                   HAVING clause at [1:84]",
+        ),
+    ]);
+}
+
+#[test]
+fn a_struct_constructor_group_key_is_refused_where_it_resolves() {
+    const STRUCT_KEY: &str =
+        "Struct constructors are not supported within group by keys of type STRUCT.";
+    assert_outcomes(&[(
+        "SELECT k FROM (SELECT 1 k) GROUP BY STRUCT(k AS f), k",
+        STRUCT_KEY,
+    )]);
+    // BigQuery raises this unpositioned refusal once the whole query has resolved, so any
+    // positioned error, and a SAFE call written before the key, outranks it.
+    assert_divergences(&[
+        (
+            "SELECT STRUCT(k AS f) FROM (SELECT 1 k) GROUP BY STRUCT(k AS f)",
+            STRUCT_KEY,
+            "SELECT list expression references column k which is neither grouped nor \
+                   aggregated at [1:15]",
+        ),
+        (
+            "SELECT COUNT(*) FROM (SELECT 1 k) GROUP BY STRUCT(k AS f) HAVING COUNT(z) > 0",
+            STRUCT_KEY,
+            "Unrecognized name: z at [1:72]",
+        ),
+        (
+            "SELECT STRUCT(x AS f) AS s, COUNT(*) AS n FROM (SELECT 1 x) GROUP BY STRUCT(x AS f) \
+             HAVING COUNT(*) > 0",
+            STRUCT_KEY,
+            "SELECT list expression references column x which is neither grouped nor \
+                   aggregated at [1:15]",
+        ),
+        (
+            "SELECT STRUCT(x AS f) AS s, COUNT(*) AS n FROM (SELECT 1 x) GROUP BY STRUCT(x AS f) \
+             ORDER BY n",
+            STRUCT_KEY,
+            "SELECT list expression references column x which is neither grouped nor \
+                   aggregated at [1:15]",
+        ),
+        (
+            "SELECT SAFE.LENGTH('a'), (SELECT COUNT(*) FROM UNNEST([1]) z GROUP BY STRUCT(z AS a))",
+            STRUCT_KEY,
+            "SAFE with function length is not supported.",
+        ),
+    ]);
 }
