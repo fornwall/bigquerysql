@@ -177,7 +177,7 @@ impl Analyzer<'_> {
             } else {
                 column.name()
             };
-            let column = self.column_ids.new_column_with_collation(
+            let column = self.new_column_with_collation(
                 Arc::clone(&producer),
                 name,
                 column.ty().clone(),

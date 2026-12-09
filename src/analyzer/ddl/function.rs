@@ -1057,9 +1057,7 @@ impl Analyzer<'_> {
                     self.fold_env(),
                     None,
                 )?;
-                let output_column =
-                    self.column_ids
-                        .new_column_for_expr(producer.clone(), renamed, &expr);
+                let output_column = self.new_column_for_expr(producer.clone(), renamed, &expr);
                 computed.push(r::ComputedColumn {
                     column: output_column.clone(),
                     expr,

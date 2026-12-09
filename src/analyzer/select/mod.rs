@@ -1330,7 +1330,7 @@ impl Analyzer<'_> {
             let output = match by_input.entry(named.column.id) {
                 std::collections::hash_map::Entry::Occupied(known) => known.get().clone(),
                 std::collections::hash_map::Entry::Vacant(slot) => {
-                    let column = self.column_ids.new_column_with_collation(
+                    let column = self.new_column_with_collation(
                         producer,
                         Arc::clone(&named.column.name),
                         named.column.ty.clone(),
