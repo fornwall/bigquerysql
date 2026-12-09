@@ -26,7 +26,32 @@ names. Fetch it once with `scripts/fetch-googlesql.sh`, or point
 ```sh
 cargo run -p bigquerysql-compliance              # score both tiers
 cargo run -p bigquerysql-compliance -- --update  # rewrite the status files
+cargo test -p bigquerysql-compliance             # check the evidence files and fixtures
 ```
+
+The run exits non-zero when any case's status or reason differs from the
+committed status files, and prints the differing rows.
+
+## Reading the report
+
+The first two lines summarize each tier as the status files count it. The
+per-tier sections that follow break the result down:
+
+- `PASS`: cases whose output matches, as a share of the cases bigquerysql could
+  pass today (passing cases plus failures for bigquerysql to fix).
+- `FAIL ... for bigquerysql to fix`: the parser or analyzer produced a
+  different tree or error, or reported `Unsupported`.
+- `FAIL ... blocked on the harness`: the case needs something this crate does
+  not provide yet, such as a catalog object in `src/reference/catalog.rs`, an
+  analyzer setting, or BigQuery evidence for its expected output.
+- `IGNORED`: the recording cannot be compared, for example because it was made
+  with a catalog object or setting BigQuery does not have.
+- Overrides: cases scored against BigQuery's answer instead of upstream's
+  recording, grouped by why the recording does not apply.
+
+The analyzer section ends with work lists: missing fixture objects, names
+bigquerysql failed to resolve, corpus features this crate does not model, and
+`Unsupported` cases by corpus file.
 
 ## Status files
 
@@ -44,11 +69,20 @@ change in behavior shows up in review. After a deliberate change, run
 `--update` and commit the regenerated file with it. The header of each
 `cases.txt` explains the reason prefixes people write by hand.
 
-The other files under `data/` are evidence: records of what BigQuery or the
-reference implementation answered for cases where upstream's recording does not
-apply. The scripts in `scripts/` write them and `tests/status.rs` checks that
-each row is still used and valid; do not edit them by hand. [AGENTS.md](AGENTS.md)
-has the rules for adding evidence.
+The other files under `data/` hold the expected output that replaces upstream's
+recording where it does not apply to BigQuery. Do not edit them by hand:
+
+- `parser/bigquery_verified.txt`, `analyzer/bigquery_syntax_verified.txt`:
+  BigQuery dry-run verdicts, written by `scripts/verify_with_bigquery.py` and
+  `scripts/verify_syntax_with_bigquery.py`.
+- `parser/upstream_trees.txt`: parse trees from the reference implementation
+  run with BigQuery's language options, written by
+  `scripts/ask_googlesql_frontend.py`.
+- `parser/bigquery_overrides.txt`: every parser override without such
+  evidence, with the output it expects; `--update` writes it.
+
+The run and `tests/status.rs` check that each evidence row still names a
+corpus case and is still used. [AGENTS.md](AGENTS.md) has the rules for adding evidence.
 
 ## Investigating failures
 
