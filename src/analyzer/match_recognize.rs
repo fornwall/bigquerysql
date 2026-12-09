@@ -651,17 +651,14 @@ impl Analyzer<'_> {
             return Ok(Vec::new());
         };
         let options = self.resolve_options_list(Some(list), Some(OptionSite::MatchRecognize))?;
+        // A resolved option carries no position, so each error below takes it from the written
+        // entry paired with the option. GoogleSQL's `OPTIONS(FROM <struct>)`, which is not
+        // enabled here, would expand one entry into several options and break the pairing,
+        // leaving the tail of the list unchecked.
         assert_eq!(
             options.len(),
             list.entries.len(),
-            "upstream's own loop reads each resolved option's recorded parse location, which this \
-             port does not carry, so the position each sentence below anchors on is recovered by \
-             pairing the resolved list with the written entries. That pairing is a claim that the \
-             funnel is one-resolved-option-per-written-entry. Upstream's grammar already has a \
-             form that would break it — `OPTIONS(FROM <struct>)`, which expands one entry into \
-             one option per field and is gated off for BigQuery today — and if it ever lands, \
-             zipping would silently stop checking the tail of the list, which is a wrong accept. \
-             Fail here instead.",
+            "each written MATCH_RECOGNIZE option resolves to exactly one option",
         );
         let mut seen = false;
         for (entry, option) in list.entries.iter().zip(&options) {
