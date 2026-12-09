@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_resolves, assert_service_replies, assert_upstream_replies,
-    err,
-};
+use super::{ACCEPTED, analyzed, assert_outcomes, assert_resolves, rejected};
 use bigquerysql::AnalysisKind;
 
 const NULLS_LAST: &str =
@@ -57,7 +54,7 @@ fn a_resolved_where_modifier_must_be_a_visible_bool() {
 
 #[test]
 fn an_aggregate_where_modifier_is_a_bool_in_its_own_context() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x WHERE 1) FROM UNNEST([1]) AS x",
             "WHERE modifier should return type BOOL, but returns INT64 at [1:20]",
@@ -87,7 +84,7 @@ fn an_aggregate_where_modifier_is_a_bool_in_its_own_context() {
 
 #[test]
 fn the_where_modifier_ranks_after_with_report_before_the_rest() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x WHERE 1 WITH REPORT) FROM UNNEST([1]) AS x",
             "WITH REPORT is not allowed for function SUM at [1:8]",
@@ -127,7 +124,7 @@ fn the_where_modifier_ranks_after_with_report_before_the_rest() {
 
 #[test]
 fn an_analytic_where_modifier_resolves_before_the_window() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x WHERE 1) OVER () FROM UNNEST([1]) AS x",
             "WHERE modifier should return type BOOL, but returns INT64 at [1:20]",
@@ -186,22 +183,22 @@ fn an_ordered_limited_aggregate_may_sort_by_an_unselected_column() {
 
 #[test]
 fn an_aggregate_refuses_an_over_clause_or_an_analytic_having() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT GROUPING(x) OVER () FROM UNNEST([1, 2]) AS x GROUP BY x",
-            "ERROR: Aggregate function GROUPING does not support an OVER clause [at 1:8]",
+            "Aggregate function GROUPING does not support an OVER clause at [1:8]",
         ),
         (
             "SELECT ARRAY_AGG(Key HAVING MAX RANK() OVER \
              (PARTITION BY Value ORDER BY Value)) FROM KeyValue",
-            "ERROR: Analytic functions cannot be arguments to aggregate functions [at 1:8]",
+            "Analytic functions cannot be arguments to aggregate functions at [1:8]",
         ),
     ]);
 }
 
 #[test]
 fn an_analytic_refusal_spells_its_function_three_ways() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT COUNT(* RESPECT NULLS) OVER () FROM (SELECT 1 AS x)",
             "IGNORE NULLS and RESPECT NULLS are not allowed for analytic function \
@@ -245,7 +242,7 @@ fn an_aggregate_over_a_window_refuses_null_handling_after_resolution() {
     // DISTINCT and even in a column nobody reads; the analytic-only functions keep it
     const ARRAY_AGG: &str =
         "Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x",
             ARRAY_AGG,
@@ -283,38 +280,38 @@ fn an_aggregate_over_a_window_refuses_null_handling_after_resolution() {
         (
             "CREATE VIEW sq_scratch.zz_nh_v AS SELECT ARRAY_AGG(x IGNORE NULLS) OVER () AS a \
              FROM UNNEST([1, 2]) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_AGG(x IGNORE NULLS) FROM UNNEST([1, 2]) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT APPROX_QUANTILES(x, 2 IGNORE NULLS) FROM UNNEST([1, 2]) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT FIRST_VALUE(x IGNORE NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT NTH_VALUE(x, 1 RESPECT NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT PERCENTILE_DISC(x, 0.5 IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER () FROM UNNEST([1, 2]) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn a_window_clause_answers_before_the_null_handling_modifier() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x IGNORE NULLS) OVER (ORDER BY CAST(NULL AS JSON)) \
              FROM (SELECT 1 AS x)",
@@ -341,7 +338,7 @@ fn a_window_clause_answers_before_the_null_handling_modifier() {
 
 #[test]
 fn an_aggregate_null_handling_refusal_is_lower_case() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x IGNORE NULLS) FROM (SELECT 1 AS x)",
             "IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function sum at [1:8]",
@@ -374,7 +371,7 @@ fn an_aggregate_null_handling_refusal_is_lower_case() {
 
 #[test]
 fn aggregate_modifier_checks_keep_upstreams_order() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x IGNORE NULLS ORDER BY x) FROM (SELECT 1 AS x)",
             "Aggregate function SUM does not support ORDER BY in arguments at [1:27]",
@@ -396,7 +393,7 @@ fn aggregate_modifier_checks_keep_upstreams_order() {
 
 #[test]
 fn one_sentence_names_each_modifier_an_aggregate_refuses() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT GROUPING(DISTINCT x) FROM (SELECT 1 AS x) GROUP BY x",
             "Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]",
@@ -428,19 +425,19 @@ fn one_sentence_names_each_modifier_an_aggregate_refuses() {
 fn an_aggregate_order_by_takes_only_default_null_orders() {
     // GoogleSQL accepts all four null orders; the rule is BigQuery's alone
     #[rustfmt::skip]
-    assert_service_replies(
+    assert_outcomes(
         &[
-            ("SELECT ARRAY_AGG(x ORDER BY x) FROM UNNEST([3, NULL, 1]) x", ACCEPTED_OUTRIGHT),
-            ("SELECT ARRAY_AGG(x ORDER BY x ASC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED_OUTRIGHT),
-            ("SELECT ARRAY_AGG(x ORDER BY x DESC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED_OUTRIGHT),
+            ("SELECT ARRAY_AGG(x ORDER BY x) FROM UNNEST([3, NULL, 1]) x", ACCEPTED),
+            ("SELECT ARRAY_AGG(x ORDER BY x ASC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED),
+            ("SELECT ARRAY_AGG(x ORDER BY x DESC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED),
             (
                 "SELECT ARRAY_AGG(x ORDER BY x NULLS FIRST) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             ("SELECT ARRAY_AGG(x ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x", NULLS_LAST),
             (
                 "SELECT ARRAY_AGG(x ORDER BY x ASC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
@@ -452,7 +449,7 @@ fn an_aggregate_order_by_takes_only_default_null_orders() {
             ),
             (
                 "SELECT ARRAY_AGG(x ORDER BY x DESC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x ASC NULLS LAST) \
@@ -467,12 +464,12 @@ fn an_aggregate_order_by_takes_only_default_null_orders() {
             (
                 "SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x ASC NULLS FIRST) \
                  FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x DESC NULLS LAST) \
                  FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT STRING_AGG(CAST(x AS STRING), ',' ORDER BY x ASC NULLS LAST) \
@@ -492,12 +489,12 @@ fn an_aggregate_order_by_takes_only_default_null_orders() {
             (
                 "SELECT ARRAY_CONCAT_AGG(a ORDER BY b ASC NULLS FIRST) \
                  FROM (SELECT [1] AS a, 1 AS b UNION ALL SELECT [2, 3], 2)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT ARRAY_CONCAT_AGG(a ORDER BY b DESC NULLS LAST) \
                  FROM (SELECT [1] AS a, 1 AS b UNION ALL SELECT [2, 3], 2)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT ARRAY_AGG(x IGNORE NULLS ORDER BY x ASC NULLS LAST LIMIT 2) \
@@ -519,19 +516,19 @@ fn an_aggregate_order_by_takes_only_default_null_orders() {
 
 #[test]
 fn the_null_order_rule_stops_at_the_in_call_order_by() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT x FROM UNNEST([3, NULL, 1]) x ORDER BY x NULLS LAST",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT x FROM UNNEST([3, NULL, 1]) x ORDER BY x DESC NULLS FIRST",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ROW_NUMBER() OVER (ORDER BY x DESC NULLS FIRST) \
                  FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -540,14 +537,14 @@ fn the_null_order_rule_stops_at_the_in_call_order_by() {
 fn a_range_frame_takes_only_default_null_orders() {
     // the frame decides, not its offsets: the same offsets spelled ROWS are accepted
     #[rustfmt::skip]
-    assert_service_replies(
+    assert_outcomes(
         &[
-            ("SELECT SUM(x) OVER (ORDER BY x) FROM UNNEST([3, NULL, 1]) x", ACCEPTED_OUTRIGHT),
-            ("SELECT SUM(x) OVER (ORDER BY x ASC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED_OUTRIGHT),
-            ("SELECT SUM(x) OVER (ORDER BY x DESC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED_OUTRIGHT),
+            ("SELECT SUM(x) OVER (ORDER BY x) FROM UNNEST([3, NULL, 1]) x", ACCEPTED),
+            ("SELECT SUM(x) OVER (ORDER BY x ASC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED),
+            ("SELECT SUM(x) OVER (ORDER BY x DESC) FROM UNNEST([3, NULL, 1]) x", ACCEPTED),
             (
                 "SELECT SUM(x) OVER (ORDER BY x NULLS FIRST) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
@@ -555,7 +552,7 @@ fn a_range_frame_takes_only_default_null_orders() {
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
@@ -567,12 +564,12 @@ fn a_range_frame_takes_only_default_null_orders() {
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x DESC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST RANGE BETWEEN UNBOUNDED \
                  PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST RANGE BETWEEN UNBOUNDED PRECEDING \
@@ -587,7 +584,7 @@ fn a_range_frame_takes_only_default_null_orders() {
             (
                 "SELECT SUM(x) OVER (ORDER BY x DESC NULLS LAST RANGE BETWEEN UNBOUNDED \
                  PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST RANGE BETWEEN UNBOUNDED PRECEDING \
@@ -612,27 +609,27 @@ fn a_range_frame_takes_only_default_null_orders() {
             (
                 "SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING \
                  AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST ROWS BETWEEN UNBOUNDED \
                  PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x DESC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING \
                  AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST ROWS 2 PRECEDING) \
                  FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST ROWS BETWEEN 1 PRECEDING AND \
                  2 FOLLOWING) FROM UNNEST([3, NULL, 1]) x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
     );
@@ -642,7 +639,7 @@ fn a_range_frame_takes_only_default_null_orders() {
 fn the_range_null_order_rule_reaches_only_framing_analytics() {
     // a framing call defaults to `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`; numbering
     // and navigation functions take no frame
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT AVG(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
             RANGE_NULLS_LAST,
@@ -654,7 +651,7 @@ fn the_range_null_order_rule_reaches_only_framing_analytics() {
         (
             "SELECT AVG(x) OVER (ORDER BY x ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING \
                  AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COUNT(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
@@ -680,7 +677,7 @@ fn the_range_null_order_rule_reaches_only_framing_analytics() {
         (
             "SELECT FIRST_VALUE(x) OVER (ORDER BY x ASC NULLS LAST ROWS BETWEEN UNBOUNDED \
                  PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT LAST_VALUE(x) OVER (ORDER BY x DESC NULLS FIRST) \
@@ -732,30 +729,30 @@ fn the_range_null_order_rule_reaches_only_framing_analytics() {
         ),
         (
             "SELECT RANK() OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT DENSE_RANK() OVER (ORDER BY x DESC NULLS FIRST) \
                  FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT PERCENT_RANK() OVER (ORDER BY x ASC NULLS LAST) \
                  FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT CUME_DIST() OVER (ORDER BY x ASC NULLS LAST) \
                  FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT NTILE(2) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT LEAD(x) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -763,16 +760,16 @@ fn the_range_null_order_rule_reaches_only_framing_analytics() {
 #[test]
 fn a_match_recognize_ordering_has_no_range_frame() {
     // MatchRecognizeScan carries an AnalyticFunctionGroup too, but without a window frame
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x DESC NULLS FIRST \
                  MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS TRUE)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x ASC NULLS LAST \
                  MEASURES SUM(x) AS c PATTERN (a) DEFINE a AS TRUE)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -781,7 +778,7 @@ fn a_match_recognize_ordering_has_no_range_frame() {
 fn the_range_null_order_rule_answers_for_the_first_offender() {
     // the first offending key of the first RANGE-framed window; a ROWS-framed offender is skipped,
     // and neither the key's type nor the input's nullability matters
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST, x ASC NULLS LAST) \
                  FROM UNNEST([3, NULL, 1]) x",
@@ -842,7 +839,7 @@ fn the_range_null_order_rule_answers_for_the_first_offender() {
 
 #[test]
 fn the_null_order_rule_answers_for_the_first_offender() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(x ORDER BY x DESC NULLS FIRST, x ASC NULLS LAST) \
                  FROM UNNEST([3, NULL, 1]) x",
@@ -874,7 +871,7 @@ fn the_null_order_rule_answers_for_the_first_offender() {
 #[test]
 fn the_null_order_rule_ranks_below_safe_and_above_having() {
     // a composite DISTINCT argument never meets this rule: the resolver refuses its ORDER BY first
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.ARRAY_AGG(x ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x",
             "SAFE is unsupported with aggregate function array_agg",
@@ -894,16 +891,16 @@ fn the_null_order_rule_ranks_below_safe_and_above_having() {
 #[test]
 fn a_stored_body_defers_the_null_order_rule() {
     // a materialized view body is evaluated at creation, a stored view body only when read
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE OR REPLACE VIEW sq_scratch.agg_v AS \
                  SELECT ARRAY_AGG(x ORDER BY x NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE OR REPLACE TABLE FUNCTION sq_scratch.zz_tf() AS \
                  SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE MATERIALIZED VIEW m AS SELECT x AS k, \
@@ -920,14 +917,14 @@ fn a_stored_body_defers_the_null_order_rule() {
 
 #[test]
 fn max_by_and_min_by_carry_no_modifier_at_all() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT MAX_BY(x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT MIN_BY(x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT MAX_BY(DISTINCT x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
@@ -1051,7 +1048,7 @@ fn count_star_distinct_is_refused_in_aggregate_and_analytic_calls() {
         "SELECT COUNT(DISTINCT *) FROM UNNEST([1])",
         "SELECT COUNT(DISTINCT *) OVER () FROM UNNEST([1])",
     ] {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(
             error.bigquery_string(),
             "COUNT(*) cannot be used with DISTINCT at [1:8]",

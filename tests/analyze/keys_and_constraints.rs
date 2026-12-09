@@ -1,11 +1,10 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed_against, assert_messages, assert_product_restrictions,
-    assert_replies_against, assert_resolves, assert_service_replies, assert_upstream_replies, err,
-    rejected_against, resolved,
+    ACCEPTED, analyzed_against, assert_outcomes, assert_outcomes_against,
+    assert_product_restrictions, assert_resolves, rejected, rejected_against, resolved,
 };
 use bigquerysql::{
-    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type,
+    AnalysisKind, Column, SimpleCatalog, SimpleTable, Type,
     catalog::{CatalogError, Table},
 };
 use std::sync::Arc;
@@ -15,7 +14,7 @@ fn enforced_keys_are_refused() {
     const PRIMARY: &str = "Enforcement of primary keys is not supported";
     const FOREIGN: &str = "Enforcement of foreign keys is not supported yet";
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         ("CREATE TABLE t1 (a INT64, PRIMARY KEY (a))", PRIMARY),
         ("CREATE TABLE t1 (a INT64, PRIMARY KEY (a) ENFORCED)", PRIMARY),
         ("CREATE TABLE t1 (a INT64 PRIMARY KEY)", PRIMARY),
@@ -122,7 +121,7 @@ fn enforced_keys_are_refused() {
              OPTIONS actions",
         ),
     ]);
-    assert_messages(&[(
+    assert_outcomes(&[(
         "CREATE TABLE t1 (a INT64, s STRUCT<q INT64>, PRIMARY KEY (a)) CLUSTER BY s.q",
         "Entries in the CLUSTER BY clause must be column names",
     )]);
@@ -139,7 +138,7 @@ fn enforced_keys_are_refused() {
 
 #[test]
 fn an_unenforced_keys_options_answer_in_written_order() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY (a) NOT ENFORCED) OPTIONS(description = 'x', \
              description = 'y')",
@@ -190,7 +189,7 @@ fn an_unenforced_keys_options_answer_in_written_order() {
 
 #[test]
 fn key_errors_found_while_resolving_are_positioned() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY (zznosuch))",
             "Unsupported primary key column zznosuch either does not exist or is a pseudocolumn \
@@ -247,7 +246,7 @@ fn a_foreign_key_may_not_carry_match_or_referential_actions() {
     const ON_UPDATE: &str = "ON UPDATE is not supported for FOREIGN KEY";
     const ON_DELETE: &str = "ON DELETE is not supported for FOREIGN KEY";
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) MATCH FULL NOT ENFORCED)",
             MATCH,
@@ -368,7 +367,7 @@ fn a_foreign_key_may_not_carry_match_or_referential_actions() {
          ENFORCED)",
     ]);
     // MATCH must precede the referential actions.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) ON UPDATE CASCADE MATCH FULL \
          NOT ENFORCED)",
         "Syntax error: Expected \")\" or \",\" but got keyword MATCH at [1:77]",
@@ -388,7 +387,7 @@ fn a_primary_key_may_not_be_named_or_empty() {
         ("ALTER TABLE t ADD PRIMARY KEY () NOT ENFORCED", EMPTY),
     ]);
 
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY () NOT ENFORCED OPTIONS(description = 'x'))",
             "Primary key options are not supported",
@@ -465,7 +464,7 @@ fn a_primary_key_may_not_be_named_or_empty() {
          ENFORCED",
     ]);
 
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED, ADD CONSTRAINT c PRIMARY KEY (label) \
          NOT ENFORCED",
         "ALTER TABLE only supports one ADD PRIMARY KEY action at [1:49]",
@@ -495,7 +494,7 @@ fn the_constraint_scan_stops_after_an_unenforced_foreign_key() {
          ENFORCED OPTIONS(description = 'x')",
     ]);
 
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES t(x) NOT ENFORCED \
              OPTIONS(description = 'x'))",
@@ -530,7 +529,7 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
         "ALTER TABLE t ADD FOREIGN KEY (x, label) REFERENCES `sq_scratch.pk_t`(id, sub) NOT \
          ENFORCED",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES `sq_scratch.pk_t`(id) NOT \
              ENFORCED)",
@@ -806,7 +805,7 @@ fn a_foreign_key_must_reference_exactly_the_primary_key() {
         "CREATE TABLE t1 (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN KEY (a) \
          REFERENCES t(x) NOT ENFORCED) CLUSTER BY a, b, c, d, e",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64, b INT64, FOREIGN KEY (a, b) REFERENCES \
              `sq_scratch.pk_t`(id, id) NOT ENFORCED)",
@@ -905,7 +904,7 @@ fn simple_table_refuses_a_primary_key_naming_a_column_twice() {
 #[test]
 fn a_partitioning_column_answers_before_a_match_mode() {
     assert!(
-        err(
+        rejected(
             "CREATE TABLE t1 (a INT64, b STRING, PRIMARY KEY (A) NOT ENFORCED, FOREIGN KEY (a, \
              b) REFERENCES KeyValue (Key, Value) MATCH FULL ON UPDATE CASCADE NOT ENFORCED) \
              PARTITION BY a"
@@ -934,26 +933,26 @@ fn create_table_resolves_its_keys() {
 
 #[test]
 fn a_foreign_key_column_type_must_support_equality() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE tt (x GEOGRAPHY, FOREIGN KEY (x) REFERENCES GeographyTable (geo1))",
-            "ERROR: The type of the referencing column x does not support equality ('=') and \
-             therefore is not compatible with foreign keys [at 1:44]",
+            "The type of the referencing column x does not support equality ('=') and \
+             therefore is not compatible with foreign keys at [1:44]",
         ),
         (
             "CREATE TABLE tt (x GEOGRAPHY REFERENCES GeographyTable (geo1))",
-            "ERROR: The type of the referencing column x does not support equality ('=') and \
-             therefore is not compatible with foreign keys [at 1:18]",
+            "The type of the referencing column x does not support equality ('=') and \
+             therefore is not compatible with foreign keys at [1:18]",
         ),
         (
             "CREATE TABLE tt (x JSON, FOREIGN KEY (x) REFERENCES JSONTable (json_col))",
-            "ERROR: The type of the referencing column x does not support equality ('=') and \
-             therefore is not compatible with foreign keys [at 1:39]",
+            "The type of the referencing column x does not support equality ('=') and \
+             therefore is not compatible with foreign keys at [1:39]",
         ),
         (
             "CREATE TABLE tt (x STRING, FOREIGN KEY (x) REFERENCES KeyValue (Key))",
-            "ERROR: Referenced column Key from KeyValue is not compatible with the referencing \
-             column x [at 1:65]",
+            "Referenced column Key from KeyValue is not compatible with the referencing \
+             column x at [1:65]",
         ),
     ]);
     assert!(
@@ -980,16 +979,16 @@ fn a_foreign_key_column_type_must_support_equality() {
 
 #[test]
 fn a_ctas_key_needs_explicit_column_definitions() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE tt (PRIMARY KEY (x)) AS SELECT 1 AS x",
-            "ERROR: Primary key definition is only allowed with explicit column definitions in \
-             CREATE TABLE AS SELECT [at 1:1]",
+            "Primary key definition is only allowed with explicit column definitions in \
+             CREATE TABLE AS SELECT at [1:1]",
         ),
         (
             "CREATE TABLE tt (FOREIGN KEY (x) REFERENCES KeyValue (Key)) AS SELECT 1 AS x",
-            "ERROR: Foreign key definition is only allowed with explicit column definitions in \
-             CREATE TABLE AS SELECT [at 1:1]",
+            "Foreign key definition is only allowed with explicit column definitions in \
+             CREATE TABLE AS SELECT at [1:1]",
         ),
     ]);
 }
@@ -1012,7 +1011,7 @@ fn an_alter_foreign_key_cannot_reference_its_own_table() {
         Some(AnalysisKind::ProductRestriction)
     );
     // The rule stands down beside a foreign key it cannot judge, and CREATE is outside it.
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
@@ -1023,20 +1022,19 @@ fn an_alter_foreign_key_cannot_reference_its_own_table() {
                 "ALTER TABLE self_ref \
                  ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED, \
                  ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE self_ref \
                  ADD FOREIGN KEY (x) REFERENCES self_ref(x) NOT ENFORCED, \
                  ADD FOREIGN KEY (x) REFERENCES no_stated_key(x) NOT ENFORCED",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "CREATE TABLE self_ref (x INT64, FOREIGN KEY (x) REFERENCES self_ref(x) NOT \
                  ENFORCED)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
-        Error::bigquery_string,
     );
 }

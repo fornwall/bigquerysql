@@ -38,7 +38,7 @@ fn system_variables_resolve_to_their_types() {
 #[test]
 fn unknown_system_variables_are_unrecognized_by_their_head() {
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         ("SELECT @@nosuchvar", "Unrecognized name: @@nosuchvar at [1:8]"),
         ("SELECT @@job_id", "Unrecognized name: @@job_id at [1:8]"),
         ("SELECT @@user", "Unrecognized name: @@user at [1:8]"),
@@ -58,11 +58,11 @@ fn unknown_system_variables_are_unrecognized_by_their_head() {
 
 #[test]
 fn system_variable_names_are_case_insensitive() {
-    assert_service_replies(&[
-        ("SELECT @@DATASET_ID", ACCEPTED_OUTRIGHT),
-        ("SELECT @@Dataset_Id", ACCEPTED_OUTRIGHT),
-        ("SELECT @@ dataset_id", ACCEPTED_OUTRIGHT),
-        ("SELECT @@`dataset_id`", ACCEPTED_OUTRIGHT),
+    assert_outcomes(&[
+        ("SELECT @@DATASET_ID", ACCEPTED),
+        ("SELECT @@Dataset_Id", ACCEPTED),
+        ("SELECT @@ dataset_id", ACCEPTED),
+        ("SELECT @@`dataset_id`", ACCEPTED),
     ]);
 }
 
@@ -82,7 +82,7 @@ fn stack_trace_element_fields_have_their_types() {
         ("filename", "STRING"),
         ("location", "STRING"),
     ] {
-        assert_service_replies(&[(
+        assert_outcomes(&[(
             &format!("SELECT @@error.stack_trace[OFFSET(0)].{field} = STRUCT(1)"),
             &listing(ty),
         )]);
@@ -92,7 +92,7 @@ fn stack_trace_element_fields_have_their_types() {
 
 #[test]
 fn stored_bodies_cannot_read_system_variables() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE VIEW d.v AS SELECT @@project_id AS p",
             "Invalid reference to system variable @@project_id",
@@ -113,13 +113,10 @@ fn stored_bodies_cannot_read_system_variables() {
             "CREATE TABLE FUNCTION d.tf() AS (SELECT @@dataset_id AS d)",
             "Invalid reference to system variable @@dataset_id",
         ),
-        (
-            "CREATE TABLE d.t AS SELECT @@dataset_id AS d",
-            ACCEPTED_OUTRIGHT,
-        ),
+        ("CREATE TABLE d.t AS SELECT @@dataset_id AS d", ACCEPTED),
         (
             "CREATE TABLE d.t2 (x STRING) OPTIONS(description=@@dataset_id)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }

@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_error, assert_messages, assert_resolves, assert_upstream_replies, err,
-    err_with, message, resolved,
+    assert_analysis_error, assert_outcomes, assert_resolves, catalog, rejected, rejected_with,
+    resolved,
 };
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
@@ -168,7 +168,7 @@ fn safe_prefix_becomes_an_error_mode_on_the_call() {
 
 #[test]
 fn arithmetic_mismatches_list_every_overload() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT 'a' + true",
             "No matching signature for operator +\n  \
@@ -198,7 +198,7 @@ fn arithmetic_mismatches_list_every_overload() {
              Signature: INTERVAL + DATETIME\n    \
              Argument 1: Unable to coerce type STRING to expected type INTERVAL\n  \
              Signature: INTERVAL + INTERVAL\n    \
-             Argument 1: Unable to coerce type STRING to expected type INTERVAL",
+             Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]",
         ),
         (
             "SELECT 'a' * true",
@@ -215,7 +215,7 @@ fn arithmetic_mismatches_list_every_overload() {
              Signature: INTERVAL * INT64\n    \
              Argument 1: Unable to coerce type STRING to expected type INTERVAL\n  \
              Signature: INT64 * INTERVAL\n    \
-             Argument 1: Unable to coerce type STRING to expected type INT64",
+             Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]",
         ),
         (
             "SELECT -'a'",
@@ -230,10 +230,10 @@ fn arithmetic_mismatches_list_every_overload() {
              Signature: -(BIGNUMERIC)\n    \
              Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC\n  \
              Signature: -(INTERVAL)\n    \
-             Argument 1: Unable to coerce type STRING to expected type INTERVAL",
+             Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]",
         ),
     ]);
-    let divide = message(&err("SELECT 'a' / true"));
+    let divide = rejected("SELECT 'a' / true").message().to_string();
     assert!(
         divide.starts_with(
             "No matching signature for operator /\n  \
@@ -247,19 +247,19 @@ fn arithmetic_mismatches_list_every_overload() {
 
 #[test]
 fn a_cast_string_operand_lists_overloads_instead_of_folding() {
-    let plus = err("SELECT CAST('2020-01-01' AS STRING) + 1").upstream_string();
-    let minus = err("SELECT CAST('2020-01-01' AS STRING) - 1").upstream_string();
+    let plus = rejected("SELECT CAST('2020-01-01' AS STRING) + 1").bigquery_string();
+    let minus = rejected("SELECT CAST('2020-01-01' AS STRING) - 1").bigquery_string();
     for (reply, head) in [
         (
             &plus,
-            "ERROR: No matching signature for operator +\n  \
+            "No matching signature for operator +\n  \
              Argument types: STRING, INT64\n  \
              Signature: INT64 + INT64\n    \
              Argument 1: Unable to coerce type STRING to expected type INT64",
         ),
         (
             &minus,
-            "ERROR: No matching signature for operator -\n  \
+            "No matching signature for operator -\n  \
              Argument types: STRING, INT64\n  \
              Signature: INT64 - INT64\n    \
              Argument 1: Unable to coerce type STRING to expected type INT64\n  \
@@ -267,11 +267,11 @@ fn a_cast_string_operand_lists_overloads_instead_of_folding() {
         ),
     ] {
         assert!(
-            reply.starts_with(head) && reply.ends_with(" [at 1:8]"),
+            reply.starts_with(head) && reply.ends_with(" at [1:8]"),
             "{reply}"
         );
     }
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         ("SELECT CAST(NULL AS STRING) + 1", plus.as_str()),
         (
             "SELECT CAST('2020-01-02' AS STRING) - CAST('2020-01-01' AS STRING)",
@@ -285,20 +285,20 @@ fn a_cast_string_operand_lists_overloads_instead_of_folding() {
 
 #[test]
 fn logical_and_bitwise_mismatches_list_their_overloads() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT NOT 1",
             "No matching signature for operator NOT\n  \
              Argument types: INT64\n  \
              Signature: NOT (BOOL)\n    \
-             Argument 1: Unable to coerce type INT64 to expected type BOOL",
+             Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]",
         ),
         (
             "SELECT 1 AND 2",
             "No matching signature for operator AND\n  \
              Argument types: INT64, INT64\n  \
              Signature: BOOL AND ([BOOL, ...])\n    \
-             Argument 1: Unable to coerce type INT64 to expected type BOOL",
+             Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]",
         ),
         (
             "SELECT ~'a'",
@@ -307,7 +307,7 @@ fn logical_and_bitwise_mismatches_list_their_overloads() {
              Signature: ~(INT64)\n    \
              Argument 1: Unable to coerce type STRING to expected type INT64\n  \
              Signature: ~(BYTES)\n    \
-             Argument 1: Unable to coerce type STRING to expected type BYTES",
+             Argument 1: Unable to coerce type STRING to expected type BYTES at [1:8]",
         ),
         (
             "SELECT 1 << 'a'",
@@ -316,83 +316,83 @@ fn logical_and_bitwise_mismatches_list_their_overloads() {
              Signature: INT64 << INT64\n    \
              Argument 2: Unable to coerce type STRING to expected type INT64\n  \
              Signature: BYTES << INT64\n    \
-             Argument 1: Unable to coerce type INT64 to expected type BYTES",
+             Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:10]",
         ),
     ]);
 }
 
 #[test]
 fn bitwise_constraints_precede_signature_matching() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT 1 & 'a'",
             "Bitwise operator & requires two integer/BYTES arguments of the same type, \
-             but saw INT64 and STRING",
+             but saw INT64 and STRING at [1:8]",
         ),
         (
             "SELECT 1.5 & 1",
             "Bitwise operator & requires two integer/BYTES arguments of the same type, \
-             but saw DOUBLE and INT64",
+             but saw DOUBLE and INT64 at [1:8]",
         ),
         (
             "SELECT [1] & 1",
             "Bitwise operator & requires two integer/BYTES arguments of the same type, \
-             but saw ARRAY<INT64> and INT64",
+             but saw ARRAY<INT64> and INT64 at [1:8]",
         ),
         (
             "SELECT STRUCT(1 AS a) & 1",
             "Bitwise operator & requires two integer/BYTES arguments of the same type, \
-             but saw STRUCT<a INT64> and INT64",
+             but saw STRUCT<a INT64> and INT64 at [1:8]",
         ),
         (
             "SELECT b'a' & NULL",
             "Bitwise operator & requires two integer/BYTES arguments of the same type, \
-             but saw BYTES and INT64",
+             but saw BYTES and INT64 at [1:8]",
         ),
         (
             "SELECT NULL & 'a'",
             "Bitwise operator & requires two integer/BYTES arguments of the same type, \
-             but saw INT64 and STRING",
+             but saw INT64 and STRING at [1:8]",
         ),
         (
             "SELECT 'a' << 1",
-            "The first argument to bitwise operator << must be an integer or BYTES but saw STRING",
+            "The first argument to bitwise operator << must be an integer or BYTES but saw STRING at [1:12]",
         ),
         (
             "SELECT [1] << 1",
             "The first argument to bitwise operator << must be an integer or BYTES \
-             but saw ARRAY<INT64>",
+             but saw ARRAY<INT64> at [1:12]",
         ),
         (
             "SELECT 1.5 << 1",
-            "The first argument to bitwise operator << must be an integer or BYTES but saw DOUBLE",
+            "The first argument to bitwise operator << must be an integer or BYTES but saw DOUBLE at [1:12]",
         ),
     ]);
 }
 
 #[test]
 fn comparison_mismatches_list_sorted_input_types() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT DATE '2020-01-01' < true",
             "No matching signature for operator < for argument types: DATE, BOOL\n  \
              Signature: T1 < T1\n    \
              Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {BOOL, DATE}",
+             Input types for <T1>: {BOOL, DATE} at [1:8]",
         ),
         (
             "SELECT STRUCT(1 AS a) = STRUCT()",
             "No matching signature for operator = for argument types: STRUCT<a INT64>, STRUCT<>\n  \
              Signature: T1 = T1\n    \
              Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {STRUCT<>, STRUCT<a INT64>}",
+             Input types for <T1>: {STRUCT<>, STRUCT<a INT64>} at [1:8]",
         ),
         (
             "SELECT STRUCT() = STRUCT(1 AS a)",
             "No matching signature for operator = for argument types: STRUCT<>, STRUCT<a INT64>\n  \
              Signature: T1 = T1\n    \
              Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {STRUCT<>, STRUCT<a INT64>}",
+             Input types for <T1>: {STRUCT<>, STRUCT<a INT64>} at [1:8]",
         ),
         (
             "SELECT 'a' LIKE 1",
@@ -400,7 +400,7 @@ fn comparison_mismatches_list_sorted_input_types() {
              Signature: STRING LIKE STRING\n    \
              Argument 2: Unable to coerce type INT64 to expected type STRING\n  \
              Signature: BYTES LIKE BYTES\n    \
-             Argument 1: Unable to coerce type STRING to expected type BYTES",
+             Argument 1: Unable to coerce type STRING to expected type BYTES at [1:8]",
         ),
         (
             "SELECT b'abc' LIKE '%abc%'",
@@ -410,7 +410,7 @@ fn comparison_mismatches_list_sorted_input_types() {
              Signature: STRING LIKE STRING\n    \
              Argument 1: Unable to coerce type BYTES to expected type STRING\n  \
              Signature: BYTES LIKE BYTES\n    \
-             Argument 2: Unable to coerce type STRING to expected type BYTES",
+             Argument 2: Unable to coerce type STRING to expected type BYTES at [1:8]",
         ),
         (
             "SELECT b'abc' LIKE CAST('%abc%' AS STRING)",
@@ -418,77 +418,77 @@ fn comparison_mismatches_list_sorted_input_types() {
              Signature: STRING LIKE STRING\n    \
              Argument 1: Unable to coerce type BYTES to expected type STRING\n  \
              Signature: BYTES LIKE BYTES\n    \
-             Argument 2: Unable to coerce type STRING to expected type BYTES",
+             Argument 2: Unable to coerce type STRING to expected type BYTES at [1:8]",
         ),
     ]);
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT 1 BETWEEN 'a' AND true",
-        "ERROR: No matching signature for operator BETWEEN\n  \
+        "No matching signature for operator BETWEEN\n  \
          Argument types: INT64, STRING, BOOL\n  \
          Signature: (T1) BETWEEN (T1) AND (T1)\n    \
          Unable to find common supertype for templated argument <T1>\n      \
-         Input types for <T1>: {INT64, BOOL, STRING} [at 1:10]",
+         Input types for <T1>: {INT64, BOOL, STRING} at [1:10]",
     )]);
 }
 
 #[test]
 fn case_mismatches_list_every_argument_type() {
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT CASE WHEN 1 THEN 2 END",
-        "ERROR: No matching signature for operator CASE; all WHEN argument types must be BOOL \
-         but found: INT64; actual argument types (WHEN THEN) ELSE: (INT64 INT64) NULL [at 1:8]",
+        "No matching signature for operator CASE; all WHEN argument types must be BOOL \
+         but found: INT64; actual argument types (WHEN THEN) ELSE: (INT64 INT64) NULL at [1:8]",
     )]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT CASE WHEN true THEN 1 ELSE 'a' END",
             "No matching signature for operator CASE; all THEN/ELSE arguments must be coercible \
              to a common type but found: INT64, STRING; actual argument types (WHEN THEN) ELSE: \
-             (BOOL INT64) STRING",
+             (BOOL INT64) STRING at [1:8]",
         ),
         (
             "SELECT CASE 1 WHEN 'a' THEN 2 END",
-            "No matching signature for operator CASE\n  Argument types: INT64, STRING, INT64, NULL",
+            "No matching signature for operator CASE\n  Argument types: INT64, STRING, INT64, NULL at [1:8]",
         ),
         (
             "SELECT CASE x WHEN 1 THEN 1 ELSE 'z' END FROM t",
-            "No matching signature for operator CASE\n  Argument types: INT64, INT64, INT64, STRING",
+            "No matching signature for operator CASE\n  Argument types: INT64, INT64, INT64, STRING at [1:8]",
         ),
     ]);
 }
 
 #[test]
 fn in_and_like_any_name_the_value_against_the_list_types() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 IN ('a')",
-            "ERROR: No matching signature for operator IN for argument types literal INT64 and \
-             {STRING} [at 1:10]",
+            "No matching signature for operator IN for argument types literal INT64 and \
+             {STRING} at [1:10]",
         ),
         (
             "SELECT 'a' LIKE ANY ([], 1)",
-            "ERROR: No matching signature for operator LIKE ANY|SOME for argument types literal \
-             STRING and {INT64, []} [at 1:12]",
+            "No matching signature for operator LIKE ANY|SOME for argument types literal \
+             STRING and {INT64, []} at [1:12]",
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT 1 IN ('a', 2, 'a')",
             "No matching signature for operator IN for argument types literal INT64 and \
-             {INT64, STRING}",
+             {INT64, STRING} at [1:10]",
         ),
         (
             "SELECT x IN (1, label) FROM t",
-            "No matching signature for operator IN for argument types INT64 and {INT64, STRING}",
+            "No matching signature for operator IN for argument types INT64 and {INT64, STRING} at [1:10]",
         ),
         (
             "SELECT [] IN ([1], 'a')",
             "No matching signature for operator IN for argument types empty array and \
-             {STRING, ARRAY<INT64>}",
+             {STRING, ARRAY<INT64>} at [1:11]",
         ),
         (
             "SELECT 1.5 LIKE ANY UNNEST(['a'])",
             "No matching signature for operator LIKE ANY|SOME UNNEST for argument types: FLOAT64, \
-             ARRAY<STRING>",
+             ARRAY<STRING> at [1:12]",
         ),
     ]);
 }
@@ -524,9 +524,9 @@ fn operators_accept_matching_operands() {
 
 #[test]
 fn an_untyped_empty_array_argument_fails_its_conversion() {
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT ABS([])",
-        "ERROR: Could not cast literal [] to type INT64 [at 1:12]",
+        "Could not cast literal [] to type INT64 at [1:12]",
     )]);
 }
 
@@ -539,6 +539,7 @@ fn timestamp_from_unix_functions_are_not_implemented() {
     ] {
         let refusal = format!("Function {name} is not yet implemented");
         let calls = [
+            format!("SELECT {name}(1)"),
             format!("SELECT {name}()"),
             format!("SELECT {name}(1, 2)"),
             format!("SELECT {name}('x')"),
@@ -551,19 +552,15 @@ fn timestamp_from_unix_functions_are_not_implemented() {
             format!("CREATE VIEW v2 AS SELECT {name}(1) AS a"),
         ];
         let cases: Vec<_> = calls.iter().map(|sql| (sql, refusal.as_str())).collect();
-        assert_messages(&cases);
-        assert_upstream_replies(&[(
-            format!("SELECT {name}(1)"),
-            format!("ERROR: {refusal}").as_str(),
-        )]);
-        assert_messages(&[
+        assert_outcomes(&cases);
+        assert_outcomes(&[
             (
                 format!("SELECT 1 + 'a', {name}(1)"),
-                "Could not cast literal \"a\" to type DATE",
+                "Could not cast literal \"a\" to type DATE at [1:12]",
             ),
             (
                 format!("SELECT nosuchcolumn, {name}(1)"),
-                "Unrecognized name: nosuchcolumn",
+                "Unrecognized name: nosuchcolumn at [1:8]",
             ),
         ]);
     }
@@ -576,51 +573,47 @@ fn timestamp_from_unix_functions_are_not_implemented() {
 
 #[test]
 fn subscript_rejections_name_the_access_and_the_type() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 'abc'[offset(0)]",
-            "ERROR: Subscript access using [offset()] is not supported on values of type STRING \
-             [at 1:13]",
+            "Subscript access using [offset()] is not supported on values of type STRING at [1:13]",
         ),
         (
             "SELECT 'abc'[OFFSET(0,1)]",
-            "ERROR: Subscript access using [OFFSET()] on value of type STRING only support one \
-             argument [at 1:14]",
+            "Subscript access using [OFFSET()] on value of type STRING only support one \
+             argument at [1:14]",
         ),
         (
             "SELECT 'abc'[OFFSET(nosuch)]",
-            "ERROR: Unrecognized name: nosuch [at 1:21]",
+            "Unrecognized name: nosuch at [1:21]",
         ),
         (
             "SELECT STRUCT(1 AS a)[OFFSET(0,1)]",
-            "ERROR: Subscript access using [OFFSET()] on structs only supports one argument \
-             [at 1:23]",
+            "Subscript access using [OFFSET()] on structs only supports one argument at [1:23]",
         ),
         (
             "SELECT STRUCT(1 AS a)[offset()]",
-            "ERROR: Subscript access using [offset()] on structs only supports one argument \
-             [at 1:23]",
+            "Subscript access using [offset()] on structs only supports one argument at [1:23]",
         ),
         (
             "SELECT STRUCT(1 AS a)[KEY(nosuch)]",
-            "ERROR: Unrecognized name: nosuch [at 1:27]",
+            "Unrecognized name: nosuch at [1:27]",
         ),
         (
             "SELECT STRUCT(1 AS a)[KEY(0)]",
-            "ERROR: Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL. [at 1:23]",
+            "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL. at [1:23]",
         ),
         (
             "SELECT STRUCT(1.0 AS a)[OFFSET(5)]",
-            "ERROR: Field offset 5 is out of bounds in STRUCT<a DOUBLE> [at 1:25]",
+            "Field offset 5 is out of bounds in STRUCT<a DOUBLE> at [1:25]",
         ),
         (
             "SELECT STRUCT(1 AS `a b`)[OFFSET(5)]",
-            "ERROR: Field offset 5 is out of bounds in STRUCT<`a b` INT64> [at 1:27]",
+            "Field offset 5 is out of bounds in STRUCT<`a b` INT64> at [1:27]",
         ),
         (
             "SELECT STRUCT(1 AS a)[ORDINAL(-9223372036854775808)]",
-            "ERROR: Field ordinal -9223372036854775808 is out of bounds in STRUCT<a INT64> \
-             [at 1:23]",
+            "Field ordinal -9223372036854775808 is out of bounds in STRUCT<a INT64> at [1:23]",
         ),
     ]);
 }
@@ -635,19 +628,19 @@ fn subscript_wrappers_are_not_functions() {
         ("KEY", "map", "key"),
         ("SAFE_KEY", "map", "key"),
     ] {
-        assert_messages(&[(
+        assert_outcomes(&[(
             format!("SELECT {name}(0)"),
             format!(
                 "{name} is not a function. It can only be used for {kind} element access \
-                 using {kind}[{name}({argument})]"
+                 using {kind}[{name}({argument})] at [1:8]"
             )
             .as_str(),
         )]);
     }
     // The `SAFE.` prefix must not reach the wrapper guard.
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT SAFE.OFFSET(0)",
-        "ERROR: Function not found: OFFSET [at 1:8]",
+        "Function not found: OFFSET at [1:8]",
     )]);
 }
 
@@ -680,7 +673,7 @@ fn concat_operator_lowers_by_operand_type() {
 fn concat_operator_lists_its_four_overloads() {
     let listing = |types: &str| {
         format!(
-            "ERROR: No matching signature for operator ||\n  \
+            "No matching signature for operator ||\n  \
              Argument types: {types}\n  \
              Signature: STRING || ([STRING, ...])\n    \
              Argument 1: Unable to coerce type BYTES to expected type STRING\n  \
@@ -689,10 +682,10 @@ fn concat_operator_lists_its_four_overloads() {
              Signature: (ARRAY<T1>) || ([ARRAY<T1>, ...])\n    \
              Argument 1: expected array type but found BYTES\n  \
              Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    \
-             Argument 1: expected GRAPH_PATH, found BYTES [at 1:8]"
+             Argument 1: expected GRAPH_PATH, found BYTES at [1:8]"
         )
     };
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         ("SELECT b'a' || 'b'", listing("BYTES, STRING").as_str()),
         (
             "SELECT b'a' || 'b' || 'c'",
@@ -752,7 +745,7 @@ fn concat_rejections_name_the_failing_slot() {
             "{array_mismatch}\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    \
              Argument 1: expected GRAPH_PATH, found {first}"
         );
-        let got = message(&err(sql));
+        let got = rejected(sql).message().to_string();
         assert!(got.ends_with(&tail), "for `{sql}`: {got}");
     }
     for (sql, part) in [
@@ -769,7 +762,7 @@ fn concat_rejections_name_the_failing_slot() {
             "Argument types: ARRAY<STRING>, [], ARRAY<INT64>",
         ),
     ] {
-        let got = message(&err(sql));
+        let got = rejected(sql).message().to_string();
         assert!(got.contains(part), "for `{sql}`: {got}");
     }
 }
@@ -793,7 +786,7 @@ fn diagnostic_type_sets_keep_literals_and_parameters_apart() {
              ...])\n    Argument 1: expected GRAPH_PATH, found ARRAY<STRING> [at 1:8]",
         ),
     ] {
-        let got = err_with(sql, &options).upstream_string();
+        let got = rejected_with(&catalog(), sql, &options).upstream_string();
         assert!(got.ends_with(tail), "for `{sql}`: {got}");
     }
     for (sql, tail) in [
@@ -822,142 +815,142 @@ fn diagnostic_type_sets_keep_literals_and_parameters_apart() {
             "Input types for <T1>: {INT64, DATE}",
         ),
     ] {
-        let got = message(&err(sql));
+        let got = rejected(sql).message().to_string();
         assert!(got.ends_with(tail), "for `{sql}`: {got}");
     }
-    assert_messages(&[(
+    assert_outcomes(&[(
         "SELECT COALESCE(1, TRUE, 'x', b'x', DATE '2020-01-01', TIME '12:00:00', 1, TRUE)",
         "No matching signature for function COALESCE\n  \
          Argument types: INT64, BOOL, STRING, BYTES, DATE, TIME, INT64, BOOL\n  \
          Signature: COALESCE([T1, ...])\n    \
          Unable to find common supertype for templated argument <T1>\n      \
-         Input types for <T1>: {INT64, BOOL, STRING, BYTES, DATE, TIME}",
+         Input types for <T1>: {INT64, BOOL, STRING, BYTES, DATE, TIME} at [1:8]",
     )]);
 }
 
 #[test]
 fn literal_null_operands_are_refused_after_the_call_resolves() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 + NULL",
-            "ERROR: Operands of + cannot be literal NULL [at 1:12]",
+            "Operands of + cannot be literal NULL at [1:12]",
         ),
         (
             "SELECT NULL + 1",
-            "ERROR: Operands of + cannot be literal NULL [at 1:8]",
+            "Operands of + cannot be literal NULL at [1:8]",
         ),
         (
             "SELECT NULL + NULL",
-            "ERROR: Operands of + cannot be literal NULL [at 1:8]",
+            "Operands of + cannot be literal NULL at [1:8]",
         ),
         (
             "SELECT NUMERIC '1' + NULL",
-            "ERROR: Operands of + cannot be literal NULL [at 1:22]",
+            "Operands of + cannot be literal NULL at [1:22]",
         ),
         (
             "SELECT NULL - 1",
-            "ERROR: Operands of - cannot be literal NULL [at 1:8]",
+            "Operands of - cannot be literal NULL at [1:8]",
         ),
         (
             "SELECT 2 * NULL",
-            "ERROR: Operands of * cannot be literal NULL [at 1:12]",
+            "Operands of * cannot be literal NULL at [1:12]",
         ),
         (
             "SELECT 1 / NULL",
-            "ERROR: Operands of / cannot be literal NULL [at 1:12]",
+            "Operands of / cannot be literal NULL at [1:12]",
         ),
         (
             "SELECT 1 & NULL",
-            "ERROR: Operands of & cannot be literal NULL [at 1:12]",
+            "Operands of & cannot be literal NULL at [1:12]",
         ),
         (
             "SELECT x | NULL FROM t",
-            "ERROR: Operands of | cannot be literal NULL [at 1:12]",
+            "Operands of | cannot be literal NULL at [1:12]",
         ),
         (
             "SELECT x ^ NULL FROM t",
-            "ERROR: Operands of ^ cannot be literal NULL [at 1:12]",
+            "Operands of ^ cannot be literal NULL at [1:12]",
         ),
         (
             "SELECT 'a' = NULL",
-            "ERROR: Operands of = cannot be literal NULL [at 1:14]",
+            "Operands of = cannot be literal NULL at [1:14]",
         ),
         (
             "SELECT NULL = 6",
-            "ERROR: Operands of = cannot be literal NULL [at 1:8]",
+            "Operands of = cannot be literal NULL at [1:8]",
         ),
         (
             "SELECT STRUCT(1 AS a) = NULL",
-            "ERROR: Operands of = cannot be literal NULL [at 1:25]",
+            "Operands of = cannot be literal NULL at [1:25]",
         ),
         (
             "SELECT x < NULL FROM t",
-            "ERROR: Operands of < cannot be literal NULL [at 1:12]",
+            "Operands of < cannot be literal NULL at [1:12]",
         ),
         (
             "SELECT 1 <> NULL",
-            "ERROR: Operands of <> cannot be literal NULL [at 1:13]",
+            "Operands of <> cannot be literal NULL at [1:13]",
         ),
         (
             "SELECT b'a' >= NULL",
-            "ERROR: Operands of >= cannot be literal NULL [at 1:16]",
+            "Operands of >= cannot be literal NULL at [1:16]",
         ),
         (
             "SELECT 'a' LIKE NULL",
-            "ERROR: Operands of LIKE cannot be literal NULL [at 1:17]",
+            "Operands of LIKE cannot be literal NULL at [1:17]",
         ),
         (
             "SELECT 'a' NOT LIKE NULL",
-            "ERROR: Operands of NOT LIKE cannot be literal NULL [at 1:21]",
+            "Operands of NOT LIKE cannot be literal NULL at [1:21]",
         ),
         (
             "SELECT 'a' || NULL",
-            "ERROR: Operands of || cannot be literal NULL [at 1:15]",
+            "Operands of || cannot be literal NULL at [1:15]",
         ),
         (
             "SELECT b'a' || NULL",
-            "ERROR: Operands of || cannot be literal NULL [at 1:16]",
+            "Operands of || cannot be literal NULL at [1:16]",
         ),
         (
             "SELECT +NULL",
-            "ERROR: Operands of + cannot be literal NULL [at 1:9]",
+            "Operands of + cannot be literal NULL at [1:9]",
         ),
         (
             "SELECT -NULL",
-            "ERROR: Operands of - cannot be literal NULL [at 1:9]",
+            "Operands of - cannot be literal NULL at [1:9]",
         ),
         (
             "SELECT ~NULL",
-            "ERROR: Operands of ~ cannot be literal NULL [at 1:9]",
+            "Operands of ~ cannot be literal NULL at [1:9]",
         ),
         (
             "SELECT NOT NULL",
-            "ERROR: Operands of NOT cannot be literal NULL [at 1:12]",
+            "Operands of NOT cannot be literal NULL at [1:12]",
         ),
         // A parenthesized operand reports the literal inside it.
         (
             "SELECT 1 + (NULL)",
-            "ERROR: Operands of + cannot be literal NULL [at 1:13]",
+            "Operands of + cannot be literal NULL at [1:13]",
         ),
         (
             "SELECT ((NULL))+1",
-            "ERROR: Operands of + cannot be literal NULL [at 1:10]",
+            "Operands of + cannot be literal NULL at [1:10]",
         ),
         (
             "SELECT (1) + ((NULL))",
-            "ERROR: Operands of + cannot be literal NULL [at 1:16]",
+            "Operands of + cannot be literal NULL at [1:16]",
         ),
         (
             "SELECT -(NULL)",
-            "ERROR: Operands of - cannot be literal NULL [at 1:10]",
+            "Operands of - cannot be literal NULL at [1:10]",
         ),
         (
             "SELECT +(NULL)",
-            "ERROR: Operands of + cannot be literal NULL [at 1:10]",
+            "Operands of + cannot be literal NULL at [1:10]",
         ),
         (
             "SELECT 'a' || (NULL)",
-            "ERROR: Operands of || cannot be literal NULL [at 1:16]",
+            "Operands of || cannot be literal NULL at [1:16]",
         ),
     ]);
     // An operand no overload accepts fails the call before the literal NULL is examined.
@@ -991,16 +984,16 @@ fn literal_null_operands_are_refused_after_the_call_resolves() {
             "No matching signature for operator LIKE for argument types: INT64, NULL",
         ),
     ] {
-        let got = message(&err(sql));
+        let got = rejected(sql).message().to_string();
         assert!(got.starts_with(head), "for `{sql}`: {got}");
     }
-    assert_messages(&[(
+    assert_outcomes(&[(
         "SELECT 1 LIKE NULL",
         "No matching signature for operator LIKE for argument types: INT64, NULL\n  \
          Signature: STRING LIKE STRING\n    \
          Argument 1: Unable to coerce type INT64 to expected type STRING\n  \
          Signature: BYTES LIKE BYTES\n    \
-         Argument 1: Unable to coerce type INT64 to expected type BYTES",
+         Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]",
     )]);
     // None of these may stop at an unported-feature guard.
     assert_analysis_error(&[
@@ -1028,37 +1021,37 @@ fn literal_null_operands_are_refused_after_the_call_resolves() {
 #[test]
 fn unary_plus_requires_a_numeric_operand() {
     assert!(resolved("SELECT +1.5 AS n").contains("n := $query.n#1 [FLOAT64]"));
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT +[1]",
-            "ERROR: Operands of + must be numeric type but was ARRAY<INT64> [at 1:9]",
+            "Operands of + must be numeric type but was ARRAY<INT64> at [1:9]",
         ),
         (
             "SELECT +(('abc'))",
-            "ERROR: Operands of + must be numeric type but was STRING [at 1:11]",
+            "Operands of + must be numeric type but was STRING at [1:11]",
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT +STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)",
             "Operands of + must be numeric type but was \
-             STRUCT<a INT64, b INT64, c INT64, ...>",
+             STRUCT<a INT64, b INT64, c INT64, ...> at [1:9]",
         ),
         (
             "SELECT +STRUCT(1 AS `sel ect`)",
-            "Operands of + must be numeric type but was STRUCT<`sel ect` INT64>",
+            "Operands of + must be numeric type but was STRUCT<`sel ect` INT64> at [1:9]",
         ),
         (
             "SELECT +'abc'",
-            "Operands of + must be numeric type but was STRING",
+            "Operands of + must be numeric type but was STRING at [1:9]",
         ),
         (
             "SELECT +true",
-            "Operands of + must be numeric type but was BOOL",
+            "Operands of + must be numeric type but was BOOL at [1:9]",
         ),
         (
             "SELECT +label FROM t",
-            "Operands of + must be numeric type but was STRING",
+            "Operands of + must be numeric type but was STRING at [1:9]",
         ),
     ]);
 }
@@ -1089,26 +1082,26 @@ fn is_true_and_is_false_list_their_bool_signature() {
         ("SELECT CAST(NULL AS INT64) IS TRUE", "INT64"),
         ("SELECT 1 IS NOT TRUE", "INT64"),
     ] {
-        cases.push((sql, listing("IS TRUE", ty)));
+        cases.push((sql, format!("{} at [1:8]", listing("IS TRUE", ty))));
     }
-    cases.push(("SELECT 1 IS FALSE", listing("IS FALSE", "INT64")));
-    cases.push(("SELECT 1 IS NOT FALSE", listing("IS FALSE", "INT64")));
-    let cases: Vec<_> = cases.iter().map(|(sql, m)| (*sql, m.as_str())).collect();
-    assert_messages(&cases);
+    let is_false = format!("{} at [1:8]", listing("IS FALSE", "INT64"));
+    cases.push(("SELECT 1 IS FALSE", is_false.clone()));
+    cases.push(("SELECT 1 IS NOT FALSE", is_false));
+    assert_outcomes(&cases);
 
     let int_is_true = listing("IS TRUE", "INT64");
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 IS TRUE",
-            format!("ERROR: {int_is_true} [at 1:8]").as_str(),
+            format!("{int_is_true} at [1:8]").as_str(),
         ),
         (
             "SELECT     1     IS TRUE",
-            format!("ERROR: {int_is_true} [at 1:12]").as_str(),
+            format!("{int_is_true} at [1:12]").as_str(),
         ),
         (
             "SELECT (1) IS TRUE",
-            format!("ERROR: {int_is_true} [at 1:8]").as_str(),
+            format!("{int_is_true} at [1:8]").as_str(),
         ),
     ]);
     assert_resolves(&[
@@ -1126,40 +1119,40 @@ fn is_true_and_is_false_list_their_bool_signature() {
 
 #[test]
 fn is_unknown_requires_a_bool_coercible_operand() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT 1.5 IS UNKNOWN",
-            "Operand of IS UNKNOWN must be coercible to BOOL, but has type FLOAT64",
+            "Operand of IS UNKNOWN must be coercible to BOOL, but has type FLOAT64 at [1:8]",
         ),
         (
             "SELECT [1] IS UNKNOWN",
-            "Operand of IS UNKNOWN must be coercible to BOOL, but has type ARRAY<INT64>",
+            "Operand of IS UNKNOWN must be coercible to BOOL, but has type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT STRUCT(1 AS a) IS UNKNOWN",
-            "Operand of IS UNKNOWN must be coercible to BOOL, but has type STRUCT<a INT64>",
+            "Operand of IS UNKNOWN must be coercible to BOOL, but has type STRUCT<a INT64> at [1:8]",
         ),
         (
             "SELECT b'a' IS NOT UNKNOWN",
-            "Operand of IS NOT UNKNOWN must be coercible to BOOL, but has type BYTES",
+            "Operand of IS NOT UNKNOWN must be coercible to BOOL, but has type BYTES at [1:8]",
         ),
     ]);
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 IS UNKNOWN",
-            "ERROR: Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 [at 1:8]",
+            "Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 at [1:8]",
         ),
         (
             "SELECT     1     IS UNKNOWN",
-            "ERROR: Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 [at 1:12]",
+            "Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 at [1:12]",
         ),
         (
             "SELECT (1) IS UNKNOWN",
-            "ERROR: Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 [at 1:9]",
+            "Operand of IS UNKNOWN must be coercible to BOOL, but has type INT64 at [1:9]",
         ),
         (
             "SELECT TRUE IS UNKNOWN.b",
-            "ERROR: Cannot access field b on a value with type BOOL [at 1:24]",
+            "Cannot access field b on a value with type BOOL at [1:24]",
         ),
     ]);
     assert_resolves(&[
@@ -1231,42 +1224,51 @@ fn is_distinct_from_lists_its_templated_signature() {
             "{STRING, GEOGRAPHY}",
         ),
     ] {
-        cases.push((sql.to_string(), listing("IS DISTINCT FROM", args, set)));
+        cases.push((
+            sql.to_string(),
+            format!("{} at [1:8]", listing("IS DISTINCT FROM", args, set)),
+        ));
         cases.push((
             sql.replace(" IS DISTINCT FROM ", " IS NOT DISTINCT FROM "),
-            listing("IS NOT DISTINCT FROM", args, set),
+            format!("{} at [1:8]", listing("IS NOT DISTINCT FROM", args, set)),
         ));
     }
     cases.push((
         "SELECT [1] IS NOT DISTINCT FROM [1.5]".to_string(),
-        listing(
-            "IS NOT DISTINCT FROM",
-            "ARRAY<INT64>, ARRAY<FLOAT64>",
-            "{ARRAY<DOUBLE>, ARRAY<INT64>}",
+        format!(
+            "{} at [1:8]",
+            listing(
+                "IS NOT DISTINCT FROM",
+                "ARRAY<INT64>, ARRAY<FLOAT64>",
+                "{ARRAY<DOUBLE>, ARRAY<INT64>}",
+            )
         ),
     ));
-    let cases: Vec<_> = cases.iter().map(|(sql, m)| (sql, m.as_str())).collect();
-    assert_messages(&cases);
+    assert_outcomes(&cases);
 
     let int_string = listing("IS DISTINCT FROM", "INT64, STRING", "{INT64, STRING}");
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 IS DISTINCT FROM 'a'",
-            format!("ERROR: {int_string} [at 1:8]").as_str(),
+            format!("{int_string} at [1:8]").as_str(),
         ),
         (
             "SELECT     1     IS DISTINCT FROM     'a'",
-            format!("ERROR: {int_string} [at 1:12]").as_str(),
+            format!("{int_string} at [1:12]").as_str(),
         ),
         (
             "SELECT (1) IS DISTINCT FROM ('a')",
-            format!("ERROR: {int_string} [at 1:8]").as_str(),
+            format!("{int_string} at [1:8]").as_str(),
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT 1 IS NOT DISTINCT FROM 'a'",
-            listing("IS NOT DISTINCT FROM", "INT64, STRING", "{INT64, STRING}").as_str(),
+            format!(
+                "{} at [1:8]",
+                listing("IS NOT DISTINCT FROM", "INT64, STRING", "{INT64, STRING}")
+            )
+            .as_str(),
         ),
         (
             "SELECT [1] IS DISTINCT FROM [1]",
@@ -1292,207 +1294,207 @@ fn is_distinct_from_lists_its_templated_signature() {
 
 #[test]
 fn comparison_is_not_defined_for_unorderable_types() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT [1.5] < [1.5]",
-            "Less than is not defined for arguments of type ARRAY<DOUBLE>",
+            "Less than is not defined for arguments of type ARRAY<DOUBLE> at [1:8]",
         ),
         (
             "SELECT STRUCT(1.5 AS a) < STRUCT(1.5 AS a)",
-            "Less than is not defined for arguments of type STRUCT<a DOUBLE>",
+            "Less than is not defined for arguments of type STRUCT<a DOUBLE> at [1:8]",
         ),
         (
             "SELECT STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d) < STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)",
             "Less than is not defined for arguments of type \
-             STRUCT<a INT64, b INT64, c INT64, d INT64>",
+             STRUCT<a INT64, b INT64, c INT64, d INT64> at [1:8]",
         ),
         (
             "SELECT STRUCT(1 AS `a b`) < STRUCT(1 AS `a b`)",
-            "Less than is not defined for arguments of type STRUCT<`a b` INT64>",
+            "Less than is not defined for arguments of type STRUCT<`a b` INT64> at [1:8]",
         ),
         (
             "SELECT STRUCT() < STRUCT()",
-            "Less than is not defined for arguments of type STRUCT<>",
+            "Less than is not defined for arguments of type STRUCT<> at [1:8]",
         ),
         (
             "SELECT STRUCT(STRUCT(1 AS a) AS b) < STRUCT(STRUCT(1 AS a) AS b)",
-            "Less than is not defined for arguments of type STRUCT<b STRUCT<a INT64>>",
+            "Less than is not defined for arguments of type STRUCT<b STRUCT<a INT64>> at [1:8]",
         ),
         (
             "SELECT [STRUCT(1 AS a)] = [STRUCT(1 AS a)]",
-            "Equality is not defined for arguments of type ARRAY<STRUCT<a INT64>>",
+            "Equality is not defined for arguments of type ARRAY<STRUCT<a INT64>> at [1:8]",
         ),
         (
             "SELECT ARRAY<STRING>[] = ARRAY<STRING>[]",
-            "Equality is not defined for arguments of type ARRAY<STRING>",
+            "Equality is not defined for arguments of type ARRAY<STRING> at [1:8]",
         ),
         (
             "SELECT STRUCT([1] AS a) = STRUCT([1] AS a)",
-            "Equality is not defined for arguments of type STRUCT<a ARRAY<INT64>>",
+            "Equality is not defined for arguments of type STRUCT<a ARRAY<INT64>> at [1:8]",
         ),
         (
             "SELECT [1] != [1]",
-            "Inequality is not defined for arguments of type ARRAY<INT64>",
+            "Inequality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT [1] <> [1]",
-            "Inequality is not defined for arguments of type ARRAY<INT64>",
+            "Inequality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT [1] < [1]",
-            "Less than is not defined for arguments of type ARRAY<INT64>",
+            "Less than is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT [1] <= [1]",
-            "Less than is not defined for arguments of type ARRAY<INT64>",
+            "Less than is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT [1] > [1]",
-            "Greater than is not defined for arguments of type ARRAY<INT64>",
+            "Greater than is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT [1] >= [1]",
-            "Greater than is not defined for arguments of type ARRAY<INT64>",
+            "Greater than is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT NULL = [1]",
-            "Equality is not defined for arguments of type ARRAY<INT64>",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT CAST(NULL AS ARRAY<INT64>) = [1]",
-            "Equality is not defined for arguments of type ARRAY<INT64>",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT [] = [1]",
-            "Equality is not defined for arguments of type empty array",
+            "Equality is not defined for arguments of type empty array at [1:8]",
         ),
         (
             "SELECT [] != ['a']",
-            "Inequality is not defined for arguments of type empty array",
+            "Inequality is not defined for arguments of type empty array at [1:8]",
         ),
         (
             "SELECT [] < [1]",
-            "Less than is not defined for arguments of type empty array",
+            "Less than is not defined for arguments of type empty array at [1:8]",
         ),
         (
             "SELECT [] IN ([1])",
-            "IN is not defined for arguments of type empty array",
+            "IN is not defined for arguments of type empty array at [1:11]",
         ),
         (
             "SELECT [] BETWEEN [1] AND [1]",
-            "BETWEEN is not defined for arguments of type empty array",
+            "BETWEEN is not defined for arguments of type empty array at [1:11]",
         ),
         (
             "SELECT NULLIF([], ['a'])",
-            "NULLIF is not defined for arguments of type empty array",
+            "NULLIF is not defined for arguments of type empty array at [1:8]",
         ),
         (
             "SELECT [1] = []",
-            "Equality is not defined for arguments of type ARRAY<INT64>",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT ['a'] < []",
-            "Less than is not defined for arguments of type ARRAY<STRING>",
+            "Less than is not defined for arguments of type ARRAY<STRING> at [1:8]",
         ),
         (
             "SELECT NULLIF([1], [])",
-            "NULLIF is not defined for arguments of type ARRAY<INT64>",
+            "NULLIF is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT NULL BETWEEN [1] AND [1]",
-            "BETWEEN is not defined for arguments of type ARRAY<INT64>",
+            "BETWEEN is not defined for arguments of type ARRAY<INT64> at [1:13]",
         ),
         (
             "SELECT NULLIF(NULL, [1])",
-            "NULLIF is not defined for arguments of type ARRAY<INT64>",
+            "NULLIF is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT NULL IN ([1])",
-            "IN is not defined for arguments of type ARRAY<INT64>",
+            "IN is not defined for arguments of type ARRAY<INT64> at [1:13]",
         ),
     ]);
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT [1] = [1]",
-            "ERROR: Equality is not defined for arguments of type ARRAY<INT64> [at 1:8]",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT     [1]     =     [1]",
-            "ERROR: Equality is not defined for arguments of type ARRAY<INT64> [at 1:12]",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:12]",
         ),
         (
             "SELECT ([1]) = ([1])",
-            "ERROR: Equality is not defined for arguments of type ARRAY<INT64> [at 1:8]",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT 1 = 1 AND [1] = [1]",
-            "ERROR: Equality is not defined for arguments of type ARRAY<INT64> [at 1:18]",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:18]",
         ),
         (
             "SELECT NOT ([1] = [1])",
-            "ERROR: Equality is not defined for arguments of type ARRAY<INT64> [at 1:13]",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:13]",
         ),
         (
             "SELECT [1] BETWEEN [1] AND [1]",
-            "ERROR: BETWEEN is not defined for arguments of type ARRAY<INT64> [at 1:12]",
+            "BETWEEN is not defined for arguments of type ARRAY<INT64> at [1:12]",
         ),
         (
             "SELECT [1] NOT BETWEEN [1] AND [1]",
-            "ERROR: BETWEEN is not defined for arguments of type ARRAY<INT64> [at 1:16]",
+            "BETWEEN is not defined for arguments of type ARRAY<INT64> at [1:16]",
         ),
         (
             "SELECT [1] IN ([1])",
-            "ERROR: IN is not defined for arguments of type ARRAY<INT64> [at 1:12]",
+            "IN is not defined for arguments of type ARRAY<INT64> at [1:12]",
         ),
         (
             "SELECT [1] NOT IN ([1])",
-            "ERROR: IN is not defined for arguments of type ARRAY<INT64> [at 1:16]",
+            "IN is not defined for arguments of type ARRAY<INT64> at [1:16]",
         ),
         (
             "SELECT NULLIF([1], [1])",
-            "ERROR: NULLIF is not defined for arguments of type ARRAY<INT64> [at 1:8]",
+            "NULLIF is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT arr = arr FROM nested",
-            "ERROR: Equality is not defined for arguments of type ARRAY<INT64> [at 1:8]",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
         ),
         (
             "SELECT geo1 = geo1 FROM GeographyTable",
-            "ERROR: Equality is not defined for arguments of type GEOGRAPHY [at 1:8]",
+            "Equality is not defined for arguments of type GEOGRAPHY at [1:8]",
         ),
         (
             "SELECT geo1 < geo1 FROM GeographyTable",
-            "ERROR: Less than is not defined for arguments of type GEOGRAPHY [at 1:8]",
+            "Less than is not defined for arguments of type GEOGRAPHY at [1:8]",
         ),
         (
             "SELECT geo1 BETWEEN geo1 AND geo1 FROM GeographyTable",
-            "ERROR: BETWEEN is not defined for arguments of type GEOGRAPHY [at 1:13]",
+            "BETWEEN is not defined for arguments of type GEOGRAPHY at [1:13]",
         ),
         (
             "SELECT geo1 IN (geo1) FROM GeographyTable",
-            "ERROR: IN is not defined for arguments of type GEOGRAPHY [at 1:13]",
+            "IN is not defined for arguments of type GEOGRAPHY at [1:13]",
         ),
         (
             "SELECT NULLIF(geo1, geo1) FROM GeographyTable",
-            "ERROR: NULLIF is not defined for arguments of type GEOGRAPHY [at 1:8]",
+            "NULLIF is not defined for arguments of type GEOGRAPHY at [1:8]",
         ),
         (
             "SELECT json_col = json_col FROM JSONTable",
-            "ERROR: Equality is not defined for arguments of type JSON [at 1:8]",
+            "Equality is not defined for arguments of type JSON at [1:8]",
         ),
         (
             "SELECT json_col IN (json_col) FROM JSONTable",
-            "ERROR: IN is not defined for arguments of type JSON [at 1:17]",
+            "IN is not defined for arguments of type JSON at [1:17]",
         ),
     ]);
     // A mismatched operand fails the signature before the type is checked.
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT [1] = 1",
             "No matching signature for operator = for argument types: ARRAY<INT64>, INT64\n  \
              Signature: T1 = T1\n    \
              Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {INT64, ARRAY<INT64>}",
+             Input types for <T1>: {INT64, ARRAY<INT64>} at [1:8]",
         ),
         (
             "SELECT NULLIF([1], 1)",
@@ -1500,7 +1502,7 @@ fn comparison_is_not_defined_for_unorderable_types() {
              Argument types: ARRAY<INT64>, INT64\n  \
              Signature: NULLIF(T1, T1)\n    \
              Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {INT64, ARRAY<INT64>}",
+             Input types for <T1>: {INT64, ARRAY<INT64>} at [1:8]",
         ),
         (
             "SELECT [1] BETWEEN 1 AND 2",
@@ -1508,33 +1510,33 @@ fn comparison_is_not_defined_for_unorderable_types() {
              Argument types: ARRAY<INT64>, INT64, INT64\n  \
              Signature: (T1) BETWEEN (T1) AND (T1)\n    \
              Unable to find common supertype for templated argument <T1>\n      \
-             Input types for <T1>: {INT64, ARRAY<INT64>}",
+             Input types for <T1>: {INT64, ARRAY<INT64>} at [1:12]",
         ),
         (
             "SELECT [1] IN (1)",
-            "No matching signature for operator IN for argument types ARRAY<INT64> and {INT64}",
+            "No matching signature for operator IN for argument types ARRAY<INT64> and {INT64} at [1:12]",
         ),
     ]);
 }
 
 #[test]
 fn grouping_is_not_defined_for_ungroupable_types() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT geo1 IS DISTINCT FROM geo1 FROM GeographyTable",
-            "ERROR: Grouping is not defined for arguments of type GEOGRAPHY [at 1:8]",
+            "Grouping is not defined for arguments of type GEOGRAPHY at [1:8]",
         ),
         (
             "SELECT geo1 IS NOT DISTINCT FROM geo1 FROM GeographyTable",
-            "ERROR: Grouping is not defined for arguments of type GEOGRAPHY [at 1:8]",
+            "Grouping is not defined for arguments of type GEOGRAPHY at [1:8]",
         ),
         (
             "SELECT json_col IS DISTINCT FROM json_col FROM JSONTable",
-            "ERROR: Grouping is not defined for arguments of type JSON [at 1:8]",
+            "Grouping is not defined for arguments of type JSON at [1:8]",
         ),
         (
             "SELECT json_col IS NOT DISTINCT FROM json_col FROM JSONTable",
-            "ERROR: Grouping is not defined for arguments of type JSON [at 1:8]",
+            "Grouping is not defined for arguments of type JSON at [1:8]",
         ),
     ]);
     let mut cases = Vec::new();
@@ -1546,13 +1548,12 @@ fn grouping_is_not_defined_for_ungroupable_types() {
     ] {
         cases.push((
             format!("SELECT CAST(NULL AS {ty}) IS DISTINCT FROM CAST(NULL AS {ty})"),
-            format!("Grouping is not defined for arguments of type {ty}"),
+            format!("Grouping is not defined for arguments of type {ty} at [1:8]"),
         ));
     }
-    let cases: Vec<_> = cases.iter().map(|(sql, m)| (sql, m.as_str())).collect();
-    assert_messages(&cases);
-    assert_messages(&[(
+    assert_outcomes(&cases);
+    assert_outcomes(&[(
         "SELECT NULL IS DISTINCT FROM CAST(NULL AS GEOGRAPHY)",
-        "Grouping is not defined for arguments of type GEOGRAPHY",
+        "Grouping is not defined for arguments of type GEOGRAPHY at [1:8]",
     )]);
 }

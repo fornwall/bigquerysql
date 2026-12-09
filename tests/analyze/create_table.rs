@@ -1,24 +1,15 @@
-use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_messages, assert_resolves, assert_service_replies,
-    assert_upstream_replies, err, resolved,
-};
+use super::{ACCEPTED, analyzed, assert_outcomes, assert_resolves, rejected, resolved};
 use bigquerysql::AnalysisKind;
 use bigquerysql::resolved::Statement;
 
 #[test]
 fn a_declared_type_the_query_coerces_to_gets_a_create_as_cast_projection() {
-    assert_service_replies(&[
-        (
-            "CREATE TABLE t1 (x FLOAT64) AS SELECT 1 AS x",
-            ACCEPTED_OUTRIGHT,
-        ),
-        (
-            "CREATE TABLE t1 (x STRING) AS SELECT NULL AS x",
-            ACCEPTED_OUTRIGHT,
-        ),
+    assert_outcomes(&[
+        ("CREATE TABLE t1 (x FLOAT64) AS SELECT 1 AS x", ACCEPTED),
+        ("CREATE TABLE t1 (x STRING) AS SELECT NULL AS x", ACCEPTED),
         (
             "CREATE TABLE t1 (x STRUCT<a INT64>) AS SELECT STRUCT(1 AS b) AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
     // The wrapper column keeps the query column's name and takes a fresh id; a literal is
@@ -86,26 +77,26 @@ fn the_create_as_cast_projection_applies_declared_collation() {
 
 #[test]
 fn identifiers_compare_folding_ascii_case_only() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (`ôA` INT64, `ôa` INT64)",
-            "ERROR: Duplicate column name ôa in CREATE TABLE [at 1:30]",
+            "Duplicate column name ôa in CREATE TABLE at [1:30]",
         ),
         (
             "CREATE TABLE t1 (a INT64, A INT64)",
-            "ERROR: Duplicate column name A in CREATE TABLE [at 1:27]",
+            "Duplicate column name A in CREATE TABLE at [1:27]",
         ),
         (
             "WITH t AS (SELECT 1 AS `Ô`) SELECT `ô` FROM t",
-            "ERROR: Unrecognized name: `ô` [at 1:36]",
+            "Unrecognized name: `ô` at [1:36]",
         ),
         (
             "SELECT s.`ô` FROM (SELECT STRUCT(1 AS `Ô`) AS s)",
-            "ERROR: Field name `ô` does not exist in STRUCT<`Ô` INT64> [at 1:10]",
+            "Field name `ô` does not exist in STRUCT<`Ô` INT64> at [1:10]",
         ),
     ]);
     // The stored schema's own rule folds Unicode case and refuses the pair unpositioned.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (`Ô` INT64, `ô` INT64)",
             "Field ô already exists in schema",
@@ -124,73 +115,79 @@ fn identifiers_compare_folding_ascii_case_only() {
 
 #[test]
 fn create_table_refuses_what_upstream_refuses() {
-    assert_messages(&[
-        ("CREATE TABLE t1", "No column definitions in CREATE TABLE"),
+    assert_outcomes(&[
+        (
+            "CREATE TABLE t1",
+            "No column definitions in CREATE TABLE at [1:1]",
+        ),
         (
             "CREATE TABLE t1 (aaA INT64, Aaa STRING)",
-            "Duplicate column name Aaa in CREATE TABLE",
+            "Duplicate column name Aaa in CREATE TABLE at [1:29]",
         ),
-        ("CREATE TABLE t1 (a, b STRING)", "Column must have a type"),
+        (
+            "CREATE TABLE t1 (a, b STRING)",
+            "Column must have a type at [1:19]",
+        ),
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY(nope))",
-            "Unsupported primary key column nope either does not exist or is a pseudocolumn",
+            "Unsupported primary key column nope either does not exist or is a pseudocolumn at [1:39]",
         ),
         (
             "CREATE TABLE t1 (a INT64, PRIMARY KEY(a, a))",
-            "Duplicate column a specified in PRIMARY KEY of CREATE TABLE",
+            "Duplicate column a specified in PRIMARY KEY of CREATE TABLE at [1:42]",
         ),
         (
             "CREATE TABLE t1 (a INT64, b INT64, PRIMARY KEY(a), PRIMARY KEY(b))",
-            "Multiple PRIMARY KEY definitions found in CREATE TABLE",
+            "Multiple PRIMARY KEY definitions found in CREATE TABLE at [1:52]",
         ),
         (
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (nope) REFERENCES KeyValue (Key))",
-            "Unsupported foreign key column nope either does not exist or is a pseudocolumn",
+            "Unsupported foreign key column nope either does not exist or is a pseudocolumn at [1:40]",
         ),
         (
             "CREATE TABLE t1 (a INT64, FOREIGN KEY (a) REFERENCES KeyValue (nope))",
-            "Column name nope not found in KeyValue",
+            "Column name nope not found in KeyValue at [1:64]",
         ),
         (
             "CREATE TABLE t1 (a STRING, FOREIGN KEY (a) REFERENCES KeyValue (Key))",
-            "Referenced column Key from KeyValue is not compatible with the referencing column a",
+            "Referenced column Key from KeyValue is not compatible with the referencing column a at [1:65]",
         ),
         (
             "CREATE OR REPLACE TABLE IF NOT EXISTS t1 (a INT64)",
-            "CREATE TABLE cannot have both OR REPLACE and IF NOT EXISTS",
+            "CREATE TABLE cannot have both OR REPLACE and IF NOT EXISTS at [1:1]",
         ),
         (
             "CREATE PUBLIC TABLE t1 (a INT64)",
-            "CREATE TABLE with PUBLIC or PRIVATE modifiers is not supported",
+            "CREATE TABLE with PUBLIC or PRIVATE modifiers is not supported at [1:1]",
         ),
         (
             "CREATE TABLE t1 (x INT64, y INT64) AS SELECT 1 AS x",
             "The number of columns in the column definition list does not match the number of \
-             columns produced by the query",
+             columns produced by the query at [1:17]",
         ),
         (
             "CREATE TABLE t1 AS SELECT 1",
-            "CREATE TABLE columns must be named, but column 1 has no name",
+            "CREATE TABLE columns must be named, but column 1 has no name at [1:20]",
         ),
         (
             "CREATE TABLE t1 AS SELECT 1 AS x, 2 AS x",
-            "CREATE TABLE has columns with duplicate name x",
+            "CREATE TABLE has columns with duplicate name x at [1:20]",
         ),
         (
             "CREATE TABLE t1 (x INT64) PARTITION BY 1",
-            "PARTITION BY expression must not be constant",
+            "PARTITION BY expression must not be constant at [1:40]",
         ),
         (
             "CREATE TABLE t1 (x FLOAT64) PARTITION BY x",
-            "PARTITION BY expression may not be a floating point type",
+            "PARTITION BY expression may not be a floating point type at [1:42]",
         ),
         (
             "CREATE TABLE t1 (x INT64) PARTITION BY nope",
-            "Unrecognized name: nope",
+            "Unrecognized name: nope at [1:40]",
         ),
         (
             "CREATE TABLE t1 (x INT64) OPTIONS(description += 'a')",
-            "Operators '+=' and '-=' are not allowed for option description",
+            "Operators '+=' and '-=' are not allowed for option description at [1:35]",
         ),
     ]);
 }
@@ -212,7 +209,7 @@ fn a_column_carries_the_type_parameters_of_itself_and_its_subfields() {
         "CREATE TABLE sq_scratch.q17 (s STRING(10)) AS (SELECT 'abcdefghijklmn' AS s)",
         "CREATE TABLE sq_scratch.rm (n NUMERIC(5, 2) OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))",
     ];
-    assert_service_replies(&accepted.map(|sql| (sql, ACCEPTED_OUTRIGHT)));
+    assert_outcomes(&accepted.map(|sql| (sql, ACCEPTED)));
     for sql in accepted {
         assert!(resolved(sql).contains("type_parameters: ("), "for `{sql}`");
     }
@@ -248,50 +245,50 @@ fn an_external_table_keeps_its_options_for_execution() {
 
 #[test]
 fn an_external_table_refuses_what_upstream_refuses() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE EXTERNAL TABLE et LIKE t OPTIONS(uris=['gs://b/y'])",
-            "CREATE EXTERNAL TABLE LIKE is not supported",
+            "CREATE EXTERNAL TABLE LIKE is not supported at [1:31]",
         ),
         (
             "CREATE OR REPLACE EXTERNAL TABLE IF NOT EXISTS et OPTIONS()",
-            "CREATE EXTERNAL TABLE cannot have both OR REPLACE and IF NOT EXISTS",
+            "CREATE EXTERNAL TABLE cannot have both OR REPLACE and IF NOT EXISTS at [1:1]",
         ),
         (
             "CREATE PUBLIC EXTERNAL TABLE et OPTIONS()",
-            "CREATE EXTERNAL TABLE with PUBLIC or PRIVATE modifiers is not supported",
+            "CREATE EXTERNAL TABLE with PUBLIC or PRIVATE modifiers is not supported at [1:1]",
         ),
         (
             "CREATE EXTERNAL TABLE et (x INT64, x STRING) OPTIONS()",
-            "Duplicate column name x in CREATE EXTERNAL TABLE",
+            "Duplicate column name x in CREATE EXTERNAL TABLE at [1:36]",
         ),
         (
             "CREATE EXTERNAL TABLE et (x INT64) WITH PARTITION COLUMNS (x INT64) OPTIONS()",
-            "Duplicate column name x in CREATE EXTERNAL TABLE",
+            "Duplicate column name x in CREATE EXTERNAL TABLE at [1:60]",
         ),
         (
             "CREATE EXTERNAL TABLE et (x INT64) WITH PARTITION COLUMNS (p INT64 NOT NULL) \
              OPTIONS()",
-            "column attributes are unsupported for columns in WITH PARTITION COLUMNS clause",
+            "column attributes are unsupported for columns in WITH PARTITION COLUMNS clause at [1:60]",
         ),
         (
             "CREATE EXTERNAL TABLE et (x INT64) WITH PARTITION COLUMNS (p INT64 OPTIONS(d=1)) \
              OPTIONS()",
-            "column options are unsupported for columns in WITH PARTITION COLUMNS clause",
+            "column options are unsupported for columns in WITH PARTITION COLUMNS clause at [1:60]",
         ),
         (
             "CREATE EXTERNAL TABLE et (x INT64) WITH PARTITION COLUMNS (p INT64, PRIMARY KEY (p)) \
              OPTIONS()",
-            "PrimaryKey is unsupported",
+            "PrimaryKey is unsupported at [1:69]",
         ),
         (
             "CREATE EXTERNAL TABLE et (PRIMARY KEY (x)) OPTIONS()",
             "Primary key definition is only allowed with explicit column definitions in CREATE \
-             EXTERNAL TABLE",
+             EXTERNAL TABLE at [1:1]",
         ),
         (
             "CREATE EXTERNAL TABLE et WITH CONNECTION nosuch.conn OPTIONS()",
-            "Connection not found: nosuch.conn",
+            "Connection not found: nosuch.conn at [1:42]",
         ),
     ]);
 }
@@ -306,12 +303,12 @@ fn a_temp_external_table_is_refused_before_anything_resolves() {
         "CREATE TEMP EXTERNAL TABLE et (x INT64, x STRING) OPTIONS(uris=['gs://b/y'])",
         "CREATE TEMP EXTERNAL TABLE et (x INT64, PRIMARY KEY(x)) OPTIONS(uris=['gs://b/y'])",
     ];
-    assert_service_replies(
+    assert_outcomes(
         &cases.map(|sql| (sql, "CREATE TEMP EXTERNAL TABLE is not supported at [1:1]")),
     );
     for sql in cases {
         assert_eq!(
-            err(sql).analysis_kind(),
+            rejected(sql).analysis_kind(),
             Some(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );

@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_service_replies, assert_upstream_replies,
-    catalog, err, resolved, udf_stub::StubFunction,
+    ACCEPTED, assert_divergences, assert_outcomes, catalog, rejected, resolved,
+    udf_stub::StubFunction,
 };
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Catalog, Column, Error, QueryParameters, SimpleCatalog,
@@ -23,46 +23,45 @@ fn predicate_str(sql: &str, catalog: &dyn Catalog, options: &AnalyzeOptions) -> 
 
 #[test]
 fn malformed_row_access_policies_raise_upstreams_gates() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE ROW POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)",
-            "ERROR: Expected keyword ACCESS between ROW and POLICY [at 1:1]",
+            "Expected keyword ACCESS between ROW and POLICY at [1:1]",
         ),
         (
             "DROP ALL ROW POLICIES ON bar",
-            "ERROR: Expected keyword ACCESS between ROW and POLICY [at 1:1]",
+            "Expected keyword ACCESS between ROW and POLICY at [1:1]",
         ),
         (
             "CREATE ROW ACCESS POLICY p1 ON KeyValue TO 'a' FILTER USING (Key = 1)",
-            "ERROR: Expected keyword GRANT before TO [at 1:41]",
+            "Expected keyword GRANT before TO at [1:41]",
         ),
         (
             "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') USING (Key = 1)",
-            "ERROR: Expected keyword FILTER before USING [at 1:56]",
+            "Expected keyword FILTER before USING at [1:56]",
         ),
         (
             "CREATE OR REPLACE ROW ACCESS POLICY IF NOT EXISTS p1 ON KeyValue GRANT TO ('a') \
              FILTER USING (Key = 1)",
-            "ERROR: CREATE ROW ACCESS POLICY cannot have both OR REPLACE and IF NOT EXISTS \
-             [at 1:1]",
+            "CREATE ROW ACCESS POLICY cannot have both OR REPLACE and IF NOT EXISTS at [1:1]",
         ),
         (
             "CREATE ROW ACCESS POLICY p1 ON no_such_table GRANT TO ('a') FILTER USING (Key = 1)",
-            "ERROR: Table not found: no_such_table [at 1:32]",
+            "Table not found: no_such_table at [1:32]",
         ),
         (
             "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (k = 1)",
-            "ERROR: Unrecognized name: k [at 1:70]",
+            "Unrecognized name: k at [1:70]",
         ),
         (
             "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key)",
-            "ERROR: USING clause should return type BOOL, but returns INT64 [at 1:70]",
+            "USING clause should return type BOOL, but returns INT64 at [1:70]",
         ),
         (
             "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') \
              FILTER USING (count(*) = 1)",
-            "ERROR: Aggregate function COUNT(*) not allowed in CREATE ROW ACCESS POLICY \
-             statement [at 1:70]",
+            "Aggregate function COUNT(*) not allowed in CREATE ROW ACCESS POLICY \
+             statement at [1:70]",
         ),
     ]);
 }
@@ -71,7 +70,7 @@ fn malformed_row_access_policies_raise_upstreams_gates() {
 fn an_unnamed_row_access_policy_diverges_from_bigquery() {
     // BigQuery answers `Missing policy id` to every unnamed policy, before it looks the table
     // up: an order no pass over a resolved tree can take.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE ROW ACCESS POLICY ON KeyValue FILTER USING (Key = 1)",
             "Omitting the GRANT TO clause is not supported for unnamed row access policies \
@@ -94,7 +93,7 @@ fn an_unnamed_row_access_policy_diverges_from_bigquery() {
         ),
         (
             "CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Missing policy id",
         ),
     ]);
@@ -123,7 +122,7 @@ fn a_predicate_the_unparser_cannot_render_is_unsupported() {
         let sql = format!(
             "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING ({predicate})"
         );
-        let error = err(&sql);
+        let error = rejected(&sql);
         assert!(
             error.is_unsupported() && error.message().starts_with(feature),
             "for `{sql}`: {error:?}"
@@ -270,10 +269,10 @@ fn alter_row_access_policy_is_refused_at_the_statement() {
             "Statement not supported: AlterAllRowAccessPoliciesStatement at [1:1]",
         ),
     ];
-    assert_service_replies(&cases);
+    assert_outcomes(&cases);
     for (sql, _) in cases {
         assert_eq!(
-            err(sql).analysis_kind(),
+            rejected(sql).analysis_kind(),
             Some(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );

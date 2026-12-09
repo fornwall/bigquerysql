@@ -1,4 +1,4 @@
-use super::{assert_upstream_replies, err, resolved};
+use super::{assert_outcomes, rejected, resolved};
 
 #[test]
 fn drop_function_resolves_its_name_and_argument_types() {
@@ -17,52 +17,51 @@ fn drop_function_resolves_its_name_and_argument_types() {
 #[test]
 fn drop_function_argument_refusals_point_at_the_type() {
     // The `abcdefgh` rows tell the type's start from the parameter's.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "DROP FUNCTION sq_scratch.f(abcdefgh STRING(10))",
-            "ERROR: Parameterized types are not supported in function arguments [at 1:43]",
+            "Parameterized types are not supported in function arguments at [1:43]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(abcdefgh STRING COLLATE 'und:ci')",
-            "ERROR: Type with collation name is not supported in function arguments [at 1:44]",
+            "Type with collation name is not supported in function arguments at [1:44]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(abcdefgh INT64 AS type_alias)",
-            "ERROR: Non-templated arguments in DROP FUNCTION do not support type aliases \
-             [at 1:43]",
+            "Non-templated arguments in DROP FUNCTION do not support type aliases at [1:43]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(abcdefgh ANY TYPE)",
-            "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:37]",
+            "Templated arguments in DROP FUNCTION are not supported yet at [1:37]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(INT64, abcdefgh ANY TYPE)",
-            "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:44]",
+            "Templated arguments in DROP FUNCTION are not supported yet at [1:44]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(abcdefgh ANY STRING)",
-            "ERROR: Templated arguments with ANY STRING are not supported [at 1:37]",
+            "Templated arguments with ANY STRING are not supported at [1:37]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(abcdefgh ANY PROTO)",
-            "ERROR: Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
-             not supported yet [at 1:37]",
+            "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
+             not supported yet at [1:37]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(a ANY TYPE)",
-            "ERROR: Templated arguments in DROP FUNCTION are not supported yet [at 1:30]",
+            "Templated arguments in DROP FUNCTION are not supported yet at [1:30]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(a ANY TYPE AS type_alias)",
-            "ERROR: Templated arguments with type aliases are not supported yet [at 1:39]",
+            "Templated arguments with type aliases are not supported yet at [1:39]",
         ),
         (
             "DROP FUNCTION sq_scratch.f(ANY STRING)",
-            "ERROR: Templated arguments with ANY STRING are not supported [at 1:28]",
+            "Templated arguments with ANY STRING are not supported at [1:28]",
         ),
         (
             "DROP FUNCTION ds.f(INT32)",
-            "ERROR: Type not found: INT32 [at 1:20]",
+            "Type not found: INT32 at [1:20]",
         ),
     ]);
 }
@@ -74,7 +73,7 @@ fn a_drop_function_table_argument_is_unsupported() {
         "DROP FUNCTION ds.f(x ANY TABLE)",
         "DROP FUNCTION ds.f(x TABLE<z INT64>)",
     ] {
-        let error = err(sql);
+        let error = rejected(sql);
         assert!(
             error.is_unsupported() && error.to_string().contains("21631273"),
             "for `{sql}`: {error:?}"
@@ -84,9 +83,9 @@ fn a_drop_function_table_argument_is_unsupported() {
 
 #[test]
 fn drop_table_function_refuses_a_signature() {
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "DROP TABLE FUNCTION ds.f()",
-        "ERROR: Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table \
-         functions don't support overloading [at 1:25]",
+        "Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table \
+         functions don't support overloading at [1:25]",
     )]);
 }

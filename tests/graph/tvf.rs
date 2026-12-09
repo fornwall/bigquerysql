@@ -13,7 +13,7 @@ use bigquerysql::{
     resolved as r,
 };
 
-use crate::reply::{self, assert_replies_against, rejected_with};
+use crate::analysis::{assert_outcomes_against, rejected_with};
 
 fn table(name: &str, columns: Vec<Column>) -> Arc<dyn Table> {
     Arc::new(SimpleTable::new(name, columns))
@@ -665,7 +665,11 @@ fn named_graph_call_is_lateral_and_yield_renames_its_output() {
 
 #[test]
 fn yield_rejects_missing_and_duplicate_tvf_outputs_with_quoted_names() {
-    assert_replies_against(
+    // real_bigquery dry runs 2026-10-14 against bigquerytest-503519 of the same YIELD lists over
+    // `CALL sq_scratch.zz_w2ev_tvf(n.id)`, a table function answering (value, label): a name is
+    // quoted as an identifier literal, and a repeated name is placed at its alias's AS, or at the
+    // name when it has no alias
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -694,11 +698,6 @@ fn yield_rejects_missing_and_duplicate_tvf_outputs_with_quoted_names() {
                 "Name `a b` is already specified in the TVF output at [1:66]",
             ),
         ],
-        "real_bigquery dry runs 2026-10-14 against bigquerytest-503519 of the same YIELD lists \
-         over `CALL sq_scratch.zz_w2ev_tvf(n.id)`, a table function answering (value, label): a \
-         name is quoted as an identifier literal, and a repeated name is placed at its alias's \
-         AS, or at the name when it has no alias",
-        reply::service,
     );
 }
 
@@ -716,15 +715,14 @@ fn yield_of_a_name_the_tvf_answers_twice_is_ambiguous_and_quoted() {
         }],
         TableValuedFunctionOutput::Fixed(twice),
     ));
-    assert_replies_against(
+    // a host TVF may answer one name twice; upstream's YIELD lookup RET_CHECKs a column there, and
+    // this analyzer answers the ambiguity as its other graph name lookups do
+    assert_outcomes_against(
         &catalog,
         &[(
             "GRAPH ds.g MATCH (n) CALL twice(n.id) YIELD `a b` RETURN 1 AS x",
             "Ambiguous name: `a b` at [1:45]",
         )],
-        "a host TVF may answer one name twice; upstream's YIELD lookup RET_CHECKs a column \
-         there, and this analyzer answers the ambiguity as its other graph name lookups do",
-        reply::service,
     );
 }
 
@@ -882,126 +880,122 @@ fn a_system_variable_is_not_a_written_graph_reference() {
 
 #[test]
 fn graph_expand_checks_arity_then_the_reference_then_the_lookup_then_the_signature() {
-    assert_replies_against(
+    // the arity gate admits one to three arguments and runs first; the graph reference alone must
+    // be written as a STRING literal, query parameter or variable, and a second or third argument
+    // reaches signature matching whatever it is; the reference is emptied of blank segments and
+    // looked up before the signature decides. Whether a bare name is refused as unqualified is the
+    // catalog's own answer, and this one has no request project or default dataset to give it
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT * FROM GRAPH_EXPAND()",
-                "ERROR: GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. [at 1:15]",
+                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
+             optional start_node and flatten_results arguments. at [1:15]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', 'ds.g', 'ds.g')",
-                "ERROR: GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. [at 1:15]",
+                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
+             optional start_node and flatten_results arguments. at [1:15]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND(1, 'g', 'g', 'g')",
-                "ERROR: GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. [at 1:15]",
+                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
+             optional start_node and flatten_results arguments. at [1:15]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND(1)",
-                "ERROR: Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING [at 1:28]",
+                "Unexpected TVF argument type found, expecting literal, query parameter, or \
+             variable of type STRING at [1:28]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND(1, 'g')",
-                "ERROR: Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING [at 1:28]",
+                "Unexpected TVF argument type found, expecting literal, query parameter, or \
+             variable of type STRING at [1:28]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND(LOWER('g'))",
-                "ERROR: Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING [at 1:28]",
+                "Unexpected TVF argument type found, expecting literal, query parameter, or \
+             variable of type STRING at [1:28]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND('', 'g')",
-                "ERROR: property_graph name cannot be empty",
+                "property_graph name cannot be empty",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND('g', 'g')",
-                "ERROR: Not found: Property graph g",
+                "Not found: Property graph g",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND('p.ds.absent', 'g')",
-                "ERROR: Not found: Property graph p.ds.absent",
+                "Not found: Property graph p.ds.absent",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g')",
-                "ERROR: No matching signature for GRAPH_EXPAND\n  Argument types: STRING, STRING\n  \
+                "No matching signature for GRAPH_EXPAND\n  Argument types: STRING, STRING\n  \
              Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])\n    \
-             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name [at 1:15]",
+             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND('ds.g', 1)",
-                "ERROR: No matching signature for GRAPH_EXPAND\n  Argument types: STRING, INT64\n  \
+                "No matching signature for GRAPH_EXPAND\n  Argument types: STRING, INT64\n  \
              Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])\n    \
-             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name [at 1:15]",
+             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]",
             ),
             (
                 "SELECT * FROM GRAPH_EXPAND('ds.g', 'ds.g', TRUE)",
-                "ERROR: No matching signature for GRAPH_EXPAND\n  Argument types: STRING, STRING, \
+                "No matching signature for GRAPH_EXPAND\n  Argument types: STRING, STRING, \
              BOOL\n  Signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL])\n    \
-             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name [at 1:15]",
+             Positional argument at 2 is invalid because argument `start_node` can only be referred to by name at [1:15]",
             ),
         ],
-        "the arity gate admits one to three arguments and runs first; the graph reference \
-         alone must be written as a STRING literal, query parameter or variable, and a \
-         second or third argument reaches signature matching whatever it is; the reference \
-         is emptied of blank segments and looked up before the signature decides. Whether a bare name is refused as unqualified is the catalog's own \
-         answer, and this one has no request project or default dataset to give it",
-        reply::upstream,
     );
 }
 
 #[test]
 fn a_pipe_call_into_graph_expand_is_refused_once_its_graph_reference_has_resolved() {
-    const REFUSAL: &str = "ERROR: Table-valued function cannot be called with pipe CALL syntax \
+    const REFUSAL: &str = "Table-valued function cannot be called with pipe CALL syntax \
                            because its signature does not include a table-typed argument; \
-                           Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) [at 1:23]";
+                           Supported signature: GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]";
     #[rustfmt::skip]
-    assert_replies_against(
+    // the pipe-CALL table-slot refusal names the signature the property graph reference resolves
+    // to, so the arity gate, the written-STRING-reference check and the reference's own lookup all
+    // outrank it, while the undeclared-name sentence and signature matching -- which `SELECT * FROM
+    // GRAPH_EXPAND('ds.g', use_row_type => TRUE)` and `SELECT * FROM GRAPH_EXPAND('ds.g', 'x')`
+    // answer instead -- come after it. `smallquery-spectests`' `gql/graphs-within-sql/graph-
+    // expand.yml` holds each of these answers as real_bigquery gave them on 2026-11-06
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT 1 AS a |> CALL GRAPH_EXPAND()",
-                "ERROR: GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. [at 1:23]",
+                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
+             optional start_node and flatten_results arguments. at [1:23]",
             ),
             (
                 "SELECT 1 AS a |> CALL GRAPH_EXPAND('g', 'g', 'g', 'g')",
-                "ERROR: GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
-             optional start_node and flatten_results arguments. [at 1:23]",
+                "GRAPH_EXPAND requires 1 to 3 arguments: the property graph reference, and the \
+             optional start_node and flatten_results arguments. at [1:23]",
             ),
             (
                 "SELECT 1 AS a |> CALL GRAPH_EXPAND(1)",
-                "ERROR: Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING [at 1:36]",
+                "Unexpected TVF argument type found, expecting literal, query parameter, or \
+             variable of type STRING at [1:36]",
             ),
             (
                 "SELECT 1 AS a |> CALL GRAPH_EXPAND(use_row_type => TRUE)",
-                "ERROR: Unexpected TVF argument type found, expecting literal, query parameter, or \
-             variable of type STRING [at 1:36]",
+                "Unexpected TVF argument type found, expecting literal, query parameter, or \
+             variable of type STRING at [1:36]",
             ),
             (
                 "SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.absent')",
-                "ERROR: Not found: Property graph ds.absent",
+                "Not found: Property graph ds.absent",
             ),
             ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g')", REFUSAL),
             ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', use_row_type => TRUE)", REFUSAL),
             ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x')", REFUSAL),
             ("SELECT 1 AS a |> CALL GRAPH_EXPAND('ds.g', 'x', TRUE)", REFUSAL),
-        ],
-        "the pipe-CALL table-slot refusal names the signature the property graph reference \
-             resolves to, so the arity gate, the written-STRING-reference check and the \
-             reference's own lookup all outrank it, while the undeclared-name sentence and \
-             signature matching -- which `SELECT * FROM GRAPH_EXPAND('ds.g', use_row_type => \
-             TRUE)` and `SELECT * FROM GRAPH_EXPAND('ds.g', 'x')` answer instead -- come after \
-             it. `smallquery-spectests`' `gql/graphs-within-sql/graph-expand.yml` holds each \
-             of these answers as real_bigquery gave them on 2026-11-06",
-        reply::upstream,
-    );
+        ],);
 }
 
 #[test]
@@ -1012,10 +1006,10 @@ fn a_pipe_call_into_graph_expand_outranks_the_graphs_own_shape() {
     )
     .expect_err("GRAPH_EXPAND declares no relation argument for a pipe input table");
     assert_eq!(
-        error.upstream_string(),
-        "ERROR: Table-valued function cannot be called with pipe CALL syntax because its \
+        error.bigquery_string(),
+        "Table-valued function cannot be called with pipe CALL syntax because its \
          signature does not include a table-typed argument; Supported signature: \
-         GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) [at 1:23]",
+         GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]",
         "a graph `SELECT * FROM GRAPH_EXPAND('ds.g')` refuses as unexpandable still answers the \
          pipe-CALL refusal, so the table-slot check runs before the graph's shape is judged: \
          `SELECT 1 AS a |> CALL GRAPH_EXPAND('sq_scratch.gself')` and `… ('sq_scratch.gself2')` \

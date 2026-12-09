@@ -1,42 +1,42 @@
-use super::{assert_upstream_replies, err, resolved};
+use super::{assert_outcomes, rejected, resolved};
 
 #[test]
 fn a_pseudo_column_is_refused_wherever_the_star_list_is_what_is_read() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM AllPseudoColumns",
-            "ERROR: SELECT * would expand to zero columns [at 1:8]",
+            "SELECT * would expand to zero columns at [1:8]",
         ),
         (
             "SELECT * EXCEPT (_PSEUDO) FROM PassthroughTableWithPseudoColumn",
-            "ERROR: Column _PSEUDO in SELECT * EXCEPT list does not exist [at 1:18]",
+            "Column _PSEUDO in SELECT * EXCEPT list does not exist at [1:18]",
         ),
         (
             "SELECT * REPLACE (5 AS _PSEUDO) FROM PassthroughTableWithPseudoColumn",
-            "ERROR: Column _PSEUDO in SELECT * REPLACE list does not exist [at 1:24]",
+            "Column _PSEUDO in SELECT * REPLACE list does not exist at [1:24]",
         ),
         (
             "SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn a, \
              PassthroughTableWithPseudoColumn c",
-            "ERROR: Column name _PSEUDO is ambiguous [at 1:8]",
+            "Column name _PSEUDO is ambiguous at [1:8]",
         ),
         (
             "SELECT _PSEUDO FROM (SELECT * FROM PassthroughTableWithPseudoColumn)",
-            "ERROR: Unrecognized name: _PSEUDO [at 1:8]",
+            "Unrecognized name: _PSEUDO at [1:8]",
         ),
         (
             "WITH w AS (SELECT * FROM PassthroughTableWithPseudoColumn) \
              SELECT _PSEUDO FROM w",
-            "ERROR: Unrecognized name: _PSEUDO [at 1:67]",
+            "Unrecognized name: _PSEUDO at [1:67]",
         ),
         (
             "SELECT b FROM PassthroughTableWithPseudoColumn GROUP BY b HAVING _PSEUDO > 1",
-            "ERROR: HAVING clause expression references column _PSEUDO which is neither grouped \
-             nor aggregated [at 1:66]",
+            "HAVING clause expression references column _PSEUDO which is neither grouped \
+             nor aggregated at [1:66]",
         ),
         (
             "SELECT _PSEUD FROM PassthroughTableWithPseudoColumn",
-            "ERROR: Unrecognized name: _PSEUD; Did you mean _PSEUDO? [at 1:8]",
+            "Unrecognized name: _PSEUD; Did you mean _PSEUDO? at [1:8]",
         ),
     ]);
 }
@@ -84,38 +84,38 @@ QueryStmt
       TableScan(PassthroughTableWithPseudoColumn AS x) [PassthroughTableWithPseudoColumn._PSEUDO#2] column_index_list=[1]",
     );
     // Only a listed USING name is excluded; other pseudo-columns still merge.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT _PSEUDO FROM PassthroughTableWithPseudoColumn x \
              JOIN PassthroughTableWithPseudoColumn y USING (b)",
-            "ERROR: Column name _PSEUDO is ambiguous [at 1:8]",
+            "Column name _PSEUDO is ambiguous at [1:8]",
         ),
         (
             "SELECT Key, Value FROM AllPseudoColumns x JOIN AllPseudoColumns y USING (Key)",
-            "ERROR: Column name Value is ambiguous [at 1:13]",
+            "Column name Value is ambiguous at [1:13]",
         ),
         (
             "SELECT RepeatedValue FROM AllPseudoColumnsWithRepeated x \
              JOIN AllPseudoColumnsWithRepeated y USING (Key)",
-            "ERROR: Column name RepeatedValue is ambiguous [at 1:8]",
+            "Column name RepeatedValue is ambiguous at [1:8]",
         ),
     ]);
 }
 
 #[test]
 fn an_insert_refuses_a_name_the_target_carries_twice_in_both_branches() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "INSERT INTO DuplicateColumns (DuplicateColumn) VALUES (1)",
-            "ERROR: Column DuplicateColumn is ambiguous and cannot be referenced [at 1:31]",
+            "Column DuplicateColumn is ambiguous and cannot be referenced at [1:31]",
         ),
         (
             "INSERT INTO DuplicateColumns (duplicatecolumn) VALUES (1)",
-            "ERROR: Column duplicatecolumn is ambiguous and cannot be referenced [at 1:31]",
+            "Column duplicatecolumn is ambiguous and cannot be referenced at [1:31]",
         ),
         (
             "INSERT INTO DuplicateColumns VALUES (1)",
-            "ERROR: Column DuplicateColumn is ambiguous and cannot be referenced [at 1:1]",
+            "Column DuplicateColumn is ambiguous and cannot be referenced at [1:1]",
         ),
     ]);
 }
@@ -144,7 +144,7 @@ fn wide_star_modifiers_cover_columns_structs_and_value_table_fields() {
         .map(|at| format!("{}{at}", if at < 64 { "F" } else { "f" }))
         .collect::<Vec<_>>();
     for sql in sqls {
-        let super::r::Statement::Query(query) = super::analyzed(&sql) else {
+        let bigquerysql::resolved::Statement::Query(query) = super::analyzed(&sql) else {
             unreachable!("a SELECT resolves to a query statement")
         };
         let actual = query
@@ -158,50 +158,50 @@ fn wide_star_modifiers_cover_columns_structs_and_value_table_fields() {
 
 #[test]
 fn star_modifier_rejections_match_upstream() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * EXCEPT (nope) FROM KeyValue",
-            "ERROR: Column nope in SELECT * EXCEPT list does not exist [at 1:18]",
+            "Column nope in SELECT * EXCEPT list does not exist at [1:18]",
         ),
         (
             "SELECT * EXCEPT (Key, Value) FROM KeyValue",
-            "ERROR: SELECT * expands to zero columns after applying EXCEPT [at 1:8]",
+            "SELECT * expands to zero columns after applying EXCEPT at [1:8]",
         ),
         (
             "SELECT * EXCEPT (Key, key) FROM KeyValue",
-            "ERROR: Duplicate column key in SELECT * EXCEPT list [at 1:23]",
+            "Duplicate column key in SELECT * EXCEPT list at [1:23]",
         ),
         (
             "SELECT * REPLACE (1 AS nope) FROM KeyValue",
-            "ERROR: Column nope in SELECT * REPLACE list does not exist [at 1:24]",
+            "Column nope in SELECT * REPLACE list does not exist at [1:24]",
         ),
         (
             "SELECT * REPLACE (1 AS Key, 2 AS Key) FROM KeyValue",
-            "ERROR: Duplicate column Key in SELECT * REPLACE list [at 1:34]",
+            "Duplicate column Key in SELECT * REPLACE list at [1:34]",
         ),
         (
             "SELECT * EXCEPT (Key) REPLACE (1 AS Key) FROM KeyValue",
-            "ERROR: Column Key cannot occur in both SELECT * EXCEPT and REPLACE [at 1:37]",
+            "Column Key cannot occur in both SELECT * EXCEPT and REPLACE at [1:37]",
         ),
         (
             "SELECT * EXCEPT (c) FROM dup",
-            "ERROR: SELECT * expands to zero columns after applying EXCEPT [at 1:8]",
+            "SELECT * expands to zero columns after applying EXCEPT at [1:8]",
         ),
         (
             "SELECT * REPLACE (1 AS c) FROM dup",
-            "ERROR: Column c in SELECT * REPLACE list is ambiguous [at 1:24]",
+            "Column c in SELECT * REPLACE list is ambiguous at [1:24]",
         ),
         (
             "SELECT * EXCEPT (`$col1`) FROM (SELECT 1, 2 AS b)",
-            "ERROR: Cannot use EXCEPT with internal alias `$col1` [at 1:18]",
+            "Cannot use EXCEPT with internal alias `$col1` at [1:18]",
         ),
         (
             "SELECT * REPLACE (1 AS `$col1`) FROM (SELECT 1, 2 AS b)",
-            "ERROR: Cannot use REPLACE with internal alias `$col1` [at 1:19]",
+            "Cannot use REPLACE with internal alias `$col1` at [1:19]",
         ),
         (
             "SELECT * EXCEPT (a)",
-            "ERROR: SELECT * must have a FROM clause [at 1:8]",
+            "SELECT * must have a FROM clause at [1:8]",
         ),
     ]);
 }
@@ -218,7 +218,7 @@ fn value_table_star_modifiers_answer_the_same_on_both_sides_of_the_name_index_th
             .collect::<Vec<_>>()
             .join(", ");
         let kept = format!("SELECT * EXCEPT (f0) FROM UNNEST([STRUCT({fields})])");
-        let super::r::Statement::Query(query) = super::analyzed(&kept) else {
+        let bigquerysql::resolved::Statement::Query(query) = super::analyzed(&kept) else {
             unreachable!("a SELECT resolves to a query statement")
         };
         let expanded = query
@@ -230,13 +230,13 @@ fn value_table_star_modifiers_answer_the_same_on_both_sides_of_the_name_index_th
         assert_eq!(expanded, expected, "{kept}");
         let missing = format!("SELECT * EXCEPT (nope) FROM UNNEST([STRUCT({fields})])");
         assert_eq!(
-            err(&missing).message(),
+            rejected(&missing).message(),
             "Column nope in SELECT * EXCEPT list does not exist",
             "{missing}"
         );
         let ambiguous = format!("SELECT * REPLACE (-1 AS f0) FROM UNNEST([STRUCT({duplicated})])");
         assert_eq!(
-            err(&ambiguous).message(),
+            rejected(&ambiguous).message(),
             "Column f0 in SELECT * REPLACE list is ambiguous",
             "{ambiguous}"
         );

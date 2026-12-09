@@ -1,6 +1,5 @@
 use super::{assert_call_shapes, catalog, output_types};
-use crate::{ACCEPTED_OUTRIGHT, assert_replies_against, message};
-use bigquerysql::Error;
+use crate::{ACCEPTED, assert_outcomes_against};
 
 #[test]
 fn string_functions_keep_their_string_and_bytes_overloads_apart() {
@@ -57,7 +56,7 @@ fn string_functions_keep_their_string_and_bytes_overloads_apart() {
         ),
     ]);
     // The BYTES row of TRIM requires its delimiter, so it fails on arity rather than coercion.
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -66,13 +65,13 @@ fn string_functions_keep_their_string_and_bytes_overloads_apart() {
                  Signature: TRIM(STRING, [STRING])\n    \
                  Argument 1: Unable to coerce type BOOL to expected type STRING\n  \
                  Signature: TRIM(BYTES, BYTES)\n    \
-                 Signature requires at least 2 arguments, found 1 argument",
+                 Signature requires at least 2 arguments, found 1 argument at [1:8]",
             ),
             (
                 "SELECT UNICODE(flag) FROM t",
                 "No matching signature for function UNICODE\n  Argument types: BOOL\n  \
                  Signature: UNICODE(STRING)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type STRING",
+                 Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]",
             ),
             (
                 "SELECT INSTR(flag, 'a') FROM t",
@@ -80,16 +79,15 @@ fn string_functions_keep_their_string_and_bytes_overloads_apart() {
                  Signature: INSTR(STRING, STRING, [INT64], [INT64])\n    \
                  Argument 1: Unable to coerce type BOOL to expected type STRING\n  \
                  Signature: INSTR(BYTES, BYTES, [INT64], [INT64])\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type BYTES",
+                 Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
             ),
             (
                 "SELECT INITCAP(b) FROM t",
                 "No matching signature for function INITCAP\n  Argument types: BYTES\n  \
                  Signature: INITCAP(STRING, [STRING])\n    \
-                 Argument 1: Unable to coerce type BYTES to expected type STRING",
+                 Argument 1: Unable to coerce type BYTES to expected type STRING at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -109,16 +107,15 @@ fn the_code_point_conversions_take_a_concrete_int64_array() {
             "code_points_to_bytes(ARRAY<INT64>) -> BYTES",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[(
             "SELECT CODE_POINTS_TO_STRING(flag) FROM t",
             "No matching signature for function CODE_POINTS_TO_STRING\n  \
              Argument types: BOOL\n  \
              Signature: CODE_POINTS_TO_STRING(ARRAY<INT64>)\n    \
-             Argument 1: Unable to coerce type BOOL to expected type ARRAY<INT64>",
+             Argument 1: Unable to coerce type BOOL to expected type ARRAY<INT64> at [1:8]",
         )],
-        message,
     );
 }
 
@@ -154,7 +151,7 @@ fn the_regexp_family_has_optionals_and_an_alias() {
             "regexp_extract_all(STRING, STRING) -> ARRAY<STRING>",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -164,7 +161,7 @@ fn the_regexp_family_has_optionals_and_an_alias() {
                  Signature: REGEXP_EXTRACT(STRING, STRING, [INT64], [INT64])\n    \
                  Argument 1: Unable to coerce type BOOL to expected type STRING\n  \
                  Signature: REGEXP_EXTRACT(BYTES, BYTES, [INT64], [INT64])\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type BYTES",
+                 Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
             ),
             (
                 "SELECT REGEXP_INSTR(flag, 'a') FROM t",
@@ -173,10 +170,9 @@ fn the_regexp_family_has_optionals_and_an_alias() {
                  Signature: REGEXP_INSTR(STRING, STRING, [INT64], [INT64], [INT64])\n    \
                  Argument 1: Unable to coerce type BOOL to expected type STRING\n  \
                  Signature: REGEXP_INSTR(BYTES, BYTES, [INT64], [INT64], [INT64])\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type BYTES",
+                 Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -194,7 +190,7 @@ fn the_digest_family_lists_bytes_before_string() {
                 &format!("{name}(BYTES) -> BYTES"),
             ),
         ]);
-        assert_replies_against(
+        assert_outcomes_against(
             &catalog(),
             &[(
                 format!("SELECT {upper}(flag) FROM t"),
@@ -203,11 +199,10 @@ fn the_digest_family_lists_bytes_before_string() {
                      Signature: {upper}(BYTES)\n    \
                      Argument 1: Unable to coerce type BOOL to expected type BYTES\n  \
                      Signature: {upper}(STRING)\n    \
-                     Argument 1: Unable to coerce type BOOL to expected type STRING"
+                     Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]"
                 )
                 .as_str(),
             )],
-            message,
         );
     }
 }
@@ -228,208 +223,202 @@ fn format_keeps_every_argument_and_positions_its_errors() {
             "format(STRING, BOOL) -> STRING",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
-            (
-                "SELECT FORMAT('%t / %T', STRUCT(1 AS a), [1, 2])",
-                ACCEPTED_OUTRIGHT,
-            ),
-            ("SELECT FORMAT('%p', j) FROM t", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%-10.3f', 1.0)", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%*.*f', 8, 2, f) FROM t", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%%')", ACCEPTED_OUTRIGHT),
+            ("SELECT FORMAT('%t / %T', STRUCT(1 AS a), [1, 2])", ACCEPTED),
+            ("SELECT FORMAT('%p', j) FROM t", ACCEPTED),
+            ("SELECT FORMAT('%-10.3f', 1.0)", ACCEPTED),
+            ("SELECT FORMAT('%*.*f', 8, 2, f) FROM t", ACCEPTED),
+            ("SELECT FORMAT('%%')", ACCEPTED),
             (
                 "SELECT FORMAT(flag) FROM t",
-                "ERROR: No matching signature for function FORMAT\n  Argument types: BOOL\n  \
+                "No matching signature for function FORMAT\n  Argument types: BOOL\n  \
                  Signature: FORMAT(STRING, [ANY, ...])\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type STRING [at 1:8]",
+                 Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]",
             ),
             (
                 "SELECT FORMAT('%d', 'a')",
-                "ERROR: Invalid type for argument 2 to FORMAT; Expected INT64; Got STRING \
-                 [at 1:8]",
+                "Invalid type for argument 2 to FORMAT; Expected INT64; Got STRING at [1:8]",
             ),
             (
                 "SELECT FORMAT('%d')",
-                "ERROR: Too few arguments to FORMAT for pattern \"%d\"; Expected 2; Got 1 \
-                 [at 1:8]",
+                "Too few arguments to FORMAT for pattern \"%d\"; Expected 2; Got 1 at [1:8]",
             ),
             (
                 "SELECT FORMAT('x', 1)",
-                "ERROR: Too many arguments to FORMAT for pattern \"x\"; Expected 1; Got 2 \
-                 [at 1:8]",
+                "Too many arguments to FORMAT for pattern \"x\"; Expected 1; Got 2 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%q', 1)",
-                "ERROR: Invalid format specifier character \"q\" in FORMAT string: \"%q\" \
-                 [at 1:8]",
+                "Invalid format specifier character \"q\" in FORMAT string: \"%q\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%')",
-                "ERROR: Invalid FORMAT string: \"%\" [at 1:8]",
+                "Invalid FORMAT string: \"%\" at [1:8]",
             ),
         ],
-        Error::upstream_string,
     );
 }
 
 #[test]
 fn a_format_pattern_is_checked_before_arity_and_arguments() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT FORMAT('%1', 1)",
-                "Invalid format specifier character \"1\" in FORMAT string: \"%1\"",
+                "Invalid format specifier character \"1\" in FORMAT string: \"%1\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%10.5', 1)",
-                "Invalid format specifier character \"5\" in FORMAT string: \"%10.5\"",
+                "Invalid format specifier character \"5\" in FORMAT string: \"%10.5\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%*', 1)",
-                "Invalid format specifier character \"*\" in FORMAT string: \"%*\"",
+                "Invalid format specifier character \"*\" in FORMAT string: \"%*\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%*.', 'a')",
-                "Invalid format specifier character \".\" in FORMAT string: \"%*.\"",
+                "Invalid format specifier character \".\" in FORMAT string: \"%*.\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%5*d', 1, 2)",
-                "Invalid format specifier character \"*\" in FORMAT string: \"%5*d\"",
+                "Invalid format specifier character \"*\" in FORMAT string: \"%5*d\" at [1:8]",
             ),
-            ("SELECT FORMAT('%', 1)", "Invalid FORMAT string: \"%\""),
+            (
+                "SELECT FORMAT('%', 1)",
+                "Invalid FORMAT string: \"%\" at [1:8]",
+            ),
             (
                 "SELECT FORMAT('%\\x0a', 1)",
-                "Invalid FORMAT string: \"%\\n\"",
+                "Invalid FORMAT string: \"%\\n\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%é', 1)",
-                "Invalid format specifier character \"é\" in FORMAT string: \"%é\"",
+                "Invalid format specifier character \"é\" in FORMAT string: \"%é\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%1\\x0ad', 1)",
-                "Invalid format specifier character \"1\" in FORMAT string: \"%1\\nd\"",
+                "Invalid format specifier character \"1\" in FORMAT string: \"%1\\nd\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%\\x09', 1)",
-                "Invalid format specifier character \"\\t\" in FORMAT string: \"%\\t\"",
+                "Invalid format specifier character \"\\t\" in FORMAT string: \"%\\t\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%\\x00', 1)",
-                "Invalid format specifier character \"\\x00\" in FORMAT string: \"%\\x00\"",
+                "Invalid format specifier character \"\\x00\" in FORMAT string: \"%\\x00\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%\\x0850d', 1)",
                 "Invalid format specifier character \"\\x08\" in FORMAT string: \
-                 \"%\\x08\\x35\\x30\\x64\"",
+                 \"%\\x08\\x35\\x30\\x64\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%q\\\\', 1)",
-                "Invalid format specifier character \"q\" in FORMAT string: \"%q\\\\\"",
+                "Invalid format specifier character \"q\" in FORMAT string: \"%q\\\\\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%q\"', 1)",
-                "Invalid format specifier character \"q\" in FORMAT string: '%q\"'",
+                "Invalid format specifier character \"q\" in FORMAT string: '%q\"' at [1:8]",
             ),
             (
                 "SELECT FORMAT(\"%q'\", 1)",
-                "Invalid format specifier character \"q\" in FORMAT string: \"%q'\"",
+                "Invalid format specifier character \"q\" in FORMAT string: \"%q'\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%\"', 1)",
-                "Invalid format specifier character '\"' in FORMAT string: '%\"'",
+                "Invalid format specifier character '\"' in FORMAT string: '%\"' at [1:8]",
             ),
             (
                 "SELECT FORMAT('x\"y', 1, 2)",
-                "Too many arguments to FORMAT for pattern 'x\"y'; Expected 1; Got 3",
+                "Too many arguments to FORMAT for pattern 'x\"y'; Expected 1; Got 3 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%d%q', 'a')",
-                "Invalid format specifier character \"q\" in FORMAT string: \"%d%q\"",
+                "Invalid format specifier character \"q\" in FORMAT string: \"%d%q\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%u')",
-                "Invalid format specifier character \"u\" in FORMAT string: \"%u\"",
+                "Invalid format specifier character \"u\" in FORMAT string: \"%u\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%q%1048577d', 1, 2)",
-                "Invalid format specifier character \"q\" in FORMAT string: \"%q%1048577d\"",
+                "Invalid format specifier character \"q\" in FORMAT string: \"%q%1048577d\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%1048577d', 1)",
                 "Width 1048577 exceeds the maximum supported output width of FORMAT. \
-                 Limit: 1048576",
+                 Limit: 1048576 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%1048577d%q', 1, 2)",
                 "Width 1048577 exceeds the maximum supported output width of FORMAT. \
-                 Limit: 1048576",
+                 Limit: 1048576 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%9999999999999999999d', 1)",
                 "Width 9999999999999999999 exceeds the maximum supported output width of \
-                 FORMAT. Limit: 1048576",
+                 FORMAT. Limit: 1048576 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%99999999999999999999d', 1)",
                 "Width 99999999999999999999 exceeds the maximum supported output width of \
-                 FORMAT. Limit: 1048576",
+                 FORMAT. Limit: 1048576 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%.1048577q', 1)",
-                "Invalid format specifier character \"q\" in FORMAT string: \"%.1048577q\"",
+                "Invalid format specifier character \"q\" in FORMAT string: \"%.1048577q\" at [1:8]",
             ),
             (
                 "SELECT FORMAT('%s')",
-                "Too few arguments to FORMAT for pattern \"%s\"; Expected 2; Got 1",
+                "Too few arguments to FORMAT for pattern \"%s\"; Expected 2; Got 1 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%*d')",
-                "Too few arguments to FORMAT for pattern \"%*d\"; Expected 3; Got 1",
+                "Too few arguments to FORMAT for pattern \"%*d\"; Expected 3; Got 1 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%d', 'a', 2)",
-                "Too many arguments to FORMAT for pattern \"%d\"; Expected 2; Got 3",
+                "Too many arguments to FORMAT for pattern \"%d\"; Expected 2; Got 3 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%*d', 'a', 1)",
-                "Invalid type for argument 2 to FORMAT; Expected INT64; Got STRING",
+                "Invalid type for argument 2 to FORMAT; Expected INT64; Got STRING at [1:8]",
             ),
             (
                 "SELECT FORMAT('%.*f', 1.5, 1.0)",
-                "Invalid type for argument 2 to FORMAT; Expected INT64; Got FLOAT64",
+                "Invalid type for argument 2 to FORMAT; Expected INT64; Got FLOAT64 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%f', i) FROM t",
-                "Invalid type for argument 2 to FORMAT; Expected FLOAT64; Got INT64",
+                "Invalid type for argument 2 to FORMAT; Expected FLOAT64; Got INT64 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%s', i) FROM t",
-                "Invalid type for argument 2 to FORMAT; Expected STRING; Got INT64",
+                "Invalid type for argument 2 to FORMAT; Expected STRING; Got INT64 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%p', i) FROM t",
-                "Invalid type for argument 2 to FORMAT; Expected JSON; Got INT64",
+                "Invalid type for argument 2 to FORMAT; Expected JSON; Got INT64 at [1:8]",
             ),
             (
                 "SELECT FORMAT('%s%d', 1, 'a')",
-                "Invalid type for argument 2 to FORMAT; Expected STRING; Got INT64",
+                "Invalid type for argument 2 to FORMAT; Expected STRING; Got INT64 at [1:8]",
             ),
-            ("SELECT FORMAT('%1048576d', 1)", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%.1075f', 1.0)", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%.1048577d', 1)", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%.1048577s', 'a')", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%.2147483647g', 1.0)", ACCEPTED_OUTRIGHT),
+            ("SELECT FORMAT('%1048576d', 1)", ACCEPTED),
+            ("SELECT FORMAT('%.1075f', 1.0)", ACCEPTED),
+            ("SELECT FORMAT('%.1048577d', 1)", ACCEPTED),
+            ("SELECT FORMAT('%.1048577s', 'a')", ACCEPTED),
+            ("SELECT FORMAT('%.2147483647g', 1.0)", ACCEPTED),
             (
                 "SELECT FORMAT('%.99999999999999999999999999999999f', 1.0)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            ("SELECT FORMAT('%.f', 1.0)", ACCEPTED_OUTRIGHT),
-            ("SELECT FORMAT('%.*f', 2, 1.0)", ACCEPTED_OUTRIGHT),
+            ("SELECT FORMAT('%.f', 1.0)", ACCEPTED),
+            ("SELECT FORMAT('%.*f', 2, 1.0)", ACCEPTED),
         ],
-        message,
     );
 }
 

@@ -1,4 +1,4 @@
-use super::{ACCEPTED_OUTRIGHT, assert_service_replies, resolved};
+use super::{ACCEPTED, assert_outcomes, resolved};
 
 const DATE_RANGE: &str = "RANGE<DATE> '[2020-01-01, 2020-02-01)'";
 const LATER_DATE_RANGE: &str = "RANGE<DATE> '[2020-01-15, 2020-03-01)'";
@@ -24,7 +24,7 @@ fn result_type(sql: &str) -> String {
 #[test]
 fn only_date_datetime_and_timestamp_are_range_elements() {
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT RANGE<INT64> '[1, 2)'",
             "Unsupported type: RANGE<INT64> is not supported at [1:14]",
@@ -49,10 +49,10 @@ fn only_date_datetime_and_timestamp_are_range_elements() {
             "SELECT CAST(NULL AS STRUCT<r RANGE<INT64>>)",
             "Unsupported type: RANGE<INT64> is not supported at [1:36]",
         ),
-        ("SELECT CAST(NULL AS RANGE<date>)", ACCEPTED_OUTRIGHT),
-        ("SELECT CAST(NULL AS ARRAY<RANGE<DATE>>)", ACCEPTED_OUTRIGHT),
-        ("SELECT RANGE<date> '[2020-01-01, 2020-02-01)'", ACCEPTED_OUTRIGHT),
-        ("SELECT RANGE < DATE > '[2020-01-01, 2020-02-01)'", ACCEPTED_OUTRIGHT),
+        ("SELECT CAST(NULL AS RANGE<date>)", ACCEPTED),
+        ("SELECT CAST(NULL AS ARRAY<RANGE<DATE>>)", ACCEPTED),
+        ("SELECT RANGE<date> '[2020-01-01, 2020-02-01)'", ACCEPTED),
+        ("SELECT RANGE < DATE > '[2020-01-01, 2020-02-01)'", ACCEPTED),
     ]);
 }
 
@@ -90,7 +90,7 @@ fn range_literal_dumps_its_element_type_and_endpoints() {
 
 #[test]
 fn range_literal_body_is_bracketed_and_split_by_comma_space() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT RANGE<DATE> '[2020-01-01,2020-02-01)'",
             "Invalid RANGE literal value: Failed to parse range: range must be formatted exactly \
@@ -172,7 +172,7 @@ fn range_literal_body_is_bracketed_and_split_by_comma_space() {
 #[test]
 fn range_literal_endpoints_use_the_element_type_decoder() {
     #[rustfmt::skip]
-    assert_service_replies(
+    assert_outcomes(
         &[
             (
                 "SELECT RANGE<DATE> '[bogus, 2020-01-01)'",
@@ -206,15 +206,15 @@ fn range_literal_endpoints_use_the_element_type_decoder() {
                 "SELECT RANGE<TIMESTAMP> '[bogus, 2020-02-01)'",
                 "Invalid RANGE literal value: Invalid timestamp: 'bogus' at [1:8]",
             ),
-            ("SELECT RANGE<DATE> '[9999-12-31, UNBOUNDED)'", ACCEPTED_OUTRIGHT),
-            ("SELECT RANGE<DATE> '[Null, 2020-02-01)'", ACCEPTED_OUTRIGHT),
+            ("SELECT RANGE<DATE> '[9999-12-31, UNBOUNDED)'", ACCEPTED),
+            ("SELECT RANGE<DATE> '[Null, 2020-02-01)'", ACCEPTED),
             (
                 "SELECT RANGE<TIMESTAMP> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)'",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT RANGE<TIMESTAMP> '[2020-01-01 00:00:00+05, 2020-01-01 00:00:00+00)'",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
     );
@@ -222,7 +222,7 @@ fn range_literal_endpoints_use_the_element_type_decoder() {
 
 #[test]
 fn range_literal_start_must_precede_its_end() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT RANGE<DATE> '[2020-02-01, 2020-01-01)'",
             "Invalid RANGE literal value: Range start element must be smaller than range end \
@@ -238,24 +238,21 @@ fn range_literal_start_must_precede_its_end() {
             "Invalid RANGE literal value: Range start element must be smaller than range end \
              element at [1:8]",
         ),
-        (
-            "SELECT RANGE<DATE> '[UNBOUNDED, UNBOUNDED)'",
-            ACCEPTED_OUTRIGHT,
-        ),
+        ("SELECT RANGE<DATE> '[UNBOUNDED, UNBOUNDED)'", ACCEPTED),
     ]);
 }
 
 #[test]
 fn range_casts_only_to_itself_and_to_string() {
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATETIME>)",
             "Invalid cast from RANGE<DATE> to RANGE<DATETIME> at [1:13]",
         ),
-        ("SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATE>)", ACCEPTED_OUTRIGHT),
-        ("SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING)", ACCEPTED_OUTRIGHT),
-        ("SELECT CAST(CAST(NULL AS STRING) AS RANGE<DATE>)", ACCEPTED_OUTRIGHT),
+        ("SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATE>)", ACCEPTED),
+        ("SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING)", ACCEPTED),
+        ("SELECT CAST(CAST(NULL AS STRING) AS RANGE<DATE>)", ACCEPTED),
     ]);
     assert!(
         resolved("SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING) AS s")
@@ -276,7 +273,7 @@ fn range_casts_only_to_itself_and_to_string() {
 
 #[test]
 fn range_supertype_requires_matching_elements() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT IF(TRUE, RANGE<DATE> '[2020-01-01, 2020-02-01)', \
              RANGE<DATETIME> '[2020-01-01, 2020-02-01)')",
@@ -299,27 +296,24 @@ fn range_supertype_requires_matching_elements() {
         (
             "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' UNION ALL \
              SELECT RANGE<DATE> '[2021-01-01, 2021-02-01)'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        (
-            "SELECT [RANGE<DATE> '[2020-01-01, 2020-02-01)']",
-            ACCEPTED_OUTRIGHT,
-        ),
+        ("SELECT [RANGE<DATE> '[2020-01-01, 2020-02-01)']", ACCEPTED),
         (
             "SELECT IF(TRUE, RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' \
              = RANGE<DATE> '[2020-01-01, 2020-03-01)'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn range_never_coerces_to_a_string_argument() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT LOWER(RANGE<DATE> '[2020-01-01, 2020-02-01)')",
             "No matching signature for function LOWER\n  Argument types: RANGE<DATE>\n  \
@@ -340,7 +334,7 @@ fn range_never_coerces_to_a_string_argument() {
 #[test]
 fn range_column_types_resolve_in_table_schemas() {
     // A column reports its `RANGE` token; an expression or CAST reports the element type.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.rng_probe (r RANGE<INT64>)",
             "Unsupported type: RANGE<INT64> is not supported at [1:38]",
@@ -349,7 +343,7 @@ fn range_column_types_resolve_in_table_schemas() {
             "CREATE TABLE sq_scratch.rng_probe (r RANGE<DATE> NOT NULL, a ARRAY<RANGE<DATE>>, \
                  s STRUCT<r RANGE<DATE>>, d RANGE<DATE> DEFAULT RANGE<DATE> \
                  '[2020-01-01, 2020-02-01)')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
     let created = resolved("CREATE TABLE sq_scratch.t (r RANGE<DATE>)");
@@ -364,35 +358,26 @@ fn range_compares_groups_and_orders() {
     const R: &str = "RANGE<DATE> '[2020-01-01, 2020-02-01)'";
     let over_one_row = |select: &str| format!("{select} FROM (SELECT {R} AS r)");
     let cases: Vec<(String, &str)> = vec![
-        (format!("SELECT {R} < {R}"), ACCEPTED_OUTRIGHT),
-        (format!("SELECT {R} IN ({R})"), ACCEPTED_OUTRIGHT),
-        (
-            format!("SELECT {R} IS DISTINCT FROM NULL"),
-            ACCEPTED_OUTRIGHT,
-        ),
-        (format!("SELECT GREATEST({R}, {R})"), ACCEPTED_OUTRIGHT),
-        (format!("SELECT COALESCE({R}, NULL)"), ACCEPTED_OUTRIGHT),
-        (
-            format!("{} GROUP BY r", over_one_row("SELECT r")),
-            ACCEPTED_OUTRIGHT,
-        ),
-        (
-            format!("{} ORDER BY r", over_one_row("SELECT r")),
-            ACCEPTED_OUTRIGHT,
-        ),
-        (over_one_row("SELECT DISTINCT r"), ACCEPTED_OUTRIGHT),
-        (over_one_row("SELECT COUNT(DISTINCT r)"), ACCEPTED_OUTRIGHT),
+        (format!("SELECT {R} < {R}"), ACCEPTED),
+        (format!("SELECT {R} IN ({R})"), ACCEPTED),
+        (format!("SELECT {R} IS DISTINCT FROM NULL"), ACCEPTED),
+        (format!("SELECT GREATEST({R}, {R})"), ACCEPTED),
+        (format!("SELECT COALESCE({R}, NULL)"), ACCEPTED),
+        (format!("{} GROUP BY r", over_one_row("SELECT r")), ACCEPTED),
+        (format!("{} ORDER BY r", over_one_row("SELECT r")), ACCEPTED),
+        (over_one_row("SELECT DISTINCT r"), ACCEPTED),
+        (over_one_row("SELECT COUNT(DISTINCT r)"), ACCEPTED),
         (
             over_one_row("SELECT MIN(r), MAX(r), ANY_VALUE(r), ARRAY_AGG(r)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ];
-    assert_service_replies(&cases);
+    assert_outcomes(&cases);
 }
 
 #[test]
 fn range_pivot_value_has_no_implicit_alias() {
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT * FROM (SELECT 1 AS v, RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r) \
          PIVOT (SUM(v) FOR r IN (RANGE<DATE> '[2020-01-01, 2020-02-01)'))",
         "PIVOT values of type RANGE<DATE> must specify an alias at [1:100]",
@@ -403,7 +388,7 @@ fn range_pivot_value_has_no_implicit_alias() {
 fn range_constructor_checks_arity_typedness_sameness_domain() {
     // RANGE() is not signature-resolved; `RANGE(NULL, NULL)` places typedness before sameness.
     #[rustfmt::skip]
-    assert_service_replies(
+    assert_outcomes(
         &[
             ("SELECT RANGE()", "RANGE() must take exactly two arguments at [1:8]"),
             ("SELECT RANGE(DATE '2020-01-01')", "RANGE() must take exactly two arguments at [1:8]"),
@@ -447,12 +432,12 @@ fn range_constructor_checks_arity_typedness_sameness_domain() {
 #[test]
 fn range_constructor_takes_null_and_unordered_endpoints() {
     #[rustfmt::skip]
-    assert_service_replies(&[
-        ("SELECT RANGE(NULL, DATE '2020-02-01')", ACCEPTED_OUTRIGHT),
-        ("SELECT RANGE(DATE '2020-01-01', NULL)", ACCEPTED_OUTRIGHT),
-        ("SELECT RANGE(CAST(NULL AS DATE), CAST(NULL AS DATE))", ACCEPTED_OUTRIGHT),
-        ("SELECT RANGE(DATE '2020-02-01', DATE '2020-01-01')", ACCEPTED_OUTRIGHT),
-        ("SELECT RANGE(DATE '2020-01-01', DATE '2020-01-01')", ACCEPTED_OUTRIGHT),
+    assert_outcomes(&[
+        ("SELECT RANGE(NULL, DATE '2020-02-01')", ACCEPTED),
+        ("SELECT RANGE(DATE '2020-01-01', NULL)", ACCEPTED),
+        ("SELECT RANGE(CAST(NULL AS DATE), CAST(NULL AS DATE))", ACCEPTED),
+        ("SELECT RANGE(DATE '2020-02-01', DATE '2020-01-01')", ACCEPTED),
+        ("SELECT RANGE(DATE '2020-01-01', DATE '2020-01-01')", ACCEPTED),
     ]);
 }
 
@@ -485,7 +470,7 @@ fn range_start_and_end_return_the_element_type() {
         assert_eq!(result_type(&format!("RANGE_START({range})")), element);
         assert_eq!(result_type(&format!("RANGE_END({range})")), element);
     }
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT RANGE_START()",
             "No matching signature for function RANGE_START with no arguments\n  Signature: \
@@ -526,18 +511,18 @@ fn range_start_and_end_return_the_element_type() {
 
 #[test]
 fn range_contains_lists_range_before_element_signature() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             format!("SELECT RANGE_CONTAINS({DATE_RANGE}, DATE '2020-01-15')"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT RANGE_CONTAINS({DATE_RANGE}, {LATER_DATE_RANGE})"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT RANGE_CONTAINS({DATETIME_RANGE}, DATE '2020-01-15')"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT RANGE_CONTAINS({DATE_RANGE})"),
@@ -570,14 +555,14 @@ fn range_contains_lists_range_before_element_signature() {
 
 #[test]
 fn range_overlaps_and_intersect_take_two_like_ranges() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             format!("SELECT RANGE_OVERLAPS({DATE_RANGE}, {LATER_DATE_RANGE})"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT RANGE_INTERSECT({DATE_RANGE}, {LATER_DATE_RANGE})"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT RANGE_OVERLAPS({DATE_RANGE}, DATE '2020-01-15')"),
@@ -610,7 +595,7 @@ fn range_overlaps_and_intersect_take_two_like_ranges() {
 
 #[test]
 fn range_element_mismatch_is_reported_at_the_first_argument() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             format!("SELECT RANGE_CONTAINS({DATE_RANGE}, DATETIME '2020-01-15 00:00:00')"),
             "Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:23]",
@@ -636,18 +621,18 @@ fn range_element_mismatch_is_reported_at_the_first_argument() {
 
 #[test]
 fn generate_range_array_lists_its_three_signatures() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, INTERVAL 1 DAY)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, INTERVAL 1 DAY, FALSE)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, INTERVAL 1 HOUR)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, 5)"),
@@ -694,7 +679,7 @@ fn generate_range_array_lists_its_three_signatures() {
 
 #[test]
 fn generate_range_arrays_third_parameter_is_positional_only() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             format!(
                 "SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, INTERVAL 1 DAY, \
@@ -725,7 +710,7 @@ fn generate_range_arrays_third_parameter_is_positional_only() {
 
 #[test]
 fn literal_null_is_refused_in_range_slots() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT RANGE_START(NULL)".to_string(),
             LITERAL_NULL_IN_A_RANGE_SLOT,
@@ -768,18 +753,18 @@ fn literal_null_is_refused_in_range_slots() {
         ),
         (
             "SELECT RANGE_START(CAST(NULL AS RANGE<DATE>))".to_string(),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT RANGE_OVERLAPS({DATE_RANGE}, CAST(NULL AS RANGE<DATE>))"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn literal_null_outranks_arity_and_slots_vary_by_function() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT RANGE_START(NULL, NULL)".to_string(),
             LITERAL_NULL_IN_A_RANGE_SLOT,
@@ -797,33 +782,33 @@ fn literal_null_outranks_arity_and_slots_vary_by_function() {
         ),
         (
             format!("SELECT RANGE_CONTAINS({DATE_RANGE}, NULL)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT RANGE_INTERSECT({DATE_RANGE}, NULL)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, NULL)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT GENERATE_RANGE_ARRAY({DATE_RANGE}, INTERVAL 1 DAY, NULL)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn safe_prefix_applies_only_to_range_and_range_intersect() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.RANGE(DATE '2020-01-01', DATE '2020-02-01')".to_string(),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT SAFE.RANGE_INTERSECT({DATE_RANGE}, {LATER_DATE_RANGE})"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT SAFE.RANGE_START({DATE_RANGE})"),

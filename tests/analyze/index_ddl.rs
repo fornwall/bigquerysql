@@ -1,11 +1,10 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_resolves, assert_service_replies,
-    assert_unsupported, resolved,
+    ACCEPTED, assert_divergences, assert_outcomes, assert_resolves, assert_unsupported, resolved,
 };
 
 #[test]
 fn only_a_vector_index_reads_its_options_before_its_table() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE SEARCH INDEX i ON no_such_table(Value) OPTIONS(zz_not_an_option = 1)",
             "Table not found: no_such_table at [1:26]",
@@ -27,7 +26,7 @@ fn only_a_vector_index_reads_its_options_before_its_table() {
             "unsupported option a",
         ),
     ]);
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         "CREATE SEARCH INDEX zz_si ON sq_scratch.zz_no_such_table(c_string) \
              OPTIONS(zz_not_an_option = 1)",
         "Table not found: sq_scratch.zz_no_such_table at [1:30]",
@@ -38,7 +37,7 @@ fn only_a_vector_index_reads_its_options_before_its_table() {
 
 #[test]
 fn the_two_index_kinds_word_option_refusals_differently() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE SEARCH INDEX i ON KeyValue(Value) OPTIONS(zz_not_an_option = 1)",
             "Unknown option: zz_not_an_option at [1:50]",
@@ -61,7 +60,7 @@ fn the_two_index_kinds_word_option_refusals_differently() {
 
 #[test]
 fn an_index_create_clause_refusal_starts_with_a_space() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE OR REPLACE SEARCH INDEX i ON KeyValue(Value)",
             " OR REPLACE clause is not supported when creating search index at [1:1]",
@@ -92,7 +91,7 @@ fn or_replace_is_refused_only_on_a_search_index() {
             .starts_with("CreateIndexStmt i ON nested VECTOR CREATE_OR_REPLACE")
     );
     // The sentence names CREATE INDEX for a vector index too.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE OR REPLACE VECTOR INDEX IF NOT EXISTS i ON nested(arr) \
          OPTIONS(index_type = 'IVF')",
         "CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS at [1:1]",
@@ -101,7 +100,7 @@ fn or_replace_is_refused_only_on_a_search_index() {
 
 #[test]
 fn a_missing_on_clause_outranks_every_other_index_rule() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "DROP SEARCH INDEX a.b.i",
             "DROP SEARCH INDEX statement must have the ON <table> clause.",
@@ -119,7 +118,7 @@ fn a_missing_on_clause_outranks_every_other_index_rule() {
 
 #[test]
 fn a_dropped_index_name_may_not_be_a_path() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "DROP VECTOR INDEX a.b.i ON KeyValue",
             "The DROP VECTOR INDEX statement requires an index name, not a path at [1:19]",
@@ -143,15 +142,15 @@ fn dropping_an_index_never_resolves_its_table() {
     );
     assert!(resolved("DROP SEARCH INDEX i ON no_such_table").starts_with("DropIndexStmt i"));
     // Upstream's DropIndexStmt holds no table scan, so execution checks the table and the index.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "DROP SEARCH INDEX zz_si ON sq_scratch.zz_no_such_table",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Not found: Table bigquerytest-503519:sq_scratch.zz_no_such_table",
         ),
         (
             "DROP SEARCH INDEX zz_si_absent ON sq_scratch.sweep",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Not found: Search index zz_si_absent on table bigquerytest-503519:sq_scratch.sweep",
         ),
     ]);
@@ -159,7 +158,7 @@ fn dropping_an_index_never_resolves_its_table() {
 
 #[test]
 fn create_index_refuses_a_bad_option_or_column_list() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE VECTOR INDEX i ON nested(arr)",
             "Vector Index options cannot be empty.",
@@ -186,7 +185,7 @@ fn create_index_refuses_a_bad_option_or_column_list() {
 
 #[test]
 fn an_alter_index_action_bigquery_lacks_is_refused_at_the_action() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER SEARCH INDEX i ON KeyValue RENAME TO j",
             "RENAME TO not supported in ALTER SEARCH INDEX at [1:34]",
@@ -208,7 +207,7 @@ fn an_alter_index_action_bigquery_lacks_is_refused_at_the_action() {
 
 #[test]
 fn an_ai_or_plain_index_is_refused_before_its_table_is_read() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE AI INDEX i ON no_such_table(a)",
             "CREATE AI INDEX is not supported",
@@ -250,17 +249,17 @@ fn index_rules_over_unmeasured_domains_are_not_applied() {
         "CREATE VECTOR INDEX i ON KeyValue(Key) OPTIONS(index_type = 'IVF')",
     ]);
     // Neither column type rule's domain is measured.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE SEARCH INDEX i1 ON `sq_scratch.pk_t`(other)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "The data type of column 'other' is INTEGER which is not in the list of data types to \
              index [STRING].",
         ),
         (
             "CREATE VECTOR INDEX i3 ON `sq_scratch.pk_t` (sub) \
              OPTIONS (index_type = 'IVF', distance_type = 'COSINE')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "The vector index field must be either the generated embedding column or the array of \
              double when creating a vector index",
         ),

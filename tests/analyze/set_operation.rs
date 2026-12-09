@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_messages, assert_service_replies, assert_unsupported,
-    assert_upstream_replies, catalog, err, resolved,
-};
+use super::{ACCEPTED, assert_outcomes, assert_unsupported, catalog, rejected, resolved};
 use bigquerysql::resolved as r;
 use bigquerysql::{AnalysisKind, analyze};
 
@@ -39,158 +36,156 @@ fn a_set_operation_resolves_into_one_scan_with_an_item_per_branch() {
 
 #[test]
 fn set_operation_rejections_match_upstream() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1, 2 UNION ALL SELECT 1, 2, 3",
-            "ERROR: Queries in UNION ALL have mismatched column count; query 1 has 2 columns, \
-             query 2 has 3 columns [at 1:23]",
+            "Queries in UNION ALL have mismatched column count; query 1 has 2 columns, \
+             query 2 has 3 columns at [1:23]",
         ),
         (
             "SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 1, 2",
-            "ERROR: Queries in UNION ALL have mismatched column count; query 1 has 1 column, \
-             query 3 has 2 columns [at 1:39]",
+            "Queries in UNION ALL have mismatched column count; query 1 has 1 column, \
+             query 3 has 2 columns at [1:39]",
         ),
         (
             "SELECT 1 UNION ALL SELECT 'a'",
-            "ERROR: Column 1 in UNION ALL has incompatible types: INT64, STRING [at 1:20]",
+            "Column 1 in UNION ALL has incompatible types: INT64, STRING at [1:20]",
         ),
         (
             "SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 'a'",
-            "ERROR: Column 1 in UNION ALL has incompatible types: INT64, INT64, STRING [at 1:20]",
+            "Column 1 in UNION ALL has incompatible types: INT64, INT64, STRING at [1:20]",
         ),
         (
             "SELECT 1 UNION ALL SELECT 2 INTERSECT ALL SELECT 3",
-            "ERROR: Syntax error: Different set operations cannot be used in the same query \
-             without using parentheses for grouping [at 1:29]",
+            "Syntax error: Different set operations cannot be used in the same query \
+             without using parentheses for grouping at [1:29]",
         ),
         (
             "SELECT 1 UNION ALL SELECT 2 UNION DISTINCT SELECT 3",
-            "ERROR: Syntax error: Different set operations cannot be used in the same query \
-             without using parentheses for grouping [at 1:29]",
+            "Syntax error: Different set operations cannot be used in the same query \
+             without using parentheses for grouping at [1:29]",
         ),
         (
             "SELECT 1 UNION @{key=3} ALL SELECT 2 UNION @{key=4} ALL SELECT 3",
-            "ERROR: Syntax error: Hints on set operations must appear on the first  operation. \
-             [at 1:44]",
+            "Syntax error: Hints on set operations must appear on the first  operation. at [1:44]",
         ),
         (
             "SELECT 1 LEFT UNION ALL SELECT 2",
-            "ERROR: LEFT in set operations cannot be used without CORRESPONDING [at 1:10]",
+            "LEFT in set operations cannot be used without CORRESPONDING at [1:10]",
         ),
     ]);
 }
 
 #[test]
 fn by_name_set_operation_rejections_match_upstream() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 UNION ALL CORRESPONDING SELECT 2",
-            "ERROR: Anonymous columns are not allowed in set operations when CORRESPONDING is \
-             used: query 1, column 1 [at 1:1]",
+            "Anonymous columns are not allowed in set operations when CORRESPONDING is \
+             used: query 1, column 1 at [1:1]",
         ),
         (
             "SELECT 1 UNION ALL BY NAME SELECT 2",
-            "ERROR: Anonymous columns are not allowed in set operations when BY NAME is used: \
-             query 1, column 1 [at 1:1]",
+            "Anonymous columns are not allowed in set operations when BY NAME is used: \
+             query 1, column 1 at [1:1]",
         ),
         (
             "SELECT 1 AS a, 2 AS a UNION ALL CORRESPONDING SELECT 3 AS a",
-            "ERROR: Duplicate columns found when using CORRESPONDING in set operations: a in \
-             query 1 [at 1:1]",
+            "Duplicate columns found when using CORRESPONDING in set operations: a in \
+             query 1 at [1:1]",
         ),
         (
             "SELECT 1 AS a UNION ALL CORRESPONDING SELECT 2 AS b",
-            "ERROR: Queries of the set operation using CORRESPONDING do not have any columns in \
-             common [at 1:15]",
+            "Queries of the set operation using CORRESPONDING do not have any columns in \
+             common at [1:15]",
         ),
         (
             "SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS b",
-            "ERROR: BY NAME requires all input queries to have identical column names, but query \
-             1 has [a] and query 2 has [b] [at 1:15]",
+            "BY NAME requires all input queries to have identical column names, but query \
+             1 has [a] and query 2 has [b] at [1:15]",
         ),
         (
             "SELECT 1 AS a, 2 AS b UNION ALL STRICT CORRESPONDING SELECT 2 AS b, 3 AS c",
-            "ERROR: STRICT CORRESPONDING requires all input queries to have identical column \
-             names, but query 1 has [a, b] and query 2 has [b, c] [at 1:23]",
+            "STRICT CORRESPONDING requires all input queries to have identical column \
+             names, but query 1 has [a, b] and query 2 has [b, c] at [1:23]",
         ),
         (
             "SELECT 1 AS a LEFT UNION ALL CORRESPONDING SELECT 2 AS b",
-            "ERROR: Query 2 of the set operation with LEFT mode does not share any common columns \
-             with query 1 [at 1:20]",
+            "Query 2 of the set operation with LEFT mode does not share any common columns \
+             with query 1 at [1:20]",
         ),
         (
             "SELECT 1 AS a UNION ALL CORRESPONDING SELECT 'x' AS a",
-            "ERROR: Column a in UNION ALL has incompatible types: INT64, STRING [at 1:39]",
+            "Column a in UNION ALL has incompatible types: INT64, STRING at [1:39]",
         ),
         (
             "SELECT 1 AS a UNION ALL CORRESPONDING BY (a, a) SELECT 2 AS a",
-            "ERROR: Duplicate identifiers are not allowed in the CORRESPONDING BY list: a \
-             [at 1:46]",
+            "Duplicate identifiers are not allowed in the CORRESPONDING BY list: a at [1:46]",
         ),
         (
             "SELECT 1 AS a, 2 AS a UNION ALL CORRESPONDING BY (a) SELECT 3 AS a",
-            "ERROR: The column name a from the CORRESPONDING BY list appears multiple times in \
-             query 1 [at 1:1]",
+            "The column name a from the CORRESPONDING BY list appears multiple times in \
+             query 1 at [1:1]",
         ),
         (
             "SELECT 1 UNION ALL CORRESPONDING BY (a) SELECT 2 AS a",
-            "ERROR: The column name a from the CORRESPONDING BY list does not appear in query 1. \
+            "The column name a from the CORRESPONDING BY list does not appear in query 1. \
              All columns in the BY list must appear in each input query unless FULL CORRESPONDING \
-             or LEFT CORRESPONDING is specified [at 1:38]",
+             or LEFT CORRESPONDING is specified at [1:38]",
         ),
         (
             "SELECT 1 AS a FULL UNION ALL CORRESPONDING BY (c) SELECT 2 AS b",
-            "ERROR: The column name c from the CORRESPONDING BY list does not appear in any input \
-             queries. [at 1:48]",
+            "The column name c from the CORRESPONDING BY list does not appear in any input \
+             queries. at [1:48]",
         ),
         (
             "SELECT 1 AS a LEFT UNION ALL CORRESPONDING BY (b) SELECT 2 AS b",
-            "ERROR: The column name 'b' from the LEFT CORRESPONDING BY list must appear in \
-             query 1 [at 1:48]",
+            "The column name 'b' from the LEFT CORRESPONDING BY list must appear in \
+             query 1 at [1:48]",
         ),
         (
             "SELECT 1 AS a UNION ALL BY NAME ON (b) SELECT 2 AS a",
-            "ERROR: Query 1 must share the same set of column names as the ON list when using \
-             BY NAME ON [at 1:1]",
+            "Query 1 must share the same set of column names as the ON list when using \
+             BY NAME ON at [1:1]",
         ),
         (
             "SELECT 1 AS a UNION ALL CORRESPONDING SELECT 2 AS a UNION ALL SELECT 3 AS a",
-            "ERROR: Different set operation modifiers cannot be used in the same query without \
-             using parentheses for grouping [at 1:25]",
+            "Different set operation modifiers cannot be used in the same query without \
+             using parentheses for grouping at [1:25]",
         ),
         (
             "SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL CORRESPONDING SELECT 3 AS a",
-            "ERROR: Different set operation modifiers cannot be used in the same query without \
-             using parentheses for grouping [at 1:57]",
+            "Different set operation modifiers cannot be used in the same query without \
+             using parentheses for grouping at [1:57]",
         ),
         (
             "SELECT 1 AS a LEFT UNION ALL CORRESPONDING SELECT 2 AS a \
              UNION ALL CORRESPONDING SELECT 3 AS a",
-            "ERROR: Different set operation modifiers (LEFT and INNER) cannot be used in the same \
-             query without using parentheses for grouping [at 1:15]",
+            "Different set operation modifiers (LEFT and INNER) cannot be used in the same \
+             query without using parentheses for grouping at [1:15]",
         ),
         (
             "SELECT 1 AS a UNION ALL CORRESPONDING BY (a) SELECT 2 AS a \
              UNION ALL CORRESPONDING BY (b) SELECT 3 AS b",
-            "ERROR: Different CORRESPONDING BY lists cannot be used in the same query without \
-             using parentheses for grouping [at 1:87]",
+            "Different CORRESPONDING BY lists cannot be used in the same query without \
+             using parentheses for grouping at [1:87]",
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL CORRESPONDING \
              SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t",
-            "ERROR: Only STRICT CORRESPONDING is supported in recursive queries [at 1:36]",
+            "Only STRICT CORRESPONDING is supported in recursive queries at [1:36]",
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME ON (a) \
              SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t",
-            "ERROR: Only BY NAME is supported in recursive queries [at 1:36]",
+            "Only BY NAME is supported in recursive queries at [1:36]",
         ),
     ]);
 }
 
 #[test]
 fn except_all_and_intersect_all_are_refused_unpositioned() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 EXCEPT ALL SELECT 2",
             "EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.",
@@ -199,16 +194,16 @@ fn except_all_and_intersect_all_are_refused_unpositioned() {
             "SELECT 1 INTERSECT ALL SELECT 2",
             "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.",
         ),
-        ("SELECT 1 UNION ALL SELECT 2", ACCEPTED_OUTRIGHT),
-        ("SELECT 1 EXCEPT DISTINCT SELECT 2", ACCEPTED_OUTRIGHT),
-        ("SELECT 1 INTERSECT DISTINCT SELECT 2", ACCEPTED_OUTRIGHT),
+        ("SELECT 1 UNION ALL SELECT 2", ACCEPTED),
+        ("SELECT 1 EXCEPT DISTINCT SELECT 2", ACCEPTED),
+        ("SELECT 1 INTERSECT DISTINCT SELECT 2", ACCEPTED),
     ]);
     for sql in [
         "SELECT 1 EXCEPT ALL SELECT 2",
         "SELECT 1 INTERSECT ALL SELECT 2",
     ] {
         assert_eq!(
-            err(sql).analysis_kind(),
+            rejected(sql).analysis_kind(),
             Some(AnalysisKind::FeatureNotEnabled)
         );
     }
@@ -224,7 +219,7 @@ fn the_all_quantifier_is_refused_once_the_statement_resolves_where_the_query_wal
     // checked before the query walk outrank the quantifier; the walk refuses it on reaching
     // the operation, before its inputs, so an earlier sibling's violation wins and a later or
     // inner one loses, as do the rules checked after the walk
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) WHERE nope",
             "Unrecognized name: nope at [1:57]",
@@ -345,15 +340,15 @@ fn the_all_quantifier_is_refused_once_the_statement_resolves_where_the_query_wal
         // a stored body answers it when read or called
         (
             "CREATE VIEW sq_scratch.zz_ia_v AS SELECT 1 x INTERSECT ALL SELECT 1",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE FUNCTION sq_scratch.zz_ia_tvf() AS SELECT 1 x INTERSECT ALL SELECT 1",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.zz_ia_f() AS ((SELECT 1 x INTERSECT ALL SELECT 1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -364,7 +359,7 @@ fn a_graph_set_operation_refuses_the_all_quantifier_like_a_query() {
         "INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.";
     // dry runs against bigquerytest-503519, 2026-12-08, over the fixture graph sq_scratch.g2,
     // whose nodes have an id property like these
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id",
             INTERSECT_ALL,
@@ -375,12 +370,12 @@ fn a_graph_set_operation_refuses_the_all_quantifier_like_a_query() {
         ),
         (
             "GRAPH graph_properties MATCH (a) RETURN a.id UNION ALL MATCH (b) RETURN b.id",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT DISTINCT MATCH (b) RETURN \
              b.id",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id \
@@ -409,36 +404,36 @@ fn a_graph_set_operation_refuses_the_all_quantifier_like_a_query() {
         ),
     ]);
     // positioned there at [1:91] and [1:43]
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id \
              NEXT RETURN nope AS x",
-            "Unrecognized name: nope",
+            "Unrecognized name: nope at [1:94]",
         ),
         (
             "GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id \
              AS other",
             "GQL set operation requires all input queries to have identical column names, but \
-             the first query has [id] and query 2 has [other]",
+             the first query has [id] and query 2 has [other] at [1:46]",
         ),
     ]);
 }
 
 #[test]
 fn an_except_all_reports_its_inputs_errors_first() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 EXCEPT ALL SELECT 'a'",
-            "ERROR: Column 1 in EXCEPT ALL has incompatible types: INT64, STRING [at 1:21]",
+            "Column 1 in EXCEPT ALL has incompatible types: INT64, STRING at [1:21]",
         ),
         (
             "SELECT 1 EXCEPT ALL SELECT 2, 3",
-            "ERROR: Queries in EXCEPT ALL have mismatched column count; query 1 has 1 column, \
-             query 2 has 2 columns [at 1:21]",
+            "Queries in EXCEPT ALL have mismatched column count; query 1 has 1 column, \
+             query 2 has 2 columns at [1:21]",
         ),
         (
             "SELECT 1 EXCEPT ALL SELECT 2 ORDER BY nonesuch",
-            "ERROR: Unrecognized name: nonesuch [at 1:39]",
+            "Unrecognized name: nonesuch at [1:39]",
         ),
     ]);
 }
@@ -450,7 +445,7 @@ fn corresponding_unpack_lists_remain_unported() {
 
 #[test]
 fn select_as_a_type_name_is_refused_where_the_type_is_not_a_struct() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT AS MyProto x FROM t",
             "Type not found: MyProto at [1:11]",

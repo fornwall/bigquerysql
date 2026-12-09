@@ -1,7 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_analysis_error, assert_product_restrictions,
-    assert_resolves, assert_service_replies, assert_unsupported, assert_upstream_replies, catalog,
-    err_with, resolved,
+    ACCEPTED, analyzed, assert_analysis_error, assert_outcomes, assert_product_restrictions,
+    assert_resolves, assert_unsupported, catalog, rejected_with, resolved,
 };
 use bigquerysql::DeprecationKind;
 use bigquerysql::analyze;
@@ -160,102 +159,102 @@ fn a_materialized_window_column_is_named_after_its_expression() {
 
 #[test]
 fn each_over_clause_rule_names_its_offence() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ROW_NUMBER() OVER (ORDER BY x ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing clause is not allowed for analytic function row_number [at 1:38]",
+            "Window framing clause is not allowed for analytic function row_number at [1:38]",
         ),
         (
             "SELECT ROW_NUMBER() FROM UNNEST([1]) AS x",
-            "ERROR: Analytic function ROW_NUMBER cannot be called without an OVER clause [at 1:8]",
+            "Analytic function ROW_NUMBER cannot be called without an OVER clause at [1:8]",
         ),
         (
             "SELECT LENGTH(s) OVER () FROM UNNEST(['a']) AS s",
-            "ERROR: Function LENGTH does not support an OVER clause [at 1:8]",
+            "Function LENGTH does not support an OVER clause at [1:8]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN UNBOUNDED FOLLOWING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Starting window framing expression cannot be UNBOUNDED FOLLOWING [at 1:45]",
+            "Starting window framing expression cannot be UNBOUNDED FOLLOWING at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CURRENT ROW AND UNBOUNDED PRECEDING) FROM UNNEST([1]) AS x",
-            "ERROR: Ending window framing expression cannot be UNBOUNDED PRECEDING [at 1:61]",
+            "Ending window framing expression cannot be UNBOUNDED PRECEDING at [1:61]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS x PRECEDING) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:37]",
+            "Window framing expression must be a literal or parameter at [1:37]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS '1' PRECEDING) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, but has type STRING [at 1:37]",
+            "Window framing expression for ROWS can only be of integer type, but has type STRING at [1:37]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS -1 PRECEDING) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:37]",
+            "Window framing expression cannot evaluate to a negative value at [1:37]",
         ),
         (
             "SELECT SUM(x) OVER (RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING window frame boundary requires an ORDER BY [at 1:21]",
+            "A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING window frame boundary requires an ORDER BY at [1:21]",
         ),
         (
             "SELECT SUM(x) OVER (RANGE UNBOUNDED PRECEDING) FROM UNNEST([1]) AS x",
-            "ERROR: A RANGE-based window without ORDER BY includes all rows in the window frame so only RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING syntax is supported [at 1:21]",
+            "A RANGE-based window without ORDER BY includes all rows in the window frame so only RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING syntax is supported at [1:21]",
         ),
         (
             "SELECT SUM(x) OVER (PARTITION BY x/1) FROM UNNEST([1]) AS x",
-            "ERROR: Partitioning by expressions of type FLOAT64 is not allowed [at 1:34]",
+            "Partitioning by expressions of type FLOAT64 is not allowed at [1:34]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY [x]) FROM UNNEST([1]) AS x",
-            "ERROR: Ordering by expressions of type ARRAY is not allowed [at 1:30]",
+            "Ordering by expressions of type ARRAY is not allowed at [1:30]",
         ),
         (
             "SELECT SUM(x) OVER w FROM UNNEST([1]) AS x",
-            "ERROR: Unrecognized window alias w [at 1:20]",
+            "Unrecognized window alias w at [1:20]",
         ),
         (
             "SELECT SUM(x) OVER (w PARTITION BY x) FROM UNNEST([1]) AS x WINDOW w AS (PARTITION BY x)",
-            "ERROR: If a window has a PARTITION BY, it cannot reference a named window [at 1:21]",
+            "If a window has a PARTITION BY, it cannot reference a named window at [1:21]",
         ),
         (
             "SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(x) OVER () > 1",
-            "ERROR: Analytic function not allowed in WHERE clause [at 1:38]",
+            "Analytic function not allowed in WHERE clause at [1:38]",
         ),
         (
             "SELECT 1 FROM UNNEST([1]) AS x HAVING SUM(x) OVER () > 1",
-            "ERROR: Analytic function not allowed in HAVING clause [at 1:39]",
+            "Analytic function not allowed in HAVING clause at [1:39]",
         ),
         (
             "SELECT ROW_NUMBER() OVER ()",
-            "ERROR: Analytic function not allowed in SELECT without FROM clause [at 1:8]",
+            "Analytic function not allowed in SELECT without FROM clause at [1:8]",
         ),
         (
             "SELECT x FROM UNNEST([1]) AS x QUALIFY x = 1",
-            "ERROR: The QUALIFY clause requires analytic function to be present [at 1:40]",
+            "The QUALIFY clause requires analytic function to be present at [1:40]",
         ),
         (
             "SELECT NTILE(x) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: The argument to NTILE must be a literal or query parameter [at 1:14]",
+            "The argument to NTILE must be a literal or query parameter at [1:14]",
         ),
         (
             "SELECT NTILE(0) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: The argument to NTILE must be at least 1 [at 1:14]",
+            "The argument to NTILE must be at least 1 at [1:14]",
         ),
         (
             "SELECT FIRST_VALUE(NULL) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: The argument to FIRST_VALUE must be non-NULL [at 1:20]",
+            "The argument to FIRST_VALUE must be non-NULL at [1:20]",
         ),
         (
             "SELECT LEAD(x, NULL) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: Argument 2 to LEAD must be non-NULL [at 1:16]",
+            "Argument 2 to LEAD must be non-NULL at [1:16]",
         ),
         (
             "SELECT NTH_VALUE(x, 0) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: Argument 2 to NTH_VALUE must be at least 1 [at 1:21]",
+            "Argument 2 to NTH_VALUE must be at least 1 at [1:21]",
         ),
         (
             "SELECT SUM(x) OVER (w ORDER BY x) FROM UNNEST([1]) AS x WINDOW w AS (ORDER BY x)",
-            "ERROR: If a window inherits an ORDER BY from its referenced window, it cannot have an inline ORDER BY [at 1:23]",
+            "If a window inherits an ORDER BY from its referenced window, it cannot have an inline ORDER BY at [1:23]",
         ),
     ]);
 }
@@ -272,29 +271,29 @@ fn an_aggregate_in_a_window_clause_aggregates_the_query() {
             "for `{sql}`:\n{dump}"
         );
     }
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x) OVER (PARTITION BY SUM(y)) FROM (SELECT 1 AS x, 2 AS y) GROUP BY y",
-            "ERROR: SELECT list expression references column x which is neither grouped nor aggregated [at 1:12]",
+            "SELECT list expression references column x which is neither grouped nor aggregated at [1:12]",
         ),
         (
             "SELECT SUM(x) OVER (ROWS BETWEEN COUNT(*) PRECEDING AND CURRENT ROW) FROM (SELECT 1 AS x, 2 AS y)",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:34]",
+            "Window framing expression must be a literal or parameter at [1:34]",
         ),
         (
             "SELECT 1 FROM UNNEST([1]) AS x WHERE ROW_NUMBER() OVER (ORDER BY SUM(x)) = 1",
-            "ERROR: Analytic function not allowed in WHERE clause [at 1:38]",
+            "Analytic function not allowed in WHERE clause at [1:38]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY SUM(SUM(x))) FROM (SELECT 1 AS x)",
-            "ERROR: Multi-level aggregation requires the enclosing aggregate function to have one \
-             or more GROUP BY modifiers. [at 1:30]",
+            "Multi-level aggregation requires the enclosing aggregate function to have one \
+             or more GROUP BY modifiers. at [1:30]",
         ),
         (
             "SELECT COUNT(*) FROM (SELECT 1 AS x, 2 AS y) GROUP BY y \
              QUALIFY SUM(y) OVER (ROWS BETWEEN x PRECEDING AND CURRENT ROW) = 1",
-            "ERROR: window frame expression references column x which is neither grouped nor \
-             aggregated [at 1:91]",
+            "window frame expression references column x which is neither grouped nor \
+             aggregated at [1:91]",
         ),
     ]);
 }
@@ -313,10 +312,10 @@ fn a_window_clause_ordinal_is_a_constant_key() {
         "SELECT DENSE_RANK(1, 2) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
         "SELECT ROW_NUMBER(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
     ]);
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT RANK(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
-        "ERROR: No matching signature for analytic function RANK\n  Argument types: INT64\n  \
-         Signature: RANK()\n    Signature accepts at most 0 arguments, found 1 argument [at 1:8]",
+        "No matching signature for analytic function RANK\n  Argument types: INT64\n  \
+         Signature: RANK()\n    Signature accepts at most 0 arguments, found 1 argument at [1:8]",
     )]);
 }
 
@@ -414,160 +413,160 @@ fn a_frame_boundary_is_the_value_its_cast_chain_folds_to() {
          PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
     ]);
 
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(NUMERIC '-1' AS INT64) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:45]",
+            "Window framing expression cannot evaluate to a negative value at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(-1.5 AS NUMERIC) \
              PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:63]",
+            "Window framing expression cannot evaluate to a negative value at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS BIGNUMERIC) RANGE BETWEEN \
              CAST(-1.5 AS BIGNUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:66]",
+            "Window framing expression cannot evaluate to a negative value at [1:66]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CURRENT ROW \
              AND CAST(-1.5 AS NUMERIC) FOLLOWING) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:79]",
+            "Window framing expression cannot evaluate to a negative value at [1:79]",
         ),
         (
             "SELECT SUM(x) OVER w FROM UNNEST([1]) AS x \
              WINDOW w AS (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN CAST(-1.5 AS NUMERIC) \
              PRECEDING AND CURRENT ROW)",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:99]",
+            "Window framing expression cannot evaluate to a negative value at [1:99]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(CAST(-1.0 AS STRING) AS INT64) \
              PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:45]",
+            "Window framing expression cannot evaluate to a negative value at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN \
              CAST(-0.0000000005 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:63]",
+            "Window framing expression cannot evaluate to a negative value at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN \
              CAST(+(-1.5) AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:63]",
+            "Window framing expression cannot evaluate to a negative value at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN \
              CAST('-0x10' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:63]",
+            "Window framing expression cannot evaluate to a negative value at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN \
              CAST(CAST(-1.5 AS FLOAT64) AS NUMERIC) PRECEDING AND CURRENT ROW) \
              FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot evaluate to a negative value [at 1:63]",
+            "Window framing expression cannot evaluate to a negative value at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN x PRECEDING AND CURRENT ROW) \
              FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:45]",
+            "Window framing expression must be a literal or parameter at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(x AS INT64) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:45]",
+            "Window framing expression must be a literal or parameter at [1:45]",
         ),
         (
             "SELECT MIN(x) OVER (ORDER BY CAST(x AS FLOAT64) \
              RANGE BETWEEN CAST('abc' AS FLOAT64) PRECEDING AND CURRENT ROW) \
              FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:63]",
+            "Window framing expression must be a literal or parameter at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(CAST(1e15 AS STRING) AS INT64) \
              PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:45]",
+            "Window framing expression must be a literal or parameter at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN \
              CAST(NUMERIC '9223372036854775807.5' AS INT64) PRECEDING AND CURRENT ROW) \
              FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:45]",
+            "Window framing expression must be a literal or parameter at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN \
              CAST(1e29 AS NUMERIC) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:63]",
+            "Window framing expression must be a literal or parameter at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST('abc' AS TIMESTAMP) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:45]",
+            "Window framing expression must be a literal or parameter at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST('10' AS INTERVAL) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression must be a literal or parameter [at 1:45]",
+            "Window framing expression must be a literal or parameter at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS FLOAT64) RANGE BETWEEN \
              SAFE_CAST('0x' AS FLOAT64) PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot be NULL [at 1:63]",
+            "Window framing expression cannot be NULL at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY CAST(x AS NUMERIC) RANGE BETWEEN \
              SAFE_CAST(CAST(1e30 AS FLOAT64) AS NUMERIC) PRECEDING AND CURRENT ROW) \
              FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression cannot be NULL [at 1:63]",
+            "Window framing expression cannot be NULL at [1:63]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(1.5 AS STRING) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type STRING [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type STRING at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST('2020-01-01' AS TIMESTAMP) \
              PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type TIMESTAMP [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type TIMESTAMP at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST('2020-01-01 12:34:56' AS DATETIME) \
              PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type DATETIME [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type DATETIME at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST('12:34:56' AS TIME) \
              PRECEDING AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type TIME [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type TIME at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN \
              CAST(DATETIME '2020-01-01 12:34:56' AS DATE) PRECEDING AND CURRENT ROW) \
              FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type DATE [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type DATE at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST('1-2' AS INTERVAL) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type INTERVAL [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type INTERVAL at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(1.5 AS NUMERIC) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type NUMERIC [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type NUMERIC at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN CAST(2.0 AS BIGNUMERIC) PRECEDING \
              AND CURRENT ROW) FROM UNNEST([1]) AS x",
-            "ERROR: Window framing expression for ROWS can only be of integer type, \
-             but has type BIGNUMERIC [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, \
+             but has type BIGNUMERIC at [1:45]",
         ),
     ]);
 }
@@ -628,77 +627,65 @@ fn a_non_aggregate_argument_is_a_literal_through_its_casts() {
          FROM UNNEST([1]) AS x",
     ]);
 
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT PERCENTILE_CONT(x, CAST(2 AS FLOAT64)) OVER () FROM (SELECT 1 AS x)",
-            "ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:27]",
+            "Argument 2 to PERCENTILE_CONT must be between 0 and 1 at [1:27]",
         ),
         (
             "SELECT PERCENTILE_CONT(x, CAST(2.0 AS NUMERIC)) OVER () FROM (SELECT 1 AS x)",
-            "ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:27]",
+            "Argument 2 to PERCENTILE_CONT must be between 0 and 1 at [1:27]",
         ),
         (
             "SELECT NTILE(CAST(0 AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: The argument to NTILE must be at least 1 [at 1:14]",
+            "The argument to NTILE must be at least 1 at [1:14]",
         ),
         (
             "SELECT NTILE(CAST(NUMERIC '0' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: The argument to NTILE must be at least 1 [at 1:14]",
+            "The argument to NTILE must be at least 1 at [1:14]",
         ),
         (
             "SELECT NTILE(CAST(NUMERIC '0.4' AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: The argument to NTILE must be at least 1 [at 1:14]",
+            "The argument to NTILE must be at least 1 at [1:14]",
         ),
         (
             "SELECT NTILE(CAST(x AS INT64)) OVER (ORDER BY x) FROM UNNEST([1]) AS x",
-            "ERROR: The argument to NTILE must be a literal or query parameter [at 1:14]",
+            "The argument to NTILE must be a literal or query parameter at [1:14]",
         ),
     ]);
 
     // a SAFE_CAST folds to NULL only when it fails; a failing CAST is left to evaluation
-    const NULL_ARGUMENT: &str = "ERROR: The argument to FIRST_VALUE must be non-NULL [at 1:20]";
+    const NULL_ARGUMENT: &str = "The argument to FIRST_VALUE must be non-NULL at [1:20]";
     let first_value = |argument: &str| {
         format!("SELECT FIRST_VALUE({argument}) OVER (ORDER BY x) FROM UNNEST([1]) AS x")
     };
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             first_value("SAFE_CAST('2020-01-01 00:00:00+00' AS TIMESTAMP)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             first_value("SAFE_CAST('2020-01-01 12:34:56' AS DATETIME)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        (
-            first_value("SAFE_CAST('12:34:56' AS TIME)"),
-            ACCEPTED_OUTRIGHT,
-        ),
+        (first_value("SAFE_CAST('12:34:56' AS TIME)"), ACCEPTED),
         (first_value("SAFE_CAST('abc' AS TIMESTAMP)"), NULL_ARGUMENT),
         (first_value("SAFE_CAST('abc' AS DATETIME)"), NULL_ARGUMENT),
         (first_value("SAFE_CAST('abc' AS TIME)"), NULL_ARGUMENT),
-        (first_value("CAST('abc' AS TIMESTAMP)"), ACCEPTED_OUTRIGHT),
-        (first_value("CAST('abc' AS DATETIME)"), ACCEPTED_OUTRIGHT),
-        (first_value("CAST('abc' AS TIME)"), ACCEPTED_OUTRIGHT),
-        (
-            first_value("SAFE_CAST('1-2' AS INTERVAL)"),
-            ACCEPTED_OUTRIGHT,
-        ),
+        (first_value("CAST('abc' AS TIMESTAMP)"), ACCEPTED),
+        (first_value("CAST('abc' AS DATETIME)"), ACCEPTED),
+        (first_value("CAST('abc' AS TIME)"), ACCEPTED),
+        (first_value("SAFE_CAST('1-2' AS INTERVAL)"), ACCEPTED),
         (
             first_value("SAFE_CAST('1-2 3 4:5:6.789' AS INTERVAL)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        (
-            first_value("SAFE_CAST('P1Y' AS INTERVAL)"),
-            ACCEPTED_OUTRIGHT,
-        ),
+        (first_value("SAFE_CAST('P1Y' AS INTERVAL)"), ACCEPTED),
         (
             first_value("SAFE_CAST('0:0:0.000000001' AS INTERVAL)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        (
-            first_value("SAFE_CAST('10000-0' AS INTERVAL)"),
-            ACCEPTED_OUTRIGHT,
-        ),
+        (first_value("SAFE_CAST('10000-0' AS INTERVAL)"), ACCEPTED),
         (first_value("SAFE_CAST('abc' AS INTERVAL)"), NULL_ARGUMENT),
         (first_value("SAFE_CAST('10' AS INTERVAL)"), NULL_ARGUMENT),
         (first_value("SAFE_CAST('1 2' AS INTERVAL)"), NULL_ARGUMENT),
@@ -754,42 +741,45 @@ fn is_first_does_not_assume_a_value_for_an_unbound_parameter() {
         ),
     ] {
         let options = AnalyzeOptions::default().with_query_parameters(parameters);
-        assert!(err_with(sql, &options).is_unsupported(), "for `{sql}`");
+        assert!(
+            rejected_with(&catalog(), sql, &options).is_unsupported(),
+            "for `{sql}`"
+        );
     }
 }
 
 #[test]
 fn is_first_and_is_last_take_a_literal_and_no_frame() {
     #[rustfmt::skip]
-    assert_service_replies(
+    assert_outcomes(
         &[
             (
                 "SELECT x, IS_FIRST(2) OVER (ORDER BY x) AS f FROM UNNEST([1,2,3]) AS x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            ("SELECT IS_FIRST(2) OVER () FROM UNNEST([1,2,3]) AS x", ACCEPTED_OUTRIGHT),
+            ("SELECT IS_FIRST(2) OVER () FROM UNNEST([1,2,3]) AS x", ACCEPTED),
             (
                 "SELECT IS_FIRST(2) OVER (PARTITION BY x) FROM UNNEST([1,2,3]) AS x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT IS_FIRST(NULL) OVER (ORDER BY x) FROM UNNEST([1,2,3]) AS x",
                 "The argument to the function is_first() cannot be null or negative",
             ),
-            ("SELECT IS_FIRST(0) OVER (ORDER BY x) FROM UNNEST([1,2,3]) AS x", ACCEPTED_OUTRIGHT),
+            ("SELECT IS_FIRST(0) OVER (ORDER BY x) FROM UNNEST([1,2,3]) AS x", ACCEPTED),
             (
                 "SELECT IS_FIRST(-1) OVER (ORDER BY x) FROM UNNEST([1,2,3]) AS x",
                 "The argument to the function is_first() cannot be null or negative",
             ),
             (
                 "SELECT IS_FIRST(CAST(2 AS INT64)) OVER (ORDER BY x) FROM UNNEST([1,2,3]) AS x",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT IS_FIRST(2) OVER w FROM UNNEST([1,2,3]) AS x WINDOW w AS (ORDER BY x)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            ("SELECT IS_LAST(2) OVER () FROM UNNEST([1,2,3]) AS x", ACCEPTED_OUTRIGHT),
+            ("SELECT IS_LAST(2) OVER () FROM UNNEST([1,2,3]) AS x", ACCEPTED),
             (
                 "SELECT IS_FIRST(2) FROM UNNEST([1,2,3]) AS x",
                 "Analytic function IS_FIRST cannot be called without an OVER clause \
@@ -921,7 +911,7 @@ fn analytic_distinct_is_refused_by_function_name() {
         }
     }
     assert_resolves(&accepted);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT LEAD(DISTINCT x) OVER (ORDER BY x) AS c FROM UNNEST([1,2,3]) AS x",
             "DISTINCT is not allowed for analytic function lead at [1:8]",

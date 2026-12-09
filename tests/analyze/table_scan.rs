@@ -1,6 +1,5 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
-use super::{assert_replies_against, catalog, err, resolved};
-use bigquerysql::Error;
+use super::{assert_outcomes_against, catalog, rejected, resolved};
 use bigquerysql::analyze;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
@@ -106,23 +105,16 @@ fn a_catalog_that_could_not_answer_says_so_in_its_own_words() {
         "ERROR: Deadline exceeded fetching metadata for ds.t [at 1:15]",
     );
 
-    assert_replies_against(
+    assert_outcomes_against(
         &SimpleCatalog::new(),
         &[
-            (
-                "SELECT x FROM ds.t",
-                "ERROR: Table not found: ds.t [at 1:15]",
-            ),
+            ("SELECT x FROM ds.t", "Table not found: ds.t at [1:15]"),
             (
                 "DELETE `googlesql_test.KeyValueStruct` WHERE key > 1",
-                "ERROR: Table not found: `googlesql_test.KeyValueStruct` [at 1:8]",
+                "Table not found: `googlesql_test.KeyValueStruct` at [1:8]",
             ),
-            (
-                "SELECT * FROM `a b`",
-                "ERROR: Table not found: `a b` [at 1:15]",
-            ),
+            ("SELECT * FROM `a b`", "Table not found: `a b` at [1:15]"),
         ],
-        Error::upstream_string,
     );
 }
 
@@ -149,7 +141,7 @@ fn a_missing_table_carries_the_path_the_catalog_was_asked_for() {
 
 #[test]
 fn an_unknown_name_still_reports_unrecognized_name() {
-    let err = err("SELECT nosuchname");
+    let err = rejected("SELECT nosuchname");
     assert_eq!(err.analysis_kind(), Some(AnalysisKind::NameNotFound));
     assert_eq!(
         err.upstream_string(),

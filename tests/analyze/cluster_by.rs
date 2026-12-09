@@ -4,10 +4,10 @@
 //! `Field can only appear once in clustering fields`.
 
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_messages, assert_product_restrictions,
-    assert_replies_with, assert_resolves, assert_service_replies, catalog, err, err_with,
+    ACCEPTED, assert_divergences, assert_outcomes, assert_outcomes_with,
+    assert_product_restrictions, assert_resolves, catalog, rejected, rejected_with,
 };
-use bigquerysql::{AnalyzeOptions, Error, service::session::TemporaryTableHolder};
+use bigquerysql::{AnalyzeOptions, service::session::TemporaryTableHolder};
 
 #[test]
 fn cluster_by_refuses_unclusterable_types() {
@@ -73,7 +73,7 @@ fn cluster_by_refuses_unclusterable_types() {
     ]
     .map(|ty| format!("CREATE TABLE sq_scratch.b_cl_probe (x {ty}) CLUSTER BY x"));
     assert_resolves(&clusterable);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (x ARRAY<INT64>, y FLOAT64) CLUSTER BY x, y",
             "CLUSTER BY expression may not be a floating point type at [1:78]",
@@ -93,7 +93,7 @@ fn cluster_by_refuses_unclusterable_types() {
 fn a_collated_cluster_by_column_is_refused() {
     const COLLATION: &str =
         "Fields specified for clustering cannot have collation. Invalid field: x.";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci') CLUSTER BY x",
             COLLATION,
@@ -104,7 +104,7 @@ fn a_collated_cluster_by_column_is_refused() {
         ),
         (
             "CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', y BYTES) CLUSTER BY x, y",
@@ -148,17 +148,17 @@ fn a_collated_cluster_by_column_is_refused() {
         ),
     ]);
     // The fixture leaves gt_person's primary key unanswered, so the collation rule stands down.
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         "CREATE TABLE sq_scratch.zz_clc (x STRING COLLATE 'und:ci', FOREIGN KEY (x) REFERENCES \
          sq_scratch.gt_person(name) NOT ENFORCED) CLUSTER BY x",
-        ACCEPTED_OUTRIGHT,
+        ACCEPTED,
         "Table sq_scratch.gt_person does not have Primary Key constraints",
     )]);
 }
 
 #[test]
 fn shape_rules_answer_before_the_type_rule() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e BYTES) \
              CLUSTER BY a, b, c, d, e",
@@ -224,7 +224,7 @@ fn a_cluster_by_entry_must_be_a_column() {
             SENTENCE,
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INTERVAL>) CLUSTER BY s.q",
             SENTENCE,
@@ -235,7 +235,7 @@ fn a_cluster_by_entry_must_be_a_column() {
         ),
     ]);
     #[rustfmt::skip]
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INTERVAL, s STRUCT<q INT64>) CLUSTER BY a, s.q",
             "Use of INTERVAL type as a CLUSTER BY column is not supported",
@@ -277,7 +277,7 @@ fn a_cluster_by_entry_must_be_a_column() {
          AS INT64)",
         "CREATE TABLE sq_scratch.b_cl_probe (a STRING, b INT64) CLUSTER BY CAST(a AS STRING)",
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INTERVAL, b INT64) CLUSTER BY CAST(a AS \
              INTERVAL)",
@@ -310,7 +310,7 @@ fn a_cluster_by_entry_must_be_a_column() {
             SENTENCE,
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q \
              OPTIONS(description='x', description='y')",
@@ -357,7 +357,7 @@ fn a_cluster_by_entry_must_be_a_column() {
             SENTENCE,
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE OR REPLACE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q",
             SENTENCE,
@@ -376,7 +376,7 @@ fn a_cluster_by_entry_must_be_a_column() {
             SENTENCE,
         ),
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TEMP TABLE b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY s.q",
             A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT,
@@ -459,10 +459,10 @@ fn a_temporary_table_meets_the_rules_only_in_a_script() {
     // Each statement is refused; a lone TEMP spelling is refused ahead of every rule, and a
     // script's TEMP spelling meets a rule again.
     for (columns, tail) in per_rule {
-        err(&format!("CREATE TABLE t1 {columns} {tail}"));
+        rejected(&format!("CREATE TABLE t1 {columns} {tail}"));
         let temporary = format!("CREATE TEMP TABLE t1 {columns} {tail}");
-        assert_messages(&[(&temporary, A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT)]);
-        err_with(&temporary, &in_a_script());
+        assert_outcomes(&[(&temporary, A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT)]);
+        rejected_with(&catalog(), &temporary, &in_a_script());
     }
     for (control, temporary) in [
         (
@@ -489,11 +489,11 @@ fn a_temporary_table_meets_the_rules_only_in_a_script() {
             "CREATE TEMP TABLE t1 CLUSTER BY a, a AS SELECT 1 AS a, 1 AS b",
         ),
     ] {
-        err(control);
-        assert_messages(&[(temporary, A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT)]);
-        err_with(temporary, &in_a_script());
+        rejected(control);
+        assert_outcomes(&[(temporary, A_LONE_TEMPORARY_TABLE_WANTS_A_SCRIPT)]);
+        rejected_with(&catalog(), temporary, &in_a_script());
     }
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &in_a_script(),
         &[
@@ -519,29 +519,27 @@ fn a_temporary_table_meets_the_rules_only_in_a_script() {
                 "OPTIONS on temporary tables are not supported",
             ),
         ],
-        Error::bigquery_string,
     );
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &in_a_script(),
         &[
             (
                 "CREATE TEMP TABLE t1 (a INT64, a INT64)",
-                "ERROR: Duplicate column name a in CREATE TABLE [at 1:32]",
+                "Duplicate column name a in CREATE TABLE at [1:32]",
             ),
             (
                 "CREATE TEMP TABLE t1 (a INT64, b INT64) CLUSTER BY 1",
-                "ERROR: CLUSTER BY expression must not be constant [at 1:52]",
+                "CLUSTER BY expression must not be constant at [1:52]",
             ),
             (
                 "CREATE TEMP TABLE t1 (a INT64, s STRUCT<q INT64>) CLUSTER BY s.zz",
-                "ERROR: Field name zz does not exist in STRUCT<q INT64> [at 1:64]",
+                "Field name zz does not exist in STRUCT<q INT64> at [1:64]",
             ),
         ],
-        Error::upstream_string,
     );
     // BigQuery refuses CREATE TEMP VIEW before it judges the view's options.
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TEMP VIEW sq_scratch.zz_x22_tv OPTIONS(description='x', description='y') \
              AS SELECT 1 AS a",
@@ -559,7 +557,7 @@ fn a_temporary_table_meets_the_rules_only_in_a_script() {
 fn a_materialized_views_definition_rules_precede_its_clustering_rules() {
     const REPEAT: &str = "Field can only appear once in clustering fields. Invalid field: name.";
     const SORT: &str = "Incremental materialized views do not support the Sort operation.";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE MATERIALIZED VIEW sq_scratch.zz_mvc CLUSTER BY name, name AS SELECT name, \
              COUNT(*) AS n FROM sq_scratch.gt_person GROUP BY name",
@@ -665,7 +663,7 @@ fn cluster_by_takes_at_most_four_entries() {
         "CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b, c, d AS SELECT 1 AS a, 1 AS b, 1 AS \
          c, 1 AS d",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64) \
              CLUSTER BY a, b, c, d, e OPTIONS(description='x', description='y')",
@@ -714,7 +712,7 @@ fn cluster_by_takes_at_most_four_entries() {
             "CLUSTER BY columns may only have simple types, but column e has type ARRAY<INT64>",
         ),
     ]);
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &AnalyzeOptions::default(),
         &[(
@@ -722,9 +720,8 @@ fn cluster_by_takes_at_most_four_entries() {
              1 AS c, 1 AS d, INTERVAL 1 DAY AS e",
             "Use of INTERVAL type as a CLUSTER BY column is not supported",
         )],
-        Error::bigquery_string,
     );
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, \
              s STRUCT<q INT64>) CLUSTER BY a, b, c, d, s.q",
@@ -742,7 +739,7 @@ fn cluster_by_takes_at_most_four_entries() {
         "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e INT64, FOREIGN \
          KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED) CLUSTER BY a, b, c, d, e, a",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64, c INT64, d INT64, e FLOAT64) \
              CLUSTER BY a, b, c, d, e",
@@ -980,7 +977,7 @@ fn a_repeated_cluster_by_column_is_refused() {
         "CREATE TABLE sq_scratch.b_cl_probe (a INT64, b INT64) CLUSTER BY a, b",
         "CREATE TABLE sq_scratch.b_cl_probe CLUSTER BY a, b AS SELECT 1 AS a, 1 AS b",
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a INT64, s STRUCT<q INT64>) CLUSTER BY a, a, s.q",
             "Entries in the CLUSTER BY clause must be column names",
@@ -1007,7 +1004,7 @@ fn a_repeated_cluster_by_column_is_refused() {
         "CREATE TABLE sq_scratch.b_cl_probe (a INT64 REFERENCES KeyValue(Key) NOT ENFORCED, b \
          INT64) CLUSTER BY b, b",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.b_cl_probe (a FLOAT64, b INT64) CLUSTER BY a, a",
             "CLUSTER BY expression may not be a floating point type at [1:68]",
@@ -1086,7 +1083,7 @@ fn cluster_by_rules_interleave_with_option_rules() {
             "'description' is specified more than once in table OPTIONS",
         ),
     ]);
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE TABLE sq_scratch.opt_probe_zz (x BYTES) CLUSTER BY x OPTIONS(zzz_nope = 1)",
         "Unknown option: zzz_nope at [1:69]",
     )]);

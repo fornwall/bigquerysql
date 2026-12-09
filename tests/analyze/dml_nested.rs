@@ -1,4 +1,4 @@
-use super::assert_replies_against;
+use super::assert_outcomes_against;
 use bigquerysql::{
     AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type, analyze, types::StructField,
 };
@@ -47,7 +47,7 @@ fn catalog() -> SimpleCatalog {
 
 #[track_caller]
 fn assert_replies(cases: &[(&str, &str)]) {
-    assert_replies_against(&catalog(), cases, Error::bigquery_string);
+    assert_outcomes_against(&catalog(), cases);
 }
 
 #[test]

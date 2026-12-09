@@ -1,5 +1,5 @@
 use super::{analyzed, assert_call_shapes, builtin_call, catalog, literal_values};
-use crate::{assert_replies_against, message};
+use crate::assert_outcomes_against;
 use bigquerysql::resolved::BuiltinFunction;
 use bigquerysql::{analyze, resolved as r};
 
@@ -51,7 +51,7 @@ fn named_arguments_bind_and_materialize_their_defaults() {
         literal_values(&args[2..]),
         [r::Value::String("JSON_VALUES".into())]
     );
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -60,7 +60,7 @@ fn named_arguments_bind_and_materialize_their_defaults() {
                  Argument types: STRING, STRING\n  \
                  Signature: PARSE_JSON(STRING, [wide_number_mode => STRING])\n    \
                  Positional argument at 2 is invalid because argument `wide_number_mode` can \
-                 only be referred to by name",
+                 only be referred to by name at [1:8]",
             ),
             (
                 "SELECT TO_JSON(1, false)",
@@ -68,7 +68,7 @@ fn named_arguments_bind_and_materialize_their_defaults() {
                  Argument types: INT64, BOOL\n  \
                  Signature: TO_JSON(T1, [stringify_wide_numbers => BOOL])\n    \
                  Positional argument at 2 is invalid because argument `stringify_wide_numbers` \
-                 can only be referred to by name",
+                 can only be referred to by name at [1:8]",
             ),
             (
                 "SELECT CONTAINS_SUBSTR('a', 'a', 'JSON_VALUES')",
@@ -76,7 +76,7 @@ fn named_arguments_bind_and_materialize_their_defaults() {
                  Argument types: STRING, STRING, STRING\n  \
                  Signature: CONTAINS_SUBSTR(ANY, STRING, [json_scope => STRING])\n    \
                  Positional argument at 3 is invalid because argument `json_scope` can only be \
-                 referred to by name",
+                 referred to by name at [1:8]",
             ),
             (
                 "SELECT EDIT_DISTANCE('a', 'b', 2)",
@@ -87,131 +87,146 @@ fn named_arguments_bind_and_materialize_their_defaults() {
                  be referred to by name\n  \
                  Signature: EDIT_DISTANCE(BYTES, BYTES, [max_distance => INT64])\n    \
                  Positional argument at 3 is invalid because argument `max_distance` can only \
-                 be referred to by name",
+                 be referred to by name at [1:8]",
             ),
         ],
-        message,
     );
 }
 
 #[test]
 fn googlesql_functions_bigquery_lacks_are_not_found() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
-            ("SELECT NO_SUCH_FUNC(1)", "Function not found: NO_SUCH_FUNC"),
-            ("SELECT RADIANS(360)", "Function not found: RADIANS"),
-            ("SELECT DEGREES(1.0)", "Function not found: DEGREES"),
-            ("SELECT UCASE('a')", "Function not found: UCASE"),
-            ("SELECT DOUBLE(JSON '1')", "Function not found: DOUBLE"),
+            (
+                "SELECT NO_SUCH_FUNC(1)",
+                "Function not found: NO_SUCH_FUNC at [1:8]",
+            ),
+            (
+                "SELECT RADIANS(360)",
+                "Function not found: RADIANS at [1:8]",
+            ),
+            (
+                "SELECT DEGREES(1.0)",
+                "Function not found: DEGREES at [1:8]",
+            ),
+            ("SELECT UCASE('a')", "Function not found: UCASE at [1:8]"),
+            (
+                "SELECT DOUBLE(JSON '1')",
+                "Function not found: DOUBLE at [1:8]",
+            ),
             (
                 "SELECT REGEXP_MATCH('abc', 'b')",
-                "Function not found: REGEXP_MATCH",
+                "Function not found: REGEXP_MATCH at [1:8]",
             ),
             (
                 "SELECT BIT_CAST_TO_INT64(1)",
-                "Function not found: BIT_CAST_TO_INT64",
+                "Function not found: BIT_CAST_TO_INT64 at [1:8]",
             ),
             (
                 "SELECT BIT_CAST_TO_UINT32(1)",
-                "Function not found: BIT_CAST_TO_UINT32",
+                "Function not found: BIT_CAST_TO_UINT32 at [1:8]",
             ),
-            ("SELECT NULLIFERROR(1)", "Function not found: NULLIFERROR"),
+            (
+                "SELECT NULLIFERROR(1)",
+                "Function not found: NULLIFERROR at [1:8]",
+            ),
             (
                 "SELECT ADD_MONTHS(DATE '2020-01-01', 1)",
-                "Function not found: ADD_MONTHS",
+                "Function not found: ADD_MONTHS at [1:8]",
             ),
             (
                 "SELECT NEXT_DAY(DATE '2020-01-01', 'MONDAY')",
-                "Function not found: NEXT_DAY",
+                "Function not found: NEXT_DAY at [1:8]",
             ),
             (
                 "SELECT MONTHS_BETWEEN(DATE '2020-03-01', DATE '2020-01-01')",
-                "Function not found: MONTHS_BETWEEN",
+                "Function not found: MONTHS_BETWEEN at [1:8]",
             ),
             (
                 "SELECT ZSTD_COMPRESS('a')",
-                "Function not found: ZSTD_COMPRESS",
+                "Function not found: ZSTD_COMPRESS at [1:8]",
             ),
             (
                 "SELECT ZSTD_DECOMPRESS_TO_STRING(b'x')",
-                "Function not found: ZSTD_DECOMPRESS_TO_STRING",
+                "Function not found: ZSTD_DECOMPRESS_TO_STRING at [1:8]",
             ),
             (
                 "SELECT TO_SECONDS_INTERVAL(INTERVAL 1 DAY)",
-                "Function not found: TO_SECONDS_INTERVAL",
+                "Function not found: TO_SECONDS_INTERVAL at [1:8]",
             ),
             (
                 "SELECT SPLIT_SUBSTR('a', 'b', 1)",
-                "Function not found: SPLIT_SUBSTR",
+                "Function not found: SPLIT_SUBSTR at [1:8]",
             ),
             (
                 "SELECT INT64_ARRAY(JSON '[1]')",
-                "Function not found: INT64_ARRAY",
+                "Function not found: INT64_ARRAY at [1:8]",
             ),
             (
                 "SELECT STRING_ARRAY(JSON '[\"a\"]')",
-                "Function not found: STRING_ARRAY",
+                "Function not found: STRING_ARRAY at [1:8]",
             ),
             (
                 "SELECT INT32(JSON '1')",
-                "Function not found: INT32; Did you mean int64?",
+                "Function not found: INT32; Did you mean int64? at [1:8]",
             ),
             (
                 "SELECT IFERROR(1, 2)",
-                "Function not found: IFERROR; Did you mean error?",
+                "Function not found: IFERROR; Did you mean error? at [1:8]",
             ),
             // Measured 2026-12-05.
             (
                 "SELECT LCASE('A')",
-                "Function not found: LCASE; Did you mean last?",
+                "Function not found: LCASE; Did you mean last? at [1:8]",
             ),
         ],
-        message,
     );
 }
 
 #[test]
 fn an_unknown_function_suggests_a_similar_builtin() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT SUMM(1)",
-                "Function not found: SUMM; Did you mean sum?",
+                "Function not found: SUMM; Did you mean sum? at [1:8]",
             ),
             (
                 "SELECT sUmM(1)",
-                "Function not found: sUmM; Did you mean sum?",
+                "Function not found: sUmM; Did you mean sum? at [1:8]",
             ),
             (
                 "SELECT ARRAY_LENGTHX([1])",
-                "Function not found: ARRAY_LENGTHX; Did you mean array_length?",
+                "Function not found: ARRAY_LENGTHX; Did you mean array_length? at [1:8]",
             ),
             (
                 "SELECT totally_unknown_fn(1)",
-                "Function not found: totally_unknown_fn",
+                "Function not found: totally_unknown_fn at [1:8]",
             ),
             (
                 "SELECT SUMM(1) @{k=1}",
-                "Function not found: SUMM; Did you mean sum?",
+                "Function not found: SUMM; Did you mean sum? at [1:8]",
             ),
             (
                 "SELECT SAFE.SUMM(1)",
-                "Function not found: SUMM; Did you mean SAFE.sum?",
+                "Function not found: SUMM; Did you mean SAFE.sum? at [1:8]",
             ),
             (
                 "SELECT safe.ARRAY_LENGTHX([1])",
-                "Function not found: ARRAY_LENGTHX; Did you mean safe.array_length?",
+                "Function not found: ARRAY_LENGTHX; Did you mean safe.array_length? at [1:8]",
             ),
-            ("SELECT `not fn`(1)", "Function not found: `not fn`"),
-            ("SELECT `a.b`(1)", "Function not found: `a.b`"),
+            (
+                "SELECT `not fn`(1)",
+                "Function not found: `not fn` at [1:8]",
+            ),
+            ("SELECT `a.b`(1)", "Function not found: `a.b` at [1:8]"),
             (
                 "SELECT SUMM(1) @{k=1} OVER () FROM UNNEST([1])",
-                "Function not found: SUMM; Did you mean sum?",
+                "Function not found: SUMM; Did you mean sum? at [1:8]",
             ),
         ],
-        message,
     );
     let lcase = crate::rejected_against(&catalog(), "SELECT LCASE('a') OVER () FROM UNNEST([1])");
     assert!(

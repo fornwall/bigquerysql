@@ -118,8 +118,10 @@ fn rejected(sql: &str) -> bigquerysql::Error {
 
 #[test]
 fn statement_outputs_reject_graph_types_nested_in_arrays_and_structs_in_output_order() {
-    use crate::reply::{assert_replies_against, service};
-    assert_replies_against(
+    use crate::analysis::assert_outcomes_against;
+    // BigQuery dry runs on 2026-10-21, sq_scratch.ggraph_20261021_audit, scripts/bq_oracle.py;
+    // graph name replaced with this catalog's
+    assert_outcomes_against(
         &fixture().catalog,
         &[
             (
@@ -155,8 +157,6 @@ fn statement_outputs_reject_graph_types_nested_in_arrays_and_structs_in_output_o
                 "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-21, sq_scratch.ggraph_20261021_audit, scripts/bq_oracle.py; graph name replaced with this catalog's",
-        service,
     );
 }
 

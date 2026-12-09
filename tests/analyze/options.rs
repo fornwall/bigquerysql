@@ -1,8 +1,8 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_messages, assert_product_restrictions, assert_replies_against,
-    assert_resolves, assert_service_replies, err,
+    ACCEPTED, assert_outcomes, assert_outcomes_against, assert_product_restrictions,
+    assert_resolves, rejected,
 };
-use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Span, Type};
+use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Span, Type};
 
 const SET_OPTIONS_FIRST: &str = "ALTER TABLE does not support mixing SET OPTIONS and {ADD | \
                                  DROP} {CONSTRAINT | PRIMARY KEY} actions";
@@ -162,41 +162,41 @@ fn every_options_site_validates_the_name_and_the_value_type() {
         ),
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = 'x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = NULL)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(labels = [('k','v')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS()",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a NUMERIC OPTIONS(rounding_mode = \
              'ROUND_HALF_EVEN'))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "ALTER TABLE sq_scratch.sweep SET OPTIONS(tags += [('a','b')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "ALTER TABLE sq_scratch.sweep SET OPTIONS(tags -= [('a','b')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ];
-    assert_service_replies(&cases);
+    assert_outcomes(&cases);
     let unknown = cases
         .iter()
         .filter(|(_, reply)| reply.starts_with("Unknown option:"));
     for (sql, _) in unknown {
         assert_eq!(
-            err(sql).analysis_kind(),
+            rejected(sql).analysis_kind(),
             Some(AnalysisKind::InvalidClauseArgument),
             "for `{sql}`"
         );
@@ -260,7 +260,7 @@ fn an_object_type_answers_options_declared_for_its_neighbours() {
         (
             "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv \
              SET OPTIONS(tags += [('a', 'b')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv \
@@ -278,20 +278,20 @@ fn an_object_type_answers_options_declared_for_its_neighbours() {
             "'x' is not a valid value; failed to set 'data_governance_type' in function OPTIONS",
         ),
     ];
-    assert_replies_against(&catalog, &cases, Error::bigquery_string);
+    assert_outcomes_against(&catalog, &cases);
 }
 
 #[test]
 fn parentheses_make_a_bare_option_name_an_expression() {
     // Unparenthesized, a one-name path is stored as a string.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = nosuchname)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = foo)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = (foo))",
@@ -302,7 +302,7 @@ fn parentheses_make_a_bare_option_name_an_expression() {
 
 #[test]
 fn an_option_value_refuses_aggregate_and_analytic_calls() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(COUNT(*) AS STRING))",
             "Aggregate function COUNT(*) not allowed in option at [1:61]",
@@ -408,7 +408,7 @@ fn options_bigquery_refuses_outright_are_product_restrictions() {
         "CREATE TABLE t1 (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS())",
         "ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS()",
     ]);
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE TABLE sq_scratch.opt_probe_zz (a INT64, PRIMARY KEY(a) NOT ENFORCED \
              OPTIONS(zzz_nope = 1))",
         "Unknown option: zzz_nope at [1:84]",
@@ -419,7 +419,7 @@ fn options_bigquery_refuses_outright_are_product_restrictions() {
 fn alter_table_may_not_mix_set_options_with_a_constraint_action() {
     // The sentence names the two kinds in the order the first of each is written.
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER TABLE t SET OPTIONS(description = 'x'), DROP PRIMARY KEY IF EXISTS",
             SET_OPTIONS_FIRST,
@@ -606,7 +606,7 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
         "ALTER TABLE IF EXISTS t ADD PRIMARY KEY (nonesuch) NOT ENFORCED",
         "ALTER TABLE IF EXISTS no_such_table DROP PRIMARY KEY IF EXISTS",
     ] {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(
             error.bigquery_string(),
             format!("{IF_EXISTS} at [1:1]"),
@@ -619,10 +619,10 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
             "for `{sql}`"
         );
     }
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "  ALTER TABLE IF EXISTS t DROP PRIMARY KEY",
-            &format!("{IF_EXISTS} at [1:3]"),
+            format!("{IF_EXISTS} at [1:3]").as_str(),
         ),
         (
             "ALTER TABLE IF EXISTS t ALTER CONSTRAINT IF EXISTS c SET OPTIONS(description = 'y')",
@@ -638,7 +638,7 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
 
 #[test]
 fn table_option_rules_answer_in_one_left_to_right_scan() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', \
              description='y', use_longest_match=true)",
@@ -705,7 +705,7 @@ fn table_option_rules_answer_in_one_left_to_right_scan() {
             "CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>",
         ),
     ]);
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_nope = 1, zzz_nope = 2)",
         "Unknown option: zzz_nope at [1:56]",
     )]);
@@ -755,7 +755,7 @@ fn iceberg_format_options_are_refused_by_name() {
 #[test]
 fn other_table_option_rules_outrank_the_iceberg_format_refusal() {
     // Each pair holds in both written orders.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(use_longest_match = true, \
                  file_format = 'PARQUET')",

@@ -1,54 +1,51 @@
-use super::{
-    assert_diverging_replies, assert_messages, assert_service_replies, assert_unsupported,
-    assert_upstream_replies, reply, resolved,
-};
+use super::{assert_divergences, assert_outcomes, assert_unsupported, rejected, resolved};
 
 #[test]
 fn create_model_refuses_upstreams_clause_combinations() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE MODEL m REMOTE OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))",
-            "The aliased query cannot be used with REMOTE",
+            "The aliased query cannot be used with REMOTE at [1:60]",
         ),
         (
             "CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c",
-            "The AS SELECT clause cannot be used with INPUT and OUTPUT",
+            "The AS SELECT clause cannot be used with INPUT and OUTPUT at [1:84]",
         ),
         (
             "CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL) OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))",
-            "The aliased query cannot be used with INPUT and OUTPUT",
+            "The aliased query cannot be used with INPUT and OUTPUT at [1:85]",
         ),
         (
             "CREATE MODEL m WITH CONNECTION sq_scratch.conn OPTIONS(model_type='linear_reg') AS SELECT 1 AS c",
-            "WITH CONNECTION clause can be specified only for remote models",
+            "WITH CONNECTION clause can be specified only for remote models at [1:16]",
         ),
         (
             "CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg')",
-            "The TRANSFORM clause cannot be used without AS SELECT clause",
+            "The TRANSFORM clause cannot be used without AS SELECT clause at [1:16]",
         ),
         (
             "CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))",
-            "The TRANSFORM clause cannot be used with aliased query list",
+            "The TRANSFORM clause cannot be used with aliased query list at [1:16]",
         ),
         (
             "CREATE MODEL m OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a), d AS (SELECT 2 b))",
-            "Duplicate alias d for aliased query list",
+            "Duplicate alias d for aliased query list at [1:72]",
         ),
         (
             "CREATE OR REPLACE MODEL IF NOT EXISTS m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c",
-            "CREATE MODEL cannot have both OR REPLACE and IF NOT EXISTS",
+            "CREATE MODEL cannot have both OR REPLACE and IF NOT EXISTS at [1:1]",
         ),
         (
             "CREATE PUBLIC MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c",
-            "CREATE MODEL with PUBLIC or PRIVATE modifiers is not supported",
+            "CREATE MODEL with PUBLIC or PRIVATE modifiers is not supported at [1:1]",
         ),
         (
             "CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c, 2 AS c",
-            "CREATE MODEL has columns with duplicate name c",
+            "CREATE MODEL has columns with duplicate name c at [1:52]",
         ),
         (
             "CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1",
-            "CREATE MODEL columns must be named, but column 1 has no name",
+            "CREATE MODEL columns must be named, but column 1 has no name at [1:52]",
         ),
     ]);
     assert_unsupported(&[
@@ -62,8 +59,8 @@ fn create_model_refuses_upstreams_clause_combinations() {
 
 #[test]
 fn a_model_without_training_options_is_refused_after_its_lookups() {
-    const EMPTY: &str = "ERROR: training options cannot be empty";
-    assert_upstream_replies(&[
+    const EMPTY: &str = "training options cannot be empty";
+    assert_outcomes(&[
         ("CREATE MODEL m AS SELECT 1 AS x", EMPTY),
         ("CREATE MODEL m", EMPTY),
         ("CREATE MODEL m OPTIONS()", EMPTY),
@@ -107,26 +104,26 @@ fn a_model_without_training_options_is_refused_after_its_lookups() {
             EMPTY,
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE MODEL m AS (d AS (SELECT 1 a), d AS (SELECT 2 b))",
-            "Duplicate alias d for aliased query list",
+            "Duplicate alias d for aliased query list at [1:39]",
         ),
         (
             "CREATE OR REPLACE MODEL IF NOT EXISTS m AS (d AS (SELECT 1 a), d AS (SELECT 2 b))",
-            "Duplicate alias d for aliased query list",
+            "Duplicate alias d for aliased query list at [1:64]",
         ),
         (
             "CREATE MODEL m AS SELECT * FROM NoSuchTable",
-            "Table not found: NoSuchTable",
+            "Table not found: NoSuchTable at [1:33]",
         ),
         (
             "CREATE MODEL m OPTIONS() AS (a AS (SELECT 1 AS x), b AS (SELECT * FROM NoSuchTable))",
-            "Table not found: NoSuchTable",
+            "Table not found: NoSuchTable at [1:72]",
         ),
         (
             "CREATE MODEL m REMOTE WITH CONNECTION nosuch.conn",
-            "Connection not found: nosuch.conn",
+            "Connection not found: nosuch.conn at [1:39]",
         ),
         (
             "CREATE MODEL m AS GRAPH nosuch MATCH (a) RETURN 1 AS x",
@@ -152,8 +149,9 @@ fn a_transform_with_a_call_or_a_repeated_name_is_unsupported() {
     // BigQuery refuses aggregate and analytic calls here and accepts scalar ones; no measured
     // rule tells them apart, so a scalar call gets the same refusal.
     let transform =
-        reply("CREATE MODEL m TRANSFORM (c) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c");
-    assert_diverging_replies(&[(
+        rejected("CREATE MODEL m TRANSFORM (c) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c")
+            .bigquery_string();
+    assert_divergences(&[(
         "CREATE MODEL sq_scratch.m TRANSFORM(CONCAT(a, 'x') AS t) AS SELECT 'a' AS a",
         &transform,
         "training options cannot be empty",
@@ -163,13 +161,13 @@ fn a_transform_with_a_call_or_a_repeated_name_is_unsupported() {
 #[test]
 fn a_duplicate_aliased_query_is_refused_before_any_query_resolves() {
     // googlesql-frontend answers `Unrecognized name: nosuchcol` instead.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE OR REPLACE MODEL sq_scratch.m OPTIONS(model_type='linear_reg') \
          AS (a AS (SELECT nosuchcol), a AS (SELECT 1 AS x))",
         "Duplicate alias a for aliased query list at [1:100]",
     )]);
     // BigQuery resolves the modifier away; refusing it avoids dropping a clause silently.
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         "CREATE MODEL m OPTIONS(model_type='linear_reg') AS (a AS (SELECT 1 AS x) WITH DEPTH)",
         "unsupported: an aliased query modifier on a `CREATE MODEL` query (upstream's \
          `ResolveCreateModelAliasedQueryList` resolves the query alone, and \

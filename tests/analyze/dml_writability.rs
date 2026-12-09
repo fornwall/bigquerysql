@@ -1,4 +1,4 @@
-use super::{ACCEPTED_OUTRIGHT, analyzed_against, assert_replies_against};
+use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
 use bigquerysql::{
     Column, Error, SimpleCatalog, SimpleTable, Type, resolved as r, types::StructField,
 };
@@ -47,37 +47,36 @@ fn inserted_columns(columns: &[r::ResolvedColumn]) -> Vec<&str> {
 
 #[test]
 fn a_non_writable_column_is_refused_where_it_is_written() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "INSERT INTO stamped(a, _PARTITIONTIME) VALUES(1, TIMESTAMP '2020-01-01')",
-                "ERROR: Cannot INSERT value on non-writable column: _PARTITIONTIME [at 1:24]",
+                "Cannot INSERT value on non-writable column: _PARTITIONTIME at [1:24]",
             ),
             (
                 "MERGE stamped AS t USING source AS s ON t.a = s.a \
                  WHEN NOT MATCHED THEN INSERT(a, _PARTITIONTIME) VALUES(1, TIMESTAMP '2020-01-01')",
-                "ERROR: Cannot INSERT value on non-writable column: _PARTITIONTIME [at 1:83]",
+                "Cannot INSERT value on non-writable column: _PARTITIONTIME at [1:83]",
             ),
             (
                 "UPDATE stamped SET _PARTITIONTIME = nosuch WHERE true",
-                "ERROR: Cannot UPDATE value on non-writable column: _PARTITIONTIME [at 1:20]",
+                "Cannot UPDATE value on non-writable column: _PARTITIONTIME at [1:20]",
             ),
             (
                 "INSERT INTO generated VALUES(1, 2, 3)",
-                "ERROR: Inserted row has wrong column count; Has 3, expected 2 [at 1:29]",
+                "Inserted row has wrong column count; Has 3, expected 2 at [1:29]",
             ),
             (
                 "INSERT INTO locked VALUES(1)",
-                "ERROR: No writable column in target table [at 1:1]",
+                "No writable column in target table at [1:1]",
             ),
             (
                 "MERGE locked t USING source s ON false WHEN NOT MATCHED THEN INSERT VALUES(1)",
-                "ERROR: No writable column in target table [at 1:62]",
+                "No writable column in target table at [1:62]",
             ),
-            ("INSERT INTO open(a, _OPEN) VALUES(1, 2)", ACCEPTED_OUTRIGHT),
+            ("INSERT INTO open(a, _OPEN) VALUES(1, 2)", ACCEPTED),
         ],
-        Error::upstream_string,
     );
     let error = super::rejected_against(
         &catalog(),
@@ -124,32 +123,31 @@ fn a_column_may_allow_only_an_update_to_default() {
                 .with_update_unwritable_to_default(true),
         ],
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
-            ("UPDATE t SET a = DEFAULT WHERE true", ACCEPTED_OUTRIGHT),
+            ("UPDATE t SET a = DEFAULT WHERE true", ACCEPTED),
             (
                 "MERGE t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = DEFAULT",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "UPDATE t SET a = 1 WHERE true",
-                "Cannot UPDATE value on non-writable column: a",
+                "Cannot UPDATE value on non-writable column: a at [1:14]",
             ),
             (
                 "UPDATE t SET a = NULL WHERE true",
-                "Cannot UPDATE value on non-writable column: a",
+                "Cannot UPDATE value on non-writable column: a at [1:14]",
             ),
             (
                 "INSERT t(a) VALUES(DEFAULT)",
-                "Cannot INSERT value on non-writable column: a",
+                "Cannot INSERT value on non-writable column: a at [1:10]",
             ),
             (
                 "MERGE t USING (SELECT 1 x) s ON true WHEN MATCHED THEN UPDATE SET a = 1",
-                "Cannot UPDATE value on non-writable column: a",
+                "Cannot UPDATE value on non-writable column: a at [1:67]",
             ),
         ],
-        super::message,
     );
 }
 
@@ -171,7 +169,7 @@ fn partitioned_catalog() -> SimpleCatalog {
 
 #[test]
 fn a_partitiondate_write_is_a_product_refusal() {
-    assert_replies_against(
+    assert_outcomes_against(
         &partitioned_catalog(),
         &[
             (
@@ -243,6 +241,5 @@ fn a_partitiondate_write_is_a_product_refusal() {
                 "Unsupported INSERT statement mode.",
             ),
         ],
-        Error::bigquery_string,
     );
 }

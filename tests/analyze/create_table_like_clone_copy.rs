@@ -1,8 +1,5 @@
 use super::time_travel::{BOOL, FLOAT64, INT64, NULL, NUMERIC};
-use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_messages, assert_resolves,
-    assert_service_replies, err, resolved,
-};
+use super::{ACCEPTED, assert_divergences, assert_outcomes, assert_resolves, rejected, resolved};
 use bigquerysql::AnalysisKind;
 
 const DATETIME: &str =
@@ -17,7 +14,7 @@ fn create_table_like_adapts_a_query_to_the_source_schema() {
 
 #[test]
 fn like_clone_and_copy_refuse_the_clauses_they_cannot_carry() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 LIKE t CLONE t",
             "CLONE and LIKE cannot both be used for CREATE TABLE at [1:1]",
@@ -93,7 +90,7 @@ fn like_clone_and_copy_refuse_the_clauses_they_cannot_carry() {
 
 #[test]
 fn a_clone_where_clause_reads_the_source_columns() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 CLONE t WHERE nosuchcolumn = 1",
             "Unrecognized name: nosuchcolumn at [1:33]",
@@ -104,7 +101,7 @@ fn a_clone_where_clause_reads_the_source_columns() {
         ),
     ]);
     assert_eq!(
-        err("CREATE TABLE d.t2 CLONE t WHERE nosuchcolumn = 1").analysis_kind(),
+        rejected("CREATE TABLE d.t2 CLONE t WHERE nosuchcolumn = 1").analysis_kind(),
         Some(AnalysisKind::NameNotFound)
     );
 }
@@ -126,7 +123,7 @@ fn a_partition_option_reads_the_partitioning_a_source_passes_on() {
     const STATEMENT_SENTENCE: &str = "require_partition_filter value in table OPTIONS is only \
         supported for a CREATE TABLE statement with a PARTITION BY clause";
     // CLONE and COPY pass the analyzer and are refused at table creation, naming the source.
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 LIKE t OPTIONS(require_partition_filter=true)",
             STATEMENT_SENTENCE,
@@ -146,34 +143,34 @@ fn a_partition_option_reads_the_partitioning_a_source_passes_on() {
 #[test]
 fn a_snapshot_resolves_in_an_empty_scope() {
     // The source table's columns are not in scope; the engine judges the value.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF x",
             "Unrecognized name: x at [1:49]",
         ),
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE d.t2 COPY t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF \
              TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF '2026-01-01'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn a_snapshot_must_be_constant_and_the_refusal_names_the_source() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())",
             CONSTANT,
@@ -208,7 +205,7 @@ fn a_snapshot_must_be_constant_and_the_refusal_names_the_source() {
 #[test]
 fn a_snapshot_constness_refusal_outranks_other_rules() {
     // Only a rejection raised inside the snapshot expression outranks it.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 CLONE nosuch FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())",
             "Expected constant expression but found unsupported statement or clause; failed \
@@ -262,7 +259,7 @@ fn a_snapshot_type_lacking_a_timestamp_cast_is_unpositioned() {
         valid TIMESTAMP value: Unsupported cast from TIME to TIMESTAMP";
     const STRING: &str =
         "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:49]";
-    assert_service_replies(&[
+    assert_outcomes(&[
         ("CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF 1", INT64),
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)",
@@ -359,7 +356,7 @@ fn a_snapshot_type_lacking_a_timestamp_cast_is_unpositioned() {
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF \
                  IF(TRUE, CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP())",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -367,7 +364,7 @@ fn a_snapshot_type_lacking_a_timestamp_cast_is_unpositioned() {
 #[test]
 fn a_snapshots_missing_cast_outranks_other_rules() {
     // Only the constness refusal and a rejection inside the snapshot expression outrank it.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 CLONE nosuch FOR SYSTEM_TIME AS OF IF(TRUE, 1.5, 2.5)",
             "'FOR SYSTEM_TIME AS OF' expression for table 'nosuch' cannot be evaluated to a \
@@ -412,7 +409,7 @@ fn a_snapshot_with_a_cast_to_timestamp_must_be_a_string_literal() {
     // value first, answers an out-of-window value with its time-travel range sentence.
     const DATE: &str =
         "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:49]";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF DATE '2026-09-16'",
             DATE,
@@ -451,7 +448,7 @@ fn a_snapshot_with_a_cast_to_timestamp_must_be_a_string_literal() {
         ),
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF '2026-09-16'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -459,7 +456,7 @@ fn a_snapshot_with_a_cast_to_timestamp_must_be_a_string_literal() {
 #[test]
 fn a_null_snapshot_is_refused_before_other_rules() {
     // The NULL sentence outranks the cast rule and the TIMESTAMP acceptance.
-    assert_service_replies(&[
+    assert_outcomes(&[
         ("CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF NULL", NULL),
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)",
@@ -484,7 +481,7 @@ fn a_null_snapshot_is_refused_before_other_rules() {
 fn a_snapshots_positioned_type_rule_answers_last() {
     // Unlike the cast and NULL rules, the type rule is read at the source scan: it outranks only
     // the partition WHERE.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE d.t2 CLONE nosuch FOR SYSTEM_TIME AS OF CURRENT_DATETIME()",
             "Table not found: nosuch at [1:25]",
@@ -530,7 +527,7 @@ fn a_snapshot_left_unevaluated_answers_the_next_rule() {
     // catalog's `read_table_snapshot`, which the fixture catalog does not answer. BigQuery's
     // evaluation failures also carry the `; failed to evaluate 'FOR SYSTEM_TIME AS OF'
     // expression for table ...` tail.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF 1/0",
             FLOAT64,
@@ -559,7 +556,7 @@ fn a_snapshot_left_unevaluated_answers_the_next_rule() {
         ),
         (
             "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF CAST('x' AS TIMESTAMP)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Invalid timestamp: 'x'",
         ),
     ]);

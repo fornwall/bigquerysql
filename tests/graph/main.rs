@@ -1,8 +1,8 @@
 #[path = "../support/well_formed.rs"]
 mod well_formed;
 
-#[path = "../support/reply.rs"]
-mod reply;
+#[path = "../support/analysis.rs"]
+mod analysis;
 
 mod support;
 use support::catalog;

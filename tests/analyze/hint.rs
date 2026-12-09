@@ -1,10 +1,10 @@
-use super::{ACCEPTED_OUTRIGHT, assert_service_replies, assert_upstream_replies, resolved};
+use super::{ACCEPTED, assert_outcomes, resolved};
 
 // BigQuery refuses the hints its query plan keeps unpositioned, naming exactly one: the shorthand
 // `@5` by its long form, a qualified name without its qualifier, a quoted one without backquotes.
 #[test]
 fn a_hint_the_query_plan_keeps_is_refused_by_name() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT @{made_up_hint=5} 1",
             "Unexpected identifier \"made_up_hint\"",
@@ -67,7 +67,7 @@ fn a_hint_the_query_plan_keeps_is_refused_by_name() {
 // outranks its expressions, and a join's left outranks its right whatever their depths.
 #[test]
 fn the_named_hint_is_the_first_branchs_deepest() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 AS z FROM t @{shallow=1} a JOIN (SELECT @{deep=2} * FROM t) b ON a.x = b.x",
             "Unexpected identifier \"shallow\"",
@@ -124,30 +124,21 @@ fn the_named_hint_is_the_first_branchs_deepest() {
 // BigQuery never looks inside a hint's value for another hint.
 #[test]
 fn a_hint_nested_in_a_hint_value_is_invisible() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT LENGTH(label) @{h=(SELECT @{g=1} 1)} FROM t",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        (
-            "SELECT COUNT(*) @{h=(SELECT @{g=1} 1)} FROM t",
-            ACCEPTED_OUTRIGHT,
-        ),
-        (
-            "SELECT EXISTS @{h=(SELECT @{g=1} 1)} (SELECT 1)",
-            ACCEPTED_OUTRIGHT,
-        ),
-        (
-            "SELECT 1 IN @{h=(SELECT @{g=1} 1)} (SELECT 1)",
-            ACCEPTED_OUTRIGHT,
-        ),
+        ("SELECT COUNT(*) @{h=(SELECT @{g=1} 1)} FROM t", ACCEPTED),
+        ("SELECT EXISTS @{h=(SELECT @{g=1} 1)} (SELECT 1)", ACCEPTED),
+        ("SELECT 1 IN @{h=(SELECT @{g=1} 1)} (SELECT 1)", ACCEPTED),
         (
             "SELECT SUM(x) OVER (ORDER @{h=(SELECT @{g=1} 1)} BY label) FROM t",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "WITH w AS (SELECT 1 AS x) SELECT * FROM w @{h=(SELECT @{g=1} 1)}",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT @{h=(SELECT @{g=1} 1)} 1",
@@ -172,7 +163,7 @@ fn a_hint_nested_in_a_hint_value_is_invisible() {
 // TABLE AS SELECT, CREATE MODEL, ASSERT and EXPORT DATA it draws `Unexpected identifier`.
 #[test]
 fn a_statement_hint_on_a_ddl_job_is_unsupported() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "@{a=1} CREATE TABLE tt (x INT64)",
             "Hints (@{...}) are unsupported.",
@@ -212,7 +203,7 @@ fn a_statement_hint_on_a_ddl_job_is_unsupported() {
 // The query-plan hint refusal is the last rule BigQuery reaches; the DDL-job one is the first.
 #[test]
 fn the_query_plan_hint_refusal_answers_last_and_the_ddl_one_first() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT @{a=1} 1 AS x FROM (SELECT 1 AS y) TABLESAMPLE BERNOULLI (10 PERCENT)",
             "Unsupported sampling method BERNOULLI for TABLESAMPLE.",
@@ -243,48 +234,42 @@ fn the_query_plan_hint_refusal_answers_last_and_the_ddl_one_first() {
 // DML is accepted without measurement: BigQuery's free tier cannot dry-run it.
 #[test]
 fn a_hint_where_the_plan_keeps_none_is_accepted() {
-    assert_service_replies(&[
-        ("SELECT LENGTH(label) @{a=1} FROM t", ACCEPTED_OUTRIGHT),
-        ("SELECT COUNT(*) @{a=1} FROM t", ACCEPTED_OUTRIGHT),
-        ("SELECT SUM(x) @{a=1} OVER () FROM t", ACCEPTED_OUTRIGHT),
+    assert_outcomes(&[
+        ("SELECT LENGTH(label) @{a=1} FROM t", ACCEPTED),
+        ("SELECT COUNT(*) @{a=1} FROM t", ACCEPTED),
+        ("SELECT SUM(x) @{a=1} OVER () FROM t", ACCEPTED),
         (
             "SELECT SUM(x) OVER (ORDER @{a=1} BY label) FROM t",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        ("SELECT EXISTS @{a=1} (SELECT 1)", ACCEPTED_OUTRIGHT),
-        ("SELECT 1 IN @{a=1} (SELECT 1)", ACCEPTED_OUTRIGHT),
-        (
-            "WITH w AS (SELECT 1 AS x) SELECT * FROM w @{a=1}",
-            ACCEPTED_OUTRIGHT,
-        ),
+        ("SELECT EXISTS @{a=1} (SELECT 1)", ACCEPTED),
+        ("SELECT 1 IN @{a=1} (SELECT 1)", ACCEPTED),
+        ("WITH w AS (SELECT 1 AS x) SELECT * FROM w @{a=1}", ACCEPTED),
         (
             "WITH RECURSIVE w AS (SELECT 1 AS x UNION @{a=1} ALL SELECT x+1 FROM w WHERE x<3) \
              SELECT * FROM w",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        ("CREATE VIEW v AS SELECT @{a=1} 1 AS x", ACCEPTED_OUTRIGHT),
-        (
-            "CREATE FUNCTION f() AS ((SELECT @{a=1} 1))",
-            ACCEPTED_OUTRIGHT,
-        ),
-        ("@{a=1} DELETE FROM KeyValue WHERE true", ACCEPTED_OUTRIGHT),
+        ("CREATE VIEW v AS SELECT @{a=1} 1 AS x", ACCEPTED),
+        ("CREATE FUNCTION f() AS ((SELECT @{a=1} 1))", ACCEPTED),
+        ("@{a=1} DELETE FROM KeyValue WHERE true", ACCEPTED),
     ]);
 }
 
 #[test]
 fn a_hint_value_resolves_with_nothing_in_scope() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT LENGTH(label) @{h=(nosuchname)} FROM t",
-            "ERROR: Unrecognized name: nosuchname [at 1:27]",
+            "Unrecognized name: nosuchname at [1:27]",
         ),
         (
             "SELECT LENGTH(label) @{h=a.b} FROM t",
-            "ERROR: Unrecognized name: a [at 1:26]",
+            "Unrecognized name: a at [1:26]",
         ),
         (
             "SELECT LENGTH(label) @{h=@bad_param} FROM t",
-            "ERROR: Query parameter 'bad_param' not found [at 1:26]",
+            "Query parameter 'bad_param' not found at [1:26]",
         ),
     ]);
 }

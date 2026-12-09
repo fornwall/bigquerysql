@@ -1,7 +1,6 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed_against, assert_replies_against, assert_replies_with,
-    rejected_against,
+    ACCEPTED, analyzed_against, assert_outcomes_against, assert_outcomes_with, rejected_against,
 };
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, Type,
@@ -85,7 +84,7 @@ impl CatalogAnswers for RefusingView {
 
 #[test]
 fn a_read_views_refusal_follows_name_resolution_and_precedes_product_rules() {
-    assert_replies_against(
+    assert_outcomes_against(
         &StubCatalog(RefusingView::default()),
         &[
             ("SELECT a FROM v", BODY_REFUSAL),
@@ -100,7 +99,6 @@ fn a_read_views_refusal_follows_name_resolution_and_precedes_product_rules() {
                 "Unrecognized name: missing at [1:8]",
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -120,11 +118,10 @@ fn statements_that_store_or_read_no_view_never_read_its_body() {
 #[test]
 fn a_stored_body_analyzed_as_read_answers_what_its_creation_deferred() {
     let as_read = AnalyzeOptions::default().with_stored_bodies(StoredBodies::AsRead);
-    assert_replies_with(
+    assert_outcomes_with(
         &StubCatalog(RefusingView::default()),
         &as_read,
         &[("CREATE VIEW w AS SELECT a FROM v", BODY_REFUSAL)],
-        Error::bigquery_string,
     );
     let mut created = Vec::new();
     let mut read = Vec::new();
@@ -141,17 +138,12 @@ fn a_stored_body_analyzed_as_read_answers_what_its_creation_deferred() {
         ),
     ] {
         for stored in ["CREATE VIEW w AS", "CREATE TABLE FUNCTION f() AS"] {
-            created.push((format!("{stored} {body}"), ACCEPTED_OUTRIGHT));
+            created.push((format!("{stored} {body}"), ACCEPTED));
             read.push((format!("{stored} {body}"), refusal));
         }
     }
-    assert_replies_against(&SimpleCatalog::new(), &created, Error::bigquery_string);
-    assert_replies_with(
-        &SimpleCatalog::new(),
-        &as_read,
-        &read,
-        Error::bigquery_string,
-    );
+    assert_outcomes_against(&SimpleCatalog::new(), &created);
+    assert_outcomes_with(&SimpleCatalog::new(), &as_read, &read);
 }
 
 // BigQuery refuses a view as a history TABLE argument, at the view's creation too, and

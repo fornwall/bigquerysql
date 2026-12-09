@@ -88,9 +88,7 @@ mod vector_search_metadata;
 mod with_clause;
 mod with_expression;
 
-use bigquerysql::{
-    Analysis, AnalysisKind, AnalyzeOptions, Catalog, Error, analyze_with, parse, resolved as r,
-};
+use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, Error, analyze_with, parse};
 
 #[path = "../support/analyze_fixture.rs"]
 mod analyze_fixture;
@@ -98,23 +96,24 @@ pub(crate) use analyze_fixture::catalog;
 
 #[path = "../support/well_formed.rs"]
 mod well_formed;
-pub(crate) use well_formed::{analyzed_against, assert_well_formed};
+
+#[path = "../support/analysis.rs"]
+mod analysis;
+pub(crate) use analysis::{
+    ACCEPTED, analyzed, analyzed_against, assert_outcomes, assert_outcomes_against,
+    assert_outcomes_with, assert_well_formed, rejected, rejected_against, rejected_with,
+};
 
 #[path = "../support/udf_stub.rs"]
 pub(crate) mod udf_stub;
 
-/// The reply table rows expect of a statement that resolves.
-const ACCEPTED_OUTRIGHT: &str = "accepted outright";
-
-/// Resolves `sql` against the fixture catalog into a well-formed tree.
-fn analyzed(sql: &str) -> r::Statement {
-    analyzed_against(&catalog(), sql)
-}
-
+/// The debug string of the tree `sql` resolves to against the fixture catalog.
+#[track_caller]
 fn resolved(sql: &str) -> String {
     analyzed(sql).debug_string()
 }
 
+#[track_caller]
 fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
     let stmt = analyze_with(sql, &catalog(), options)
         .expect("should analyze")
@@ -127,39 +126,6 @@ fn resolved_with(sql: &str, options: &AnalyzeOptions) -> String {
 fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
     let parsed = parse(sql)?;
     bigquerysql::service::analyze_request(&parsed, sql, catalog, &AnalyzeOptions::default())
-}
-
-#[track_caller]
-fn rejected_with(catalog: &dyn Catalog, sql: &str, options: &AnalyzeOptions) -> Error {
-    analyze_with(sql, catalog, options)
-        .err()
-        .unwrap_or_else(|| panic!("`{sql}` should be rejected"))
-}
-
-#[track_caller]
-fn rejected_against(catalog: &dyn Catalog, sql: &str) -> Error {
-    rejected_with(catalog, sql, &AnalyzeOptions::default())
-}
-
-#[track_caller]
-fn err(sql: &str) -> Error {
-    rejected_against(&catalog(), sql)
-}
-
-#[track_caller]
-fn err_with(sql: &str, options: &AnalyzeOptions) -> Error {
-    rejected_with(&catalog(), sql, options)
-}
-
-/// The BigQuery-style rendering of the rejection of `sql`.
-#[track_caller]
-fn reply(sql: &str) -> String {
-    err(sql).bigquery_string()
-}
-
-/// Renders a rejection as its bare message, for the `render` of a reply table.
-fn message(error: &Error) -> String {
-    error.message().to_string()
 }
 
 #[track_caller]
@@ -177,74 +143,26 @@ fn assert_resolves<S: AsRef<str>>(sqls: &[S]) {
     }
 }
 
-/// Pins replies recorded from BigQuery: `ACCEPTED_OUTRIGHT`, or the BigQuery-style
-/// rendering of the rejection.
+/// Pins known divergences from BigQuery as `(sql, this crate's outcome, BigQuery's outcome)`,
+/// both written as [`assert_outcomes`] expects them.
 #[track_caller]
-fn assert_service_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
-    assert_replies_against(&catalog(), cases, Error::bigquery_string);
-}
-
-/// Pins `ACCEPTED_OUTRIGHT`, or the rejection in GoogleSQL's `ERROR: ...` rendering.
-#[track_caller]
-fn assert_upstream_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
-    assert_replies_against(&catalog(), cases, Error::upstream_string);
-}
-
-/// Pins `ACCEPTED_OUTRIGHT`, or the bare rejection message.
-#[track_caller]
-fn assert_messages<S: AsRef<str>>(cases: &[(S, &str)]) {
-    assert_replies_against(&catalog(), cases, message);
-}
-
-#[track_caller]
-fn assert_replies_against<S: AsRef<str>>(
-    catalog: &dyn Catalog,
-    cases: &[(S, &str)],
-    render: fn(&Error) -> String,
-) {
-    assert_replies_with(catalog, &AnalyzeOptions::default(), cases, render);
-}
-
-/// Pins each `(sql, reply)` row: `ACCEPTED_OUTRIGHT` when `sql` resolves to a well-formed
-/// tree, else the `render`ed rejection.
-#[track_caller]
-fn assert_replies_with<S: AsRef<str>>(
-    catalog: &dyn Catalog,
-    options: &AnalyzeOptions,
-    cases: &[(S, &str)],
-    render: fn(&Error) -> String,
-) {
-    for (sql, reply) in cases {
-        let sql = sql.as_ref();
-        let got = match analyze_with(sql, catalog, options) {
-            Ok(analysis) => {
-                assert_well_formed(sql, analysis.statement());
-                ACCEPTED_OUTRIGHT.to_string()
-            }
-            Err(error) => render(&error),
-        };
-        assert_eq!(got, *reply, "for `{sql}`");
-    }
-}
-
-/// Pins known divergences from BigQuery as `(sql, this analyzer's reply, BigQuery's reply)`,
-/// both in the BigQuery-style rendering.
-#[track_caller]
-fn assert_diverging_replies(cases: &[(&str, &str, &str)]) {
-    for (sql, ours, service) in cases {
+fn assert_divergences(cases: &[(&str, &str, &str)]) {
+    for (sql, ours, bigquery) in cases {
         assert_ne!(
-            ours, service,
-            "`{sql}` no longer diverges: pin it with `assert_service_replies`"
+            ours, bigquery,
+            "`{sql}` no longer diverges: pin it with `assert_outcomes`"
         );
-        assert_service_replies(&[(sql, ours)]);
+        assert_outcomes(&[(sql, ours)]);
     }
 }
 
+/// Checks each `(sql, message)` row is rejected without a position by a BigQuery product
+/// restriction.
 #[track_caller]
 fn assert_product_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
     for (sql, message) in cases {
         let sql = sql.as_ref();
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(error.message(), message.as_ref(), "for `{sql}`");
         assert_eq!(
             error.analysis_kind(),
@@ -258,7 +176,7 @@ fn assert_product_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
 #[track_caller]
 fn assert_unsupported(sqls: &[&str]) {
     for sql in sqls {
-        let error = err(sql);
+        let error = rejected(sql);
         assert!(error.is_unsupported(), "`{sql}`: {error:?}");
     }
 }
@@ -266,7 +184,7 @@ fn assert_unsupported(sqls: &[&str]) {
 #[track_caller]
 fn assert_analysis_error(sqls: &[&str]) {
     for sql in sqls {
-        let error = err(sql);
+        let error = rejected(sql);
         assert!(
             matches!(error, Error::Analysis { .. }),
             "`{sql}`: {error:?}"

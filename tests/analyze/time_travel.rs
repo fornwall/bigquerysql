@@ -1,11 +1,10 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_diverging_replies, assert_replies_against,
-    assert_replies_with, assert_service_replies, assert_unsupported, catalog,
+    ACCEPTED, analyzed, assert_divergences, assert_outcomes, assert_outcomes_against,
+    assert_outcomes_with, assert_unsupported, catalog,
 };
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
-    AnalyzeOptions, Column, Error, NamedParameters, QueryParameters, SimpleTable, Type,
-    resolved as r,
+    AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleTable, Type, resolved as r,
 };
 
 pub(super) const INT64: &str = "'FOR SYSTEM_TIME AS OF' expression for table 't' cannot be \
@@ -32,7 +31,7 @@ fn snapshot_scope_follows_ctes_arrays_and_table_arguments() {
             vec![Column::new("x", Type::Int64)],
         ))
         .with_table(SimpleTable::new("tab", vec![Column::new("x", Type::Int64)]));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
@@ -76,7 +75,6 @@ fn snapshot_scope_follows_ctes_arrays_and_table_arguments() {
                 "Query parameter 'Missing' not found at [1:121]",
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -111,7 +109,7 @@ fn snapshots_require_declared_timestamp_parameters() {
         AnalyzeOptions::default().with_query_parameters(QueryParameters::named([("snapshot", ty)]))
     };
     for (ty, reply) in [
-        (Type::Timestamp, ACCEPTED_OUTRIGHT),
+        (Type::Timestamp, ACCEPTED),
         (
             Type::String,
             "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
@@ -123,17 +121,12 @@ fn snapshots_require_declared_timestamp_parameters() {
         ),
         (Type::Int64, INT64),
     ] {
-        assert_replies_with(
-            &catalog(),
-            &declared(ty),
-            &[(sql, reply)],
-            Error::bigquery_string,
-        );
+        assert_outcomes_with(&catalog(), &declared(ty), &[(sql, reply)]);
     }
 
     let undeclared = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::UndeclaredNamed(NamedParameters::default()));
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &undeclared,
         &[
@@ -143,25 +136,22 @@ fn snapshots_require_declared_timestamp_parameters() {
                 "Query parameter 'Missing' not found at [1:39]",
             ),
         ],
-        Error::bigquery_string,
     );
 
     let positional = "SELECT x FROM t FOR SYSTEM_TIME AS OF ?";
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &AnalyzeOptions::default().with_query_parameters(QueryParameters::UndeclaredPositional),
         &[(
             positional,
             "Positional parameters are not supported at [1:39]",
         )],
-        Error::bigquery_string,
     );
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &AnalyzeOptions::default()
             .with_query_parameters(QueryParameters::Positional(vec![Type::Timestamp])),
-        &[(positional, ACCEPTED_OUTRIGHT)],
-        Error::bigquery_string,
+        &[(positional, ACCEPTED)],
     );
 }
 
@@ -169,7 +159,7 @@ fn snapshots_require_declared_timestamp_parameters() {
 // catalog reads no snapshots, so these answer the rule BigQuery would reach next.
 #[test]
 fn without_snapshot_reads_the_next_rule_answers() {
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT('bad','date')",
             "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING at [1:39]",
@@ -203,13 +193,13 @@ fn without_snapshot_reads_the_next_rule_answers() {
         ),
         (
             "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST('x' AS TIMESTAMP)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Invalid timestamp: 'x'",
         ),
     ]);
     // Within the table's time-travel window these values evaluate, so the rule after evaluation
     // is BigQuery's own answer.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT missing FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()",
             "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE at [1:45]",
@@ -224,7 +214,7 @@ fn without_snapshot_reads_the_next_rule_answers() {
 // The NULL rule outranks both the cast rule and the acceptance a TIMESTAMP would reach.
 #[test]
 fn a_null_snapshot_is_refused_with_the_null_sentence() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         ("SELECT x FROM t FOR SYSTEM_TIME AS OF NULL", NULL),
         (
             "SELECT x FROM t FOR SYSTEM_TIME AS OF CAST(NULL AS INT64)",
@@ -245,7 +235,7 @@ fn a_null_snapshot_is_refused_with_the_null_sentence() {
 // non-literal INT64, FLOAT64, NUMERIC or BOOL takes the cast branch a literal takes.
 #[test]
 fn a_snapshot_reads_the_missing_cast_before_literalness() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         ("SELECT * FROM t FOR SYSTEM_TIME AS OF 1", INT64),
         (
             "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, 1, 2)",
@@ -276,19 +266,19 @@ fn a_snapshot_reads_the_missing_cast_before_literalness() {
         ),
         (
             "SELECT * FROM t FOR SYSTEM_TIME AS OF '2026-09-16'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM t FOR SYSTEM_TIME AS OF \
                  IF(TRUE, CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP())",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn snapshot_evaluation_refuses_disallowed_calls_in_any_branch() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM t FOR SYSTEM_TIME AS OF RAND()",
             "Found unsupported function call 'RAND'; failed to evaluate 'FOR SYSTEM_TIME AS OF' expression for table 't'",
@@ -337,7 +327,7 @@ fn an_unmeasured_snapshot_call_is_unsupported() {
         "CREATE TABLE d.t2 CLONE t FOR SYSTEM_TIME AS OF TIMESTAMP_SECONDS(ABS(1))",
         "UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF TIMESTAMP_SECONDS(ABS(1))",
     ]);
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT * FROM t FOR SYSTEM_TIME AS OF IF(TRUE, TIMESTAMP_SECONDS(ABS(1)), \
          TIMESTAMP_SECONDS(CAST(RAND() AS INT64)))",
         "Found unsupported function call 'RAND'; failed to evaluate 'FOR SYSTEM_TIME AS OF' \
@@ -347,7 +337,7 @@ fn an_unmeasured_snapshot_call_is_unsupported() {
 
 #[test]
 fn snapshots_hide_routine_arguments_but_see_constants() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE FUNCTION sq_scratch.tt_arg(ts TIMESTAMP) AS SELECT * FROM sq_scratch.lcc_plain FOR SYSTEM_TIME AS OF ts",
             "Unrecognized name: ts at [1:115]",
@@ -378,19 +368,15 @@ fn snapshots_hide_routine_arguments_but_see_constants() {
         Type::Timestamp,
         r::Value::Timestamp(1_789_430_400_000_000_000_000),
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
-        &[(
-            "SELECT * FROM t FOR SYSTEM_TIME AS OF ts",
-            ACCEPTED_OUTRIGHT,
-        )],
-        Error::bigquery_string,
+        &[("SELECT * FROM t FOR SYSTEM_TIME AS OF ts", ACCEPTED)],
     );
 }
 
 #[test]
 fn a_snapshot_resolves_first_and_in_an_empty_scope() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM nosuch FOR SYSTEM_TIME AS OF missing",
             "Unrecognized name: missing at [1:44]",
@@ -416,7 +402,7 @@ fn a_snapshot_resolves_first_and_in_an_empty_scope() {
 
 #[test]
 fn a_non_catalog_operand_refuses_a_snapshot_first() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "WITH t AS (SELECT 1 x) SELECT * FROM t FOR SYSTEM_TIME AS OF missing",
             "FOR SYSTEM_TIME AS OF cannot be used with tables defined in WITH clause at [1:40]",
@@ -510,7 +496,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
     // The catalog's refusal is unpositioned and outranks every rule after it.
     let refused = "the value the catalog refused";
     let refusing = SnapshotReadingCatalog::answering(Err(CatalogError::Failed(refused.into())));
-    assert_replies_against(
+    assert_outcomes_against(
         &refusing,
         &[
             (
@@ -527,7 +513,6 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
                 refused,
             ),
         ],
-        Error::bigquery_string,
     );
     // The catalog is handed the cast to TIMESTAMP exactly when one exists.
     assert_eq!(
@@ -543,7 +528,7 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
     // A catalog that evaluated the snapshot owns the NULL rule, leaving the missing cast and the
     // type rule.
     let evaluated = SnapshotReadingCatalog::answering(Ok(SnapshotEvaluation::Evaluated));
-    assert_replies_against(
+    assert_outcomes_against(
         &evaluated,
         &[
             (
@@ -554,16 +539,15 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
             ("SELECT * FROM t FOR SYSTEM_TIME AS OF 1/0", FLOAT64),
             (
                 "SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
-        Error::bigquery_string,
     );
 
     // A catalog that finds no table leaves the lookup to the scan, after the missing cast and the
     // type rule.
     let missing = SnapshotReadingCatalog::answering(Err(CatalogError::NotFound));
-    assert_replies_against(
+    assert_outcomes_against(
         &missing,
         &[
             (
@@ -580,6 +564,5 @@ fn a_catalog_reads_a_snapshot_before_the_type_rules() {
                  TIMESTAMP value: Unsupported cast from INT64 to TIMESTAMP",
             ),
         ],
-        Error::bigquery_string,
     );
 }

@@ -1,4 +1,4 @@
-use super::{assert_analysis_error, assert_messages, assert_resolves, catalog, resolved};
+use super::{assert_analysis_error, assert_outcomes, assert_resolves, catalog, resolved};
 use bigquerysql::{Error, analyze};
 
 const OUT_OF_STACK: &str =
@@ -19,7 +19,7 @@ fn a_deeply_nested_expression_is_an_analysis_error() {
         .into_iter()
         .map(|n| (format!("SELECT 1{}", "+1".repeat(n)), OUT_OF_STACK))
         .collect();
-    assert_messages(&cases);
+    assert_outcomes(&cases);
     assert_analysis_error(
         &cases
             .iter()
@@ -48,7 +48,7 @@ fn a_deep_field_access_path_is_an_analysis_error() {
             cases.push((sql, OUT_OF_STACK));
         }
     }
-    assert_messages(&cases);
+    assert_outcomes(&cases);
     assert_analysis_error(
         &cases
             .iter()

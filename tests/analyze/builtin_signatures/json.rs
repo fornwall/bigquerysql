@@ -1,5 +1,5 @@
 use super::{assert_call_shapes, catalog};
-use crate::{ACCEPTED_OUTRIGHT, assert_replies_against, message};
+use crate::{ACCEPTED, assert_outcomes_against};
 
 #[test]
 fn json_extract_string_array_has_string_and_json_rows() {
@@ -25,7 +25,7 @@ fn json_extract_string_array_has_string_and_json_rows() {
             "json_extract_string_array(STRING) -> ARRAY<STRING>",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -35,7 +35,7 @@ fn json_extract_string_array_has_string_and_json_rows() {
                  Signature: JSON_EXTRACT_STRING_ARRAY(STRING, [STRING])\n    \
                  Argument 1: Unable to coerce type INT64 to expected type STRING\n  \
                  Signature: JSON_EXTRACT_STRING_ARRAY(JSON, [STRING])\n    \
-                 Argument 1: Unable to coerce type INT64 to expected type JSON",
+                 Argument 1: Unable to coerce type INT64 to expected type JSON at [1:8]",
             ),
             (
                 "SELECT JSON_EXTRACT_STRING_ARRAY('[\"a\"]', '$', '$')",
@@ -44,62 +44,49 @@ fn json_extract_string_array_has_string_and_json_rows() {
                  Signature: JSON_EXTRACT_STRING_ARRAY(STRING, [STRING])\n    \
                  Signature accepts at most 2 arguments, found 3 arguments\n  \
                  Signature: JSON_EXTRACT_STRING_ARRAY(JSON, [STRING])\n    \
-                 Signature accepts at most 2 arguments, found 3 arguments",
+                 Signature accepts at most 2 arguments, found 3 arguments at [1:8]",
             ),
             (
                 "SELECT JSON_EXTRACT_STRING_ARRAY(COLLATE('[\"a\"]', 'und:ci'))",
                 "Collation is not allowed on argument 1 (\"und:ci\"). \
-                 Use COLLATE(arg, '') to remove collation",
+                 Use COLLATE(arg, '') to remove collation at [1:8]",
             ),
         ],
-        message,
     );
 }
 
 #[test]
 fn safe_json_and_string_verdicts_are_per_overload() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT SAFE.JSON_EXTRACT_STRING_ARRAY(JSON '[\"a\"]')",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            (
-                "SELECT SAFE.JSON_VALUE_ARRAY(JSON '[1]')",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT SAFE.JSON_EXTRACT_ARRAY(JSON '[1]')",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT SAFE.JSON_QUERY_ARRAY(JSON '[1]')",
-                ACCEPTED_OUTRIGHT,
-            ),
-            ("SELECT SAFE.JSON_VALUE(JSON '1')", ACCEPTED_OUTRIGHT),
+            ("SELECT SAFE.JSON_VALUE_ARRAY(JSON '[1]')", ACCEPTED),
+            ("SELECT SAFE.JSON_EXTRACT_ARRAY(JSON '[1]')", ACCEPTED),
+            ("SELECT SAFE.JSON_QUERY_ARRAY(JSON '[1]')", ACCEPTED),
+            ("SELECT SAFE.JSON_VALUE(JSON '1')", ACCEPTED),
             (
                 "SELECT SAFE.JSON_VALUE(CAST(NULL AS JSON), '$.a')",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            (
-                "SELECT SAFE.JSON_EXTRACT_SCALAR(JSON '1')",
-                ACCEPTED_OUTRIGHT,
-            ),
-            ("SELECT SAFE.JSON_EXTRACT(JSON '1', '$')", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.JSON_QUERY(JSON '1', '$')", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.INT64(JSON '1')", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.BOOL(JSON 'true')", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.FLOAT64(JSON '1.0')", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.STRING(JSON '\"a\"')", ACCEPTED_OUTRIGHT),
+            ("SELECT SAFE.JSON_EXTRACT_SCALAR(JSON '1')", ACCEPTED),
+            ("SELECT SAFE.JSON_EXTRACT(JSON '1', '$')", ACCEPTED),
+            ("SELECT SAFE.JSON_QUERY(JSON '1', '$')", ACCEPTED),
+            ("SELECT SAFE.INT64(JSON '1')", ACCEPTED),
+            ("SELECT SAFE.BOOL(JSON 'true')", ACCEPTED),
+            ("SELECT SAFE.FLOAT64(JSON '1.0')", ACCEPTED),
+            ("SELECT SAFE.STRING(JSON '\"a\"')", ACCEPTED),
             (
                 "SELECT SAFE.STRING(TIMESTAMP '2020-01-01 00:00:00')",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            ("SELECT SAFE.PARSE_JSON('1')", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.RANGE_BUCKET(1, [1, 2])", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.COLLATE('a', '')", ACCEPTED_OUTRIGHT),
-            ("SELECT SAFE.FORMAT('%d', 1)", ACCEPTED_OUTRIGHT),
+            ("SELECT SAFE.PARSE_JSON('1')", ACCEPTED),
+            ("SELECT SAFE.RANGE_BUCKET(1, [1, 2])", ACCEPTED),
+            ("SELECT SAFE.COLLATE('a', '')", ACCEPTED),
+            ("SELECT SAFE.FORMAT('%d', 1)", ACCEPTED),
             (
                 "SELECT SAFE.JSON_EXTRACT_STRING_ARRAY('[\"a\"]')",
                 "SAFE with function json_extract_string_array is not supported.",
@@ -181,6 +168,5 @@ fn safe_json_and_string_verdicts_are_per_overload() {
                 "SAFE with function to_json_string is not supported.",
             ),
         ],
-        message,
     );
 }

@@ -1,22 +1,21 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_replies_against, assert_resolves, assert_service_replies,
-    assert_upstream_replies, err, resolved,
+    ACCEPTED, assert_outcomes, assert_outcomes_against, assert_resolves, rejected, resolved,
 };
-use bigquerysql::{AnalysisKind, Error};
+use bigquerysql::AnalysisKind;
 
 // The parser refuses these, so the analyzer's FROM-query path never sees either clause.
 #[test]
 fn a_from_query_refuses_a_trailing_order_by_or_limit() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "FROM t ORDER BY x",
-            "ERROR: Syntax error: ORDER BY not supported after FROM query; Consider using pipe operator \
-                 `|> ORDER BY` or parentheses around the FROM query [at 1:8]",
+            "Syntax error: ORDER BY not supported after FROM query; Consider using pipe operator \
+                 `|> ORDER BY` or parentheses around the FROM query at [1:8]",
         ),
         (
             "FROM t LIMIT 1",
-            "ERROR: Syntax error: LIMIT not supported after FROM query; Consider using pipe operator \
-                 `|> LIMIT` or parentheses around the FROM query [at 1:8]",
+            "Syntax error: LIMIT not supported after FROM query; Consider using pipe operator \
+                 `|> LIMIT` or parentheses around the FROM query at [1:8]",
         ),
     ]);
 }
@@ -35,39 +34,38 @@ fn a_select_alias_is_readable_in_having_qualify_and_order_by() {
 
 #[test]
 fn a_select_alias_is_unreadable_outside_those_clauses() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT a + 1 AS z FROM (SELECT 1 AS a, 'x' AS b) WHERE z > 0",
-            "ERROR: Unrecognized name: z [at 1:56]",
+            "Unrecognized name: z at [1:56]",
         ),
         (
             "SELECT a + 1 AS z, z + 1 AS w FROM (SELECT 1 AS a, 'x' AS b)",
-            "ERROR: Unrecognized name: z [at 1:20]",
+            "Unrecognized name: z at [1:20]",
         ),
         (
             "SELECT a AS z, ROW_NUMBER() OVER (ORDER BY z) AS r FROM (SELECT 1 AS a, 'x' AS b)",
-            "ERROR: Unrecognized name: z [at 1:44]",
+            "Unrecognized name: z at [1:44]",
         ),
         (
             "SELECT a AS z, ROW_NUMBER() OVER (PARTITION BY z) AS r FROM (SELECT 1 AS a, 'x' AS b)",
-            "ERROR: Unrecognized name: z [at 1:48]",
+            "Unrecognized name: z at [1:48]",
         ),
         (
             "SELECT a AS z, b AS z FROM (SELECT 1 AS a, 'x' AS b) GROUP BY a, b ORDER BY z",
-            "ERROR: Column name z is ambiguous [at 1:77]",
+            "Column name z is ambiguous at [1:77]",
         ),
         (
             "SELECT a AS z, a AS z FROM (SELECT 1 AS a, 'x' AS b) GROUP BY a HAVING z > 1",
-            "ERROR: Column name z is ambiguous [at 1:72]",
+            "Column name z is ambiguous at [1:72]",
         ),
         (
             "SELECT a + 1 AS t FROM (SELECT 1 AS a, 'x' AS b) t GROUP BY a ORDER BY t.a",
-            "ERROR: Cannot access field a on a value with type INT64 [at 1:74]",
+            "Cannot access field a on a value with type INT64 at [1:74]",
         ),
         (
             "SELECT SUM(a) AS b FROM (SELECT 1 AS a, 'x' AS b) GROUP BY b ORDER BY b",
-            "ERROR: Column b contains an aggregation function, which is not allowed in GROUP BY \
-             [at 1:60]",
+            "Column b contains an aggregation function, which is not allowed in GROUP BY at [1:60]",
         ),
     ]);
 }
@@ -75,25 +73,25 @@ fn a_select_alias_is_unreadable_outside_those_clauses() {
 #[test]
 fn value_table_fields_are_visible_unqualified_and_collide() {
     #[rustfmt::skip]
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT a FROM UNNEST([STRUCT(1 AS a)]) x, (SELECT 1 AS a) y",
-            "ERROR: Column name a is ambiguous [at 1:8]",
+            "Column name a is ambiguous at [1:8]",
         ),
         (
             "SELECT a FROM (SELECT 1 AS a) y, UNNEST([STRUCT(1 AS a)]) x",
-            "ERROR: Column name a is ambiguous [at 1:8]",
+            "Column name a is ambiguous at [1:8]",
         ),
         (
             "SELECT a FROM UNNEST([STRUCT(1 AS a)]) x, UNNEST([STRUCT(2 AS a)]) y",
-            "ERROR: Column name a is ambiguous [at 1:8]",
+            "Column name a is ambiguous at [1:8]",
         ),
-        ("SELECT b FROM UNNEST([STRUCT(1 AS a)]) x", "ERROR: Unrecognized name: b [at 1:8]"),
-        ("SELECT a FROM UNNEST([1,2,3]) x", "ERROR: Unrecognized name: a [at 1:8]"),
+        ("SELECT b FROM UNNEST([STRUCT(1 AS a)]) x", "Unrecognized name: b at [1:8]"),
+        ("SELECT a FROM UNNEST([1,2,3]) x", "Unrecognized name: a at [1:8]"),
         (
             "SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY b",
-            "ERROR: SELECT list expression references column a which is neither grouped nor \
-             aggregated [at 1:8]",
+            "SELECT list expression references column a which is neither grouped nor \
+             aggregated at [1:8]",
         ),
     ]);
 
@@ -112,7 +110,7 @@ fn value_table_fields_are_visible_unqualified_and_collide() {
 
 #[test]
 fn a_duplicated_value_table_field_is_ambiguous_by_scope() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT x FROM (SELECT AS VALUE STRUCT(1 AS x)) t, (SELECT 2 AS x) u",
             "Column name x is ambiguous at [1:8]",
@@ -125,92 +123,92 @@ fn a_duplicated_value_table_field_is_ambiguous_by_scope() {
     // The namelist sentence answers the first name after a value table's range variable while it
     // is still a range-variable target; after grouping, `x.a` is a plain field access and the
     // struct's sentence answers.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-            "ERROR: Name a is ambiguous inside x [at 1:10]",
+            "Name a is ambiguous inside x at [1:10]",
         ),
         (
             "SELECT x.a FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS a)) x",
-            "ERROR: Name a is ambiguous inside x [at 1:10]",
+            "Name a is ambiguous inside x at [1:10]",
         ),
         (
             "SELECT (SELECT x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-            "ERROR: Name a is ambiguous inside x [at 1:18]",
+            "Name a is ambiguous inside x at [1:18]",
         ),
         (
             "SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x",
-            "ERROR: Name a is ambiguous inside x [at 1:10]",
+            "Name a is ambiguous inside x at [1:10]",
         ),
         (
             "SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-            "ERROR: Column name a is ambiguous [at 1:8]",
+            "Column name a is ambiguous at [1:8]",
         ),
         (
             "SELECT x.z FROM UNNEST([STRUCT(1 AS a)]) x",
-            "ERROR: Field name z does not exist in STRUCT<a INT64> [at 1:10]",
+            "Field name z does not exist in STRUCT<a INT64> at [1:10]",
         ),
         (
             "SELECT x.a.b FROM UNNEST([STRUCT(STRUCT(1 AS b, 2 AS b) AS a)]) x",
-            "ERROR: Struct field name b is ambiguous [at 1:12]",
+            "Struct field name b is ambiguous at [1:12]",
         ),
         (
             "SELECT x.x FROM UNNEST([1]) x",
-            "ERROR: Cannot access field x on a value with type INT64 [at 1:10]",
+            "Cannot access field x on a value with type INT64 at [1:10]",
         ),
         (
             "SELECT o.a FROM UNNEST([1]) v WITH OFFSET o",
-            "ERROR: Cannot access field a on a value with type INT64 [at 1:10]",
+            "Cannot access field a on a value with type INT64 at [1:10]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x HAVING x.a > 0",
-            "ERROR: HAVING clause expression references x.a which is neither grouped nor \
-                 aggregated [at 1:64]",
+            "HAVING clause expression references x.a which is neither grouped nor \
+                 aggregated at [1:64]",
         ),
         (
             "SELECT COUNT(*) AS c FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x ORDER BY x.a",
-            "ERROR: ORDER BY clause expression references x.a which is neither grouped nor \
-                 aggregated [at 1:71]",
+            "ORDER BY clause expression references x.a which is neither grouped nor \
+                 aggregated at [1:71]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x \
                  HAVING x.a.b > 0",
-            "ERROR: HAVING clause expression references x.a.b which is neither grouped nor \
-                 aggregated [at 1:90]",
+            "HAVING clause expression references x.a.b which is neither grouped nor \
+                 aggregated at [1:90]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x HAVING x.a > 0",
-            "ERROR: Struct field name a is ambiguous [at 1:77]",
+            "Struct field name a is ambiguous at [1:77]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x ORDER BY x.a",
-            "ERROR: Struct field name a is ambiguous [at 1:79]",
+            "Struct field name a is ambiguous at [1:79]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x \
                  GROUP BY x HAVING x.a.b > 0",
-            "ERROR: Struct field name a is ambiguous [at 1:103]",
+            "Struct field name a is ambiguous at [1:103]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x \
                  QUALIFY SUM(x.a) OVER () > 0",
-            "ERROR: Struct field name a is ambiguous [at 1:82]",
+            "Struct field name a is ambiguous at [1:82]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x WHERE x.a > 0",
-            "ERROR: Name a is ambiguous inside x [at 1:65]",
+            "Name a is ambiguous inside x at [1:65]",
         ),
         (
             "SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x.a",
-            "ERROR: Name a is ambiguous inside x [at 1:68]",
+            "Name a is ambiguous inside x at [1:68]",
         ),
         (
             "SELECT COUNT(x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x",
-            "ERROR: Name a is ambiguous inside x [at 1:16]",
+            "Name a is ambiguous inside x at [1:16]",
         ),
         (
             "SELECT ANY_VALUE(x).a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x",
-            "ERROR: Struct field name a is ambiguous [at 1:21]",
+            "Struct field name a is ambiguous at [1:21]",
         ),
     ]);
 
@@ -230,81 +228,81 @@ fn select_star_over_a_value_table_expands_to_its_fields() {
         "SELECT * FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY a",
     ]);
 
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * EXCEPT (c) FROM UNNEST([STRUCT(1 AS a, 2 AS b)])",
-            "ERROR: Column c in SELECT * EXCEPT list does not exist [at 1:18]",
+            "Column c in SELECT * EXCEPT list does not exist at [1:18]",
         ),
         (
             "SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)])",
-            "ERROR: Column a in SELECT * REPLACE list is ambiguous [at 1:24]",
+            "Column a in SELECT * REPLACE list is ambiguous at [1:24]",
         ),
         (
             "SELECT a FROM (SELECT * FROM UNNEST([STRUCT(1 AS a)]) x), UNNEST([STRUCT(2 AS a)]) y",
-            "ERROR: Column name a is ambiguous [at 1:8]",
+            "Column name a is ambiguous at [1:8]",
         ),
         (
             "SELECT a FROM (SELECT * FROM UNNEST([STRUCT(1 AS a)]) x) t, UNNEST([STRUCT(2 AS a)]) y",
-            "ERROR: Column name a is ambiguous [at 1:8]",
+            "Column name a is ambiguous at [1:8]",
         ),
         (
             "SELECT a FROM (SELECT * FROM UNNEST([STRUCT(1 AS a)])) t, UNNEST([STRUCT(2 AS a)]) y",
-            "ERROR: Column name a is ambiguous [at 1:8]",
+            "Column name a is ambiguous at [1:8]",
         ),
         (
             "WITH t AS (SELECT * FROM UNNEST([STRUCT(1 AS a)])) SELECT a FROM t, UNNEST([STRUCT(2 AS a)]) y",
-            "ERROR: Column name a is ambiguous [at 1:59]",
+            "Column name a is ambiguous at [1:59]",
         ),
         (
             "SELECT * FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY x",
-            "ERROR: Star expansion expression references column a which is neither grouped nor \
-             aggregated [at 1:8]",
+            "Star expansion expression references column a which is neither grouped nor \
+             aggregated at [1:8]",
         ),
         (
             "SELECT * FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY x.a",
-            "ERROR: Star expansion expression references column a which is neither grouped nor \
-             aggregated [at 1:8]",
+            "Star expansion expression references column a which is neither grouped nor \
+             aggregated at [1:8]",
         ),
     ]);
 }
 
 #[test]
 fn unnest_takes_exactly_one_unaliased_argument() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 FROM UNNEST([1],[2])",
-            "ERROR: The UNNEST operator supports exactly one argument [at 1:26]",
+            "The UNNEST operator supports exactly one argument at [1:26]",
         ),
         (
             "SELECT 1 FROM UNNEST([1] AS a)",
-            "ERROR: Argument alias is not supported in the UNNEST operator [at 1:26]",
+            "Argument alias is not supported in the UNNEST operator at [1:26]",
         ),
         (
             "SELECT 1 FROM UNNEST([1], mode => 'PAD')",
-            "ERROR: Argument `mode` is not supported [at 1:27]",
+            "Argument `mode` is not supported at [1:27]",
         ),
     ]);
 }
 
 #[test]
 fn array_scan_rejections_match_upstream() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 FROM UNNEST(5)",
-            "ERROR: Values referenced in UNNEST must be arrays. UNNEST contains expression of \
-                 type INT64 [at 1:22]",
+            "Values referenced in UNNEST must be arrays. UNNEST contains expression of \
+                 type INT64 at [1:22]",
         ),
         (
             "SELECT 1 FROM t WITH OFFSET pos",
-            "ERROR: WITH OFFSET can only be used with array scans [at 1:15]",
+            "WITH OFFSET can only be used with array scans at [1:15]",
         ),
         (
             "SELECT 1 FROM UNNEST([1]) a RIGHT JOIN UNNEST([2]) b ON TRUE",
-            "ERROR: Array scan is not allowed with RIGHT JOIN: UNNEST expression [at 1:40]",
+            "Array scan is not allowed with RIGHT JOIN: UNNEST expression at [1:40]",
         ),
         (
             "SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b ON 5",
-            "ERROR: JOIN ON clause should return type BOOL, but returns INT64 [at 1:51]",
+            "JOIN ON clause should return type BOOL, but returns INT64 at [1:51]",
         ),
     ]);
     assert_resolves(&[
@@ -316,7 +314,7 @@ fn array_scan_rejections_match_upstream() {
 // A duplicate alias is reported at the whole alias, so a written `AS` moves the position.
 #[test]
 fn a_duplicate_array_scan_alias_is_located_at_the_alias() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 FROM UNNEST([1]) a, UNNEST([2]) a",
             "Duplicate alias a found at [1:42]",
@@ -365,26 +363,26 @@ QueryStmt
     );
 
     // In the last row the head `s` is a column of an unaliased subquery, not a range variable.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT e FROM (SELECT [1,2] AS arr) AS tt LEFT JOIN tt.arr AS e ON true",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS o",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT (SELECT SUM(e) FROM tt.arr AS e) FROM (SELECT [1,2] AS arr) AS tt",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s) AS tt, tt.s.a AS e",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s), s.a AS e",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -431,7 +429,7 @@ fn a_path_into_a_preceding_scan_is_refused_as_a_query_error() {
             "TABLESAMPLE is not allowed with array scans at [1:56]",
         ),
     ] {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(error.bigquery_string(), reply, "for `{sql}`");
         assert_ne!(
             error.analysis_kind(),
@@ -440,7 +438,8 @@ fn a_path_into_a_preceding_scan_is_refused_as_a_query_error() {
         );
     }
     assert_eq!(
-        err("SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e").analysis_kind(),
+        rejected("SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e")
+            .analysis_kind(),
         Some(AnalysisKind::NameNotFound)
     );
 }
@@ -466,7 +465,7 @@ const FIELD_HEAD_REFUSAL: &str = "Aliases referenced in the from clause must ref
 #[track_caller]
 fn assert_head_refusals(cases: &[(String, &str, &str)]) {
     for (sql, refusal, at) in cases {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(
             error.bigquery_string(),
             format!("{refusal} at [{at}]"),
@@ -553,18 +552,18 @@ fn an_implicit_column_or_field_cannot_head_an_array_path() {
         ),
     ]);
 
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             format!("SELECT 1 FROM {EXPLICIT_HEAD_SUBQUERY}, sq_scratch.sweep"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY}, vt.sq_scratch.sweep"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY} AS t, t.sq_scratch.sweep"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -611,91 +610,88 @@ fn implicitness_survives_rename_set_operations_and_with() {
 
     // A pipe SET writes a column the query names, set operations and WITH carry their first
     // input's explicitness, and UNNEST resolves an expression rather than a path.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             format!(
                 "FROM {IMPLICIT_HEAD_SUBQUERY} |> SET sq_scratch = STRUCT([3,4] AS sweep) \
                  |> JOIN sq_scratch.sweep ON TRUE"
             ),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        (
-            SET_OPERATION_OVER_EXPLICIT_HEADS.to_string(),
-            ACCEPTED_OUTRIGHT,
-        ),
+        (SET_OPERATION_OVER_EXPLICIT_HEADS.to_string(), ACCEPTED),
         (
             "WITH q AS (SELECT STRUCT([1,2] AS sweep) AS sq_scratch) SELECT 1 FROM q, \
              sq_scratch.sweep"
                 .to_string(),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT 1 FROM {IMPLICIT_HEAD_SUBQUERY}, UNNEST(sq_scratch.sweep)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!("SELECT 1 FROM {VALUE_TABLE_SUBQUERY}, UNNEST(sq_scratch.sweep)"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn a_lateral_operand_is_refused() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM KeyValue AS t, LATERAL (SELECT t.Key AS x)",
-            "ERROR: LATERAL join is not supported [at 1:30]",
+            "LATERAL join is not supported at [1:30]",
         ),
         (
             "SELECT * FROM KeyValue AS t JOIN LATERAL (SELECT 1 AS x) ON TRUE",
-            "ERROR: LATERAL join is not supported [at 1:34]",
+            "LATERAL join is not supported at [1:34]",
         ),
         (
             "SELECT * FROM KeyValue AS t, LATERAL nosuchtvf(t.Key)",
-            "ERROR: LATERAL join is not supported [at 1:30]",
+            "LATERAL join is not supported at [1:30]",
         ),
         (
             "SELECT * FROM LATERAL (SELECT 1 AS x) CROSS JOIN KeyValue",
-            "ERROR: LATERAL join is not supported [at 1:15]",
+            "LATERAL join is not supported at [1:15]",
         ),
         (
             "SELECT * FROM LATERAL (SELECT 1 AS x)",
-            "ERROR: LATERAL join is not supported [at 1:15]",
+            "LATERAL join is not supported at [1:15]",
         ),
     ]);
 }
 
 #[test]
 fn group_rows_is_refused_with_upstreams_three_sentences() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM GROUP ROWS",
-            "ERROR: GROUP ROWS is not supported in this (sub)query. [at 1:15]",
+            "GROUP ROWS is not supported in this (sub)query. at [1:15]",
         ),
         (
             "SELECT ARRAY(SELECT Key FROM GROUP ROWS) FROM KeyValue",
-            "ERROR: GROUP ROWS is not supported [at 1:30]",
+            "GROUP ROWS is not supported at [1:30]",
         ),
         (
             "SELECT ARRAY(SELECT Key FROM (SELECT * FROM GROUP ROWS)) FROM KeyValue",
-            "ERROR: GROUP ROWS is not supported in this (sub)query. [at 1:45]",
+            "GROUP ROWS is not supported in this (sub)query. at [1:45]",
         ),
         (
             "SELECT ARRAY(SELECT Key FROM KeyValue t, GROUP ROWS) FROM KeyValue",
-            "ERROR: GROUP ROWS must be the left-most thing in the FROM clause. [at 1:42]",
+            "GROUP ROWS must be the left-most thing in the FROM clause. at [1:42]",
         ),
         (
             "SELECT ARRAY(SELECT 1 FROM GROUP ROWS)",
-            "ERROR: GROUP ROWS is not supported [at 1:28]",
+            "GROUP ROWS is not supported at [1:28]",
         ),
         (
             "SELECT ARRAY(SELECT Key FROM GROUP ROWS JOIN KeyValue ON TRUE) FROM KeyValue",
-            "ERROR: GROUP ROWS is not supported [at 1:30]",
+            "GROUP ROWS is not supported at [1:30]",
         ),
         (
             "SELECT ARRAY(SELECT Key FROM (GROUP ROWS JOIN KeyValue ON TRUE)) FROM KeyValue",
-            "ERROR: GROUP ROWS is not supported [at 1:31]",
+            "GROUP ROWS is not supported at [1:31]",
         ),
     ]);
 }
@@ -727,20 +723,19 @@ fn a_catalog_value_tables_range_variable_is_the_value_itself() {
             "plain",
             vec![Column::new("a", Type::Int64)],
         ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
-            ("SELECT t + 1 AS v FROM ints t", ACCEPTED_OUTRIGHT),
-            ("SELECT t.a FROM pairs t", ACCEPTED_OUTRIGHT),
-            ("SELECT t FROM plain t", ACCEPTED_OUTRIGHT),
-            ("SELECT ints + 1 AS v FROM ints", ACCEPTED_OUTRIGHT),
-            ("SELECT a FROM pairs", ACCEPTED_OUTRIGHT),
+            ("SELECT t + 1 AS v FROM ints t", ACCEPTED),
+            ("SELECT t.a FROM pairs t", ACCEPTED),
+            ("SELECT t FROM plain t", ACCEPTED),
+            ("SELECT ints + 1 AS v FROM ints", ACCEPTED),
+            ("SELECT a FROM pairs", ACCEPTED),
             (
                 "SELECT value FROM ints",
-                "ERROR: Unrecognized name: value [at 1:8]",
+                "Unrecognized name: value at [1:8]",
             ),
         ],
-        Error::upstream_string,
     );
     // An ordinary table's range variable is a STRUCT row.
     let ordinary = bigquerysql::analyze("SELECT plain + 1 FROM plain", &catalog)

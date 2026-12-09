@@ -1,11 +1,10 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_messages, assert_product_restrictions, assert_replies_against,
-    assert_resolves, assert_service_replies, assert_upstream_replies, catalog, message,
-    udf_stub::StubFunction,
+    ACCEPTED, assert_outcomes, assert_outcomes_against, assert_product_restrictions,
+    assert_resolves, catalog, udf_stub::StubFunction,
 };
 use bigquerysql::analyze;
 use bigquerysql::{
-    Analysis, Column, Error, SimpleCatalog, SimpleTable, Span, Type,
+    Analysis, Column, SimpleCatalog, SimpleTable, Span, Type,
     catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
     resolved as r,
     resolved::ArgumentCardinality,
@@ -28,12 +27,11 @@ fn a_user_defined_function_accepts_a_collated_argument() {
         }],
     ));
     // Upstream sets `rejects_collation` on every non-SQL function signature; BigQuery does not.
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
-        &[("SELECT jsf(COLLATE('a', 'und:ci'))", ACCEPTED_OUTRIGHT)],
-        Error::bigquery_string,
+        &[("SELECT jsf(COLLATE('a', 'und:ci'))", ACCEPTED)],
     );
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT REGEXP_CONTAINS(COLLATE('a', 'und:ci'), 'a')",
         "Collation is not allowed on argument 1 (\"und:ci\"). Use COLLATE(arg, '') to remove \
          collation at [1:8]",
@@ -42,9 +40,9 @@ fn a_user_defined_function_accepts_a_collated_argument() {
 
 #[test]
 fn an_order_by_collate_suffix_is_not_supported() {
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT x, ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci') FROM UNNEST(['a']) AS x",
-        "ERROR: COLLATE is not supported [at 1:41]",
+        "COLLATE is not supported at [1:41]",
     )]);
 }
 
@@ -55,35 +53,28 @@ fn only_a_written_collation_spec_is_refused() {
         vec![Column::new("b", Type::String).with_collation(Collation::named("binary"))],
     ));
     // Upstream accepts the catalog's collation; BigQuery has no `binary` column to ask about.
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
-            (
-                "CREATE TABLE t2 AS SELECT b FROM collated",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "CREATE VIEW v2 AS SELECT b FROM collated",
-                ACCEPTED_OUTRIGHT,
-            ),
+            ("CREATE TABLE t2 AS SELECT b FROM collated", ACCEPTED),
+            ("CREATE VIEW v2 AS SELECT b FROM collated", ACCEPTED),
             (
                 "CREATE TABLE t2 AS SELECT CONCAT(b, 'x') AS c FROM collated",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            ("SELECT b FROM collated", ACCEPTED_OUTRIGHT),
+            ("SELECT b FROM collated", ACCEPTED),
             (
                 "CREATE TABLE t2 AS SELECT COLLATE(b, 'binary') AS c FROM collated",
                 "Collation 'binary' is unsupported.",
             ),
         ],
-        message,
     );
 }
 
 #[test]
 fn a_temp_table_outside_a_script_is_refused_before_its_collation() {
     let refusal = "Use of CREATE TEMPORARY TABLE requires a script or session";
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TEMP TABLE zz_tmp (x STRING COLLATE 'binary')",
             refusal,
@@ -150,7 +141,7 @@ fn bigquery_collation_specs_are_the_empty_one_and_und_ci() {
 #[test]
 fn an_empty_column_collation_overrides_the_table_default() {
     let refusal = "Fields specified for clustering cannot have collation. Invalid field: x.";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE tt (x STRING COLLATE 'und:ci') CLUSTER BY x",
             refusal,
@@ -161,15 +152,15 @@ fn an_empty_column_collation_overrides_the_table_default() {
         ),
         (
             "CREATE TABLE tt (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE tt (x STRING COLLATE '') CLUSTER BY x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE tt (x STRING) DEFAULT COLLATE '' CLUSTER BY x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE tt (x STRING COLLATE 'und:ci') DEFAULT COLLATE '' CLUSTER BY x",
@@ -180,7 +171,7 @@ fn an_empty_column_collation_overrides_the_table_default() {
 
 #[test]
 fn collation_conflicts_name_the_argument_by_name_or_position() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_INCLUDES([COLLATE('a','en:ci')], COLLATE('b','fr:ci'))",
             "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument search_value \
@@ -249,7 +240,7 @@ fn collation_conflicts_name_the_argument_by_name_or_position() {
 fn array_includes_is_refused_once_its_statement_resolves() {
     // The unpositioned refusal reads every call of the family, dead code included, and any
     // resolver error wins over it.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_INCLUDES(['a'], 'b')",
             "Function ARRAY_INCLUDES is not yet implemented.",
@@ -288,7 +279,7 @@ fn array_includes_is_refused_once_its_statement_resolves() {
         ),
         (
             "CREATE VIEW v2 AS SELECT ARRAY_INCLUDES([1], 1) AS a",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -297,7 +288,7 @@ fn array_includes_is_refused_once_its_statement_resolves() {
 fn a_lambda_argument_is_refused_before_collation_rules() {
     // The collation tables are keyed by function name, where upstream keys them by signature;
     // ARRAY_INCLUDES's lambda overload must stay unmatchable for the two to agree.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT ARRAY_INCLUDES([COLLATE('a','und:ci')], e -> e = 'x')",
         "Lambda is not supported at [1:48]",
     )]);
@@ -305,7 +296,7 @@ fn a_lambda_argument_is_refused_before_collation_rules() {
 
 #[test]
 fn the_array_constructors_sql_name_is_the_bracketed_form() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT [COLLATE('a','en:ci'), COLLATE('b','fr:ci')]",
             "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") \
@@ -323,33 +314,33 @@ fn the_array_constructors_sql_name_is_the_bracketed_form() {
 fn is_distinct_from_is_the_one_comparison_und_ci_is_refused_on() {
     // The refusal is unpositioned, so a product rule: it exempts a stored view body, and BigQuery
     // checks it before the COLLATE calls in its arguments (dry runs, 2026-12-06).
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT COLLATE('a','und:ci') IS DISTINCT FROM COLLATE('A','und:ci')",
             "Function '$is_distinct_from' with collation 'und:ci' is not supported.",
         ),
         (
             "SELECT COLLATE('a','und:ci') < COLLATE('B','und:ci')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COLLATE('a','und:ci') != COLLATE('A','und:ci')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        ("SELECT COLLATE('a','und:ci') LIKE 'A'", ACCEPTED_OUTRIGHT),
+        ("SELECT COLLATE('a','und:ci') LIKE 'A'", ACCEPTED),
         (
             "SELECT COLLATE('a','und:ci') IN (COLLATE('A','und:ci'))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COLLATE('a','und:ci') BETWEEN COLLATE('A','und:ci') AND \
              COLLATE('B','und:ci')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE VIEW v AS SELECT COLLATE('a','und:ci') IS DISTINCT FROM \
              COLLATE('A','und:ci') AS c",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COLLATE('a','binary') IS DISTINCT FROM COLLATE('A','binary')",
@@ -357,7 +348,7 @@ fn is_distinct_from_is_the_one_comparison_und_ci_is_refused_on() {
         ),
     ]);
     // Unmeasured: the negated spelling names the operator that was written.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT COLLATE('a','und:ci') IS NOT DISTINCT FROM COLLATE('A','und:ci')",
         "Function '$is_not_distinct_from' with collation 'und:ci' is not supported.",
     )]);
@@ -617,24 +608,23 @@ fn a_column_built_from_the_empty_bigquery_spec_conflicts_with_nothing() {
     ));
     // dry runs of 2026-07-31 against `sq_scratch.coll_t (b STRING COLLATE '', u STRING
     // COLLATE 'und:ci')`; `binary`, unlike the empty spec, conflicts with und:ci
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
-            ("SELECT CONCAT(b, u) FROM coll_t", ACCEPTED_OUTRIGHT),
-            ("SELECT CONCAT(u, b) FROM coll_t", ACCEPTED_OUTRIGHT),
-            ("SELECT b = u FROM coll_t", ACCEPTED_OUTRIGHT),
+            ("SELECT CONCAT(b, u) FROM coll_t", ACCEPTED),
+            ("SELECT CONCAT(u, b) FROM coll_t", ACCEPTED),
+            ("SELECT b = u FROM coll_t", ACCEPTED),
             (
                 "SELECT 1 FROM coll_t JOIN (SELECT COLLATE('x', 'und:ci') AS b) s USING (b)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
-        Error::bigquery_string,
     );
     // dry run of 2026-07-31
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT 1 FROM (SELECT COLLATE('a', 'und:ci') AS k) a \
          JOIN (SELECT COLLATE('b', '') AS k) b USING (k)",
-        ACCEPTED_OUTRIGHT,
+        ACCEPTED,
     )]);
 }
 
@@ -861,7 +851,7 @@ fn a_merge_conflict_names_the_incoming_collation_first_except_under_in() {
         ("SELECT [COLLATE('a','en:ci')][OFFSET(0)] = COLLATE('b','fr:ci')",
          "Collation conflict: \"fr:ci\" vs. \"en:ci\". Collation on argument 2 (\"fr:ci\") in function = is not compatible with other arguments at [1:8]"),
     ];
-    assert_service_replies(&replies);
+    assert_outcomes(&replies);
 }
 
 #[test]
@@ -914,11 +904,11 @@ fn a_recursive_scan_has_its_own_collation_conflict_sites() {
         ("WITH w AS (SELECT COLLATE('a','und:ci') AS x) SELECT CONCAT(x, COLLATE('b','binary')) FROM w",
          "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 (\"binary\") in function CONCAT is not compatible with other arguments at [1:54]"),
         ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT x FROM r WHERE false) SELECT * FROM r",
-         ACCEPTED_OUTRIGHT),
+         ACCEPTED),
         ("WITH w AS (SELECT COLLATE('a','und:ci') AS x) SELECT x FROM w",
-         ACCEPTED_OUTRIGHT),
+         ACCEPTED),
     ];
-    assert_service_replies(&replies);
+    assert_outcomes(&replies);
     // also answered for the same subquery inside an outer WITH RECURSIVE (dry runs 2026-07-31)
     let nested = "SELECT (WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL \
                   SELECT 'b' FROM r WHERE false) SELECT x FROM r LIMIT 1)";
@@ -968,13 +958,13 @@ fn an_explicit_cast_ends_its_operands_collation() {
         ("WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT COALESCE(CAST(x AS STRING)) FROM r WHERE false) SELECT * FROM r",
          "Collation conflict: \"{Collation:\"und:ci\"}\" vs. \"null\"; in column 1 of recursive scan at [1:66]"),
         ("WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT CAST(COLLATE('b','und:ci') AS STRING) FROM r WHERE false) SELECT * FROM r",
-         ACCEPTED_OUTRIGHT),
+         ACCEPTED),
         ("WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT SAFE_CAST(COLLATE('b','und:ci') AS STRING) FROM r WHERE false)SELECT * FROM r",
-         ACCEPTED_OUTRIGHT),
+         ACCEPTED),
         ("WITH RECURSIVE r AS (SELECT CAST(COLLATE('a','und:ci') AS STRING) AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r",
-         ACCEPTED_OUTRIGHT),
+         ACCEPTED),
     ];
-    assert_service_replies(&replies);
+    assert_outcomes(&replies);
 }
 
 #[test]
@@ -1005,7 +995,7 @@ fn a_nested_clustering_column_is_refused_for_its_type_whatever_its_collation() {
         ("CREATE TABLE t (x STRUCT<a STRING COLLATE 'und:ci'>) CLUSTER BY x",
          "CLUSTER BY columns may only have simple types, but column x has type STRUCT<a STRING>"),
     ];
-    assert_service_replies(&replies);
+    assert_outcomes(&replies);
 }
 
 #[test]
@@ -1014,12 +1004,12 @@ fn a_null_order_resolves_and_collate_beside_it_is_refused() {
         SimpleCatalog::new().with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
     #[rustfmt::skip]
     let replies = [
-        ("SELECT x FROM t ORDER BY x NULLS FIRST", ACCEPTED_OUTRIGHT),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY x NULLS LAST) FROM t", ACCEPTED_OUTRIGHT),
-        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci' NULLS LAST", "COLLATE is not supported"),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci' NULLS LAST) FROM t", "COLLATE is not supported"),
-        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci', missing", "Unrecognized name: missing"),
-        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci', missing) FROM t", "Unrecognized name: missing"),
+        ("SELECT x FROM t ORDER BY x NULLS FIRST", ACCEPTED),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY x NULLS LAST) FROM t", ACCEPTED),
+        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci' NULLS LAST", "COLLATE is not supported at [1:28]"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci' NULLS LAST) FROM t", "COLLATE is not supported at [1:38]"),
+        ("SELECT x FROM t ORDER BY x COLLATE 'und:ci', missing", "Unrecognized name: missing at [1:46]"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci', missing) FROM t", "Unrecognized name: missing at [1:56]"),
     ];
-    assert_replies_against(&catalog, &replies, message);
+    assert_outcomes_against(&catalog, &replies);
 }

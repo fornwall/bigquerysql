@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_product_restrictions, assert_resolves,
-    assert_service_replies, assert_unsupported, catalog, request, resolved,
+    ACCEPTED, assert_divergences, assert_outcomes, assert_product_restrictions, assert_resolves,
+    assert_unsupported, catalog, request, resolved,
 };
 
 const BARE_CONNECTION: &str = "connection name \"zz_bare_conn\" cannot be resolved: cannot determine project name or \
@@ -18,7 +18,7 @@ fn invalid_project(project: &str) -> String {
 
 #[test]
 fn an_unknown_option_outranks_the_name_and_the_dataset_lookup() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE CONNECTION zz_bare_conn OPTIONS(zz_not_an_option = 1)",
             "Unknown option: zz_not_an_option at [1:40]",
@@ -56,7 +56,7 @@ fn or_replace_is_refused_by_two_rules_of_different_rank() {
         "CREATE OR REPLACE EXTERNAL SCHEMA IF NOT EXISTS zz_ext_probe \
          OPTIONS(external_source = '{SPANNER_SOURCE}')"
     );
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE OR REPLACE EXTERNAL SCHEMA es OPTIONS(zz_not_an_option = 1)",
             "OR REPLACE is not allowed with CREATE EXTERNAL SCHEMA. at [1:1]",
@@ -92,7 +92,7 @@ fn a_three_part_schema_name_is_refused_for_its_project() {
     // An external schema lives in the dataset namespace, so `a.b` is the project.
     let refused = invalid_project("a.b");
     let refused = refused.as_str();
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE EXTERNAL SCHEMA `a.b.c` OPTIONS(zz_not_an_option = 1)",
             refused,
@@ -149,7 +149,7 @@ fn a_colon_without_a_dotted_domain_is_in_the_dataset_name() {
         .iter()
         .map(|(sql, reply)| (sql, reply.as_str()))
         .collect();
-    assert_service_replies(&cases);
+    assert_outcomes(&cases);
 }
 
 #[test]
@@ -177,13 +177,13 @@ fn a_project_domain_is_split_at_the_first_colon() {
         .iter()
         .map(|(sql, reply)| (sql, reply.as_str()))
         .collect();
-    assert_service_replies(&cases);
+    assert_outcomes(&cases);
 }
 
 #[test]
 fn a_connection_clause_is_resolved_before_the_option_map() {
     // Every WITH CONNECTION site raises the catalog's own sentence.
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         "CREATE EXTERNAL SCHEMA zz_ext_probe WITH CONNECTION `us.zz_no_such_conn` \
          OPTIONS(zz_not_an_option = 1)",
         "Connection not found: us.zz_no_such_conn at [1:53]",
@@ -193,7 +193,7 @@ fn a_connection_clause_is_resolved_before_the_option_map() {
 
 #[test]
 fn a_required_option_is_read_after_the_option_map() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE CONNECTION `us.zz_conn_probe` OPTIONS(description = 'x')",
             "CREATE CONNECTION must specify a type",
@@ -208,16 +208,16 @@ fn a_required_option_is_read_after_the_option_map() {
         ),
     ]);
     // The analyzer reads no dataset state.
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         &format!("CREATE EXTERNAL SCHEMA sq_scratch OPTIONS(external_source = '{SPANNER_SOURCE}')"),
-        ACCEPTED_OUTRIGHT,
+        ACCEPTED,
         "Already Exists: Dataset bigquerytest-503519:sq_scratch",
     )]);
 }
 
 #[test]
 fn a_connection_name_needs_a_location_part() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE CONNECTION zz_bare_conn OPTIONS(connection_type = 'CLOUD_RESOURCE')",
             BARE_CONNECTION,
@@ -248,7 +248,7 @@ fn a_connection_is_never_resolved_during_analysis() {
 
 #[test]
 fn an_altered_connection_or_external_schema_takes_fewer_options() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER CONNECTION IF EXISTS `us.zz_no_such_conn` \
              SET OPTIONS(connection_type = 'CLOUD_RESOURCE')",
@@ -279,7 +279,7 @@ fn an_altered_connection_or_external_schema_takes_fewer_options() {
 
 #[test]
 fn each_option_list_names_itself_in_its_refusals() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE CONNECTION `us.c` OPTIONS(connection_type = 'X', use_longest_match = true)",
             "Unsupported option 'use_longest_match' in Create Connection OPTIONS",
@@ -342,7 +342,7 @@ fn each_option_list_names_itself_in_its_refusals() {
 #[test]
 fn an_altered_option_list_is_read_once_left_to_right() {
     // Each option is read for its name, then for a repeat, then for a constant value.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER EXTERNAL SCHEMA es SET OPTIONS(description = 'x', description = 'y', \
              use_longest_match = true)",
@@ -420,19 +420,19 @@ fn an_undrop_snapshot_must_be_a_timestamp() {
         .iter()
         .map(|(sql, reply)| (sql, reply.as_str()))
         .collect();
-    assert_service_replies(&cases);
-    assert_service_replies(&[
+    assert_outcomes(&cases);
+    assert_outcomes(&[
         (
             "UNDROP SCHEMA zz_no_such_ds FOR SYSTEM_TIME AS OF 1 OPTIONS(zz_not_an_option = 1)",
             "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type INT64 at [1:51]",
         ),
         (
             "UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF '2026-09-16'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "UNDROP SCHEMA ds FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -440,7 +440,7 @@ fn an_undrop_snapshot_must_be_a_timestamp() {
 #[test]
 fn an_undrop_snapshot_constness_is_read_after_the_option_map() {
     // The sentence lacks the tail a table snapshot's carries.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "UNDROP SCHEMA sq_scratch FOR SYSTEM_TIME AS OF (SELECT CURRENT_TIMESTAMP())",
             "Expected constant expression but found unsupported statement or clause",
@@ -477,15 +477,15 @@ fn undrop_leaves_dataset_state_and_locations_to_execution() {
         "UNDROP SCHEMA no_such_ds",
     ]);
     // The last location wins and is checked against a list that is not closed here.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "UNDROP SCHEMA zz_no_such_ds OPTIONS(location = 'a', location = 'b')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Invalid location 'b' at [1:1]",
         ),
         (
             "UNDROP SCHEMA IF NOT EXISTS zz_no_such_ds",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Not found: Dataset bigquerytest-503519:zz_no_such_ds",
         ),
     ]);
@@ -494,12 +494,12 @@ fn undrop_leaves_dataset_state_and_locations_to_execution() {
 #[test]
 fn a_connection_type_value_is_not_checked() {
     // The accepted connection types are not enumerated.
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         "CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 'NOT_A_TYPE')",
-        ACCEPTED_OUTRIGHT,
+        ACCEPTED,
         "Unsupported connection type: NOT_A_TYPE",
     )]);
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE CONNECTION zz_bare_conn OPTIONS(connection_type = 'NOT_A_TYPE')",
         BARE_CONNECTION,
     )]);
@@ -508,24 +508,24 @@ fn a_connection_type_value_is_not_checked() {
 #[test]
 fn an_external_source_is_never_validated() {
     // Validating a source means contacting it.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         &format!(
             "CREATE EXTERNAL SCHEMA IF NOT EXISTS sq_scratch OPTIONS(external_source = \
              '{SPANNER_SOURCE}')"
         ),
-        ACCEPTED_OUTRIGHT,
+        ACCEPTED,
     )]);
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE EXTERNAL SCHEMA IF NOT EXISTS sq_scratch_zz_ext OPTIONS (external_source = \
              'x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "x does not contain a valid external source.",
         ),
         (
             "CREATE EXTERNAL SCHEMA IF NOT EXISTS sq_scratch OPTIONS (external_source = \
              'google-cloudspanner:x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "google-cloudspanner:x does not contain a valid external source.",
         ),
     ]);
@@ -536,7 +536,7 @@ fn an_external_source_is_never_validated() {
 fn a_public_or_private_external_schema_is_refused() {
     const REFUSED: &str =
         "CREATE EXTERNAL SCHEMA with PUBLIC or PRIVATE modifiers is not supported at [1:1]";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PUBLIC EXTERNAL SCHEMA es OPTIONS(external_source = 'x')",
             REFUSED,
@@ -556,7 +556,7 @@ fn a_public_or_private_external_schema_is_refused() {
 fn a_temp_external_schema_is_refused_after_the_option_map() {
     const TEMP: &str = "CREATE TEMP EXTERNAL SCHEMA is unsupported";
     let three_parts = invalid_project("a.b");
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TEMP EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 'x')",
             TEMP,
@@ -663,7 +663,7 @@ fn a_request_checks_the_schema_location_before_analysis() {
 
 #[test]
 fn create_or_replace_schema_is_refused() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE OR REPLACE SCHEMA sq_scratch_probe_zz",
             "OR REPLACE is not allowed with CREATE SCHEMA. at [1:1]",
@@ -728,7 +728,7 @@ fn alter_schema_admits_its_own_option_set() {
 fn alter_schema_option_refusals_rank_location_first() {
     // Then a repeated name, use_longest_match, replica_kms_key and the one-action rule.
     // At BigQuery, location even outranks the dataset lookup.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER SCHEMA s SET OPTIONS(location = 'EU'), SET OPTIONS(description = 'x')",
             "Unknown option: location",

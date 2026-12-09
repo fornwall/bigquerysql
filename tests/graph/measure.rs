@@ -1,3 +1,4 @@
+use crate::analysis::assert_outcomes_against;
 use std::sync::Arc;
 
 use bigquerysql::{
@@ -48,7 +49,9 @@ fn catalog_measure_values_cannot_escape_as_statement_outputs() {
 
 #[test]
 fn measure_container_boundaries_apply_before_result_pruning() {
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs on 2026-10-24 via bq_oracle.py; a catalog measure stands for the real
+    // GRAPH_EXPAND measure column
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -80,14 +83,14 @@ fn measure_container_boundaries_apply_before_result_pruning() {
                 "No matching signature for function TO_JSON_STRING\n  Argument types: STRUCT<m MEASURE<INT64>>\n  Signature: TO_JSON_STRING(T1, [BOOL])\n    Argument 1: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-24 via bq_oracle.py; a catalog measure stands for the real GRAPH_EXPAND measure column",
-        crate::reply::service,
     );
 }
 
 #[test]
 fn only_agg_may_receive_direct_measure_arguments() {
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs on 2026-10-24 via bq_oracle.py; catalog measure substitutes a GRAPH_EXPAND
+    // measure
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -107,8 +110,6 @@ fn only_agg_may_receive_direct_measure_arguments() {
                 "Invalid cast from MEASURE<INT64> to INT64 at [1:13]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-24 via bq_oracle.py; catalog measure substitutes a GRAPH_EXPAND measure",
-        crate::reply::service,
     );
 }
 
@@ -120,7 +121,9 @@ fn internal_structs_can_project_other_fields_without_exposing_measures() {
 
 #[test]
 fn measure_argument_refusal_follows_resolution_and_precedes_signature_matching() {
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against the active graph fixture; named
+    // arguments remain in written order
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -144,10 +147,10 @@ fn measure_argument_refusal_follows_resolution_and_precedes_signature_matching()
                 "MEASURE-typed arguments are only permitted in the AGG function at [1:22]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-24 via bq_oracle.py against the active graph fixture; named arguments remain in written order",
-        crate::reply::service,
     );
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against
+    // sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -179,14 +182,14 @@ fn measure_argument_refusal_follows_resolution_and_precedes_signature_matching()
                 "Unrecognized name: missing at [1:14]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-24 via bq_oracle.py against sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog",
-        crate::reply::service,
     );
 }
 
 #[test]
 fn nested_measure_signature_refusal_follows_argument_names_and_precedes_unification() {
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against
+    // sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -210,14 +213,14 @@ fn nested_measure_signature_refusal_follows_argument_names_and_precedes_unificat
                 "No matching signature for function COALESCE\n  Argument types: INT64, STRUCT<m MEASURE<INT64>>\n  Signature: COALESCE([T1, ...])\n    Argument 2: expected T1, found STRUCT<m MEASURE<INT64>>: which is not allowed for ANY arguments at [1:8]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-24 via bq_oracle.py against sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog",
-        crate::reply::service,
     );
 }
 
 #[test]
 fn measure_array_type_inference_and_coercion_precede_constructor_matching() {
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs on 2026-10-24 via bq_oracle.py against
+    // sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -229,8 +232,6 @@ fn measure_array_type_inference_and_coercion_precede_constructor_matching() {
                 "Array element type MEASURE<INT64> does not coerce to INT64 at [1:21]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-24 via bq_oracle.py against sq_measure_declaration_alias_20261024; the FROM binding is replaced by this catalog",
-        crate::reply::service,
     );
 }
 
@@ -250,7 +251,9 @@ fn distinct_measure_types_still_reject_a_common_array_element_type() {
         "BigQuery dry run on 2026-11-07 over two measures of one GRAPH_EXPAND node table: \
          distinct MEASURE types stay two members of the set though they print alike"
     );
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs on 2026-10-24: independently expanded graph measures retain distinct types,
+    // repeated references preserve the same identity
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -266,8 +269,6 @@ fn distinct_measure_types_still_reject_a_common_array_element_type() {
                 "No matching signature for function IF\n  Argument types: INT64, STRUCT<m MEASURE<INT64>>, STRUCT<m MEASURE<INT64>>\n  Signature: IF(BOOL, T1, T1)\n    Argument 1: Unable to coerce type INT64 to expected type BOOL at [1:8]",
             ),
         ],
-        "BigQuery dry runs on 2026-10-24: independently expanded graph measures retain distinct types, repeated references preserve the same identity",
-        crate::reply::service,
     );
 }
 
@@ -324,7 +325,8 @@ fn agg_requires_a_measure_and_observes_its_modifier_boundaries() {
             Column::new("n_key", Type::Int64),
         ],
     ));
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs over GRAPH_EXPAND on 2026-10-24 via bq_oracle.py
+    assert_outcomes_against(
         &catalog,
         &[
             (
@@ -428,8 +430,6 @@ fn agg_requires_a_measure_and_observes_its_modifier_boundaries() {
                 "GROUP BY cannot be used with a HAVING MAX/MIN modifier. at [1:38]",
             ),
         ],
-        "BigQuery dry runs over GRAPH_EXPAND on 2026-10-24 via bq_oracle.py",
-        crate::reply::service,
     );
 }
 
@@ -455,8 +455,10 @@ const SCALAR_SUBQUERY: &str =
 
 #[test]
 fn the_measure_rewriter_refuses_its_unsupported_shapes_only_when_agg_is_called() {
-    use crate::reply::ACCEPTED_OUTRIGHT as ACCEPTED;
-    crate::reply::assert_replies_against(
+    use crate::analysis::ACCEPTED;
+    // BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 via
+    // bq_oracle.py; the catalog measure column stands for the expanded measure
+    assert_outcomes_against(
         &keyed_measures(),
         &[
             ("SELECT AGG(WITH(p AS 1, m)) FROM measures", AGG_ARGUMENT),
@@ -531,14 +533,14 @@ fn the_measure_rewriter_refuses_its_unsupported_shapes_only_when_agg_is_called()
                 ACCEPTED,
             ),
         ],
-        "BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 via bq_oracle.py; the catalog measure column stands for the expanded measure",
-        crate::reply::service,
     );
 }
 
 #[test]
 fn measure_rewriter_refusals_follow_the_rewriters_tree_order_and_precede_service_validation() {
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 and
+    // 2026-11-08 via bq_oracle.py; each competing refusal answers alone in its own control
+    assert_outcomes_against(
         &keyed_measures(),
         &[
             (
@@ -602,7 +604,5 @@ fn measure_rewriter_refusals_follow_the_rewriters_tree_order_and_precede_service
                 AGG_ARGUMENT,
             ),
         ],
-        "BigQuery dry runs over GRAPH_EXPAND('sq_run_measures_20261107.mg') on 2026-11-07 and 2026-11-08 via bq_oracle.py; each competing refusal answers alone in its own control",
-        crate::reply::service,
     );
 }

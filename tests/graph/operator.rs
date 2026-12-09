@@ -1,6 +1,5 @@
 use super::support::{
-    analyzed, assert_service_replies_with_evidence, catalog, graph_table, outer_linear,
-    rejected_against,
+    analyzed, assert_outcomes, catalog, graph_table, outer_linear, rejected_against,
 };
 use bigquerysql::analyze;
 use bigquerysql::resolved as r;
@@ -205,26 +204,24 @@ fn semantic_graph_input_does_not_make_an_ordinary_fromless_star_valid() {
 
 #[test]
 fn valid_graph_scalar_analytics_remain_unported_after_semantic_validation() {
-    assert_service_replies_with_evidence(
-        &[
-            (
-                "GRAPH g LET x = ROW_NUMBER() OVER () RETURN x",
-                "unsupported: analytic expression resolution in GQL LET",
-            ),
-            (
-                "GRAPH g LET x = ROW_NUMBER() RETURN x",
-                "Analytic function ROW_NUMBER cannot be called without an OVER clause at [1:17]",
-            ),
-            (
-                "GRAPH g LET k = 1 ORDER BY SUM(k) OVER () RETURN k",
-                "unsupported: analytic expression resolution in GQL standalone ORDER BY",
-            ),
-        ],
-        "BigQuery dry runs over sq_scratch.ggraph_20261021_audit on 2026-10-21 accept \
-         window calls in LET and reject analytic calls without OVER, and dry runs over \
-         sq_scratch.zz_w2ev_g on 2026-10-29 accept one in a standalone ORDER BY; the \
-         unimplemented graph analytic scan must preserve argument and modifier validation",
-    );
+    // BigQuery dry runs over sq_scratch.ggraph_20261021_audit on 2026-10-21 accept window calls in
+    // LET and reject analytic calls without OVER, and dry runs over sq_scratch.zz_w2ev_g on
+    // 2026-10-29 accept one in a standalone ORDER BY; the unimplemented graph analytic scan must
+    // preserve argument and modifier validation
+    assert_outcomes(&[
+        (
+            "GRAPH g LET x = ROW_NUMBER() OVER () RETURN x",
+            "unsupported: analytic expression resolution in GQL LET",
+        ),
+        (
+            "GRAPH g LET x = ROW_NUMBER() RETURN x",
+            "Analytic function ROW_NUMBER cannot be called without an OVER clause at [1:17]",
+        ),
+        (
+            "GRAPH g LET k = 1 ORDER BY SUM(k) OVER () RETURN k",
+            "unsupported: analytic expression resolution in GQL standalone ORDER BY",
+        ),
+    ]);
 }
 
 #[test]

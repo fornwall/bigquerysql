@@ -1,4 +1,4 @@
-use super::{assert_messages, assert_product_restrictions, resolved};
+use super::{assert_outcomes, assert_product_restrictions, resolved};
 
 #[test]
 fn a_materialized_view_resolves_like_a_view() {
@@ -91,7 +91,7 @@ fn a_recursive_view_resolves_its_body_and_is_then_refused() {
             MATERIALIZED,
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "@{hint=1} CREATE RECURSIVE VIEW a.b AS SELECT 1 AS x",
             "Hints (@{...}) are unsupported.",
@@ -107,7 +107,7 @@ fn a_recursive_view_resolves_its_body_and_is_then_refused() {
         (
             "CREATE RECURSIVE VIEW a.b (x) AS SELECT 1 AS x UNION ALL \
              SELECT undefined_fn() FROM a.b WHERE x < 3",
-            "Function not found: undefined_fn",
+            "Function not found: undefined_fn at [1:65]",
         ),
     ]);
 }

@@ -1,4 +1,4 @@
-use super::support::{analyzed, assert_messages, catalog, rejected_against};
+use super::support::{analyzed, assert_outcomes, catalog, rejected_against};
 
 #[test]
 fn a_where_and_a_cost_write_their_lines_at_the_depth_of_the_scan_that_owns_them() {
@@ -93,59 +93,59 @@ fn catalog_lookup_precedes_pattern_validation() {
 
 #[test]
 fn pattern_validation_keeps_upstreams_messages() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "GRAPH g MATCH ((a)){1, 3} RETURN 1 AS x",
-            "Minimum path length of a path-primary within a quantified path pattern cannot be 0",
+            "Minimum path length of a path-primary within a quantified path pattern cannot be 0 at [1:15]",
         ),
         (
             "GRAPH g MATCH ((a)-[e]->(b)){3, 1} RETURN 1 AS x",
-            "Invalid ast_lower_quantifier: lower bound cannot be greater than upper bound: 3 > 1",
+            "Invalid ast_lower_quantifier: lower bound cannot be greater than upper bound: 3 > 1 at [1:30]",
         ),
         (
             "GRAPH g MATCH ((a)-[e]->(b)){0} RETURN 1 AS x",
-            "Value of upper bound must be greater than zero",
+            "Value of upper bound must be greater than zero at [1:30]",
         ),
         (
             "GRAPH g MATCH ((a)-[e]->(b)){0, 3} RETURN 1 AS x",
-            "Minimum node count of path pattern cannot be 0",
+            "Minimum node count of path pattern cannot be 0 at [1:15]",
         ),
         (
             "GRAPH g MATCH ((a)-[e]->(b)){1,} RETURN 1 AS x",
-            "Unbounded quantifier is not supported",
+            "Unbounded quantifier is not supported at [1:29]",
         ),
         (
             "GRAPH g MATCH ((a)-[e]->((x)-[f]->(y)){2}){2, 3} RETURN 1 AS x",
-            "Nested quantifiers are not allowed",
+            "Nested quantifiers are not allowed at [1:15]",
         ),
         (
             "SELECT * FROM GRAPH_TABLE(g MATCH ((a)){1, 3} COLUMNS(1 AS x))",
-            "Minimum path length of a path-primary within a quantified path pattern cannot be 0",
+            "Minimum path length of a path-primary within a quantified path pattern cannot be 0 at [1:35]",
         ),
         (
             "GRAPH g MATCH (p=(a)) RETURN 1 AS x",
-            "Path variables cannot be assigned on subpaths",
+            "Path variables cannot be assigned on subpaths at [1:16]",
         ),
         (
             "GRAPH g MATCH ANY SHORTEST TRAIL -[e]-> RETURN 1 AS x",
-            "Path pattern with path mode and search prefix is not allowed",
+            "Path pattern with path mode and search prefix is not allowed at [1:15]",
         ),
         (
             "GRAPH g MATCH (ANY SHORTEST -[e]->) RETURN 1 AS x",
-            "Search prefix is not allowed inside a parenthesized path pattern",
+            "Search prefix is not allowed inside a parenthesized path pattern at [1:15]",
         ),
         (
             "GRAPH g MATCH (a)(ANY SHORTEST -[e]->)(b) RETURN 1 AS x",
-            "Path search prefix is not supported in a subpath",
+            "Path search prefix is not supported in a subpath at [1:19]",
         ),
         (
             "GRAPH g MATCH -[e COST 1]->-[e]-> RETURN 1 AS x",
             "Cannot multiply declare variable that previously defined a cost expression in the \
-             same path pattern: e",
+             same path pattern: e at [1:28]",
         ),
         (
             "GRAPH g MATCH -[e]->-[e COST 1]-> RETURN 1 AS x",
-            "Edge cost expression cannot be redefined for variable: e",
+            "Edge cost expression cannot be redefined for variable: e at [1:21]",
         ),
     ]);
 }

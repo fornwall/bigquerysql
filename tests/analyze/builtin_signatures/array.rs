@@ -1,5 +1,5 @@
 use super::{assert_call_shapes, catalog, output_types};
-use crate::{ACCEPTED_OUTRIGHT, assert_replies_against, assert_service_replies, message};
+use crate::{ACCEPTED, assert_outcomes, assert_outcomes_against};
 
 #[test]
 fn the_array_family_binds_its_element_type() {
@@ -21,14 +21,14 @@ fn the_array_family_binds_its_element_type() {
             "array_last(ARRAY<INT64>) -> INT64",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT ARRAY_LENGTH(flag) FROM t",
                 "No matching signature for function ARRAY_LENGTH\n  Argument types: BOOL\n  \
                  Signature: ARRAY_LENGTH(ARRAY<T1>)\n    \
-                 Argument 1: expected array type but found BOOL",
+                 Argument 1: expected array type but found BOOL at [1:8]",
             ),
             (
                 "SELECT ARRAY_TO_STRING(flag, '-') FROM t",
@@ -37,16 +37,15 @@ fn the_array_family_binds_its_element_type() {
                  Signature: ARRAY_TO_STRING(ARRAY<STRING>, STRING, [STRING])\n    \
                  Argument 1: Unable to coerce type BOOL to expected type ARRAY<STRING>\n  \
                  Signature: ARRAY_TO_STRING(ARRAY<BYTES>, BYTES, [BYTES])\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type ARRAY<BYTES>",
+                 Argument 1: Unable to coerce type BOOL to expected type ARRAY<BYTES> at [1:8]",
             ),
         ],
-        message,
     );
 }
 
 #[test]
 fn array_concat_spells_an_explicitly_typed_argument_without_literal() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_CONCAT(CAST(NULL AS FLOAT64))",
             "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
@@ -81,36 +80,32 @@ fn array_concat_and_array_is_distinct_require_an_array() {
             "array_is_distinct(ARRAY<INT64>) -> BOOL",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT ARRAY_CONCAT([1], 2)",
                 "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type \
-                 but was literal INT64",
+                 but was literal INT64 at [1:8]",
             ),
             (
                 "SELECT ARRAY_IS_DISTINCT(1)",
-                "ARRAY_IS_DISTINCT cannot be used on non-array type INT64",
+                "ARRAY_IS_DISTINCT cannot be used on non-array type INT64 at [1:8]",
             ),
         ],
-        message,
     );
 }
 
 #[test]
 fn array_is_distinct_refuses_struct_and_ungroupable_elements() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
-            ("SELECT ARRAY_IS_DISTINCT(['a'])", ACCEPTED_OUTRIGHT),
-            ("SELECT ARRAY_IS_DISTINCT([TRUE])", ACCEPTED_OUTRIGHT),
-            ("SELECT ARRAY_IS_DISTINCT([b'a'])", ACCEPTED_OUTRIGHT),
-            ("SELECT ARRAY_IS_DISTINCT([NUMERIC '1'])", ACCEPTED_OUTRIGHT),
-            (
-                "SELECT ARRAY_IS_DISTINCT([DATE '2020-01-01'])",
-                ACCEPTED_OUTRIGHT,
-            ),
+            ("SELECT ARRAY_IS_DISTINCT(['a'])", ACCEPTED),
+            ("SELECT ARRAY_IS_DISTINCT([TRUE])", ACCEPTED),
+            ("SELECT ARRAY_IS_DISTINCT([b'a'])", ACCEPTED),
+            ("SELECT ARRAY_IS_DISTINCT([NUMERIC '1'])", ACCEPTED),
+            ("SELECT ARRAY_IS_DISTINCT([DATE '2020-01-01'])", ACCEPTED),
             (
                 "SELECT ARRAY_IS_DISTINCT([STRUCT(1 AS x)])",
                 "Type ARRAY<STRUCT<x INT64>> is not supported by ARRAY_IS_DISTINCT function.",
@@ -123,10 +118,9 @@ fn array_is_distinct_refuses_struct_and_ungroupable_elements() {
             (
                 "SELECT ARRAY_IS_DISTINCT([j]) FROM t",
                 "ARRAY_IS_DISTINCT cannot be used on argument of type ARRAY<JSON> because the \
-                 array's element type does not support grouping",
+                 array's element type does not support grouping at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -159,25 +153,24 @@ fn array_is_distinct_reads_a_typed_null_as_its_type() {
             "array_is_distinct(ARRAY<INT64>) -> BOOL",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS INT64))",
-                "ARRAY_IS_DISTINCT cannot be used on non-array type INT64",
+                "ARRAY_IS_DISTINCT cannot be used on non-array type INT64 at [1:8]",
             ),
             (
                 "SELECT ARRAY_CONCAT(ERROR('x'), [1])",
                 "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type but \
-                 was NULL",
+                 was NULL at [1:8]",
             ),
             (
                 "SELECT ARRAY_CONCAT(NULL, [1])",
                 "The argument to ARRAY_CONCAT (or ARRAY_CONCAT_AGG) must be an array type but \
-                 was NULL",
+                 was NULL at [1:8]",
             ),
         ],
-        message,
     );
 }
 

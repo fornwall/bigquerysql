@@ -1,4 +1,4 @@
-use super::{assert_messages, err, message, resolved};
+use super::{assert_outcomes, rejected, resolved};
 
 #[test]
 fn interval_literals_over_strings_and_integers_resolve() {
@@ -72,51 +72,54 @@ fn interval_literals_over_strings_and_integers_resolve() {
         resolved("SELECT INTERVAL CAST(NULL AS STRING) YEAR").contains("Literal(Null) [INTERVAL]")
     );
 
-    assert_messages(&[
-        ("SELECT INTERVAL '1-2' DAY", "Invalid INTERVAL value '1-2'"),
+    assert_outcomes(&[
+        (
+            "SELECT INTERVAL '1-2' DAY",
+            "Invalid INTERVAL value '1-2' at [1:8]",
+        ),
         (
             "SELECT INTERVAL 'Long' YEAR",
-            "Invalid INTERVAL value 'Long'",
+            "Invalid INTERVAL value 'Long' at [1:8]",
         ),
         (
             "SELECT INTERVAL '+00000000000000000000000000000001 1' DAY TO HOUR",
-            "Invalid INTERVAL value '+00000000000000000000000000000001 1'",
+            "Invalid INTERVAL value '+00000000000000000000000000000001 1' at [1:8]",
         ),
         (
             "SELECT INTERVAL '1' DAY TO DAY",
-            "Invalid interval datetime fields: DAY TO DAY",
+            "Invalid interval datetime fields: DAY TO DAY at [1:8]",
         ),
         (
             "SELECT INTERVAL '1:2' SECOND TO MINUTE",
-            "Invalid interval datetime fields: SECOND TO MINUTE",
+            "Invalid interval datetime fields: SECOND TO MINUTE at [1:8]",
         ),
         (
             "SELECT INTERVAL '1-2' YEAR TO WEEK",
-            "Invalid interval datetime fields: YEAR TO WEEK",
+            "Invalid interval datetime fields: YEAR TO WEEK at [1:8]",
         ),
         (
             "SELECT INTERVAL '1-2' YEAR TO MOMENT",
-            "A valid date part name is required but found MOMENT",
+            "A valid date part name is required but found MOMENT at [1:31]",
         ),
         (
             "SELECT INTERVAL '1' WEEK_MONDAY",
-            "A valid date part name is required but found WEEK_MONDAY",
+            "A valid date part name is required but found WEEK_MONDAY at [1:21]",
         ),
         (
             "SELECT INTERVAL '9223372036854775807' MICROSECOND",
             "Interval field microseconds '9223372036854775807' is out of range \
-             -316224000000000000 to 316224000000000000",
+             -316224000000000000 to 316224000000000000 at [1:8]",
         ),
         (
             "SELECT INTERVAL 1 DAY TO HOUR",
             "The INTERVAL keyword followed by an integer expression can only specify a single \
              datetime field, not a field range. Consider using INTERVAL function for specifying \
-             multiple datetime fields.",
+             multiple datetime fields. at [1:26]",
         ),
         (
             "SELECT INTERVAL x YEAR FROM (SELECT 'a' AS x)",
             "Invalid interval literal. Expected INTERVAL keyword to be followed by an INT64 \
-             expression or STRING literal",
+             expression or STRING literal at [1:17]",
         ),
     ]);
 
@@ -228,7 +231,7 @@ fn date_time_arithmetic_resolves_to_add_and_subtract_overloads() {
             "No matching signature for operator *\n  Argument types: INTERVAL, FLOAT64",
         ),
     ] {
-        let got = message(&err(sql));
+        let got = rejected(sql).message().to_string();
         assert!(got.starts_with(head), "for `{sql}`: {got}");
     }
 }

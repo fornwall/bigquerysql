@@ -1,4 +1,4 @@
-use super::{assert_service_replies, assert_upstream_replies, err, resolved};
+use super::{assert_outcomes, rejected, resolved};
 use bigquerysql::AnalysisKind;
 
 #[test]
@@ -50,7 +50,7 @@ fn dot_star_expands_a_struct_value_through_get_struct_field() {
 
 #[test]
 fn dot_star_rejections_match_bigquery() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT key.* FROM (SELECT 1 AS key)",
             "Dot-star is not supported for type INT64 at [1:8]",
@@ -68,32 +68,29 @@ fn dot_star_rejections_match_bigquery() {
 
 #[test]
 fn braced_constructors_are_refused_at_the_feature_gate() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT {a: 1}",
-            "ERROR: Braced constructors are not supported [at 1:8]",
+            "Braced constructors are not supported at [1:8]",
         ),
         (
             "SELECT NEW x {a: 1}",
-            "ERROR: Braced constructors are not supported [at 1:8]",
+            "Braced constructors are not supported at [1:8]",
         ),
         (
             "SELECT STRUCT {a: 1}",
-            "ERROR: Braced constructors are not supported [at 1:8]",
+            "Braced constructors are not supported at [1:8]",
         ),
         (
             "SELECT STRUCT<x INT64> {x: 1}",
-            "ERROR: Braced constructors are not supported [at 1:8]",
+            "Braced constructors are not supported at [1:8]",
         ),
         (
             "SELECT UPDATE(x) {a: 1}",
-            "ERROR: Braced constructors are not supported [at 1:8]",
+            "Braced constructors are not supported at [1:8]",
         ),
-        ("SELECT NEW x(1)", "ERROR: Type not found: x [at 1:12]"),
-        (
-            "SELECT NEW a.b(1 AS x)",
-            "ERROR: Type not found: a.b [at 1:12]",
-        ),
+        ("SELECT NEW x(1)", "Type not found: x at [1:12]"),
+        ("SELECT NEW a.b(1 AS x)", "Type not found: a.b at [1:12]"),
     ]);
 }
 
@@ -101,12 +98,9 @@ fn braced_constructors_are_refused_at_the_feature_gate() {
 fn an_unexpected_braced_suffix_is_refused_after_parsing() {
     let sql = "SELECT (STRUCT(1 AS x)){x: 2}";
     bigquerysql::parse(sql).unwrap();
-    assert_upstream_replies(&[(
-        sql,
-        "ERROR: Syntax error: Unexpected braced constructor [at 1:24]",
-    )]);
+    assert_outcomes(&[(sql, "Syntax error: Unexpected braced constructor at [1:24]")]);
     assert_eq!(
-        err(sql).analysis_kind(),
+        rejected(sql).analysis_kind(),
         Some(AnalysisKind::InvalidClauseArgument)
     );
 }
@@ -135,30 +129,29 @@ fn new_constructs_catalog_proto_fields_and_checks_the_descriptor_contract() {
     );
     assert!(dump.contains("[`pkg.TestMessage`]"), "{dump}");
 
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT NEW TestMessage('x' AS label)",
-            "ERROR: Cannot construct proto pkg.TestMessage because required field key is \
-             missing [at 1:12]",
+            "Cannot construct proto pkg.TestMessage because required field key is \
+             missing at [1:12]",
         ),
         (
             "SELECT NEW TestMessage(1 AS key, 2 AS KEY)",
-            "ERROR: Constructor has duplicate column name `key` so constructing proto field \
-             pkg.TestMessage.key is ambiguous [at 1:34]",
+            "Constructor has duplicate column name `key` so constructing proto field \
+             pkg.TestMessage.key is ambiguous at [1:34]",
         ),
         (
             "SELECT NEW TestMessage(1 AS key, 2 AS nope)",
-            "ERROR: Argument 2 has name nope which is not a field in proto pkg.TestMessage \
-             [at 1:34]",
+            "Argument 2 has name nope which is not a field in proto pkg.TestMessage at [1:34]",
         ),
         (
             "SELECT NEW TestMessage(1 + 2, 3 AS key)",
-            "ERROR: Cannot construct proto because argument 1 does not have an alias to match \
-             to a field name [at 1:24]",
+            "Cannot construct proto because argument 1 does not have an alias to match \
+             to a field name at [1:24]",
         ),
         (
             "SELECT NEW INT64(1 AS key)",
-            "ERROR: NEW constructors are not allowed for type INT64 [at 1:12]",
+            "NEW constructors are not allowed for type INT64 at [1:12]",
         ),
     ]);
 }
@@ -178,21 +171,19 @@ fn proto_field_access_retains_regular_extension_and_presence_descriptors() {
     assert!(dump.contains(", label, has_bit) [BOOL]"), "{dump}");
     assert!(dump.contains(", ext) [STRING]"), "{dump}");
 
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT (NEW TestMessage(1 AS key)).missing",
-            "ERROR: Protocol buffer pkg.TestMessage does not have a field called missing \
-             [at 1:36]",
+            "Protocol buffer pkg.TestMessage does not have a field called missing at [1:36]",
         ),
         (
             "SELECT (NEW TestMessage(1 AS key)).(pkg.missing)",
-            "ERROR: Extension pkg.missing not found for protocol buffer pkg.TestMessage \
-             [at 1:37]",
+            "Extension pkg.missing not found for protocol buffer pkg.TestMessage at [1:37]",
         ),
         (
             "SELECT (NEW TestMessage(1 AS key)).has_values",
-            "ERROR: Protocol buffer pkg.TestMessage field values is repeated, so has_values is \
-             not allowed [at 1:36]",
+            "Protocol buffer pkg.TestMessage field values is repeated, so has_values is \
+             not allowed at [1:36]",
         ),
     ]);
 }
@@ -228,9 +219,9 @@ fn catalog_enum_literals_resolve_from_names_and_numbers() {
         "{dump}"
     );
     // An enum number the descriptor lacks fails at the element, its type spelled unbackticked.
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT ARRAY<TestEnum>[2]",
-        "ERROR: Could not cast literal 2 to type googlesql_test.TestEnum [at 1:24]",
+        "Could not cast literal 2 to type googlesql_test.TestEnum at [1:24]",
     )]);
 
     let invalid = resolved("SELECT CAST('testenum1' AS TestEnum)");
@@ -243,22 +234,22 @@ fn catalog_enum_literals_resolve_from_names_and_numbers() {
 
 #[test]
 fn replace_fields_is_refused_at_the_feature_gate() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT REPLACE_FIELDS(p, 1 AS a)",
-            "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
+            "REPLACE_FIELDS() is not supported at [1:8]",
         ),
         (
             "SELECT REPLACE_FIELDS(p, 1 AS a.b, 2 AS c.(d.e))",
-            "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
+            "REPLACE_FIELDS() is not supported at [1:8]",
         ),
         (
             "SELECT REPLACE_FIELDS(p, 1 AS (a.b).c)",
-            "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
+            "REPLACE_FIELDS() is not supported at [1:8]",
         ),
         (
             "SELECT REPLACE_FIELDS(p, 1 AS a[OFFSET(0)])",
-            "ERROR: REPLACE_FIELDS() is not supported [at 1:8]",
+            "REPLACE_FIELDS() is not supported at [1:8]",
         ),
     ]);
 }
@@ -277,21 +268,21 @@ fn an_extension_path_is_written_in_parts() {
         assert!(dump.contains("GetProtoField"), "{sql}:\n{dump}");
     }
 
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT p.(`pkg.ext`) FROM protos",
-            "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
-                 disallowed: `pkg.ext` [at 1:11]",
+            "Specifying the fully qualified extension name as a quoted identifier is \
+                 disallowed: `pkg.ext` at [1:11]",
         ),
         (
             "SELECT p.(`pkg.Holder.scoped`) FROM protos",
-            "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
-                 disallowed: `pkg.Holder.scoped` [at 1:11]",
+            "Specifying the fully qualified extension name as a quoted identifier is \
+                 disallowed: `pkg.Holder.scoped` at [1:11]",
         ),
         (
             "SELECT (NEW TestMessage(1 AS key, 'x' AS (`pkg.ext`))).key",
-            "ERROR: Specifying the fully qualified extension name as a quoted identifier is \
-                 disallowed: `pkg.ext` [at 1:43]",
+            "Specifying the fully qualified extension name as a quoted identifier is \
+                 disallowed: `pkg.ext` at [1:43]",
         ),
     ]);
 }

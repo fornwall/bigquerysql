@@ -1,10 +1,9 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_messages, assert_replies_with,
-    assert_resolves, assert_service_replies, assert_upstream_replies, catalog, err, resolved,
-    resolved_with,
+    ACCEPTED, assert_analysis_error, assert_outcomes, assert_outcomes_with, assert_resolves,
+    catalog, rejected, resolved, resolved_with,
 };
 use bigquerysql::analyze_with;
-use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, QueryParameters, Type, resolved as r};
+use bigquerysql::{AnalysisKind, AnalyzeOptions, QueryParameters, Type, resolved as r};
 
 #[test]
 fn order_by_keys_separate_ordinals_errors_and_ambiguity() {
@@ -30,16 +29,16 @@ QueryStmt
         "SELECT x, x FROM t ORDER BY x",
         "SELECT * FROM t ORDER BY 3",
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT x FROM t ORDER BY 0",
             "ORDER BY column number item is out of range. Column numbers must be greater than or \
-             equal to one. Found : 0",
+             equal to one. Found : 0 at [1:26]",
         ),
         (
             "SELECT x FROM t ORDER BY -1",
             "ORDER BY column number item is out of range. Column numbers must be greater than or \
-             equal to one. Found : -1",
+             equal to one. Found : -1 at [1:26]",
         ),
     ]);
     assert!(
@@ -50,7 +49,7 @@ QueryStmt
 
 #[test]
 fn a_name_carried_by_two_from_columns_is_ambiguous() {
-    assert_messages(&[("SELECT c FROM dup", "Column name c is ambiguous")]);
+    assert_outcomes(&[("SELECT c FROM dup", "Column name c is ambiguous at [1:8]")]);
     assert!(
         resolved("SELECT * FROM dup")
             .contains("TableScan(dup) [dup.c#1, dup.c#2] column_index_list=[0, 1]")
@@ -68,38 +67,41 @@ fn a_limit_count_must_be_a_non_negative_integer_constant() {
         "SELECT 1 LIMIT CAST(1 AS STRING)",
         "SELECT 1 LIMIT CAST(1 AS FLOAT64)",
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT 1 LIMIT CAST(NULL AS STRING)",
-            "LIMIT expects an integer literal or parameter",
+            "LIMIT expects an integer literal or parameter at [1:16]",
         ),
-        ("SELECT 1 LIMIT NULL", "LIMIT must not be null"),
+        ("SELECT 1 LIMIT NULL", "LIMIT must not be null at [1:16]"),
         (
             "SELECT 1 LIMIT CAST(NULL AS INT64)",
-            "LIMIT must not be null",
+            "LIMIT must not be null at [1:16]",
         ),
-        ("SELECT 1 LIMIT 1 OFFSET NULL", "OFFSET must not be null"),
+        (
+            "SELECT 1 LIMIT 1 OFFSET NULL",
+            "OFFSET must not be null at [1:25]",
+        ),
         (
             "SELECT 1 LIMIT 1 OFFSET CAST(NULL AS INT64)",
-            "OFFSET must not be null",
+            "OFFSET must not be null at [1:25]",
         ),
     ]);
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 LIMIT CAST(CAST(1e15 AS STRING) AS INT64)",
-            "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+            "LIMIT expects an integer literal or parameter at [1:16]",
         ),
         (
             "SELECT 1 LIMIT CAST('abc' AS INT64)",
-            "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+            "LIMIT expects an integer literal or parameter at [1:16]",
         ),
         (
             "SELECT 1 LIMIT CAST(CAST(DATE '2020-01-01' AS STRING) AS INT64)",
-            "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+            "LIMIT expects an integer literal or parameter at [1:16]",
         ),
     ]);
     // ASSERT_ROWS_MODIFIED shares LIMIT's operand check but not FEATURE_LIMIT_OFFSET_EXPRESSIONS
-    let error = err("INSERT INTO t (x) VALUES (1) ASSERT_ROWS_MODIFIED CAST(1 AS STRING)");
+    let error = rejected("INSERT INTO t (x) VALUES (1) ASSERT_ROWS_MODIFIED CAST(1 AS STRING)");
     assert_eq!(
         error.upstream_string(),
         "ERROR: ASSERT_ROWS_MODIFIED expects an integer literal or parameter [at 1:51]",
@@ -131,19 +133,18 @@ fn a_limit_or_offset_operand_may_be_a_query_parameter() {
         ("n", Type::Int64),
         ("s", Type::String),
     ]));
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &options,
         &[
-            ("SELECT 1 LIMIT @n", ACCEPTED_OUTRIGHT),
-            ("SELECT 1 LIMIT 1 OFFSET @n", ACCEPTED_OUTRIGHT),
-            ("SELECT 1 LIMIT @n OFFSET @n", ACCEPTED_OUTRIGHT),
+            ("SELECT 1 LIMIT @n", ACCEPTED),
+            ("SELECT 1 LIMIT 1 OFFSET @n", ACCEPTED),
+            ("SELECT 1 LIMIT @n OFFSET @n", ACCEPTED),
             (
                 "SELECT 1 LIMIT @s",
-                "ERROR: LIMIT expects an integer literal or parameter [at 1:16]",
+                "LIMIT expects an integer literal or parameter at [1:16]",
             ),
         ],
-        Error::upstream_string,
     );
 }
 
@@ -184,7 +185,7 @@ fn a_composed_query_limit_keeps_parameters_and_columns() {
 
 #[test]
 fn a_placement_refusal_names_its_clause() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 LIMIT SUM(1)",
             "Aggregate function SUM not allowed in LIMIT OFFSET at [1:16]",
@@ -219,7 +220,7 @@ fn a_placement_refusal_names_its_clause() {
 
 #[test]
 fn a_limit_operand_refusal_names_limit_or_offset() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 LIMIT 'a'",
             "LIMIT expects an integer literal or parameter at [1:16]",
@@ -240,11 +241,11 @@ fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
     let declared = |ty: Type| {
         AnalyzeOptions::default().with_query_parameters(QueryParameters::named([("p", ty)]))
     };
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &declared(Type::Int64),
         &[
-            ("SELECT 1 AS x LIMIT CAST(@p AS INT64)", ACCEPTED_OUTRIGHT),
+            ("SELECT 1 AS x LIMIT CAST(@p AS INT64)", ACCEPTED),
             (
                 "SELECT * FROM (SELECT 1 AS x) TABLESAMPLE RESERVOIR (CAST(@p AS INT64) ROWS)",
                 "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
@@ -255,9 +256,8 @@ fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
                 "REPEATABLE clause is unsupported.",
             ),
         ],
-        Error::bigquery_string,
     );
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &declared(Type::String),
         &[
@@ -275,32 +275,31 @@ fn a_cast_parameter_sizes_limit_and_tablesample_alike() {
                 "REPEATABLE expects an integer literal or parameter at [1:73]",
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
 #[test]
 fn ordering_by_a_composite_value_follows_its_orderability() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT st FROM nested ORDER BY st",
-            "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING>",
+            "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING> at [1:32]",
         ),
         (
             "SELECT arr FROM nested ORDER BY arr",
-            "ORDER BY does not support expressions of type ARRAY<INT64>",
+            "ORDER BY does not support expressions of type ARRAY<INT64> at [1:33]",
         ),
         (
             "SELECT st FROM nested ORDER BY 1",
-            "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING>",
+            "ORDER BY does not support expressions of type STRUCT<a INT64, b STRING> at [1:32]",
         ),
         (
             "SELECT x FROM t ORDER BY [1, 2]",
-            "Cannot ORDER BY literal values",
+            "Cannot ORDER BY literal values at [1:26]",
         ),
         (
             "SELECT x FROM t ORDER BY (1, 2)",
-            "Cannot ORDER BY literal values",
+            "Cannot ORDER BY literal values at [1:26]",
         ),
     ]);
 }
@@ -309,7 +308,7 @@ fn ordering_by_a_composite_value_follows_its_orderability() {
 fn an_aggregate_order_by_refuses_a_literal() {
     // the classification a query-level ORDER BY uses: an untyped literal that is not a positive
     // INT64 is refused at the ordering expression
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(x ORDER BY 'abc') FROM UNNEST([1,2]) AS x",
             "Cannot ORDER BY literal values at [1:29]",
@@ -445,7 +444,7 @@ fn an_aggregate_order_by_refuses_a_literal() {
 fn an_aggregate_order_by_range_checks_an_ordinal_first() {
     // the range check names the ordering expression; the later index refusal names the call's
     // ORDER BY
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(x ORDER BY 1) FROM UNNEST([1,2]) AS x",
             "Aggregate functions do not allow ORDER BY by index in arguments at [1:20]",
@@ -513,7 +512,7 @@ fn an_aggregate_order_by_range_checks_an_ordinal_first() {
 fn an_aggregate_order_by_answers_pass_by_pass() {
     // whole-clause rules, then literals and ranges, then an index, then DISTINCT, then COLLATE and
     // orderability per item
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(x ORDER BY 'abc') FROM UNNEST([1,2]) AS x",
             "Aggregate function SUM does not support ORDER BY in arguments at [1:14]",
@@ -603,7 +602,7 @@ fn an_aggregate_order_by_answers_pass_by_pass() {
 
 #[test]
 fn a_query_order_by_refuses_a_literal_in_every_shape() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT x FROM UNNEST([1,2]) AS x ORDER BY NULL",
             "Cannot ORDER BY literal values at [1:43]",

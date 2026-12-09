@@ -1,6 +1,5 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed_against, assert_replies_against, assert_well_formed,
-    rejected_against,
+    ACCEPTED, analyzed_against, assert_outcomes_against, assert_well_formed, rejected_against,
 };
 
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
@@ -281,8 +280,8 @@ fn analyzed(sql: &str) -> r::Statement {
 }
 
 #[track_caller]
-fn assert_upstream_replies(cases: &[(&str, &str)]) {
-    assert_replies_against(&catalog(), cases, Error::upstream_string);
+fn assert_outcomes(cases: &[(&str, &str)]) {
+    assert_outcomes_against(&catalog(), cases);
 }
 
 fn concrete_relation(argument: &r::ConcreteTvfArgument) -> &Vec<Column> {
@@ -539,126 +538,126 @@ fn removing_a_required_or_defaulted_slot_invalidates_the_tree() {
 // included.
 #[test]
 fn an_argument_of_the_wrong_kind_answers_the_slots_kind_sentence() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(KeyValue)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
+            "Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
              be a relation (i.e. table subquery); if you meant to refer to table KeyValue then \
-             add the TABLE keyword before the table name (i.e. TABLE KeyValue) [at 1:54]",
+             add the TABLE keyword before the table name (i.e. TABLE KeyValue) at [1:54]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(1)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
-             be a relation (i.e. table subquery) [at 1:54]",
+            "Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
+             be a relation (i.e. table subquery) at [1:54]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(TABLE KeyValue WHERE Key > 1)",
-            "ERROR: TABLE clause with WHERE is not supported [at 1:54]",
+            "TABLE clause with WHERE is not supported at [1:54]",
         ),
         (
             "SELECT * FROM named_relation_arg(KeyValue)",
-            "ERROR: Table-valued function NAMED_RELATION_ARG argument 1 ('table') must be a \
+            "Table-valued function NAMED_RELATION_ARG argument 1 ('table') must be a \
              relation (i.e. table subquery); if you meant to refer to table KeyValue then add \
-             the TABLE keyword before the table name (i.e. TABLE KeyValue) [at 1:34]",
+             the TABLE keyword before the table name (i.e. TABLE KeyValue) at [1:34]",
         ),
         (
             "SELECT out FROM takes_a_model(TABLE KeyValue, MODEL no_such_model)",
-            "ERROR: Model not found: no_such_model [at 1:53]",
+            "Model not found: no_such_model at [1:53]",
         ),
         (
             "SELECT out FROM takes_a_model(TABLE KeyValue, 1)",
-            "ERROR: Table-valued function TAKES_A_MODEL argument 2 ('model_arg') must be a model \
-             specified with the MODEL keyword [at 1:47]",
+            "Table-valued function TAKES_A_MODEL argument 2 ('model_arg') must be a model \
+             specified with the MODEL keyword at [1:47]",
         ),
         (
             "SELECT out FROM takes_a_connection(CONNECTION no_such_connection)",
-            "ERROR: Connection not found: no_such_connection [at 1:47]",
+            "Connection not found: no_such_connection at [1:47]",
         ),
         (
             "SELECT out FROM takes_a_connection(CONNECTION DEFAULT)",
-            "ERROR: CONNECTION DEFAULT is not supported [at 1:47]",
+            "CONNECTION DEFAULT is not supported at [1:47]",
         ),
         (
             "SELECT out FROM takes_a_connection(1)",
-            "ERROR: Table-valued function TAKES_A_CONNECTION argument 1 must be a connection \
-             specified with the CONNECTION keyword [at 1:36]",
+            "Table-valued function TAKES_A_CONNECTION argument 1 must be a connection \
+             specified with the CONNECTION keyword at [1:36]",
         ),
     ]);
 }
 
 #[test]
 fn a_slots_kind_comes_from_the_signature_whatever_the_calls_arity() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(1, 2)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
-             be a relation (i.e. table subquery) [at 1:54]",
+            "Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
+             be a relation (i.e. table subquery) at [1:54]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(KeyValue, 5)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
+            "Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
              be a relation (i.e. table subquery); if you meant to refer to table KeyValue then \
-             add the TABLE keyword before the table name (i.e. TABLE KeyValue) [at 1:54]",
+             add the TABLE keyword before the table name (i.e. TABLE KeyValue) at [1:54]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(ARRAY(SELECT 1), 3)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
-             be a relation (i.e. table subquery) [at 1:54]",
+            "Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
+             be a relation (i.e. table subquery) at [1:54]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(EXISTS(SELECT 1), 3)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
-             be a relation (i.e. table subquery) [at 1:54]",
+            "Table-valued function TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT argument 1 must \
+             be a relation (i.e. table subquery) at [1:54]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_one_descriptor(TABLE KeyValue, 5, 6)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_ONE_DESCRIPTOR argument 2 must be \
-             a DESCRIPTOR [at 1:67]",
+            "Table-valued function TVF_ONE_RELATION_ARG_ONE_DESCRIPTOR argument 2 must be \
+             a DESCRIPTOR at [1:67]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_one_descriptor(1)",
-            "ERROR: Table-valued function TVF_ONE_RELATION_ARG_ONE_DESCRIPTOR argument 1 must be \
-             a relation (i.e. table subquery) [at 1:51]",
+            "Table-valued function TVF_ONE_RELATION_ARG_ONE_DESCRIPTOR argument 1 must be \
+             a relation (i.e. table subquery) at [1:51]",
         ),
         (
             "SELECT * FROM tvf_one_descriptor_resolved_names_one_relation_arg(5)",
-            "ERROR: Table-valued function TVF_ONE_DESCRIPTOR_RESOLVED_NAMES_ONE_RELATION_ARG \
-             argument 1 must be a DESCRIPTOR [at 1:66]",
+            "Table-valued function TVF_ONE_DESCRIPTOR_RESOLVED_NAMES_ONE_RELATION_ARG \
+             argument 1 must be a DESCRIPTOR at [1:66]",
         ),
         (
             "SELECT * FROM tvf_one_descriptor_resolved_names_one_relation_arg(DESCRIPTOR(int64a))",
-            "ERROR: DESCRIPTOR specifies resolving names from non-table argument 1 [at 1:66]",
+            "DESCRIPTOR specifies resolving names from non-table argument 1 at [1:66]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_one_descriptor_resolved_names(TABLE KeyValue, \
              DESCRIPTOR(int64a), 7)",
-            "ERROR: DESCRIPTOR specifies resolving names from non-table argument 0 [at 1:82]",
+            "DESCRIPTOR specifies resolving names from non-table argument 0 at [1:82]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_one_descriptor_resolved_names((SELECT CAST(1 AS \
              INT64) AS int64a), DESCRIPTOR(nope), 7)",
-            "ERROR: DESCRIPTOR specifies nope, which does not exist in the table passed as \
-             argument 1 [at 1:114]",
+            "DESCRIPTOR specifies nope, which does not exist in the table passed as \
+             argument 1 at [1:114]",
         ),
         (
             "SELECT out FROM takes_a_connection(1, 2)",
-            "ERROR: Table-valued function TAKES_A_CONNECTION argument 1 must be a connection \
-             specified with the CONNECTION keyword [at 1:36]",
+            "Table-valued function TAKES_A_CONNECTION argument 1 must be a connection \
+             specified with the CONNECTION keyword at [1:36]",
         ),
         (
             "SELECT out FROM takes_a_model(TABLE KeyValue, 1, 2)",
-            "ERROR: Table-valued function TAKES_A_MODEL argument 2 ('model_arg') must be a model \
-             specified with the MODEL keyword [at 1:47]",
+            "Table-valued function TAKES_A_MODEL argument 2 ('model_arg') must be a model \
+             specified with the MODEL keyword at [1:47]",
         ),
         (
             "SELECT out FROM takes_a_model(1)",
-            "ERROR: Table-valued function TAKES_A_MODEL argument 1 ('table_arg') must be a \
-             relation (i.e. table subquery) [at 1:31]",
+            "Table-valued function TAKES_A_MODEL argument 1 ('table_arg') must be a \
+             relation (i.e. table subquery) at [1:31]",
         ),
         (
             "SELECT out FROM scalar_only((SELECT 1, 2), 3)",
-            "ERROR: Scalar subquery cannot have more than one column unless using SELECT AS \
-             STRUCT to build STRUCT values [at 1:29]",
+            "Scalar subquery cannot have more than one column unless using SELECT AS \
+             STRUCT to build STRUCT values at [1:29]",
         ),
     ]);
 }
@@ -691,21 +690,20 @@ fn only_a_catalog_that_asks_for_it_upper_cases_the_name_in_a_message() {
         );
     // BigQuery spells a stored routine as its catalog does, so stored routines leave
     // upper-casing off.
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
                 "SELECT out FROM sq_scratch.AsWritten(1)",
-                "ERROR: Table-valued function sq_scratch.AsWritten argument 1 ('t') must be a \
-                 relation (i.e. table subquery) [at 1:38]",
+                "Table-valued function sq_scratch.AsWritten argument 1 ('t') must be a \
+                 relation (i.e. table subquery) at [1:38]",
             ),
             (
                 "SELECT out FROM sq_scratch.UpperCased(1)",
-                "ERROR: Table-valued function SQ_SCRATCH.UPPERCASED argument 1 ('t') must be a \
-                 relation (i.e. table subquery) [at 1:39]",
+                "Table-valued function SQ_SCRATCH.UPPERCASED argument 1 ('t') must be a \
+                 relation (i.e. table subquery) at [1:39]",
             ),
         ],
-        Error::upstream_string,
     );
 }
 
@@ -755,7 +753,7 @@ fn a_connection_argument_holds_the_catalogs_connection() {
 
 #[test]
 fn a_connection_property_list_is_refused_at_the_connection_clause() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -777,7 +775,6 @@ fn a_connection_property_list_is_refused_at_the_connection_clause() {
                 "Multiple connections in CONNECTION clause is not supported at [1:34]",
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -812,28 +809,28 @@ fn a_descriptor_resolves_names_against_the_sibling_relation() {
 
 #[test]
 fn a_descriptor_needs_a_query_relation_at_its_resolution_offset() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT out FROM descriptor_over_a_scalar_slot(1, DESCRIPTOR(x))",
-            "ERROR: DESCRIPTOR specifies resolving names from non-table argument 0 [at 1:50]",
+            "DESCRIPTOR specifies resolving names from non-table argument 0 at [1:50]",
         ),
         // A TABLE clause matches a relation slot but offers a descriptor no scope.
         (
             "SELECT * FROM tvf_one_relation_arg_one_descriptor_resolved_names(TABLE KeyValue, \
              DESCRIPTOR(int64a))",
-            "ERROR: DESCRIPTOR specifies resolving names from non-table argument 0 [at 1:82]",
+            "DESCRIPTOR specifies resolving names from non-table argument 0 at [1:82]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_one_descriptor_resolved_names((SELECT CAST(1 AS \
              INT64) AS int64a), DESCRIPTOR(nope))",
-            "ERROR: DESCRIPTOR specifies nope, which does not exist in the table passed as \
-             argument 1 [at 1:114]",
+            "DESCRIPTOR specifies nope, which does not exist in the table passed as \
+             argument 1 at [1:114]",
         ),
         (
             "SELECT * FROM tvf_one_descriptor_resolved_names_one_relation_arg(DESCRIPTOR(int64a), \
              (SELECT CAST(42 AS INT64) AS int64a, CAST(60 AS INT64) AS int64a))",
-            "ERROR: DESCRIPTOR specifies int64a, which is ambiguous in the table passed as \
-             argument 2 [at 1:77]",
+            "DESCRIPTOR specifies int64a, which is ambiguous in the table passed as \
+             argument 2 at [1:77]",
         ),
     ]);
 }
@@ -867,19 +864,16 @@ fn the_argument_types_listing_spells_each_argument_kind() {
 // BigQuery offers no `Did you mean` for a table-valued function, unlike a scalar function.
 #[test]
 fn a_missing_table_valued_function_is_never_offered_a_near_name() {
-    assert_upstream_replies(&[
-        ("SELECT out FROM scalar_only(1)", ACCEPTED_OUTRIGHT),
+    assert_outcomes(&[
+        ("SELECT out FROM scalar_only(1)", ACCEPTED),
         (
             "SELECT out FROM scalar_onl(1)",
-            "ERROR: Table-valued function not found: scalar_onl [at 1:17]",
+            "Table-valued function not found: scalar_onl at [1:17]",
         ),
-        (
-            "SELECT out FROM key_value_shaped(TABLE KeyValue)",
-            ACCEPTED_OUTRIGHT,
-        ),
+        ("SELECT out FROM key_value_shaped(TABLE KeyValue)", ACCEPTED),
         (
             "SELECT out FROM key_value_shape(TABLE KeyValue)",
-            "ERROR: Table-valued function not found: key_value_shape [at 1:17]",
+            "Table-valued function not found: key_value_shape at [1:17]",
         ),
     ]);
 }
@@ -957,31 +951,30 @@ fn an_argument_never_fills_a_slot_of_another_kind() {
 // BigQuery answers GAP_FILL and VECTOR_SEARCH alike: at the name.
 #[test]
 fn an_undeclared_argument_name_is_refused_at_the_name() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM tvf_one_relation_arg_with_fixed_output(x => (SELECT 1))",
-            "ERROR: Named argument x not found in signature for call to function \
-             TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT [at 1:54]",
+            "Named argument x not found in signature for call to function \
+             TVF_ONE_RELATION_ARG_WITH_FIXED_OUTPUT at [1:54]",
         ),
         (
             "SELECT out FROM takes_a_connection(x => 1)",
-            "ERROR: Named argument x not found in signature for call to function \
-             TAKES_A_CONNECTION [at 1:36]",
+            "Named argument x not found in signature for call to function \
+             TAKES_A_CONNECTION at [1:36]",
         ),
         (
             "SELECT out FROM scalar_only(arg => 1)",
-            "ERROR: Named argument arg not found in signature for call to function SCALAR_ONLY \
-             [at 1:29]",
+            "Named argument arg not found in signature for call to function SCALAR_ONLY at [1:29]",
         ),
         (
             "SELECT * FROM tvf_one_relation_arg_one_descriptor(TABLE KeyValue, d => 1)",
-            "ERROR: Named argument d not found in signature for call to function \
-             TVF_ONE_RELATION_ARG_ONE_DESCRIPTOR [at 1:67]",
+            "Named argument d not found in signature for call to function \
+             TVF_ONE_RELATION_ARG_ONE_DESCRIPTOR at [1:67]",
         ),
         (
             "SELECT out FROM ScalarArgsOfCollatableTypes('a', arg9 => ['b'], arg2 => (1, 'c'))",
-            "ERROR: Named argument arg9 not found in signature for call to function \
-             SCALARARGSOFCOLLATABLETYPES [at 1:50]",
+            "Named argument arg9 not found in signature for call to function \
+             SCALARARGSOFCOLLATABLETYPES at [1:50]",
         ),
     ]);
 }
@@ -1004,16 +997,16 @@ fn named_arguments_bind_in_signature_order() {
 // BigQuery positions a named slot's kind sentence at the value, as here.
 #[test]
 fn a_named_non_scalar_slot_answers_its_kind_sentence_at_the_value() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT out FROM takes_a_model(TABLE KeyValue, model_arg => 1)",
-            "ERROR: Table-valued function TAKES_A_MODEL argument 2 ('model_arg') must be a model \
-             specified with the MODEL keyword [at 1:60]",
+            "Table-valued function TAKES_A_MODEL argument 2 ('model_arg') must be a model \
+             specified with the MODEL keyword at [1:60]",
         ),
         (
             "SELECT * FROM named_relation_arg(table => 1)",
-            "ERROR: Table-valued function NAMED_RELATION_ARG argument 1 ('table') must be a \
-             relation (i.e. table subquery) [at 1:43]",
+            "Table-valued function NAMED_RELATION_ARG argument 1 ('table') must be a \
+             relation (i.e. table subquery) at [1:43]",
         ),
     ]);
 }
@@ -1081,21 +1074,20 @@ fn several_signatures_report_the_argument_error() {
         ],
         TableValuedFunctionOutput::Fixed(one_int64_column()),
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
                 "SELECT out FROM one_relation_or_one_relation_and_one_scalar(1)",
-                "ERROR: Table-valued function one_relation_or_one_relation_and_one_scalar \
-                 argument 1 must be a relation (i.e. table subquery) [at 1:61]",
+                "Table-valued function one_relation_or_one_relation_and_one_scalar \
+                 argument 1 must be a relation (i.e. table subquery) at [1:61]",
             ),
             (
                 "SELECT out FROM one_relation_or_one_relation_and_one_scalar((SELECT 1, 2), 3, 4)",
-                "ERROR: Scalar subquery cannot have more than one column unless using SELECT AS \
-                 STRUCT to build STRUCT values [at 1:61]",
+                "Scalar subquery cannot have more than one column unless using SELECT AS \
+                 STRUCT to build STRUCT values at [1:61]",
             ),
         ],
-        Error::upstream_string,
     );
 }
 
@@ -1227,29 +1219,28 @@ fn a_relation_of_the_required_shape_is_projected_and_cast_into_it() {
 
 #[test]
 fn a_relation_of_another_shape_is_refused_at_the_argument() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT out FROM key_value_shaped((SELECT 1 AS Key))",
-            "ERROR: Required column \"Value\" not found in table passed as argument 1 of \
-             KEY_VALUE_SHAPED(TABLE<Key INT64, Value STRING>) [at 1:34]",
+            "Required column \"Value\" not found in table passed as argument 1 of \
+             KEY_VALUE_SHAPED(TABLE<Key INT64, Value STRING>) at [1:34]",
         ),
         (
             "SELECT out FROM key_value_shaped((SELECT 1 AS Key, 2 AS Value))",
-            "ERROR: Invalid type INT64 for column \"Value STRING\" of argument 1 of \
-             KEY_VALUE_SHAPED(TABLE<Key INT64, Value STRING>) [at 1:34]",
+            "Invalid type INT64 for column \"Value STRING\" of argument 1 of \
+             KEY_VALUE_SHAPED(TABLE<Key INT64, Value STRING>) at [1:34]",
         ),
         (
             "SELECT out FROM key_value_shaped((SELECT 1 AS Key, 'v' AS Value, 2 AS more))",
-            "ERROR: Function does not allow extra input column named \"more\" for argument 1 of \
-             KEY_VALUE_SHAPED(TABLE<Key INT64, Value STRING>) [at 1:34]",
+            "Function does not allow extra input column named \"more\" for argument 1 of \
+             KEY_VALUE_SHAPED(TABLE<Key INT64, Value STRING>) at [1:34]",
         ),
         // A duplicate is decided case-insensitively, ahead of the extra-column rule.
         (
             "SELECT out FROM key_value_shaped_taking_extras((SELECT 1 AS Key, 'v' AS Value, \
              2 AS key))",
-            "ERROR: Table-valued function does not allow duplicate input columns named \"key\" \
-             for argument 1 of KEY_VALUE_SHAPED_TAKING_EXTRAS(TABLE<Key INT64, Value STRING>) \
-             [at 1:48]",
+            "Table-valued function does not allow duplicate input columns named \"key\" \
+             for argument 1 of KEY_VALUE_SHAPED_TAKING_EXTRAS(TABLE<Key INT64, Value STRING>) at [1:48]",
         ),
     ]);
 }
@@ -1351,14 +1342,14 @@ fn appended_columns_follow_the_input_schema() {
 
 #[test]
 fn an_appended_column_named_like_an_input_column_invalidates_the_call() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM tvf_append_columns((SELECT 1 AS append_col_int64))",
-            "ERROR: Invalid table-valued function tvf_append_columns [at 1:15]",
+            "Invalid table-valued function tvf_append_columns at [1:15]",
         ),
         (
             "SELECT * FROM KeyValue JOIN tvf_append_columns((SELECT 'x' AS append_col_string))",
-            "ERROR: Invalid table-valued function tvf_append_columns [at 1:29]",
+            "Invalid table-valued function tvf_append_columns at [1:29]",
         ),
     ]);
     let no_collision =
@@ -1645,14 +1636,13 @@ fn a_pipe_call_needs_a_signature_with_a_relation_argument() {
         ],
         TableValuedFunctionOutput::Fixed(one_int64_column()),
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[(
             "SELECT 1 AS x |> CALL one_scalar_or_two_scalars(2)",
-            "ERROR: Table-valued function one_scalar_or_two_scalars does not have a relation \
-             argument for the input table [at 1:23]",
+            "Table-valued function one_scalar_or_two_scalars does not have a relation \
+             argument for the input table at [1:23]",
         )],
-        Error::upstream_string,
     );
 }
 
@@ -1714,12 +1704,11 @@ fn a_host_tvf_refusing_without_a_reason_invalidates_the_call() {
             result: TableValuedFunctionResult::AnyRelation,
         }],
     });
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[(
             "SELECT * FROM refuses_without_a_reason(1)",
-            "ERROR: Invalid table-valued function refuses_without_a_reason [at 1:15]",
+            "Invalid table-valued function refuses_without_a_reason at [1:15]",
         )],
-        Error::upstream_string,
     );
 }

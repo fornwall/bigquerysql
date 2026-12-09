@@ -1,11 +1,11 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed_against, assert_replies_against, assert_replies_with,
-    rejected_against, udf_stub::StubFunction,
+    ACCEPTED, analyzed_against, assert_outcomes_against, assert_outcomes_with, rejected_against,
+    udf_stub::StubFunction,
 };
 
 use bigquerysql::{
-    AnalyzeOptions, Column, Error, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable,
-    Type, analyze,
+    AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
+    analyze,
     catalog::{
         CatalogFunctionOptions, UserDefinedArgumentInfo, UserDefinedArgumentType,
         UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
@@ -76,7 +76,7 @@ QueryStmt
 #[test]
 fn a_routine_call_refuses_modifiers_and_over_clauses() {
     // measured against temporary functions of the same shapes
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -137,7 +137,6 @@ fn a_routine_call_refuses_modifiers_and_over_clauses() {
                 "Function scalar does not support an OVER clause at [1:8]",
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -146,19 +145,15 @@ fn a_not_aggregate_argument_takes_a_constant_or_parameter() {
     let options = AnalyzeOptions::default().with_query_parameters(QueryParameters::Named(
         NamedParameters::new([("p", Type::Int64)]),
     ));
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &options,
         &[
-            ("SELECT h(x, 10) AS r FROM t", ACCEPTED_OUTRIGHT),
-            ("SELECT h(x, NULL) AS r FROM t", ACCEPTED_OUTRIGHT),
-            (
-                "SELECT h(x, CAST(1 AS INT64)) AS r FROM t",
-                ACCEPTED_OUTRIGHT,
-            ),
-            ("SELECT h(x, @p) AS r FROM t", ACCEPTED_OUTRIGHT),
+            ("SELECT h(x, 10) AS r FROM t", ACCEPTED),
+            ("SELECT h(x, NULL) AS r FROM t", ACCEPTED),
+            ("SELECT h(x, CAST(1 AS INT64)) AS r FROM t", ACCEPTED),
+            ("SELECT h(x, @p) AS r FROM t", ACCEPTED),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -233,7 +228,7 @@ fn a_sql_declaration_refuses_argument_annotations() {
 
 #[test]
 fn a_templated_aggregate_declaration_is_refused_unpositioned() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -248,9 +243,8 @@ fn a_templated_aggregate_declaration_is_refused_unpositioned() {
                 "CREATE AGGREGATE FUNCTION d.f(x INT64, y ANY TYPE) AS (SUM(x))",
                 "ANY TYPE arguments are not supported for aggregate functions",
             ),
-            ("CREATE FUNCTION d.f(x ANY TYPE) AS (x)", ACCEPTED_OUTRIGHT),
+            ("CREATE FUNCTION d.f(x ANY TYPE) AS (x)", ACCEPTED),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -330,16 +324,16 @@ fn catalog_function_catalog() -> SimpleCatalog {
 
 #[test]
 fn a_catalog_function_takes_what_a_routine_is_refused() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog_function_catalog(),
         &[
             (
                 "SELECT g(x, x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT g(DISTINCT x, x IGNORE NULLS ORDER BY x LIMIT 1) AS r FROM t",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT f(x) OVER (ORDER BY x ROWS 1 PRECEDING) AS r FROM t",
@@ -355,7 +349,6 @@ fn a_catalog_function_takes_what_a_routine_is_refused() {
                 "Aggregate function f does not support ORDER BY in arguments at [1:12]",
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -414,14 +407,13 @@ fn a_resolved_analytic_call_on_a_routine_is_malformed() {
 
 #[test]
 fn a_signature_refusal_calls_an_analytic_function_one() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog_function_catalog(),
         &[(
             "SELECT nullary_analytic(x) OVER () AS r FROM t",
-            "ERROR: No matching signature for analytic function nullary_analytic\n  \
+            "No matching signature for analytic function nullary_analytic\n  \
              Argument types: INT64\n  Signature: nullary_analytic()\n    Signature accepts at \
-             most 0 arguments, found 1 argument [at 1:8]",
+             most 0 arguments, found 1 argument at [1:8]",
         )],
-        Error::upstream_string,
     );
 }

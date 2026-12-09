@@ -1,8 +1,5 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_replies_with, assert_resolves, assert_service_replies, catalog,
-    resolved,
-};
-use bigquerysql::{AnalyzeOptions, Error, QueryParameters, Type};
+use super::{ACCEPTED, assert_outcomes, assert_outcomes_with, assert_resolves, catalog, resolved};
+use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
 #[test]
 fn a_dcl_statement_keeps_its_object_type_as_written() {
@@ -36,7 +33,7 @@ fn the_five_object_types_bigquery_accepts_resolve() {
 
 #[test]
 fn another_object_type_is_refused_at_the_statement_start() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "REVOKE SELECT ON MODEL ds.m FROM 'g'",
             "Invalid object type for REVOKE statement: MODEL at [1:1]",
@@ -58,7 +55,7 @@ fn another_object_type_is_refused_at_the_statement_start() {
 
 #[test]
 fn a_privilege_may_name_columns_but_not_fields_inside_one() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "REVOKE SELECT (a.b) ON TABLE KeyValue FROM 'g'",
             "Privileges on nested fields are not supported in REVOKE at [1:16]",
@@ -71,7 +68,7 @@ fn a_privilege_may_name_columns_but_not_fields_inside_one() {
         // A privilege's columns need not exist.
         (
             "GRANT SELECT(no_such_column) ON TABLE KeyValue TO 'g'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -81,21 +78,15 @@ fn a_non_string_grantee_is_refused_only_once_declared() {
     let sql = "GRANT SELECT ON TABLE KeyValue TO @p";
     let declared = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &declared,
         &[(
             sql,
             "Query parameters in the GRANTEE list must be STRING type at [1:35]",
         )],
-        Error::bigquery_string,
     );
     let undeclared = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::undeclared_named::<String>([]));
-    assert_replies_with(
-        &catalog(),
-        &undeclared,
-        &[(sql, ACCEPTED_OUTRIGHT)],
-        Error::bigquery_string,
-    );
+    assert_outcomes_with(&catalog(), &undeclared, &[(sql, ACCEPTED)]);
 }

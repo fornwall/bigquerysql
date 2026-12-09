@@ -1,8 +1,8 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_replies_against, assert_resolves,
-    assert_service_replies, assert_unsupported,
+    ACCEPTED, assert_divergences, assert_outcomes, assert_outcomes_against, assert_resolves,
+    assert_unsupported,
 };
-use bigquerysql::{Error, SimpleCatalog, catalog::SimpleModel};
+use bigquerysql::{SimpleCatalog, catalog::SimpleModel};
 
 const SCHEMA_PARTITION_BY: &str = "PARTITION BY expression must be _PARTITIONDATE, \
     DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), \
@@ -17,7 +17,7 @@ const NO_SUCH_DATASET: &str =
 
 #[test]
 fn export_data_checks_uri_then_query_then_options_then_format() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "EXPORT DATA OPTIONS(zz_not_an_option = 1) AS SELECT * FROM no_such_table",
             "Option 'uri' is missing or empty.",
@@ -42,14 +42,14 @@ fn export_data_checks_uri_then_query_then_options_then_format() {
         ),
         (
             "EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'CSV') AS SELECT 1 AS a, 2 AS a",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn export_data_checks_a_repeated_option_after_the_map() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', uri = 'gs://b/y-*.csv', \
              zz_not_an_option = 1) AS SELECT 1 AS a",
@@ -74,7 +74,7 @@ fn export_data_checks_a_repeated_option_after_the_map() {
 
 #[test]
 fn export_data_refuses_a_connection_first() {
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "EXPORT DATA WITH CONNECTION c OPTIONS(zz_not_an_option = 1) AS SELECT 1",
         "EXPORT DATA doesn't support using a Connection for the current storage",
     )]);
@@ -82,7 +82,7 @@ fn export_data_refuses_a_connection_first() {
 
 #[test]
 fn export_data_evaluates_uri_before_everything_else() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "EXPORT DATA OPTIONS(uri = CONCAT('gs://zq-bucket/', LPAD('a', 3), '/*.csv'), \
              format = 'CSV') AS SELECT missing_name",
@@ -138,7 +138,7 @@ fn export_data_evaluates_uri_before_everything_else() {
 
 #[test]
 fn export_data_evaluates_other_options_after_the_query() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = LPAD('CSV', 3)) AS \
              SELECT missing_name",
@@ -194,23 +194,23 @@ fn export_data_evaluates_other_options_after_the_query() {
         (
             "EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimiter = \
              IF(ARRAY_FIRST([1]) IS NULL, ',', ';')) AS SELECT 1 AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimiter = \
              IF(ARRAY_INCLUDES([1], 1), ',', ';')) AS SELECT 1 AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "EXPORT DATA OPTIONS(uri = IF(STRUCT(1 AS a) IS DISTINCT FROM STRUCT(2 AS a), \
              'gs://zq-bucket/x/*.csv', 'gs://zq-bucket/y/*.csv'), format = 'CSV') AS SELECT 1 \
              AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "EXPORT DATA OPTIONS(uri = 'gs://zq-bucket/x/*.csv', format = 'CSV', field_delimiter = \
              foo) AS SELECT 1 AS x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -218,7 +218,7 @@ fn export_data_evaluates_other_options_after_the_query() {
 #[test]
 fn export_model_checks_names_then_connection_then_values_then_model() {
     let with_a_model = SimpleCatalog::new().with_model(SimpleModel::new(["ds", "m"]));
-    assert_replies_against(
+    assert_outcomes_against(
         &with_a_model,
         &[
             (
@@ -241,20 +241,16 @@ fn export_model_checks_names_then_connection_then_values_then_model() {
                 "EXPORT MODEL ds.no_such_model",
                 "Model not found: ds.no_such_model at [1:14]",
             ),
-            ("EXPORT MODEL ds.m", ACCEPTED_OUTRIGHT),
-            (
-                "EXPORT MODEL ds.m OPTIONS(uri = 'gs://b/m')",
-                ACCEPTED_OUTRIGHT,
-            ),
+            ("EXPORT MODEL ds.m", ACCEPTED),
+            ("EXPORT MODEL ds.m OPTIONS(uri = 'gs://b/m')", ACCEPTED),
         ],
-        Error::bigquery_string,
     );
 }
 
 #[test]
 fn export_table_metadata_refuses_connection_then_table() {
     // No catalog table is an Apache Iceberg table, so every resolved table is refused.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "EXPORT TABLE METADATA FROM no_such_table WITH CONNECTION c",
             "EXPORT METADATA statement does not support WITH CONNECTION clause.",
@@ -272,7 +268,7 @@ fn export_table_metadata_refuses_connection_then_table() {
 
 #[test]
 fn load_data_checks_from_files_before_table_options() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO no_such_ds.t FROM FILES(format = 'CSV', zz_not_an_option = 1)",
             "unsupported option zz_not_an_option",
@@ -300,7 +296,7 @@ fn load_data_checks_from_files_before_table_options() {
 
 #[test]
 fn load_data_option_lists_admit_different_names() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t OPTIONS(field_delimiter = ',') FROM FILES(uris = \
              ['gs://b/x.csv'], format = 'CSV')",
@@ -320,7 +316,7 @@ fn load_data_option_lists_admit_different_names() {
         (
             "LOAD DATA INTO ds.t OPTIONS(description = 'x') FROM FILES(uris = ['gs://b/x.csv'], \
              format = 'CSV')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "LOAD DATA INTO ds.t OPTIONS(uris = 1) FROM FILES(uris = ['gs://b/x.csv'], \
@@ -337,7 +333,7 @@ fn load_data_option_lists_admit_different_names() {
 
 #[test]
 fn a_load_data_option_type_mismatch_is_worded_per_list() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', \
              skip_leading_rows = 'x')",
@@ -361,7 +357,7 @@ fn a_load_data_option_type_mismatch_is_worded_per_list() {
 
 #[test]
 fn load_data_evaluates_from_files_options_in_written_order() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t FROM FILES (uris = ['gs://zq-bucket/o.csv'], format = \
              LPAD('CSV', 3))",
@@ -417,7 +413,7 @@ fn load_data_evaluates_from_files_options_in_written_order() {
 
 #[test]
 fn load_data_refuses_a_temp_table_after_option_names() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO TEMP TABLE t FROM FILES(format = 'CSV', zz_not_an_option = 1)",
             "unsupported option zz_not_an_option",
@@ -453,7 +449,7 @@ fn load_data_partitions_and_partition_columns_are_unsupported() {
 fn load_data_destination_is_checked_after_the_front_end() {
     // The service reads the destination right after the FROM FILES list; here the engine reads it
     // once analysis has passed, so only which of two refusals wins differs.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "LOAD DATA INTO no_such_ds.t OPTIONS(zz_not_an_option = 1) FROM FILES(uris = \
              ['gs://b/x.csv'], format = 'CSV')",
@@ -478,7 +474,7 @@ fn load_data_destination_is_checked_after_the_front_end() {
             NO_SUCH_DATASET,
         ),
     ]);
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "LOAD DATA INTO no_such_ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = \
          ['gs://b/x.csv'], format = 'CSV')",
         ICEBERG_LOAD,
@@ -492,40 +488,40 @@ fn load_data_destination_is_checked_after_the_front_end() {
 fn option_value_domains_are_not_checked() {
     // Unported: the accepted values are unmeasured beyond these spellings, so the rules are not
     // closed over their input domain.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'NOT_A_FORMAT') AS SELECT 1 AS a",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "'NOT_A_FORMAT' is not a valid value; failed to set 'format' in EXPORT DATA OPTIONS",
         ),
         (
             "EXPORT DATA OPTIONS(uri = 'gs://b/x-*.csv', format = 'CSV', compression = \
              'NOT_A_CODEC') AS SELECT 1 AS a",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "'NOT_A_CODEC' is not a valid value; failed to set 'compression' in EXPORT DATA \
              OPTIONS",
         ),
         (
             "LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', \
              enable_list_inference = true)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "enable_list_inference option not valid for format CSV.",
         ),
         (
             "LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV', \
              enum_as_string = false)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "enum_as_string option not valid for format CSV.",
         ),
         (
             "LOAD DATA INTO ds.t FROM FILES(uris = ['gs://b/x.csv'], format = 'PARQUET', \
              field_delimiter = ',')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "field_delimiter option not valid for format PARQUET.",
         ),
         (
             "EXPORT DATA OPTIONS(uri = 'gs://b/x.csv', format = 'CSV') AS SELECT 1 AS a",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Invalid uri specification. Option 'uri' value must be a wild card URI.",
         ),
     ]);
@@ -533,7 +529,7 @@ fn option_value_domains_are_not_checked() {
 
 #[test]
 fn load_data_refuses_iceberg_table_options_by_name() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t OPTIONS(table_format = 'ICEBERG') FROM FILES(uris = \
              ['gs://b/x.csv'], format = 'CSV')",
@@ -571,14 +567,14 @@ fn load_data_refuses_iceberg_table_options_by_name() {
         (
             "LOAD DATA INTO ds.t OPTIONS(max_staleness = INTERVAL 1 HOUR) FROM FILES(uris = \
              ['gs://b/x.csv'], format = 'CSV')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn load_data_checks_schema_partitioning_and_clustering() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t (a INT64) PARTITION BY a FROM FILES(uris = ['gs://b/x.csv'], \
              format = 'CSV')",
@@ -612,7 +608,7 @@ fn load_data_checks_schema_partitioning_and_clustering() {
         (
             "LOAD DATA INTO ds.t (a TIME) CLUSTER BY a FROM FILES(uris = ['gs://b/x.csv'], \
              format = 'CSV')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE ds.u (a TIME) CLUSTER BY a",
@@ -620,8 +616,9 @@ fn load_data_checks_schema_partitioning_and_clustering() {
         ),
     ]);
     let truncated_to_minutes =
-        super::reply("CREATE TABLE ds.u (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE)");
-    assert_service_replies(&[(
+        super::rejected("CREATE TABLE ds.u (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE)")
+            .bigquery_string();
+    assert_outcomes(&[(
         "LOAD DATA INTO ds.t (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE) FROM \
          FILES(uris = ['gs://b/x.csv'], format = 'CSV')",
         truncated_to_minutes.as_str(),
@@ -630,7 +627,7 @@ fn load_data_checks_schema_partitioning_and_clustering() {
 
 #[test]
 fn load_data_checks_a_repeated_clustering_column_first() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t (a INT64, b INT64) CLUSTER BY a, b, a FROM FILES(uris = \
              ['gs://b/x.csv'], format = 'CSV')",
@@ -643,7 +640,7 @@ fn load_data_checks_a_repeated_clustering_column_first() {
         ),
     ]);
     // A schema creation words the repeat its own way and checks the field count first.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE ds.u (a INT64, b INT64) CLUSTER BY a, b, a",
             "Field can only appear once in clustering fields. Invalid field: a.",
@@ -657,7 +654,7 @@ fn load_data_checks_a_repeated_clustering_column_first() {
 
 #[test]
 fn load_data_checks_column_annotations_but_not_a_table_collation() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t (a STRING COLLATE 'xx') FROM FILES(uris = ['gs://b/x.csv'], \
              format = 'CSV')",
@@ -682,14 +679,14 @@ fn load_data_checks_column_annotations_but_not_a_table_collation() {
         (
             "LOAD DATA INTO ds.t (a INT64) COLLATE 'xx' FROM FILES(uris = ['gs://b/x.csv'], \
              format = 'CSV')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn load_data_refuses_partition_options_without_partitioning() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "LOAD DATA INTO ds.t (a INT64) OPTIONS(require_partition_filter = true) FROM \
              FILES(uris = ['gs://b/x.csv'], format = 'CSV')",
@@ -705,7 +702,7 @@ fn load_data_refuses_partition_options_without_partitioning() {
         (
             "LOAD DATA INTO ds.t (a DATE) PARTITION BY a OPTIONS(require_partition_filter = \
              true) FROM FILES(uris = ['gs://b/x.csv'], format = 'CSV')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }

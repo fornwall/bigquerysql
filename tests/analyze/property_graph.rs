@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_resolves, assert_service_replies, assert_unsupported,
-    assert_upstream_replies, err,
-};
+use super::{ACCEPTED, assert_outcomes, assert_resolves, assert_unsupported, rejected};
 use bigquerysql::AnalysisKind;
 
 #[test]
@@ -22,34 +19,34 @@ fn graph_queries_resolve_bounded_patterns_and_path_modes() {
 #[test]
 fn graph_query_refusals() {
     // SIMPLE is refused in every path pattern the statement holds, not only the outermost.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "GRAPH g MATCH (a)-[e]->{1,}(b) RETURN 1 AS x",
-            "ERROR: Unbounded quantifier is not supported [at 1:24]",
+            "Unbounded quantifier is not supported at [1:24]",
         ),
         (
             "GRAPH g MATCH SIMPLE (a)-[e]->(b) RETURN 1 AS x",
-            "ERROR: SIMPLE path mode not supported",
+            "SIMPLE path mode not supported",
         ),
         (
             "GRAPH g MATCH TRAIL (SIMPLE (a)-[e]->(b)) RETURN 1 AS x",
-            "ERROR: SIMPLE path mode not supported",
+            "SIMPLE path mode not supported",
         ),
         (
             "GRAPH g INSERT (n:Person {id: 1})",
-            "ERROR: Graph INSERT is not supported [at 1:9]",
+            "Graph INSERT is not supported at [1:9]",
         ),
         (
             "GRAPH absent INSERT (n:Person {id: 1})",
-            "ERROR: Not found: Property graph absent",
+            "Not found: Property graph absent",
         ),
     ]);
     assert_eq!(
-        err("GRAPH g INSERT (n:Person {id: 1})").analysis_kind(),
+        rejected("GRAPH g INSERT (n:Person {id: 1})").analysis_kind(),
         Some(AnalysisKind::FeatureNotEnabled)
     );
     assert_eq!(
-        err("GRAPH absent INSERT (n:Person {id: 1})").analysis_kind(),
+        rejected("GRAPH absent INSERT (n:Person {id: 1})").analysis_kind(),
         Some(AnalysisKind::PropertyGraphNotFound)
     );
 }
@@ -57,14 +54,14 @@ fn graph_query_refusals() {
 #[test]
 fn element_table_keys_and_labels_are_checked() {
     #[rustfmt::skip]
-    assert_service_replies(
+    assert_outcomes(
         &[
             (
                 "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id, name))",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
-            ("CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id))", ACCEPTED_OUTRIGHT),
-            ("CREATE PROPERTY GRAPH sq.g NODE TABLES (`sq_scratch.pk_one`)", ACCEPTED_OUTRIGHT),
+            ("CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id))", ACCEPTED),
+            ("CREATE PROPERTY GRAPH sq.g NODE TABLES (`sq_scratch.pk_one`)", ACCEPTED),
             (
                 "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person)",
                 "The node table 'gt_person' does not have primary key defined; graph element \
@@ -84,11 +81,11 @@ fn element_table_keys_and_labels_are_checked() {
             ),
             (
                 "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DEFAULT LABEL PROPERTIES (id))",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P NO PROPERTIES)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
     );
@@ -96,7 +93,7 @@ fn element_table_keys_and_labels_are_checked() {
 
 #[test]
 fn property_definitions_are_checked() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id AS n1, name AS N1))",
             "Duplicate property name 'N1' in the same label 'P' at [1:60]",
@@ -112,7 +109,7 @@ fn property_definitions_are_checked() {
         ),
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id) LABEL Q PROPERTIES (id))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id + 1))",
@@ -121,7 +118,7 @@ fn property_definitions_are_checked() {
         ),
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id + 1 AS x))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (RAND() AS x))",
@@ -137,7 +134,7 @@ fn property_definitions_are_checked() {
         ),
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES ALL COLUMNS EXCEPT (name))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES ALL COLUMNS EXCEPT (nope))",
@@ -167,7 +164,7 @@ fn property_definitions_are_checked() {
 
 #[test]
 fn graph_wide_definitions_must_agree() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id), gt_person KEY (id) LABEL Q PROPERTIES (id))",
             "The node table 'gt_person' is defined more than once; use a unique name at [1:85]",
@@ -204,10 +201,10 @@ fn graph_wide_definitions_must_agree() {
 
 #[test]
 fn edge_node_references_are_checked() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES gt_person DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id)) EDGE TABLES (`sq_scratch.pk_two` KEY (a, b) SOURCE KEY (a) REFERENCES nope DESTINATION KEY (b) REFERENCES gt_person LABEL K PROPERTIES (c))",
@@ -255,7 +252,7 @@ fn edge_node_references_are_checked() {
 
 #[test]
 fn dynamic_labels_and_properties_are_refused() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) DYNAMIC LABEL (name))",
             "Dynamic label is not supported at [1:75]",
@@ -278,7 +275,7 @@ fn a_derived_measure_property_is_unsupported() {
 // for segment and case for case.
 #[test]
 fn a_bare_create_may_not_name_one_of_its_own_element_tables() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))",
             "The property graph's name is used by a table under the same name. Please use a \
@@ -304,33 +301,33 @@ fn a_bare_create_may_not_name_one_of_its_own_element_tables() {
 
 #[test]
 fn a_create_naming_a_table_it_does_not_read_is_accepted() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH `sq_scratch.pk_one` NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROPERTY GRAPH sq.gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROPERTY GRAPH GT_PERSON NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE OR REPLACE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROPERTY GRAPH IF NOT EXISTS gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn a_name_collision_is_checked_after_the_definitions() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (nosuch) LABEL P PROPERTIES (id))",
             "Column 'nosuch' not found in table 'gt_person' at [1:61]",
@@ -348,10 +345,10 @@ fn a_name_collision_is_checked_after_the_definitions() {
 
 #[test]
 fn a_label_written_in_two_cases_is_one_label() {
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL X PROPERTIES (id), \
              gt_person AS p2 KEY (id) LABEL x PROPERTIES (id))",
-        ACCEPTED_OUTRIGHT,
+        ACCEPTED,
     )]);
 }
 
@@ -360,7 +357,7 @@ fn a_label_written_in_two_cases_is_one_label() {
 // inlined edge.
 #[test]
 fn graph_ddl_refusals_follow_the_element_tables_in_order() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (nosuch), no_such_table)",
             "Table not found: no_such_table at [1:65]",

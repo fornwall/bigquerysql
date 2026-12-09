@@ -1,17 +1,10 @@
 use bigquerysql::{SimpleCatalog, catalog::SimplePropertyGraph, resolved as r};
 
-pub(crate) use crate::reply::{
-    assert_messages, assert_service_replies_with_evidence, assert_upstream_replies,
-    assert_upstream_replies_with_evidence, rejected_against,
-};
-pub(crate) use crate::well_formed::analyzed_against;
+pub(crate) use crate::analysis::{analyzed, analyzed_against, assert_outcomes, rejected_against};
 
+/// A catalog holding one property graph, `g`, with no labels.
 pub(crate) fn catalog() -> SimpleCatalog {
     SimpleCatalog::new().with_property_graph(SimplePropertyGraph::new(["g"]))
-}
-
-pub(crate) fn analyzed(sql: &str) -> r::Statement {
-    analyzed_against(&catalog(), sql)
 }
 
 pub(crate) fn graph_table(statement: &r::Statement) -> &r::GraphTableScan {

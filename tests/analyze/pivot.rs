@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_service_replies, assert_upstream_replies,
-    resolved,
-};
+use super::{ACCEPTED, assert_divergences, assert_outcomes, resolved};
 
 #[test]
 fn unpivot_resolves_column_groups_integer_labels_and_nulls() {
@@ -42,32 +39,32 @@ $subquery1.keep#5]
 
 #[test]
 fn unpivot_enforces_column_group_and_label_rules() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 a, 'x' b) UNPIVOT(v FOR k IN (a, b))",
-            "ERROR: The datatype of column does not match other datatypes in the IN clause. \
-             Expected INT64, Found STRING [at 1:58]",
+            "The datatype of column does not match other datatypes in the IN clause. \
+             Expected INT64, Found STRING at [1:58]",
         ),
         (
             "SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a, a))",
-            "ERROR: Column names in UNPIVOT IN clause cannot be repeated [at 1:56]",
+            "Column names in UNPIVOT IN clause cannot be repeated at [1:56]",
         ),
         (
             "SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT(v FOR k IN (a AS 1, b))",
-            "ERROR: All UNPIVOT labels must be the same type; when non-string labels are present \
-             then all labels must be explicitly provided [at 1:61]",
+            "All UNPIVOT labels must be the same type; when non-string labels are present \
+             then all labels must be explicitly provided at [1:61]",
         ),
         (
             "SELECT * FROM (SELECT 1 a, 2 b) UNPIVOT((v1, v2) FOR k IN (a, b))",
-            "ERROR: The number of output value columns does not match the number of columns in \
-             each column group of the UNPIVOT IN clause [at 1:42]",
+            "The number of output value columns does not match the number of columns in \
+             each column group of the UNPIVOT IN clause at [1:42]",
         ),
     ]);
 }
 
 #[test]
 fn unpivot_spells_scalar_and_nested_collations_like_the_service() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT COLLATE('a', 'und:ci') AS x) UNPIVOT(v FOR k IN (x))",
             "Collation \"und:ci\" in UNPIVOT IN clause is not supported at [1:72]",
@@ -85,7 +82,7 @@ fn unpivot_spells_scalar_and_nested_collations_like_the_service() {
 
 #[test]
 fn pivot_enforces_aggregate_alias_and_constant_value_rules() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM t PIVOT(x FOR label IN ('a'))",
             "PIVOT expression must be an aggregate function call at [1:23]",
@@ -103,7 +100,7 @@ fn pivot_enforces_aggregate_alias_and_constant_value_rules() {
 
 #[test]
 fn a_pivot_in_list_item_reaches_its_type_check_through_the_fold() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM t PIVOT(SUM(x) FOR label IN (CAST(DATE '2020-01-01' AS TIMESTAMP)))",
             "PIVOT IN list item must be type STRING to match the PIVOT FOR expression; \
@@ -130,7 +127,7 @@ fn a_pivot_in_list_item_reaches_its_type_check_through_the_fold() {
 
 #[test]
 fn a_non_literal_pivot_in_list_item_is_type_checked() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 AS x, 1 AS y) PIVOT(SUM(x) FOR y IN (CONCAT('a','b') AS a))",
             "PIVOT IN list item must be type INT64 to match the PIVOT FOR expression; \
@@ -169,15 +166,15 @@ fn a_non_literal_pivot_in_list_item_is_type_checked() {
 
 #[test]
 fn pivot_for_and_in_expressions_refuse_aggregates_and_analytics() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR label IN ('a'))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS x, 'a' AS label) \
              PIVOT(SUM(x) FOR CONCAT(label, 'z') IN ('az'))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS x, 'a' AS label) PIVOT(SUM(x) FOR MAX(label) IN ('a'))",
@@ -220,10 +217,10 @@ fn pivot_for_and_in_expressions_refuse_aggregates_and_analytics() {
 
 #[test]
 fn the_parser_gates_an_unpivot_in_list_item() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (a, b))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (MAX(a)))",
@@ -247,7 +244,7 @@ fn the_parser_gates_an_unpivot_in_list_item() {
         ),
     ]);
     // the parser admits a `**` unpacking, which is refused before it is resolved
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         "SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT(v FOR k IN (**a))",
         "UNPIVOT IN clause cannot have expressions, only column names are allowed at [1:59]",
         "An internal error occurred and the request could not be completed. ... Error: 80038528",
@@ -275,7 +272,7 @@ fn a_coercible_non_literal_pivot_in_list_item_still_resolves() {
 fn the_pivot_rewriter_refuses_null_respecting_aggregates() {
     // the rewrite feeds NULL to the aggregate on unmatched rows. The refused names are BigQuery's,
     // not upstream's kFunctionsNotIgnoreNullSet: ANY_VALUE is in that set and BigQuery accepts it
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v) AS a FOR k IN (1))",
             "Use of aggregate function ARRAY_AGG as PIVOT expression is not supported \
@@ -284,7 +281,7 @@ fn the_pivot_rewriter_refuses_null_respecting_aggregates() {
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v IGNORE NULLS) AS a \
                  FOR k IN (1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ARRAY_AGG(v RESPECT NULLS) AS a \
@@ -318,25 +315,25 @@ fn the_pivot_rewriter_refuses_null_respecting_aggregates() {
         ),
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(ANY_VALUE(v) AS a FOR k IN (1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SUM(v) AS a FOR k IN (1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(COUNT(*) AS a FOR k IN (1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(STRING_AGG(CAST(v AS STRING)) AS a \
                  FOR k IN (1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(APPROX_QUANTILES(v, 2) AS a \
                  FOR k IN (1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -344,7 +341,7 @@ fn the_pivot_rewriter_refuses_null_respecting_aggregates() {
 #[test]
 fn the_pivot_rewriter_outranks_aggregate_rules_not_the_resolver() {
     // it runs over the finished tree, so a resolver failure written after PIVOT still wins
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 AS k, 2 AS v) PIVOT(SAFE.ARRAY_AGG(v) AS a \
                  FOR k IN (1))",
@@ -401,7 +398,7 @@ fn the_pivot_rewriter_refuses_collations_in_measured_order() {
     const T: &str = "WITH t AS (SELECT COLLATE('a', 'und:ci') AS val, 1 AS b UNION ALL \
                      SELECT COLLATE('A', 'und:ci') AS val, 1 AS b) SELECT * FROM t PIVOT(";
     let case = |tail: &str| format!("{T}{tail}");
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             &case("count(*) FOR val IN ('a'))"),
             "Collation is not supported in a PIVOT clause yet at [1:148]",
@@ -473,13 +470,13 @@ fn the_pivot_rewriter_refuses_collations_in_measured_order() {
             "Collation <_,<\"und:ci\">> is not supported on argument 1 of aggregate function \
                  in a PIVOT clause at [1:80]",
         ),
-        (&case("sum(length(val)) FOR b IN (1))"), ACCEPTED_OUTRIGHT),
+        (&case("sum(length(val)) FOR b IN (1))"), ACCEPTED),
     ]);
 }
 
 #[test]
 fn a_pivot_input_subquery_keeps_the_collation_its_columns_compute() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT COLLATE('A','und:ci') AS l, 1 AS x) \
                  PIVOT(SUM(x) FOR l IN ('a'))",

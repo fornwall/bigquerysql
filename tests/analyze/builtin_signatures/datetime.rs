@@ -1,5 +1,5 @@
 use super::{assert_call_shapes, call_shape, catalog};
-use crate::{assert_replies_against, message};
+use crate::assert_outcomes_against;
 
 #[test]
 fn the_trunc_family_checks_its_date_part_before_coercion() {
@@ -17,23 +17,22 @@ fn the_trunc_family_checks_its_date_part_before_coercion() {
             "last_day(DATE, DATE_TIME_PART) -> DATE",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT DATE_TRUNC(DATE '2020-01-01', HOUR)",
-                "DATE_TRUNC does not support the HOUR date part",
+                "DATE_TRUNC does not support the HOUR date part at [1:8]",
             ),
             (
                 "SELECT TIMESTAMP_TRUNC(DATE '2020-01-01', HOUR)",
-                "TIMESTAMP_TRUNC does not support the HOUR date part",
+                "TIMESTAMP_TRUNC does not support the HOUR date part at [1:8]",
             ),
             (
                 "SELECT LAST_DAY(DATE '2020-01-01', DAY)",
-                "LAST_DAY does not support the DAY date part",
+                "LAST_DAY does not support the DAY date part at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -49,20 +48,19 @@ fn the_diff_family_reads_its_date_part_from_the_third_argument() {
             "timestamp_trunc(TIMESTAMP, DATE_TIME_PART) -> TIMESTAMP",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT DATE_DIFF(DATE '2020-01-01', DATE '2019-12-31', HOUR)",
-                "DATE_DIFF does not support the HOUR date part when the argument is DATE type",
+                "DATE_DIFF does not support the HOUR date part when the argument is DATE type at [1:8]",
             ),
             (
                 "SELECT TIMESTAMP_DIFF(ts, ts, YEAR) FROM temporal",
                 "TIMESTAMP_DIFF does not support the YEAR date part when the argument is \
-                 TIMESTAMP type",
+                 TIMESTAMP type at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -85,26 +83,25 @@ fn a_diff_date_part_reads_an_untyped_null_as_int64() {
             "datetime_diff(TIMESTAMP, TIMESTAMP, DATE_TIME_PART) -> INT64",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT TIMESTAMP_DIFF(TIMESTAMP '2020-01-01 00:00:00+00', NULL, YEAR)",
                 "TIMESTAMP_DIFF does not support the YEAR date part when the argument is \
-                 TIMESTAMP type",
+                 TIMESTAMP type at [1:8]",
             ),
             (
                 "SELECT TIMESTAMP_DIFF(ERROR('x'), NULL, YEAR)",
                 "TIMESTAMP_DIFF does not support the YEAR date part when the argument is \
-                 TIMESTAMP type",
+                 TIMESTAMP type at [1:8]",
             ),
             (
                 "SELECT TIMESTAMP_DIFF(NULL, NULL, NANOSECOND)",
                 "TIMESTAMP_DIFF does not support the NANOSECOND date part when the argument is \
-                 NULL type",
+                 NULL type at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -124,29 +121,29 @@ fn the_add_sub_family_flattens_its_interval_argument() {
             "time_add(TIME, INT64, DATE_TIME_PART) -> TIME",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT DATE_ADD(DATE '2020-01-01', INTERVAL 1 HOUR)",
-                "DATE_ADD does not support the HOUR date part when the argument is DATE type",
+                "DATE_ADD does not support the HOUR date part when the argument is DATE type at [1:8]",
             ),
             (
                 "SELECT TIMESTAMP_ADD(TIMESTAMP '2020-01-01 00:00:00+00', INTERVAL 1 MONTH)",
                 "TIMESTAMP_ADD does not support the MONTH date part when the argument is \
-                 TIMESTAMP type",
+                 TIMESTAMP type at [1:8]",
             ),
             (
                 "SELECT DATE_ADD(DATE '2020-01-01', 1)",
-                "Expected INTERVAL expression",
+                "Expected INTERVAL expression at [1:36]",
             ),
             (
                 "SELECT DATE_ADD(DATE '2020-01-01', INTERVAL 1 YEAR TO MONTH)",
-                "INTERVAL argument only support single date part field.",
+                "INTERVAL argument only support single date part field. at [1:36]",
             ),
             (
                 "SELECT DATE_ADD(DATE '2020-01-01', INTERVAL DATE '2020-01-01' DAY)",
-                "Interval value must be coercible to INT64 type",
+                "Interval value must be coercible to INT64 type at [1:45]",
             ),
             (
                 "SELECT DATE_ADD(DATE '2020-01-01', INTERVAL 1 DAY, 2)",
@@ -157,7 +154,7 @@ fn the_add_sub_family_flattens_its_interval_argument() {
                  Signature: DATE_ADD(DATETIME, INTERVAL INT64 DATE_TIME_PART)\n    \
                  Signature accepts at most 3 arguments, found 4 arguments\n  \
                  Signature: DATE_ADD(TIMESTAMP, INTERVAL INT64 DATE_TIME_PART)\n    \
-                 Signature accepts at most 3 arguments, found 4 arguments",
+                 Signature accepts at most 3 arguments, found 4 arguments at [1:8]",
             ),
             (
                 "SELECT DATE_ADD(DATE '2020-01-01', INTERVAL 1 DAY, x => 1)",
@@ -168,32 +165,30 @@ fn the_add_sub_family_flattens_its_interval_argument() {
                  Signature: DATE_ADD(DATETIME, INTERVAL INT64 DATE_TIME_PART)\n    \
                  Named argument `x` does not exist in signature\n  \
                  Signature: DATE_ADD(TIMESTAMP, INTERVAL INT64 DATE_TIME_PART)\n    \
-                 Named argument `x` does not exist in signature",
+                 Named argument `x` does not exist in signature at [1:8]",
             ),
             (
                 "SELECT TIME_ADD(tm, INTERVAL 1 DAY) FROM temporal",
-                "TIME_ADD does not support the DAY date part",
+                "TIME_ADD does not support the DAY date part at [1:8]",
             ),
         ],
-        message,
     );
 }
 
 #[test]
 fn a_date_part_argument_is_a_name_and_not_an_expression() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT DATE_TRUNC(DATE '2020-01-01', BOGUS)",
-                "A valid date part name is required but found BOGUS",
+                "A valid date part name is required but found BOGUS at [1:38]",
             ),
             (
                 "SELECT DATE_TRUNC(d, i) FROM temporal",
-                "A valid date part name is required but found i",
+                "A valid date part name is required but found i at [1:22]",
             ),
         ],
-        message,
     );
 }
 
@@ -217,7 +212,7 @@ fn the_justify_family_takes_one_interval_row_each() {
             "justify_days(INTERVAL) -> INTERVAL",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -225,26 +220,25 @@ fn the_justify_family_takes_one_interval_row_each() {
                 "No matching signature for function JUSTIFY_DAYS\n  \
                  Argument types: INT64\n  \
                  Signature: JUSTIFY_DAYS(INTERVAL)\n    \
-                 Argument 1: Unable to coerce type INT64 to expected type INTERVAL",
+                 Argument 1: Unable to coerce type INT64 to expected type INTERVAL at [1:8]",
             ),
             (
                 "SELECT JUSTIFY_HOURS()",
                 "No matching signature for function JUSTIFY_HOURS with no arguments\n  \
                  Signature: JUSTIFY_HOURS(INTERVAL)\n    \
-                 Signature requires at least 1 argument, found 0 arguments",
+                 Signature requires at least 1 argument, found 0 arguments at [1:8]",
             ),
             (
                 "SELECT JUSTIFY_INTERVAL(INTERVAL 1 DAY, INTERVAL 1 DAY)",
                 "No matching signature for function JUSTIFY_INTERVAL\n  \
                  Argument types: INTERVAL, INTERVAL\n  \
                  Signature: JUSTIFY_INTERVAL(INTERVAL)\n    \
-                 Signature accepts at most 1 argument, found 2 arguments",
+                 Signature accepts at most 1 argument, found 2 arguments at [1:8]",
             ),
             (
                 "SELECT SAFE.JUSTIFY_DAYS(INTERVAL 1 DAY)",
                 "SAFE with function justify_days is not supported.",
             ),
         ],
-        message,
     );
 }

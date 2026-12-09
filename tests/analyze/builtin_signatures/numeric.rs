@@ -1,6 +1,6 @@
 use super::{analyzed, assert_call_shapes, catalog};
-use crate::{ACCEPTED_OUTRIGHT, assert_replies_against, assert_service_replies, message};
-use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type};
+use crate::{ACCEPTED, assert_outcomes, assert_outcomes_against};
+use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
 
 #[test]
 fn the_numeric_additions_keep_their_own_overload_sets() {
@@ -17,7 +17,7 @@ fn the_numeric_additions_keep_their_own_overload_sets() {
         ("SELECT SECH(f) FROM t", "sech(FLOAT64) -> FLOAT64"),
         ("SELECT COTH(f) FROM t", "coth(FLOAT64) -> FLOAT64"),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -25,7 +25,7 @@ fn the_numeric_additions_keep_their_own_overload_sets() {
                 "No matching signature for function IEEE_DIVIDE\n  \
                  Argument types: BOOL, INT64\n  \
                  Signature: IEEE_DIVIDE(FLOAT64, FLOAT64)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type FLOAT64",
+                 Argument 1: Unable to coerce type BOOL to expected type FLOAT64 at [1:8]",
             ),
             (
                 "SELECT CBRT(flag) FROM t",
@@ -35,7 +35,7 @@ fn the_numeric_additions_keep_their_own_overload_sets() {
                  Signature: CBRT(NUMERIC)\n    \
                  Argument 1: Unable to coerce type BOOL to expected type NUMERIC\n  \
                  Signature: CBRT(BIGNUMERIC)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type BIGNUMERIC",
+                 Argument 1: Unable to coerce type BOOL to expected type BIGNUMERIC at [1:8]",
             ),
             (
                 "SELECT BIT_COUNT(flag) FROM t",
@@ -43,10 +43,9 @@ fn the_numeric_additions_keep_their_own_overload_sets() {
                  Signature: BIT_COUNT(INT64)\n    \
                  Argument 1: Unable to coerce type BOOL to expected type INT64\n  \
                  Signature: BIT_COUNT(BYTES)\n    \
-                 Argument 1: Unable to coerce type BOOL to expected type BYTES",
+                 Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -62,19 +61,18 @@ fn greatest_and_least_take_one_templated_repeated_slot() {
             "least(FLOAT64, FLOAT64) -> FLOAT64",
         ),
     ]);
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT GREATEST([1], [2])",
-                "GREATEST is not defined for arguments of type ARRAY<INT64>",
+                "GREATEST is not defined for arguments of type ARRAY<INT64> at [1:8]",
             ),
             (
                 "SELECT LEAST(1, [])",
-                "LEAST is not defined for arguments of type empty array",
+                "LEAST is not defined for arguments of type empty array at [1:8]",
             ),
         ],
-        message,
     );
 }
 
@@ -112,7 +110,7 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
              {two}\n  Signature: ROUND(NUMERIC, INT64)\n    {two}\n  \
              Signature: ROUND(BIGNUMERIC, INT64)\n    {two}\n  \
              Signature: ROUND(NUMERIC, INT64, ROUNDING_MODE)\n    {numeric}\n  \
-             Signature: ROUND(BIGNUMERIC, INT64, ROUNDING_MODE)\n    {bignumeric}",
+             Signature: ROUND(BIGNUMERIC, INT64, ROUNDING_MODE)\n    {bignumeric} at [1:8]",
             one = too_many("1 argument"),
             two = too_many("2 arguments"),
         )
@@ -122,21 +120,21 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
             format!("Argument 3: Unable to coerce type {ty} to expected type ROUNDING_MODE");
         listing(&format!("NUMERIC, INT64, {ty}"), &reason, &reason)
     };
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
-            ("SELECT ROUND(NUMERIC '1.5', 0, NULL)", ACCEPTED_OUTRIGHT),
+            ("SELECT ROUND(NUMERIC '1.5', 0, NULL)", ACCEPTED),
             (
                 "SELECT ROUND(NUMERIC '1.5', NULL, 'ROUND_HALF_EVEN')",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT SAFE.ROUND(NUMERIC '1.5', 0, 'ROUND_HALF_EVEN')",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT CAST('ROUND_HALF_EVEN' AS ROUNDING_MODE)",
-                "Type not found: ROUNDING_MODE",
+                "Type not found: ROUNDING_MODE at [1:34]",
             ),
             (
                 "SELECT ROUND(NUMERIC '1.5', 0, s) FROM t",
@@ -156,10 +154,9 @@ fn round_takes_a_rounding_mode_only_as_a_string_literal() {
                 ),
             ),
         ],
-        message,
     );
     // An unknown mode is refused at the argument, suggesting only valid modes.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ROUND(NUMERIC '1.5', 0, 'NOT_A_MODE')",
             r#"Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE at [1:32]"#,
@@ -219,34 +216,33 @@ fn mixed_sign_rows_are_listed_and_never_matched() {
             Column::new("uint64", Type::Uint64),
         ],
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
                 "SELECT int64 = uint64 FROM SimpleTypes",
-                "ERROR: No matching signature for operator = for argument types: INT64, UINT64\n  \
+                "No matching signature for operator = for argument types: INT64, UINT64\n  \
                  Signature: T1 = T1\n    \
                  Unable to find common supertype for templated argument <T1>\n      \
-                 Input types for <T1>: {INT64, UINT64} [at 1:8]",
+                 Input types for <T1>: {INT64, UINT64} at [1:8]",
             ),
             (
                 "SELECT int64 IS DISTINCT FROM uint64 FROM SimpleTypes",
-                "ERROR: No matching signature for operator IS DISTINCT FROM\n  \
+                "No matching signature for operator IS DISTINCT FROM\n  \
                  Argument types: INT64, UINT64\n  \
                  Signature: T1 IS DISTINCT FROM T1\n    \
                  Unable to find common supertype for templated argument <T1>\n      \
-                 Input types for <T1>: {INT64, UINT64} [at 1:8]",
+                 Input types for <T1>: {INT64, UINT64} at [1:8]",
             ),
             (
                 "SELECT int64 BETWEEN uint64 AND uint64 FROM SimpleTypes",
-                "ERROR: No matching signature for operator BETWEEN\n  \
+                "No matching signature for operator BETWEEN\n  \
                  Argument types: INT64, UINT64, UINT64\n  \
                  Signature: (T1) BETWEEN (T1) AND (T1)\n    \
                  Unable to find common supertype for templated argument <T1>\n      \
-                 Input types for <T1>: {INT64, UINT64} [at 1:14]",
+                 Input types for <T1>: {INT64, UINT64} at [1:14]",
             ),
         ],
-        Error::upstream_string,
     );
     for sql in [
         "SELECT int64 = uint64 FROM SimpleTypes",

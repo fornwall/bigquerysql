@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_error, assert_messages, assert_product_restrictions, assert_resolves,
-    assert_service_replies, assert_unsupported, assert_upstream_replies, err, reply, resolved,
+    assert_analysis_error, assert_outcomes, assert_product_restrictions, assert_resolves,
+    assert_unsupported, rejected, resolved,
 };
 use bigquerysql::AnalysisKind;
 
@@ -19,7 +19,7 @@ fn select_distinct_groups_by_the_projected_output() {
     assert!(two.contains("$distinct.label#"));
 
     assert_eq!(
-        reply("SELECT DISTINCT 1"),
+        rejected("SELECT DISTINCT 1").bigquery_string(),
         "Query without FROM clause cannot use SELECT DISTINCT at [1:1]",
     );
 }
@@ -32,7 +32,7 @@ fn grouping_constructs_build_grouping_set_nodes() {
             .contains("AggregateScan")
     );
     assert_eq!(
-        reply("SELECT x + RAND() AS z, label, COUNT(*) FROM t GROUP BY ALL"),
+        rejected("SELECT x + RAND() AS z, label, COUNT(*) FROM t GROUP BY ALL").bigquery_string(),
         "Column `z`, which is included in the grouping list by GROUP BY ALL, contains a volatile \
          expression which must be explicitly listed as a group by key. To include this expression \
          in GROUP BY, explicitly enumerate group by columns at [1:8]",
@@ -52,16 +52,16 @@ fn grouping_constructs_build_grouping_set_nodes() {
         "SELECT ARRAY_AGG(x) FROM t",
         "SELECT STRING_AGG(label) FROM t",
     ]);
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT GROUPING(label) FROM t GROUP BY ROLLUP(x)",
-            "ERROR: GROUPING must have an argument that exists within the group-by expression \
-             list. [at 1:8]",
+            "GROUPING must have an argument that exists within the group-by expression \
+             list. at [1:8]",
         ),
         (
             "SELECT x FROM t GROUP BY x, ROLLUP(x)",
-            "ERROR: The GROUP BY clause only supports ROLLUP when there are no other grouping \
-             elements [at 1:29]",
+            "The GROUP BY clause only supports ROLLUP when there are no other grouping \
+             elements at [1:29]",
         ),
     ]);
 }
@@ -83,7 +83,7 @@ fn grouping_matches_an_argument_however_the_key_was_written() {
             "for `{sql}`"
         );
     }
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT x+1 AS x1, GROUPING(x+2) FROM t GROUP BY 1 ORDER BY x1",
             "GROUPING must have an argument that exists within the group-by expression list. \
@@ -98,7 +98,7 @@ fn grouping_matches_an_argument_however_the_key_was_written() {
 
 #[test]
 fn grouping_without_a_key_is_refused_at_the_call() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT GROUPING(x) FROM t",
             "GROUPING must have an argument that exists within the group-by expression list. \
@@ -141,7 +141,7 @@ fn grouping_without_a_key_is_refused_at_the_call() {
         "SELECT COUNT(*) AS n FROM t HAVING GROUPING(x) = 0",
     ] {
         assert_eq!(
-            err(sql).analysis_kind(),
+            rejected(sql).analysis_kind(),
             Some(AnalysisKind::InvalidClauseArgument),
             "for `{sql}`"
         );
@@ -156,26 +156,26 @@ fn grouping_without_a_key_is_refused_at_the_call() {
 #[test]
 fn a_grouping_call_refusal_outranks_the_missing_key() {
     // these fire while the call resolves; the key check waits for the finished aggregation
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.GROUPING(x) FROM t",
-            "Function `GROUPING` does not support SAFE error mode",
+            "Function `GROUPING` does not support SAFE error mode at [1:8]",
         ),
         (
             "SELECT GROUPING(DISTINCT x) FROM t",
-            "Aggregate function GROUPING does not support DISTINCT in arguments",
+            "Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]",
         ),
         (
             "SELECT GROUPING(x) OVER () FROM t",
-            "Aggregate function GROUPING does not support an OVER clause",
+            "Aggregate function GROUPING does not support an OVER clause at [1:8]",
         ),
         (
             "SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) GROUPING(x) FROM t",
-            "GROUPING function is not supported in differential privacy queries",
+            "GROUPING function is not supported in differential privacy queries at [1:55]",
         ),
         (
             "CREATE AGGREGATE FUNCTION d.f(x INT64) AS (GROUPING(x))",
-            "GROUPING function is not supported in SQL function body.",
+            "GROUPING function is not supported in SQL function body. at [1:1]",
         ),
     ]);
 }
@@ -216,7 +216,7 @@ fn a_field_path_written_twice_in_group_by_is_one_grouping_key() {
 
 #[test]
 fn two_reads_of_one_function_argument_never_match() {
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE TABLE FUNCTION sq_scratch.zz_argref_tf(n INT64) AS \
          SELECT ARRAY_AGG(DISTINCT n ORDER BY n) AS c FROM UNNEST([1,2])",
         "An aggregate function that has both DISTINCT and ORDER BY arguments can only ORDER BY \
@@ -244,31 +244,26 @@ QueryStmt
 
 #[test]
 fn an_analytic_select_item_cannot_be_a_group_by_key() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r",
-            "ERROR: Column r contains an analytic function, which is not allowed in GROUP BY \
-             [at 1:72]",
+            "Column r contains an analytic function, which is not allowed in GROUP BY at [1:72]",
         ),
         (
             "SELECT ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY 1",
-            "ERROR: Column 1 contains an analytic function, which is not allowed in GROUP BY \
-             [at 1:72]",
+            "Column 1 contains an analytic function, which is not allowed in GROUP BY at [1:72]",
         ),
         (
             "SELECT SUM(x) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r",
-            "ERROR: Column r contains an analytic function, which is not allowed in GROUP BY \
-             [at 1:66]",
+            "Column r contains an analytic function, which is not allowed in GROUP BY at [1:66]",
         ),
         (
             "SELECT ROW_NUMBER() OVER () AS r, SUM(x) FROM (SELECT 1 AS x, 2 AS y) GROUP BY 2",
-            "ERROR: Column 2 contains an aggregation function, which is not allowed in GROUP BY \
-             [at 1:80]",
+            "Column 2 contains an aggregation function, which is not allowed in GROUP BY at [1:80]",
         ),
         (
             "SELECT SUM(x) + ROW_NUMBER() OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY r",
-            "ERROR: Column r contains an aggregation function, which is not allowed in GROUP BY \
-             [at 1:81]",
+            "Column r contains an aggregation function, which is not allowed in GROUP BY at [1:81]",
         ),
     ]);
     assert_resolves(&[
@@ -280,104 +275,101 @@ fn an_analytic_select_item_cannot_be_a_group_by_key() {
 
 #[test]
 fn a_group_by_modifier_is_refused_at_the_query_group_by_item() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(SUM(x) GROUP BY y) AS s FROM (SELECT 1 AS x, 2 AS y) GROUP BY s",
-            "ERROR: Column s contains a GROUP BY modifier, which is not allowed in GROUP BY \
-             [at 1:74]",
+            "Column s contains a GROUP BY modifier, which is not allowed in GROUP BY at [1:74]",
         ),
         (
             "SELECT SUM(x GROUP BY y) OVER () AS r FROM (SELECT 1 AS x, 2 AS y) GROUP BY 1",
-            "ERROR: Column 1 contains a GROUP BY modifier, which is not allowed in GROUP BY \
-             [at 1:77]",
+            "Column 1 contains a GROUP BY modifier, which is not allowed in GROUP BY at [1:77]",
         ),
     ]);
 }
 
 #[test]
 fn the_aggregation_rejections_are_upstreams() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT Key, Value FROM KeyValue GROUP BY Key",
-            "ERROR: SELECT list expression references column Value which is neither grouped nor \
-             aggregated [at 1:13]",
+            "SELECT list expression references column Value which is neither grouped nor \
+             aggregated at [1:13]",
         ),
         (
             "SELECT kv.Value FROM KeyValue kv GROUP BY kv.Key",
-            "ERROR: SELECT list expression references kv.Value which is neither grouped nor \
-             aggregated [at 1:8]",
+            "SELECT list expression references kv.Value which is neither grouped nor \
+             aggregated at [1:8]",
         ),
         (
             "SELECT Key FROM KeyValue GROUP BY Key HAVING Value > 'x'",
-            "ERROR: HAVING clause expression references column Value which is neither grouped \
-             nor aggregated [at 1:46]",
+            "HAVING clause expression references column Value which is neither grouped \
+             nor aggregated at [1:46]",
         ),
         (
             "SELECT * FROM KeyValue GROUP BY Key",
-            "ERROR: Star expansion expression references column Value which is neither grouped \
-             nor aggregated [at 1:8]",
+            "Star expansion expression references column Value which is neither grouped \
+             nor aggregated at [1:8]",
         ),
         (
             "SELECT (Key + 1) + 2 FROM KeyValue GROUP BY Key + 1",
-            "ERROR: SELECT list expression references column Key which is neither grouped nor \
-             aggregated [at 1:9]",
+            "SELECT list expression references column Key which is neither grouped nor \
+             aggregated at [1:9]",
         ),
         (
             "SELECT Key FROM KeyValue WHERE COUNT(*) > 1",
-            "ERROR: Aggregate function COUNT(*) not allowed in WHERE clause [at 1:32]",
+            "Aggregate function COUNT(*) not allowed in WHERE clause at [1:32]",
         ),
         (
             "SELECT COUNT(*) FROM KeyValue GROUP BY COUNT(*)",
-            "ERROR: Aggregate function COUNT(*) not allowed in GROUP BY [at 1:40]",
+            "Aggregate function COUNT(*) not allowed in GROUP BY at [1:40]",
         ),
         (
             "SELECT SUM(COUNT(*)) FROM KeyValue",
-            "ERROR: Multi-level aggregation requires the enclosing aggregate function to have \
-             one or more GROUP BY modifiers. [at 1:8]",
+            "Multi-level aggregation requires the enclosing aggregate function to have \
+             one or more GROUP BY modifiers. at [1:8]",
         ),
         (
             "SELECT Key FROM KeyValue GROUP BY 5",
-            "ERROR: GROUP BY is out of SELECT column number range: 5 [at 1:35]",
+            "GROUP BY is out of SELECT column number range: 5 at [1:35]",
         ),
         (
             "SELECT Key FROM KeyValue GROUP BY TRUE",
-            "ERROR: Cannot GROUP BY literal values [at 1:35]",
+            "Cannot GROUP BY literal values at [1:35]",
         ),
         (
             "SELECT COUNT(*) c FROM KeyValue GROUP BY 1",
-            "ERROR: Column 1 contains an aggregation function, which is not allowed in GROUP BY \
-             [at 1:42]",
+            "Column 1 contains an aggregation function, which is not allowed in GROUP BY at [1:42]",
         ),
         (
             "SELECT 1 + SUM(Key) kZz FROM KeyValue GROUP BY kzZ",
-            "ERROR: Column kzZ contains an aggregation function, which is not allowed in GROUP \
-             BY [at 1:48]",
+            "Column kzZ contains an aggregation function, which is not allowed in GROUP \
+             BY at [1:48]",
         ),
         (
             "SELECT Key, Key FROM KeyValue GROUP BY Key",
-            "ERROR: Name Key in GROUP BY clause is ambiguous; it may refer to multiple columns \
-             in the SELECT-list [at 1:40]",
+            "Name Key in GROUP BY clause is ambiguous; it may refer to multiple columns \
+             in the SELECT-list at [1:40]",
         ),
         (
             "SELECT Key FROM KeyValue HAVING Key > 1",
-            "ERROR: The HAVING clause requires GROUP BY or aggregation to be present [at 1:33]",
+            "The HAVING clause requires GROUP BY or aggregation to be present at [1:33]",
         ),
         (
             "SELECT 1 FROM KeyValue HAVING COUNT(*) > 1",
-            "ERROR: The HAVING clause only allows aggregation if GROUP BY or SELECT list \
-             aggregation is present [at 1:31]",
+            "The HAVING clause only allows aggregation if GROUP BY or SELECT list \
+             aggregation is present at [1:31]",
         ),
         (
             "SELECT Key FROM KeyValue GROUP BY Key HAVING 1",
-            "ERROR: HAVING clause should return type BOOL, but returns INT64 [at 1:46]",
+            "HAVING clause should return type BOOL, but returns INT64 at [1:46]",
         ),
         (
             "SELECT COUNT(DISTINCT *) FROM KeyValue",
-            "ERROR: COUNT(*) cannot be used with DISTINCT [at 1:8]",
+            "COUNT(*) cannot be used with DISTINCT at [1:8]",
         ),
         (
             "SELECT SUM(Value) FROM KeyValue",
-            "ERROR: No matching signature for aggregate function SUM\n  \
+            "No matching signature for aggregate function SUM\n  \
              Argument types: STRING\n  \
              Signature: SUM(INT64)\n    \
              Argument 1: Unable to coerce type STRING to expected type INT64\n  \
@@ -388,25 +380,25 @@ fn the_aggregation_rejections_are_upstreams() {
              Signature: SUM(BIGNUMERIC)\n    \
              Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC\n  \
              Signature: SUM(INTERVAL)\n    \
-             Argument 1: Unable to coerce type STRING to expected type INTERVAL [at 1:8]",
+             Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]",
         ),
         (
             "SELECT 1 GROUP BY 1",
-            "ERROR: Query without FROM clause cannot have a GROUP BY clause [at 1:10]",
+            "Query without FROM clause cannot have a GROUP BY clause at [1:10]",
         ),
         (
             "SELECT 1 HAVING TRUE",
-            "ERROR: Query without FROM clause cannot have a HAVING clause [at 1:10]",
+            "Query without FROM clause cannot have a HAVING clause at [1:10]",
         ),
     ]);
 }
 
 #[test]
 fn a_volatile_grouping_key_matches_nothing() {
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "SELECT k * RAND() FROM (SELECT 1 k) GROUP BY k * RAND()",
-        "ERROR: SELECT list expression references column k which is neither grouped nor \
-         aggregated [at 1:8]",
+        "SELECT list expression references column k which is neither grouped nor \
+         aggregated at [1:8]",
     )]);
     assert_resolves(&[
         "SELECT CAST(k AS STRING) FROM (SELECT 1 k) GROUP BY CAST(k AS STRING)",
@@ -417,25 +409,25 @@ fn a_volatile_grouping_key_matches_nothing() {
 
 #[test]
 fn a_struct_group_by_key_is_bigquerys_own_refusal() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 FROM t GROUP BY STRUCT(x AS f)",
-            "ERROR: Struct constructors are not supported within group by keys of type STRUCT.",
+            "Struct constructors are not supported within group by keys of type STRUCT.",
         ),
         (
             "SELECT 1 FROM t GROUP BY (x, x)",
-            "ERROR: Struct constructors are not supported within group by keys of type STRUCT.",
+            "Struct constructors are not supported within group by keys of type STRUCT.",
         ),
         (
             "SELECT 1 FROM t GROUP BY IF(TRUE, STRUCT(x AS f), NULL)",
-            "ERROR: Struct constructors are not supported within group by keys of type STRUCT.",
+            "Struct constructors are not supported within group by keys of type STRUCT.",
         ),
         (
             "SELECT 1 FROM t GROUP BY CAST(NULL AS STRUCT<f INT64>)",
-            "ERROR: Struct literals are not supported within group by keys of type STRUCT.",
+            "Struct literals are not supported within group by keys of type STRUCT.",
         ),
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT STRUCT(1 AS f) AS s FROM (SELECT 1 x) GROUP BY 1",
             "Struct literals are not supported within group by keys of type STRUCT.",
@@ -443,7 +435,7 @@ fn a_struct_group_by_key_is_bigquerys_own_refusal() {
         (
             "SELECT STRUCT(1 AS f) AS s, COUNT(*) AS n FROM (SELECT 1 x) GROUP BY 1 \
              HAVING COUNT(*) > 0",
-            super::ACCEPTED_OUTRIGHT,
+            super::ACCEPTED,
         ),
     ]);
     assert_resolves(&[
@@ -457,26 +449,26 @@ fn a_struct_group_by_key_is_bigquerys_own_refusal() {
 
 #[test]
 fn distinct_needs_a_groupable_argument_in_two_layers() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT COUNT(DISTINCT json_col) FROM JSONTable",
-            "ERROR: Aggregate functions with DISTINCT cannot be used with arguments of type \
-             JSON [at 1:8]",
+            "Aggregate functions with DISTINCT cannot be used with arguments of type \
+             JSON at [1:8]",
         ),
         (
             "SELECT COUNT(DISTINCT geo1) FROM GeographyTable",
-            "ERROR: Aggregate functions with DISTINCT cannot be used with arguments of type \
-             GEOGRAPHY [at 1:8]",
+            "Aggregate functions with DISTINCT cannot be used with arguments of type \
+             GEOGRAPHY at [1:8]",
         ),
         (
             "SELECT COUNT(DISTINCT [json_col]) FROM JSONTable",
-            "ERROR: Aggregate functions with DISTINCT cannot be used with arguments of type \
-             ARRAY containing JSON [at 1:8]",
+            "Aggregate functions with DISTINCT cannot be used with arguments of type \
+             ARRAY containing JSON at [1:8]",
         ),
         (
             "SELECT COUNT(DISTINCT json_col) OVER () FROM JSONTable",
-            "ERROR: Analytic aggregate functions with DISTINCT cannot be used with arguments of \
-             type JSON [at 1:8]",
+            "Analytic aggregate functions with DISTINCT cannot be used with arguments of \
+             type JSON at [1:8]",
         ),
     ]);
     assert_product_restrictions(&[
@@ -495,7 +487,7 @@ fn distinct_needs_a_groupable_argument_in_two_layers() {
         ),
     ]);
     assert!(
-        err("SELECT MIN(DISTINCT st) FROM nested")
+        rejected("SELECT MIN(DISTINCT st) FROM nested")
             .upstream_string()
             .starts_with("ERROR: MIN is not defined for arguments of type STRUCT<"),
     );
@@ -509,47 +501,47 @@ fn distinct_needs_a_groupable_argument_in_two_layers() {
 
 #[test]
 fn distinct_is_refused_on_the_binary_stats_family() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CORR(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x",
-            "ERROR: DISTINCT is not allowed for function CORR [at 1:8]",
+            "DISTINCT is not allowed for function CORR at [1:8]",
         ),
         (
             "SELECT COVAR_POP(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x",
-            "ERROR: DISTINCT is not allowed for function COVAR_POP [at 1:8]",
+            "DISTINCT is not allowed for function COVAR_POP at [1:8]",
         ),
         (
             "SELECT corr(DISTINCT x, x) FROM UNNEST([1.0, 2.0]) AS x",
-            "ERROR: DISTINCT is not allowed for function CORR [at 1:8]",
+            "DISTINCT is not allowed for function CORR at [1:8]",
         ),
         (
             "SELECT CORR(DISTINCT nosuchcol, x) FROM UNNEST([1.0, 2.0]) AS x",
-            "ERROR: DISTINCT is not allowed for function CORR [at 1:8]",
+            "DISTINCT is not allowed for function CORR at [1:8]",
         ),
         (
             "SELECT CORR(DISTINCT x, x IGNORE NULLS) FROM UNNEST([1.0]) AS x",
-            "ERROR: DISTINCT is not allowed for function CORR [at 1:8]",
+            "DISTINCT is not allowed for function CORR at [1:8]",
         ),
         (
             "SELECT CORR(DISTINCT x, x) OVER () FROM UNNEST([1.0, 2.0]) AS x",
-            "ERROR: DISTINCT is not allowed for function CORR [at 1:8]",
+            "DISTINCT is not allowed for function CORR at [1:8]",
         ),
         // Measured 2026-12-05: the refusal names the prefix, not the function.
         (
             "SELECT SAFE.CORR(DISTINCT x, x) FROM UNNEST([1.0]) AS x",
-            "ERROR: DISTINCT is not allowed for function SAFE [at 1:8]",
+            "DISTINCT is not allowed for function SAFE at [1:8]",
         ),
         (
             "SELECT 1 FROM UNNEST([1.0]) AS x WHERE CORR(DISTINCT x, x) = 1.0",
-            "ERROR: DISTINCT is not allowed for function CORR [at 1:40]",
+            "DISTINCT is not allowed for function CORR at [1:40]",
         ),
         (
             "SELECT 1 FROM UNNEST([1.0]) AS x WHERE CORR(DISTINCT x, x) OVER () = 1.0",
-            "ERROR: Analytic function not allowed in WHERE clause [at 1:40]",
+            "Analytic function not allowed in WHERE clause at [1:40]",
         ),
         (
             "SELECT 1 FROM UNNEST([1.0]) AS x GROUP BY CORR(DISTINCT x, x)",
-            "ERROR: DISTINCT is not allowed for function CORR [at 1:43]",
+            "DISTINCT is not allowed for function CORR at [1:43]",
         ),
     ]);
     assert_resolves(&[
@@ -565,22 +557,22 @@ fn distinct_is_refused_on_the_binary_stats_family() {
 
 #[test]
 fn distinct_is_refused_where_its_registration_forbids_it() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT PERCENTILE_CONT(DISTINCT x, 0) OVER () FROM UNNEST([1, 2]) AS x",
-            "ERROR: DISTINCT is not allowed for analytic function percentile_cont [at 1:8]",
+            "DISTINCT is not allowed for analytic function percentile_cont at [1:8]",
         ),
         (
             "SELECT FIRST_VALUE(DISTINCT x) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
-            "ERROR: DISTINCT is not allowed for analytic function first_value [at 1:8]",
+            "DISTINCT is not allowed for analytic function first_value at [1:8]",
         ),
         (
             "SELECT NTILE(DISTINCT 2) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
-            "ERROR: DISTINCT is not allowed for analytic function ntile [at 1:8]",
+            "DISTINCT is not allowed for analytic function ntile at [1:8]",
         ),
         (
             "SELECT ROW_NUMBER(DISTINCT) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x",
-            "ERROR: DISTINCT function call with no arguments not possible [at 1:8]",
+            "DISTINCT function call with no arguments not possible at [1:8]",
         ),
     ]);
     assert_resolves(&[
@@ -602,21 +594,21 @@ fn any_value_takes_a_composite_argument() {
 
 #[test]
 fn only_order_by_falls_back_to_a_grouped_expression() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 FROM (SELECT 1 k) GROUP BY k+1 ORDER BY k+2",
-            "ERROR: ORDER BY clause expression references column k which is neither grouped nor \
-             aggregated [at 1:50]",
+            "ORDER BY clause expression references column k which is neither grouped nor \
+             aggregated at [1:50]",
         ),
         (
             "SELECT 1 FROM (SELECT 1 k) GROUP BY k*RAND() ORDER BY k*RAND()",
-            "ERROR: ORDER BY clause expression references column k which is neither grouped nor \
-             aggregated [at 1:55]",
+            "ORDER BY clause expression references column k which is neither grouped nor \
+             aggregated at [1:55]",
         ),
         (
             "SELECT 1 FROM (SELECT 1 k) GROUP BY k+1 HAVING k+1 > 0",
-            "ERROR: HAVING clause expression references column k which is neither grouped nor \
-             aggregated [at 1:48]",
+            "HAVING clause expression references column k which is neither grouped nor \
+             aggregated at [1:48]",
         ),
     ]);
 }
@@ -640,21 +632,21 @@ QueryStmt
         a#1 := Literal(Struct([Struct([Struct([Int64(1)])])])) [STRUCT<b STRUCT<c STRUCT<d INT64>>>]
         SingleRowScan",
     );
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             format!("SELECT T.a.b {T} GROUP BY T.a.b.c"),
-            "ERROR: SELECT list expression references T.a.b which is neither grouped nor \
-             aggregated [at 1:8]",
+            "SELECT list expression references T.a.b which is neither grouped nor \
+             aggregated at [1:8]",
         ),
         (
             "SELECT a.b, z FROM (SELECT STRUCT(1 AS b) a, 2 z) GROUP BY z".to_string(),
-            "ERROR: SELECT list expression references a.b which is neither grouped nor \
-             aggregated [at 1:8]",
+            "SELECT list expression references a.b which is neither grouped nor \
+             aggregated at [1:8]",
         ),
         (
             "SELECT a, z FROM (SELECT STRUCT(1 AS b) a, 2 z) GROUP BY z".to_string(),
-            "ERROR: SELECT list expression references column a which is neither grouped nor \
-             aggregated [at 1:8]",
+            "SELECT list expression references column a which is neither grouped nor \
+             aggregated at [1:8]",
         ),
     ]);
 }
@@ -679,14 +671,14 @@ fn grouping_by_a_select_alias_keeps_the_items_field_path() {
 
 #[test]
 fn a_select_alias_is_visible_inside_a_having_aggregate() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(k) AS s FROM (SELECT 1 k) HAVING SUM(s) > 5",
-            "ERROR: Aggregations of aggregations are not allowed [at 1:49]",
+            "Aggregations of aggregations are not allowed at [1:49]",
         ),
         (
             "SELECT sum(Key) AS Key FROM KeyValue HAVING sum(Key) > 5",
-            "ERROR: Aggregations of aggregations are not allowed [at 1:49]",
+            "Aggregations of aggregations are not allowed at [1:49]",
         ),
     ]);
 }

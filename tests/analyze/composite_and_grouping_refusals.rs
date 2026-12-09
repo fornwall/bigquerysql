@@ -1,6 +1,5 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_resolves, assert_service_replies, err,
-    resolved,
+    ACCEPTED, assert_analysis_error, assert_outcomes, assert_resolves, rejected, resolved,
 };
 
 #[test]
@@ -20,7 +19,7 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
         "SELECT CASE st WHEN st THEN 1 END FROM nested",
         "SELECT STRUCT(STRUCT(1 AS i) AS s, 2 AS b) = STRUCT(STRUCT(1 AS i), 2)",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT arr IS DISTINCT FROM arr FROM nested",
             "IS DISTINCT FROM can't be used with arguments of type ARRAY",
@@ -55,7 +54,7 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
         "SELECT COALESCE(st, (1, 2, 3)) FROM nested",
     ] {
         assert_analysis_error(&[sql]);
-        let message = err(sql).message().to_string();
+        let message = rejected(sql).message().to_string();
         assert!(
             message.starts_with("No matching signature for function COALESCE\n")
                 && message.contains("Unable to find common supertype for templated argument"),
@@ -67,7 +66,7 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
 #[test]
 fn a_set_operation_column_must_support_grouping() {
     // every operation but UNION ALL; the EXCEPT ALL row outranks `EXCEPT ALL is not supported`
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(NULL AS GEOGRAPHY) UNION DISTINCT SELECT CAST(NULL AS GEOGRAPHY)",
             "Column 1 in UNION DISTINCT has type that does not support set operation \
@@ -126,7 +125,7 @@ fn a_set_operation_column_must_support_grouping() {
 fn a_composite_set_operation_column_is_refused_unpositioned() {
     // the resolver accepts these; BigQuery's post-resolver refusal names the first offending
     // column's outer kind, and the ALL-quantifier refusal answers before it
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT [1] UNION DISTINCT SELECT [2]",
             "Type ARRAY is not supported in UNION DISTINCT operation",
@@ -192,7 +191,7 @@ fn a_composite_set_operation_column_is_refused_unpositioned() {
 
 #[test]
 fn a_case_value_operand_must_support_equality() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CASE [1] WHEN [1] THEN 1 END",
             "Argument 1 to CASE must support equality; Type ARRAY<INT64> does not at [1:13]",
@@ -222,7 +221,7 @@ fn a_case_value_operand_must_support_equality() {
 fn partitioning_by_a_composite_column_is_refused() {
     // the positioned resolver gate (the last two rows) lets an ARRAY or STRUCT of partitionable
     // elements through to BigQuery's own unpositioned refusal, which names the offending expression
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT COUNT(*) OVER (PARTITION BY x) FROM (SELECT [1] AS x)",
             "Partitioning by expressions of type ARRAY is unsupported",
@@ -293,10 +292,10 @@ fn select_distinct_and_group_by_admit_arrays_and_structs() {
         "SELECT DISTINCT arr FROM nested",
         "SELECT x FROM (SELECT [1] AS x) GROUP BY x",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT DISTINCT s FROM UNNEST([STRUCT(1 AS x)]) AS s",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT DISTINCT x FROM (SELECT CAST(NULL AS GEOGRAPHY) AS x)",
@@ -313,7 +312,7 @@ fn select_distinct_and_group_by_admit_arrays_and_structs() {
 #[test]
 fn the_composite_grouping_refusals_stand_in_the_measured_order() {
     // both violations sit in one query block, so a rule priority picks the winner
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT COLLATE('a','binary') AS c, ([1] IS DISTINCT FROM [2]) AS b",
             "Collation 'binary' in collate function is not supported.",
@@ -357,7 +356,7 @@ fn the_composite_grouping_refusals_stand_in_the_measured_order() {
 #[test]
 fn the_innermost_query_blocks_violation_answers_whichever_rules_break() {
     // a TABLESAMPLE method is checked before every query rule
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT COLLATE('a','binary') AS c FROM (SELECT [1] AS x UNION DISTINCT \
                  SELECT [2])",
@@ -431,42 +430,42 @@ fn array_is_distinct_refuses_element_types_in_two_families() {
     // the positioned resolver gate refuses an element type that cannot group, even where the
     // unpositioned post-resolver rule (spelling FLOAT64 as DOUBLE) also applies, and whichever
     // select item comes first; a function body defers the unpositioned rule, as a view body does
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BOOL>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRING>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BYTES>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<NUMERIC>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<BIGNUMERIC>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<DATE>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<DATETIME>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIME>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<TIMESTAMP>))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<FLOAT64>))",
@@ -560,12 +559,12 @@ fn array_is_distinct_refuses_element_types_in_two_families() {
         (
             "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
              (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<STRUCT<x INT64>>)))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.zz_aid_f() AS \
              (ARRAY_IS_DISTINCT(CAST(NULL AS ARRAY<INTERVAL>)))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }

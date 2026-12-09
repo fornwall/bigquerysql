@@ -1,4 +1,4 @@
-use super::{ACCEPTED_OUTRIGHT, assert_replies_against};
+use super::{ACCEPTED, assert_outcomes_against};
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
 
 fn embedding_result() -> Type {
@@ -23,27 +23,26 @@ fn vector_search_resolves_generated_embedding_query_shapes() {
         )
         .with_vector_search_embedding("text", "embedding"),
     );
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
                 "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => [1.0])",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT query.text, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS text))",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "SELECT query.prompt, base.text, distance FROM VECTOR_SEARCH(TABLE documents, 'text', (SELECT 'hello' AS prompt), query_column_to_search => 'prompt')",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
-        super::message,
     );
 }
 
@@ -59,13 +58,12 @@ fn external_object_metadata_resolves_the_original_schema_and_signed_url() {
         )
         .external_object_table(),
     );
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[(
             "SELECT uri, size, signed_url FROM EXTERNAL_OBJECT_TRANSFORM(TABLE objects, ['SIGNED_URL'])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         )],
-        super::message,
     );
 }
 
@@ -131,7 +129,7 @@ fn embedding_metadata_must_name_an_embedding_result_column() {
         };
         let catalog =
             super::catalog_stub::StubCatalog(InconsistentCatalog(std::sync::Arc::new(table)));
-        assert_replies_against(
+        assert_outcomes_against(
             &catalog,
             &[(
                 "SELECT * FROM VECTOR_SEARCH(TABLE documents, 'text', query_value => 'hello')",
@@ -141,7 +139,6 @@ fn embedding_metadata_must_name_an_embedding_result_column() {
                 )
                 .as_str(),
             )],
-            super::message,
         );
     }
 }

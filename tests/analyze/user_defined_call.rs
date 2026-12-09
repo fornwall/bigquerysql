@@ -1,5 +1,5 @@
 use super::udf_stub::StubFunction;
-use super::{ACCEPTED_OUTRIGHT, analyzed_against, assert_replies_against, message};
+use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
 use bigquerysql::catalog::{
     ResolvedFunctionBody, UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
     UserDefinedFunctionNameOptions, UserDefinedFunctionSignature,
@@ -10,7 +10,7 @@ use bigquerysql::resolved::{
     FunctionKind, SignatureArgument,
 };
 use bigquerysql::types::StructField;
-use bigquerysql::{Catalog, Column, Error, SimpleCatalog, SimpleTable, Type, analyze};
+use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type, analyze};
 use std::sync::Arc;
 
 fn argument(name: &str, ty: Type, cardinality: Cardinality) -> UserDefinedArgumentInfo {
@@ -123,24 +123,22 @@ fn a_catalog_udf_resolves_after_builtin_lookup_however_written() {
         Function::Builtin(BuiltinFunction::lookup(&["abs"]).unwrap())
     );
     let net = SimpleCatalog::new().with_function(twice().renamed(["net", "ip_from_string"]));
-    assert_replies_against(
+    assert_outcomes_against(
         &net,
         &[(
             "SELECT NET.IP_FROM_STRING(1)",
             "No matching signature for function NET.IP_FROM_STRING\n  \
              Argument types: INT64\n  \
              Signature: NET.IP_FROM_STRING(STRING)\n    \
-             Argument 1: Unable to coerce type INT64 to expected type STRING",
+             Argument 1: Unable to coerce type INT64 to expected type STRING at [1:8]",
         )],
-        message,
     );
-    assert_replies_against(
+    assert_outcomes_against(
         &abs,
         &[(
             "SELECT missing_dataset.missing_function(21)",
-            "Function not found: missing_dataset.missing_function",
+            "Function not found: missing_dataset.missing_function at [1:8]",
         )],
-        message,
     );
 }
 
@@ -172,7 +170,7 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
             Column::new("c", Type::Int64),
         ],
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
@@ -181,7 +179,7 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
                  Argument types: STRUCT<a INT64, b INT64>\n  \
                  Signature: dataset.widen(STRUCT<f0 INT64, f1 INT64, f2 INT64>)\n    \
                  Argument 1: Unable to coerce type STRUCT<a INT64, b INT64> to expected type \
-                 STRUCT<f0 INT64, f1 INT64, f2 INT64>",
+                 STRUCT<f0 INT64, f1 INT64, f2 INT64> at [1:8]",
             ),
             (
                 "SELECT dataset.narrow(STRUCT(a, b, c)) FROM t",
@@ -189,18 +187,11 @@ fn a_udf_struct_parameter_of_another_arity_refuses_the_call() {
                  Argument types: STRUCT<a INT64, b INT64, c INT64>\n  \
                  Signature: dataset.narrow(STRUCT<f0 INT64, f1 INT64>)\n    \
                  Argument 1: Unable to coerce type STRUCT<a INT64, b INT64, c INT64> to expected \
-                 type STRUCT<f0 INT64, f1 INT64>",
+                 type STRUCT<f0 INT64, f1 INT64> at [1:8]",
             ),
-            (
-                "SELECT dataset.narrow(STRUCT(a, b)) FROM t",
-                ACCEPTED_OUTRIGHT,
-            ),
-            (
-                "SELECT dataset.widen(STRUCT(a, b, c)) FROM t",
-                ACCEPTED_OUTRIGHT,
-            ),
+            ("SELECT dataset.narrow(STRUCT(a, b)) FROM t", ACCEPTED),
+            ("SELECT dataset.widen(STRUCT(a, b, c)) FROM t", ACCEPTED),
         ],
-        message,
     );
 }
 
@@ -263,15 +254,14 @@ fn udf_arguments_coerce_implicitly_before_the_tree_adds_a_cast() {
         "{args:?}"
     );
 
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[(
             "SELECT dataset.as_date(s) FROM coercions",
             "No matching signature for function dataset.as_date\n  Argument types: STRING\n  \
              Signature: dataset.as_date(DATE)\n    \
-             Argument 1: Unable to coerce type STRING to expected type DATE",
+             Argument 1: Unable to coerce type STRING to expected type DATE at [1:8]",
         )],
-        message,
     );
 }
 
@@ -379,17 +369,16 @@ fn name_options_change_only_how_diagnostics_spell_a_udf() {
             }),
         });
         let mismatch = format!(
-            "ERROR: No matching signature for function {header}\n  \
+            "No matching signature for function {header}\n  \
              Argument types: STRING, INT64\n  Signature: {signature}(INT64, INT64)\n    \
-             Argument 1: Unable to coerce type STRING to expected type INT64 [at 1:8]"
+             Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]"
         );
-        assert_replies_against(
+        assert_outcomes_against(
             &catalog,
             &[
-                ("SELECT MiXeD(1, 2)", ACCEPTED_OUTRIGHT),
+                ("SELECT MiXeD(1, 2)", ACCEPTED),
                 ("SELECT MiXeD('bad', 2)", &mismatch),
             ],
-            Error::upstream_string,
         );
         let duplicate = analyze("SELECT MiXeD(x => 1, X => 2)", &catalog).unwrap_err();
         if policy.is_some() {
@@ -423,7 +412,7 @@ fn a_udf_call_refuses_unknown_names_before_arity() {
         )
     };
     let named = "[x=>]INT64, [y=>]INT64";
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
@@ -490,7 +479,6 @@ fn a_udf_call_refuses_unknown_names_before_arity() {
                 .as_str(),
             ),
         ],
-        Error::bigquery_string,
     );
     // BigQuery names the routine's function group, which varies by language and which the
     // catalog does not carry.
@@ -547,7 +535,7 @@ fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
     };
     let sql = "SELECT body_sql(signature_name => COLLATE('x', 'und:ci'))";
     let generic = SimpleCatalog::new().with_function(function());
-    assert_replies_against(&generic, &[(sql, ACCEPTED_OUTRIGHT)], message);
+    assert_outcomes_against(&generic, &[(sql, ACCEPTED)]);
     for parameter_name in [Some("body_parameter"), None] {
         let catalog = SimpleCatalog::new().with_function(SqlBody {
             function: function(),
@@ -559,11 +547,7 @@ fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
             },
             parameter_name,
         });
-        assert_replies_against(
-            &catalog,
-            &[("SELECT body_sql('x')", ACCEPTED_OUTRIGHT)],
-            message,
-        );
+        assert_outcomes_against(&catalog, &[("SELECT body_sql('x')", ACCEPTED)]);
         let error = analyze(sql, &catalog).unwrap_err();
         match parameter_name {
             Some(_) => {

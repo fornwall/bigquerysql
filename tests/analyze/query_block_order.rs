@@ -2,7 +2,7 @@
 //!
 //! Dry runs against bigquerytest-503519 on 2026-12-06 measured every reply below.
 
-use super::{ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_service_replies};
+use super::{ACCEPTED, assert_divergences, assert_outcomes};
 
 const SAFE_MD5: &str = "SAFE with function md5 is not supported.";
 const SAFE_SUM: &str = "SAFE is unsupported with aggregate function sum";
@@ -31,7 +31,7 @@ const THRESHOLD: &str = "SELECT WITH AGGREGATION_THRESHOLD must query at least o
 
 #[test]
 fn an_inner_query_blocks_violation_answers_before_its_readers() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 AS o FROM (SELECT SAFE.MD5('a') AS a), (SELECT SAFE.SUM(y) AS b FROM \
              (SELECT [1] AS x, 1 AS y, 'a' AS s))",
@@ -77,7 +77,7 @@ fn an_inner_query_blocks_violation_answers_before_its_readers() {
 
 #[test]
 fn a_query_block_answers_its_clauses_in_the_order_it_computes_them() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.SUM(y) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) WHERE \
              SAFE.MD5('a') IS NOT NULL",
@@ -130,7 +130,7 @@ fn a_query_block_answers_its_clauses_in_the_order_it_computes_them() {
 #[test]
 fn a_set_operation_checks_its_column_types_after_reading_its_inputs() {
     // UNION DISTINCT after its last input, INTERSECT and EXCEPT DISTINCT after their first
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT b'z' AS b, [2] AS x UNION DISTINCT SELECT SAFE.MD5('a'), [1]",
             SAFE_MD5,
@@ -179,7 +179,7 @@ fn a_set_operation_checks_its_column_types_after_reading_its_inputs() {
 
 #[test]
 fn a_call_answers_safe_and_collation_before_its_arguments_and_the_rest_after() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_INCLUDES([SAFE.MD5('a')], b'a') AS a FROM (SELECT [1] AS x, 1 AS y, \
              'a' AS s)",
@@ -247,7 +247,7 @@ fn a_call_answers_safe_and_collation_before_its_arguments_and_the_rest_after() {
         ),
     ]);
     // a call's WHERE filter is read after the call's own checks
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(COLLATE('a','binary') WHERE y > 0) AS a FROM (SELECT [1] AS x, 1 \
              AS y, 'a' AS s)",
@@ -268,7 +268,7 @@ fn a_call_answers_safe_and_collation_before_its_arguments_and_the_rest_after() {
 
 #[test]
 fn a_window_answers_its_partitioning_before_its_functions_and_each_function_in_turn() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.SUM(y) OVER (PARTITION BY x) AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS \
              s)",
@@ -362,7 +362,7 @@ fn a_window_answers_its_partitioning_before_its_functions_and_each_function_in_t
 
 #[test]
 fn a_multi_level_aggregates_shape_answers_after_the_aggregates_of_its_scan() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SUM(SUM(y) GROUP BY y HAVING SUM(y) > 0) AS a, SUM(SUM(y) GROUP BY y HAVING \
              SAFE.SUM(y) > 0) AS b FROM (SELECT [1] AS x, 1 AS y, 'a' AS s)",
@@ -401,7 +401,7 @@ fn a_multi_level_aggregates_shape_answers_after_the_aggregates_of_its_scan() {
 fn rewrite_is_first_and_aggregate_only_refusals_answer_after_every_query_block() {
     // in that order: multi-level rewrites, the IS_FIRST count, the ST_NEAREST_NEIGHBORS
     // arguments, aggregate-only functions
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(SUM(y) GROUP BY y) AS a FROM (SELECT ELEMENTWISE_SUM(x) AS b, 1 AS \
              y FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))",
@@ -458,7 +458,7 @@ fn rewrite_is_first_and_aggregate_only_refusals_answer_after_every_query_block()
     // BigQuery names the argument's kind, and skips both rules, as it does the IS_FIRST count,
     // on a column nobody reads; this analyzer reads such a column only for IS_FIRST, and
     // refuses when it cannot tell whether a column under an aggregation is read
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "SELECT ST_NEAREST_NEIGHBORS(y, ST_GEOGPOINT(0,0), ST_GEOGPOINT(y,1), 2) OVER () AS \
              a, ELEMENTWISE_SUM(x) AS e FROM (SELECT [1] AS x, 1 AS y, 'a' AS s) GROUP BY y",
@@ -470,13 +470,13 @@ fn rewrite_is_first_and_aggregate_only_refusals_answer_after_every_query_block()
             "SELECT 1 AS o FROM (SELECT ST_NEAREST_NEIGHBORS(y, ST_GEOGPOINT(0,0), \
              ST_GEOGPOINT(y,1), 2) OVER () AS a FROM (SELECT [1] AS x, 1 AS y, 'a' AS s))",
             NEAREST,
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT 1 AS o FROM (SELECT ELEMENTWISE_SUM(x) AS a FROM (SELECT [1] AS x, 1 AS y, \
              'a' AS s))",
             ELEMENTWISE,
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ELEMENTWISE_SUM(x) AS a FROM (SELECT IS_FIRST(-1) OVER (ORDER BY y) AS f, x \
@@ -490,7 +490,7 @@ fn rewrite_is_first_and_aggregate_only_refusals_answer_after_every_query_block()
 
 #[test]
 fn privacy_grouping_sets_and_view_options_answer_before_the_query_rules() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT [1] AS x FROM (SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT \
              1 AS uid)) UNION DISTINCT SELECT [2]",

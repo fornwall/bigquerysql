@@ -1,4 +1,4 @@
-use super::support::{analyzed, assert_messages, catalog};
+use super::support::{analyzed, assert_outcomes, catalog};
 use bigquerysql::analyze;
 use bigquerysql::resolved as r;
 
@@ -150,18 +150,18 @@ fn inline_call_keeps_a_window_key_naming_a_capture_correlated() {
 
 #[test]
 fn inline_call_preserves_upstream_frontier_errors() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "GRAPH g CALL { RETURN 1 AS one } RETURN 1 AS result",
-            "CALL with a subquery requires a name capture list",
+            "CALL with a subquery requires a name capture list at [1:14]",
         ),
         (
             "GRAPH g CALL PER () { RETURN 1 AS one } RETURN 1 AS result",
-            "CALL PER on a subquery is not supported",
+            "CALL PER on a subquery is not supported at [1:21]",
         ),
         (
             "GRAPH g CALL () { GRAPH g RETURN 1 AS one } RETURN 1 AS result",
-            "CALL subquery cannot specify a graph reference",
+            "CALL subquery cannot specify a graph reference at [1:25]",
         ),
     ]);
 }

@@ -1,9 +1,9 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, analyzed_against, assert_analysis_error, assert_messages,
-    assert_product_restrictions, assert_replies_against, assert_resolves, assert_service_replies,
-    assert_unsupported, assert_upstream_replies, catalog, err, resolved,
+    ACCEPTED, analyzed, analyzed_against, assert_analysis_error, assert_outcomes,
+    assert_outcomes_against, assert_product_restrictions, assert_resolves, assert_unsupported,
+    catalog, rejected, resolved,
 };
-use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type, resolved as r};
+use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type, resolved as r};
 
 #[test]
 fn an_insert_without_a_column_list_writes_every_column() {
@@ -40,7 +40,7 @@ fn update_generalized_fields_are_rejected_before_the_base_and_value_resolve() {
         "UPDATE deep SET (UPDATE missing[0].(pkg.field) SET x = 1 WHERE TRUE) WHERE TRUE",
         "MERGE deep T USING (SELECT 1 AS x) S ON TRUE WHEN MATCHED THEN UPDATE SET missing.(pkg.field) = unknown_rhs",
     ] {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(
             error.analysis_kind(),
             Some(AnalysisKind::FeatureNotEnabled),
@@ -60,26 +60,26 @@ fn update_generalized_fields_are_rejected_before_the_base_and_value_resolve() {
 
 #[test]
 fn generalized_update_fields_preserve_prior_statement_errors() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE deep SET missing.(field) = 1 WHERE unknown_where",
-            "ERROR: Unrecognized name: unknown_where [at 1:43]",
+            "Unrecognized name: unknown_where at [1:43]",
         ),
         (
             "UPDATE deep SET missing.(field) = 1",
-            "ERROR: UPDATE must have a WHERE clause [at 1:1]",
+            "UPDATE must have a WHERE clause at [1:1]",
         ),
         (
             "UPDATE deep SET missing_first = 1, missing.(field) = 1 WHERE TRUE",
-            "ERROR: Unrecognized name: missing_first [at 1:17]",
+            "Unrecognized name: missing_first at [1:17]",
         ),
         (
             "UPDATE deep SET (UPDATE missing.(field)[0] SET x = 1 WHERE TRUE) WHERE TRUE",
-            "ERROR: The target of a nested DML statement cannot reference an array element [at 1:41]",
+            "The target of a nested DML statement cannot reference an array element at [1:41]",
         ),
         (
             "UPDATE no_table SET missing.(field) = unknown_rhs WHERE TRUE",
-            "ERROR: Table not found: no_table [at 1:8]",
+            "Table not found: no_table at [1:8]",
         ),
     ]);
 }
@@ -104,58 +104,56 @@ fn a_field_path_target_implies_a_read_of_the_column_it_is_rooted_at() {
 
 #[test]
 fn update_set_refuses_a_subscripted_or_json_field_target() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE deep SET sarr[0].e = 1 WHERE true",
-            "ERROR: UPDATE ... SET does not support array modification with [] [at 1:22]",
+            "UPDATE ... SET does not support array modification with [] at [1:22]",
         ),
         (
             "UPDATE deep SET sarr[OFFSET(0)] = STRUCT(1) WHERE true",
-            "ERROR: UPDATE ... SET does not support array modification with [] [at 1:22]",
+            "UPDATE ... SET does not support array modification with [] at [1:22]",
         ),
         (
             "UPDATE nested SET arr[0] = 1 WHERE true",
-            "ERROR: UPDATE ... SET does not support array modification with [] [at 1:23]",
+            "UPDATE ... SET does not support array modification with [] at [1:23]",
         ),
         (
             "UPDATE deep SET j.a = 1 WHERE true",
-            "ERROR: UPDATE ... SET does not support modifying a JSON field [at 1:17]",
+            "UPDATE ... SET does not support modifying a JSON field at [1:17]",
         ),
         (
             "UPDATE deep SET j['a'] = 1 WHERE true",
-            "ERROR: UPDATE ... SET does not support value modification with [] for type JSON \
-             [at 1:19]",
+            "UPDATE ... SET does not support value modification with [] for type JSON at [1:19]",
         ),
         (
             "UPDATE deep SET n[0] = 1 WHERE true",
-            "ERROR: UPDATE ... SET does not support value modification with [] for type INT64 \
-             [at 1:19]",
+            "UPDATE ... SET does not support value modification with [] for type INT64 at [1:19]",
         ),
         (
             "UPDATE deep SET cs.a = 1 WHERE true",
-            "ERROR: Constant cs cannot be used as a column to update [at 1:17]",
+            "Constant cs cannot be used as a column to update at [1:17]",
         ),
     ]);
     assert_eq!(
-        err("UPDATE deep SET sarr[0].e = 1 WHERE true").analysis_kind(),
+        rejected("UPDATE deep SET sarr[0].e = 1 WHERE true").analysis_kind(),
         Some(AnalysisKind::FeatureNotEnabled),
     );
     assert_eq!(
-        err("UPDATE deep SET n[0] = 1 WHERE true").analysis_kind(),
+        rejected("UPDATE deep SET n[0] = 1 WHERE true").analysis_kind(),
         Some(AnalysisKind::InvalidClause),
     );
 }
 
 #[test]
 fn update_set_on_a_whole_row_alias_is_refused() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "UPDATE KeyValue T SET T = STRUCT(1, 'x') WHERE true",
-            "ERROR: UPDATE ... SET does not support updating the entire row [at 1:23]",
+            "UPDATE ... SET does not support updating the entire row at [1:23]",
         ),
         (
             "UPDATE KeyValue SET KeyValue = STRUCT(1, 'x') WHERE true",
-            "ERROR: UPDATE ... SET does not support updating the entire row [at 1:21]",
+            "UPDATE ... SET does not support updating the entire row at [1:21]",
         ),
     ]);
 }
@@ -165,21 +163,21 @@ fn overlapping_update_items_are_refused_within_one_clause() {
     let overlapping = [
         (
             "UPDATE deep SET st.a = 1, st.a = 2 WHERE true",
-            "ERROR: Update item st.a assigned more than once [at 1:27]",
+            "Update item st.a assigned more than once at [1:27]",
         ),
         (
             "UPDATE deep SET st = STRUCT(1, STRUCT(2, 'x')), st.a = 2 WHERE true",
-            "ERROR: Update item st.a overlaps with st [at 1:49]",
+            "Update item st.a overlaps with st at [1:49]",
         ),
         (
             "UPDATE deep SET st.b.c = 1, st.b = STRUCT(2, 'x') WHERE true",
-            "ERROR: Update item st.b overlaps with st.b.c [at 1:29]",
+            "Update item st.b overlaps with st.b.c at [1:29]",
         ),
     ];
-    assert_upstream_replies(&overlapping);
+    assert_outcomes(&overlapping);
     for (sql, _) in overlapping {
         assert_eq!(
-            err(sql).analysis_kind(),
+            rejected(sql).analysis_kind(),
             Some(AnalysisKind::DuplicateName),
             "for `{sql}`"
         );
@@ -257,37 +255,37 @@ MergeStmt
 
 #[test]
 fn merge_rejects_actions_in_the_wrong_match_clause() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
              WHEN MATCHED THEN INSERT (Key) VALUES (S.Key)",
-            "INSERT is only allowed for NOT MATCHED BY TARGET clause",
+            "INSERT is only allowed for NOT MATCHED BY TARGET clause at [1:70]",
         ),
         (
             "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
              WHEN NOT MATCHED THEN UPDATE SET Value = S.Value",
-            "UPDATE is not allowed for NOT MATCHED BY TARGET clause",
+            "UPDATE is not allowed for NOT MATCHED BY TARGET clause at [1:74]",
         ),
         (
             "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
              WHEN NOT MATCHED THEN DELETE",
-            "DELETE is not allowed for NOT MATCHED BY TARGET clause",
+            "DELETE is not allowed for NOT MATCHED BY TARGET clause at [1:74]",
         ),
     ]);
 }
 
 #[test]
 fn merge_when_scopes_hide_the_absent_side() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
              WHEN NOT MATCHED BY SOURCE AND S.Key > 0 THEN DELETE",
-            "Unrecognized name: S",
+            "Unrecognized name: S at [1:83]",
         ),
         (
             "MERGE KeyValue T USING KeyValue S ON T.Key = S.Key \
              WHEN NOT MATCHED AND T.Key > 0 THEN INSERT ROW",
-            "Unrecognized name: T",
+            "Unrecognized name: T at [1:73]",
         ),
     ]);
 }
@@ -298,7 +296,7 @@ fn merge_catalog() -> SimpleCatalog {
 
 #[test]
 fn a_correlated_subquery_in_a_merge_clause_is_refused_after_resolution() {
-    assert_replies_against(
+    assert_outcomes_against(
         &merge_catalog(),
         &[
             (
@@ -335,24 +333,23 @@ fn a_correlated_subquery_in_a_merge_clause_is_refused_after_resolution() {
             ),
             (
                 "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT MAX(x) FROM UNNEST([1]) x)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED AND EXISTS(SELECT 1) THEN UPDATE SET a=s.a",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN NOT MATCHED THEN INSERT(a) VALUES ((SELECT 1))",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
 #[test]
 fn the_first_merge_clause_with_a_correlated_subquery_answers() {
-    assert_replies_against(
+    assert_outcomes_against(
         &merge_catalog(),
         &[
             (
@@ -377,10 +374,9 @@ fn the_first_merge_clause_with_a_correlated_subquery_answers() {
             ),
             (
                 "MERGE m t USING (SELECT 1 a) s ON t.a=s.a WHEN MATCHED THEN UPDATE SET a=(SELECT s.a) WHEN NOT MATCHED THEN INSERT(no_such_column) VALUES (1)",
-                "Column no_such_column is not present in target table ",
+                "Column no_such_column is not present in target table  at [1:116]",
             ),
         ],
-        super::message,
     );
 }
 
@@ -456,106 +452,104 @@ fn a_version_clause_resolves_to_nothing() {
 
 #[test]
 fn dml_statement_shapes_are_checked() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "INSERT INTO KeyValue (Key, Value) VALUES (1)",
-            "ERROR: Inserted row has wrong column count; Has 1, expected 2 [at 1:42]",
+            "Inserted row has wrong column count; Has 1, expected 2 at [1:42]",
         ),
         (
             "INSERT INTO KeyValue (Key, Value) SELECT Key FROM KeyValue",
-            "ERROR: Inserted row has wrong column count; Has 1, expected 2 [at 1:35]",
+            "Inserted row has wrong column count; Has 1, expected 2 at [1:35]",
         ),
         (
             "INSERT INTO KeyValue (Key, key) VALUES (1, 2)",
-            "ERROR: INSERT has columns with duplicate name: key [at 1:28]",
+            "INSERT has columns with duplicate name: key at [1:28]",
         ),
         (
             "INSERT INTO KeyValue (Nonesuch) VALUES (1)",
-            "ERROR: Column Nonesuch is not present in table KeyValue [at 1:23]",
+            "Column Nonesuch is not present in table KeyValue at [1:23]",
         ),
         (
             "INSERT INTO KeyValue (Key) VALUES ('abc')",
-            "ERROR: Value has type STRING which cannot be inserted into column Key, which has \
-             type INT64 [at 1:36]",
+            "Value has type STRING which cannot be inserted into column Key, which has \
+             type INT64 at [1:36]",
         ),
         (
             "INSERT INTO KeyValue (Key) SELECT 'a'",
-            "ERROR: Query column 1 has type STRING which cannot be inserted into column Key, \
-             which has type INT64 [at 1:28]",
+            "Query column 1 has type STRING which cannot be inserted into column Key, \
+             which has type INT64 at [1:28]",
         ),
         (
             "INSERT INTO KeyValue (Key) VALUES (Key)",
-            "ERROR: Unrecognized name: Key [at 1:36]",
+            "Unrecognized name: Key at [1:36]",
         ),
         (
             "INSERT INTO NoColumns SELECT 1",
-            "ERROR: No writable column in target table [at 1:1]",
+            "No writable column in target table at [1:1]",
         ),
         (
             "DELETE FROM KeyValue",
-            "ERROR: DELETE must have a WHERE clause [at 1:1]",
+            "DELETE must have a WHERE clause at [1:1]",
         ),
         (
             "UPDATE KeyValue SET Value = 'a'",
-            "ERROR: UPDATE must have a WHERE clause [at 1:1]",
+            "UPDATE must have a WHERE clause at [1:1]",
         ),
         (
             "DELETE FROM KeyValue WHERE 1",
-            "ERROR: WHERE clause should return type BOOL, but returns INT64 [at 1:28]",
+            "WHERE clause should return type BOOL, but returns INT64 at [1:28]",
         ),
         (
             "UPDATE KeyValue SET Nonesuch = 1 WHERE true",
-            "ERROR: Unrecognized name: Nonesuch [at 1:21]",
+            "Unrecognized name: Nonesuch at [1:21]",
         ),
         (
             "UPDATE KeyValue SET Value = 'a', Value = 'b' WHERE true",
-            "ERROR: Update item Value assigned more than once [at 1:34]",
+            "Update item Value assigned more than once at [1:34]",
         ),
         (
             "UPDATE KeyValue SET Value = Key WHERE true",
-            "ERROR: Value of type INT64 cannot be assigned to Value, which has type STRING \
-             [at 1:29]",
+            "Value of type INT64 cannot be assigned to Value, which has type STRING at [1:29]",
         ),
         (
             "UPDATE KeyValue SET Value='a' FROM KeyValue WHERE true",
-            "ERROR: Alias KeyValue in the FROM clause was already defined as the UPDATE target \
-             [at 1:31]",
+            "Alias KeyValue in the FROM clause was already defined as the UPDATE target at [1:31]",
         ),
         (
             "DELETE FROM KeyValue WITH OFFSET WHERE true",
-            "ERROR: Non-nested DELETE statement does not support WITH OFFSET [at 1:22]",
+            "Non-nested DELETE statement does not support WITH OFFSET at [1:22]",
         ),
         (
             "UPDATE KeyValue WITH OFFSET SET Value = 'a' WHERE true",
-            "ERROR: Non-nested UPDATE statement does not support WITH OFFSET [at 1:17]",
+            "Non-nested UPDATE statement does not support WITH OFFSET at [1:17]",
         ),
         (
             "INSERT INTO KeyValue.a[0] VALUES (1)",
-            "ERROR: Non-nested INSERT statement requires a table name [at 1:24]",
+            "Non-nested INSERT statement requires a table name at [1:24]",
         ),
         (
             "DELETE FROM KeyValue.a[0] WHERE true",
-            "ERROR: Non-nested DELETE statement requires a table name [at 1:24]",
+            "Non-nested DELETE statement requires a table name at [1:24]",
         ),
         (
             "INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING",
-            "ERROR: ON CONFLICT is not supported [at 1:39]",
+            "ON CONFLICT is not supported at [1:39]",
         ),
         (
             "DELETE FROM KeyValue WHERE true THEN RETURN *",
-            "ERROR: THEN RETURN is not supported [at 1:33]",
+            "THEN RETURN is not supported at [1:33]",
         ),
         (
             "INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *",
-            "ERROR: THEN RETURN is not supported [at 1:39]",
+            "THEN RETURN is not supported at [1:39]",
         ),
         (
             "UPDATE KeyValue SET Value = 'a' WHERE true THEN RETURN *",
-            "ERROR: THEN RETURN is not supported [at 1:44]",
+            "THEN RETURN is not supported at [1:44]",
         ),
         (
             "DELETE FROM KeyValue WHERE true THEN RETURN WITH ACTION *",
-            "ERROR: THEN RETURN is not supported [at 1:33]",
+            "THEN RETURN is not supported at [1:33]",
         ),
     ]);
     assert_analysis_error(&[
@@ -568,15 +562,15 @@ fn dml_statement_shapes_are_checked() {
 
 #[test]
 fn an_explicitly_cast_string_is_not_a_literal_in_a_dml_value() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "INSERT INTO dated (d) VALUES (CAST('2020-01-01' AS STRING))",
-            "ERROR: Value has type STRING which cannot be inserted into column d, which has type \
-             DATE [at 1:31]",
+            "Value has type STRING which cannot be inserted into column d, which has type \
+             DATE at [1:31]",
         ),
         (
             "UPDATE dated SET d = CAST('2020-01-01' AS STRING) WHERE true",
-            "ERROR: Value of type STRING cannot be assigned to d, which has type DATE [at 1:22]",
+            "Value of type STRING cannot be assigned to d, which has type DATE at [1:22]",
         ),
     ]);
     assert_analysis_error(&["INSERT INTO dated (d) VALUES (CAST(NULL AS STRING))"]);
@@ -615,16 +609,16 @@ fn an_untyped_literal_output_column_escapes_the_assignment_rule() {
         "CREATE TABLE tt (a STRING) AS SELECT [] AS a",
         "CREATE TABLE tt (a INT64) AS SELECT [] AS a",
     ]);
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE tt (a STRING) AS SELECT 1 AS a",
-            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
-             INT64 [at 1:18]",
+            "Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 at [1:18]",
         ),
         (
             "INSERT INTO KeyValue (Value) SELECT 1",
-            "ERROR: Query column 1 has type INT64 which cannot be inserted into column Value, \
-             which has type STRING [at 1:30]",
+            "Query column 1 has type INT64 which cannot be inserted into column Value, \
+             which has type STRING at [1:30]",
         ),
     ]);
     // An untyped literal the assignment rule waves through still reaches the declared type
@@ -637,72 +631,72 @@ fn an_untyped_literal_output_column_escapes_the_assignment_rule() {
         assert!(resolved(sql).contains("$create_as_cast"), "for `{sql}`");
     }
     // Only a literal written as the output column itself escapes the rule.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE tt (a STRING) AS SELECT NULL AS a LIMIT 1",
-            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
-             INT64 [at 1:18]",
+            "Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 at [1:18]",
         ),
         (
             "CREATE TABLE tt (a STRING) AS SELECT a FROM (SELECT NULL AS a)",
-            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
-             INT64 [at 1:18]",
+            "Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 at [1:18]",
         ),
         (
             "CREATE TABLE tt (a STRING) AS WITH q AS (SELECT NULL AS a) SELECT a FROM q",
-            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
-             INT64 [at 1:18]",
+            "Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 at [1:18]",
         ),
         (
             "CREATE TABLE tt (a STRING) AS SELECT CAST(NULL AS INT64) AS a",
-            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
-             INT64 [at 1:18]",
+            "Column 'a' has type STRING which cannot be coerced from query output type \
+             INT64 at [1:18]",
         ),
         (
             "CREATE TABLE tt (a STRING) AS SELECT ARRAY<INT64>[] AS a",
-            "ERROR: Column 'a' has type STRING which cannot be coerced from query output type \
-             ARRAY<INT64> [at 1:18]",
+            "Column 'a' has type STRING which cannot be coerced from query output type \
+             ARRAY<INT64> at [1:18]",
         ),
     ]);
 }
 
 #[test]
 fn an_assignment_mismatch_is_reported_at_the_column_that_has_one() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE tt (a FLOAT64, b STRING) AS SELECT 1 AS a, 1 AS b",
-            "ERROR: Column 'b' has type STRING which cannot be coerced from query output type \
-             INT64 [at 1:29]",
+            "Column 'b' has type STRING which cannot be coerced from query output type \
+             INT64 at [1:29]",
         ),
         (
             "CREATE TABLE tt (a STRING, b STRING) AS SELECT NULL AS a, 1 AS b",
-            "ERROR: Column 'b' has type STRING which cannot be coerced from query output type \
-             INT64 [at 1:28]",
+            "Column 'b' has type STRING which cannot be coerced from query output type \
+             INT64 at [1:28]",
         ),
         (
             "INSERT INTO KeyValue (Value, Key) SELECT 1, 'a'",
-            "ERROR: Query column 1 has type INT64 which cannot be inserted into column Value, \
-             which has type STRING [at 1:35]",
+            "Query column 1 has type INT64 which cannot be inserted into column Value, \
+             which has type STRING at [1:35]",
         ),
         (
             "INSERT INTO KeyValue (Value, Key) SELECT NULL, 'a'",
-            "ERROR: Query column 2 has type STRING which cannot be inserted into column Key, \
-             which has type INT64 [at 1:35]",
+            "Query column 2 has type STRING which cannot be inserted into column Key, \
+             which has type INT64 at [1:35]",
         ),
         (
             "CREATE TABLE tt (a NUMERIC) AS SELECT BIGNUMERIC '1' AS a",
-            "ERROR: Column 'a' has type NUMERIC which cannot be coerced from query output type \
-             BIGNUMERIC [at 1:18]",
+            "Column 'a' has type NUMERIC which cannot be coerced from query output type \
+             BIGNUMERIC at [1:18]",
         ),
         (
             "CREATE TABLE tt (a JSON) AS SELECT 1 AS a",
-            "ERROR: Column 'a' has type JSON which cannot be coerced from query output type \
-             INT64 [at 1:18]",
+            "Column 'a' has type JSON which cannot be coerced from query output type \
+             INT64 at [1:18]",
         ),
         (
             "CREATE TABLE tt (a STRUCT<x INT64>) AS SELECT STRUCT(1 AS y, 2 AS z) AS a",
-            "ERROR: Column 'a' has type STRUCT<x INT64> which cannot be coerced from query \
-             output type STRUCT<y INT64, z INT64> [at 1:18]",
+            "Column 'a' has type STRUCT<x INT64> which cannot be coerced from query \
+             output type STRUCT<y INT64, z INT64> at [1:18]",
         ),
     ]);
     assert_resolves(&[
@@ -719,7 +713,7 @@ fn an_assignment_mismatch_is_reported_at_the_column_that_has_one() {
 
 #[test]
 fn truncate_tables_where_clause_is_refused_before_its_target_is_resolved() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "TRUNCATE TABLE KeyValue WHERE Key > 3",
             "TRUNCATE TABLE with WHERE clause is not supported. at [1:1]",
@@ -745,26 +739,26 @@ fn truncate_tables_where_clause_is_refused_before_its_target_is_resolved() {
 
 #[test]
 fn insert_query_assignment_does_not_use_values_literal_coercion() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "INSERT INTO dated (d) SELECT '2020-01-01'",
-            "ERROR: Query column 1 has type STRING which cannot be inserted into column d, which has type DATE [at 1:23]",
+            "Query column 1 has type STRING which cannot be inserted into column d, which has type DATE at [1:23]",
         ),
         (
             "INSERT INTO KeyValue (Value) SELECT NULL LIMIT 1",
-            "ERROR: Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING [at 1:30]",
+            "Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]",
         ),
         (
             "INSERT INTO KeyValue (Value) SELECT x FROM (SELECT NULL AS x)",
-            "ERROR: Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING [at 1:30]",
+            "Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]",
         ),
         (
             "INSERT INTO KeyValue (Key) SELECT []",
-            "ERROR: Could not cast literal [] to type INT64 [at 1:35]",
+            "Could not cast literal [] to type INT64 at [1:35]",
         ),
         (
             "INSERT INTO KeyValue (Key, Value) SELECT [], 1",
-            "ERROR: Query column 2 has type INT64 which cannot be inserted into column Value, which has type STRING [at 1:35]",
+            "Query column 2 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:35]",
         ),
     ]);
 }

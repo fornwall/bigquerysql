@@ -1,11 +1,8 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_diverging_replies, assert_messages, assert_product_restrictions,
-    assert_replies_against, assert_replies_with, assert_resolves, assert_service_replies,
-    assert_upstream_replies, catalog, message, udf_stub::StubFunction,
+    ACCEPTED, assert_divergences, assert_outcomes, assert_outcomes_against, assert_outcomes_with,
+    assert_product_restrictions, assert_resolves, catalog, udf_stub::StubFunction,
 };
-use bigquerysql::{
-    AnalyzeOptions, Error, QueryParameters, Type, catalog::UserDefinedFunctionSignature,
-};
+use bigquerysql::{AnalyzeOptions, QueryParameters, Type, catalog::UserDefinedFunctionSignature};
 
 const PARTITION_SHAPE: &str = "PARTITION BY expression must be _PARTITIONDATE, \
     DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), \
@@ -16,39 +13,39 @@ const PARTITION_SHAPE: &str = "PARTITION BY expression must be _PARTITIONDATE, \
 
 #[test]
 fn a_ddl_pseudo_column_resolves_only_in_partitioning_clauses() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT _PARTITIONTIME FROM t",
-            "ERROR: Unrecognized name: _PARTITIONTIME [at 1:8]",
+            "Unrecognized name: _PARTITIONTIME at [1:8]",
         ),
         (
             "CREATE TABLE t1 PARTITION BY _PARTITIONDATE AS SELECT _PARTITIONTIME AS a",
-            "ERROR: Unrecognized name: _PARTITIONTIME [at 1:55]",
+            "Unrecognized name: _PARTITIONTIME at [1:55]",
         ),
         (
             "CREATE TABLE t1 (x INT64) PARTITION BY _PARTITIONDATE \
              OPTIONS(description=CAST(_PARTITIONDATE AS STRING))",
-            "ERROR: Unrecognized name: _PARTITIONDATE [at 1:80]",
+            "Unrecognized name: _PARTITIONDATE at [1:80]",
         ),
         (
             "CREATE TABLE t1 (x INT64) PARTITION BY t1._PARTITIONDATE",
-            "ERROR: Unrecognized name: t1 [at 1:40]",
+            "Unrecognized name: t1 at [1:40]",
         ),
         (
             "CREATE TABLE t1 (x INT64, _partitiontime TIMESTAMP) PARTITION BY _PARTITIONTIME",
-            "ERROR: Column name _PARTITIONTIME is ambiguous [at 1:66]",
+            "Column name _PARTITIONTIME is ambiguous at [1:66]",
         ),
     ]);
 }
 
 #[test]
 fn clustering_by_a_ddl_pseudo_column_is_refused() {
-    const PSEUDO_DATE: &str = "ERROR: In the CLUSTER BY list, _partitiondate is not a regular \
+    const PSEUDO_DATE: &str = "In the CLUSTER BY list, _partitiondate is not a regular \
                                column. Clustering by pseudo-columns is not supported";
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (a INT64) CLUSTER BY _PARTITIONTIME, _PARTITIONDATE",
-            "ERROR: In the CLUSTER BY list, _partitiontime is not a regular column. Clustering by \
+            "In the CLUSTER BY list, _partitiontime is not a regular column. Clustering by \
              pseudo-columns is not supported",
         ),
         (
@@ -74,7 +71,7 @@ fn clustering_by_a_ddl_pseudo_column_is_refused() {
         ),
         (
             "CREATE TABLE t1 (_partitiondate DATE) CLUSTER BY _PARTITIONDATE",
-            "ERROR: Column name _PARTITIONDATE is ambiguous [at 1:50]",
+            "Column name _PARTITIONDATE is ambiguous at [1:50]",
         ),
     ]);
 }
@@ -90,31 +87,31 @@ fn a_volatile_call_is_not_a_constant_partitioning_expression() {
 
 #[test]
 fn a_partitioning_expression_may_not_read_a_table() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t1 (c1 INT64) PARTITION BY (SELECT Key FROM KeyValue)",
-            "PARTITION BY expression cannot contain a table scan",
+            "PARTITION BY expression cannot contain a table scan at [1:58]",
         ),
         (
             "CREATE TABLE t1 (c1 INT64) CLUSTER BY (SELECT Key FROM KeyValue)",
-            "CLUSTER BY expression cannot contain a table scan",
+            "CLUSTER BY expression cannot contain a table scan at [1:56]",
         ),
         (
             "CREATE TABLE t1 (c1 INT64) PARTITION BY (SELECT c1 FROM t1)",
-            "PARTITION BY expression cannot contain a table scan",
+            "PARTITION BY expression cannot contain a table scan at [1:57]",
         ),
         (
             "CREATE TABLE t1 (c1 INT64) PARTITION BY c1 + (SELECT Key FROM KeyValue)",
-            "PARTITION BY expression cannot contain a table scan",
+            "PARTITION BY expression cannot contain a table scan at [1:63]",
         ),
         (
             "CREATE TABLE t1 (c1 INT64) PARTITION BY (SELECT (SELECT Key FROM KeyValue))",
-            "PARTITION BY expression cannot contain a table scan",
+            "PARTITION BY expression cannot contain a table scan at [1:66]",
         ),
         (
             "CREATE TABLE t1 PARTITION BY (SELECT k FROM q) \
              AS (WITH q AS (SELECT 1 AS k) SELECT k AS c1 FROM q)",
-            "PARTITION BY expression cannot contain a table scan",
+            "PARTITION BY expression cannot contain a table scan at [1:45]",
         ),
     ]);
     // A scan-free subquery is still none of the shapes BigQuery lists.
@@ -128,14 +125,14 @@ fn a_partitioning_expression_may_not_read_a_table() {
 fn a_sample_partition_scope_restores_the_enclosing_clause() {
     // `TABLESAMPLE ... PARTITION BY` nests a partitioning scope; leaving it must restore the
     // enclosing clause, so these rows answer as the first one does.
-    assert_messages(&[(
+    assert_outcomes(&[(
         "CREATE TABLE t1 (c1 INT64) PARTITION BY (SELECT s.z FROM (SELECT 2 AS z) AS s \
          TABLESAMPLE RESERVOIR (1 ROWS), KeyValue)",
-        "PARTITION BY expression cannot contain a table scan",
+        "PARTITION BY expression cannot contain a table scan at [1:111]",
     )]);
     const INTERNAL: &str = "An internal error occurred and the request could not be completed. \
                             ... Error: 80038528";
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE TABLE t1 (c1 INT64) PARTITION BY (SELECT s.z FROM (SELECT 2 AS z) AS s \
              TABLESAMPLE RESERVOIR (1 ROWS PARTITION BY s.z), KeyValue)",
@@ -150,7 +147,7 @@ fn a_sample_partition_scope_restores_the_enclosing_clause() {
         ),
     ]);
     // A FROM sibling of the sampled scan lies outside every partitioning scope.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT * FROM (SELECT 1 AS z) AS s \
          TABLESAMPLE RESERVOIR (1 ROWS PARTITION BY s.z), KeyValue",
         "Unsupported sampling method RESERVOIR for TABLESAMPLE.",
@@ -290,55 +287,55 @@ fn range_partition_values_are_not_folded() {
     // BigQuery folds the GENERATE_ARRAY bounds and judges their values; this analyzer judges
     // their shape only. `GENERATE_ARRAY(0, 100, 0)` is absent: BigQuery answers it with an
     // internal error.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, 100, -10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Interval must be larger than 0 for range partition.",
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(100, 0, 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "End must be larger than start for range partition.",
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(100, 0, -10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "End must be larger than start for range partition.",
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, 1000000, 1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "The number of possible partitions for range partitioning is 1000000, exceeding the \
              limit of 10000.",
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, 9223372036854775807, 1))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "The number of possible partitions for range partitioning is 9223372036854775807, \
              exceeding the limit of 10000.",
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, NULL, 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, CAST(NULL AS INT64), 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, DIV(100, 0), 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
     ]);
@@ -348,50 +345,49 @@ fn range_partition_values_are_not_folded() {
 fn range_partition_bounds_are_narrower_than_constant_expressions() {
     // BigQuery's bound slot admits only what its folder evaluates at analysis time, without
     // short-circuiting; this analyzer admits any non-volatile constant expression.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, LENGTH(SESSION_USER()), 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, ERROR('x'), 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, IF(FALSE, LENGTH(SESSION_USER()), 100), 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, IF(FALSE, ERROR('x'), 100), 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
         (
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
          RANGE_BUCKET(x, GENERATE_ARRAY(0, 100 + 0 * LENGTH(SESSION_USER()), 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             PARTITION_SHAPE,
         ),
     ]);
     let declared = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
     // BigQuery answers PARTITION_SHAPE.
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &declared,
         &[(
             "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
              RANGE_BUCKET(x, GENERATE_ARRAY(0, @p, 10))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         )],
-        Error::bigquery_string,
     );
     // A bound reading the query's clock folds; one reading SESSION_USER() does not.
     assert_resolves(&[
@@ -430,12 +426,12 @@ fn a_function_call_is_constant_but_not_a_range_partition_bound() {
             result_type: Type::Int64,
         }],
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
                 "CREATE TABLE sq_scratch.rb_probe (x INT64) CLUSTER BY sq_bound()",
-                "CLUSTER BY expression must not be constant",
+                "CLUSTER BY expression must not be constant at [1:55]",
             ),
             (
                 "CREATE TABLE sq_scratch.rb_probe (x INT64) PARTITION BY \
@@ -443,7 +439,6 @@ fn a_function_call_is_constant_but_not_a_range_partition_bound() {
                 PARTITION_SHAPE,
             ),
         ],
-        message,
     );
 }
 
@@ -451,10 +446,10 @@ fn a_function_call_is_constant_but_not_a_range_partition_bound() {
 fn unported_partition_refusals_are_accepted() {
     // The materialized view rule turns on whether the base table is partitioned, which
     // `SimpleTable` does not model.
-    assert_diverging_replies(&[(
+    assert_divergences(&[(
         "CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY \
              RANGE_BUCKET(id, GENERATE_ARRAY(0, 100, 10)) AS SELECT id FROM sq_scratch.gt_person",
-        ACCEPTED_OUTRIGHT,
+        ACCEPTED,
         "Partitioned incremental materialized view must be created on top of partitioned \
              managed storage base table.",
     )]);

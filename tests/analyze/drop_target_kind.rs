@@ -1,8 +1,8 @@
-use super::{ACCEPTED_OUTRIGHT, assert_service_replies};
+use super::{ACCEPTED, assert_outcomes};
 
 #[test]
 fn a_target_type_bigquery_lacks_is_refused_at_the_statement() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "DROP INDEX i",
             "Unsupported target type INDEX in DROP statement at [1:1]",
@@ -45,7 +45,7 @@ fn a_target_type_bigquery_lacks_is_refused_at_the_statement() {
 
 #[test]
 fn the_target_type_is_refused_before_the_name_is_read() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "DROP INDEX a.b.c.d.e",
             "Unsupported target type INDEX in DROP statement at [1:1]",
@@ -67,7 +67,7 @@ fn the_target_type_is_refused_before_the_name_is_read() {
 
 #[test]
 fn a_clause_the_kind_cannot_carry_outranks_the_target_type() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "DROP INDEX i ON t",
             "DROP INDEX does not support the ON clause at [1:14]",
@@ -102,15 +102,15 @@ fn a_clause_the_kind_cannot_carry_outranks_the_target_type() {
 
 #[test]
 fn every_target_type_bigquery_analyzes_resolves() {
-    assert_service_replies(&[
-        ("DROP TABLE t", ACCEPTED_OUTRIGHT),
-        ("DROP TABLE IF EXISTS t", ACCEPTED_OUTRIGHT),
-        ("DROP VIEW v", ACCEPTED_OUTRIGHT),
-        ("DROP SCHEMA ds", ACCEPTED_OUTRIGHT),
-        ("DROP SCHEMA IF EXISTS ds CASCADE", ACCEPTED_OUTRIGHT),
-        ("DROP EXTERNAL SCHEMA ds", ACCEPTED_OUTRIGHT),
-        ("DROP MODEL m", ACCEPTED_OUTRIGHT),
-        ("DROP CONNECTION `p.us.c`", ACCEPTED_OUTRIGHT),
-        ("DROP PROCEDURE p", ACCEPTED_OUTRIGHT),
+    assert_outcomes(&[
+        ("DROP TABLE t", ACCEPTED),
+        ("DROP TABLE IF EXISTS t", ACCEPTED),
+        ("DROP VIEW v", ACCEPTED),
+        ("DROP SCHEMA ds", ACCEPTED),
+        ("DROP SCHEMA IF EXISTS ds CASCADE", ACCEPTED),
+        ("DROP EXTERNAL SCHEMA ds", ACCEPTED),
+        ("DROP MODEL m", ACCEPTED),
+        ("DROP CONNECTION `p.us.c`", ACCEPTED),
+        ("DROP PROCEDURE p", ACCEPTED),
     ]);
 }

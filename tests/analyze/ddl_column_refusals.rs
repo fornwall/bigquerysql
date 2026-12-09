@@ -4,10 +4,9 @@
 //! in written order), then COLLATE; a field is judged before its own subfields.
 
 use super::{
-    assert_diverging_replies, assert_product_restrictions, assert_replies_against, assert_resolves,
-    assert_service_replies, assert_upstream_replies, catalog, resolved,
+    assert_divergences, assert_outcomes, assert_outcomes_against, assert_product_restrictions,
+    assert_resolves, catalog, resolved,
 };
-use bigquerysql::Error;
 
 pub(super) const RESERVED: &str = "Field names are not allowed to start with the \
     (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, \
@@ -24,7 +23,7 @@ pub(super) const CHANGE_HISTORY: &str = "Field names are not allowed to start wi
 #[test]
 fn the_max_type_parameter_is_refused_on_a_ddl_field() {
     // The `_partitiondate` row orders this rule ahead of the reserved field name rule.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.tp5 (s STRING(MAX))",
             "Field 's' has unsupported type parameter MAX",
@@ -78,7 +77,7 @@ fn the_max_type_parameter_is_refused_on_a_ddl_field() {
 
 #[test]
 fn the_last_offending_field_answers_whichever_rule_it_breaks() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.r2 (a STRING(MAX), b ARRAY<INT64> NOT NULL)",
             "NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an \
@@ -159,7 +158,7 @@ fn the_last_offending_field_answers_whichever_rule_it_breaks() {
 #[test]
 fn one_field_ranks_not_null_then_max_then_options_then_collate() {
     // A repeated option name sits at the OPTIONS rank.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.rev_g2 (a ARRAY<STRING(MAX)> NOT NULL)",
             "NOT NULL cannot be applied to ARRAY field 'a'. NULL arrays are always stored as an \
@@ -209,7 +208,7 @@ fn one_field_ranks_not_null_then_max_then_options_then_collate() {
 
 #[test]
 fn a_field_is_judged_before_its_subfields() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.rev_g19 (a STRUCT<x STRING(MAX)> \
              OPTIONS(friendly_name = 'x'))",
@@ -247,7 +246,7 @@ fn a_field_is_judged_before_its_subfields() {
 fn a_default_collate_outranks_the_field_scan() {
     // A table's DEFAULT COLLATE answers after CLUSTER BY's and PARTITION BY's shapes and key
     // enforcement; a collation BigQuery supports leaves the scan to answer.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.rev_g9 (a STRING(MAX)) DEFAULT COLLATE 'binary'",
             "Collation 'binary' is unsupported.",
@@ -311,7 +310,7 @@ fn a_default_collate_outranks_the_field_scan() {
 #[test]
 fn table_options_and_cluster_by_shapes_precede_the_field_scan() {
     // They win from any column position, while an illegal field name answers after the scan.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE sq_scratch.rev_g14 (a STRING OPTIONS(friendly_name = 'x')) \
              OPTIONS(use_longest_match = true)",
@@ -348,7 +347,7 @@ fn table_options_and_cluster_by_shapes_precede_the_field_scan() {
 
 #[test]
 fn a_collate_call_in_a_ctas_body_answers_after_the_field_scan() {
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE TABLE sq_scratch.zz_rev_i1 (a STRING(MAX), b STRING) \
          AS SELECT 'x' AS a, COLLATE('y','binary') AS b",
         "Field 'a' has unsupported type parameter MAX",
@@ -360,7 +359,7 @@ fn a_default_collate_trails_table_options_and_sampling() {
     // BigQuery answers a CREATE TABLE's DEFAULT COLLATE ahead of the table OPTIONS name check,
     // the partition-only options and the sampling method.
     const COLLATION: &str = "Collation 'binary' is unsupported.";
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE TABLE sq_scratch.rev_g22 (a STRING) DEFAULT COLLATE 'binary' \
              OPTIONS(use_longest_match = true)",
@@ -388,7 +387,7 @@ fn a_default_collate_trails_table_options_and_sampling() {
         ),
     ]);
     // At CREATE SCHEMA the OPTIONS name answers first.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE SCHEMA zz_w39_schema DEFAULT COLLATE 'binary' OPTIONS(use_longest_match = true)",
         "Unsupported option 'use_longest_match' in schema OPTIONS",
     )]);
@@ -400,7 +399,7 @@ fn a_refusal_behind_an_unevaluated_option_value_is_unsupported() {
     // a value the catalog did not evaluate leaves every refusal behind it unknown.
     const UNEVALUATED: &str = "unsupported: a refusal behind an option value computed by an \
                                expression the catalog did not evaluate";
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -419,7 +418,6 @@ fn a_refusal_behind_an_unevaluated_option_value_is_unsupported() {
                 UNEVALUATED,
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -429,14 +427,14 @@ fn a_bare_identifier_option_value_is_a_string_literal() {
         resolved("CREATE TABLE tt (x INT64 OPTIONS(description = abc))")
             .contains("description := Literal(String(\"abc\")) [STRING]")
     );
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE tt (x INT64) OPTIONS (description = (abc))",
-            "ERROR: Unrecognized name: abc [at 1:51]",
+            "Unrecognized name: abc at [1:51]",
         ),
         (
             "CREATE TABLE tt (x INT64) OPTIONS (description = abc.def)",
-            "ERROR: Unrecognized name: abc [at 1:50]",
+            "Unrecognized name: abc at [1:50]",
         ),
     ]);
 }

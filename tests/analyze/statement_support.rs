@@ -1,6 +1,4 @@
-use super::{
-    assert_analysis_error, assert_service_replies, assert_unsupported, err, reply, resolved,
-};
+use super::{assert_analysis_error, assert_outcomes, assert_unsupported, rejected, resolved};
 use bigquerysql::{AnalysisKind, dialect::UNANALYZED_STATEMENT_KINDS};
 
 /// Statements of a kind BigQuery's analyzer lacks, with BigQuery's reply.
@@ -202,10 +200,10 @@ const LACKED_KINDS: &[(&str, &str)] = &[
 
 #[test]
 fn a_statement_kind_bigquery_lacks_is_refused_at_the_statement() {
-    assert_service_replies(LACKED_KINDS);
+    assert_outcomes(LACKED_KINDS);
     for (sql, _) in LACKED_KINDS {
         assert_eq!(
-            err(sql).analysis_kind(),
+            rejected(sql).analysis_kind(),
             Some(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );
@@ -223,7 +221,7 @@ fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
     let replies: Vec<String> = LACKED_KINDS
         .iter()
         .map(|(_, reply)| reply.to_string())
-        .chain(measured_elsewhere.map(reply))
+        .chain(measured_elsewhere.map(|sql| rejected(sql).bigquery_string()))
         .collect();
     for kind in UNANALYZED_STATEMENT_KINDS {
         let sentence = format!("Statement not supported: {kind} at ");
@@ -236,7 +234,7 @@ fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
 
 #[test]
 fn a_check_constraint_is_a_feature_bigquery_leaves_off() {
-    let error = err("CREATE TABLE t1 (a INT64, CHECK (a > 0))");
+    let error = rejected("CREATE TABLE t1 (a INT64, CHECK (a > 0))");
     assert_eq!(error.message(), "CHECK constraints are not supported");
     assert_eq!(error.analysis_kind(), Some(AnalysisKind::FeatureNotEnabled));
 }
@@ -280,5 +278,5 @@ fn create_live_table_is_an_analysis_error() {
 
 #[test]
 fn call_answers_the_catalogs_missing_procedure() {
-    assert_service_replies(&[("CALL p(1)", "Procedure is not found: p at [1:6]")]);
+    assert_outcomes(&[("CALL p(1)", "Procedure is not found: p at [1:6]")]);
 }

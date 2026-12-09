@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::reply::{self, assert_replies_against};
+use crate::analysis::assert_outcomes_against;
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
@@ -111,32 +111,30 @@ fn omitted_columns_exposes_named_elements_when_the_feature_is_enabled() {
 
 #[test]
 fn the_graph_table_shape_clause_keeps_upstreams_refusals() {
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog(),
         &[
             (
                 "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1))",
-                "A name must be explicitly defined for this column",
+                "A name must be explicitly defined for this column at [1:47]",
             ),
             (
                 "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(1 AS id, 2 AS id))",
-                "Ambiguous name: id",
+                "Ambiguous name: id at [1:47]",
             ),
             (
                 "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(*))",
-                "Argument * can only be used in COUNT(*)",
+                "Argument * can only be used in COUNT(*) at [1:47]",
             ),
             (
                 "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(n.* EXCEPT(id)))",
-                "Dot-star is only supported in SELECT expression",
+                "Dot-star is only supported in SELECT expression at [1:47]",
             ),
             (
                 "SELECT * FROM GRAPH_TABLE(g MATCH (n) COLUMNS(* EXCEPT(n)))",
-                "Unhandled select-list expression for node kind StarWithModifiers",
+                "Unhandled select-list expression for node kind StarWithModifiers at [1:47]",
             ),
         ],
-        "",
-        reply::message,
     );
 }
 

@@ -1,4 +1,4 @@
-use super::{ACCEPTED_OUTRIGHT, assert_product_restrictions, assert_service_replies, resolved};
+use super::{ACCEPTED, assert_outcomes, assert_product_restrictions, resolved};
 
 #[track_caller]
 fn assert_safe_error_mode(sqls: &[&str]) {
@@ -10,7 +10,7 @@ fn assert_safe_error_mode(sqls: &[&str]) {
 
 #[test]
 fn a_safe_analytic_call_is_refused() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.SUM(x) OVER () FROM UNNEST([1.0]) x",
             "SAFE is unsupported with analytic function sum",
@@ -89,14 +89,14 @@ fn a_safe_analytic_call_is_refused() {
         ),
         (
             "CREATE VIEW sq_scratch.vv1 AS SELECT SAFE.SUM(x) OVER () AS a FROM UNNEST([1.0]) x",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn earlier_rules_answer_before_the_safe_analytic_rule() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.LENGTH('a') OVER () FROM UNNEST([1]) x",
             "Function LENGTH does not support an OVER clause at [1:8]",
@@ -161,7 +161,7 @@ fn earlier_rules_answer_before_the_safe_analytic_rule() {
 #[test]
 fn the_safe_error_mode_gate_answers_before_the_over_clause_one() {
     // A reserved name comes back backquoted and every other name bare.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.GROUPING(x) OVER () FROM UNNEST([1.0]) x GROUP BY x",
             "Function `GROUPING` does not support SAFE error mode at [1:8]",
@@ -205,7 +205,7 @@ fn the_safe_error_mode_gate_answers_before_the_over_clause_one() {
 #[test]
 fn the_unpositioned_safe_refusal_lower_cases_the_name_unquoted() {
     // Unlike the positioned sentence, this one leaves even a reserved keyword unquoted.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.IF(TRUE, 1, 2)",
             "SAFE with function if is not supported.",
@@ -232,19 +232,19 @@ fn the_unpositioned_safe_refusal_lower_cases_the_name_unquoted() {
 #[test]
 fn safe_ascii_is_refused_for_the_bytes_overload_alone() {
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         ("SELECT SAFE.ASCII(b'a')", "SAFE with function ascii is not supported."),
         (
             r"SELECT SAFE.ASCII(b'\xc3\xa9')",
             "SAFE with function ascii is not supported.",
         ),
-        ("SELECT SAFE.ASCII('a')", ACCEPTED_OUTRIGHT),
-        ("SELECT SAFE.ASCII(NULL)", ACCEPTED_OUTRIGHT),
+        ("SELECT SAFE.ASCII('a')", ACCEPTED),
+        ("SELECT SAFE.ASCII(NULL)", ACCEPTED),
         (
             "CREATE VIEW sq_scratch.zz_safe_ascii_v AS SELECT SAFE.ASCII(b'a') AS c",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        ("CREATE FUNCTION sq_scratch.zz_safe_ascii_f() AS (SAFE.ASCII(b'a'))", ACCEPTED_OUTRIGHT),
+        ("CREATE FUNCTION sq_scratch.zz_safe_ascii_f() AS (SAFE.ASCII(b'a'))", ACCEPTED),
         (
             "CREATE TABLE sq_scratch.zz_safe_ascii_t AS SELECT SAFE.ASCII(b'a') AS c",
             "SAFE with function ascii is not supported.",
@@ -260,7 +260,7 @@ fn safe_ascii_is_refused_for_the_bytes_overload_alone() {
 
 #[test]
 fn a_qualified_analytic_call_reaches_the_name_lookup() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.NOSUCHFN(x) OVER () FROM UNNEST([1]) x",
             "Function not found: NOSUCHFN at [1:8]",
@@ -291,11 +291,11 @@ fn a_qualified_analytic_call_reaches_the_name_lookup() {
 #[test]
 fn a_two_part_builtin_aggregate_takes_an_over_clause() {
     #[rustfmt::skip]
-    assert_service_replies(&[
-        ("SELECT HLL_COUNT.INIT(x) OVER () FROM UNNEST([1]) x", ACCEPTED_OUTRIGHT),
-        ("SELECT HLL_COUNT.MERGE(b) OVER () FROM UNNEST([b'a']) b", ACCEPTED_OUTRIGHT),
-        ("SELECT HLL_COUNT.MERGE_PARTIAL(b) OVER () FROM UNNEST([b'a']) b", ACCEPTED_OUTRIGHT),
-        ("SELECT `hll_count.init`(x) OVER () FROM UNNEST([1]) x", ACCEPTED_OUTRIGHT),
+    assert_outcomes(&[
+        ("SELECT HLL_COUNT.INIT(x) OVER () FROM UNNEST([1]) x", ACCEPTED),
+        ("SELECT HLL_COUNT.MERGE(b) OVER () FROM UNNEST([b'a']) b", ACCEPTED),
+        ("SELECT HLL_COUNT.MERGE_PARTIAL(b) OVER () FROM UNNEST([b'a']) b", ACCEPTED),
+        ("SELECT `hll_count.init`(x) OVER () FROM UNNEST([1]) x", ACCEPTED),
         (
             "SELECT HLL_COUNT.EXTRACT(b) OVER () FROM UNNEST([b'a']) b",
             "Function HLL_COUNT.EXTRACT does not support an OVER clause at [1:8]",
@@ -318,7 +318,7 @@ fn a_two_part_builtin_aggregate_takes_an_over_clause() {
 
 #[test]
 fn a_created_view_exempts_aggregate_call_restrictions() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)",
             "SAFE is unsupported with aggregate function $count_star",
@@ -326,7 +326,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)",
@@ -334,7 +334,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         ),
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.SUM(y) AS c FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)",
@@ -343,7 +343,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COUNT(DISTINCT [y]) AS c FROM (SELECT 1 AS y)",
@@ -352,7 +352,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT [y]) AS c \
              FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COUNT(DISTINCT s) OVER () AS c FROM (SELECT STRUCT(1 AS a) AS s)",
@@ -362,7 +362,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT COUNT(DISTINCT s) OVER () AS c FROM (SELECT STRUCT(1 AS a) AS s)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COUNT(DISTINCT [y]) OVER () AS c FROM (SELECT 1 AS y)",
@@ -372,7 +372,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS SELECT COUNT(DISTINCT [y]) OVER () AS c \
              FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT SUM(x HAVING MAX y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
@@ -381,7 +381,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS SELECT SUM(x HAVING MAX y) AS c \
              FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_AGG(x HAVING MIN y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
@@ -390,7 +390,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS SELECT ARRAY_AGG(x HAVING MIN y) AS c \
              FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT SAFE.COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)",
@@ -399,12 +399,12 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT SAFE.COUNT(DISTINCT s) AS c FROM (SELECT STRUCT(1 AS a) AS s)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE OR REPLACE VIEW sq_scratch.zz_x22_v AS \
              SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE sq_scratch.zz_x22_t AS SELECT SAFE.COUNT(*) AS c FROM (SELECT 1 AS y)",
@@ -432,7 +432,7 @@ fn a_created_view_exempts_aggregate_call_restrictions() {
 #[test]
 fn a_created_view_exempts_analytic_distinct_refusals() {
     #[rustfmt::skip]
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
             "Analytic function array_agg does not support DISTINCT.",
@@ -440,12 +440,12 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE VIEW IF NOT EXISTS sq_scratch.zz_x22_v AS \
              SELECT ARRAY_AGG(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT BIT_AND(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
@@ -454,7 +454,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT BIT_AND(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT STRING_AGG(DISTINCT s) OVER () AS a FROM (SELECT 'x' AS s)",
@@ -463,7 +463,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT STRING_AGG(DISTINCT s) OVER () AS a FROM (SELECT 'x' AS s)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT LOGICAL_AND(DISTINCT b) OVER () AS a FROM (SELECT true AS b)",
@@ -472,7 +472,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT LOGICAL_AND(DISTINCT b) OVER () AS a FROM (SELECT true AS b)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT COUNTIF(DISTINCT b) OVER () AS a FROM (SELECT true AS b)",
@@ -481,7 +481,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT COUNTIF(DISTINCT b) OVER () AS a FROM (SELECT true AS b)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT APPROX_COUNT_DISTINCT(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
@@ -490,7 +490,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT APPROX_COUNT_DISTINCT(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT APPROX_QUANTILES(DISTINCT y, 2) OVER () AS a FROM (SELECT 1 AS y)",
@@ -499,7 +499,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT APPROX_QUANTILES(DISTINCT y, 2) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT APPROX_TOP_COUNT(DISTINCT y, 2) OVER () AS a FROM (SELECT 1 AS y)",
@@ -508,7 +508,7 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT APPROX_TOP_COUNT(DISTINCT y, 2) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT APPROX_TOP_SUM(DISTINCT y, y, 2) OVER () AS a FROM (SELECT 1 AS y)",
@@ -517,18 +517,18 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT APPROX_TOP_SUM(DISTINCT y, y, 2) OVER () AS a FROM (SELECT 1 AS y)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE sq_scratch.zz_x22_t AS \
              SELECT BIT_AND(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)",
             "Analytic function bit_and does not support DISTINCT.",
         ),
-        ("SELECT COUNT(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)", ACCEPTED_OUTRIGHT),
-        ("SELECT MIN(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)", ACCEPTED_OUTRIGHT),
+        ("SELECT COUNT(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)", ACCEPTED),
+        ("SELECT MIN(DISTINCT y) OVER () AS a FROM (SELECT 1 AS y)", ACCEPTED),
         (
             "SELECT ANY_VALUE(x HAVING MAX y) AS c FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT HLL_COUNT.MERGE(DISTINCT b) OVER () AS a \
@@ -539,19 +539,19 @@ fn a_created_view_exempts_analytic_distinct_refusals() {
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT HLL_COUNT.MERGE(DISTINCT b) OVER () AS a \
              FROM (SELECT CAST(NULL AS BYTES) AS b)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT SAFE.HLL_COUNT.INIT(x) OVER () AS a FROM (SELECT 1 AS x)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
 
 #[test]
 fn a_created_view_keeps_threshold_and_positioned_gates() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE VIEW sq_scratch.zz_x22_v AS \
              SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT 1 AS uid)",

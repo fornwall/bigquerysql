@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_diverging_replies, assert_resolves,
-    assert_service_replies, assert_upstream_replies, err, resolved,
+    ACCEPTED, assert_analysis_error, assert_divergences, assert_outcomes, assert_resolves,
+    rejected, resolved,
 };
 use bigquerysql::{AnalysisKind, Span};
 
@@ -104,18 +104,18 @@ QueryStmt
         "SELECT CAST(x AS ARRAY<INT64>) FROM t",
         "SELECT CAST(x AS STRUCT<a INT64>) FROM t",
     ]);
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(label AS STRING COLLATE 'und:ci') FROM t",
-            "ERROR: Type with collation name is not supported in cast [at 1:29]",
+            "Type with collation name is not supported in cast at [1:29]",
         ),
         (
             "SELECT CAST(nosuchname AS STRING COLLATE 'und:ci')",
-            "ERROR: Type with collation name is not supported in cast [at 1:34]",
+            "Type with collation name is not supported in cast at [1:34]",
         ),
         (
             "SELECT CAST(1.0 AS BOOL)",
-            "ERROR: Invalid cast from FLOAT64 to BOOL [at 1:13]",
+            "Invalid cast from FLOAT64 to BOOL at [1:13]",
         ),
     ]);
 }
@@ -212,7 +212,7 @@ fn types_without_a_bigquery_spelling_are_not_found() {
             "ERROR: Type not found: MEASURE [at 1:28]",
         ),
     ] {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(
             error.analysis_kind(),
             Some(AnalysisKind::TypeNotFound),
@@ -273,7 +273,7 @@ fn a_struct_to_struct_cast_is_decided_field_by_field() {
         "SELECT CAST(x AS STRUCT<DATE>) FROM UNNEST([STRUCT('2020-01-01' AS a)]) AS x",
     ]);
     // An equal field pair is skipped; any other must be explicitly castable.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BYTES>)",
             "Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]",
@@ -350,7 +350,7 @@ QueryStmt
 "
     );
     // Only an untyped NULL is shaped: not a typed NULL, a struct column, or `[]`.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a) AS STRUCT<b GEOGRAPHY>)",
             "Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]",
@@ -383,16 +383,16 @@ QueryStmt
 #[test]
 fn casts_to_json_are_refused_where_bigquery_accepts_them() {
     // `cast_allowed` has no JSON arm, and the struct rule asks it per field.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "SELECT CAST(1 AS JSON)",
             "Invalid cast from INT64 to JSON at [1:13]",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT CAST(STRUCT(1 AS a) AS STRUCT<b JSON>)",
             "Invalid cast from STRUCT<a INT64> to STRUCT<b JSON> at [1:13]",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -484,65 +484,65 @@ fn a_failing_struct_field_fold_nulls_only_that_field_under_safe_cast() {
 
 #[test]
 fn composite_cast_targets_resolve_or_reject() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(nosuchname AS ARRAY<ARRAY<INT64>>)",
-            "ERROR: Arrays of arrays are not supported [at 1:27]",
+            "Arrays of arrays are not supported at [1:27]",
         ),
         (
             "SELECT CAST(nosuchname AS STRING(10))",
-            "ERROR: Unrecognized name: nosuchname [at 1:13]",
+            "Unrecognized name: nosuchname at [1:13]",
         ),
         (
             "SELECT CAST(1 AS ARRAY<ARRAY<INT64>>)",
-            "ERROR: Arrays of arrays are not supported [at 1:18]",
+            "Arrays of arrays are not supported at [1:18]",
         ),
         (
             "SELECT CAST([1] AS ARRAY<FLOAT64>)",
-            "ERROR: Casting between arrays with incompatible element types is not supported: \
-             Invalid cast from ARRAY<INT64> to ARRAY<FLOAT64> [at 1:13]",
+            "Casting between arrays with incompatible element types is not supported: \
+             Invalid cast from ARRAY<INT64> to ARRAY<FLOAT64> at [1:13]",
         ),
         (
             "SELECT CAST(1 AS ARRAY<INT64>)",
-            "ERROR: Invalid cast from INT64 to ARRAY<INT64> [at 1:13]",
+            "Invalid cast from INT64 to ARRAY<INT64> at [1:13]",
         ),
         (
             "SELECT CAST(1 AS STRUCT<a INT64>)",
-            "ERROR: Invalid cast from INT64 to STRUCT<a INT64> [at 1:13]",
+            "Invalid cast from INT64 to STRUCT<a INT64> at [1:13]",
         ),
         (
             "SELECT CAST([1] AS STRUCT<a INT64>)",
-            "ERROR: Invalid cast from ARRAY<INT64> to STRUCT<a INT64> [at 1:13]",
+            "Invalid cast from ARRAY<INT64> to STRUCT<a INT64> at [1:13]",
         ),
         (
             "SELECT CAST(STRUCT(1) AS STRING)",
-            "ERROR: Invalid cast from STRUCT<INT64> to STRING [at 1:13]",
+            "Invalid cast from STRUCT<INT64> to STRING at [1:13]",
         ),
         (
             "SELECT CAST(STRUCT(1) AS STRUCT<a INT64, b INT64>)",
-            "ERROR: Invalid cast from STRUCT<INT64> to STRUCT<a INT64, b INT64> [at 1:13]",
+            "Invalid cast from STRUCT<INT64> to STRUCT<a INT64, b INT64> at [1:13]",
         ),
         (
             "SELECT CAST([] AS STRING)",
-            "ERROR: Invalid cast from ARRAY<INT64> to STRING [at 1:13]",
+            "Invalid cast from ARRAY<INT64> to STRING at [1:13]",
         ),
         (
             "SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x FLOAT64>>)",
-            "ERROR: Casting between arrays with incompatible element types is not supported: \
-             Invalid cast from ARRAY<STRUCT<INT64>> to ARRAY<STRUCT<x FLOAT64>> [at 1:13]",
+            "Casting between arrays with incompatible element types is not supported: \
+             Invalid cast from ARRAY<STRUCT<INT64>> to ARRAY<STRUCT<x FLOAT64>> at [1:13]",
         ),
         (
             "SELECT CAST(['a'] AS ARRAY<STRING COLLATE 'und:ci'>)",
-            "ERROR: Type with collation name is not supported in cast [at 1:35]",
+            "Type with collation name is not supported in cast at [1:35]",
         ),
         (
             "SELECT CAST(STRUCT(1) AS STRUCT<a INT64> COLLATE 'und:ci')",
-            "ERROR: Type with collation name is not supported in cast [at 1:42]",
+            "Type with collation name is not supported in cast at [1:42]",
         ),
     ]);
 
     // A valid element type parameter leaves the cast's own error to answer.
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "SELECT CAST([1] AS ARRAY<STRING(10)>)",
         "Casting between arrays with incompatible element types is not supported: Invalid cast \
          from ARRAY<INT64> to ARRAY<STRING> at [1:13]",
@@ -600,7 +600,7 @@ QueryStmt
         "SELECT CAST(STRUCT(1, 'a') AS STRUCT<x BOOL, y DATE>)",
         "SELECT CAST(st AS STRUCT<c INT64, d BYTES>) FROM nested",
     ]);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(STRUCT(1) AS STRUCT<x DATE>)",
             "Invalid cast from STRUCT<INT64> to STRUCT<x DATE> at [1:13]",
@@ -964,39 +964,38 @@ fn a_format_clause_keeps_the_cast_unfolded() {
 
 #[test]
 fn a_format_clause_is_refused_for_unformattable_pairs() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST('a' AS BOOL FORMAT 'hex')",
-            "ERROR: FORMAT is not allowed for cast from STRING to BOOL [at 1:25]",
+            "FORMAT is not allowed for cast from STRING to BOOL at [1:25]",
         ),
         (
             "SELECT CAST('a' AS STRING FORMAT 'hex')",
-            "ERROR: FORMAT is not allowed for cast from STRING to STRING [at 1:27]",
+            "FORMAT is not allowed for cast from STRING to STRING at [1:27]",
         ),
         (
             "SELECT CAST(1 AS INT64 FORMAT '9')",
-            "ERROR: FORMAT is not allowed for cast from INT64 to INT64 [at 1:24]",
+            "FORMAT is not allowed for cast from INT64 to INT64 at [1:24]",
         ),
         (
             "SELECT CAST(TRUE AS STRING FORMAT '9')",
-            "ERROR: FORMAT is not allowed for cast from BOOL to STRING [at 1:28]",
+            "FORMAT is not allowed for cast from BOOL to STRING at [1:28]",
         ),
         (
             "SELECT CAST('a' AS BYTES FORMAT 123)",
-            "ERROR: FORMAT expression should return type STRING, but returns INT64 [at 1:33]",
+            "FORMAT expression should return type STRING, but returns INT64 at [1:33]",
         ),
         (
             "SELECT CAST('a' AS BYTES FORMAT CAST(NULL AS INT64))",
-            "ERROR: FORMAT expression should return type STRING, but returns INT64 [at 1:33]",
+            "FORMAT expression should return type STRING, but returns INT64 at [1:33]",
         ),
         (
             "SELECT CAST('a' AS BYTES FORMAT 'hex' AT TIME ZONE 'UTC')",
-            "ERROR: AT TIME ZONE is not allowed for cast from STRING to BYTES [at 1:52]",
+            "AT TIME ZONE is not allowed for cast from STRING to BYTES at [1:52]",
         ),
         (
             "SELECT CAST('a' AS TIMESTAMP FORMAT 'abc' AT TIME ZONE 1)",
-            "ERROR: AT TIME ZONE expression should return type STRING, but returns INT64 \
-             [at 1:56]",
+            "AT TIME ZONE expression should return type STRING, but returns INT64 at [1:56]",
         ),
     ]);
 }

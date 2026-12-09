@@ -1,6 +1,5 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_messages, assert_resolves, assert_service_replies,
-    assert_unsupported, err, resolved,
+    ACCEPTED, analyzed, assert_outcomes, assert_resolves, assert_unsupported, rejected, resolved,
 };
 use bigquerysql::resolved as r;
 
@@ -46,59 +45,59 @@ fn a_match_recognize_partition_groups_its_written_field_path() {
          MEASURES z AS m PATTERN (a) DEFINE a AS TRUE)",
     ]);
     // a shorter path, a sibling field and a non-path partition stay ungrouped
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f \
                  ORDER BY x MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)",
             "MATCH_RECOGNIZE MEASURES clause expression references column y which is neither \
-                 grouped nor aggregated",
+                 grouped nor aggregated at [1:105]",
         ),
         (
             "SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f, 3 AS g) AS y) \
                  MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.g AS m PATTERN (a) \
                  DEFINE a AS TRUE)",
             "MATCH_RECOGNIZE MEASURES clause expression references y.g which is neither grouped \
-                 nor aggregated",
+                 nor aggregated at [1:113]",
         ),
         (
             "SELECT m FROM (SELECT 1 AS x, STRUCT(STRUCT(2 AS g) AS f) AS y) \
                  MATCH_RECOGNIZE(PARTITION BY y.f.g ORDER BY x MEASURES y.f AS m PATTERN (a) \
                  DEFINE a AS TRUE)",
             "MATCH_RECOGNIZE MEASURES clause expression references y.f which is neither grouped \
-                 nor aggregated",
+                 nor aggregated at [1:120]",
         ),
         (
             "SELECT m FROM (SELECT 1 AS x, 2 AS z) MATCH_RECOGNIZE(PARTITION BY z + 1 ORDER BY x \
                  MEASURES z + 1 AS m PATTERN (a) DEFINE a AS TRUE)",
             "MATCH_RECOGNIZE MEASURES clause expression references column z which is neither \
-                 grouped nor aggregated",
+                 grouped nor aggregated at [1:94]",
         ),
     ]);
 }
 
 #[test]
 fn match_recognize_refuses_array_scans_and_bad_options() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT m FROM UNNEST([1]) x MATCH_RECOGNIZE(
              ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true)",
-            "MATCH_RECOGNIZE is not allowed with array scans",
+            "MATCH_RECOGNIZE is not allowed with array scans at [1:29]",
         ),
         (
             "SELECT * FROM t MATCH_RECOGNIZE(
           ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true
           OPTIONS(use_longest_match = true, use_longest_match = false))",
-            "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times",
+            "MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [3:45]",
         ),
         (
             "SELECT * FROM t MATCH_RECOGNIZE(
           ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true
           OPTIONS(use_longest_match = true IS NOT NULL))",
-            "MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter",
+            "MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter at [3:19]",
         ),
     ]);
     // BigQuery answered these over a table and column with longer names, 16 columns later
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES max(x) AS m PATTERN (A) \
              DEFINE A AS true OPTIONS(use_longest_match += true))",
@@ -116,7 +115,7 @@ fn match_recognize_refuses_array_scans_and_bad_options() {
 fn a_match_recognize_function_is_an_ordinary_scalar_call() {
     let inside =
         |body: &str| format!("SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x {body})");
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             inside("MEASURES MATCH_NUMBER(DISTINCT) AS m PATTERN (a) DEFINE a AS TRUE"),
             "Non-aggregate function MATCH_NUMBER cannot be called with DISTINCT at [1:68]",
@@ -144,7 +143,7 @@ fn a_match_recognize_function_is_an_ordinary_scalar_call() {
 #[test]
 fn a_match_recognize_function_is_refused_outside_its_clause() {
     // PREV and NEXT need DEFINE, the others MEASURES; only `SAFE.` outranks that gate
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT PREV(1)",
             "function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without \
@@ -277,7 +276,7 @@ fn a_state_function_in_a_measures_subquery_is_refused() {
              PATTERN (a) DEFINE a AS TRUE)"
         )
     };
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             inside("(SELECT MATCH_NUMBER())"),
             "MATCH_NUMBER must be called directly from the MEASURES clause, not from a subquery \
@@ -305,7 +304,7 @@ fn a_state_function_in_a_measures_subquery_is_refused() {
 fn measures_read_only_partitioning_or_aggregated_columns() {
     // MEASURES resolves against the scope its partitioning columns group, so a subquery inside
     // it names its own clause and a bare range variable is a `table alias`
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES y AS m \
              PATTERN (a) DEFINE a AS TRUE)",
@@ -363,27 +362,27 @@ fn measures_read_only_partitioning_or_aggregated_columns() {
         (
             "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
              MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
              MEASURES y+1 AS m PATTERN (a) DEFINE a AS TRUE)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
              MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x \
              MEASURES y + MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(y) AS m \
              PATTERN (a) DEFINE a AS TRUE)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -435,14 +434,14 @@ fn multi_level_aggregation_over_a_pattern_variable_is_unsupported() {
          MAX(B.y + SUM(B.y + MIN(B.x) GROUP BY B.x) GROUP BY B.y) AS m",
     ] {
         let sql = over_rows(measures);
-        let error = err(&sql);
+        let error = rejected(&sql);
         assert!(
             error.is_unsupported() && error.message().contains("ranges over a pattern variable"),
             "for `{sql}`: {error:?}"
         );
     }
     // BigQuery answers these refusals ahead of its internal failure
-    assert_messages(&[
+    assert_outcomes(&[
         (
             over_rows("ANY_VALUE(ARRAY_AGG(A.x ORDER BY A.x) GROUP BY A.y) AS m"),
             "Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior",

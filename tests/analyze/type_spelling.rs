@@ -1,5 +1,5 @@
-use super::{assert_replies_against, message};
-use bigquerysql::{Column, Error, SimpleCatalog, SimpleTable, Type, types::StructField};
+use super::assert_outcomes_against;
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, types::StructField};
 use std::sync::Arc;
 
 // `t` has one column so that `INSERT ROW` matches a one-column source.
@@ -31,258 +31,254 @@ fn rejections_spell_types_with_the_short_type_name() {
     let positioned = [
         (
             "SELECT arr.* FROM (SELECT [STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)] AS arr)",
-            "ERROR: Dot-star is not supported for type ARRAY<STRUCT<a INT64, b INT64, c INT64, \
-             ...>> [at 1:8]",
+            "Dot-star is not supported for type ARRAY<STRUCT<a INT64, b INT64, c INT64, \
+             ...>> at [1:8]",
         ),
         (
             "SELECT arr.* FROM (SELECT [STRUCT(1 AS `a b`)] AS arr)",
-            "ERROR: Dot-star is not supported for type ARRAY<STRUCT<`a b` INT64>> [at 1:8]",
+            "Dot-star is not supported for type ARRAY<STRUCT<`a b` INT64>> at [1:8]",
         ),
         (
             "SELECT 1 FROM (SELECT STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d) AS s) WHERE s",
-            "ERROR: WHERE clause should return type BOOL, but returns \
-             STRUCT<a INT64, b INT64, c INT64, ...> [at 1:74]",
+            "WHERE clause should return type BOOL, but returns \
+             STRUCT<a INT64, b INT64, c INT64, ...> at [1:74]",
         ),
         (
             "SELECT COUNT(*) FROM (SELECT STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d) AS s) \
              GROUP BY s HAVING s",
-            "ERROR: HAVING clause should return type BOOL, but returns \
-             STRUCT<a INT64, b INT64, c INT64, ...> [at 1:93]",
+            "HAVING clause should return type BOOL, but returns \
+             STRUCT<a INT64, b INT64, c INT64, ...> at [1:93]",
         ),
         (
             "SELECT 1 FROM (SELECT 1 AS x) a \
              JOIN (SELECT STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d) AS s) b ON b.s",
-            "ERROR: JOIN ON clause should return type BOOL, but returns \
-             STRUCT<a INT64, b INT64, c INT64, ...> [at 1:96]",
+            "JOIN ON clause should return type BOOL, but returns \
+             STRUCT<a INT64, b INT64, c INT64, ...> at [1:96]",
         ),
         (
             "SELECT 1 AS x FROM (SELECT STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d) AS s) ORDER BY s",
-            "ERROR: ORDER BY does not support expressions of type \
-             STRUCT<a INT64, b INT64, c INT64, ...> [at 1:82]",
+            "ORDER BY does not support expressions of type \
+             STRUCT<a INT64, b INT64, c INT64, ...> at [1:82]",
         ),
         (
             "SELECT [[STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)]]",
-            "ERROR: Cannot construct array with element type \
+            "Cannot construct array with element type \
              ARRAY<STRUCT<a INT64, b INT64, c INT64, ...>> because nested arrays are not \
-             supported [at 1:9]",
+             supported at [1:9]",
         ),
         (
             "SELECT ARRAY<INT64>[STRUCT(1 AS `a b`)]",
-            "ERROR: Array element type STRUCT<`a b` INT64> does not coerce to INT64 [at 1:21]",
+            "Array element type STRUCT<`a b` INT64> does not coerce to INT64 at [1:21]",
         ),
         (
             "SELECT ARRAY<STRUCT<a INT64, b INT64, c INT64, d INT64>>['x']",
-            "ERROR: Array element type STRING does not coerce to STRUCT<a INT64, b INT64, c INT64, \
-             ...> [at 1:58]",
+            "Array element type STRING does not coerce to STRUCT<a INT64, b INT64, c INT64, \
+             ...> at [1:58]",
         ),
         (
             "SELECT STRUCT<INT64>(STRUCT(1 AS a,2 AS b,3 AS c,4 AS d))",
-            "ERROR: Struct field 1 has type STRUCT<a INT64, b INT64, c INT64, ...> \
-             which does not coerce to INT64 [at 1:22]",
+            "Struct field 1 has type STRUCT<a INT64, b INT64, c INT64, ...> \
+             which does not coerce to INT64 at [1:22]",
         ),
         (
             "SELECT STRUCT<STRUCT<a INT64, b INT64, c INT64, d INT64>>('x')",
-            "ERROR: Struct field 1 has type STRING which does not coerce to \
-             STRUCT<a INT64, b INT64, c INT64, ...> [at 1:59]",
+            "Struct field 1 has type STRING which does not coerce to \
+             STRUCT<a INT64, b INT64, c INT64, ...> at [1:59]",
         ),
         (
             "SELECT [STRUCT(1 AS a,2 AS b,3 AS c,4 AS d)][KEY(\"x\")]",
-            "ERROR: Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
+            "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
              accessor on \
-             ARRAY<STRUCT<a INT64, b INT64, c INT64, ...>> [at 1:46]",
+             ARRAY<STRUCT<a INT64, b INT64, c INT64, ...>> at [1:46]",
         ),
         (
             "SELECT [1,2][OFFSET(STRUCT(1 AS a,2 AS b,3 AS c,4 AS d))]",
-            "ERROR: Array position in [] must be coercible to INT64 type, but has type \
-             STRUCT<a INT64, b INT64, c INT64, ...> [at 1:21]",
+            "Array position in [] must be coercible to INT64 type, but has type \
+             STRUCT<a INT64, b INT64, c INT64, ...> at [1:21]",
         ),
         (
             "SELECT [1.0, 'a']",
-            "ERROR: Array elements of types {DOUBLE, STRING} do not have a common supertype [at \
-             1:8]",
+            "Array elements of types {DOUBLE, STRING} do not have a common supertype at [1:8]",
         ),
         (
             "SELECT [STRUCT(1 AS `a b`), 'x']",
-            "ERROR: Array elements of types {STRING, STRUCT<`a b` INT64>} do not have a common \
-             supertype [at 1:8]",
+            "Array elements of types {STRING, STRUCT<`a b` INT64>} do not have a common \
+             supertype at [1:8]",
         ),
         (
             "SELECT ARRAY_INCLUDES([1.5], 'a')",
-            "ERROR: No matching signature for function ARRAY_INCLUDES\n  \
+            "No matching signature for function ARRAY_INCLUDES\n  \
              Argument types: ARRAY<FLOAT64>, STRING\n  \
              Signature: ARRAY_INCLUDES(ARRAY<T1>, T1)\n    \
              Unable to find common supertype for templated argument <T1>\n      \
              Input types for <T1>: {DOUBLE, STRING}\n  \
              Signature: ARRAY_INCLUDES(ARRAY<T1>, FUNCTION<T1->BOOL>)\n    \
-             Argument 2: expected FUNCTION<T1->BOOL>, found STRING [at 1:8]",
+             Argument 2: expected FUNCTION<T1->BOOL>, found STRING at [1:8]",
         ),
         (
             "SELECT 1.0 AS x UNION ALL SELECT \"a\"",
-            "ERROR: Column 1 in UNION ALL has incompatible types: DOUBLE, STRING [at 1:27]",
+            "Column 1 in UNION ALL has incompatible types: DOUBLE, STRING at [1:27]",
         ),
         (
             "SELECT STRUCT(1 AS `a b`, 2 AS b, 3 AS c, 4 AS d) AS x UNION ALL SELECT 1",
-            "ERROR: Column 1 in UNION ALL has incompatible types: \
-             STRUCT<`a b` INT64, b INT64, c INT64, ...>, INT64 [at 1:66]",
+            "Column 1 in UNION ALL has incompatible types: \
+             STRUCT<`a b` INT64, b INT64, c INT64, ...>, INT64 at [1:66]",
         ),
         (
             "SELECT EXTRACT(FOO FROM STRUCT(1 AS a,2 AS b,3 AS c,4 AS d))",
-            "ERROR: EXTRACT does not support arguments of type: STRUCT<a INT64, b INT64, c INT64, \
-             ...> [at 1:25]",
+            "EXTRACT does not support arguments of type: STRUCT<a INT64, b INT64, c INT64, \
+             ...> at [1:25]",
         ),
         (
             "SELECT EXTRACT(DATETIME FROM STRUCT(1 AS `a b`))",
-            "ERROR: EXTRACT from STRUCT<`a b` INT64> does not support the DATETIME date part [at \
-             1:8]",
+            "EXTRACT from STRUCT<`a b` INT64> does not support the DATETIME date part at [1:8]",
         ),
         (
             "SELECT s.zzz FROM (SELECT STRUCT(1 AS a,2 AS b,3 AS c,4 AS d) AS s)",
-            "ERROR: Field name zzz does not exist in STRUCT<a INT64, b INT64, c INT64, ...> [at \
-             1:10]",
+            "Field name zzz does not exist in STRUCT<a INT64, b INT64, c INT64, ...> at [1:10]",
         ),
         (
             "SELECT ARRAY(SELECT [STRUCT(1 AS a,2 AS b,3 AS c,4 AS d)])",
-            "ERROR: Cannot use array subquery with column of type \
+            "Cannot use array subquery with column of type \
              ARRAY<STRUCT<a INT64, b INT64, c INT64, ...>> because nested arrays are not \
-             supported [at 1:8]",
+             supported at [1:8]",
         ),
         (
             "SELECT CAST(STRUCT(1 AS `a b`) AS INT64)",
-            "ERROR: Invalid cast from STRUCT<`a b` INT64> to INT64 [at 1:13]",
+            "Invalid cast from STRUCT<`a b` INT64> to INT64 at [1:13]",
         ),
         (
             "CREATE TABLE t2 (c INT64) AS SELECT STRUCT(1 AS `a b`) AS c",
-            "ERROR: Column 'c' has type INT64 which cannot be coerced from query output type \
-             STRUCT<`a b` INT64> [at 1:18]",
+            "Column 'c' has type INT64 which cannot be coerced from query output type \
+             STRUCT<`a b` INT64> at [1:18]",
         ),
         (
             "UPDATE structured SET s[0] = 1 WHERE true",
-            "ERROR: UPDATE ... SET does not support value modification with [] for type \
-             STRUCT<`a b` INT64, b INT64, c INT64, ...> [at 1:25]",
+            "UPDATE ... SET does not support value modification with [] for type \
+             STRUCT<`a b` INT64, b INT64, c INT64, ...> at [1:25]",
         ),
         (
             "UPDATE measured SET v[0] = 1 WHERE true",
-            "ERROR: UPDATE ... SET does not support value modification with [] for type FLOAT64 \
-             [at 1:23]",
+            "UPDATE ... SET does not support value modification with [] for type FLOAT64 at [1:23]",
         ),
         (
             "SELECT * FROM (SELECT 1 AS x, STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d) AS y) \
              PIVOT(SUM(x) FOR y IN (CONCAT('a','b') AS z))",
-            "ERROR: PIVOT IN list item must be type STRUCT<a INT64, b INT64, c INT64, ...> to \
+            "PIVOT IN list item must be type STRUCT<a INT64, b INT64, c INT64, ...> to \
              match the \
-             PIVOT FOR expression; found STRING [at 1:99]",
+             PIVOT FOR expression; found STRING at [1:99]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN 'a' PRECEDING AND CURRENT ROW) FROM t",
-            "ERROR: Window framing expression for ROWS can only be of integer type, but has type \
-             STRING [at 1:45]",
+            "Window framing expression for ROWS can only be of integer type, but has type \
+             STRING at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x RANGE BETWEEN 'a' PRECEDING AND CURRENT ROW) FROM t",
-            "ERROR: Window framing expression has type STRING that cannot coerce to the type of \
+            "Window framing expression has type STRING that cannot coerce to the type of \
              the \
-             ORDER BY expression, which is INT64 [at 1:46]",
+             ORDER BY expression, which is INT64 at [1:46]",
         ),
         (
             "MERGE INTO t USING (SELECT STRUCT(1 AS `a b`, 2 AS b, 3 AS c, 4 AS d) AS x FROM t) s \
              ON t.x = 1 WHEN NOT MATCHED THEN INSERT ROW",
-            "ERROR: Value has type STRUCT<`a b` INT64, b INT64, c INT64, ...> which cannot be \
+            "Value has type STRUCT<`a b` INT64, b INT64, c INT64, ...> which cannot be \
              inserted \
-             into column x, which has type INT64 [at 1:126]",
+             into column x, which has type INT64 at [1:126]",
         ),
         (
             "MERGE INTO t USING (SELECT 1 AS a FROM t) s ON t.x = s.a \
              WHEN NOT MATCHED THEN INSERT (x) VALUES (STRUCT(1 AS `a b`, 2 AS b, 3 AS c, 4 AS d))",
-            "ERROR: Value has type STRUCT<`a b` INT64, b INT64, c INT64, ...> which cannot be \
+            "Value has type STRUCT<`a b` INT64, b INT64, c INT64, ...> which cannot be \
              inserted \
-             into column x, which has type INT64 [at 1:99]",
+             into column x, which has type INT64 at [1:99]",
         ),
         (
             "SELECT WITH AGGREGATION_THRESHOLD \
              OPTIONS(threshold=STRUCT(1 AS a,2 AS b,3 AS c,4 AS d), privacy_unit_column=id) \
              COUNT(x) FROM (SELECT 1 AS id, 2 AS x)",
-            "ERROR: Aggregation threshold option threshold value has type \
+            "Aggregation threshold option threshold value has type \
              STRUCT<a INT64, b INT64, c INT64, ...> which cannot be coerced to expected type \
-             INT64 [at 1:53]",
+             INT64 at [1:53]",
         ),
         (
             "SELECT WITH DIFFERENTIAL_PRIVACY \
              OPTIONS(epsilon=[1.0], delta=1e-5, privacy_unit_column=id) \
              COUNT(x) FROM (SELECT 1 AS id, 2 AS x)",
-            "ERROR: Differential privacy option epsilon value has type ARRAY<FLOAT64> which cannot \
+            "Differential privacy option epsilon value has type ARRAY<FLOAT64> which cannot \
              be \
-             coerced to expected type FLOAT64 [at 1:50]",
+             coerced to expected type FLOAT64 at [1:50]",
         ),
         (
             "SELECT WITH DIFFERENTIAL_PRIVACY \
              OPTIONS(epsilon=1.0, delta=1e-5, privacy_unit_column=id, \
                      group_selection_strategy=STRUCT(1 AS `a b`)) \
              COUNT(x) FROM (SELECT 1 AS id, 2 AS x)",
-            "ERROR: Differential privacy option group_selection_strategy value has type \
+            "Differential privacy option group_selection_strategy value has type \
              STRUCT<`a b` INT64> which cannot be coerced to expected type \
-             DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY [at 1:116]",
+             DIFFERENTIAL_PRIVACY_GROUP_SELECTION_STRATEGY at [1:116]",
         ),
         (
             "SELECT CASE [STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)] \
              WHEN [STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)] THEN 1 END",
-            "ERROR: Argument 1 to CASE must support equality; Type \
-             ARRAY<STRUCT<a INT64, b INT64, c INT64, ...>> does not [at 1:13]",
+            "Argument 1 to CASE must support equality; Type \
+             ARRAY<STRUCT<a INT64, b INT64, c INT64, ...>> does not at [1:13]",
         ),
         (
             "SELECT CAST(NULL AS STRUCT<a INT64, b INT64, c INT64, d GEOGRAPHY>) UNION DISTINCT \
              SELECT CAST(NULL AS STRUCT<a INT64, b INT64, c INT64, d GEOGRAPHY>)",
-            "ERROR: Column 1 in UNION DISTINCT has type that does not support set operation \
-             comparisons: STRUCT containing GEOGRAPHY [at 1:84]",
+            "Column 1 in UNION DISTINCT has type that does not support set operation \
+             comparisons: STRUCT containing GEOGRAPHY at [1:84]",
         ),
         (
             "SELECT CAST(NULL AS ARRAY<STRUCT<a INT64, b GEOGRAPHY>>) UNION DISTINCT \
              SELECT CAST(NULL AS ARRAY<STRUCT<a INT64, b GEOGRAPHY>>)",
-            "ERROR: Column 1 in UNION DISTINCT has type that does not support set operation \
-             comparisons: ARRAY containing GEOGRAPHY [at 1:73]",
+            "Column 1 in UNION DISTINCT has type that does not support set operation \
+             comparisons: ARRAY containing GEOGRAPHY at [1:73]",
         ),
     ];
-    assert_replies_against(&catalog(), &positioned, Error::upstream_string);
+    assert_outcomes_against(&catalog(), &positioned);
 
     let unpositioned = [
         (
             "SELECT CAST(STRUCT(1 AS a,2 AS b,3 AS c,4 AS d) AS INT64)",
-            "Invalid cast from STRUCT<a INT64, b INT64, c INT64, ...> to INT64",
+            "Invalid cast from STRUCT<a INT64, b INT64, c INT64, ...> to INT64 at [1:13]",
         ),
         (
             "INSERT INTO t (x) VALUES (STRUCT(1 AS `a b`, 2 AS b, 3 AS c, 4 AS d))",
             "Value has type STRUCT<`a b` INT64, b INT64, c INT64, ...> which cannot be inserted \
-             into column x, which has type INT64",
+             into column x, which has type INT64 at [1:27]",
         ),
         (
             "INSERT INTO t (x) SELECT STRUCT(1 AS `a b`, 2 AS b, 3 AS c, 4 AS d)",
             "Query column 1 has type STRUCT<`a b` INT64, b INT64, c INT64, ...> which cannot be \
-             inserted into column x, which has type INT64",
+             inserted into column x, which has type INT64 at [1:19]",
         ),
         (
             "UPDATE t SET x = STRUCT(1 AS `a b`, 2 AS b, 3 AS c, 4 AS d) WHERE true",
             "Value of type STRUCT<`a b` INT64, b INT64, c INT64, ...> cannot be assigned to x, \
-             which has type INT64",
+             which has type INT64 at [1:18]",
         ),
         (
             "DELETE FROM t WHERE STRUCT(1 AS `a b`, 2 AS b, 3 AS c, 4 AS d)",
             "WHERE clause should return type BOOL, but returns \
-             STRUCT<`a b` INT64, b INT64, c INT64, ...>",
+             STRUCT<`a b` INT64, b INT64, c INT64, ...> at [1:21]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN NULL PRECEDING AND CURRENT ROW) FROM t",
-            "Window framing expression cannot be NULL",
+            "Window framing expression cannot be NULL at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN ERROR('x') PRECEDING AND CURRENT ROW) \
              FROM t",
-            "Window framing expression must be a literal or parameter",
+            "Window framing expression must be a literal or parameter at [1:45]",
         ),
         (
             "SELECT SUM(x) OVER (ORDER BY x ROWS BETWEEN [] PRECEDING AND CURRENT ROW) FROM t",
-            "Could not cast literal [] to type INT64",
+            "Could not cast literal [] to type INT64 at [1:45]",
         ),
     ];
-    assert_replies_against(&catalog(), &unpositioned, message);
+    assert_outcomes_against(&catalog(), &unpositioned);
 }
 
 #[test]

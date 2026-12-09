@@ -1,8 +1,7 @@
 use super::{
-    assert_analysis_error, assert_diverging_replies, assert_messages, assert_replies_against,
-    assert_service_replies, resolved,
+    assert_analysis_error, assert_divergences, assert_outcomes, assert_outcomes_against, resolved,
 };
-use bigquerysql::{Column, Error, SimpleCatalog, SimpleTable, Type};
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 
 #[test]
 fn float_literal_resolves_to_float64() {
@@ -38,22 +37,22 @@ fn integer_literals_fold_their_sign_and_refuse_overflow() {
         let dump = resolved(sql);
         assert!(dump.contains(literal), "for `{sql}`:\n{dump}");
     }
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT -9223372036854775809",
-            "Invalid integer literal: -9223372036854775809",
+            "Invalid integer literal: -9223372036854775809 at [1:8]",
         ),
         (
             "SELECT 9223372036854775808",
-            "Invalid integer literal: 9223372036854775808",
+            "Invalid integer literal: 9223372036854775808 at [1:8]",
         ),
         (
             "SELECT 0xFFFFFFFFFFFFFFFF",
-            "Invalid hex integer literal: 0xFFFFFFFFFFFFFFFF",
+            "Invalid hex integer literal: 0xFFFFFFFFFFFFFFFF at [1:8]",
         ),
         (
             "SELECT -0xFFFFFFFFFFFFFFFF",
-            "Invalid hex integer literal: -0xFFFFFFFFFFFFFFFF",
+            "Invalid hex integer literal: -0xFFFFFFFFFFFFFFFF at [1:8]",
         ),
     ]);
 }
@@ -157,7 +156,7 @@ fn a_float_literal_without_a_decimal_value_is_unsupported() {
              finish never reaches"
         )
     };
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "SELECT x FROM UNNEST([CAST(1 AS NUMERIC), 1e40]) x",
             &ours("1e40", "NUMERIC"),
@@ -179,7 +178,7 @@ fn a_float64_literal_to_a_catalog_float32_is_unsupported() {
     ));
     let refusal = "unsupported: coercing a FLOAT64 literal to FLOAT32 (no FLOAT32 value model; \
                    the type is not BigQuery's and is only reachable through a catalog column)";
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             ("SELECT f = 1.5 FROM floats", refusal),
@@ -189,7 +188,6 @@ fn a_float64_literal_to_a_catalog_float32_is_unsupported() {
             ("SELECT [f, 1.5] FROM floats", refusal),
             ("SELECT f FROM floats UNION ALL SELECT 1.5", refusal),
         ],
-        Error::bigquery_string,
     );
 }
 
@@ -343,7 +341,7 @@ fn a_string_literal_folds_into_a_temporal_slot() {
 #[test]
 fn an_unparseable_literal_is_refused_at_the_literal() {
     // A parenthesized operand reports the literal inside it.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 'abc' + 1",
             r#"Could not cast literal "abc" to type DATE at [1:8]"#,

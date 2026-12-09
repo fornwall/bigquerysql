@@ -1,13 +1,12 @@
 use super::{
-    ACCEPTED_OUTRIGHT, assert_analysis_error, assert_messages, assert_replies_against,
-    assert_resolves, assert_service_replies, assert_trees_contain, assert_upstream_replies, err,
-    resolved,
+    ACCEPTED, assert_analysis_error, assert_outcomes, assert_outcomes_against, assert_resolves,
+    assert_trees_contain, rejected, resolved,
 };
 use bigquerysql::catalog::{
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };
-use bigquerysql::{AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type};
+use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
 
 #[test]
 fn overloads_are_chosen_by_argument_type() {
@@ -115,8 +114,8 @@ fn an_error_call_is_retyped_to_the_position_that_consumes_it() {
                     Argument types: INT64, STRING\n  \
                     Signature: COALESCE([T1, ...])\n    \
                     Unable to find common supertype for templated argument <T1>\n      \
-                    Input types for <T1>: {INT64, STRING}";
-    assert_messages(&[
+                    Input types for <T1>: {INT64, STRING} at [1:8]";
+    assert_outcomes(&[
         (
             "SELECT COALESCE(e, 'a') FROM (SELECT ERROR('x') AS e)",
             coalesce,
@@ -127,24 +126,24 @@ fn an_error_call_is_retyped_to_the_position_that_consumes_it() {
 
 #[test]
 fn an_error_call_is_named_null_in_every_argument_type_listing() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT 'a' IN (1, ERROR('x'))",
             "No matching signature for operator IN for argument types literal STRING and \
-             {INT64, NULL}",
+             {INT64, NULL} at [1:12]",
         ),
         (
             "SELECT CASE WHEN true THEN b'a' WHEN false THEN 1 ELSE ERROR('x') END",
             "No matching signature for operator CASE; all THEN/ELSE arguments must be coercible \
              to a common type but found: BYTES, INT64; actual argument types (WHEN THEN) ELSE: \
-             (BOOL BYTES) (BOOL INT64) NULL",
+             (BOOL BYTES) (BOOL INT64) NULL at [1:8]",
         ),
         (
             "SELECT [b'a', 1, ERROR('x')]",
-            "Array elements of types {INT64, NULL, BYTES} do not have a common supertype",
+            "Array elements of types {INT64, NULL, BYTES} do not have a common supertype at [1:8]",
         ),
     ]);
-    let plus = err("SELECT ERROR('x') + true");
+    let plus = rejected("SELECT ERROR('x') + true");
     assert!(
         plus.message()
             .starts_with("No matching signature for operator +\n  Argument types: NULL, BOOL\n"),
@@ -164,15 +163,15 @@ fn bad_builtin_calls_are_analysis_errors() {
     ]);
     // The function is spelled with its qualifier and SQL name, which for CONTAINS_SUBSTR is not
     // the written name.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT LENGTH(DISTINCT label) FROM t",
-            "ERROR: Non-aggregate function LENGTH cannot be called with DISTINCT [at 1:8]",
+            "Non-aggregate function LENGTH cannot be called with DISTINCT at [1:8]",
         ),
         (
             "SELECT CONTAINS_SUBSTR(DISTINCT label, 'a') FROM t",
-            "ERROR: Non-aggregate function DREMELGOOGLESQL:CONTAINS_SUBSTR cannot be called \
-             with DISTINCT [at 1:8]",
+            "Non-aggregate function DREMELGOOGLESQL:CONTAINS_SUBSTR cannot be called \
+             with DISTINCT at [1:8]",
         ),
     ]);
 }
@@ -209,35 +208,35 @@ fn aggregate_call_modifiers_resolve() {
 
 #[test]
 fn a_scalar_call_refuses_aggregate_modifiers_at_the_modifier() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CONCAT('a' HAVING MAX 'a')",
-            "ERROR: HAVING MAX and HAVING MIN are not supported on scalar functions [at 1:19]",
+            "HAVING MAX and HAVING MIN are not supported on scalar functions at [1:19]",
         ),
         (
             "SELECT CONCAT('a' CLAMPED BETWEEN 1 AND 2)",
-            "ERROR: The CLAMPED BETWEEN clause is not allowed in the function call arguments \
-             for function CONCAT [at 1:8]",
+            "The CLAMPED BETWEEN clause is not allowed in the function call arguments \
+             for function CONCAT at [1:8]",
         ),
         (
             "SELECT CONCAT('a' ORDER BY 'a')",
-            "ERROR: ORDER BY in arguments is not supported on scalar functions [at 1:19]",
+            "ORDER BY in arguments is not supported on scalar functions at [1:19]",
         ),
         (
             "SELECT CONCAT('a' LIMIT 1)",
-            "ERROR: LIMIT in arguments is not supported on scalar functions [at 1:19]",
+            "LIMIT in arguments is not supported on scalar functions at [1:19]",
         ),
         (
             "SELECT CONCAT('a' GROUP BY 'a')",
-            "ERROR: GROUP BY in arguments is not supported on scalar functions [at 1:19]",
+            "GROUP BY in arguments is not supported on scalar functions at [1:19]",
         ),
         (
             "SELECT CONCAT('a' WHERE true)",
-            "ERROR: WHERE in arguments is not supported on scalar functions [at 1:19]",
+            "WHERE in arguments is not supported on scalar functions at [1:19]",
         ),
         (
             "SELECT ABS(ANY_VALUE(x) GROUP BY label) FROM t",
-            "ERROR: GROUP BY in arguments is not supported on scalar functions [at 1:25]",
+            "GROUP BY in arguments is not supported on scalar functions at [1:25]",
         ),
     ]);
 }
@@ -246,7 +245,7 @@ fn a_scalar_call_refuses_aggregate_modifiers_at_the_modifier() {
 fn model_and_sequence_arguments_are_refused_after_function_lookup() {
     // The gates come after the function lookup and the analytic placement check but before
     // signature matching, so DISTINCT and a wrong argument count lose to them.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT COUNT(MODEL sq_scratch.m)",
             "Model args are not supported at [1:14]",
@@ -308,7 +307,7 @@ fn a_catalog_tvf_in_scalar_call_position_is_not_expected_there() {
         TableValuedFunctionOutput::Fixed(vec![Column::new("predicted", Type::Float64)]),
     ));
     // When the scalar lookup misses, the table-valued lookup keeps the SAFE prefix in its path.
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
@@ -324,13 +323,12 @@ fn a_catalog_tvf_in_scalar_call_position_is_not_expected_there() {
                 "Function not found: ML.PREDICT at [1:8]",
             ),
         ],
-        Error::bigquery_string,
     );
 }
 
 #[test]
 fn only_any_value_takes_a_having_modifier() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT VARIANCE(x HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
             "Unsupported having modifier in the aggregate function variance.",
@@ -338,10 +336,10 @@ fn only_any_value_takes_a_having_modifier() {
         (
             "SELECT ANY_VALUE(x HAVING MAX y), ANY_VALUE(x HAVING MIN y) \
              FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT SAFE.SUM(x HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])",
             "SAFE is unsupported with aggregate function sum",
@@ -355,7 +353,7 @@ fn only_any_value_takes_a_having_modifier() {
 
 #[test]
 fn argument_values_resolve_before_their_names_are_refused() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT EDIT_DISTANCE('a', max_distance => no_such, 'b')",
             "Unrecognized name: no_such at [1:43]",
@@ -375,7 +373,7 @@ fn argument_values_resolve_before_their_names_are_refused() {
 
 #[test]
 fn coalesce_with_no_arguments_has_no_type_to_return() {
-    let error = err("SELECT COALESCE()");
+    let error = rejected("SELECT COALESCE()");
     assert_eq!(
         error.analysis_kind(),
         Some(AnalysisKind::NoMatchingSignature)
@@ -396,9 +394,9 @@ fn in_subquery_casts_only_between_unequal_equivalent_types() {
     )]);
     let equal = resolved("SELECT STRUCT(1 AS a) IN (SELECT STRUCT(1 AS a))");
     assert!(!equal.contains("in_subquery_cast"), "{equal}");
-    assert_messages(&[(
+    assert_outcomes(&[(
         "SELECT 'a' IN (SELECT 1)",
-        "Cannot execute IN subquery with uncomparable types STRING and INT64",
+        "Cannot execute IN subquery with uncomparable types STRING and INT64 at [1:8]",
     )]);
 }
 
@@ -421,25 +419,24 @@ fn an_array_position_coerces_to_int64() {
             "for `{sql}`:\n{tree}"
         );
     }
-    assert_replies_against(
+    assert_outcomes_against(
         &narrow,
         &[(
             "SELECT [1,2][OFFSET(s)] FROM narrow",
-            "Array position in [] must be coercible to INT64 type, but has type STRING",
+            "Array position in [] must be coercible to INT64 type, but has type STRING at [1:21]",
         )],
-        super::message,
     );
 }
 
 #[test]
 fn an_aliased_builtin_reports_the_written_name_in_its_rejection() {
-    assert_messages(&[
+    assert_outcomes(&[
         (
             "SELECT CHARACTER_LENGTH(TRUE)",
             "No matching signature for function CHARACTER_LENGTH\n  \
              Argument types: BOOL\n  \
              Signature: CHARACTER_LENGTH(STRING)\n    \
-             Argument 1: Unable to coerce type BOOL to expected type STRING",
+             Argument 1: Unable to coerce type BOOL to expected type STRING at [1:8]",
         ),
         (
             "SELECT OCTET_LENGTH(TRUE)",
@@ -448,7 +445,7 @@ fn an_aliased_builtin_reports_the_written_name_in_its_rejection() {
              Signature: OCTET_LENGTH(STRING)\n    \
              Argument 1: Unable to coerce type BOOL to expected type STRING\n  \
              Signature: OCTET_LENGTH(BYTES)\n    \
-             Argument 1: Unable to coerce type BOOL to expected type BYTES",
+             Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
         ),
         (
             "SELECT SUBSTRING(TRUE, 1)",
@@ -457,7 +454,7 @@ fn an_aliased_builtin_reports_the_written_name_in_its_rejection() {
              Signature: SUBSTRING(STRING, INT64, [INT64])\n    \
              Argument 1: Unable to coerce type BOOL to expected type STRING\n  \
              Signature: SUBSTRING(BYTES, INT64, [INT64])\n    \
-             Argument 1: Unable to coerce type BOOL to expected type BYTES",
+             Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
         ),
         (
             "SELECT CEILING('a')",
@@ -468,7 +465,7 @@ fn an_aliased_builtin_reports_the_written_name_in_its_rejection() {
              Signature: CEILING(NUMERIC)\n    \
              Argument 1: Unable to coerce type STRING to expected type NUMERIC\n  \
              Signature: CEILING(BIGNUMERIC)\n    \
-             Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC",
+             Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC at [1:8]",
         ),
         (
             "SELECT POWER('a','b')",
@@ -479,7 +476,7 @@ fn an_aliased_builtin_reports_the_written_name_in_its_rejection() {
              Signature: POWER(NUMERIC, NUMERIC)\n    \
              Argument 1: Unable to coerce type STRING to expected type NUMERIC\n  \
              Signature: POWER(BIGNUMERIC, BIGNUMERIC)\n    \
-             Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC",
+             Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC at [1:8]",
         ),
         (
             "SELECT LeNgTh(TRUE)",
@@ -488,7 +485,7 @@ fn an_aliased_builtin_reports_the_written_name_in_its_rejection() {
              Signature: LENGTH(STRING)\n    \
              Argument 1: Unable to coerce type BOOL to expected type STRING\n  \
              Signature: LENGTH(BYTES)\n    \
-             Argument 1: Unable to coerce type BOOL to expected type BYTES",
+             Argument 1: Unable to coerce type BOOL to expected type BYTES at [1:8]",
         ),
     ]);
 }
@@ -526,69 +523,68 @@ fn a_chained_call_resolves_to_the_tree_of_its_ordinary_spelling() {
 #[test]
 fn a_chained_calls_rejections_name_the_function_and_not_the_base() {
     // A chained call's errors are positioned at the function name rather than at the base.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT (bad_column).abs()",
-            "ERROR: Unrecognized name: bad_column [at 1:9]",
+            "Unrecognized name: bad_column at [1:9]",
         ),
         (
             "SELECT bad_f1().bad_f2().bad_f3()",
-            "ERROR: Function not found: bad_f1 [at 1:8]",
+            "Function not found: bad_f1 at [1:8]",
         ),
         (
             "SELECT (Value).count(*) FROM KeyValue",
-            "ERROR: Argument * can only be used in COUNT(*) [at 1:22]",
+            "Argument * can only be used in COUNT(*) at [1:22]",
         ),
         (
             "SELECT (Key).grouping() FROM KeyValue GROUP BY Key",
-            "ERROR: Function `grouping` does not support chained function calls [at 1:14]",
+            "Function `grouping` does not support chained function calls at [1:14]",
         ),
         (
             "SELECT (123).sqrt(distinct)",
-            "ERROR: Non-aggregate function SQRT cannot be called with DISTINCT [at 1:14]",
+            "Non-aggregate function SQRT cannot be called with DISTINCT at [1:14]",
         ),
         (
             "SELECT (Key).sum(GROUP BY Value) FROM KeyValue",
-            "ERROR: Chained function call cannot use multi-level aggregation [at 1:14]",
+            "Chained function call cannot use multi-level aggregation at [1:14]",
         ),
         (
             "SELECT (Key).sum(1 CLAMPED BETWEEN 2 AND 3) FROM KeyValue",
-            "ERROR: Chained function call cannot use CLAMPED BETWEEN [at 1:14]",
+            "Chained function call cannot use CLAMPED BETWEEN at [1:14]",
         ),
         (
             "SELECT (1).net.ip_from_string()",
-            "ERROR: Function not found: ip_from_string; Calling multi-part function names in \
-             chained call syntax requires parentheses; Did you mean .(net.ip_from_string)(...)? \
-             [at 1:16]",
+            "Function not found: ip_from_string; Calling multi-part function names in \
+             chained call syntax requires parentheses; Did you mean .(net.ip_from_string)(...)? at [1:16]",
         ),
         (
             "SELECT Key.sqrt() FROM KeyValue",
-            "ERROR: Function not found: Key.sqrt; Chained function calls require parentheses on \
-             input paths; Did you mean (Key).sqrt(...)? [at 1:8]",
+            "Function not found: Key.sqrt; Chained function calls require parentheses on \
+             input paths; Did you mean (Key).sqrt(...)? at [1:8]",
         ),
         (
             "SELECT 'abc'.rand()",
-            "ERROR: No matching signature for function RAND\n  \
+            "No matching signature for function RAND\n  \
              Argument types: STRING (from chained function call input)\n  \
              Signature: RAND()\n    \
              Signature accepts at most 0 arguments, found 1 argument (including chained \
-             function call input) [at 1:14]",
+             function call input) at [1:14]",
         ),
         (
             "SELECT 'abc'.substr()",
-            "ERROR: No matching signature for function SUBSTR\n  \
+            "No matching signature for function SUBSTR\n  \
              Argument types: STRING (from chained function call input)\n  \
              Signature: SUBSTR(STRING, INT64, [INT64])\n    \
              Signature requires at least 2 arguments, found 1 argument (including chained \
              function call input)\n  \
              Signature: SUBSTR(BYTES, INT64, [INT64])\n    \
              Signature requires at least 2 arguments, found 1 argument (including chained \
-             function call input) [at 1:14]",
+             function call input) at [1:14]",
         ),
         // An analytic call carries no chained-input note.
         (
             "SELECT (Key).sum(1) OVER () FROM KeyValue",
-            "ERROR: No matching signature for aggregate function SUM\n  \
+            "No matching signature for aggregate function SUM\n  \
              Argument types: INT64, INT64\n  \
              Signature: SUM(INT64)\n    \
              Signature accepts at most 1 argument, found 2 arguments\n  \
@@ -599,12 +595,12 @@ fn a_chained_calls_rejections_name_the_function_and_not_the_base() {
              Signature: SUM(BIGNUMERIC)\n    \
              Signature accepts at most 1 argument, found 2 arguments\n  \
              Signature: SUM(INTERVAL)\n    \
-             Signature accepts at most 1 argument, found 2 arguments [at 1:14]",
+             Signature accepts at most 1 argument, found 2 arguments at [1:14]",
         ),
         // The base's error wins, and no `.(safe.grouping)()` suggestion is offered.
         (
             "SELECT (Key).safe.grouping() FROM KeyValue GROUP BY Key",
-            "ERROR: Cannot access field safe on a value with type INT64 [at 1:14]",
+            "Cannot access field safe on a value with type INT64 at [1:14]",
         ),
     ]);
 }
@@ -613,14 +609,14 @@ fn a_chained_calls_rejections_name_the_function_and_not_the_base() {
 fn a_struct_argument_coerces_field_by_field_to_a_struct_parameter() {
     // An untyped NULL field coerces to the parameter's field type, so the key-chain calls get
     // past signature matching to their direct-output refusal.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT OBJ.FETCH_METADATA(('gs://b/o', NULL, NULL, NULL))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ML.CONVERT_COLOR_SPACE(([1, 1, 3], NULL), 'HSV')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             r"SELECT AEAD.DECRYPT_STRING(('gcp-kms://projects/p/locations/us/keyRings/r/cryptoKeys/k', b'\x01', NULL), b'c', 'd')",

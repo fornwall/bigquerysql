@@ -1,12 +1,9 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_service_replies, assert_unsupported, assert_upstream_replies,
-    catalog, err, resolved_with,
-};
+use super::{ACCEPTED, assert_outcomes, assert_unsupported, catalog, rejected, resolved_with};
 use bigquerysql::{AnalysisKind, AnalyzeOptions, resolved as r};
 
 #[test]
 fn each_function_declaration_gate_answers_at_its_position() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE FUNCTION sq_scratch.f(x INT64)",
             "Function must specify LANGUAGE or have a SQL body in parentheses at [1:1]",
@@ -138,18 +135,18 @@ fn a_remote_function_declaration_is_unsupported() {
 
 #[test]
 fn a_function_parameter_default_is_refused() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE FUNCTION f(x INT64 DEFAULT 1) AS (x)",
-            "ERROR: Function arguments with DEFAULT values are not supported [at 1:35]",
+            "Function arguments with DEFAULT values are not supported at [1:35]",
         ),
         (
             "CREATE FUNCTION f(x ANY TYPE DEFAULT 1) AS (x)",
-            "ERROR: Function arguments with DEFAULT values are not supported [at 1:38]",
+            "Function arguments with DEFAULT values are not supported at [1:38]",
         ),
         (
             "CREATE TABLE FUNCTION f(x INT64 DEFAULT 1) AS SELECT x",
-            "ERROR: Function arguments with DEFAULT values are not supported [at 1:41]",
+            "Function arguments with DEFAULT values are not supported at [1:41]",
         ),
     ]);
 }
@@ -167,7 +164,7 @@ fn a_language_procedure_needs_a_spark_language_and_an_engine_option() {
     // Measured 2026-12-05: an unsupported language answers at LANGUAGE ahead of every option;
     // a missing engine answers after option names and types and ahead of the Spark options.
     const MISSING_PYTHON: &str = "Missing engine option for language PYTHON at [1:1]";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE PROCEDURE sq_scratch.zz_p() LANGUAGE python AS 'x'",
             MISSING_PYTHON,
@@ -263,7 +260,7 @@ fn a_with_connection_procedure_is_unsupported() {
 #[track_caller]
 fn assert_invalid_values(cases: &[(&str, &str)]) {
     for (sql, sentence) in cases {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(
             (error.analysis_kind(), error.span(), error.message()),
             (Some(AnalysisKind::InvalidOptionValue), None, *sentence),
@@ -429,8 +426,8 @@ fn procedure_options_are_read_then_set_one_by_one_in_written_order() {
         .iter()
         .map(|(sql, reply)| (sql.as_str(), reply.as_str()))
         .collect();
-    assert_service_replies(&cases);
-    assert_service_replies(&[
+    assert_outcomes(&cases);
+    assert_outcomes(&[
         (
             "CREATE PROCEDURE sq_scratch.zz_p(x ANY TYPE) OPTIONS (engine = 'FOO') LANGUAGE python AS 'x'",
             foo,
@@ -516,11 +513,8 @@ fn a_sql_procedure_refuses_spark_options_in_a_fixed_order() {
         .iter()
         .map(|(sql, reply)| (sql.as_str(), reply.as_str()))
         .collect();
-    assert_service_replies(&cases);
-    assert_service_replies(&[(
-        procedure("OPTIONS (main_class = NULL) BEGIN END"),
-        ACCEPTED_OUTRIGHT,
-    )]);
+    assert_outcomes(&cases);
+    assert_outcomes(&[(procedure("OPTIONS (main_class = NULL) BEGIN END"), ACCEPTED)]);
 }
 
 #[test]
@@ -929,7 +923,7 @@ fn a_deferred_procedure_option_check_answers_as_analysis_does() {
             &options,
         )
         .unwrap_err();
-        let analyzed = err(&sql);
+        let analyzed = rejected(&sql);
         assert_eq!(
             (deferred.analysis_kind(), deferred.bigquery_string()),
             (analyzed.analysis_kind(), analyzed.bigquery_string()),
@@ -941,73 +935,72 @@ fn a_deferred_procedure_option_check_answers_as_analysis_does() {
 #[test]
 fn an_aggregate_argument_outside_an_aggregate_is_refused() {
     // The check runs over the resolved body, so a resolution failure answers first.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (x)",
-            "ERROR: Function argument x cannot be referenced outside aggregate function calls \
-                 unless marked as NOT AGGREGATE [at 1:44]",
+            "Function argument x cannot be referenced outside aggregate function calls \
+                 unless marked as NOT AGGREGATE at [1:44]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64, y INT64 NOT AGGREGATE) AS (y + SUM(x) + x)",
-            "ERROR: Function argument x cannot be referenced outside aggregate function calls \
-                 unless marked as NOT AGGREGATE [at 1:80]",
+            "Function argument x cannot be referenced outside aggregate function calls \
+                 unless marked as NOT AGGREGATE at [1:80]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS ((SELECT SUM(x) FROM UNNEST([1,2])))",
-            "ERROR: Function argument x cannot be referenced outside aggregate function calls \
-                 unless marked as NOT AGGREGATE [at 1:56]",
+            "Function argument x cannot be referenced outside aggregate function calls \
+                 unless marked as NOT AGGREGATE at [1:56]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(`a b` INT64) AS (`a b`)",
-            "ERROR: Function argument `a b` cannot be referenced outside aggregate function \
-                 calls unless marked as NOT AGGREGATE [at 1:48]",
+            "Function argument `a b` cannot be referenced outside aggregate function \
+                 calls unless marked as NOT AGGREGATE at [1:48]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (x + nosuchfunc(1))",
-            "ERROR: Function not found: nosuchfunc [at 1:48]",
+            "Function not found: nosuchfunc at [1:48]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (x + y)",
-            "ERROR: Unrecognized name: y [at 1:48]",
+            "Unrecognized name: y at [1:48]",
         ),
     ]);
 }
 
 #[test]
 fn an_aggregate_function_body_refuses_what_it_cannot_represent() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (GROUPING(x))",
-            "ERROR: GROUPING function is not supported in SQL function body. [at 1:1]",
+            "GROUPING function is not supported in SQL function body. at [1:1]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (ARRAY_AGG(x ORDER BY x))",
-            "ERROR: Function body with aggregate functions with ORDER BY not currently supported \
-                 [at 1:44]",
+            "Function body with aggregate functions with ORDER BY not currently supported at [1:44]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (SUM(x) OVER ())",
-            "ERROR: Analytic function not allowed in SQL function body [at 1:44]",
+            "Analytic function not allowed in SQL function body at [1:44]",
         ),
         (
             "CREATE AGGREGATE FUNCTION agg(x INT64) AS (SUM(SUM(x)))",
-            "ERROR: Multi-level aggregation requires the enclosing aggregate function to have \
-                 one or more GROUP BY modifiers. [at 1:44]",
+            "Multi-level aggregation requires the enclosing aggregate function to have \
+                 one or more GROUP BY modifiers. at [1:44]",
         ),
         (
             "CREATE FUNCTION f() AS (COUNT(*))",
-            "ERROR: Aggregate function COUNT(*) not allowed in SQL function body for \
-                 non-AGGREGATE function [at 1:25]",
+            "Aggregate function COUNT(*) not allowed in SQL function body for \
+                 non-AGGREGATE function at [1:25]",
         ),
         (
             "CREATE FUNCTION f(x INT64) AS (SUM(x) OVER ())",
-            "ERROR: Analytic function not allowed in SQL function body for non-AGGREGATE \
-                 function [at 1:32]",
+            "Analytic function not allowed in SQL function body for non-AGGREGATE \
+                 function at [1:32]",
         ),
         (
             "CREATE FUNCTION f(x INT64 NOT AGGREGATE) AS (x)",
-            "ERROR: Parameters can only be marked NOT AGGREGATE in functions created with \
-                 CREATE AGGREGATE FUNCTION [at 1:19]",
+            "Parameters can only be marked NOT AGGREGATE in functions created with \
+                 CREATE AGGREGATE FUNCTION at [1:19]",
         ),
     ]);
 }
@@ -1016,14 +1009,14 @@ fn an_aggregate_function_body_refuses_what_it_cannot_represent() {
 fn only_sql_and_js_are_routine_languages() {
     // The language check is case-sensitive. A scalar function meets it after its option values,
     // an aggregate or table function before them, and every kind after an unknown option name.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS 'return 1'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE `js` AS 'return 1'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE JS AS 'return 1'",
@@ -1136,30 +1129,30 @@ fn a_python_or_remote_function_is_unsupported() {
 
 #[test]
 fn a_sql_function_takes_only_a_null_or_empty_library() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = NULL) AS ('x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING \
                  OPTIONS(library = CAST(NULL AS INT64)) AS ('x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING \
                  OPTIONS(library = CAST(NULL AS STRING)) AS ('x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING \
                  OPTIONS(library = CAST(NULL AS ARRAY<STRING>)) AS ('x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING \
                  OPTIONS(library = ARRAY<STRING>[]) AS ('x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = ['a']) AS ('x')",
@@ -1173,12 +1166,12 @@ fn a_sql_function_takes_only_a_null_or_empty_library() {
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js \
                  OPTIONS(library = CAST(NULL AS INT64)) AS 'return 1'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js \
                  OPTIONS(library = CONCAT('a', 'b')) AS 'return 1'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE JS \
@@ -1213,7 +1206,7 @@ fn a_js_or_python_library_is_typed_while_the_options_resolve() {
         )
     };
     // A mistyped library is refused at its name before any other option is coerced or counted.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (js("library = 1"), mistyped("INT64", "67").as_str()),
         (js("LIBRARY = 1"), mistyped("INT64", "67").as_str()),
         (js("library = [1]"), mistyped("ARRAY<INT64>", "67").as_str()),
@@ -1236,14 +1229,14 @@ fn a_js_or_python_library_is_typed_while_the_options_resolve() {
             js("library = 'x', library = 1"),
             mistyped("INT64", "82").as_str(),
         ),
-        (js("library = CAST(NULL AS INT64)"), ACCEPTED_OUTRIGHT),
+        (js("library = CAST(NULL AS INT64)"), ACCEPTED),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js".to_string(),
             "Empty definition body",
         ),
         (
             "CREATE FUNCTION sq_scratch.f() RETURNS STRING LANGUAGE js AS ''".to_string(),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }

@@ -1,3 +1,4 @@
+use crate::analysis::assert_outcomes_against;
 use bigquerysql::resolved::{self as r, visit::Visitable};
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 
@@ -179,7 +180,9 @@ fn collated_graph_properties_are_explicitly_unimplemented_with_measures() {
 
 #[test]
 fn measure_property_names_are_unique_across_the_graph() {
-    crate::reply::assert_replies_against(
+    // BigQuery dry runs via bq_oracle.py on 2026-10-24 and native
+    // graph_ddl_resolver.cc::ValidateIdentical(PropertyDeclarationWithIsMeasure)
+    assert_outcomes_against(
         &catalog(),
         &[
             (
@@ -203,7 +206,5 @@ fn measure_property_names_are_unique_across_the_graph() {
                 "Unrecognized name: unknown_name at [1:155]",
             ),
         ],
-        "BigQuery dry runs via bq_oracle.py on 2026-10-24 and native graph_ddl_resolver.cc::ValidateIdentical(PropertyDeclarationWithIsMeasure)",
-        crate::reply::service,
     );
 }

@@ -1,69 +1,65 @@
-use super::{
-    assert_messages, assert_replies_with, assert_resolves, assert_upstream_replies, catalog,
-};
-use bigquerysql::{AnalyzeOptions, Error, QueryParameters, Type};
+use super::{assert_outcomes, assert_outcomes_with, assert_resolves, catalog};
+use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
 #[test]
 fn a_column_default_expression_sees_no_column_and_no_query() {
     let options = AnalyzeOptions::default()
         .with_query_parameters(QueryParameters::named([("p", Type::Int64)]));
-    assert_replies_with(
+    assert_outcomes_with(
         &catalog(),
         &options,
         &[
             (
                 "CREATE TABLE t (a INT64, b INT64 DEFAULT a)",
-                "ERROR: Default value expressions cannot reference columns [at 1:42]",
+                "Default value expressions cannot reference columns at [1:42]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT a)",
-                "ERROR: Default value expressions cannot reference columns [at 1:33]",
+                "Default value expressions cannot reference columns at [1:33]",
             ),
             (
                 "ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT KEy",
-                "ERROR: Default value expressions cannot reference columns [at 1:53]",
+                "Default value expressions cannot reference columns at [1:53]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT nosuchname)",
-                "ERROR: Unrecognized name: nosuchname [at 1:33]",
+                "Unrecognized name: nosuchname at [1:33]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT (SELECT 1))",
-                "ERROR: A column default expression must not include a subquery [at 1:33]",
+                "A column default expression must not include a subquery at [1:33]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT 1 + (SELECT 1))",
-                "ERROR: A column default expression must not include a subquery [at 1:37]",
+                "A column default expression must not include a subquery at [1:37]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT @p)",
-                "ERROR: Query parameters cannot be used inside a column default expression [at 1:33]",
+                "Query parameters cannot be used inside a column default expression at [1:33]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT SUM(1))",
-                "ERROR: Aggregate function SUM not allowed in a column default expression [at 1:33]",
+                "Aggregate function SUM not allowed in a column default expression at [1:33]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT SUM(1) OVER ())",
-                "ERROR: Analytic functions cannot be used inside a column default expression \
-                 [at 1:33]",
+                "Analytic functions cannot be used inside a column default expression at [1:33]",
             ),
             (
                 "CREATE TABLE t (a INT64 DEFAULT 'x')",
-                "ERROR: Column default expression has type STRING which cannot be assigned to column \
-                 type INT64 [at 1:33]",
+                "Column default expression has type STRING which cannot be assigned to column \
+                 type INT64 at [1:33]",
             ),
             (
                 "ALTER TABLE KeyValue ALTER COLUMN Value SET DEFAULT DATE '2020-01-01'",
-                "ERROR: Column default expression has type DATE which cannot be assigned to column \
-                 type STRING [at 1:53]",
+                "Column default expression has type DATE which cannot be assigned to column \
+                 type STRING at [1:53]",
             ),
             (
                 "ALTER TABLE KeyValue ALTER COLUMN nope SET DEFAULT 'x'",
-                "ERROR: Column not found: nope [at 1:35]",
+                "Column not found: nope at [1:35]",
             ),
         ],
-        Error::upstream_string,
     );
 }
 
@@ -71,28 +67,28 @@ fn a_column_default_expression_sees_no_column_and_no_query() {
 fn columns_resolve_plain_then_defaulted_then_generated() {
     // The written list is walked once for repeated names; each row would answer for another
     // column under another order.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE t (a INT64, b UNKNOWNTYPE, a INT64)",
-            "ERROR: Type not found: UNKNOWNTYPE [at 1:28]",
+            "Type not found: UNKNOWNTYPE at [1:28]",
         ),
         (
             "CREATE TABLE t (a UNKNOWNTYPE, b INT64, b INT64)",
-            "ERROR: Type not found: UNKNOWNTYPE [at 1:19]",
+            "Type not found: UNKNOWNTYPE at [1:19]",
         ),
         (
             "CREATE TABLE t (a INT64 AS (1), b UNKNOWNTYPE)",
-            "ERROR: Type not found: UNKNOWNTYPE [at 1:35]",
+            "Type not found: UNKNOWNTYPE at [1:35]",
         ),
         (
             "CREATE TABLE t (a INT64 AS (1), b INT64 DEFAULT 'x')",
-            "ERROR: Column default expression has type STRING which cannot be assigned to column \
-             type INT64 [at 1:49]",
+            "Column default expression has type STRING which cannot be assigned to column \
+             type INT64 at [1:49]",
         ),
         (
             "CREATE TABLE t (a INT64 DEFAULT 'x', b INT64 AS (1))",
-            "ERROR: Column default expression has type STRING which cannot be assigned to column \
-             type INT64 [at 1:33]",
+            "Column default expression has type STRING which cannot be assigned to column \
+             type INT64 at [1:33]",
         ),
     ]);
 }
@@ -101,23 +97,23 @@ fn columns_resolve_plain_then_defaulted_then_generated() {
 fn an_added_columns_default_sees_no_column_dropped_earlier() {
     // A name dropped earlier in the statement stays unknown even where a later ADD COLUMN puts
     // it back.
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN foo STRING DEFAULT Key",
-            "ERROR: Unrecognized name: Key [at 1:69]",
+            "Unrecognized name: Key at [1:69]",
         ),
         (
             "ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN key STRING, \
              ADD COLUMN z STRING DEFAULT key",
-            "ERROR: Unrecognized name: key [at 1:90]",
+            "Unrecognized name: key at [1:90]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRING DEFAULT key",
-            "ERROR: Default value expressions cannot reference columns [at 1:66]",
+            "Default value expressions cannot reference columns at [1:66]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN foo INT64, ADD COLUMN bar INT64 DEFAULT foo + 100",
-            "ERROR: Default value expressions cannot reference columns [at 1:73]",
+            "Default value expressions cannot reference columns at [1:73]",
         ),
     ]);
 }
@@ -230,7 +226,7 @@ fn a_default_value_may_only_call_an_allowed_function() {
             unsupported_call(call),
         )
     });
-    assert_messages(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
+    assert_outcomes(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
 }
 
 #[test]
@@ -266,5 +262,5 @@ fn a_refused_default_names_its_outermost_refused_call() {
             unsupported_call(call),
         )
     });
-    assert_messages(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
+    assert_outcomes(&refused.each_ref().map(|(sql, call)| (sql, call.as_str())));
 }

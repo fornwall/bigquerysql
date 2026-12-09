@@ -1,4 +1,4 @@
-use super::{ACCEPTED_OUTRIGHT, assert_service_replies, err};
+use super::{ACCEPTED, assert_outcomes, rejected};
 use bigquerysql::AnalysisKind;
 
 // The sentences are pinned in smallquery's spectests (testdata/query/value_table.yml).
@@ -15,7 +15,7 @@ fn a_value_table_is_refused_unpositioned() {
         "CREATE TABLE tt AS SELECT AS VALUE STRUCT(1 AS a)",
         "CREATE OR REPLACE VIEW vv AS SELECT AS VALUE STRUCT(1 AS a)",
     ] {
-        let error = err(sql);
+        let error = rejected(sql);
         assert_eq!(
             error.analysis_kind(),
             Some(AnalysisKind::ProductRestriction),
@@ -28,23 +28,20 @@ fn a_value_table_is_refused_unpositioned() {
 // Nesting and duplicate or reserved field names are outside the value-table rules.
 #[test]
 fn a_named_struct_row_is_accepted() {
-    assert_service_replies(&[
-        ("SELECT AS STRUCT 1 AS a, 2 AS b", ACCEPTED_OUTRIGHT),
-        ("SELECT AS VALUE STRUCT(1 AS a)", ACCEPTED_OUTRIGHT),
-        ("SELECT AS STRUCT 1 AS a, 2 AS a", ACCEPTED_OUTRIGHT),
-        ("SELECT AS STRUCT 1 AS `a b`", ACCEPTED_OUTRIGHT),
-        ("SELECT AS STRUCT 1 AS _partition_date", ACCEPTED_OUTRIGHT),
-        ("SELECT AS VALUE STRUCT(STRUCT(1) AS a)", ACCEPTED_OUTRIGHT),
-        (
-            "SELECT AS VALUE STRUCT([STRUCT(1)] AS a)",
-            ACCEPTED_OUTRIGHT,
-        ),
+    assert_outcomes(&[
+        ("SELECT AS STRUCT 1 AS a, 2 AS b", ACCEPTED),
+        ("SELECT AS VALUE STRUCT(1 AS a)", ACCEPTED),
+        ("SELECT AS STRUCT 1 AS a, 2 AS a", ACCEPTED),
+        ("SELECT AS STRUCT 1 AS `a b`", ACCEPTED),
+        ("SELECT AS STRUCT 1 AS _partition_date", ACCEPTED),
+        ("SELECT AS VALUE STRUCT(STRUCT(1) AS a)", ACCEPTED),
+        ("SELECT AS VALUE STRUCT([STRUCT(1)] AS a)", ACCEPTED),
     ]);
 }
 
 #[test]
 fn a_column_definition_list_over_a_value_table_is_refused() {
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE TABLE tt (a INT64) AS SELECT AS STRUCT 1 AS a",
         "Column definition list cannot be specified when creating a value table at [1:17]",
     )]);

@@ -1,10 +1,9 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed_against, assert_diverging_replies, assert_messages,
-    assert_replies_against, assert_service_replies, assert_unsupported, assert_upstream_replies,
-    err, message, rejected_against, resolved,
+    ACCEPTED, analyzed_against, assert_divergences, assert_outcomes, assert_outcomes_against,
+    assert_unsupported, rejected, rejected_against, resolved,
 };
 use bigquerysql::{
-    Column, Error, SimpleCatalog, SimpleTable, Type,
+    Column, SimpleCatalog, SimpleTable, Type,
     types::{ParameterBound, StructField, TypeParameterTree, TypeParameters},
 };
 use std::sync::Arc;
@@ -79,7 +78,7 @@ fn each_alter_table_column_action_renders_compactly() {
 
 #[test]
 fn alter_table_option_names_and_collations() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING COLLATE 'zzz'",
             "Collation 'zzz' is unsupported.",
@@ -90,15 +89,15 @@ fn alter_table_option_names_and_collations() {
         ),
     ]);
     // No post-resolver rule raises these refusals yet.
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "ALTER TABLE KeyValue ALTER COLUMN Value SET OPTIONS(friendly_name='x')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Unsupported option 'friendly_name' in ALTER COLUMN options",
         ),
         (
             "ALTER TABLE KeyValue SET DEFAULT COLLATE 'zzz'",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             "Collation 'zzz' is unsupported.",
         ),
     ]);
@@ -106,121 +105,116 @@ fn alter_table_option_names_and_collations() {
 
 #[test]
 fn alter_table_column_actions_refuse_in_upstreams_words() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "ALTER TABLE KeyValue ADD COLUMN Key STRING",
-            "ERROR: Column already exists: Key [at 1:33]",
+            "Column already exists: Key at [1:33]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN bar INT64, ADD COLUMN bar INT64",
-            "ERROR: Duplicate column name bar in ALTER TABLE ADD COLUMN [at 1:55]",
+            "Duplicate column name bar in ALTER TABLE ADD COLUMN at [1:55]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN bar STRING FILL USING Key",
-            "ERROR: ALTER TABLE ADD COLUMN with FILL USING is not supported yet [at 1:55]",
+            "ALTER TABLE ADD COLUMN with FILL USING is not supported yet at [1:55]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN bar STRING PRIMARY KEY",
-            "ERROR: ALTER TABLE ADD COLUMN does not support primary key attribute (column: bar) \
-             [at 1:33]",
+            "ALTER TABLE ADD COLUMN does not support primary key attribute (column: bar) at [1:33]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN bar STRING REFERENCES t (x)",
-            "ERROR: ALTER TABLE ADD COLUMN does not support foreign key attribute (column: bar) \
-             [at 1:33]",
+            "ALTER TABLE ADD COLUMN does not support foreign key attribute (column: bar) at [1:33]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN bar STRING PRECEDING Key",
-            "ERROR: ALTER TABLE ADD COLUMN with column position is not supported (column: bar) \
-             [at 1:44]",
+            "ALTER TABLE ADD COLUMN with column position is not supported (column: bar) at [1:44]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN bar STRING NOT NULL",
-            "ERROR: Cannot add required fields to an existing schema. (field: bar)",
+            "Cannot add required fields to an existing schema. (field: bar)",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN bar ARRAY<INT64> NOT NULL",
-            "ERROR: NOT NULL cannot be applied to ARRAY field 'bar'. NULL arrays are always \
+            "NOT NULL cannot be applied to ARRAY field 'bar'. NULL arrays are always \
              stored as an empty array.",
         ),
         (
             "ALTER TABLE KeyValue DROP COLUMN nope",
-            "ERROR: Column not found: nope [at 1:34]",
+            "Column not found: nope at [1:34]",
         ),
         (
             "ALTER TABLE KeyValue DROP COLUMN Key, DROP COLUMN Key",
-            "ERROR: ALTER TABLE DROP COLUMN cannot drop column Key multiple times [at 1:51]",
+            "ALTER TABLE DROP COLUMN cannot drop column Key multiple times at [1:51]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN a STRING, DROP COLUMN a",
-            "ERROR: Column a cannot be added and dropped by the same ALTER TABLE statement \
-             [at 1:55]",
+            "Column a cannot be added and dropped by the same ALTER TABLE statement at [1:55]",
         ),
         (
             "ALTER TABLE PassthroughTableWithPseudoColumn DROP COLUMN _PSEUDO",
-            "ERROR: ALTER TABLE DROP COLUMN cannot drop pseudo-column _PSEUDO [at 1:58]",
+            "ALTER TABLE DROP COLUMN cannot drop pseudo-column _PSEUDO at [1:58]",
         ),
         (
             "ALTER TABLE KeyValue RENAME COLUMN nope TO k2",
-            "ERROR: ALTER TABLE RENAME COLUMN not found: nope [at 1:36]",
+            "ALTER TABLE RENAME COLUMN not found: nope at [1:36]",
         ),
         (
             "ALTER TABLE KeyValue RENAME COLUMN Key TO Value",
-            "ERROR: Column already exists: Value [at 1:43]",
+            "Column already exists: Value at [1:43]",
         ),
         (
             "ALTER TABLE KeyValue RENAME COLUMN Key TO a, RENAME COLUMN Key TO b",
-            "ERROR: Column Key has been renamed in a previous alter action [at 1:60]",
+            "Column Key has been renamed in a previous alter action at [1:60]",
         ),
         (
             "ALTER TABLE KeyValue RENAME COLUMN Key TO a, RENAME COLUMN Value TO a",
-            "ERROR: Another column was renamed to a in a previous command of the same ALTER \
-             TABLE statement [at 1:69]",
+            "Another column was renamed to a in a previous command of the same ALTER \
+             TABLE statement at [1:69]",
         ),
         (
             "ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD COLUMN b INT64",
-            "ERROR: ALTER TABLE does not support combining ADD COLUMN with RENAME COLUMN \
-             [at 1:46]",
+            "ALTER TABLE does not support combining ADD COLUMN with RENAME COLUMN at [1:46]",
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN b INT64, RENAME COLUMN Key TO a",
-            "ERROR: ALTER TABLE does not support combining RENAME COLUMN with other alter \
-             actions [at 1:42]",
+            "ALTER TABLE does not support combining RENAME COLUMN with other alter \
+             actions at [1:42]",
         ),
         (
             "ALTER TABLE KeyValue RENAME TO a, RENAME TO b",
-            "ERROR: Multiple RENAME TO actions are not supported [at 1:35]",
+            "Multiple RENAME TO actions are not supported at [1:35]",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN nope SET OPTIONS(description='d')",
-            "ERROR: Column not found: nope [at 1:35]",
+            "Column not found: nope at [1:35]",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN nope SET DATA TYPE NUMERIC",
-            "ERROR: Column not found: nope [at 1:22]",
+            "Column not found: nope at [1:22]",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE STRING",
-            "ERROR: ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column \
-             type (INT64) is assignable to the new type (STRING) [at 1:22]",
+            "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column \
+             type (INT64) is assignable to the new type (STRING) at [1:22]",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 NOT NULL",
-            "ERROR: For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot \
-             contain NOT NULL [at 1:53]",
+            "For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot \
+             contain NOT NULL at [1:53]",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 OPTIONS(description='d')",
-            "ERROR: For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot \
-             contain OPTIONS [at 1:53]",
+            "For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot \
+             contain OPTIONS at [1:53]",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN nope DROP GENERATED",
-            "ERROR: Column not found: nope [at 1:35]",
+            "Column not found: nope at [1:35]",
         ),
         (
             "ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()",
-            "ERROR: ALTER TABLE does not support ALTER COLUMN SET GENERATED [at 1:22]",
+            "ALTER TABLE does not support ALTER COLUMN SET GENERATED at [1:22]",
         ),
     ]);
 }
@@ -269,13 +263,13 @@ fn set_data_type_checks_parameters_at_every_depth() {
         length(7)
     );
     const INCOMPATIBLE: &str = "Incompatible field change within RECORD column";
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             // An ARRAY element's parameters may widen though its type may not change.
             (
                 "ALTER TABLE parameterized ALTER COLUMN a SET DATA TYPE ARRAY<STRING(7)>",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE parameterized ALTER COLUMN s SET DATA TYPE \
@@ -311,7 +305,6 @@ fn set_data_type_checks_parameters_at_every_depth() {
                 "Field 'a' has unsupported type parameter MAX",
             ),
         ],
-        message,
     );
 }
 
@@ -328,32 +321,32 @@ fn set_data_type_admits_only_bigquerys_widenings_fieldwise() {
             Column::new("s", strukt([("i", Type::Int64), ("n", Type::Numeric)])),
         ],
     ));
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
                 "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE NUMERIC",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE BIGNUMERIC",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE widen ALTER COLUMN i SET DATA TYPE FLOAT64",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE widen ALTER COLUMN n SET DATA TYPE FLOAT64",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<i BIGNUMERIC, n FLOAT64>",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE widen ALTER COLUMN s SET DATA TYPE STRUCT<x BIGNUMERIC, n FLOAT64>",
@@ -368,17 +361,15 @@ fn set_data_type_admits_only_bigquerys_widenings_fieldwise() {
                 "Field d has changed type from DATE to DATETIME",
             ),
         ],
-        message,
     );
     // A widening pair does not apply to an ARRAY element.
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[(
             "ALTER TABLE widen ALTER COLUMN a SET DATA TYPE ARRAY<NUMERIC>",
-            "ERROR: ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type \
-             (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) [at 1:19]",
+            "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type \
+             (ARRAY<INT64>) is assignable to the new type (ARRAY<NUMERIC>) at [1:19]",
         )],
-        Error::upstream_string,
     );
     // Field names keep the existing column's case.
     let statement = analyzed_against(
@@ -417,36 +408,36 @@ fn set_data_type_parameters_may_only_become_less_restrictive() {
         ],
     ));
     const NARROWING: &str = "Narrowing type parameters is not compatible";
-    assert_replies_against(
+    assert_outcomes_against(
         &catalog,
         &[
             (
                 "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(20)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES(20)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE params ALTER COLUMN b SET DATA TYPE BYTES",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE params ALTER COLUMN n SET DATA TYPE NUMERIC(12,8)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC(12,8)",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE params ALTER COLUMN n SET DATA TYPE BIGNUMERIC",
-                ACCEPTED_OUTRIGHT,
+                ACCEPTED,
             ),
             (
                 "ALTER TABLE params ALTER COLUMN s SET DATA TYPE STRING(9)",
@@ -469,7 +460,6 @@ fn set_data_type_parameters_may_only_become_less_restrictive() {
                 NARROWING,
             ),
         ],
-        message,
     );
     let qualified = SimpleCatalog::new().with_table(SimpleTable::new(
         "params",
@@ -538,7 +528,7 @@ fn a_rename_column_refusal_names_the_action_beside_it() {
             ),
         )
     });
-    assert_service_replies(
+    assert_outcomes(
         &agreeing
             .each_ref()
             .map(|(sql, reply)| (sql, reply.as_str())),
@@ -575,7 +565,7 @@ fn a_rename_column_refusal_names_the_action_beside_it() {
             service,
         )
     });
-    assert_diverging_replies(
+    assert_divergences(
         &diverging
             .each_ref()
             .map(|(sql, ours, service)| (sql.as_str(), ours.as_str(), *service)),
@@ -761,22 +751,22 @@ fn an_added_or_renamed_column_name_is_checked_after_other_rules() {
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS Key STRUCT<`_CHANGE_TYPE` INT64>".into(),
-            ACCEPTED_OUTRIGHT.into(),
+            ACCEPTED.into(),
         ),
         (
             "ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRUCT<`_FILE_x` INT64>".into(),
-            ACCEPTED_OUTRIGHT.into(),
+            ACCEPTED.into(),
         ),
         (
             "ALTER TABLE KeyValue DROP COLUMN Key, \
              ADD COLUMN IF NOT EXISTS Key STRUCT<`_CHANGE_TYPE` INT64>"
                 .into(),
-            ACCEPTED_OUTRIGHT.into(),
+            ACCEPTED.into(),
         ),
-        ("ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE`".into(), ACCEPTED_OUTRIGHT.into()),
+        ("ALTER TABLE KeyValue RENAME COLUMN Key TO `_CHANGE`".into(), ACCEPTED.into()),
         (
             format!("ALTER TABLE KeyValue RENAME COLUMN Key TO `{}`", "é".repeat(300)),
-            ACCEPTED_OUTRIGHT.into(),
+            ACCEPTED.into(),
         ),
     ];
     let cases: Vec<(&str, &str)> = cases
@@ -786,7 +776,7 @@ fn an_added_or_renamed_column_name_is_checked_after_other_rules() {
     // An ADD COLUMN IF NOT EXISTS naming a column the table held before the statement is exempt
     // from the reserved prefixes, a DROP COLUMN beside it notwithstanding; a RENAME COLUMN IF
     // EXISTS naming a missing column is not.
-    assert_service_replies(&cases);
+    assert_outcomes(&cases);
 }
 
 #[test]
@@ -796,7 +786,7 @@ fn a_computed_rounding_mode_leaves_later_refusals_unsupported() {
     const UNEVALUATED: &str = "unsupported: a refusal behind an option value computed by an \
                                expression the catalog did not evaluate";
     const REPEATED: &str = "Field X already exists in schema";
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "ALTER TABLE KeyValue ADD COLUMN zq_r NUMERIC \
              OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN')), \
@@ -817,10 +807,11 @@ fn a_computed_rounding_mode_leaves_later_refusals_unsupported() {
 fn alter_table_if_exists_refuses_schema_and_constraint_changes() {
     // The first schema or constraint change picks the sentence; it answers before a missing
     // table, a missing column, or mixed action classes.
-    const SCHEMA: &str = "ALTER TABLE with schema changes does not support IF EXISTS clause";
+    const SCHEMA: &str =
+        "ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]";
     const CONSTRAINT: &str =
-        "ALTER TABLE with constraint changes does not support IF EXISTS clause";
-    assert_messages(&[
+        "ALTER TABLE with constraint changes does not support IF EXISTS clause at [1:1]";
+    assert_outcomes(&[
         ("ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key", SCHEMA),
         (
             "ALTER TABLE IF EXISTS KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC",
@@ -848,7 +839,7 @@ fn alter_table_if_exists_refuses_schema_and_constraint_changes() {
 
 #[test]
 fn alter_table_mixing_names_each_action_class_in_order() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER TABLE KeyValue ADD COLUMN bar STRING, RENAME TO foo",
             "ALTER TABLE does not support mixing \
@@ -871,7 +862,7 @@ fn alter_table_mixing_names_each_action_class_in_order() {
              {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions",
         ),
     ]);
-    assert_messages(&[(
+    assert_outcomes(&[(
         "ALTER TABLE KeyValue DROP PRIMARY KEY, SET OPTIONS(description=\"a\")",
         "ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET \
          OPTIONS actions",
@@ -911,7 +902,7 @@ fn each_alter_object_resolves_into_its_own_node() {
 #[test]
 fn a_table_only_action_is_refused_on_other_objects() {
     // Measured 2026-12-05: each refusal is positioned at its action.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER MODEL m DROP CONSTRAINT c",
             "ALTER MODEL does not support DROP CONSTRAINT at [1:15]",
@@ -945,7 +936,7 @@ fn a_table_only_action_is_refused_on_other_objects() {
 
 #[test]
 fn alter_view_refuses_column_and_rename_actions_first() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER VIEW v ADD COLUMN c INT64",
             "ADD COLUMN not supported in ALTER VIEW at [1:14]",
@@ -1063,7 +1054,7 @@ fn a_gate_bigquery_words_apart_from_upstream_is_unsupported() {
             "ALTER COLUMN SET GENERATED not supported in ALTER MODEL at [1:48]",
         ),
     ];
-    assert_diverging_replies(
+    assert_divergences(
         &gates
             .each_ref()
             .map(|(sql, ours, service)| (*sql, ours.as_str(), *service)),
@@ -1077,7 +1068,7 @@ fn a_set_options_before_another_action_is_refused() {
                       contain multiple option assignments";
     let schema = "ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action";
     let external_schema = "ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = 'a'), \
              SET OPTIONS(description = 'b')",
@@ -1128,20 +1119,16 @@ fn a_set_options_before_another_action_is_refused() {
     }
     const INTERNAL: &str = "An internal error occurred and the request could not be completed. \
                             ... Error: 80038528";
-    assert_diverging_replies(&[
-        (
-            "ALTER SCHEMA KeyValue DROP PRIMARY KEY",
-            ACCEPTED_OUTRIGHT,
-            INTERNAL,
-        ),
+    assert_divergences(&[
+        ("ALTER SCHEMA KeyValue DROP PRIMARY KEY", ACCEPTED, INTERNAL),
         (
             "ALTER SCHEMA KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             INTERNAL,
         ),
         (
             "ALTER EXTERNAL SCHEMA KeyValue DROP CONSTRAINT c",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
             INTERNAL,
         ),
     ]);
@@ -1152,7 +1139,7 @@ fn a_view_mixing_two_action_classes_is_refused() {
     // The sentence names the object. A constraint action beside SET OPTIONS is the only
     // two-class list a MATERIALIZED VIEW carries; IF EXISTS keeps the constraint action's table
     // lookup from answering first.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER VIEW KeyValue SET OPTIONS(description = 'a'), \
              ALTER COLUMN Key SET OPTIONS(description = 'b')",
@@ -1197,7 +1184,7 @@ fn a_view_mixing_two_action_classes_is_refused() {
 #[test]
 fn a_view_constraint_action_finds_no_table() {
     // Whatever the path names, unless an ALTER COLUMN action in the list found the view first.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER VIEW KeyValue DROP PRIMARY KEY",
             "Table not found: KeyValue at [1:12]",
@@ -1259,7 +1246,7 @@ fn a_view_constraint_action_finds_no_table() {
         ),
     ]);
     // So does a MATERIALIZED VIEW's, and every object but a table finds no referenced table.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ALTER MATERIALIZED VIEW KeyValue DROP CONSTRAINT c",
             "Table not found: KeyValue at [1:25]",
@@ -1284,53 +1271,53 @@ fn a_view_constraint_action_finds_no_table() {
 
 #[test]
 fn other_ddl_refusals_keep_upstreams_words() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "CREATE VIEW v AS SELECT 1",
-            "ERROR: CREATE VIEW columns must be named, but column 1 has no name [at 1:18]",
+            "CREATE VIEW columns must be named, but column 1 has no name at [1:18]",
         ),
         (
             "CREATE VIEW v (a, b) AS SELECT Key FROM KeyValue",
-            "ERROR: The number of view column names (2) must be equal to the number of columns \
-             from the view query (1) [at 1:15]",
+            "The number of view column names (2) must be equal to the number of columns \
+             from the view query (1) at [1:15]",
         ),
         (
             "CREATE VIEW v AS SELECT Key, Key FROM KeyValue",
-            "ERROR: CREATE VIEW has columns with duplicate name Key [at 1:18]",
+            "CREATE VIEW has columns with duplicate name Key at [1:18]",
         ),
         (
             "CREATE VIEW v (`$x`) AS SELECT Key FROM KeyValue",
-            "ERROR: Illegal column name: $x [at 1:16]",
+            "Illegal column name: $x at [1:16]",
         ),
         (
             "CREATE OR REPLACE VIEW IF NOT EXISTS v AS SELECT 1 AS a",
-            "ERROR: CREATE VIEW cannot have both OR REPLACE and IF NOT EXISTS [at 1:1]",
+            "CREATE VIEW cannot have both OR REPLACE and IF NOT EXISTS at [1:1]",
         ),
         (
             "ALTER TABLE nosuchtable DROP PRIMARY KEY",
-            "ERROR: Table not found: nosuchtable [at 1:13]",
+            "Table not found: nosuchtable at [1:13]",
         ),
         (
             "ALTER TABLE KeyValue ADD PRIMARY KEY (nosuch) NOT ENFORCED",
-            "ERROR: Unsupported primary key column nosuch either does not exist or is a \
-             pseudocolumn [at 1:39]",
+            "Unsupported primary key column nosuch either does not exist or is a \
+             pseudocolumn at [1:39]",
         ),
         (
             "ALTER TABLE KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED, ADD PRIMARY KEY (Value) NOT \
              ENFORCED",
-            "ERROR: ALTER TABLE only supports one ADD PRIMARY KEY action [at 1:58]",
+            "ALTER TABLE only supports one ADD PRIMARY KEY action at [1:58]",
         ),
         (
             "ALTER TABLE KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(nosuch) NOT ENFORCED",
-            "ERROR: Column name nosuch not found in KeyValue [at 1:64]",
+            "Column name nosuch not found in KeyValue at [1:64]",
         ),
         (
             "CREATE TABLE t (a ARRAY<ARRAY<INT64>>)",
-            "ERROR: Arrays of arrays are not supported [at 1:19]",
+            "Arrays of arrays are not supported at [1:19]",
         ),
         (
             "CREATE TABLE t (a STRUCT<x ARRAY<ARRAY<INT64>>>)",
-            "ERROR: Arrays of arrays are not supported [at 1:28]",
+            "Arrays of arrays are not supported at [1:28]",
         ),
     ]);
 }
@@ -1349,7 +1336,7 @@ fn the_if_exists_refusal_skips_an_unresolved_alter_kind() {
             "for `{sql}`"
         );
         assert_eq!(
-            err(sql).message(),
+            rejected(sql).message(),
             format!(
                 "Statement not supported: {}",
                 match &statement.kind {

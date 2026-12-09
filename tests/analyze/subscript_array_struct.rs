@@ -1,10 +1,5 @@
-use super::{
-    ACCEPTED_OUTRIGHT, assert_replies_with, assert_service_replies, assert_upstream_replies,
-    resolved,
-};
-use bigquerysql::{
-    AnalyzeOptions, Column, Error, QueryParameters, SimpleCatalog, SimpleTable, Type,
-};
+use super::{ACCEPTED, assert_outcomes, assert_outcomes_with, resolved};
+use bigquerysql::{AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type};
 
 #[test]
 fn array_subscript_lowers_to_its_position_builtin() {
@@ -22,30 +17,29 @@ fn array_subscript_lowers_to_its_position_builtin() {
     ] {
         assert!(resolved(sql).contains(builtin), "{sql}");
     }
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT arr[OFFSET('a')] FROM nested",
-            "ERROR: Array position in [] must be coercible to INT64 type, but has type STRING \
-             [at 1:19]",
+            "Array position in [] must be coercible to INT64 type, but has type STRING at [1:19]",
         ),
         (
             "SELECT arr[KEY(1)] FROM nested",
-            "ERROR: Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
-             accessor on ARRAY<INT64> [at 1:12]",
+            "Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map \
+             accessor on ARRAY<INT64> at [1:12]",
         ),
         (
             "SELECT arr[KEY(nosuch)] FROM nested",
-            "ERROR: Unrecognized name: nosuch [at 1:16]",
+            "Unrecognized name: nosuch at [1:16]",
         ),
         (
             "SELECT arr[(1).OFFSET(0)] FROM nested",
-            "ERROR: OFFSET is not a function. It can only be used for array element access \
-             using array[OFFSET(position)] [at 1:16]",
+            "OFFSET is not a function. It can only be used for array element access \
+             using array[OFFSET(position)] at [1:16]",
         ),
         (
             "SELECT arr[OFFSET(DISTINCT 0)] FROM nested",
-            "ERROR: OFFSET is not a function. It can only be used for array element access \
-             using array[OFFSET(position)] [at 1:12]",
+            "OFFSET is not a function. It can only be used for array element access \
+             using array[OFFSET(position)] at [1:12]",
         ),
     ]);
 }
@@ -70,33 +64,31 @@ QueryStmt
             "{sql}"
         );
     }
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT label[OFFSET(0)] FROM t",
-            "ERROR: Subscript access using [OFFSET()] is not supported on values of type STRING \
-             [at 1:13]",
+            "Subscript access using [OFFSET()] is not supported on values of type STRING at [1:13]",
         ),
         (
             "SELECT label[SAFE_KEY('a')] FROM t",
-            "ERROR: Subscript access using [SAFE_KEY()] is not supported on values of type \
-             STRING [at 1:13]",
+            "Subscript access using [SAFE_KEY()] is not supported on values of type \
+             STRING at [1:13]",
         ),
         (
             "SELECT st[5] FROM nested",
-            "ERROR: Field offset 5 is out of bounds in STRUCT<a INT64, b STRING> [at 1:11]",
+            "Field offset 5 is out of bounds in STRUCT<a INT64, b STRING> at [1:11]",
         ),
         (
             "SELECT st[ORDINAL(0)] FROM nested",
-            "ERROR: Field ordinal 0 is out of bounds in STRUCT<a INT64, b STRING> [at 1:11]",
+            "Field ordinal 0 is out of bounds in STRUCT<a INT64, b STRING> at [1:11]",
         ),
         (
             "SELECT st[OFFSET(x)] FROM nested, t",
-            "ERROR: Field element access is only supported for literal integer positions \
-             [at 1:11]",
+            "Field element access is only supported for literal integer positions at [1:11]",
         ),
         (
             "SELECT st[KEY('a')] FROM nested",
-            "ERROR: Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL. [at 1:11]",
+            "Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL. at [1:11]",
         ),
     ]);
 }
@@ -108,36 +100,35 @@ fn struct_field_access_resolves_to_get_struct_field() {
     assert!(resolved("SELECT STRUCT(1 AS a).a").contains(
         "a#1 := GetStructField(Literal(Struct([Int64(1)])) [STRUCT<a INT64>], 0) [INT64]"
     ));
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT st.(a) FROM nested",
-            "ERROR: Generalized field access is not supported on expressions of type \
-             STRUCT<a INT64, b STRING> [at 1:12]",
+            "Generalized field access is not supported on expressions of type \
+             STRUCT<a INT64, b STRING> at [1:12]",
         ),
         (
             "SELECT x.(a.b) FROM t",
-            "ERROR: Generalized field access is not supported on expressions of type INT64 \
-             [at 1:11]",
+            "Generalized field access is not supported on expressions of type INT64 at [1:11]",
         ),
         (
             "SELECT st.nope FROM nested",
-            "ERROR: Field name nope does not exist in STRUCT<a INT64, b STRING> [at 1:11]",
+            "Field name nope does not exist in STRUCT<a INT64, b STRING> at [1:11]",
         ),
         (
             "SELECT x.field FROM t",
-            "ERROR: Cannot access field field on a value with type INT64 [at 1:10]",
+            "Cannot access field field on a value with type INT64 at [1:10]",
         ),
         (
             "SELECT arr.a FROM nested",
-            "ERROR: Cannot access field a on a value with type ARRAY<INT64> [at 1:12]",
+            "Cannot access field a on a value with type ARRAY<INT64> at [1:12]",
         ),
         (
             "SELECT STRUCT(1 AS a, 2 AS A).a",
-            "ERROR: Struct field name a is ambiguous [at 1:31]",
+            "Struct field name a is ambiguous at [1:31]",
         ),
         (
             "SELECT (1, 2).a",
-            "ERROR: Field name a does not exist in STRUCT<INT64, INT64> [at 1:15]",
+            "Field name a does not exist in STRUCT<INT64, INT64> at [1:15]",
         ),
     ]);
 }
@@ -154,14 +145,14 @@ fn field_access_on_a_json_value() {
             "{sql} should resolve to a GetJsonField"
         );
     }
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT CAST(NULL AS JSON).a AS a FROM UNNEST([1]) GROUP BY 1",
-            "ERROR: Grouping by expressions of type JSON is not allowed [at 1:60]",
+            "Grouping by expressions of type JSON is not allowed at [1:60]",
         ),
         (
             "SELECT CAST(NULL AS JSON).a AS a FROM UNNEST([1]) ORDER BY 1",
-            "ERROR: ORDER BY does not support expressions of type JSON [at 1:60]",
+            "ORDER BY does not support expressions of type JSON at [1:60]",
         ),
     ]);
 }
@@ -218,61 +209,59 @@ fn array_element_type_is_the_common_supertype_of_the_elements() {
     assert!(resolved("SELECT [x, 2.5] AS a FROM t").contains(
         "$make_array(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [ARRAY<FLOAT64>]"
     ));
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT ['a', b'b']",
-            "ERROR: Array elements of types {STRING, BYTES} do not have a common supertype \
-             [at 1:8]",
+            "Array elements of types {STRING, BYTES} do not have a common supertype at [1:8]",
         ),
         (
             "SELECT ['a', 3]",
-            "ERROR: Array elements of types {INT64, STRING} do not have a common supertype \
-             [at 1:8]",
+            "Array elements of types {INT64, STRING} do not have a common supertype at [1:8]",
         ),
         (
             "SELECT [1, 'a', NULL]",
-            "ERROR: Array elements of types {INT64, NULL, STRING} do not have a common \
-             supertype [at 1:8]",
+            "Array elements of types {INT64, NULL, STRING} do not have a common \
+             supertype at [1:8]",
         ),
         (
             "SELECT [(1, 2), (1, 2, 3)]",
-            "ERROR: Array elements of types {STRUCT<INT64, INT64, INT64>, STRUCT<INT64, INT64>} \
-             do not have a common supertype [at 1:8]",
+            "Array elements of types {STRUCT<INT64, INT64, INT64>, STRUCT<INT64, INT64>} \
+             do not have a common supertype at [1:8]",
         ),
         (
             "SELECT [STRUCT(1), 2]",
-            "ERROR: Array elements of types {INT64, STRUCT<INT64>} do not have a common \
-             supertype [at 1:8]",
+            "Array elements of types {INT64, STRUCT<INT64>} do not have a common \
+             supertype at [1:8]",
         ),
         (
             "SELECT [x, 1, 'a'] FROM t",
-            "ERROR: Array elements of types {INT64, INT64, STRING} do not have a common \
-             supertype [at 1:8]",
+            "Array elements of types {INT64, INT64, STRING} do not have a common \
+             supertype at [1:8]",
         ),
         (
             "SELECT [1, 'a', CAST('b' AS STRING)]",
-            "ERROR: Array elements of types {INT64, STRING, STRING} do not have a common \
-             supertype [at 1:8]",
+            "Array elements of types {INT64, STRING, STRING} do not have a common \
+             supertype at [1:8]",
         ),
         (
             "SELECT [CAST(NULL AS INT64), 1, 'a']",
-            "ERROR: Array elements of types {INT64, INT64, STRING} do not have a common \
-             supertype [at 1:8]",
+            "Array elements of types {INT64, INT64, STRING} do not have a common \
+             supertype at [1:8]",
         ),
         (
             "SELECT [[1]]",
-            "ERROR: Cannot construct array with element type ARRAY<INT64> because nested \
-             arrays are not supported [at 1:9]",
+            "Cannot construct array with element type ARRAY<INT64> because nested \
+             arrays are not supported at [1:9]",
         ),
         (
             "SELECT [arr] FROM nested",
-            "ERROR: Cannot construct array with element type ARRAY<INT64> because nested \
-             arrays are not supported [at 1:9]",
+            "Cannot construct array with element type ARRAY<INT64> because nested \
+             arrays are not supported at [1:9]",
         ),
         (
             "SELECT [[1], nosuch]",
-            "ERROR: Cannot construct array with element type ARRAY<INT64> because nested \
-             arrays are not supported [at 1:9]",
+            "Cannot construct array with element type ARRAY<INT64> because nested \
+             arrays are not supported at [1:9]",
         ),
     ]);
     assert!(resolved("SELECT [CAST(1 AS NUMERIC), 2] AS a").contains(
@@ -290,15 +279,14 @@ fn array_type_diagnostics_keep_a_parameter_apart_from_a_column() {
         "SimpleTypes",
         vec![Column::new("string", Type::String)],
     ));
-    assert_replies_with(
+    assert_outcomes_with(
         &simple_types,
         &options,
         &[(
             "SELECT [string, @test_param_string, 1] FROM SimpleTypes",
-            "ERROR: Array elements of types {INT64, STRING, STRING} do not have a common \
-             supertype [at 1:8]",
+            "Array elements of types {INT64, STRING, STRING} do not have a common \
+             supertype at [1:8]",
         )],
-        Error::upstream_string,
     );
 }
 
@@ -359,51 +347,50 @@ fn an_array_of_structs_supertypes_field_by_field() {
         assert!(dump.contains(want), "for `{sql}`:\n{dump}");
     }
 
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT [STRUCT(NULL, NULL), STRUCT(1 AS a, 'x' AS b)]",
-            "ERROR: Array elements of types {STRUCT<INT64, INT64>, STRUCT<a INT64, b STRING>} \
-             do not have a common supertype [at 1:8]",
+            "Array elements of types {STRUCT<INT64, INT64>, STRUCT<a INT64, b STRING>} \
+             do not have a common supertype at [1:8]",
         ),
         (
             "SELECT [NULL, STRUCT(NULL, NULL), STRUCT(1 AS a, 'x' AS b)]",
-            "ERROR: Array elements of types {NULL, STRUCT<INT64, INT64>, STRUCT<a INT64, b \
-             STRING>} do not have a common supertype [at 1:8]",
+            "Array elements of types {NULL, STRUCT<INT64, INT64>, STRUCT<a INT64, b \
+             STRING>} do not have a common supertype at [1:8]",
         ),
     ]);
 }
 
 #[test]
 fn in_unnest_rejections_match_upstream() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "SELECT 1 IN UNNEST('x')",
-            "ERROR: Second argument of IN UNNEST must be an array but was STRING [at 1:10]",
+            "Second argument of IN UNNEST must be an array but was STRING at [1:10]",
         ),
         (
             "SELECT geo1 IN UNNEST([geo2]) FROM GeographyTable",
-            "ERROR: First argument to IN UNNEST of type GEOGRAPHY does not support equality \
-             comparison [at 1:13]",
+            "First argument to IN UNNEST of type GEOGRAPHY does not support equality \
+             comparison at [1:13]",
         ),
         (
             "SELECT 1 IN UNNEST([geo1]) FROM GeographyTable",
-            "ERROR: Second argument to IN UNNEST of type ARRAY<GEOGRAPHY> is not supported \
-             because array element type is not equality comparable [at 1:10]",
+            "Second argument to IN UNNEST of type ARRAY<GEOGRAPHY> is not supported \
+             because array element type is not equality comparable at [1:10]",
         ),
         (
             "SELECT 1 IN UNNEST(['a'])",
-            "ERROR: No matching signature for operator IN UNNEST for argument types: INT64, \
-             ARRAY<STRING> [at 1:10]",
+            "No matching signature for operator IN UNNEST for argument types: INT64, \
+             ARRAY<STRING> at [1:10]",
         ),
         (
             "SELECT 1 IN UNNEST([1],[2])",
-            "ERROR: UNNEST expression used with IN operator does not allow multiple arguments \
-             [at 1:24]",
+            "UNNEST expression used with IN operator does not allow multiple arguments at [1:24]",
         ),
         (
             "SELECT 1 IN UNNEST([1] AS a)",
-            "ERROR: UNNEST expression used with IN operator does not allow argument aliases \
-             inside UNNEST [at 1:24]",
+            "UNNEST expression used with IN operator does not allow argument aliases \
+             inside UNNEST at [1:24]",
         ),
     ]);
 }
@@ -427,44 +414,44 @@ Cast(ColumnRef($subquery1.x#1) [ARRAY<STRUCT<c INT64>>]) [ARRAY<STRUCT<a INT64>>
       SingleRowScan",
     );
 
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "SELECT struct<a int64>(1) IN UNNEST(x) FROM (SELECT [struct<c int64>(1)] AS x)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT struct<a int64, b string>(1, 'a') IN UNNEST((SELECT ARRAY_AGG(struct<c \
              int64, d string>(x, y)) FROM UNNEST([STRUCT(1 AS x, 'a' AS y)])))",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT struct<a int64>(1) IN UNNEST([struct<c int64>(1)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT struct<a int64>(1) NOT IN UNNEST([struct<c int64>(1)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT struct<c int64>(1) IN UNNEST([struct<a int64>(1)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT struct<a int64>(1) IN UNNEST([struct<c float64>(1.0)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT struct<a struct<b int64>>(struct<b int64>(1)) IN \
              UNNEST([struct<c struct<d int64>>(struct<d int64>(1))])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT ARRAY_CONCAT([struct<a int64>(1)], [struct<c int64>(2)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT [struct<a int64>(1)] || [struct<c int64>(2)]",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         // ARRAY<INT64> does not coerce to ARRAY<FLOAT64> in any of these slots.
         (

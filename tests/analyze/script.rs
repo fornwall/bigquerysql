@@ -1,7 +1,7 @@
 use super::{
-    ACCEPTED_OUTRIGHT, analyzed, assert_product_restrictions, assert_service_replies,
-    assert_well_formed, catalog, r,
+    ACCEPTED, analyzed, assert_outcomes, assert_product_restrictions, assert_well_formed, catalog,
 };
+use bigquerysql::resolved as r;
 use bigquerysql::service::script::{
     declared_variable, refuse_repeated_assignment_targets, statement_kind_refused_by_dynamic_sql,
     validate, validate_session,
@@ -11,7 +11,7 @@ use bigquerysql::{
     AnalyzeOptions, Type, analyze_expression, analyze_type, ast, parse_script, parse_type,
 };
 
-/// Pins `validate`'s reply to each script: `ACCEPTED_OUTRIGHT`, or the BigQuery-style
+/// Pins `validate`'s reply to each script: `ACCEPTED`, or the BigQuery-style
 /// rendering of its refusal.
 #[track_caller]
 fn assert_script_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
@@ -19,7 +19,7 @@ fn assert_script_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
         let sql = sql.as_ref();
         let script = parse_script(sql).expect("parses as a script");
         let got = match validate(&script, sql) {
-            Ok(()) => ACCEPTED_OUTRIGHT.to_owned(),
+            Ok(()) => ACCEPTED.to_owned(),
             Err(error) => error.bigquery_string(),
         };
         assert_eq!(got, *reply, "for `{sql}`");
@@ -41,7 +41,7 @@ fn nested(open: &str, close: &str, levels: usize, inner: &str) -> String {
 #[test]
 fn a_session_name_can_be_replaced_only_by_a_new_top_level_declaration() {
     for (sql, expected) in [
-        ("DECLARE v INT64 DEFAULT v+1; SELECT v;", ACCEPTED_OUTRIGHT),
+        ("DECLARE v INT64 DEFAULT v+1; SELECT v;", ACCEPTED),
         (
             "BEGIN DECLARE v INT64; END;",
             "Variable 'v' redeclaration at [1:15]",
@@ -56,14 +56,12 @@ fn a_session_name_can_be_replaced_only_by_a_new_top_level_declaration() {
         ),
         (
             "BEGIN DECLARE other INT64; END; BEGIN DECLARE other INT64; END;",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ] {
         let script = parse_script(sql).expect("parses");
-        let actual = validate_session(&script, sql, &["v"]).map_or_else(
-            |error| error.bigquery_string(),
-            |()| ACCEPTED_OUTRIGHT.to_owned(),
-        );
+        let actual = validate_session(&script, sql, &["v"])
+            .map_or_else(|error| error.bigquery_string(), |()| ACCEPTED.to_owned());
         assert_eq!(actual, expected, "for `{sql}`");
     }
 }
@@ -71,8 +69,8 @@ fn a_session_name_can_be_replaced_only_by_a_new_top_level_declaration() {
 #[test]
 fn a_declaration_is_allowed_only_at_the_start_of_a_block_or_script() {
     assert_script_replies(&[
-        ("DECLARE x INT64; SELECT 1", ACCEPTED_OUTRIGHT),
-        ("BEGIN DECLARE x INT64; SELECT 1; END", ACCEPTED_OUTRIGHT),
+        ("DECLARE x INT64; SELECT 1", ACCEPTED),
+        ("BEGIN DECLARE x INT64; SELECT 1; END", ACCEPTED),
         (
             "SELECT 1; DECLARE x INT64",
             &format!("{MISPLACED_DECLARATION} at [1:11]"),
@@ -115,7 +113,7 @@ fn a_declaration_is_allowed_only_at_the_start_of_a_block_or_script() {
         ),
         (
             "DECLARE x INT64; SET @@query_label = 'a'; SELECT 1",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -137,11 +135,11 @@ fn a_declaration_shadowing_one_still_in_scope_is_a_redeclaration() {
         ),
         (
             "DECLARE x INT64; BEGIN DECLARE y INT64; SELECT 1; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "BEGIN DECLARE y INT64; SELECT 1; END; BEGIN DECLARE y INT64; SELECT 1; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -152,7 +150,7 @@ fn a_procedure_body_declares_into_its_own_scope() {
         (
             "DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe() \
              BEGIN DECLARE x INT64; SELECT 1; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe() \
@@ -162,17 +160,17 @@ fn a_procedure_body_declares_into_its_own_scope() {
         (
             "LOOP CREATE PROCEDURE sq_scratch.zz_nope(x INT64) BEGIN DECLARE x INT64; END; \
              END LOOP",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe(x INT64) \
              BEGIN SELECT 1; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "DECLARE x INT64; CREATE PROCEDURE sq_scratch.zz_proc_probe(y INT64) \
              BEGIN END; SET x = 1;",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -387,8 +385,8 @@ fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
             "DECLARE x INT64; FOR r IN (SELECT 1 AS a) DO SET @p = 1; END FOR",
             "Statement not supported: ParameterAssignment at [1:46]",
         ),
-        ("SET @@dataset_id = 'sq_scratch'", ACCEPTED_OUTRIGHT),
-        ("DECLARE x INT64; SET x = 1", ACCEPTED_OUTRIGHT),
+        ("SET @@dataset_id = 'sq_scratch'", ACCEPTED),
+        ("DECLARE x INT64; SET x = 1", ACCEPTED),
         (
             "SELECT 1; SHOW TABLES;",
             "Statement not supported: ShowStatement at [1:11]",
@@ -412,18 +410,18 @@ fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
         // The script pass leaves a procedure body to the statement's own analysis.
         (
             "CREATE PROCEDURE sq_scratch.p_setp() BEGIN SET @p = 1; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROCEDURE sq_scratch.new_p() BEGIN SHOW TABLES; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE PROCEDURE sq_scratch.new_p() BEGIN CREATE CONSTANT c = 1; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
-    assert_service_replies(&[(
+    assert_outcomes(&[(
         "CREATE PROCEDURE sq_scratch.p_setp() BEGIN SET @p = 1; END",
         "Query parameter is not allowed in the body of procedure 'sq_scratch.p_setp': @p at \
          [1:48]",
@@ -434,12 +432,12 @@ fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
 fn a_jump_without_a_label_needs_an_enclosing_loop() {
     #[rustfmt::skip]
     assert_script_replies(&[
-        ("LOOP BREAK; END LOOP", ACCEPTED_OUTRIGHT),
-        ("LOOP CASE WHEN TRUE THEN BREAK; END CASE; END LOOP", ACCEPTED_OUTRIGHT),
-        ("LOOP IF TRUE THEN BREAK; END IF; END LOOP", ACCEPTED_OUTRIGHT),
-        ("FOR r IN (SELECT 1 AS a) DO BREAK; END FOR", ACCEPTED_OUTRIGHT),
-        ("WHILE FALSE DO CONTINUE; END WHILE", ACCEPTED_OUTRIGHT),
-        ("REPEAT BREAK; UNTIL TRUE END REPEAT", ACCEPTED_OUTRIGHT),
+        ("LOOP BREAK; END LOOP", ACCEPTED),
+        ("LOOP CASE WHEN TRUE THEN BREAK; END CASE; END LOOP", ACCEPTED),
+        ("LOOP IF TRUE THEN BREAK; END IF; END LOOP", ACCEPTED),
+        ("FOR r IN (SELECT 1 AS a) DO BREAK; END FOR", ACCEPTED),
+        ("WHILE FALSE DO CONTINUE; END WHILE", ACCEPTED),
+        ("REPEAT BREAK; UNTIL TRUE END REPEAT", ACCEPTED),
         ("BREAK", "BREAK without label is only allowed inside of a loop body at [1:1]"),
         ("LEAVE", "LEAVE without label is only allowed inside of a loop body at [1:1]"),
         ("CONTINUE", "CONTINUE is only allowed inside of a loop body at [1:1]"),
@@ -467,13 +465,13 @@ fn a_jump_without_a_label_needs_an_enclosing_loop() {
 fn a_labelled_jump_names_a_construct_that_encloses_it() {
     #[rustfmt::skip]
     assert_script_replies(&[
-        ("lbl: LOOP BREAK lbl; END LOOP", ACCEPTED_OUTRIGHT),
-        ("lbl: LOOP CONTINUE lbl; END LOOP", ACCEPTED_OUTRIGHT),
-        ("lbl: LOOP BREAK LBL; END LOOP", ACCEPTED_OUTRIGHT),
-        ("lbl: BEGIN BREAK lbl; END", ACCEPTED_OUTRIGHT),
-        ("lbl: BEGIN LEAVE lbl; END", ACCEPTED_OUTRIGHT),
-        ("lbl: LOOP BEGIN CONTINUE lbl; END; END LOOP", ACCEPTED_OUTRIGHT),
-        ("lbl: BEGIN BEGIN BREAK lbl; END; END", ACCEPTED_OUTRIGHT),
+        ("lbl: LOOP BREAK lbl; END LOOP", ACCEPTED),
+        ("lbl: LOOP CONTINUE lbl; END LOOP", ACCEPTED),
+        ("lbl: LOOP BREAK LBL; END LOOP", ACCEPTED),
+        ("lbl: BEGIN BREAK lbl; END", ACCEPTED),
+        ("lbl: BEGIN LEAVE lbl; END", ACCEPTED),
+        ("lbl: LOOP BEGIN CONTINUE lbl; END; END LOOP", ACCEPTED),
+        ("lbl: BEGIN BEGIN BREAK lbl; END; END", ACCEPTED),
         ("lbl: BEGIN CONTINUE lbl; END", "CONTINUE with label must refer to a loop at [1:12]"),
         ("lbl: BEGIN ITERATE lbl; END", "ITERATE with label must refer to a loop at [1:12]"),
         ("LOOP BREAK lbl; END LOOP", "Label lbl does not exist or is out of scope at [1:6]"),
@@ -489,8 +487,8 @@ fn a_labelled_jump_names_a_construct_that_encloses_it() {
 #[test]
 fn a_label_may_not_repeat_one_that_encloses_it() {
     assert_script_replies(&[
-        ("a: LOOP END LOOP; a: LOOP END LOOP", ACCEPTED_OUTRIGHT),
-        ("a: BEGIN END; a: BEGIN END", ACCEPTED_OUTRIGHT),
+        ("a: LOOP END LOOP; a: LOOP END LOOP", ACCEPTED),
+        ("a: BEGIN END; a: BEGIN END", ACCEPTED),
         (
             "a: BEGIN a: BEGIN END; END",
             "Label a already exists at [1:10]",
@@ -517,7 +515,7 @@ fn the_fifty_first_nested_scripting_statement_is_refused() {
         ("REPEAT", "UNTIL TRUE END REPEAT;", 351),
     ] {
         assert_script_replies(&[
-            (nested(open, close, 50, "SELECT 1;"), ACCEPTED_OUTRIGHT),
+            (nested(open, close, 50, "SELECT 1;"), ACCEPTED),
             (
                 nested(open, close, 51, "SELECT 1;"),
                 &format!("{TOO_DEEP} at [1:{at}]"),
@@ -529,11 +527,11 @@ fn the_fifty_first_nested_scripting_statement_is_refused() {
 #[test]
 fn only_a_scripting_statement_counts_towards_the_nesting_limit() {
     for (statement, reply) in [
-        ("SELECT 1;", ACCEPTED_OUTRIGHT),
-        ("ASSERT TRUE;", ACCEPTED_OUTRIGHT),
-        ("CREATE TEMP FUNCTION f() AS (1);", ACCEPTED_OUTRIGHT),
-        ("EXECUTE IMMEDIATE 'SELECT 1';", ACCEPTED_OUTRIGHT),
-        ("SET @@time_zone = 'UTC';", ACCEPTED_OUTRIGHT),
+        ("SELECT 1;", ACCEPTED),
+        ("ASSERT TRUE;", ACCEPTED),
+        ("CREATE TEMP FUNCTION f() AS (1);", ACCEPTED),
+        ("EXECUTE IMMEDIATE 'SELECT 1';", ACCEPTED),
+        ("SET @@time_zone = 'UTC';", ACCEPTED),
         ("SET x = 1;", &format!("{TOO_DEEP} at [1:318]")),
         ("DECLARE y INT64;", &format!("{TOO_DEEP} at [1:318]")),
         ("RETURN;", &format!("{TOO_DEEP} at [1:318]")),
@@ -569,7 +567,7 @@ fn a_jump_counts_towards_the_nesting_limit() {
                 "lbl: LOOP {} END LOOP;",
                 nested("BEGIN", "END;", 48, "BREAK lbl;")
             ),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             format!(
@@ -603,7 +601,7 @@ fn the_nesting_limit_is_reached_before_a_declaration_is_checked() {
 #[test]
 fn a_procedure_body_block_is_not_a_nesting_level_of_its_own() {
     for (blocks, body, reply) in [
-        (48, "BEGIN SELECT 1; END;", ACCEPTED_OUTRIGHT),
+        (48, "BEGIN SELECT 1; END;", ACCEPTED),
         (49, "SET x = 1;", &format!("{TOO_DEEP} at [1:356]")),
         (50, "SELECT 1;", &format!("{TOO_DEEP} at [1:356]")),
     ] {
@@ -622,8 +620,8 @@ fn a_procedure_body_block_is_not_a_nesting_level_of_its_own() {
 fn a_request_may_not_mix_named_and_positional_parameters() {
     #[rustfmt::skip]
     assert_script_replies(&[
-        ("SELECT 1 AS a; SELECT @b", ACCEPTED_OUTRIGHT),
-        ("SELECT 1 AS a; SELECT ?", ACCEPTED_OUTRIGHT),
+        ("SELECT 1 AS a; SELECT @b", ACCEPTED),
+        ("SELECT 1 AS a; SELECT ?", ACCEPTED),
         ("SELECT ?, @b", "Cannot mix named and positional parameters in scripts at [1:1]"),
         (
             "SELECT 1 AS a; SELECT ?, @b",
@@ -687,24 +685,24 @@ fn a_procedure_body_leaves_its_jumps_and_re_raises_to_the_statement() {
     assert_script_replies(&[
         (
             "LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BREAK; END; END LOOP",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "lbl: LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN CONTINUE lbl; END; END LOOP",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "lbl: LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BREAK nosuch; END; END LOOP",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN RAISE; END; END LOOP",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "BEGIN SELECT 1; EXCEPTION WHEN ERROR THEN \
              CREATE PROCEDURE sq_scratch.zz_nope() BEGIN BREAK; END; END",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "a: LOOP CREATE PROCEDURE sq_scratch.zz_nope() BEGIN SELECT 1; END; \
@@ -793,7 +791,7 @@ fn a_sentence_is_the_bigquery_string_without_its_position() {
 #[test]
 fn an_assert_expression_must_be_bool() {
     // `(SELECT NULL)` is INT64: the subquery resolves before ASSERT asks for a BOOL.
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "ASSERT 5",
             "ASSERT expression should return type BOOL, but returns INT64 at [1:8]",
@@ -808,7 +806,7 @@ fn an_assert_expression_must_be_bool() {
         ),
         (
             "ASSERT (WITH q AS (SELECT 1 AS n) SELECT COUNT(*) FROM q) = 1",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }

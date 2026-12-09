@@ -1,11 +1,11 @@
-use super::{ACCEPTED_OUTRIGHT, assert_service_replies, assert_upstream_replies};
+use super::{ACCEPTED, assert_outcomes};
 
 #[test]
 fn with_recursive_refuses_a_depth_modifier() {
-    assert_upstream_replies(&[(
+    assert_outcomes(&[(
         "WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM q) \
          WITH DEPTH AS d BETWEEN 1 AND 3 SELECT * FROM q",
-        "ERROR: Recursion depth modifier is not supported [at 1:67]",
+        "Recursion depth modifier is not supported at [1:67]",
     )]);
 }
 
@@ -14,45 +14,43 @@ fn with_recursive_refuses_a_depth_modifier() {
 // SubqueryExpr, and OrderBy over Limit.
 #[test]
 fn the_highest_ranked_enclosure_answers_for_a_nested_recursive_reference() {
-    assert_upstream_replies(&[
+    assert_outcomes(&[
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
                  SELECT (SELECT n FROM (WITH x AS (SELECT n FROM t) SELECT n FROM x))) \
                  SELECT * FROM t",
-            "ERROR: Table 't' must not be recursively referenced from inside an inner recursive \
-                 query [at 1:94]",
+            "Table 't' must not be recursively referenced from inside an inner recursive \
+                 query at [1:94]",
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
                  SELECT (SELECT n FROM (SELECT n FROM t ORDER BY n))) SELECT * FROM t",
-            "ERROR: A recursive reference from inside an expression subquery is not allowed \
-                 [at 1:83]",
+            "A recursive reference from inside an expression subquery is not allowed at [1:83]",
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL \
                  SELECT (SELECT n FROM (SELECT n FROM t LIMIT 10))) SELECT * FROM t",
-            "ERROR: A recursive reference from inside an expression subquery is not allowed \
-                 [at 1:83]",
+            "A recursive reference from inside an expression subquery is not allowed at [1:83]",
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
                  (SELECT n FROM (SELECT n FROM t ORDER BY n) UNION DISTINCT SELECT 1)) \
                  SELECT * FROM t",
-            "ERROR: A subquery containing a recursive reference must not use INTERSECT, UNION, \
-                 or EXCEPT with the DISTINCT modifier [at 1:90]",
+            "A subquery containing a recursive reference must not use INTERSECT, UNION, \
+                 or EXCEPT with the DISTINCT modifier at [1:90]",
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
                  (SELECT n FROM (SELECT n FROM t LIMIT 10) UNION DISTINCT SELECT 1)) \
                  SELECT * FROM t",
-            "ERROR: A subquery containing a recursive reference must not use INTERSECT, UNION, \
-                 or EXCEPT with the DISTINCT modifier [at 1:90]",
+            "A subquery containing a recursive reference must not use INTERSECT, UNION, \
+                 or EXCEPT with the DISTINCT modifier at [1:90]",
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n FROM \
                  (SELECT n FROM (SELECT n FROM t ORDER BY n) LIMIT 10)) SELECT * FROM t",
-            "ERROR: A subquery containing a recursive reference must not contain an ORDER BY \
-                 clause [at 1:90]",
+            "A subquery containing a recursive reference must not contain an ORDER BY \
+                 clause at [1:90]",
         ),
     ]);
 }
@@ -66,7 +64,7 @@ fn a_recursive_union_distinct_is_refused() {
     const ONLY_UNION_ALL: &str = "Only UNION ALL is supported for WITH RECURSIVE.";
     const NESTED: &str = "WITH RECURSIVE is only allowed at the top level of the SELECT, \
         CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.";
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) \
              SELECT * FROM t",
@@ -75,16 +73,16 @@ fn a_recursive_union_distinct_is_refused() {
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t WHERE n < 3) \
              SELECT * FROM t",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT 2) SELECT * FROM t",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "WITH RECURSIVE t AS ((SELECT 1 AS n UNION DISTINCT SELECT 2) \
              UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE OR REPLACE TABLE sq_scratch.rec_t AS \
@@ -96,7 +94,7 @@ fn a_recursive_union_distinct_is_refused() {
             "CREATE OR REPLACE VIEW sq_scratch.rec_v AS \
              WITH RECURSIVE t AS (SELECT 1 AS n UNION DISTINCT SELECT n + 1 FROM t WHERE n < 3) \
              SELECT * FROM t",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "SELECT * FROM (WITH RECURSIVE t AS \

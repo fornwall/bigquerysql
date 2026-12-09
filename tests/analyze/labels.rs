@@ -4,6 +4,7 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::*;
 use bigquerysql::catalog::{CatalogError, DdlOptionEvaluation};
+use bigquerysql::resolved as r;
 
 const UPPER_KEY: &str = "Label key \"A\" has invalid characters.";
 
@@ -11,7 +12,7 @@ const UPPER_KEY: &str = "Label key \"A\" has invalid characters.";
 fn a_refused_label_is_an_invalid_value() {
     // Measured 2026-12-06: the dry run's reason is `invalid`, not `invalidQuery`, and a script
     // step reports `Invalid value: Label key "A" has invalid characters. at [1:7]`.
-    let error = err("CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])");
+    let error = rejected("CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])");
     assert_eq!(
         (error.analysis_kind(), error.span(), error.message()),
         (Some(AnalysisKind::InvalidOptionValue), None, UPPER_KEY)
@@ -20,7 +21,7 @@ fn a_refused_label_is_an_invalid_value() {
 
 #[test]
 fn every_resource_that_keeps_labels_checks_them() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])",
             UPPER_KEY,
@@ -118,15 +119,15 @@ fn every_resource_that_keeps_labels_checks_them() {
         // A clone or copy keeps its source's labels and leaves the written ones unchecked.
         (
             "CREATE TABLE zz_lp COPY t OPTIONS(labels=[('A','b')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE zz_lp CLONE t OPTIONS(labels=[('A','b')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE SNAPSHOT TABLE zz_lpsn CLONE t OPTIONS(labels=[('A','b')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
     ]);
 }
@@ -135,34 +136,31 @@ fn every_resource_that_keeps_labels_checks_them() {
 fn label_keys_and_values_are_short_lowercase_words() {
     let key = "k".repeat(63);
     let value = "v".repeat(63);
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=NULL)",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
-        (
-            "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[])",
-            ACCEPTED_OUTRIGHT,
-        ),
+        ("CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[])", ACCEPTED),
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a-b_c1','x-y_z2')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','1')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','-')])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             &format!("CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('{key}','{value}')])"),
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             &format!("CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a','{value}v')])"),
@@ -204,7 +202,7 @@ fn label_keys_and_values_are_short_lowercase_words() {
         // A NULL element sets no label.
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[CAST(NULL AS STRUCT<STRING, STRING>)])",
-            ACCEPTED_OUTRIGHT,
+            ACCEPTED,
         ),
         (
             "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=\
@@ -225,7 +223,7 @@ fn label_keys_and_values_are_short_lowercase_words() {
 
 #[test]
 fn labels_answer_after_option_values_and_field_names_and_before_clustering() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE EXTERNAL TABLE zz_lpe (a INT64) OPTIONS(format='CSV', \
              uris=['gs://sq-nope/x.csv'], labels=[('A','b')])",
@@ -328,7 +326,7 @@ fn labels_answer_after_option_values_and_field_names_and_before_clustering() {
 
 #[test]
 fn a_schema_s_short_table_expiration_answers_before_created_labels_and_after_altered_ones() {
-    assert_service_replies(&[
+    assert_outcomes(&[
         (
             "CREATE SCHEMA zz_lps OPTIONS(labels=[('A','b')], default_table_expiration_days=0.001)",
             "Table expiration is less than 3600000ms",
@@ -357,7 +355,7 @@ fn a_schema_s_short_table_expiration_answers_before_created_labels_and_after_alt
 
 #[test]
 fn some_rules_bigquery_orders_before_labels_are_not_modelled() {
-    assert_diverging_replies(&[
+    assert_divergences(&[
         (
             "CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')], privacy_policy='x') AS SELECT 1 AS a",
             UPPER_KEY,
@@ -424,7 +422,7 @@ fn a_computed_label_value_is_judged_once_the_catalog_evaluates_it() {
         let error = request(sql, &StubCatalog(catalog)).unwrap_err();
         assert_eq!(error.bigquery_string(), service, "for `{sql}`");
         // Without an evaluating catalog the value passes unjudged.
-        assert_diverging_replies(&[(sql, ACCEPTED_OUTRIGHT, service)]);
+        assert_divergences(&[(sql, ACCEPTED, service)]);
     }
     let accepted = request(
         "CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('a',CAST(NULL AS STRING))])",
