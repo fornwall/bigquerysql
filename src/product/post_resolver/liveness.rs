@@ -94,7 +94,7 @@ impl<'a> Reads<'a> {
                 reads.observe(node, &ancestors);
                 stack.push((node, true));
                 ancestors.push(node);
-                push_children_a_rule_reads(node, &mut children);
+                push_children_except_options(node, &mut children);
                 stack.extend(children.drain(..).rev().map(|child| (child, false)));
             }
         }

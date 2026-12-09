@@ -12,7 +12,7 @@ const SCALAR_SUBQUERY: &str = SENTENCES[4];
 
 pub(super) fn rejected_shape(stmt: &r::Statement) -> Result<()> {
     let root = Node::Statement(stmt);
-    if !nodes_a_rule_reads(root).any(|node| is_agg(node.as_expr())) {
+    if !nodes_except_options(root).any(|node| is_agg(node.as_expr())) {
         return Ok(());
     }
     let mut stack = vec![root];
@@ -69,7 +69,7 @@ fn rejected(node: Node<'_>) -> Option<&'static str> {
 
 fn push_children_in_rewriter_order<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) {
     let from = out.len();
-    push_children_a_rule_reads(node, out);
+    push_children_except_options(node, out);
     if let Some(r::Scan::Project(project)) = node.as_scan() {
         let input: &r::Scan = &project.input;
         if let Some(at) = out[from..].iter().position(|child| {

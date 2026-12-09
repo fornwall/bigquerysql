@@ -4,7 +4,7 @@ use crate::function::Function;
 use crate::resolved as r;
 use crate::resolved::visit::{Node, Visitable};
 
-pub(super) fn stored_body_reads(
+pub(super) fn read_stored_bodies(
     stmt: &r::Statement,
     catalog: Option<&dyn crate::catalog::Catalog>,
 ) -> Result<()> {

@@ -204,7 +204,7 @@ impl crate::analyzer::Analyzer<'_> {
         };
         match value::parse_range(text, element, self.fold_env()) {
             Ok(value) => Ok(explicit_lit(r::Value::Range(value), resolved_ty)),
-            Err(range::ParseFailure::Rejected(message)) => Err(Error::invalid_literal(
+            Err(range::ParseFailure::Invalid(message)) => Err(Error::invalid_literal(
                 Some(span),
                 format!("Invalid RANGE literal value: {message}"),
             )),

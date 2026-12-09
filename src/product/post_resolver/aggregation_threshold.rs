@@ -8,7 +8,7 @@ pub(super) fn privacy_restrictions(
     checking: Checking,
     collected: &mut CollectedRejections,
 ) -> Result<()> {
-    if checking == Checking::UnansweredForeignKey {
+    if checking == Checking::ForeignKeyWithoutPrimaryKey {
         return collected.raise_at(RejectionPriority::DifferentialPrivacyFunction);
     }
     let mut aggregation_threshold = None;
@@ -60,14 +60,14 @@ fn aggregation_threshold_error(
     reads_a_policy: bool,
 ) -> Option<String> {
     for rejected in ["max_groups_contributed", "max_rows_contributed"] {
-        if names_it(&scan.option_list, rejected) {
+        if has_option(&scan.option_list, rejected) {
             return Some(crate::product::privacy_option::unsupported_option(
                 "AGGREGATION_THRESHOLD",
                 rejected,
             ));
         }
     }
-    let has = |name: &str| names_it(&scan.option_list, name);
+    let has = |name: &str| has_option(&scan.option_list, name);
     (!(has("threshold") && has("privacy_unit_column")) && !reads_a_policy).then(|| {
         "SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or \
          specify threshold and privacy_unit_column options."
@@ -79,7 +79,7 @@ fn missing_privacy_unit_column(
     scan: &r::DifferentialPrivacyAggregateScan,
     reads_a_policy: bool,
 ) -> Option<Error> {
-    (!names_it(&scan.option_list, "privacy_unit_column") && !reads_a_policy).then(|| {
+    (!has_option(&scan.option_list, "privacy_unit_column") && !reads_a_policy).then(|| {
         Error::product_restriction(
             Some(crate::error::Span::new(0, 0)),
             "A SELECT WITH DIFFERENTIAL_PRIVACY query must query data with a specified privacy \
@@ -102,7 +102,7 @@ fn rejected_differential_privacy_value(
             }
             ["EPSILON", "DELTA"]
                 .into_iter()
-                .find(|name| !names_it(&scan.option_list, name))
+                .find(|name| !has_option(&scan.option_list, name))
                 .map(unset_option)
         })?;
     Some(Error::product_restriction(None, rejection))

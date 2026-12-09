@@ -8,20 +8,20 @@ pub(super) fn statement_hint_on_a_ddl_job(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn hint_kept_by_the_query_plan(stmt: &r::Statement) -> Result<()> {
-    let Some(name) = answered_hint(stmt) else {
+    let Some(name) = last_kept_hint(stmt) else {
         return Ok(());
     };
     reject(format!("Unexpected identifier \"{name}\""))
 }
 
-fn answered_hint(stmt: &r::Statement) -> Option<&str> {
+fn last_kept_hint(stmt: &r::Statement) -> Option<&str> {
     let mut stack = vec![r::visit::Node::Statement(stmt)];
     let mut answer = None;
     while let Some(node) = stack.pop() {
         if let Some(hint) = kept_hint_list(node).and_then(<[_]>::first) {
             answer = Some(hint.name.as_str());
         }
-        push_children_a_rule_reads(node, &mut stack);
+        push_children_except_options(node, &mut stack);
     }
     answer
 }

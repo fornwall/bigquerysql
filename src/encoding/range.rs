@@ -223,7 +223,7 @@ pub enum Decoded {
 #[derive(Debug)]
 pub enum ParseFailure {
     /// The text is invalid; the message is BigQuery's.
-    Rejected(String),
+    Invalid(String),
     /// A `TIMESTAMP` endpoint names this time zone, which the decoder could
     /// not resolve.
     Undecidable(String),
@@ -239,7 +239,7 @@ pub enum ParseFailure {
 ///
 /// # Errors
 ///
-/// [`ParseFailure::Rejected`] for malformed or unordered ranges, and
+/// [`ParseFailure::Invalid`] for malformed or unordered ranges, and
 /// [`ParseFailure::Undecidable`] when `decode_timestamp` cannot resolve a
 /// zone.
 pub fn parse(
@@ -256,13 +256,13 @@ pub fn parse(
         end,
     };
     if !value.is_ordered() {
-        return Err(ParseFailure::Rejected(UNORDERED.to_string()));
+        return Err(ParseFailure::Invalid(UNORDERED.to_string()));
     }
     Ok(value)
 }
 
-fn rejected(detail: String) -> ParseFailure {
-    ParseFailure::Rejected(format!("Failed to parse range: {detail}"))
+fn malformed(detail: String) -> ParseFailure {
+    ParseFailure::Invalid(format!("Failed to parse range: {detail}"))
 }
 
 const EXACTLY: &str = "range must be formatted exactly as [START, END)";
@@ -271,9 +271,9 @@ fn split(body: &str) -> Result<(&str, &str), ParseFailure> {
     let inner = body
         .strip_prefix('[')
         .and_then(|rest| rest.strip_suffix(')'))
-        .ok_or_else(|| rejected(format!("{EXACTLY} (found {body})")))?;
+        .ok_or_else(|| malformed(format!("{EXACTLY} (found {body})")))?;
     let divided = || {
-        rejected(format!(
+        malformed(format!(
             "{EXACTLY} with two parts, START and END, divided with \", \""
         ))
     };
@@ -285,12 +285,12 @@ fn split(body: &str) -> Result<(&str, &str), ParseFailure> {
     }
     let end = after_comma.strip_prefix(' ').ok_or_else(divided)?;
     if start != super::trim_ascii_space(start) {
-        return Err(rejected(format!(
+        return Err(malformed(format!(
             "{EXACTLY} with START having no leading or trailing spaces, but found: \"{start}\""
         )));
     }
     if end != super::trim_ascii_space(end) {
-        return Err(rejected(format!(
+        return Err(malformed(format!(
             "{EXACTLY} with END having no leading or trailing spaces, but found: \
              \"{after_comma}\""
         )));
@@ -317,8 +317,8 @@ fn endpoint(
     };
     match decoded {
         Decoded::To(value) => Ok(Some(value)),
-        Decoded::Invalid => Err(ParseFailure::Rejected(element.invalid_endpoint(text))),
-        Decoded::OutOfRange => Err(ParseFailure::Rejected(format!(
+        Decoded::Invalid => Err(ParseFailure::Invalid(element.invalid_endpoint(text))),
+        Decoded::OutOfRange => Err(ParseFailure::Invalid(format!(
             "Invalid timestamp string \"{text}\""
         ))),
         Decoded::Undecidable(zone) => Err(ParseFailure::Undecidable(zone)),
@@ -341,7 +341,7 @@ mod tests {
     fn rejection(body: &str, element: RangeElement) -> String {
         match parse(body, element, &mut no_timestamps) {
             Ok(value) => panic!("{body} resolved to {value:?}"),
-            Err(ParseFailure::Rejected(message)) => message,
+            Err(ParseFailure::Invalid(message)) => message,
             Err(ParseFailure::Undecidable(zone)) => panic!("{body} asked for the zone {zone}"),
         }
     }
@@ -349,7 +349,7 @@ mod tests {
     fn accepted(body: &str, element: RangeElement) -> RangeValue {
         match parse(body, element, &mut no_timestamps) {
             Ok(value) => value,
-            Err(ParseFailure::Rejected(message)) => panic!("{body}: {message}"),
+            Err(ParseFailure::Invalid(message)) => panic!("{body}: {message}"),
             Err(ParseFailure::Undecidable(zone)) => panic!("{body} asked for the zone {zone}"),
         }
     }
@@ -575,7 +575,7 @@ mod tests {
         ));
         assert!(matches!(
             parse("[bogus, UNBOUNDED)", RangeElement::Timestamp, &mut decode),
-            Err(ParseFailure::Rejected(message)) if message == "Invalid timestamp: 'bogus'"
+            Err(ParseFailure::Invalid(message)) if message == "Invalid timestamp: 'bogus'"
         ));
     }
 

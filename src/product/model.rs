@@ -5,8 +5,8 @@ use crate::ast::visit::Node;
 pub(crate) const TRAINING_OPTIONS_CANNOT_BE_EMPTY: &str = "training options cannot be empty";
 
 pub(crate) fn writes_no_training_option(stmt: &ast::CreateModelStatement) -> bool {
-    let answers_its_connection_first = stmt.is_remote && stmt.with_connection.is_some();
-    !answers_its_connection_first
+    let checks_its_connection_first = stmt.is_remote && stmt.with_connection.is_some();
+    !checks_its_connection_first
         && stmt
             .options
             .as_ref()

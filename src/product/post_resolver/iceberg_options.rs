@@ -9,7 +9,7 @@ pub(super) fn file_format_and_table_format(stmt: &r::Statement) -> Result<()> {
         },
     };
     for rejected in ["file_format", "table_format"] {
-        if names_it(options, rejected) {
+        if has_option(options, rejected) {
             return reject(format!("{rejected} is not supported"));
         }
     }

@@ -114,7 +114,7 @@ pub(super) fn finish_analysis(
         .undeclared
         .finish(analyze_options.query_parameters())
         .map_err(|e| e.with_source(src))?;
-    let reads = post_resolver::StatementReads {
+    let facts = post_resolver::ResolverFacts {
         stored_body_catalog: analyzer.facts.reads_stored_body.then_some(analyzer.catalog),
         with_recursive_placed: analyzer.facts.with_recursive_placed_before_resolution,
         resolves_measure_aggregate: analyzer.facts.resolves_measure_aggregate,
@@ -123,7 +123,7 @@ pub(super) fn finish_analysis(
     post_resolver::validate(
         &mut resolved,
         analyzer.collected_rejections,
-        reads,
+        facts,
         analyze_options,
         folded_script,
         request_catalog,

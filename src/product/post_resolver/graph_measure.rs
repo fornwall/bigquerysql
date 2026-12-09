@@ -1,4 +1,4 @@
-use super::{Nodes, nodes_a_rule_reads};
+use super::{Nodes, nodes_except_options};
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::{self as r, visit::Node};
@@ -12,7 +12,7 @@ pub(super) fn definitions(nodes: &Nodes<'_>) -> Result<()> {
             continue;
         }
         let mut references_property = false;
-        for node in nodes_a_rule_reads(Node::Expr(&definition.expr)) {
+        for node in nodes_except_options(Node::Expr(&definition.expr)) {
             match node.as_expr() {
                 Some(r::Expr::CatalogColumnRef { .. }) => references_property = true,
                 Some(r::Expr::AggregateFunctionCall(call)) => match call.function {

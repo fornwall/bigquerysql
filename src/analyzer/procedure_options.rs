@@ -220,7 +220,7 @@ impl Analyzer<'_> {
             SparkProcedureWithoutAConnection::Rejected(refusal) => {
                 Err(Error::invalid_option_value(None, refusal))
             }
-            SparkProcedureWithoutAConnection::Unmeasured => Err(Error::unsupported(
+            SparkProcedureWithoutAConnection::Unmodelled => Err(Error::unsupported(
                 "a Spark procedure whose option values BigQuery checks in ways this analyzer \
                  does not model",
             )),

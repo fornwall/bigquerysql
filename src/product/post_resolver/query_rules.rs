@@ -20,7 +20,7 @@
 //!   aggregate-only spatial and elementwise functions answer after the whole walk, in that
 //!   order.
 
-use super::pre_order::{Buffers, Followed, Following, Place, Visit, push_children_a_rule_reads};
+use super::pre_order::{Buffers, Followed, Following, Place, Visit, push_children_except_options};
 use super::*;
 use crate::function::Function;
 use crate::resolved::visit::{Children, Node};
@@ -75,8 +75,8 @@ pub(super) fn first_query_violation<'a>(
 #[derive(Clone, Copy)]
 struct Rules {
     folded_script: bool,
-    /// Aggregate, analytic, composite-type and collation rules, which a table with an
-    /// unanswered foreign key never reaches.
+    /// Aggregate, analytic, composite-type and collation rules, which a table with a foreign
+    /// key that does not reference a primary key never reaches.
     query: bool,
     /// Rejected builtin calls, which only queries, DML and DCL check outside a folded script.
     function_calls: bool,
@@ -86,7 +86,7 @@ impl Rules {
     fn of(checking: Checking, folded_script: bool) -> Rules {
         Rules {
             folded_script,
-            query: checking != Checking::UnansweredForeignKey,
+            query: checking != Checking::ForeignKeyWithoutPrimaryKey,
             function_calls: matches!(checking, Checking::Ordinary | Checking::Dml | Checking::Dcl)
                 && !folded_script,
         }
@@ -219,7 +219,7 @@ impl<'a> Walk<'a, '_> {
                 }
             }
             node => {
-                push_children_a_rule_reads(node, &mut self.children);
+                push_children_except_options(node, &mut self.children);
                 if let Some(r::Scan::SetOperation(scan)) = node.as_scan()
                     && self.rules.query
                     && visit.place != Place::InAGraphTable

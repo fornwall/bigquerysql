@@ -56,7 +56,7 @@ impl<'a> Nodes<'a> {
         let mut spare = Buffers::default();
         while let Some(visit) = stack.pop() {
             visits.push(visit);
-            push_children_a_rule_reads(visit.node, &mut spare.children);
+            push_children_except_options(visit.node, &mut spare.children);
             stack.extend(spare.children.drain(..).rev().map(|node| visit.child(node)));
             if let Some(expr) = visit.node.as_expr()
                 && let Some(body) = following.body_called_by(expr, &mut spare.followed)
@@ -89,7 +89,7 @@ impl<'a> Nodes<'a> {
     }
 }
 
-pub(super) fn push_children_a_rule_reads<'a>(
+pub(super) fn push_children_except_options<'a>(
     node: r::visit::Node<'a>,
     out: &mut Vec<r::visit::Node<'a>>,
 ) {
@@ -101,14 +101,14 @@ pub(super) fn push_children_a_rule_reads<'a>(
     .for_each(drop);
 }
 
-pub(super) fn nodes_a_rule_reads(
+pub(super) fn nodes_except_options(
     root: r::visit::Node<'_>,
 ) -> impl Iterator<Item = r::visit::Node<'_>> {
     let mut stack = vec![root];
     std::iter::from_fn(move || {
         let node = stack.pop()?;
         let from = stack.len();
-        push_children_a_rule_reads(node, &mut stack);
+        push_children_except_options(node, &mut stack);
         stack[from..].reverse();
         Some(node)
     })

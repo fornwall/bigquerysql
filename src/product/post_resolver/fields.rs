@@ -147,7 +147,7 @@ pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> 
         && let [output] = &columns[..]
         && let Type::Struct(fields) = &output.column.ty
     {
-        return published_field_repeated(fields).map_or(Ok(()), unanswerable);
+        return published_field_repeated(fields).map_or(Ok(()), unsupported);
     }
     published_column_repeated(columns)
         .or_else(|| {
@@ -155,7 +155,7 @@ pub(super) fn published_names_repeating_in_another_case(stmt: &r::Statement) -> 
                 .iter()
                 .find_map(|output| published_field_repeated_below(&output.column.ty))
         })
-        .map_or(Ok(()), unanswerable)
+        .map_or(Ok(()), unsupported)
 }
 
 fn published_column_repeated(columns: &[r::OutputColumn]) -> Option<String> {
@@ -230,7 +230,7 @@ fn renamed_into_a_repeat(earlier: &str, later: &str) -> String {
     )
 }
 
-fn unanswerable(rejection: String) -> Result<()> {
+fn unsupported(rejection: String) -> Result<()> {
     Err(Error::unsupported(rejection))
 }
 

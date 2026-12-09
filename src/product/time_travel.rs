@@ -50,11 +50,11 @@ pub(crate) fn null_snapshot(path: &str) -> Error {
 
 pub(crate) enum SnapshotOffence {
     Rejected(String),
-    Unmeasured(String),
+    Unmodelled(String),
 }
 
 pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<SnapshotOffence> {
-    let mut unmeasured = None;
+    let mut unmodelled = None;
     for node in expression.descendants() {
         let function = match node {
             Node::Expr(r::Expr::SubqueryExpr(_)) => {
@@ -68,30 +68,30 @@ pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<Snapsh
             }) => *function,
             _ => continue,
         };
-        match evaluator_reading(function) {
-            EvaluatorReading::Evaluated => {}
-            EvaluatorReading::Rejected => {
+        match snapshot_evaluation(function) {
+            SnapshotEvaluation::Evaluated => {}
+            SnapshotEvaluation::Rejected => {
                 return Some(SnapshotOffence::Rejected(
                     crate::product::option_setting::unsupported_function_call(
                         &function.name().to_ascii_uppercase(),
                     ),
                 ));
             }
-            EvaluatorReading::Unmeasured => {
-                unmeasured.get_or_insert_with(|| function.sql_name().to_ascii_uppercase());
+            SnapshotEvaluation::Unmodelled => {
+                unmodelled.get_or_insert_with(|| function.sql_name().to_ascii_uppercase());
             }
         }
     }
-    unmeasured.map(SnapshotOffence::Unmeasured)
+    unmodelled.map(SnapshotOffence::Unmodelled)
 }
 
-enum EvaluatorReading {
+enum SnapshotEvaluation {
     Evaluated,
     Rejected,
-    Unmeasured,
+    Unmodelled,
 }
 
-fn evaluator_reading(function: BuiltinFunction) -> EvaluatorReading {
+fn snapshot_evaluation(function: BuiltinFunction) -> SnapshotEvaluation {
     use BuiltinFunction as F;
     match function {
         F::CurrentTimestamp
@@ -124,18 +124,18 @@ fn evaluator_reading(function: BuiltinFunction) -> EvaluatorReading {
         | F::InternalAnd
         | F::InternalArrayAtOffset
         | F::InternalCaseNoValue
-        | F::InternalInterval => EvaluatorReading::Evaluated,
+        | F::InternalInterval => SnapshotEvaluation::Evaluated,
         F::Rand
         | F::GenerateUuid
         | F::Error
         | F::SessionUser
         | F::StGeogpoint
-        | F::StGeogfromtext => EvaluatorReading::Rejected,
-        _ => EvaluatorReading::Unmeasured,
+        | F::StGeogfromtext => SnapshotEvaluation::Rejected,
+        _ => SnapshotEvaluation::Unmodelled,
     }
 }
 
-pub(crate) fn unmeasured_snapshot_call(name: &str) -> Error {
+pub(crate) fn unmodelled_snapshot_call(name: &str) -> Error {
     Error::unsupported(format!(
         "{name} in a FOR SYSTEM_TIME AS OF expression, which the service may refuse to evaluate \
          as a constant"
@@ -148,7 +148,7 @@ pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> 
             None,
             table_snapshot_failed_to_evaluate(&message, path),
         )),
-        Some(SnapshotOffence::Unmeasured(name)) => Err(unmeasured_snapshot_call(&name)),
+        Some(SnapshotOffence::Unmodelled(name)) => Err(unmodelled_snapshot_call(&name)),
         None => Ok(()),
     }
 }

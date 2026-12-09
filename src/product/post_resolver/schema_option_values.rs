@@ -38,7 +38,7 @@ pub(super) fn rejected_setting(option: &r::ResolvedOption) -> Result<()> {
 pub(super) fn rejected_create_schema_option(options: &[r::ResolvedOption]) -> Result<()> {
     match OPTIONS_CREATE_SCHEMA_REJECTS
         .iter()
-        .find(|name| names_it(options, name))
+        .find(|name| has_option(options, name))
     {
         Some(name) => reject(format!("CREATE SCHEMA does not support the option: {name}")),
         None => Ok(()),

@@ -6,7 +6,7 @@ pub(super) fn temporary_function_option(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     };
     if function.create_scope == r::CreateScope::CreateTemp
-        && names_it(&function.option_list, "data_governance_type")
+        && has_option(&function.option_list, "data_governance_type")
     {
         return reject(
             "Unknown option: data_governance_type; failed to parse CREATE [TEMP] FUNCTION \

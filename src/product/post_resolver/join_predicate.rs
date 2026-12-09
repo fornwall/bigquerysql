@@ -65,7 +65,7 @@ impl<'a> Walk<'a> {
                 _ => {}
             }
             let from = self.stack.len();
-            push_children_a_rule_reads(node, &mut self.stack);
+            push_children_except_options(node, &mut self.stack);
             self.stack[from..].reverse();
         }
     }
@@ -117,7 +117,7 @@ impl<'a> JoinPredicate<'a> {
                 continue;
             }
             let from = stack.len();
-            push_children_a_rule_reads(node, stack);
+            push_children_except_options(node, stack);
             stack[from..].reverse();
         }
         None

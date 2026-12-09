@@ -49,7 +49,7 @@ scripts/fuzz.sh [seconds]
   by each `Checking` kind. Positioned rules belong in `analyzer/`; measured
   unpositioned rules belong in product validation.
 - After `evaluate_options`, use `pre_order.rs`'s `Nodes`. Walk separately only for
-  ancestry, query-block scope, or another order, using `push_children_a_rule_reads`.
+  ancestry, query-block scope, or another order, using `push_children_except_options`.
   Query rules must not read option or hint values.
 - Evaluate options through `OptionEvaluator`; record builtin refusals in the
   registry's `constant_expression`.

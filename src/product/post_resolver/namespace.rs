@@ -53,8 +53,8 @@ pub(super) fn undrop_snapshot(stmt: &r::Statement) -> Result<()> {
     };
     match crate::product::time_travel::snapshot_expression_offence(expression) {
         Some(crate::product::time_travel::SnapshotOffence::Rejected(message)) => reject(message),
-        Some(crate::product::time_travel::SnapshotOffence::Unmeasured(name)) => {
-            Err(crate::product::time_travel::unmeasured_snapshot_call(&name))
+        Some(crate::product::time_travel::SnapshotOffence::Unmodelled(name)) => {
+            Err(crate::product::time_travel::unmodelled_snapshot_call(&name))
         }
         None => Ok(()),
     }
@@ -74,7 +74,7 @@ pub(super) fn required_option(stmt: &r::Statement) -> Result<()> {
     let Some(required) = namespace.required_option() else {
         return Ok(());
     };
-    if names_it(options, required.name) {
+    if has_option(options, required.name) {
         return Ok(());
     }
     reject(required.missing)

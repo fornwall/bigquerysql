@@ -54,26 +54,26 @@ use crate::types::{ParameterBound, Type, TypeParameterTree, TypeParameters};
 
 use crate::product::ddl_option::OptionSite;
 use crate::product::rejection_priority::{CollectedRejections, RejectionPriority};
-use constraints::is_unanswered;
-use pre_order::{Following, Nodes, nodes_a_rule_reads, push_children_a_rule_reads};
+use constraints::references_no_primary_key;
+use pre_order::{Following, Nodes, nodes_except_options, push_children_except_options};
 
 #[derive(Clone, Copy)]
-pub(crate) struct StatementReads<'a> {
+pub(crate) struct ResolverFacts<'a> {
     pub(crate) stored_body_catalog: Option<&'a dyn crate::catalog::Catalog>,
     pub(crate) stored_bodies: crate::service::StoredBodies,
     pub(crate) with_recursive_placed: bool,
     pub(crate) resolves_measure_aggregate: bool,
 }
 
-/// The labels, then the clustering rules a table schema answers to; a materialized view's
-/// definition rules and field names come first. A table whose foreign key the catalog leaves
-/// unanswered reaches neither before its key's rejection.
+/// The labels, then the clustering rules of a table schema; a materialized view's definition
+/// rules and field names come first. A table with a foreign key that does not reference the
+/// referenced table's primary key reaches neither before that key's rejection.
 fn labels_then_clustering(
     stmt: &r::Statement,
     checking: Checking,
     values: &mut option_constant_expression::OptionValueJudge<'_>,
 ) -> Result<()> {
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         labels::labels(stmt, values)?;
         cluster_by::cluster_by_field_count(stmt)?;
         cluster_by::a_schema_clustering_repeat(stmt)?;
@@ -85,7 +85,7 @@ fn labels_then_clustering(
 pub(crate) fn validate(
     stmt: &mut r::Statement,
     mut collected: CollectedRejections,
-    reads: StatementReads<'_>,
+    facts: ResolverFacts<'_>,
     options: &crate::AnalyzeOptions,
     folded_script: bool,
     request_catalog: Option<&dyn crate::Catalog>,
@@ -96,9 +96,9 @@ pub(crate) fn validate(
     routine_options::temporary_function_option(stmt)?;
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unmodelled_language(stmt)?;
-    let checking = Checking::of(stmt, reads.stored_bodies);
+    let checking = Checking::of(stmt, facts.stored_bodies);
     if !checking.defers_body() {
-        stored_body::stored_body_reads(stmt, reads.stored_body_catalog)?;
+        stored_body::read_stored_bodies(stmt, facts.stored_body_catalog)?;
     }
     hints::statement_hint_on_a_ddl_job(stmt)?;
     body_variable::variable_in_a_stored_body(stmt)?;
@@ -113,9 +113,9 @@ pub(crate) fn validate(
     with_recursive::with_recursive_nesting_then_set_operation(
         stmt,
         checking,
-        reads.with_recursive_placed,
+        facts.with_recursive_placed,
     )?;
-    if reads.resolves_measure_aggregate {
+    if facts.resolves_measure_aggregate {
         measure_rewriter::rejected_shape(stmt)?;
     }
     collected.raise_at(RejectionPriority::MaterializedViewExplicitColumns)?;
@@ -156,7 +156,7 @@ fn rules_from_table_option_values(
     catalog: &dyn crate::Catalog,
     values: &mut option_constant_expression::OptionValueJudge<'_>,
 ) -> Result<()> {
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         option_constant_expression::table_option_values(stmt, values)?;
         partition_by::partition_only_table_options(stmt)?;
     }
@@ -164,7 +164,7 @@ fn rules_from_table_option_values(
     routine_language::temporary_function_language(stmt)?;
     routine_language::language_rejected_before_option_values(stmt)?;
     table_function::duplicate_output_column(stmt)?;
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         option_constant_expression::option_values(stmt)?;
     }
     schema_option_values::schema_expirations_are_positive(stmt, values)?;
@@ -173,7 +173,7 @@ fn rules_from_table_option_values(
     iceberg_options::file_format_and_table_format(stmt)?;
     collected.raise_at(RejectionPriority::CloneOrCopyFromPartition)?;
     option_constant_expression::snapshot_table_option_values(stmt)?;
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         column_walk::first_rejected_column(stmt, values)?;
     }
     let request_catalog = values.request_catalog();
@@ -193,7 +193,7 @@ fn rules_from_table_option_values(
     };
     let mut nodes = Nodes::of(stmt, following);
     composite_grouping::struct_grouping_key_in_a_called_body(&nodes)?;
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         fields::ddl_field_names(stmt)?;
     }
     graph_measure::definitions(&nodes)?;
@@ -201,7 +201,7 @@ fn rules_from_table_option_values(
     aggregate::templated_aggregate_argument(stmt)?;
     collected.raise_at(RejectionPriority::AggregateWhereInlining)?;
     aggregation_threshold::privacy_restrictions(&nodes, checking, collected)?;
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         grouping_sets::grouping_set_size_limits(&nodes)?;
     }
     constraints::view_option_list(stmt)?;
@@ -213,10 +213,10 @@ fn rules_from_table_option_values(
         folded_script,
         options,
     )?;
-    if checking == Checking::Ordinary || checking == Checking::UnansweredForeignKey {
+    if checking == Checking::Ordinary || checking == Checking::ForeignKeyWithoutPrimaryKey {
         hints::hint_kept_by_the_query_plan(stmt)?;
     }
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         cluster_by::a_query_clustering_repeat(stmt)?;
     }
     if !checking.defers_body() {
@@ -225,7 +225,7 @@ fn rules_from_table_option_values(
     if checks_encryption {
         encryption::validate(stmt, &nodes, options)?;
     }
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         fields::field_repeated_in_another_case(stmt)?;
         if !creates_a_materialized_view {
             fields::reserved_field_name_then_column_default(stmt)?;
@@ -238,7 +238,7 @@ fn rules_from_table_option_values(
     if !creates_a_materialized_view {
         labels_then_clustering(stmt, checking, values)?;
     }
-    if checking != Checking::UnansweredForeignKey {
+    if checking != Checking::ForeignKeyWithoutPrimaryKey {
         primary_key::primary_key_shape(stmt)?;
     }
     constraints::alter_foreign_key_references_self(stmt)?;
@@ -260,14 +260,15 @@ enum Checking {
     FunctionBodyOnCall,
     Dml,
     Dcl,
-    UnansweredForeignKey,
+    ForeignKeyWithoutPrimaryKey,
 }
 
 impl Checking {
     fn of(stmt: &r::Statement, stored_bodies: crate::service::StoredBodies) -> Checking {
-        if TableCreation::of(stmt).is_some_and(|table| has_an_unanswered_foreign_key(table.base()))
+        if TableCreation::of(stmt)
+            .is_some_and(|table| has_a_foreign_key_without_primary_key(table.base()))
         {
-            return Checking::UnansweredForeignKey;
+            return Checking::ForeignKeyWithoutPrimaryKey;
         }
         let as_created = stored_bodies == crate::service::StoredBodies::AsCreated;
         match stmt {
@@ -624,7 +625,7 @@ fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {
     }
 }
 
-fn names_it(options: &[r::ResolvedOption], name: &str) -> bool {
+fn has_option(options: &[r::ResolvedOption], name: &str) -> bool {
     named_option(options, name).is_some()
 }
 
@@ -635,8 +636,8 @@ fn named_option<'o>(options: &'o [r::ResolvedOption], name: &str) -> Option<&'o 
         .find(|option| option.name.eq_ignore_ascii_case(name))
 }
 
-fn any_list_names_it(lists: &[&[r::ResolvedOption]], name: &str) -> bool {
-    lists.iter().any(|list| names_it(list, name))
+fn any_list_has_option(lists: &[&[r::ResolvedOption]], name: &str) -> bool {
+    lists.iter().any(|list| has_option(list, name))
 }
 
 fn rejected_at_site(site: &ListSite, name: &str, written: &str) -> Option<OptionNameRejection> {
@@ -723,8 +724,8 @@ const REJECTED_AT_A_COLUMN: [&str; 15] = [
     "use_longest_match",
 ];
 
-fn has_an_unanswered_foreign_key(base: &r::CreateTableBase) -> bool {
-    base.foreign_key_list.iter().any(is_unanswered)
+fn has_a_foreign_key_without_primary_key(base: &r::CreateTableBase) -> bool {
+    base.foreign_key_list.iter().any(references_no_primary_key)
 }
 
 #[cfg(test)]

@@ -58,7 +58,7 @@ pub(super) fn keys(stmt: &r::Statement) -> Vec<Key<'_>> {
 
 impl Key<'_> {
     pub(super) fn closes_the_scan(self) -> bool {
-        matches!(self, Key::Foreign(key) if is_unanswered(key))
+        matches!(self, Key::Foreign(key) if references_no_primary_key(key))
     }
 }
 
@@ -175,11 +175,11 @@ fn stated_primary_key(key: &r::ForeignKey) -> Option<&[usize]> {
     readable.then_some(primary)
 }
 
-pub(super) fn is_unanswered(key: &r::ForeignKey) -> bool {
-    !key.enforced && !answered_at_a_foreign_key(key)
+pub(super) fn references_no_primary_key(key: &r::ForeignKey) -> bool {
+    !key.enforced && !references_the_primary_key(key)
 }
 
-fn answered_at_a_foreign_key(key: &r::ForeignKey) -> bool {
+fn references_the_primary_key(key: &r::ForeignKey) -> bool {
     let Some(primary) = stated_primary_key(key) else {
         return false;
     };
@@ -201,7 +201,7 @@ pub(super) fn alter_foreign_key_references_self(stmt: &r::Statement) -> Result<(
         let (Some(target), r::Constraint::ForeignKey(key)) = (&add.table, &add.constraint) else {
             continue;
         };
-        if answered_at_a_foreign_key(key) && Arc::ptr_eq(target, &key.referenced_table) {
+        if references_the_primary_key(key) && Arc::ptr_eq(target, &key.referenced_table) {
             return reject("Foreign key constraints cannot reference the table itself.");
         }
     }

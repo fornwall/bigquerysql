@@ -459,7 +459,7 @@ fn string_to_range(text: &str, element: &Type, env: FoldEnv<'_>) -> Folded {
     };
     match parse_range(text, element, env) {
         Ok(value) => Folded::To(r::Value::Range(value)),
-        Err(range::ParseFailure::Rejected(_)) => Folded::Failed,
+        Err(range::ParseFailure::Invalid(_)) => Folded::Failed,
         Err(range::ParseFailure::Undecidable(zone)) => Folded::NeedsZoneDatabase(zone),
     }
 }

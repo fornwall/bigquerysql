@@ -305,7 +305,7 @@ pub(super) fn export_data_option_values(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     };
     for (index, option) in export.option_list.iter().enumerate() {
-        if names_it(&export.option_list[..index], &option.name) {
+        if has_option(&export.option_list[..index], &option.name) {
             return reject(repeated_export_data_option(&option.name));
         }
         if let Some(offence) = first_offence(&option.value, OptionEvaluator::Ddl) {
@@ -314,7 +314,7 @@ pub(super) fn export_data_option_values(stmt: &r::Statement) -> Result<()> {
             );
         }
     }
-    if !names_it(&export.option_list, EXPORT_DATA_FORMAT) {
+    if !has_option(&export.option_list, EXPORT_DATA_FORMAT) {
         return reject(missing_export_data_option(EXPORT_DATA_FORMAT));
     }
     Ok(())
@@ -376,20 +376,20 @@ pub(super) fn alter_schema_options(stmt: &r::Statement) -> Result<()> {
         .iter()
         .filter_map(set_options_list)
         .collect();
-    if any_list_names_it(&lists, "location") {
+    if any_list_has_option(&lists, "location") {
         return reject("Unknown option: location");
     }
     for list in &lists {
         for (index, option) in list.iter().enumerate() {
-            if names_it(&list[..index], &option.name) {
+            if has_option(&list[..index], &option.name) {
                 return reject(specified_more_than_once_in(&option.name, "schema OPTIONS"));
             }
         }
     }
-    if any_list_names_it(&lists, "use_longest_match") {
+    if any_list_has_option(&lists, "use_longest_match") {
         return reject("Unsupported option 'use_longest_match' in schema OPTIONS");
     }
-    if any_list_names_it(&lists, "replica_kms_key") {
+    if any_list_has_option(&lists, "replica_kms_key") {
         return reject("Unknown option: replica_kms_key");
     }
     Ok(())
@@ -473,7 +473,7 @@ fn altered_option_values(alter: &r::AlterObjectStmt) -> Result<()> {
                 if matches!(alter.object, r::AlterObject::Table | r::AlterObject::View) =>
             {
                 for (index, option) in option_list.iter().enumerate() {
-                    if names_it(&option_list[..index], &option.name) {
+                    if has_option(&option_list[..index], &option.name) {
                         return reject(specified_more_than_once(
                             &option.name,
                             &ListSite::AlterColumn,

@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn tablesample_method(stmt: &r::Statement, checking: Checking) -> Result<()> {
     let only_reservoir_is_rejected = checking == Checking::ViewBodyOnRead;
-    for node in nodes_a_rule_reads(r::visit::Node::Statement(stmt)) {
+    for node in nodes_except_options(r::visit::Node::Statement(stmt)) {
         let Some(r::Scan::Sample(sample)) = node.as_scan() else {
             continue;
         };
