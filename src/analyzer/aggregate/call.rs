@@ -80,7 +80,12 @@ impl Analyzer<'_> {
         group_by: &ast::GroupBy,
         match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
-        self.validate_aggregate_group_by(group_by, call.modifiers, function, call.span)?;
+        self.validate_aggregate_group_by(
+            group_by,
+            call.modifiers,
+            counted_aggregate(function, call.args),
+            call.span,
+        )?;
         let enclosing = self.enter_multi_level_aggregation(scope);
         if let Err(error) = self.resolve_aggregate_group_by(group_by) {
             self.restore_enclosing_aggregation(enclosing);
@@ -928,6 +933,7 @@ pub(in crate::analyzer) fn differential_privacy_variant(
     use DifferentialPrivacyVariant::{Registered, Unregistered};
     match function {
         B::Count => Some(Registered(B::InternalDifferentialPrivacyCount)),
+        B::InternalCountStar => Some(Registered(B::InternalDifferentialPrivacyCountStar)),
         B::Sum => Some(Registered(B::InternalDifferentialPrivacySum)),
         B::Avg => Some(Registered(B::InternalDifferentialPrivacyAvg)),
         B::PercentileCont => Some(Registered(B::InternalDifferentialPrivacyPercentileCont)),
@@ -935,6 +941,23 @@ pub(in crate::analyzer) fn differential_privacy_variant(
             Some(Unregistered)
         }
         _ => None,
+    }
+}
+
+/// The aggregate a call to `function` counts by: COUNT whose first argument is `*` is COUNT(*),
+/// even with the named arguments a differential-privacy COUNT(*) takes after it.
+pub(in crate::analyzer) fn counted_aggregate(
+    function: BuiltinFunction,
+    args: WrittenArguments<'_>,
+) -> BuiltinFunction {
+    if function == BuiltinFunction::Count
+        && args
+            .first()
+            .is_some_and(|arg| matches!(arg, ast::Expr::Star { .. }))
+    {
+        BuiltinFunction::InternalCountStar
+    } else {
+        function
     }
 }
 
@@ -962,10 +985,7 @@ impl<'a> BuiltinAggregate<'a> {
     ) -> Result<Self> {
         let differential_privacy = privacy_mode == Some(PrivacyMode::DifferentialPrivacy);
         let (function, name, args, is_differential_privacy_variant) = if differential_privacy
-            && function == BuiltinFunction::Count
-            && args
-                .first()
-                .is_some_and(|arg| matches!(arg, ast::Expr::Star { .. }))
+            && counted_aggregate(function, args) == BuiltinFunction::InternalCountStar
         {
             let count_star = BuiltinFunction::InternalDifferentialPrivacyCountStar;
             (count_star, count_star.name(), args.after(1), true)
@@ -1004,7 +1024,9 @@ impl<'a> BuiltinAggregate<'a> {
     }
 }
 
-fn differential_privacy_function(
+/// The function a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks `function` up as, or the
+/// refusal at `at` when BigQuery registers no such form.
+pub(in crate::analyzer) fn differential_privacy_function(
     function: BuiltinFunction,
     at: Span,
 ) -> Result<Option<BuiltinFunction>> {

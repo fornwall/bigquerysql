@@ -466,6 +466,38 @@ impl<'a> Analyzer<'a> {
         })
     }
 
+    /// Refuses an OVER call to an aggregate that a `SELECT WITH DIFFERENTIAL_PRIVACY` query looks
+    /// up as its differential-privacy form, which has no window support. BigQuery resolves the
+    /// arguments, though not the window, before refusing a registered form.
+    fn refuse_differential_privacy_window(
+        &mut self,
+        function: BuiltinFunction,
+        args: super::expr::WrittenArguments<'_>,
+        span: Span,
+        call_span: Span,
+        scope: &Scope,
+    ) -> Result<()> {
+        let counted = super::aggregate::counted_aggregate(function, args);
+        let Some(variant) = super::aggregate::differential_privacy_function(counted, call_span)?
+        else {
+            return Ok(());
+        };
+        // A COUNT(*) with named arguments after its star still writes the star.
+        let args = if counted == function {
+            args
+        } else {
+            args.after(1)
+        };
+        self.resolve_analytic_arguments(args, span, scope)?;
+        Err(Error::invalid_clause(
+            Some(call_span),
+            format!(
+                "{} does not support an OVER clause",
+                super::functions::capitalized_qualified_sql_name(variant)
+            ),
+        ))
+    }
+
     /// Matches an OVER call to an analytic builtin.
     fn match_builtin_analytic_call<'p>(
         &mut self,
@@ -482,6 +514,11 @@ impl<'a> Analyzer<'a> {
             super::expr::special_args::count_star_rewrite(written_name, args, distinct, span)?;
         let count_star = rewritten.is_some();
         let builtin = rewritten.or(found.builtin);
+        if let Some(function) = builtin
+            && self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy)
+        {
+            self.refuse_differential_privacy_window(function, args, span, call_span, scope)?;
+        }
         let window_support = builtin.and_then(BuiltinFunction::window);
         if window_support.is_none()
             && !builtin.is_some_and(BuiltinFunction::over_refusal_follows_argument_resolution)
