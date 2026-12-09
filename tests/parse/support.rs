@@ -14,7 +14,8 @@ pub(crate) fn assert_tree(sql: &str, expected: &str) {
     );
 }
 
-pub(crate) fn assert_one_tree(sqls: &[&str], why: &str) {
+/// Checks that every spelling in `sqls` parses to the same tree as the first.
+pub(crate) fn assert_one_tree(sqls: &[&str]) {
     let (first, rest) = sqls.split_first().expect("a pair to compare");
     let parsed = parse(first).expect("should parse");
     for sql in rest {
@@ -25,7 +26,7 @@ pub(crate) fn assert_one_tree(sqls: &[&str], why: &str) {
              for a reason that says nothing about the spelling under test: pad them to one width"
         );
         let other = parse(sql).expect("should parse");
-        assert_eq!(parsed, other, "`{first}` vs `{sql}`: {why}");
+        assert_eq!(parsed, other, "`{first}` vs `{sql}`");
     }
 }
 
@@ -56,15 +57,15 @@ pub(crate) fn assert_rejects(root: ParseRoot, kind: ErrorKind, sqls: &[&str]) {
     });
 }
 
-/// Pins the reply BigQuery gave each statement; `why` names the measurement.
-pub(crate) fn assert_bigquery_parse_errors(cases: &[(&str, &str)], why: &str) {
+/// Checks that each statement fails to parse with the given error, as BigQuery prints it.
+pub(crate) fn assert_bigquery_parse_errors(cases: &[(&str, &str)]) {
     assert_all(cases, |(sql, reply)| match parse(sql) {
         Ok(_) => Err(format!("expected a parse error for `{sql}`, but it parsed")),
         Err(err) if err.kind() != ErrorKind::Parse => {
             Err(format!("expected a parse error for `{sql}`, got {err:?}"))
         }
         Err(err) if err.to_string() != *reply => Err(format!(
-            "for `{sql}`:\n    expected `{reply}`\n    got      `{err}`\n  {why}"
+            "for `{sql}`:\n    expected `{reply}`\n    got      `{err}`"
         )),
         Err(_) => Ok(()),
     });

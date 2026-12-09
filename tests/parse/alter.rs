@@ -38,7 +38,7 @@ fn alter_object_kinds_dump_their_own_node_name() {
 
 #[test]
 fn the_word_before_index_is_what_bigquery_splits_on_and_only_the_plain_spelling_is_refused() {
-    for (sql, service_reply, refused_by_the_service) in [
+    for (sql, bigquery_reply, refused_by_bigquery) in [
         (
             "ALTER INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')",
             "ALTER INDEX is not supported at [1:7]",
@@ -62,8 +62,8 @@ fn the_word_before_index_is_what_bigquery_splits_on_and_only_the_plain_spelling_
     ] {
         assert_eq!(
             parse(sql).is_err(),
-            refused_by_the_service,
-            "a dry run on bigquerytest-503519 answered `{service_reply}` for `{sql}` on \
+            refused_by_bigquery,
+            "a dry run on bigquerytest-503519 answered `{bigquery_reply}` for `{sql}` on \
              2026-08-07, so the split is BigQuery's grammar and not this port's accident. Only \
              the plain spelling is a parse-time refusal; the AI one is unpositioned, is BigQuery's \
              post-resolver validator rather than a resolver gate, and is not modelled here"

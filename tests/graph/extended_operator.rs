@@ -354,7 +354,7 @@ fn bigquery_preserves_the_graph_set_propagation_feature_gate() {
     for mode in ["FULL", "LEFT", "INNER"] {
         let sql = format!("GRAPH g RETURN 1 AS x {mode} UNION ALL RETURN 2 AS x");
         let error =
-            analyze(&sql, &catalog()).expect_err("the service has graph set propagation disabled");
+            analyze(&sql, &catalog()).expect_err("BigQuery has graph set propagation disabled");
         assert_eq!(
             error.message(),
             "Gql set operation does not support column propagation mode"

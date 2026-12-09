@@ -57,31 +57,26 @@ fn the_measured_bigquery_entity_types() {
         );
     }
 
-    assert_bigquery_parse_errors(
-        &[
-            (
-                "CREATE SEMANTIC_MODEL a.b",
-                "SEMANTIC_MODEL is not a supported object type at [1:8]",
-            ),
-            (
-                "CREATE CAPACITY_COMMITMENT a.b",
-                "CAPACITY_COMMITMENT is not a supported object type at [1:8]",
-            ),
-            (
-                "CREATE FOLDER a.b",
-                "FOLDER is not a supported object type at [1:8]",
-            ),
-            (
-                "ALTER SCHEMA s ADD LINK r OPTIONS(a=b)",
-                "LINK is not a supported nested object type at [1:20]",
-            ),
-        ],
-        &format!(
-            "The input names an object type BigQuery's generic-entity rule lacks, and the \
-                 service says so in the type word's own position rather than anywhere past \
-                 it.\n{MEASURED_BY_DRY_RUN}",
+    // The input names an object type BigQuery's generic-entity rule lacks, and BigQuery says so at
+    // the type word's own position rather than anywhere past it.
+    assert_bigquery_parse_errors(&[
+        (
+            "CREATE SEMANTIC_MODEL a.b",
+            "SEMANTIC_MODEL is not a supported object type at [1:8]",
         ),
-    );
+        (
+            "CREATE CAPACITY_COMMITMENT a.b",
+            "CAPACITY_COMMITMENT is not a supported object type at [1:8]",
+        ),
+        (
+            "CREATE FOLDER a.b",
+            "FOLDER is not a supported object type at [1:8]",
+        ),
+        (
+            "ALTER SCHEMA s ADD LINK r OPTIONS(a=b)",
+            "LINK is not a supported nested object type at [1:20]",
+        ),
+    ]);
 }
 
 #[test]
@@ -136,38 +131,35 @@ fn data_policy_statements_follow_bigquerys_data_policy_grammar() {
         let parsed = parse(sql);
         assert!(
             parsed.is_ok(),
-            "`{sql}` parses on the service, which refuses it only in analysis.\n{REMEASURED}\n\
+            "`{sql}` parses in BigQuery, which refuses it only in analysis.\n{REMEASURED}\n\
              Got: {parsed:?}",
         );
     }
-    assert_bigquery_parse_errors(
-        &[
-            (
-                "CREATE DATA_POLICY dp AS JSON '{}'",
-                "AS clause is not supported for CREATE DATA_POLICY at [1:23]",
-            ),
-            (
-                "CREATE DATA_POLICY dp OPTIONS(x=1) AS 'body'",
-                "AS clause is not supported for CREATE DATA_POLICY at [1:36]",
-            ),
-            (
-                "CREATE DATA_POLICY dp WITH CONDITION TRUE",
-                "Syntax error: Expected \"(\" but got keyword TRUE at [1:38]",
-            ),
-            (
-                "ALTER DATA_POLICY SET OPTIONS(a=1)",
-                "Syntax error: Unexpected keyword SET at [1:19]",
-            ),
-            (
-                "ALTER DATA_POLICY x RENAME TO y",
-                "Syntax error: Expected \".\" or keyword SET but got keyword RENAME at [1:21]",
-            ),
-            (
-                "ALTER DATA_POLICY x SET AS JSON '{}'",
-                "Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword AS at \
+    assert_bigquery_parse_errors(&[
+        (
+            "CREATE DATA_POLICY dp AS JSON '{}'",
+            "AS clause is not supported for CREATE DATA_POLICY at [1:23]",
+        ),
+        (
+            "CREATE DATA_POLICY dp OPTIONS(x=1) AS 'body'",
+            "AS clause is not supported for CREATE DATA_POLICY at [1:36]",
+        ),
+        (
+            "CREATE DATA_POLICY dp WITH CONDITION TRUE",
+            "Syntax error: Expected \"(\" but got keyword TRUE at [1:38]",
+        ),
+        (
+            "ALTER DATA_POLICY SET OPTIONS(a=1)",
+            "Syntax error: Unexpected keyword SET at [1:19]",
+        ),
+        (
+            "ALTER DATA_POLICY x RENAME TO y",
+            "Syntax error: Expected \".\" or keyword SET but got keyword RENAME at [1:21]",
+        ),
+        (
+            "ALTER DATA_POLICY x SET AS JSON '{}'",
+            "Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword AS at \
                  [1:25]",
-            ),
-        ],
-        REMEASURED,
-    );
+        ),
+    ]);
 }

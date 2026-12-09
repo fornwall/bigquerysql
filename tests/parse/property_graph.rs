@@ -1,7 +1,7 @@
 use crate::support::{assert_bigquery_parse_errors, assert_parse_errors, assert_parses};
 
-const MEASURED_BY_DRY_RUN: &str = "Every accepted shape matches upstream's tree byte for byte through \
-     `cargo run -p bigquerysql-compliance --example upstream_diff`";
+// Every statement this file accepts parses to upstream's tree byte for byte, as `cargo run -p
+// bigquerysql-compliance --example upstream_diff` checks.
 
 #[test]
 fn the_grammars_optional_clauses_all_parse_in_their_grammar_order() {
@@ -49,23 +49,18 @@ fn the_grammars_optional_clauses_all_parse_in_their_grammar_order() {
 #[test]
 fn a_static_clause_after_a_dynamic_one_or_a_duplicate_dynamic_is_refused() {
     assert_parse_errors(&["CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) LABEL l)"]);
-    assert_bigquery_parse_errors(
-        &[
-            (
-                "CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) DYNAMIC LABEL (d))",
-                "DYNAMIC LABEL cannot be used more than once in a single element table at [1:58]",
-            ),
-            (
-                "CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (d) DYNAMIC \
-                 PROPERTIES (e))",
-                "DYNAMIC PROPERTIES cannot be used more than once in a single element table at \
-                 [1:63]",
-            ),
-        ],
-        &format!(
-            "the sentence is upstream's own (parser/tm_parser_util.h's \
-                 MergeDynamicLabelProperties), and the service repeats it verbatim, without a \
-                 `Syntax error:` prefix.\n{MEASURED_BY_DRY_RUN}",
+    // The sentence is upstream's own (parser/tm_parser_util.h's MergeDynamicLabelProperties), and
+    // BigQuery repeats it verbatim, without a `Syntax error:` prefix.
+    assert_bigquery_parse_errors(&[
+        (
+            "CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) DYNAMIC LABEL (d))",
+            "DYNAMIC LABEL cannot be used more than once in a single element table at [1:58]",
         ),
-    );
+        (
+            "CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (d) DYNAMIC \
+                 PROPERTIES (e))",
+            "DYNAMIC PROPERTIES cannot be used more than once in a single element table at \
+                 [1:63]",
+        ),
+    ]);
 }

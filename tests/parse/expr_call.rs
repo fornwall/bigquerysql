@@ -103,35 +103,33 @@ fn every_function_call_the_parser_refuses() {
 
 #[test]
 fn the_scalar_argument_shapes_the_service_rejects_are_rejected_with_its_words() {
-    assert_bigquery_parse_errors(
-        &[
-            (
-                "SELECT foo(TABLE sq_scratch.t)",
-                "Syntax error: Expected \")\" but got identifier \"sq_scratch\" at [1:18]",
-            ),
-            (
-                "SELECT foo(CONNECTION `us.x`)",
-                "Syntax error: Expected \")\" but got identifier `us.x` at [1:23]",
-            ),
-            (
-                "SELECT foo(MODEL 5)",
-                "Syntax error: Expected \")\" but got integer literal \"5\" at [1:18]",
-            ),
-            (
-                "SELECT foo((MODEL sq_scratch.m))",
-                "Syntax error: Expected \",\" but got identifier \"sq_scratch\" at [1:19]",
-            ),
-            (
-                "SELECT foo(MODEL sq_scratch.m AS x)",
-                "Syntax error: Expected \")\" but got keyword AS at [1:31]",
-            ),
-            (
-                "SELECT foo(SEQUENCE sq_scratch.s AS y)",
-                "Syntax error: Expected \")\" but got keyword AS at [1:34]",
-            ),
-        ],
-        "the service rejects these at parse with this positioned reply: TABLE and CONNECTION path \
-         arguments do not exist in scalar call position in BigQuery, so the keyword parses as a \
-         plain identifier and the path after it is the unexpected token",
-    );
+    // BigQuery rejects these while parsing: TABLE and CONNECTION path arguments do not exist in
+    // scalar call position, so the keyword parses as a plain identifier and the path after it is
+    // the unexpected token.
+    assert_bigquery_parse_errors(&[
+        (
+            "SELECT foo(TABLE sq_scratch.t)",
+            "Syntax error: Expected \")\" but got identifier \"sq_scratch\" at [1:18]",
+        ),
+        (
+            "SELECT foo(CONNECTION `us.x`)",
+            "Syntax error: Expected \")\" but got identifier `us.x` at [1:23]",
+        ),
+        (
+            "SELECT foo(MODEL 5)",
+            "Syntax error: Expected \")\" but got integer literal \"5\" at [1:18]",
+        ),
+        (
+            "SELECT foo((MODEL sq_scratch.m))",
+            "Syntax error: Expected \",\" but got identifier \"sq_scratch\" at [1:19]",
+        ),
+        (
+            "SELECT foo(MODEL sq_scratch.m AS x)",
+            "Syntax error: Expected \")\" but got keyword AS at [1:31]",
+        ),
+        (
+            "SELECT foo(SEQUENCE sq_scratch.s AS y)",
+            "Syntax error: Expected \")\" but got keyword AS at [1:34]",
+        ),
+    ]);
 }

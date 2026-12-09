@@ -451,13 +451,13 @@ fn nesting_real_bigquery_accepts_is_not_refused_as_too_deep() {
             let parsed = parse(&sql);
             assert!(
                 parsed.is_ok(),
-                "refused nesting the live service accepts: {parsed:?}\n\
+                "refused nesting that BigQuery accepts: {parsed:?}\n\
                  Dry runs against bigquerytest-503519 on 2026-07-31 accept every one of \
                  these, and 500 and 1000 parentheses besides, which this crate still \
                  refuses. googlesql_frontend ships no nesting-depth message at all, so \
                  MAX_RECURSION_DEPTH is a stack budget and never a fidelity claim. Raising \
                  it is priced: at 32_064 bytes a charge at opt-level 0, the 200 written \
-                 levels the service accepts would be 600 charges of the dearest production, \
+                 levels BigQuery accepts would be 600 charges of the dearest production, \
                  19_238_400 bytes reserved on every thread that drives a Database"
             );
         }

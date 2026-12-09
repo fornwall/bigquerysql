@@ -2,18 +2,16 @@ use crate::support::assert_one_tree;
 
 #[test]
 fn enforced_and_not_enforced_parse_to_one_tree() {
-    assert_one_tree(
-        &[
-            "ALTER TABLE t ALTER CONSTRAINT c     ENFORCED",
-            "ALTER TABLE t ALTER CONSTRAINT c NOT ENFORCED",
-        ],
-        "both spellings are accepted syntax and neither is readable afterwards. Upstream's \
-         debug_string prints a bare AlterConstraintEnforcementAction either way, and a dry run on \
-         bigquerytest-503519 answered `ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not \
-         supported at [1:29]` to both on 2026-08-07 — the literal `[NOT]` is the service refusing \
-         to distinguish them. So AlterConstraintKind::Enforcement carries no flag, and restoring \
-         one would be a field nothing reads",
-    );
+    // Both spellings are accepted syntax and neither is readable afterwards. Upstream's
+    // debug_string prints a bare AlterConstraintEnforcementAction either way, and a dry run on
+    // bigquerytest-503519 answered `ALTER TABLE ALTER CONSTRAINT [NOT] ENFORCED is not supported at
+    // [1:29]` to both on 2026-08-07; the literal `[NOT]` shows that BigQuery does not tell them
+    // apart. So AlterConstraintKind::Enforcement carries no flag: one would be a field nothing
+    // reads.
+    assert_one_tree(&[
+        "ALTER TABLE t ALTER CONSTRAINT c     ENFORCED",
+        "ALTER TABLE t ALTER CONSTRAINT c NOT ENFORCED",
+    ]);
 }
 
 #[test]

@@ -39,7 +39,7 @@ fn assert_agreed(sql: &str, expected: &str) {
 #[track_caller]
 fn error_of<T>(result: Result<T>, sql: &str, root: &str) -> String {
     match result {
-        Ok(_) => panic!("{root} accepted {sql:?}, which the service rejects"),
+        Ok(_) => panic!("{root} accepted {sql:?}, which BigQuery rejects"),
         Err(err) => err.upstream_string(),
     }
 }

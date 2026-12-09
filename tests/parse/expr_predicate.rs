@@ -199,7 +199,7 @@ const GRAPH_IS_ARMS: [&str; 6] = [
 
 #[test]
 fn the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_gate() {
-    for (sql, service_reply) in [
+    for (sql, bigquery_reply) in [
         (
             "SELECT 1 IS NULL IS SOURCE OF 2",
             "No matching signature for operator IS SOURCE OF / Argument types: BOOL, INT64 \
@@ -226,7 +226,7 @@ fn the_graph_predicates_take_a_closed_left_operand_because_their_arms_carry_no_g
         assert!(
             parse(sql).is_ok(),
             "`{sql}` must parse: a dry run against bigquerytest-503519 on 2026-08-01 answered \
-             `{service_reply}`, which is the resolver speaking, so the service's parser accepted \
+             `{bigquery_reply}`, which is the resolver speaking, so BigQuery's parser accepted \
              it"
         );
     }

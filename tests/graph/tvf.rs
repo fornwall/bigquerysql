@@ -532,7 +532,7 @@ fn catalog_lookup_precedes_tvf_argument_resolution() {
     assert_eq!(
         error.kind(),
         ErrorKind::Analysis(bigquerysql::AnalysisKind::TableValuedFunctionNotFound),
-        "not `TableNotFound`, the one kind a caller may answer 404 with: the service answers \
+        "not `TableNotFound`, the one kind a caller may answer 404 with: BigQuery answers \
          `400 invalidQuery` for a missing table-valued function and `404 notFound` for a missing \
          table (bigquerytest-503519, 2026-08-05; `smallquery-gcp-api`'s CLIENT_ERROR_QUERIES)"
     );
@@ -782,7 +782,7 @@ fn graph_expand_names_a_result_column_for_its_element_table_not_its_label() {
         error.message(),
         "Unrecognized name: Person_id",
         "the prefix is the element table's own name, or its alias where the graph declares one, \
-         and never the label (`smallquery-spectests`' `gql/graphs-within-sql/graph-expand.yml`). The service \
+         and never the label (`smallquery-spectests`' `gql/graphs-within-sql/graph-expand.yml`). BigQuery \
          appends `; Did you mean PersonTable_id?`, which this port writes for no name yet"
     );
 }
@@ -1062,7 +1062,7 @@ fn a_missing_graph_is_unpositioned_and_names_the_reference_as_written() {
         assert_eq!(
             error.upstream_string(),
             expected,
-            "the service answers `Not found: Property graph <project>:<dataset>.<graph>` with \
+            "BigQuery answers `Not found: Property graph <project>:<dataset>.<graph>` with \
              no `at [L:C]` (bigquerytest-503519, dry run, 2026-08-15), and never \
              googlesql_frontend's positioned `Property graph not found: <path>`. Only a \
              request's project and default dataset can spell the first half, so this crate \

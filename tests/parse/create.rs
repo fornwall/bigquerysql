@@ -26,8 +26,8 @@ fn every_create_head_the_parser_accepts() {
 
 #[test]
 fn type_after_property_graph_names_the_graph_only_where_no_graph_type_can_follow() {
-    const MEASURED_BY_DRY_RUN: &str = "Dry runs against bigquerytest-503519 on 2026-09-27: the \
-         service parses CREATE PROPERTY GRAPH TYPE and refuses it afterwards with `Statement not \
+    const MEASURED_BY_DRY_RUN: &str = "Dry runs against bigquerytest-503519 on 2026-09-27: \
+         BigQuery parses CREATE PROPERTY GRAPH TYPE and refuses it afterwards with `Statement not \
          supported: CreatePropertyGraphTypeStatement`, except where the word after TYPE can only \
          continue a graph name";
 
@@ -59,7 +59,7 @@ fn type_after_property_graph_names_the_graph_only_where_no_graph_type_can_follow
         let parsed_name: Vec<&str> = create.name.names.iter().map(|n| n.name.as_str()).collect();
         assert_eq!(
             parsed_name, name_path,
-            "the service takes `{sql}` past its parser to the resolver, whose reply is \
+            "BigQuery takes `{sql}` past its parser to the resolver, whose reply is \
              `{reply}` — a complaint about the graph named TYPE.\n{MEASURED_BY_DRY_RUN}",
         );
     }
@@ -78,17 +78,14 @@ fn type_after_property_graph_names_the_graph_only_where_no_graph_type_can_follow
         );
     }
 
-    assert_bigquery_parse_errors(
-        &[
-            (
-                "CREATE PROPERTY GRAPH TYPE g NODE TABLES (t)",
-                "Syntax error: Expected keyword TYPES but got keyword TABLES at [1:35]",
-            ),
-            (
-                "CREATE PROPERTY GRAPH TYPE NODE TYPES ()",
-                "Syntax error: Expected \".\" or keyword NODE but got keyword TYPES at [1:33]",
-            ),
-        ],
-        MEASURED_BY_DRY_RUN,
-    );
+    assert_bigquery_parse_errors(&[
+        (
+            "CREATE PROPERTY GRAPH TYPE g NODE TABLES (t)",
+            "Syntax error: Expected keyword TYPES but got keyword TABLES at [1:35]",
+        ),
+        (
+            "CREATE PROPERTY GRAPH TYPE NODE TYPES ()",
+            "Syntax error: Expected \".\" or keyword NODE but got keyword TYPES at [1:33]",
+        ),
+    ]);
 }

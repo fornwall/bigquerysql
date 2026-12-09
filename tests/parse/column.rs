@@ -2,17 +2,15 @@ use crate::support::{assert_one_tree, assert_parse_errors, assert_parses};
 
 #[test]
 fn cycle_and_no_cycle_parse_to_one_tree() {
-    assert_one_tree(
-        &[
-            "CREATE TABLE t (a INT64 GENERATED ALWAYS AS IDENTITY(   CYCLE))",
-            "CREATE TABLE t (a INT64 GENERATED ALWAYS AS IDENTITY(NO CYCLE))",
-        ],
-        "both spellings are accepted syntax and neither is readable afterwards. Upstream's \
-         debug_string prints a bare IdentityColumnInfo either way, and a dry run on \
-         bigquerytest-503519 answered `Identity columns are not supported at [1:63]` to both on \
-         2026-08-07. So IdentityColumnInfo carries no cycling flag, and restoring one would be a \
-         field nothing reads",
-    );
+    // Both spellings are accepted syntax and neither is readable afterwards. Upstream's
+    // debug_string prints a bare IdentityColumnInfo either way, and a dry run on
+    // bigquerytest-503519 answered `Identity columns are not supported at [1:63]` to both on
+    // 2026-08-07. So IdentityColumnInfo carries no cycling flag: one would be a field nothing
+    // reads.
+    assert_one_tree(&[
+        "CREATE TABLE t (a INT64 GENERATED ALWAYS AS IDENTITY(   CYCLE))",
+        "CREATE TABLE t (a INT64 GENERATED ALWAYS AS IDENTITY(NO CYCLE))",
+    ]);
 }
 
 #[test]
