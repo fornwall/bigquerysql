@@ -67,7 +67,7 @@ impl Analyzer<'_> {
         pattern: &ast::GraphPattern,
         working_names: &[NamedColumn],
     ) -> Result<(Vec<r::Scan>, Vec<NamedColumn>)> {
-        self.validate_graph_pattern_frontier(pattern)?;
+        self.validate_graph_pattern(pattern)?;
         let labels = label::NamedLabels::for_pattern(graph, pattern)?;
         let mut path_scans = Vec::with_capacity(pattern.paths.len());
         let mut path_names = Vec::new();
@@ -319,30 +319,27 @@ impl Analyzer<'_> {
         ))
     }
 
-    pub(super) fn validate_graph_table_body_frontier(
-        &self,
-        body: &ast::GraphTableBody,
-    ) -> Result<()> {
+    pub(super) fn validate_graph_table_patterns(&self, body: &ast::GraphTableBody) -> Result<()> {
         match body {
             ast::GraphTableBody::Match { match_op, .. } => {
-                self.validate_graph_pattern_frontier(&match_op.pattern)
+                self.validate_graph_pattern(&match_op.pattern)
             }
-            ast::GraphTableBody::Block(ops) => self.validate_gql_patterns_frontier(ops),
+            ast::GraphTableBody::Block(ops) => self.validate_gql_patterns(ops),
         }
     }
 
-    pub(super) fn validate_gql_patterns_frontier(&self, ops: &ast::GqlOperatorList) -> Result<()> {
+    pub(super) fn validate_gql_patterns(&self, ops: &ast::GqlOperatorList) -> Result<()> {
         for op in &ops.ops {
             match op {
                 ast::GqlOperator::Match(match_op) => {
-                    self.validate_graph_pattern_frontier(&match_op.pattern)?;
+                    self.validate_graph_pattern(&match_op.pattern)?;
                 }
                 ast::GqlOperator::List(nested) => {
-                    self.validate_gql_patterns_frontier(nested)?;
+                    self.validate_gql_patterns(nested)?;
                 }
                 ast::GqlOperator::SetOperation(set) => {
                     for input in &set.inputs {
-                        self.validate_gql_patterns_frontier(input)?;
+                        self.validate_gql_patterns(input)?;
                     }
                 }
                 _ => {}
@@ -351,10 +348,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(super) fn validate_graph_pattern_frontier(
-        &self,
-        pattern: &ast::GraphPattern,
-    ) -> Result<()> {
+    pub(super) fn validate_graph_pattern(&self, pattern: &ast::GraphPattern) -> Result<()> {
         let mut variables_with_cost: HashMap<String, bool> = HashMap::new();
         for path in &pattern.paths {
             if path.parenthesized && path.search_prefix.is_some() {

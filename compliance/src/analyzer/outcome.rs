@@ -1820,7 +1820,7 @@ fn the_like_fixture_context_exception_requires_only_pruning_and_the_measured_ref
 }
 
 #[test]
-fn an_unreproducible_option_does_not_absorb_the_porting_frontier() {
+fn an_unreproducible_option_does_not_excuse_an_unsupported_statement() {
     let catalog = crate::reference::catalog::sample_catalog();
     let mut case = a_syntax_error_case("EXECUTE IMMEDIATE 'select 1'", "ERROR: x [at 1:1]");
     case.config

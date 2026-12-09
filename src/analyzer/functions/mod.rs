@@ -953,7 +953,7 @@ mod tests {
             )
             .contains(r#"Could not cast literal "NOT_A_MODE" to type ROUNDING_MODE"#),
             "a name the enum does not hold is the positioned coercion failure this crate cannot \
-             place, quoted back as the porting frontier"
+             place, reported as unsupported"
         );
         assert!(
             error_message(

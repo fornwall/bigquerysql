@@ -121,7 +121,7 @@ impl Analyzer<'_> {
         graph: &ast::GraphTableQuery,
     ) -> Result<(r::Scan, Scope)> {
         let alias = graph.alias.as_ref().map(|alias| alias.name.name.clone());
-        let (scan, names) = self.resolve_graph_table_frontier(graph)?;
+        let (scan, names) = self.resolve_graph_table(graph)?;
         Ok((scan, aliased_operand_scope(alias, names)))
     }
 

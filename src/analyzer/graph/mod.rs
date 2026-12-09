@@ -92,7 +92,7 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(super) fn resolve_graph_table_frontier(
+    pub(super) fn resolve_graph_table(
         &mut self,
         query: &ast::GraphTableQuery,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
@@ -147,7 +147,7 @@ impl Analyzer<'_> {
             .transpose()?;
         let property_graph = explicit_graph.or_else(|| self.graph.property_graph.clone());
 
-        self.validate_graph_table_body_frontier(&query.body)?;
+        self.validate_graph_table_patterns(&query.body)?;
 
         match (&query.body, property_graph) {
             (ast::GraphTableBody::Block(ops), Some(property_graph)) => {

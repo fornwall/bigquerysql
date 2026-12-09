@@ -10561,7 +10561,7 @@ ExpressionSubquery [0-10] [(select 1)]
         SelectColumn [8-9] [1]
           IntLiteral(1) [8-9] [1]
 
-== parse::standalone::standalone_expression_reaches_the_porting_frontier :: f(MODEL m)
+== parse::standalone::standalone_expression_parses_model_arguments_and_is_not_unknown :: f(MODEL m)
 FunctionCall [0-10] [f(MODEL m)]
   PathExpression [0-1] [f]
     Identifier(f) [0-1] [f]
@@ -10569,7 +10569,7 @@ FunctionCall [0-10] [f(MODEL m)]
     PathExpression [8-9] [m]
       Identifier(m) [8-9] [m]
 
-== parse::standalone::standalone_expression_reaches_the_porting_frontier :: x IS NOT UNKNOWN
+== parse::standalone::standalone_expression_parses_model_arguments_and_is_not_unknown :: x IS NOT UNKNOWN
 UnaryExpression(IS NOT UNKNOWN) [0-16] [x IS NOT UNKNOWN]
   PathExpression [0-1] [x]
     Identifier(x) [0-1] [x]
@@ -16358,10 +16358,10 @@ ERROR: Syntax error: OVER keyword must follow a function call [at 2:13]
 == parse::pipe::a_pipe_calls_tail_is_the_alias_and_nothing_a_table_primary_would_take :: select 1\n|> call f(), g()
 ERROR: Syntax error: Expected end of input but got "," [at 2:12]
 
-== parse::pipe::pipe_align_is_a_rejection_under_bigquery_and_not_the_porting_frontier :: SELECT 1 \n|> ALIGN (\n  PERIOD INTERVAL 1 MINUTE\n)
+== parse::pipe::pipe_align_is_a_syntax_error_under_bigquery :: SELECT 1 \n|> ALIGN (\n  PERIOD INTERVAL 1 MINUTE\n)
 ERROR: Syntax error: Expected keyword JOIN but got keyword ALIGN [at 2:4]
 
-== parse::pipe::pipe_align_is_a_rejection_under_bigquery_and_not_the_porting_frontier :: SELECT 1 \n|> align (PERIOD INTERVAL 1 MINUTE)
+== parse::pipe::pipe_align_is_a_syntax_error_under_bigquery :: SELECT 1 \n|> align (PERIOD INTERVAL 1 MINUTE)
 ERROR: Syntax error: Expected keyword JOIN but got keyword ALIGN [at 2:4]
 
 == parse::pipe::the_operator_position_expects_the_word_join_and_nothing_else :: select x\n|>
@@ -20525,10 +20525,10 @@ QueryStmt
     n#1 := Literal(Int64(-1)) [INT64]
     SingleRowScan
 
-== analyze::match_recognize::match_recognize_pipe_and_frontier_errors_are_explicit :: SELECT * FROM t PIVOT(COUNT(*) FOR x IN (1)) MATCH_RECOGNIZE(\n             ORDER BY label MEASURES COUNT(*) AS m PATTERN (A) DEFINE A AS true)
+== analyze::match_recognize::match_recognize_after_pivot_and_prev_outside_define_are_rejected :: SELECT * FROM t PIVOT(COUNT(*) FOR x IN (1)) MATCH_RECOGNIZE(\n             ORDER BY label MEASURES COUNT(*) AS m PATTERN (A) DEFINE A AS true)
 Unsupported combination of table operators. The only allowed combination is PIVOT/UNPIVOT followed by TABLESAMPLE.
 
-== analyze::match_recognize::match_recognize_pipe_and_frontier_errors_are_explicit :: SELECT m FROM t MATCH_RECOGNIZE(\n             ORDER BY x MEASURES PREV(x) AS m PATTERN (A) DEFINE A AS true)
+== analyze::match_recognize::match_recognize_after_pivot_and_prev_outside_define_are_rejected :: SELECT m FROM t MATCH_RECOGNIZE(\n             ORDER BY x MEASURES PREV(x) AS m PATTERN (A) DEFINE A AS true)
 function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery
 
 == analyze::match_recognize::first_and_last_refuse_the_modifiers_their_match_row_number_ordering_excludes :: SELECT * FROM (SELECT 1 AS k, 2 AS v) MATCH_RECOGNIZE(ORDER BY k MEASURES FIRST(a.v ORDER BY 1) AS f PATTERN (a) DEFINE a AS TRUE)

@@ -289,7 +289,7 @@ impl Analyzer<'_> {
                     )
                     .map(|(scan, scope)| (scan, QueryNames::Scope(scope)));
             }
-            ast::QueryBody::Gql(gql) => self.resolve_graph_table_frontier(&gql.graph_table),
+            ast::QueryBody::Gql(gql) => self.resolve_graph_table(&gql.graph_table),
             ast::QueryBody::GqlGraphPattern(gql) => self.resolve_graph_pattern_exists_subquery(gql),
             ast::QueryBody::GqlLinearOps(gql) => self.resolve_graph_linear_exists_subquery(gql),
         }?;

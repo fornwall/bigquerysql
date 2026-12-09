@@ -1716,7 +1716,7 @@ mod tests {
     }
 
     #[test]
-    fn a_zone_the_host_does_not_know_fails_the_fold_and_never_reaches_the_frontier() {
+    fn a_zone_the_host_does_not_know_fails_the_fold_instead_of_being_unsupported() {
         let bogus = crate::TimeZone::parse("Bogus/Zone").expect("a legal setting");
         let unknown_default = env_resolving(&bogus, &LosAngeles);
         for (value, from, to) in [
@@ -1731,8 +1731,8 @@ mod tests {
             assert!(
                 matches!(folded(value, &from, &to, unknown_default), Folded::Failed),
                 "{from} → {to} under a zone the host has no such name for is an ordinary cast \
-                 failure — SAFE_CAST answers NULL and CAST errors at execution — and not the \
-                 porting frontier",
+                 failure — SAFE_CAST answers NULL and CAST errors at execution — and not an \
+                 unsupported feature",
             );
         }
         assert!(
