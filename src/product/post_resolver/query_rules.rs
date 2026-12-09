@@ -14,8 +14,8 @@
 //! - INTERSECT and EXCEPT DISTINCT check their column types after their first input, UNION
 //!   DISTINCT after its last;
 //! - a called SQL function's body is read at its first call, after the call's arguments, and
-//!   is checked by every rule here but the IS_FIRST count and encryption; creating a function, like
-//!   creating a view, checks none of them;
+//!   is checked by every rule here but the IS_FIRST count and encryption; creating a
+//!   function, like creating a view, checks none of them;
 //! - multi-level rewrite rejections, the IS_FIRST count, the ST_NEAREST_NEIGHBORS arguments and
 //!   aggregate-only spatial and elementwise functions are reported after the whole walk, in
 //!   that order.
@@ -35,7 +35,7 @@ pub(super) fn first_query_violation<'a>(
     folded_script: bool,
     options: &crate::AnalyzeOptions,
 ) -> Result<bool> {
-    // A view or function body defers every rule here to its reads or calls.
+    // A view or function body leaves every rule here to the statements that read or call it.
     if checking.defers_body() {
         return Ok(false);
     }

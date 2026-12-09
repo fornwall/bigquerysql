@@ -353,7 +353,8 @@ pub trait UserDefinedFunction: fmt::Debug + Send + Sync {
         ))
     }
 
-    /// Returns the resolved SQL body when available for analysis of stored-body reads.
+    /// The resolved SQL body, when available, so that the rules checked on a calling query
+    /// also reach the body.
     fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {
         None
     }

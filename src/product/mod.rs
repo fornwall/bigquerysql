@@ -45,8 +45,9 @@ pub fn reservable_keyword_names() -> &'static [&'static str] {
     RESERVABLE_KEYWORDS
 }
 
+/// The pieces between the dots of a resolved name path's identifiers.
 pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
-    name_path.iter().flat_map(|part| part.split('.')).collect()
+    temporary_table::dotted_pieces(name_path.iter().map(String::as_str)).collect()
 }
 
 pub(crate) fn syntax_error_hint(error: &crate::error::Error) -> &'static str {
