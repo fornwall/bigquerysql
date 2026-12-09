@@ -58,11 +58,14 @@ impl Analyzer<'_> {
         let clause_name = clause.name();
         let mut out = Vec::with_capacity(exprs.len());
         for expr in exprs {
-            let resolved = self.in_partition_by(clause, |a| {
-                a.in_context(ExprContext::clause(clause_name), |a| {
-                    a.resolve_expr(expr, scope)
-                })
-            })?;
+            let resolved = self.enclosed(
+                |enclosure| enclosure.partitioning = Some(clause),
+                |a| {
+                    a.in_context(ExprContext::clause(clause_name), |a| {
+                        a.resolve_expr(expr, scope)
+                    })
+                },
+            )?;
             if matches!(resolved.ty(), Type::Float32 | Type::Float64) {
                 return Err(Error::type_mismatch(
                     Some(expr.span()),

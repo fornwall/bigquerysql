@@ -503,7 +503,7 @@ impl Analyzer<'_> {
         let builtin = single
             .and_then(BuiltinFunction::lookup_by_name_or_alias)
             .or_else(|| qualified.as_deref().and_then(BuiltinFunction::lookup));
-        if self.resolving_request_option
+        if self.enclosure.request_option
             && let Some(function) = builtin
             && function.option_constant_expression_support()
                 == crate::function::OptionConstantExpressionSupport::Unavailable

@@ -3,16 +3,13 @@ use super::{
     identifier_vector,
 };
 use crate::analyzer::with::{SubqueryName, references_table_path};
-use crate::analyzer::{Analyzer, WrittenStatement};
+use crate::analyzer::{Analyzer, ParameterlessBody, WrittenStatement};
 use crate::ast;
 use crate::error::{Error, Result};
 use crate::product::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED;
 use crate::product::ddl_option::OptionSite;
 use crate::product::rejection_priority::RejectionPriority;
 use crate::resolved as r;
-
-const A_QUERY_PARAMETER_IN_A_VIEW_BODY: &str =
-    "Query parameters cannot be used inside SQL view bodies";
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_create_view(
@@ -112,19 +109,22 @@ impl Analyzer<'_> {
                 is_value_table,
             },
             column_definition_list,
-        ) = self.while_query_parameters_are_refused(A_QUERY_PARAMETER_IN_A_VIEW_BODY, |a| {
-            a.resolve_query_and_output_columns(
-                query,
-                object_type,
-                match &self_reference {
-                    Some(name) => QueryProducer::RecursiveView(name),
-                    None => QueryProducer::Named("$view"),
-                },
-                &table_name,
-                stmt.columns.as_ref(),
-                ColumnDefinitionList::Wanted,
-            )
-        })?;
+        ) = self.enclosed(
+            |e| e.parameterless_body = Some(ParameterlessBody::View),
+            |a| {
+                a.resolve_query_and_output_columns(
+                    query,
+                    object_type,
+                    match &self_reference {
+                        Some(name) => QueryProducer::RecursiveView(name),
+                        None => QueryProducer::Named("$view"),
+                    },
+                    &table_name,
+                    stmt.columns.as_ref(),
+                    ColumnDefinitionList::Wanted,
+                )
+            },
+        )?;
         base.output_column_list = output_column_list;
         base.query = Some(scan);
         base.sql = self.src[query.span.start..query.span.end].to_string();

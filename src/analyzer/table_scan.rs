@@ -71,7 +71,7 @@ impl Analyzer<'_> {
             }
             self.with_ref_scan(index, range_var, path.span)?
         } else {
-            if let Some(clause) = self.analyzing_partition_by {
+            if let Some(clause) = self.enclosure.partitioning {
                 return Err(Error::invalid_clause_argument(
                     Some(path.span),
                     format!("{} expression cannot contain a table scan", clause.name()),

@@ -55,16 +55,18 @@ impl Analyzer<'_> {
         entry: &ast::OptionsEntry,
         site: OptionSite,
     ) -> Result<r::ResolvedOption> {
-        let enclosing = std::mem::replace(&mut self.resolving_request_option, true);
-        let result = self.resolve_hint_or_option(
-            HintOrOption::EvaluatedOption(site),
-            None,
-            &entry.name,
-            &entry.value,
-            entry.op,
-        );
-        self.resolving_request_option = enclosing;
-        result
+        self.enclosed(
+            |enclosure| enclosure.request_option = true,
+            |analyzer| {
+                analyzer.resolve_hint_or_option(
+                    HintOrOption::EvaluatedOption(site),
+                    None,
+                    &entry.name,
+                    &entry.value,
+                    entry.op,
+                )
+            },
+        )
     }
 
     pub(super) fn resolve_routine_options_list(

@@ -24,10 +24,13 @@ impl Analyzer<'_> {
         reference: Reference<'_>,
         span: Span,
     ) -> Result<r::Expr> {
-        if let Some(reason) = self.query_parameter_refusal_reason
-            && !self.resolving_query_snapshot
+        if let Some(body) = self.enclosure.parameterless_body
+            && !self.enclosure.query_snapshot
         {
-            return Err(Error::parameter_not_allowed(Some(span), reason));
+            return Err(Error::parameter_not_allowed(
+                Some(span),
+                body.query_parameter_error(),
+            ));
         }
         let binding = match reference {
             Reference::Named(name) => r::ParameterBinding::Name(name.to_ascii_lowercase()),
@@ -40,7 +43,7 @@ impl Analyzer<'_> {
             ) => match declared.get(name).cloned() {
                 Some(ty) => ty,
                 None if self.analyze_options.query_parameters().allows_undeclared()
-                    && !self.resolving_query_snapshot =>
+                    && !self.enclosure.query_snapshot =>
                 {
                     return Ok(self.undeclared_untyped_parameter(binding, span));
                 }
@@ -52,7 +55,7 @@ impl Analyzer<'_> {
                 }
             },
             (QueryParameters::UndeclaredPositional, Reference::Positional(_))
-                if !self.resolving_query_snapshot =>
+                if !self.enclosure.query_snapshot =>
             {
                 return Ok(self.undeclared_untyped_parameter(binding, span));
             }

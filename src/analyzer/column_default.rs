@@ -1,5 +1,5 @@
 use super::types::CoercionMode;
-use super::{Analyzer, ExprContext, Scope};
+use super::{Analyzer, ExprContext, ParameterlessBody, Scope};
 use crate::ast;
 use crate::error::{AnalysisKind, Result};
 use crate::resolved as r;
@@ -11,9 +11,6 @@ pub(super) const CLAUSE: &str = "a column default expression";
 pub(super) const A_COLUMN_REFERENCE: &str = "Default value expressions cannot reference columns";
 
 pub(super) const A_SUBQUERY: &str = "A column default expression must not include a subquery";
-
-pub(super) const A_QUERY_PARAMETER: &str =
-    "Query parameters cannot be used inside a column default expression";
 
 pub(super) const AN_ANALYTIC_CALL: &str =
     "Analytic functions cannot be used inside a column default expression";
@@ -39,11 +36,14 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<r::ColumnDefaultValue> {
         let written = expr.unparenthesized().span();
-        let resolved = self.while_resolving_column_default(|analyzer| {
-            analyzer.in_context(ExprContext::clause(CLAUSE), |analyzer| {
-                analyzer.resolve_expr(expr, scope)
-            })
-        })?;
+        let resolved = self.enclosed(
+            |enclosure| enclosure.parameterless_body = Some(ParameterlessBody::ColumnDefault),
+            |analyzer| {
+                analyzer.in_context(ExprContext::clause(CLAUSE), |analyzer| {
+                    analyzer.resolve_expr(expr, scope)
+                })
+            },
+        )?;
         let expression = match column_type {
             Some(ty) => self.coerce_expr_to_type(
                 resolved,
@@ -64,26 +64,5 @@ impl Analyzer<'_> {
             expression,
             sql: self.src[written.start..written.end].to_string(),
         })
-    }
-
-    fn while_resolving_column_default<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<T> {
-        let saved = std::mem::replace(&mut self.in_column_default, true);
-        let out = self.while_query_parameters_are_refused(A_QUERY_PARAMETER, f);
-        self.in_column_default = saved;
-        out
-    }
-
-    pub(super) fn while_query_parameters_are_refused<T>(
-        &mut self,
-        reason: &'static str,
-        f: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<T> {
-        let saved = self.query_parameter_refusal_reason.replace(reason);
-        let out = f(self);
-        self.query_parameter_refusal_reason = saved;
-        out
     }
 }

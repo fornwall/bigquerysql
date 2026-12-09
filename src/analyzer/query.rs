@@ -78,19 +78,18 @@ impl Analyzer<'_> {
         role: QueryRole,
         operators: &[ast::PipeOperator],
     ) -> Result<(r::Scan, QueryNames)> {
-        let outer = std::mem::replace(
-            &mut self.group_rows_parent,
-            role == QueryRole::ExpressionSubquery,
-        );
-        let resolved = if query.with_clause.is_some() {
-            self.resolve_query_body(query, alias, role, operators)
-        } else if operators.is_empty() {
-            self.resolve_query_expr(query, alias)
-        } else {
-            self.resolve_query_after_with(query, alias, operators)
-        };
-        self.group_rows_parent = outer;
-        resolved
+        self.enclosed(
+            |enclosure| enclosure.expression_subquery = role == QueryRole::ExpressionSubquery,
+            |analyzer| {
+                if query.with_clause.is_some() {
+                    analyzer.resolve_query_body(query, alias, role, operators)
+                } else if operators.is_empty() {
+                    analyzer.resolve_query_expr(query, alias)
+                } else {
+                    analyzer.resolve_query_after_with(query, alias, operators)
+                }
+            },
+        )
     }
 
     fn resolve_query_body(

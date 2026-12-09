@@ -100,7 +100,9 @@ impl Analyzer<'_> {
         span: crate::Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        if self.in_column_default {
+        if self.enclosure.parameterless_body
+            == Some(crate::analyzer::ParameterlessBody::ColumnDefault)
+        {
             return Err(Error::invalid_clause(
                 Some(span),
                 crate::analyzer::column_default::A_SUBQUERY,

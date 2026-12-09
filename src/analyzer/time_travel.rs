@@ -31,13 +31,15 @@ impl Analyzer<'_> {
         &mut self,
         clause: &ast::ForVersionClause,
     ) -> Result<r::Expr> {
-        let enclosing = std::mem::replace(&mut self.resolving_query_snapshot, true);
         let function_arguments = std::mem::take(&mut self.function_arguments);
-        let expression = self
-            .in_context(ExprContext::clause("standalone expression"), |analyzer| {
-                analyzer.resolve_expr(&clause.expr, &Scope::empty())
-            });
-        self.resolving_query_snapshot = enclosing;
+        let expression = self.enclosed(
+            |enclosure| enclosure.query_snapshot = true,
+            |analyzer| {
+                analyzer.in_context(ExprContext::clause("standalone expression"), |analyzer| {
+                    analyzer.resolve_expr(&clause.expr, &Scope::empty())
+                })
+            },
+        );
         self.function_arguments = function_arguments;
         expression
     }

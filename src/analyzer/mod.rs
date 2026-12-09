@@ -99,6 +99,41 @@ impl PartitioningClause {
     }
 }
 
+/// The construct the expression or query being resolved sits in, for checks that reach into
+/// its subqueries; [`Analyzer::enclosed`] scopes it.
+#[derive(Clone, Copy, Default)]
+struct Enclosure {
+    /// A CREATE statement's PARTITION BY or CLUSTER BY, which may not scan a table.
+    partitioning: Option<PartitioningClause>,
+    /// A stored body that may not read query parameters.
+    parameterless_body: Option<ParameterlessBody>,
+    /// A FOR SYSTEM_TIME AS OF expression, which may read declared query parameters even inside
+    /// a parameterless body.
+    query_snapshot: bool,
+    /// A request option's value, where a builtin unavailable to options is not found.
+    request_option: bool,
+    /// Whether the innermost query is an expression subquery, the only one whose FROM clause
+    /// may read GROUP ROWS.
+    expression_subquery: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParameterlessBody {
+    ColumnDefault,
+    View,
+}
+
+impl ParameterlessBody {
+    const fn query_parameter_error(self) -> &'static str {
+        match self {
+            ParameterlessBody::ColumnDefault => {
+                "Query parameters cannot be used inside a column default expression"
+            }
+            ParameterlessBody::View => "Query parameters cannot be used inside SQL view bodies",
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum WrittenStatement {
     CreateTable,
@@ -205,13 +240,8 @@ struct Analyzer<'a> {
     correlation: Option<Rc<CorrelationScope>>,
     graph_measure: Option<ddl::property_graph::GraphMeasureContext>,
     graph: graph::GraphQuery,
-    group_rows_parent: bool,
-    analyzing_partition_by: Option<PartitioningClause>,
+    enclosure: Enclosure,
     prefetch: table_prefetch::Prefetch<'a>,
-    in_column_default: bool,
-    query_parameter_refusal_reason: Option<&'static str>,
-    resolving_query_snapshot: bool,
-    resolving_request_option: bool,
     history_timestamps: r::HistoryBoundsEvaluation,
     function_name_refusals: FunctionNameRefusals,
     facts: StatementFacts,
@@ -285,13 +315,8 @@ impl<'a> Analyzer<'a> {
             correlation: None,
             graph_measure: None,
             graph: graph::GraphQuery::default(),
-            group_rows_parent: false,
-            analyzing_partition_by: None,
+            enclosure: Enclosure::default(),
             prefetch: table_prefetch::Prefetch::default(),
-            in_column_default: false,
-            query_parameter_refusal_reason: None,
-            resolving_query_snapshot: false,
-            resolving_request_option: false,
             history_timestamps: r::HistoryBoundsEvaluation::Unmeasured,
             function_name_refusals: FunctionNameRefusals::Immediate,
             facts: StatementFacts::default(),
@@ -601,14 +626,16 @@ impl Analyzer<'_> {
         out
     }
 
-    fn in_partition_by<T>(
+    /// Runs `f` with the enclosure `enter` sets, restoring the current one afterwards.
+    fn enclosed<T>(
         &mut self,
-        clause: PartitioningClause,
+        enter: impl FnOnce(&mut Enclosure),
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let saved = self.analyzing_partition_by.replace(clause);
+        let saved = self.enclosure;
+        enter(&mut self.enclosure);
         let out = f(self);
-        self.analyzing_partition_by = saved;
+        self.enclosure = saved;
         out
     }
 

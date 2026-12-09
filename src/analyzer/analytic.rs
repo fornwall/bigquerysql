@@ -379,7 +379,7 @@ impl<'a> Analyzer<'a> {
         let call_span = super::expr::call_error_span(base, name, *call_span);
         let span = super::expr::call_error_span(base, name, span);
         let args = super::expr::WrittenArguments::of(base, args);
-        if self.in_column_default {
+        if self.enclosure.parameterless_body == Some(super::ParameterlessBody::ColumnDefault) {
             return Err(Error::invalid_clause(
                 Some(span),
                 super::column_default::AN_ANALYTIC_CALL,
