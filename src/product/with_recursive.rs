@@ -12,7 +12,7 @@ pub(crate) const PIPE_WITH_RECURSIVE_IS_NOT_SUPPORTED: &str =
 pub(crate) fn with_recursive_rejected_before_resolution(
     stmt: &ast::Statement,
     src: &str,
-    temporary_tables: crate::service::session::TemporaryTableHolder,
+    temporary_tables: crate::TemporaryTableHolder,
 ) -> Result<()> {
     let written = stmt.span.text(src).as_bytes();
     if !written
@@ -64,18 +64,14 @@ struct Placement<'a> {
 }
 
 impl<'a> Placement<'a> {
-    fn of(
-        stmt: &'a ast::Statement,
-        temporary_tables: crate::service::session::TemporaryTableHolder,
-    ) -> Self {
+    fn of(stmt: &'a ast::Statement, temporary_tables: crate::TemporaryTableHolder) -> Self {
         use ast::StatementKind as K;
         let (nesting, rejects_a_pipe_with_recursive) = match &stmt.kind {
             K::Hinted(hinted) => return Placement::of(&hinted.statement, temporary_tables),
             K::Query(query) => (Nesting::AtTheTopOf(&query.query), true),
             K::CreateTable(create)
                 if create.scope == ast::CreateScope::Temporary
-                    && temporary_tables
-                        == crate::service::session::TemporaryTableHolder::NoneForALoneStatement =>
+                    && temporary_tables == crate::TemporaryTableHolder::NoneForALoneStatement =>
             {
                 (Nesting::Unchecked, false)
             }

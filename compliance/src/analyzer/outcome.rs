@@ -15,8 +15,8 @@ use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_st
 use crate::reference::parameters;
 use bigquerysql as fe;
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Error, ErrorKind, QueryParameters, Type,
-    encoding::literal::to_identifier_literal, service::session::TemporaryTableHolder,
+    AnalyzeOptions, Catalog, Error, ErrorKind, QueryParameters, TemporaryTableHolder, Type,
+    encoding::literal::to_identifier_literal,
 };
 #[cfg(test)]
 use bigquerysql::{

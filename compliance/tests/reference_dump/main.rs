@@ -100,6 +100,6 @@ fn upstream(sql: &str) -> String {
 
 fn upstream_in_a_script(sql: &str) -> String {
     let options = fe::AnalyzeOptions::default()
-        .with_temporary_table_holder(fe::service::session::TemporaryTableHolder::ScriptOrSession);
+        .with_temporary_table_holder(fe::TemporaryTableHolder::ScriptOrSession);
     upstream_against(&catalog(), &options, sql)
 }

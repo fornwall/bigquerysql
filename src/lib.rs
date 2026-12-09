@@ -70,7 +70,8 @@ pub use analyzer::analyses::Analyses;
 pub use catalog::{Catalog, Column, SimpleCatalog, SimpleTable};
 pub use error::{AnalysisKind, Error, ErrorKind, Position, Result, Span};
 pub use options::{
-    AnalyzeOptions, NamedParameters, QueryParameters, TimeZone, TimeZoneOffsets, ZoneOffset,
+    AnalyzeOptions, NamedParameters, QueryParameters, StoredBodies, TemporaryTableHolder, TimeZone,
+    TimeZoneOffsets, ZoneOffset,
 };
 pub use parser::next::{Statements, parse_script_statements, parse_statements};
 pub use parser::{parse, parse_expression, parse_script, parse_type};

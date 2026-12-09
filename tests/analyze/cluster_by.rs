@@ -7,7 +7,7 @@ use super::{
     ACCEPTED, assert_divergences, assert_outcomes, assert_outcomes_with,
     assert_product_restrictions, assert_resolves, catalog, rejected, rejected_with,
 };
-use bigquerysql::{AnalyzeOptions, service::session::TemporaryTableHolder};
+use bigquerysql::{AnalyzeOptions, TemporaryTableHolder};
 
 #[test]
 fn cluster_by_refuses_unclusterable_types() {

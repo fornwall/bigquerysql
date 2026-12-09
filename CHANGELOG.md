@@ -124,6 +124,10 @@ experimental: any release may change its API.
 - `Statements::next_statement()` and `Analyses::next_analysis()` are removed:
   both types are iterators, so call `next()`, which returns the same outcome
   as an `Option<Result<_>>`.
+- `StoredBodies` and `TemporaryTableHolder`, which `AnalyzeOptions`'
+  `with_stored_bodies` and `with_temporary_table_holder` take, move to the
+  crate root from `service` and `service::session`: use
+  `bigquerysql::StoredBodies` and `bigquerysql::TemporaryTableHolder`.
 
 ## 0.2.0 - 2026-12-09
 

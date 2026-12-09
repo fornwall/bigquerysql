@@ -14,7 +14,6 @@
 use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, analyzer, ast};
 
 pub use crate::analyzer::tvf::relation_schema_text;
-pub use crate::options::StoredBodies;
 pub use crate::product::statement_type::{StatementCategory, StatementType};
 pub use crate::script::{RequestShape, defines_procedure, request_shape};
 
@@ -318,10 +317,8 @@ pub mod script {
     }
 }
 
-/// Sessions: whether a request can hold temporary tables, and how paths name the `_SESSION`
-/// dataset.
+/// Sessions: how paths name the `_SESSION` dataset that holds a session's temporary tables.
 pub mod session {
-    pub use crate::options::TemporaryTableHolder;
     pub use crate::product::temporary_table::{
         SessionReading, session_reading, temporary_table_name,
     };

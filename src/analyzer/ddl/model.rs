@@ -2,6 +2,7 @@ use super::{
     CREATE_AS_PRODUCER, ColumnDefinitionList, QueryOutput, QueryProducer, create_modifiers,
     create_statement_options, identifier_vector, written_columns,
 };
+use crate::TemporaryTableHolder;
 use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ascii::NameSet;
 use crate::ast;
@@ -13,7 +14,6 @@ use crate::product::temporary_table::{
     names_its_temporary_table, names_nothing,
 };
 use crate::resolved as r;
-use crate::service::session::TemporaryTableHolder;
 
 const MODEL_OBJECT_TYPE: &str = "MODEL";
 

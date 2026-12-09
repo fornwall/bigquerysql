@@ -61,7 +61,7 @@ use pre_order::{Following, Nodes, nodes_except_options, push_children_except_opt
 #[derive(Clone, Copy)]
 pub(crate) struct ResolverFacts<'a> {
     pub(crate) stored_body_catalog: Option<&'a dyn crate::catalog::Catalog>,
-    pub(crate) stored_bodies: crate::service::StoredBodies,
+    pub(crate) stored_bodies: crate::StoredBodies,
     pub(crate) with_recursive_placed: bool,
     pub(crate) resolves_measure_aggregate: bool,
 }
@@ -267,13 +267,13 @@ enum Checking {
 }
 
 impl Checking {
-    fn of(stmt: &r::Statement, stored_bodies: crate::service::StoredBodies) -> Checking {
+    fn of(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> Checking {
         if TableCreation::of(stmt)
             .is_some_and(|table| has_a_foreign_key_without_primary_key(table.base()))
         {
             return Checking::ForeignKeyWithoutPrimaryKey;
         }
-        let as_created = stored_bodies == crate::service::StoredBodies::AsCreated;
+        let as_created = stored_bodies == crate::StoredBodies::AsCreated;
         match stmt {
             r::Statement::CreateView(_) if as_created => Checking::ViewBodyOnRead,
             r::Statement::CreateFunction(_) | r::Statement::CreateTableFunction(_)

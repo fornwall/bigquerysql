@@ -341,14 +341,13 @@ impl<'a> Analyzer<'a> {
     }
 
     fn defer_body(&mut self) {
-        self.defers_body =
-            self.analyze_options.stored_bodies() == crate::service::StoredBodies::AsCreated;
+        self.defers_body = self.analyze_options.stored_bodies() == crate::StoredBodies::AsCreated;
     }
 
     fn stored_body_history_timestamps(&self) -> r::HistoryBoundsEvaluation {
         match self.analyze_options.stored_bodies() {
-            crate::service::StoredBodies::AsCreated => r::HistoryBoundsEvaluation::Stored,
-            crate::service::StoredBodies::AsRead => r::HistoryBoundsEvaluation::AtStatementTime,
+            crate::StoredBodies::AsCreated => r::HistoryBoundsEvaluation::Stored,
+            crate::StoredBodies::AsRead => r::HistoryBoundsEvaluation::AtStatementTime,
         }
     }
 }

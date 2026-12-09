@@ -4,9 +4,8 @@ use super::{
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, Type,
+    AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, StoredBodies, Type,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
-    service::StoredBodies,
 };
 use std::cell::Cell;
 use std::sync::Arc;
