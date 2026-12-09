@@ -1,12 +1,17 @@
+//! Reading the tab-separated evidence files under `data/`.
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+/// What BigQuery did with a case, as an evidence file records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verified {
     Accepts,
     Rejects(String),
 }
 
+/// A row of a BigQuery evidence file: the case key, the verdict and the reply
+/// it was read from.
 #[derive(Debug)]
 pub struct Row {
     pub key: String,
@@ -14,7 +19,11 @@ pub struct Row {
     pub evidence: String,
 }
 
-pub fn read_rows(path: &Path) -> Vec<Row> {
+/// The rows of a tab-separated evidence file, each exactly three fields with a
+/// unique first field, the case key. Blank lines and `#` comments are skipped,
+/// and a missing file has no rows. Panics on a malformed line or a repeated
+/// key: scripts write these files, so either means a hand edit.
+pub fn read_fields(path: &Path) -> Vec<[String; 3]> {
     let contents = match std::fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
@@ -26,34 +35,37 @@ pub fn read_rows(path: &Path) -> Vec<Row> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let mut fields = line.split('\t');
-        let (Some(key), Some(verdict), Some(evidence)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [key, second, third] = fields[..] else {
             panic!(
-                "malformed line in {} (want <key>\\t<answer>\\t<evidence>):\n  {line}",
+                "malformed line in {} (want exactly three tab-separated fields):\n  {line}",
                 path.display(),
             )
         };
-        assert!(
-            fields.next().is_none(),
-            "malformed line in {} (want exactly <key>\\t<answer>\\t<evidence>):\n  {line}",
-            path.display(),
-        );
         assert!(
             keys.insert(key),
             "duplicate key in {}: {key}",
             path.display(),
         );
-        out.push(Row {
-            key: key.to_owned(),
-            verdict: verdict.to_string(),
-            evidence: evidence.to_string(),
-        });
+        out.push([key.to_owned(), second.to_owned(), third.to_owned()]);
     }
     out
 }
 
+/// The rows of a BigQuery evidence file, as [`read_fields`] reads them.
+pub fn read_rows(path: &Path) -> Vec<Row> {
+    read_fields(path)
+        .into_iter()
+        .map(|[key, verdict, evidence]| Row {
+            key,
+            verdict,
+            evidence,
+        })
+        .collect()
+}
+
+/// The settled verdicts of a BigQuery evidence file by case key. An
+/// `UNCONFIRMED` row records a question asked and not settled, so it has none.
 pub fn verdicts(path: &Path) -> BTreeMap<String, Verified> {
     let mut out = BTreeMap::new();
     for row in read_rows(path) {
@@ -113,8 +125,15 @@ fn a_ledger_rejects_a_duplicate_key_instead_of_silently_taking_the_last_verdict(
 }
 
 #[test]
-#[should_panic(expected = "want exactly <key>\\t<answer>\\t<evidence>")]
-fn a_ledger_rejects_a_fourth_field_instead_of_ignoring_it() {
-    let file = fixture("k\tACCEPTS\tevidence\textra\n");
-    read_rows(file.path());
+fn a_ledger_rejects_a_missing_or_extra_field() {
+    for contents in ["k\tACCEPTS\n", "k\tACCEPTS\tevidence\textra\n"] {
+        let file = fixture(contents);
+        let panic = std::panic::catch_unwind(|| read_fields(file.path()))
+            .expect_err("a malformed line must not be read");
+        let message = panic.downcast_ref::<String>().expect("a formatted panic");
+        assert!(
+            message.contains("want exactly three tab-separated fields"),
+            "{message}"
+        );
+    }
 }

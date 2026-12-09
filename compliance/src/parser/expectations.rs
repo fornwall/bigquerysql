@@ -1,5 +1,6 @@
 use bigquerysql::dialect::ErrorExt as _;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use crate::corpus::format::{split_bigquery_position, unescape_one_line};
 use crate::harness::ledger::{self, Verified};
@@ -337,38 +338,10 @@ pub fn parse_root(case: &Case) -> ParseRoot {
 }
 
 pub fn read_upstream_trees() -> Vec<TreeRow> {
-    let contents = match std::fs::read_to_string(TREE_LEDGER_PATH) {
-        Ok(contents) => contents,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => panic!("cannot read {TREE_LEDGER_PATH}: {e}"),
-    };
-    let mut out: Vec<TreeRow> = Vec::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    for line in contents.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let mut fields = line.split('\t');
-        let (Some(key), Some(tree), Some(root), None) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            panic!(
-                "malformed line in {TREE_LEDGER_PATH} (want exactly \
-                 <key>\\t<tree>\\t<root>):\n  {line}",
-            );
-        };
-        assert!(
-            seen.insert(key.to_string()),
-            "duplicate key in {TREE_LEDGER_PATH}: {key}\n\
-             Re-record with compliance/scripts/ask_googlesql_frontend.py.",
-        );
-        out.push(TreeRow {
-            key: key.to_string(),
-            tree: tree.to_string(),
-            root: root.to_string(),
-        });
-    }
-    out
+    ledger::read_fields(Path::new(TREE_LEDGER_PATH))
+        .into_iter()
+        .map(|[key, tree, root]| TreeRow { key, tree, root })
+        .collect()
 }
 
 pub fn read_request_header() -> Option<String> {
@@ -391,11 +364,11 @@ pub fn upstream_trees() -> BTreeMap<String, String> {
 }
 
 pub fn read_verified_rows() -> Vec<ledger::Row> {
-    ledger::read_rows(std::path::Path::new(VERIFIED_PATH))
+    ledger::read_rows(Path::new(VERIFIED_PATH))
 }
 
 pub fn read_verified() -> BTreeMap<String, Verified> {
-    ledger::verdicts(std::path::Path::new(VERIFIED_PATH))
+    ledger::verdicts(Path::new(VERIFIED_PATH))
 }
 
 const PROBE: &str = "@@@@";
@@ -573,48 +546,11 @@ fn read_committed(path: &str) -> String {
     })
 }
 
-pub fn read_overrides_header() -> String {
-    let contents = read_committed(OVERRIDES_PATH);
-    let head: Vec<&str> = contents
-        .lines()
-        .take_while(|line| line.starts_with('#'))
-        .collect();
-    let mut header = head.join("\n");
-    header.push('\n');
-    header
-}
-
 pub fn read_overrides() -> BTreeMap<String, Override> {
-    let contents = read_committed(OVERRIDES_PATH);
-    let mut out = BTreeMap::new();
-    for line in contents.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let mut fields = line.split('\t');
-        let (Some(key), Some(output), Some(why), None) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            panic!(
-                "malformed line in {OVERRIDES_PATH} (want exactly \
-                 <key>\\t<expected>\\t<why>):\n  {line}",
-            );
-        };
-        assert!(
-            out.insert(
-                key.to_string(),
-                Override {
-                    output: output.to_string(),
-                    why: why.to_string(),
-                },
-            )
-            .is_none(),
-            "duplicate key in {OVERRIDES_PATH}: {key}\n\
-             Regenerate with: {}",
-            crate::UPDATE_COMMAND,
-        );
-    }
-    out
+    ledger::read_fields(Path::new(OVERRIDES_PATH))
+        .into_iter()
+        .map(|[key, output, why]| (key, Override { output, why }))
+        .collect()
 }
 
 pub fn write_verify_sql(run: &crate::parser::Run, path: &str) {
