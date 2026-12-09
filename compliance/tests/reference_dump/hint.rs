@@ -89,13 +89,13 @@ CreateViewStmt
 CreateViewStmt
 +-name_path=v
 +-output_column_list=
-| +-$analytic.y#3 AS y [INT64]
+| +-$analytic.y#4 AS y [INT64]
 +-query=
 | +-ProjectScan
-|   +-column_list=[$analytic.y#3]
+|   +-column_list=[$analytic.y#4]
 |   +-input_scan=
 |     +-AnalyticScan
-|       +-column_list=[t.x#1, t.label#2, $analytic.y#3]
+|       +-column_list=[t.x#1, t.label#2, $analytic.y#4]
 |       +-input_scan=
 |       | +-TableScan(column_list=t.[x#1, label#2], table=t, column_index_list=[0, 1])
 |       +-function_group_list=
@@ -119,7 +119,7 @@ CreateViewStmt
 |           |     +-c := Literal(type=INT64, value=3)
 |           |     +-d := Literal(type=INT64, value=4)
 |           +-analytic_function_list=
-|             +-y#3 :=
+|             +-y#4 :=
 |               +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
 |                 +-ColumnRef(type=INT64, column=t.x#1)
 |                 +-window_frame=
@@ -130,7 +130,7 @@ CreateViewStmt
 |                       +-WindowFrameExpr(boundary_type=CURRENT ROW)
 +-sql=\"SELECT SUM(x) OVER (PARTITION @123 @{a=1, b=2} BY label ORDER @567 @{c=3, d=4} BY x) AS y FROM t\"
 +-column_definition_list=
-  +-ColumnDefinition(name=\"y\", type=INT64, column=v.y#4)
+  +-ColumnDefinition(name=\"y\", type=INT64, column=v.y#5)
 ",
     );
     assert_eq!(

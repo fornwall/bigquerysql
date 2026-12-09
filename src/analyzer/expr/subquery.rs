@@ -14,13 +14,14 @@ use std::sync::Arc;
 
 const EXPR_SUBQUERY_PRODUCER: &str = "$expr_subquery";
 
-/// The uncorrelated expression subqueries that the first pass over an aggregating SELECT list
-/// resolved, for the second pass to reuse.
+/// The expression subqueries that the first pass over a SELECT list resolved, for the second
+/// pass to reuse.
 ///
-/// Resolving them again would make the work exponential in how deeply aggregating SELECTs
-/// nest. A subquery is known by its address: the analyzer neither builds nor copies parse
-/// nodes, so both passes resolve subqueries of the borrowed parse tree, where each keeps one
-/// address.
+/// Resolving them again would make the work exponential in how deeply such SELECTs nest. An
+/// aggregating second pass reuses only uncorrelated subqueries, since correlated ones may read
+/// grouped columns; an analytic one resolves in the first pass's scope and reuses them all. A
+/// subquery is known by its address: the analyzer neither builds nor copies parse nodes, so
+/// both passes resolve subqueries of the borrowed parse tree, where each keeps one address.
 #[derive(Default)]
 pub(in crate::analyzer) struct SelectSubqueries {
     recording: bool,
@@ -32,6 +33,7 @@ struct ResolvedSubquery {
     span: crate::Span,
     scan: r::Scan,
     names: Vec<NamedColumn>,
+    correlated: bool,
 }
 
 impl SelectSubqueries {
@@ -46,7 +48,13 @@ impl SelectSubqueries {
         self.recording = false;
     }
 
-    pub(in crate::analyzer) fn replay<'a>(&mut self, retained: impl Iterator<Item = &'a r::Expr>) {
+    /// Starts reusing the recorded subqueries, except those `retained` first-pass expressions
+    /// still hold and, unless the second pass resolves in the first pass's scope, correlated ones.
+    pub(in crate::analyzer) fn replay<'a>(
+        &mut self,
+        retained: impl Iterator<Item = &'a r::Expr>,
+        same_scope: bool,
+    ) {
         if self.queries.is_empty() {
             return;
         }
@@ -59,11 +67,12 @@ impl SelectSubqueries {
             }
         }
         self.queries.retain(|_, resolved| {
-            !resolved
-                .scan
-                .column_list()
-                .iter()
-                .any(|column| produced.contains(&column.id))
+            (same_scope || !resolved.correlated)
+                && !resolved
+                    .scan
+                    .column_list()
+                    .iter()
+                    .any(|column| produced.contains(&column.id))
         });
         self.replaying = true;
     }
@@ -78,13 +87,14 @@ impl SelectSubqueries {
     }
 
     fn record(&mut self, query: &ast::Query, scan: &r::Scan, names: &[NamedColumn]) {
-        if self.recording && free_columns(scan).is_empty() {
+        if self.recording {
             self.queries.insert(
                 std::ptr::from_ref(query).addr(),
                 ResolvedSubquery {
                     span: query.span,
                     scan: scan.clone(),
                     names: names.to_vec(),
+                    correlated: !free_columns(scan).is_empty(),
                 },
             );
         }

@@ -297,11 +297,13 @@ pub(super) fn group_by_modifier_findings(expr: &ast::Expr, src: &str) -> Option<
     })
 }
 
-fn select_may_aggregate(select: &ast::Select, form: SelectForm) -> bool {
-    if !form.allows_aggregation {
+/// Whether the SELECT list may resolve twice: an aggregating list resolves again after grouping,
+/// and a list with analytic calls resolves again for its analytic scan.
+fn select_may_resolve_twice(select: &ast::Select, form: SelectForm) -> bool {
+    if !form.allows_aggregation && !form.allows_analytic {
         return false;
     }
-    if select.group_by.is_some() {
+    if form.allows_aggregation && select.group_by.is_some() {
         return true;
     }
     if select.qualify.is_none()
@@ -318,16 +320,16 @@ fn select_may_aggregate(select: &ast::Select, form: SelectForm) -> bool {
     {
         return false;
     }
-    select.descendants().any(|node| {
-        if let Node::Expr(ast::Expr::FunctionCall { name, .. }) = node {
+    select.descendants().any(|node| match node {
+        Node::Expr(ast::Expr::FunctionCall { name, .. }) if form.allows_aggregation => {
             let [name] = name.names.as_slice() else {
                 return true;
             };
             BuiltinFunction::lookup_by_name_or_alias(&name.name)
                 .is_none_or(|function| function.kind() == FunctionKind::Aggregate)
-        } else {
-            false
         }
+        Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => form.allows_analytic,
+        _ => false,
     })
 }
 
@@ -818,7 +820,9 @@ impl Analyzer<'_> {
     ) -> Result<Vec<SelectOutput>> {
         let enclosing = std::mem::replace(
             &mut self.select_projects.subqueries,
-            super::expr::subquery::SelectSubqueries::recording(select_may_aggregate(select, form)),
+            super::expr::subquery::SelectSubqueries::recording(select_may_resolve_twice(
+                select, form,
+            )),
         );
         let result = self
             .resolve_select_list_first_pass(select, scope, form)
@@ -993,10 +997,18 @@ impl Analyzer<'_> {
 
         let aggregating = self.aggregates();
         if !aggregating {
-            let force_output_columns = force_output_columns && !self.has_analytic();
+            let resolved_again = self.has_analytic();
+            if resolved_again {
+                self.begin_analytic_select_list_again();
+            }
+            let force_output_columns = force_output_columns && !resolved_again;
             let mut finalized = Vec::with_capacity(items.len());
-            for item in items {
-                self.retain_dot_star_first_pass(&item);
+            for mut item in items {
+                if resolved_again {
+                    self.resolve_analytic_select_item_again(form, &mut item, scope)?;
+                } else {
+                    self.retain_dot_star_first_pass(&item);
+                }
                 let source_span = item.expression_span();
                 let name_is_written = item.name_is_written();
                 let mut output = self.finalize_select_item(
@@ -1030,6 +1042,7 @@ impl Analyzer<'_> {
                         .iter()
                         .map(|computed| &computed.expr),
                 ),
+            false,
         );
         self.reset_analytic();
         let mut resolved = Vec::with_capacity(items.len());
@@ -1066,6 +1079,40 @@ impl Analyzer<'_> {
         self.reject_window_without_surviving_calls(form)?;
         self.aggregate_argument_scope(&items, &resolved);
         Ok(resolved)
+    }
+
+    /// Starts resolving a SELECT list with analytic calls but no aggregation a second time, as
+    /// GoogleSQL does: the analytic calls of the first pass are dropped, and each expression and
+    /// dot-star source resolves again before its output column is made, so the analytic scan
+    /// computes the second pass's calls.
+    fn begin_analytic_select_list_again(&mut self) {
+        self.select_projects.subqueries.replay(
+            self.select_projects
+                .before_aggregation
+                .iter()
+                .chain(&self.select_projects.after_analytic)
+                .map(|computed| &computed.expr),
+            true,
+        );
+        self.reset_analytic();
+    }
+
+    fn resolve_analytic_select_item_again(
+        &mut self,
+        form: SelectForm,
+        item: &mut SelectItem<'_>,
+        scope: &Scope,
+    ) -> Result<()> {
+        let top_level = item.ast();
+        let context = form.select_context(&item.name, top_level, false, false);
+        let again = self.in_context(context, |a| match top_level {
+            Some(ast) => a.resolve_expr(ast, scope).map(Some),
+            None => a.resolve_dot_star_second_pass(item, scope),
+        })?;
+        if let Some(again) = again {
+            item.resolved = again;
+        }
+        Ok(())
     }
 
     fn reject_window_without_surviving_calls(&self, form: SelectForm) -> Result<()> {

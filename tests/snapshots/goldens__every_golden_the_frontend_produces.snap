@@ -411,20 +411,20 @@ QueryStmt
 == analyze::property_graph::distinct_over_a_window_has_no_identity_projection :: GRAPH g LET k=1 RETURN DISTINCT k, ROW_NUMBER() OVER() AS rn
 QueryStmt
   output_columns:
-    k := $graph_table.k#3 [INT64]
-    rn := $graph_table.rn#4 [INT64]
-  GraphTableScan(g) [$graph_table.k#3, $graph_table.rn#4]
-    GraphLinearScan [$graph_table.k#3, $graph_table.rn#4]
-      GraphLinearScan [$graph_table.k#3, $graph_table.rn#4]
+    k := $graph_table.k#4 [INT64]
+    rn := $graph_table.rn#5 [INT64]
+  GraphTableScan(g) [$graph_table.k#4, $graph_table.rn#5]
+    GraphLinearScan [$graph_table.k#4, $graph_table.rn#5]
+      GraphLinearScan [$graph_table.k#4, $graph_table.rn#5]
         ProjectScan [$graph_table.k#1]
           k#1 := Literal(Int64(1)) [INT64]
           SingleRowScan
-        AggregateScan [$graph_table.k#3, $graph_table.rn#4]
-          group_by: k#3 := ColumnRef($graph_table.k#1) [INT64]
-          group_by: rn#4 := ColumnRef($analytic.rn#2) [INT64]
-          AnalyticScan [$graph_table.k#1, $analytic.rn#2]
+        AggregateScan [$graph_table.k#4, $graph_table.rn#5]
+          group_by: k#4 := ColumnRef($graph_table.k#1) [INT64]
+          group_by: rn#5 := ColumnRef($analytic.rn#3) [INT64]
+          AnalyticScan [$graph_table.k#1, $analytic.rn#3]
             group
-              rn#2 := row_number() [INT64]
+              rn#3 := row_number() [INT64]
             GraphRefScan [$graph_table.k#1]
 
 == analyze::property_graph::distinct_after_grouping_keeps_the_graph_producer :: GRAPH g LET k=1 RETURN DISTINCT SUM(k)+1 AS total
@@ -448,25 +448,25 @@ QueryStmt
 == analyze::property_graph::with_distinct_uses_the_same_projection_pipeline :: GRAPH g LET k=1 WITH DISTINCT k, ROW_NUMBER() OVER() AS rn RETURN k, rn
 QueryStmt
   output_columns:
-    k := $graph_table.k#5 [INT64]
-    rn := $graph_table.rn#6 [INT64]
-  GraphTableScan(g) [$graph_table.k#5, $graph_table.rn#6]
-    GraphLinearScan [$graph_table.k#5, $graph_table.rn#6]
-      GraphLinearScan [$graph_table.k#5, $graph_table.rn#6]
+    k := $graph_table.k#6 [INT64]
+    rn := $graph_table.rn#7 [INT64]
+  GraphTableScan(g) [$graph_table.k#6, $graph_table.rn#7]
+    GraphLinearScan [$graph_table.k#6, $graph_table.rn#7]
+      GraphLinearScan [$graph_table.k#6, $graph_table.rn#7]
         ProjectScan [$graph_table.k#1]
           k#1 := Literal(Int64(1)) [INT64]
           SingleRowScan
-        AggregateScan [$distinct.k#3, $distinct.rn#4]
-          group_by: k#3 := ColumnRef($graph_table.k#1) [INT64]
-          group_by: rn#4 := ColumnRef($analytic.rn#2) [INT64]
-          AnalyticScan [$graph_table.k#1, $analytic.rn#2]
+        AggregateScan [$distinct.k#4, $distinct.rn#5]
+          group_by: k#4 := ColumnRef($graph_table.k#1) [INT64]
+          group_by: rn#5 := ColumnRef($analytic.rn#3) [INT64]
+          AnalyticScan [$graph_table.k#1, $analytic.rn#3]
             group
-              rn#2 := row_number() [INT64]
+              rn#3 := row_number() [INT64]
             GraphRefScan [$graph_table.k#1]
-        ProjectScan [$graph_table.k#5, $graph_table.rn#6]
-          k#5 := ColumnRef($distinct.k#3) [INT64]
-          rn#6 := ColumnRef($distinct.rn#4) [INT64]
-          GraphRefScan [$distinct.k#3, $distinct.rn#4]
+        ProjectScan [$graph_table.k#6, $graph_table.rn#7]
+          k#6 := ColumnRef($distinct.k#4) [INT64]
+          rn#7 := ColumnRef($distinct.rn#5) [INT64]
+          GraphRefScan [$distinct.k#4, $distinct.rn#5]
 
 == analyze::property_graph::nested_return_aggregates_are_created_with_the_graph_producer :: GRAPH g LET k = 1 RETURN SUM(k) + COUNT(*) AS total
 QueryStmt
@@ -1148,11 +1148,11 @@ ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:53]
 == analyze::aggregate_and_analytic_modifiers::report_options_do_not_resolve_names :: SELECT SUM(x WITH REPORT(foo=missing)) OVER () FROM UNNEST([1,2]) AS x
 QueryStmt
   output_columns:
-    $col1 := $analytic.$analytic1#2 [INT64]
-  ProjectScan [$analytic.$analytic1#2]
-    AnalyticScan [$array.x#1, $analytic.$analytic1#2]
+    $col1 := $analytic.$analytic1#3 [INT64]
+  ProjectScan [$analytic.$analytic1#3]
+    AnalyticScan [$array.x#1, $analytic.$analytic1#3]
       group
-        $analytic1#2 := sum(ColumnRef($array.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        $analytic1#3 := sum(ColumnRef($array.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
       ArrayScan [$array.x#1]
         element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
 
@@ -18344,34 +18344,34 @@ ERROR: ALTER SCHEMA ALTER CONSTRAINT [NOT] ENFORCED is not supported [at 1:16]
 == analyze::analytic::an_analytic_scan_dumps_its_groups_and_frames :: SELECT SUM(x) OVER (PARTITION BY label ORDER BY x DESC ROWS 1 PRECEDING) FROM t
 QueryStmt
   output_columns:
-    $col1 := $analytic.$analytic1#3 [INT64]
-  ProjectScan [$analytic.$analytic1#3]
-    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#3]
+    $col1 := $analytic.$analytic1#4 [INT64]
+  ProjectScan [$analytic.$analytic1#4]
+    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#4]
       group PARTITION BY t.label#2 ORDER BY t.x#1 DESC
-        $analytic1#3 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN OFFSET PRECEDING Literal(Int64(1)) [INT64] AND CURRENT ROW)
+        $analytic1#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN OFFSET PRECEDING Literal(Int64(1)) [INT64] AND CURRENT ROW)
       TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 == analyze::analytic::an_analytic_scan_dumps_its_groups_and_frames :: SELECT SUM(x) OVER w, COUNT(*) OVER w FROM t WINDOW w AS (PARTITION BY label)
 QueryStmt
   output_columns:
-    $col1 := $analytic.$analytic1#3 [INT64]
-    $col2 := $analytic.$analytic2#4 [INT64]
-  ProjectScan [$analytic.$analytic1#3, $analytic.$analytic2#4]
-    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#3, $analytic.$analytic2#4]
+    $col1 := $analytic.$analytic1#5 [INT64]
+    $col2 := $analytic.$analytic2#6 [INT64]
+  ProjectScan [$analytic.$analytic1#5, $analytic.$analytic2#6]
+    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
       group PARTITION BY t.label#2
-        $analytic1#3 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
-        $analytic2#4 := $count_star() [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        $analytic1#5 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        $analytic2#6 := $count_star() [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
       TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 == analyze::analytic::the_analytic_free_select_items_are_projected_below_the_analytic_scan :: SELECT 1 AS c, ROW_NUMBER() OVER () AS rn FROM t
 QueryStmt
   output_columns:
     c := $query.c#4 [INT64]
-    rn := $analytic.rn#3 [INT64]
-  ProjectScan [$query.c#4, $analytic.rn#3]
-    AnalyticScan [$query.c#4, $analytic.rn#3]
+    rn := $analytic.rn#5 [INT64]
+  ProjectScan [$query.c#4, $analytic.rn#5]
+    AnalyticScan [$query.c#4, $analytic.rn#5]
       group
-        rn#3 := row_number() [INT64]
+        rn#5 := row_number() [INT64]
       ProjectScan [$query.c#4]
         c#4 := Literal(Int64(1)) [INT64]
         TableScan(t) [] column_index_list=[]
@@ -18379,26 +18379,26 @@ QueryStmt
 == analyze::analytic::the_analytic_free_select_items_are_projected_below_the_analytic_scan :: SELECT ROW_NUMBER() OVER () AS rn, 1 AS c FROM t
 QueryStmt
   output_columns:
-    rn := $analytic.rn#3 [INT64]
-    c := $query.c#4 [INT64]
-  ProjectScan [$analytic.rn#3, $query.c#4]
-    AnalyticScan [$query.c#4, $analytic.rn#3]
+    rn := $analytic.rn#4 [INT64]
+    c := $query.c#5 [INT64]
+  ProjectScan [$analytic.rn#4, $query.c#5]
+    AnalyticScan [$query.c#5, $analytic.rn#4]
       group
-        rn#3 := row_number() [INT64]
-      ProjectScan [$query.c#4]
-        c#4 := Literal(Int64(1)) [INT64]
+        rn#4 := row_number() [INT64]
+      ProjectScan [$query.c#5]
+        c#5 := Literal(Int64(1)) [INT64]
         TableScan(t) [] column_index_list=[]
 
 == analyze::analytic::the_analytic_free_select_items_are_projected_below_the_analytic_scan :: SELECT 1 AS c, ROW_NUMBER() OVER () + 1 AS rn FROM t
 QueryStmt
   output_columns:
     c := $query.c#4 [INT64]
-    rn := $query.rn#5 [INT64]
-  ProjectScan [$query.c#4, $query.rn#5]
-    rn#5 := $add(ColumnRef($analytic.$analytic1#3) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-    AnalyticScan [$query.c#4, $analytic.$analytic1#3]
+    rn := $query.rn#6 [INT64]
+  ProjectScan [$query.c#4, $query.rn#6]
+    rn#6 := $add(ColumnRef($analytic.$analytic1#5) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+    AnalyticScan [$query.c#4, $analytic.$analytic1#5]
       group
-        $analytic1#3 := row_number() [INT64]
+        $analytic1#5 := row_number() [INT64]
       ProjectScan [$query.c#4]
         c#4 := Literal(Int64(1)) [INT64]
         TableScan(t) [] column_index_list=[]
@@ -18407,22 +18407,22 @@ QueryStmt
 QueryStmt
   output_columns:
     a := $query.a#5 [INT64]
-    r1 := $query.r1#6 [INT64]
-    b := $query.b#7 [INT64]
-    r2 := $query.r2#8 [INT64]
-    c := $query.c#9 [INT64]
-  ProjectScan [$query.a#5, $query.r1#6, $query.b#7, $query.r2#8, $query.c#9]
-    r1#6 := $add(ColumnRef($analytic.$analytic1#3) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-    r2#8 := $add(ColumnRef($analytic.$analytic2#4) [INT64], Literal(Int64(3)) [INT64]) [INT64]
-    AnalyticScan [t.x#1, $query.a#5, $query.b#7, $query.c#9, $analytic.$analytic1#3, $analytic.$analytic2#4]
+    r1 := $query.r1#7 [INT64]
+    b := $query.b#8 [INT64]
+    r2 := $query.r2#10 [INT64]
+    c := $query.c#11 [INT64]
+  ProjectScan [$query.a#5, $query.r1#7, $query.b#8, $query.r2#10, $query.c#11]
+    r1#7 := $add(ColumnRef($analytic.$analytic1#6) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+    r2#10 := $add(ColumnRef($analytic.$analytic2#9) [INT64], Literal(Int64(3)) [INT64]) [INT64]
+    AnalyticScan [t.x#1, $query.a#5, $query.b#8, $query.c#11, $analytic.$analytic1#6, $analytic.$analytic2#9]
       group
-        $analytic1#3 := row_number() [INT64]
+        $analytic1#6 := row_number() [INT64]
       group ORDER BY t.x#1 ASC
-        $analytic2#4 := rank() [INT64]
-      ProjectScan [t.x#1, $query.a#5, $query.b#7, $query.c#9]
+        $analytic2#9 := rank() [INT64]
+      ProjectScan [t.x#1, $query.a#5, $query.b#8, $query.c#11]
         a#5 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-        b#7 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]
-        c#9 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(4)) [INT64]) [INT64]
+        b#8 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]
+        c#11 := $add(ColumnRef(t.x#1) [INT64], Literal(Int64(4)) [INT64]) [INT64]
         TableScan(t) [t.x#1] column_index_list=[0]
 
 == analyze::analytic::the_analytic_free_select_items_are_projected_below_the_analytic_scan :: SELECT ROW_NUMBER() OVER () + 1 AS rn, x FROM t GROUP BY x HAVING TRUE
@@ -18444,13 +18444,13 @@ QueryStmt
 == analyze::analytic::a_materialized_window_column_is_named_after_its_expression :: SELECT COUNT(*) OVER (PARTITION BY s.a) FROM (SELECT STRUCT(1 AS a) AS s)
 QueryStmt
   output_columns:
-    $col1 := $analytic.$analytic1#2 [INT64]
-  ProjectScan [$analytic.$analytic1#2]
-    AnalyticScan [$subquery1.s#1, $analytic.$analytic1#2]
-      group PARTITION BY $partitionby.a#3
-        $analytic1#2 := $count_star() [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
-      ProjectScan [$subquery1.s#1, $partitionby.a#3]
-        a#3 := GetStructField(ColumnRef($subquery1.s#1) [STRUCT<a INT64>], 0) [INT64]
+    $col1 := $analytic.$analytic1#3 [INT64]
+  ProjectScan [$analytic.$analytic1#3]
+    AnalyticScan [$subquery1.s#1, $analytic.$analytic1#3]
+      group PARTITION BY $partitionby.a#4
+        $analytic1#3 := $count_star() [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+      ProjectScan [$subquery1.s#1, $partitionby.a#4]
+        a#4 := GetStructField(ColumnRef($subquery1.s#1) [STRUCT<a INT64>], 0) [INT64]
         ProjectScan [$subquery1.s#1]
           s#1 := Literal(Struct([Int64(1)])) [STRUCT<a INT64>]
           SingleRowScan
@@ -18524,37 +18524,37 @@ QueryStmt
 == analyze::analytic::is_first_and_is_last_resolve_over_a_constant_int64_and_an_optional_window_order_by :: SELECT IS_FIRST(2) OVER (PARTITION BY label ORDER BY x) FROM t
 QueryStmt
   output_columns:
-    $col1 := $analytic.$analytic1#3 [BOOL]
-  ProjectScan [$analytic.$analytic1#3]
-    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#3]
+    $col1 := $analytic.$analytic1#4 [BOOL]
+  ProjectScan [$analytic.$analytic1#4]
+    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#4]
       group PARTITION BY t.label#2 ORDER BY t.x#1 ASC
-        $analytic1#3 := is_first(Literal(Int64(2)) [INT64]) [BOOL]
+        $analytic1#4 := is_first(Literal(Int64(2)) [INT64]) [BOOL]
       TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 == analyze::analytic::is_first_and_is_last_resolve_over_a_constant_int64_and_an_optional_window_order_by :: SELECT IS_LAST(2) OVER () FROM t
 QueryStmt
   output_columns:
-    $col1 := $analytic.$analytic1#3 [BOOL]
-  ProjectScan [$analytic.$analytic1#3]
-    AnalyticScan [$analytic.$analytic1#3]
+    $col1 := $analytic.$analytic1#4 [BOOL]
+  ProjectScan [$analytic.$analytic1#4]
+    AnalyticScan [$analytic.$analytic1#4]
       group
-        $analytic1#3 := is_last(Literal(Int64(2)) [INT64]) [BOOL]
+        $analytic1#4 := is_last(Literal(Int64(2)) [INT64]) [BOOL]
       TableScan(t) [] column_index_list=[]
 
 == analyze::analytic::a_window_key_naming_an_outer_column_stays_a_correlated_reference :: SELECT (SELECT COUNT(*) OVER (PARTITION BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
 QueryStmt
   output_columns:
-    $col1 := $query.$col1#5 [INT64]
-  ProjectScan [$query.$col1#5]
-    $col1#5 := SubqueryExpr(SCALAR) [INT64]
+    $col1 := $query.$col1#6 [INT64]
+  ProjectScan [$query.$col1#6]
+    $col1#6 := SubqueryExpr(SCALAR) [INT64]
       parameter_list: o.x#1
       subquery:
-        LimitOffsetScan [$analytic.$analytic1#4]
+        LimitOffsetScan [$analytic.$analytic1#5]
           limit: Literal(Int64(1)) [INT64]
-          ProjectScan [$analytic.$analytic1#4]
-            AnalyticScan [$analytic.$analytic1#4]
+          ProjectScan [$analytic.$analytic1#5]
+            AnalyticScan [$analytic.$analytic1#5]
               group PARTITION BY o.x#1 (correlated)
-                $analytic1#4 := $count_star() [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+                $analytic1#5 := $count_star() [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
               TableScan(KeyValue) [] column_index_list=[]
     ProjectScan [o.x#1]
       x#1 := Literal(Int64(1)) [INT64]
@@ -18563,17 +18563,17 @@ QueryStmt
 == analyze::analytic::a_window_key_naming_an_outer_column_stays_a_correlated_reference :: SELECT (SELECT COUNT(*) OVER (ORDER BY o.x) FROM KeyValue LIMIT 1) FROM (SELECT 1 AS x) o
 QueryStmt
   output_columns:
-    $col1 := $query.$col1#5 [INT64]
-  ProjectScan [$query.$col1#5]
-    $col1#5 := SubqueryExpr(SCALAR) [INT64]
+    $col1 := $query.$col1#6 [INT64]
+  ProjectScan [$query.$col1#6]
+    $col1#6 := SubqueryExpr(SCALAR) [INT64]
       parameter_list: o.x#1
       subquery:
-        LimitOffsetScan [$analytic.$analytic1#4]
+        LimitOffsetScan [$analytic.$analytic1#5]
           limit: Literal(Int64(1)) [INT64]
-          ProjectScan [$analytic.$analytic1#4]
-            AnalyticScan [$analytic.$analytic1#4]
+          ProjectScan [$analytic.$analytic1#5]
+            AnalyticScan [$analytic.$analytic1#5]
               group ORDER BY o.x#1 (correlated) ASC
-                $analytic1#4 := $count_star() [INT64] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+                $analytic1#5 := $count_star() [INT64] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
               TableScan(KeyValue) [] column_index_list=[]
     ProjectScan [o.x#1]
       x#1 := Literal(Int64(1)) [INT64]
@@ -21296,10 +21296,10 @@ QueryStmt
   output_columns:
     x := t.x#1 [INT64]
     label := t.label#2 [STRING]
-    running := $analytic.running#3 [INT64]
-  AnalyticScan [t.x#1, t.label#2, $analytic.running#3]
+    running := $analytic.running#4 [INT64]
+  AnalyticScan [t.x#1, t.label#2, $analytic.running#4]
     group ORDER BY t.label#2 ASC
-      running#3 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+      running#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
     TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 == analyze::pipe::pipe_window_appends_analytic_columns_to_the_input_table :: FROM t |> WINDOW SUM(x) OVER () + 1 AS s
@@ -21307,12 +21307,12 @@ QueryStmt
   output_columns:
     x := t.x#1 [INT64]
     label := t.label#2 [STRING]
-    s := $pipe_window.s#4 [INT64]
-  ProjectScan [t.x#1, t.label#2, $pipe_window.s#4]
-    s#4 := $add(ColumnRef($analytic.$analytic1#3) [INT64], Literal(Int64(1)) [INT64]) [INT64]
-    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#3]
+    s := $pipe_window.s#5 [INT64]
+  ProjectScan [t.x#1, t.label#2, $pipe_window.s#5]
+    s#5 := $add(ColumnRef($analytic.$analytic1#4) [INT64], Literal(Int64(1)) [INT64]) [INT64]
+    AnalyticScan [t.x#1, t.label#2, $analytic.$analytic1#4]
       group
-        $analytic1#3 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+        $analytic1#4 := sum(ColumnRef(t.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
       TableScan(t) [t.x#1, t.label#2] column_index_list=[0, 1]
 
 == analyze::pipe::pipe_drop_rename_and_as_rewrite_the_namelist_and_add_no_scan :: FROM t |> DROP label
@@ -22204,17 +22204,17 @@ QueryStmt
 QueryStmt
   output_columns:
     k := $graph_table.k#1 [INT64]
-    rn := $analytic.rn#2 [INT64]
-  GraphTableScan(g) [$graph_table.k#1, $analytic.rn#2]
-    GraphLinearScan [$graph_table.k#1, $analytic.rn#2]
-      GraphLinearScan [$graph_table.k#1, $analytic.rn#2]
+    rn := $analytic.rn#3 [INT64]
+  GraphTableScan(g) [$graph_table.k#1, $analytic.rn#3]
+    GraphLinearScan [$graph_table.k#1, $analytic.rn#3]
+      GraphLinearScan [$graph_table.k#1, $analytic.rn#3]
         ProjectScan [$graph_table.k#1]
           k#1 := Literal(Int64(1)) [INT64]
           SingleRowScan
-        ProjectScan [$graph_table.k#1, $analytic.rn#2]
-          AnalyticScan [$graph_table.k#1, $analytic.rn#2]
+        ProjectScan [$graph_table.k#1, $analytic.rn#3]
+          AnalyticScan [$graph_table.k#1, $analytic.rn#3]
             group
-              rn#2 := row_number() [INT64]
+              rn#3 := row_number() [INT64]
             GraphRefScan [$graph_table.k#1]
 
 == analyze::property_graph::an_optional_match_keeps_the_working_tables_declaration_of_a_redeclared_variable :: GRAPH g LET k = 1 MATCH (n) OPTIONAL MATCH (n) RETURN k, n IS NULL AS absent
@@ -24549,21 +24549,21 @@ QueryStmt
 == analyze::star_and_pseudo_columns::window_fields_are_available_to_qualify :: SELECT STRUCT(SUM(x) OVER () AS s, ROW_NUMBER() OVER (ORDER BY x) AS n).* FROM UNNEST([1,2]) x QUALIFY n=1
 QueryStmt
   output_columns:
-    s := $query.s#7 [INT64]
-    n := $query.n#8 [INT64]
-  ProjectScan [$query.s#7, $query.n#8]
+    s := $query.s#9 [INT64]
+    n := $query.n#10 [INT64]
+  ProjectScan [$query.s#9, $query.n#10]
     FilterScan
-      predicate: $equal(ColumnRef($query.n#8) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
-      ProjectScan [$array.x#1, $analytic.$analytic1#2, $analytic.$analytic2#3, $preproject.$struct#4, $query.s#7, $query.n#8]
-        s#7 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 0) [INT64]
-        n#8 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 1) [INT64]
-        ProjectScan [$array.x#1, $analytic.$analytic1#2, $analytic.$analytic2#3, $preproject.$struct#4]
-          $struct#4 := MakeStruct(ColumnRef($analytic.$analytic1#2) [INT64], ColumnRef($analytic.$analytic2#3) [INT64]) [STRUCT<s INT64, n INT64>]
-          AnalyticScan [$array.x#1, $analytic.$analytic1#2, $analytic.$analytic2#3]
+      predicate: $equal(ColumnRef($query.n#10) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
+      ProjectScan [$array.x#1, $analytic.$analytic1#7, $analytic.$analytic2#8, $preproject.$struct#4, $query.s#9, $query.n#10]
+        s#9 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 0) [INT64]
+        n#10 := GetStructField(ColumnRef($preproject.$struct#4) [STRUCT<s INT64, n INT64>], 1) [INT64]
+        ProjectScan [$array.x#1, $analytic.$analytic1#7, $analytic.$analytic2#8, $preproject.$struct#4]
+          $struct#4 := MakeStruct(ColumnRef($analytic.$analytic1#7) [INT64], ColumnRef($analytic.$analytic2#8) [INT64]) [STRUCT<s INT64, n INT64>]
+          AnalyticScan [$array.x#1, $analytic.$analytic1#7, $analytic.$analytic2#8]
             group
-              $analytic1#2 := sum(ColumnRef($array.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+              $analytic1#7 := sum(ColumnRef($array.x#1) [INT64]) [INT64] OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
             group ORDER BY $array.x#1 ASC
-              $analytic2#3 := row_number() [INT64]
+              $analytic2#8 := row_number() [INT64]
             ArrayScan [$array.x#1]
               element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
 
@@ -24591,14 +24591,14 @@ QueryStmt
 == analyze::star_and_pseudo_columns::window_struct_fields_share_one_source :: SELECT (FIRST_VALUE(STRUCT(x AS a, x+1 AS b)) OVER (ORDER BY x DESC)).* FROM UNNEST([1,2]) x
 QueryStmt
   output_columns:
-    a := $query.a#3 [INT64]
-    b := $query.b#4 [INT64]
-  ProjectScan [$query.a#3, $query.b#4]
-    a#3 := GetStructField(ColumnRef($analytic.$analytic1#2) [STRUCT<a INT64, b INT64>], 0) [INT64]
-    b#4 := GetStructField(ColumnRef($analytic.$analytic1#2) [STRUCT<a INT64, b INT64>], 1) [INT64]
-    AnalyticScan [$array.x#1, $analytic.$analytic1#2]
+    a := $query.a#4 [INT64]
+    b := $query.b#5 [INT64]
+  ProjectScan [$query.a#4, $query.b#5]
+    a#4 := GetStructField(ColumnRef($analytic.$analytic1#3) [STRUCT<a INT64, b INT64>], 0) [INT64]
+    b#5 := GetStructField(ColumnRef($analytic.$analytic1#3) [STRUCT<a INT64, b INT64>], 1) [INT64]
+    AnalyticScan [$array.x#1, $analytic.$analytic1#3]
       group ORDER BY $array.x#1 DESC
-        $analytic1#2 := first_value(MakeStruct(ColumnRef($array.x#1) [INT64], $add(ColumnRef($array.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]) [STRUCT<a INT64, b INT64>]) [STRUCT<a INT64, b INT64>] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+        $analytic1#3 := first_value(MakeStruct(ColumnRef($array.x#1) [INT64], $add(ColumnRef($array.x#1) [INT64], Literal(Int64(1)) [INT64]) [INT64]) [STRUCT<a INT64, b INT64>]) [STRUCT<a INT64, b INT64>] OVER (RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
       ArrayScan [$array.x#1]
         element: x#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
 

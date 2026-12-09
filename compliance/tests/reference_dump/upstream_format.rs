@@ -23,13 +23,13 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         +-function_group_list=
@@ -41,7 +41,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:lag(INT64, optional(0) INT64, optional(0) INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
 ",
@@ -55,19 +55,19 @@ fn analytic_nodes_use_reference_field_layout() {
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[$analytic.$analytic1#3]
+        +-column_list=[$analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(table=KeyValue)
         +-function_group_list=
           +-AnalyticFunctionGroup
             +-analytic_function_list=
-              +-$analytic1#3 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
+              +-$analytic1#4 := AnalyticFunctionCall(GoogleSQL:row_number() -> INT64)
 ",
     );
     assert_eq!(
@@ -75,19 +75,19 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         +-function_group_list=
           +-AnalyticFunctionGroup
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -103,13 +103,13 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -121,7 +121,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -137,13 +137,13 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -159,7 +159,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=INT64, column=KeyValue.Key#1)
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -176,14 +176,14 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
-| +-$analytic.$analytic2#4 AS `$col2` [INT64]
+| +-$analytic.$analytic1#5 AS `$col1` [INT64]
+| +-$analytic.$analytic2#6 AS `$col2` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=$analytic.[$analytic1#3, $analytic2#4]
+    +-column_list=$analytic.[$analytic1#5, $analytic2#6]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3, $analytic.$analytic2#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -193,7 +193,7 @@ QueryStmt
             |   +-partition_by_list=
             |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#5 :=
               | +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
               |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
               |   +-window_frame=
@@ -202,7 +202,7 @@ QueryStmt
               |       | +-WindowFrameExpr(boundary_type=UNBOUNDED PRECEDING)
               |       +-end_expr=
               |         +-WindowFrameExpr(boundary_type=UNBOUNDED FOLLOWING)
-              +-$analytic2#4 :=
+              +-$analytic2#6 :=
                 +-AnalyticFunctionCall(GoogleSQL:$count_star() -> INT64)
                   +-window_frame=
                     +-WindowFrame(frame_unit=ROWS)
@@ -217,14 +217,14 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
-| +-$analytic.$analytic2#4 AS `$col2` [INT64]
+| +-$analytic.$analytic1#5 AS `$col1` [INT64]
+| +-$analytic.$analytic2#6 AS `$col2` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=$analytic.[$analytic1#3, $analytic2#4]
+    +-column_list=$analytic.[$analytic1#5, $analytic2#6]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3, $analytic.$analytic2#4]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#5, $analytic.$analytic2#6]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -234,7 +234,7 @@ QueryStmt
           | |   +-partition_by_list=
           | |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
           | +-analytic_function_list=
-          |   +-$analytic1#3 :=
+          |   +-$analytic1#5 :=
           |     +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
           |       +-ColumnRef(type=INT64, column=KeyValue.Key#1)
           |       +-window_frame=
@@ -251,7 +251,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic2#4 :=
+              +-$analytic2#6 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -300,22 +300,22 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
         +-input_scan=
         | +-ProjectScan
-        |   +-column_list=[KeyValue.Key#1, $partitionby.$partitionbycol1#4, $orderby.$orderbycol1#5]
+        |   +-column_list=[KeyValue.Key#1, $partitionby.$partitionbycol1#5, $orderby.$orderbycol1#6]
         |   +-expr_list=
-        |   | +-$partitionbycol1#4 :=
+        |   | +-$partitionbycol1#5 :=
         |   | | +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
         |   | |   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
         |   | |   +-Literal(type=INT64, value=1)
-        |   | +-$orderbycol1#5 :=
+        |   | +-$orderbycol1#6 :=
         |   |   +-FunctionCall(GoogleSQL:$multiply(INT64, INT64) -> INT64)
         |   |     +-ColumnRef(type=INT64, column=KeyValue.Key#1)
         |   |     +-Literal(type=INT64, value=2)
@@ -326,15 +326,15 @@ QueryStmt
             +-partition_by=
             | +-WindowPartitioning
             |   +-partition_by_list=
-            |     +-ColumnRef(type=INT64, column=$partitionby.$partitionbycol1#4)
+            |     +-ColumnRef(type=INT64, column=$partitionby.$partitionbycol1#5)
             +-order_by=
             | +-WindowOrdering
             |   +-order_by_item_list=
             |     +-OrderByItem
             |       +-column_ref=
-            |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#5)
+            |         +-ColumnRef(type=INT64, column=$orderby.$orderbycol1#6)
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=
@@ -350,13 +350,13 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -368,7 +368,7 @@ QueryStmt
             |       +-column_ref=
             |         +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:first_value(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-null_handling_modifier=IGNORE_NULLS
@@ -385,13 +385,13 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, KeyValue.Value#2, $analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(column_list=KeyValue.[Key#1, Value#2], table=KeyValue, column_index_list=[0, 1])
         +-function_group_list=
@@ -401,7 +401,7 @@ QueryStmt
             |   +-partition_by_list=
             |     +-ColumnRef(type=STRING, column=KeyValue.Value#2)
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:count(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-distinct=TRUE
@@ -418,24 +418,24 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$query.$col1#4 AS `$col1` [INT64]
+| +-$query.$col1#5 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$query.$col1#4]
+    +-column_list=[$query.$col1#5]
     +-expr_list=
-    | +-$col1#4 :=
+    | +-$col1#5 :=
     |   +-FunctionCall(GoogleSQL:$add(INT64, INT64) -> INT64)
-    |     +-ColumnRef(type=INT64, column=$analytic.$analytic1#3)
+    |     +-ColumnRef(type=INT64, column=$analytic.$analytic1#4)
     |     +-Literal(type=INT64, value=1)
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#3]
+        +-column_list=[KeyValue.Key#1, $analytic.$analytic1#4]
         +-input_scan=
         | +-TableScan(column_list=[KeyValue.Key#1], table=KeyValue, column_index_list=[0])
         +-function_group_list=
           +-AnalyticFunctionGroup
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:sum(INT64) -> INT64)
                   +-ColumnRef(type=INT64, column=KeyValue.Key#1)
                   +-window_frame=

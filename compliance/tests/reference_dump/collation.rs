@@ -158,13 +158,13 @@ QueryStmt
         "\
 QueryStmt
 +-output_column_list=
-| +-$analytic.$analytic1#3 AS `$col1` [INT64]
+| +-$analytic.$analytic1#4 AS `$col1` [INT64]
 +-query=
   +-ProjectScan
-    +-column_list=[$analytic.$analytic1#3]
+    +-column_list=[$analytic.$analytic1#4]
     +-input_scan=
       +-AnalyticScan
-        +-column_list=[$subquery1.n#1, $subquery1.s#2{Collation:\"und:ci\"}, $analytic.$analytic1#3]
+        +-column_list=[$subquery1.n#1, $subquery1.s#2{Collation:\"und:ci\"}, $analytic.$analytic1#4]
         +-input_scan=
         | +-ProjectScan
         |   +-column_list=$subquery1.[n#1, s#2]
@@ -186,7 +186,7 @@ QueryStmt
             |   | +-ColumnRef(type=STRING, type_annotation_map={Collation:\"und:ci\"}, column=$subquery1.s#2{Collation:\"und:ci\"})
             |   +-collation_list=[_,und:ci]
             +-analytic_function_list=
-              +-$analytic1#3 :=
+              +-$analytic1#4 :=
                 +-AnalyticFunctionCall(GoogleSQL:$count_star() -> INT64)
                   +-window_frame=
                     +-WindowFrame(frame_unit=ROWS)
