@@ -574,7 +574,7 @@ fn a_rename_column_refusal_names_the_action_beside_it() {
 
 #[test]
 fn an_added_or_renamed_column_name_is_checked_after_other_rules() {
-    use super::ddl_column_refusals::{CHANGE_HISTORY, INVALID_TAIL, RESERVED};
+    use super::column_definitions::{CHANGE_HISTORY, INVALID_TAIL, RESERVED};
     let change = |name: &str| format!("Invalid field name \"{name}\". {CHANGE_HISTORY}");
     let system = |name: &str| format!("Invalid field name \"{name}\". {RESERVED}");
     let over_long = "a".repeat(301);
