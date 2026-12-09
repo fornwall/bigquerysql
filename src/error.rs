@@ -238,8 +238,9 @@ macro_rules! analysis_kinds {
                 &[$((AnalysisKind::$variant, stringify!($constructor))),+];
         }
 
-        // The constructors are `#[cold]`: inlined, each of their hundreds of call sites copied
-        // the message allocation and the enum layout into the surrounding code.
+        // The constructors only forward to `analysis_of`, which stays out of line: inlined,
+        // each of their hundreds of call sites copied the message conversion and the error
+        // layout into the surrounding code.
         impl Error {
             $(
                 #[cold]
@@ -472,6 +473,7 @@ impl Error {
 
     /// An error for valid SQL that a program cannot handle yet, described by `feature`.
     #[cold]
+    #[inline(never)]
     #[must_use]
     pub fn unsupported(feature: impl Into<String>) -> Error {
         Error {
@@ -632,11 +634,13 @@ impl Error {
     }
 
     #[cold]
+    #[inline(never)]
     pub(crate) fn parse(src: &str, span: Span, message: impl Into<String>) -> Error {
         Self::parse_unprefixed(src, span, format!("Syntax error: {}", message.into()))
     }
 
     #[cold]
+    #[inline(never)]
     pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl Into<String>) -> Error {
         Error {
             kind: ErrorKind::Parse,
@@ -648,6 +652,7 @@ impl Error {
     }
 
     #[cold]
+    #[inline(never)]
     pub(crate) fn lex(src: &str, span: Span, message: impl Into<String>) -> Error {
         Error {
             kind: ErrorKind::Lex,
@@ -659,6 +664,7 @@ impl Error {
     }
 
     #[cold]
+    #[inline(never)]
     pub(crate) fn analysis_of(
         kind: AnalysisKind,
         span: Option<Span>,
