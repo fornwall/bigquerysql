@@ -818,13 +818,13 @@ QueryStmt
         for_system_time_expr:
           current_timestamp() [TIMESTAMP]
 
-== analyze::time_travel::a_query_snapshot_no_catalog_evaluates_answers_the_next_rule_in_the_services_order :: SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()
+== analyze::time_travel::a_snapshot_time_of_another_type_is_a_type_error :: SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_DATE()
 ERROR: FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATE [at 1:39]
 
-== analyze::time_travel::a_query_snapshot_no_catalog_evaluates_answers_the_next_rule_in_the_services_order :: SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_DATETIME()
+== analyze::time_travel::a_snapshot_time_of_another_type_is_a_type_error :: SELECT x FROM t FOR SYSTEM_TIME AS OF CURRENT_DATETIME()
 ERROR: FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME [at 1:39]
 
-== analyze::time_travel::a_query_snapshot_no_catalog_evaluates_answers_the_next_rule_in_the_services_order :: SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')
+== analyze::time_travel::a_snapshot_time_of_another_type_is_a_type_error :: SELECT x FROM t FOR SYSTEM_TIME AS OF CONCAT('2026-', '09-15')
 ERROR: FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type STRING [at 1:39]
 
 == analyze::time_travel::snapshot_evaluation_rejects_disallowed_nodes_even_in_an_unselected_branch :: SELECT x FROM t FOR SYSTEM_TIME AS OF ERROR('x')
@@ -2367,10 +2367,10 @@ UndropStatement [0-68] [UNDROP SCHEMA...OPTIONS(a=1)]
       Identifier(a) [64-65] [a]
       IntLiteral(1) [66-67] [1]
 
-== analyze::drop_target_kind::every_target_type_the_service_analyzes_still_resolves :: DROP EXTERNAL TABLE et
+== analyze::drop_target_kind::every_drop_target_type_bigquery_analyzes_resolves :: DROP EXTERNAL TABLE et
 DropStmt EXTERNAL TABLE et
 
-== analyze::drop_target_kind::every_target_type_the_service_analyzes_still_resolves :: DROP PROPERTY GRAPH g
+== analyze::drop_target_kind::every_drop_target_type_bigquery_analyzes_resolves :: DROP PROPERTY GRAPH g
 DropStmt PROPERTY GRAPH g
 
 == analyze::drop_target_kind::a_property_graph_type_is_an_unsupported_drop_target :: DROP PROPERTY GRAPH TYPE g
@@ -2627,16 +2627,16 @@ ALTER ASSIGNMENT is not supported
 == analyze::entity_ddl::a_verb_the_entity_lacks_may_also_be_refused_without_a_position :: ALTER ASSIGNMENT IF EXISTS admin_assign_bare SET OPTIONS(a='b')
 ALTER ASSIGNMENT is not supported
 
-== analyze::entity_ddl::a_positioned_refusal_answers_before_every_unpositioned_one :: ALTER RESERVATION IF EXISTS `p.region-us.r` RENAME TO x
+== analyze::entity_ddl::a_positioned_error_is_reported_before_every_unpositioned_one :: ALTER RESERVATION IF EXISTS `p.region-us.r` RENAME TO x
 ERROR: ALTER RESERVATION only supports SET OPTIONS operation [at 1:45]
 
-== analyze::entity_ddl::a_positioned_refusal_answers_before_every_unpositioned_one :: CREATE BI_CAPACITY admin_bi_bare OPTIONS(size_gb=250)
+== analyze::entity_ddl::a_positioned_error_is_reported_before_every_unpositioned_one :: CREATE BI_CAPACITY admin_bi_bare OPTIONS(size_gb=250)
 ERROR: CREATE BI_CAPACITY is not supported [at 1:1]
 
-== analyze::entity_ddl::the_whole_feature_refusal_outranks_every_other_unpositioned_rule :: CREATE OR REPLACE EXPLORE `p.region-us.e`
+== analyze::entity_ddl::an_unsupported_entity_type_is_reported_before_other_unpositioned_errors :: CREATE OR REPLACE EXPLORE `p.region-us.e`
 EXPLORE DDL is not supported
 
-== analyze::entity_ddl::the_whole_feature_refusal_outranks_every_other_unpositioned_rule :: DROP EXPLORE `p.region-us.e`
+== analyze::entity_ddl::an_unsupported_entity_type_is_reported_before_other_unpositioned_errors :: DROP EXPLORE `p.region-us.e`
 EXPLORE DDL is not supported
 
 == analyze::entity_ddl::a_name_with_no_location_wants_the_shape_the_entity_spells :: CREATE RESERVATION admin_res_bare OPTIONS(slot_capacity=100)
@@ -2660,7 +2660,7 @@ BI_CAPACITY name must be in the format: [<project_id>.]region-<location>.default
 == analyze::entity_ddl::a_name_with_no_location_wants_the_shape_the_entity_spells :: DROP RESERVATION admin_res_bare
 Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>
 
-== analyze::entity_ddl::a_non_constant_option_value_outranks_the_name_shape :: CREATE RESERVATION admin_res_bare OPTIONS(slot_capacity=(SELECT 100))
+== analyze::entity_ddl::a_non_constant_option_value_is_reported_before_the_name_shape :: CREATE RESERVATION admin_res_bare OPTIONS(slot_capacity=(SELECT 100))
 Expected constant expression but found unsupported statement or clause; failed to evaluate 'slot_capacity' in Create Reservation OPTIONS
 
 == analyze::entity_ddl::a_location_that_is_not_a_region_is_refused_in_its_own_sentence :: CREATE RESERVATION `p.us.r` OPTIONS(slot_capacity=100)
@@ -2786,10 +2786,10 @@ ERROR: Expected type STRING; found INT64; failed to set 'ivf_options' in OPTIONS
 == analyze::index_ddl::partition_by_is_refused_at_the_clause_for_a_search_index :: CREATE SEARCH INDEX i ON KeyValue(Value) PARTITION BY Key
 ERROR: PARTITION BY is not supported for CREATE SEARCH INDEX. [at 1:42]
 
-== analyze::index_ddl::the_missing_on_clause_outranks_the_rules_that_follow_it :: DROP SEARCH INDEX i
+== analyze::index_ddl::a_missing_on_clause_is_reported_before_later_errors :: DROP SEARCH INDEX i
 DROP SEARCH INDEX statement must have the ON <table> clause.
 
-== analyze::index_ddl::the_missing_on_clause_outranks_the_rules_that_follow_it :: ALTER SEARCH INDEX i REBUILD
+== analyze::index_ddl::a_missing_on_clause_is_reported_before_later_errors :: ALTER SEARCH INDEX i REBUILD
 ALTER SEARCH INDEX statement must have the ON <table> clause.
 
 == analyze::data_movement::an_exported_query_keeps_its_output_columns_and_its_option_list :: EXPORT DATA OPTIONS(uri='gs://b/x-*.csv', format='CSV') AS SELECT Key, Value FROM KeyValue
@@ -2945,10 +2945,10 @@ Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 == analyze::data_movement::load_data_refuses_the_three_iceberg_table_options_by_name_after_the_from_files_list :: LOAD DATA INTO ds.t OPTIONS(storage_uri='gs://b/x') FROM FILES(format='CSV')
 Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.
 
-== analyze::data_movement::load_data_reads_the_partition_by_and_cluster_by_rules_of_a_schema_creation :: LOAD DATA INTO ds.t (a INT64) PARTITION BY a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+== analyze::data_movement::load_data_checks_partition_by_and_cluster_by_like_create_table :: LOAD DATA INTO ds.t (a INT64) PARTITION BY a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
 PARTITION BY expression must be _PARTITIONDATE, DATE(_PARTITIONTIME), DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
 
-== analyze::data_movement::load_data_reads_the_partition_by_and_cluster_by_rules_of_a_schema_creation :: LOAD DATA INTO ds.t (a DATE, b DATE) PARTITION BY a, b FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+== analyze::data_movement::load_data_checks_partition_by_and_cluster_by_like_create_table :: LOAD DATA INTO ds.t (a DATE, b DATE) PARTITION BY a, b FROM FILES(uris=['gs://b/x.csv'], format='CSV')
 Only a single PARTITION BY expression is supported but found 2
 
 == analyze::data_movement::load_data_repeats_a_clustering_column_in_the_query_spelling_and_ahead_of_the_field_count :: LOAD DATA INTO ds.t (a INT64) CLUSTER BY a, a, a, a, a FROM FILES(uris=['gs://b/x.csv'], format='CSV')
@@ -3113,7 +3113,7 @@ ERROR: Syntax error: Expected keyword NOT but got keyword EXISTS [at 1:18]
 == parse::schema::an_external_schema_demands_its_options_clause :: CREATE EXTERNAL SCHEMA es
 ERROR: Syntax error: Expected keyword OPTIONS but got end of statement [at 1:26]
 
-== parse::errors::a_left_spine_dumps_the_same_tree_it_always_did :: select 1+2+3
+== parse::errors::left_nested_operator_and_access_chains_dump_as_nested_trees :: select 1+2+3
 QueryStatement [0-12] [select 1+2+3]
   Query [0-12] [select 1+2+3]
     Select [0-12] [select 1+2+3]
@@ -3125,7 +3125,7 @@ QueryStatement [0-12] [select 1+2+3]
               IntLiteral(2) [9-10] [2]
             IntLiteral(3) [11-12] [3]
 
-== parse::errors::a_left_spine_dumps_the_same_tree_it_always_did :: select (1+2)+3+4
+== parse::errors::left_nested_operator_and_access_chains_dump_as_nested_trees :: select (1+2)+3+4
 QueryStatement [0-16] [select (1+2)+3+4]
   Query [0-16] [select (1+2)+3+4]
     Select [0-16] [select (1+2)+3+4]
@@ -3139,7 +3139,7 @@ QueryStatement [0-16] [select (1+2)+3+4]
               IntLiteral(3) [13-14] [3]
             IntLiteral(4) [15-16] [4]
 
-== parse::errors::a_left_spine_dumps_the_same_tree_it_always_did :: select 1<<2<<3
+== parse::errors::left_nested_operator_and_access_chains_dump_as_nested_trees :: select 1<<2<<3
 QueryStatement [0-14] [select 1<<2<<3]
   Query [0-14] [select 1<<2<<3]
     Select [0-14] [select 1<<2<<3]
@@ -3153,7 +3153,7 @@ QueryStatement [0-14] [select 1<<2<<3]
             Location [11-13] [<<]
             IntLiteral(3) [13-14] [3]
 
-== parse::errors::a_left_spine_dumps_the_same_tree_it_always_did :: select (x)[0].f[1]
+== parse::errors::left_nested_operator_and_access_chains_dump_as_nested_trees :: select (x)[0].f[1]
 QueryStatement [0-18] [select (x)[0].f[1]]
   Query [0-18] [select (x)[0].f[1]]
     Select [0-18] [select (x)[0].f[1]]
@@ -3170,7 +3170,7 @@ QueryStatement [0-18] [select (x)[0].f[1]]
             Location [15-16] [[]
             IntLiteral(1) [16-17] [1]
 
-== parse::errors::a_left_spine_dumps_the_same_tree_it_always_did :: update t set a.(b.c)[0].d = 1 where true
+== parse::errors::left_nested_operator_and_access_chains_dump_as_nested_trees :: update t set a.(b.c)[0].d = 1 where true
 UpdateStatement [0-40] [update t set...where true]
   PathExpression [7-8] [t]
     Identifier(t) [7-8] [t]
@@ -3191,7 +3191,7 @@ UpdateStatement [0-40] [update t set...where true]
         IntLiteral(1) [28-29] [1]
   BooleanLiteral(true) [36-40] [true]
 
-== parse::errors::a_left_spine_dumps_the_same_tree_it_always_did :: select 1 from a, b join c on true, d
+== parse::errors::left_nested_operator_and_access_chains_dump_as_nested_trees :: select 1 from a, b join c on true, d
 QueryStatement [0-36] [select 1 from...on true, d]
   Query [0-36] [select 1 from...on true, d]
     Select [0-36] [select 1 from...on true, d]
@@ -4107,7 +4107,7 @@ QueryStatement [0-30] [select func(name=>INPUT TABLE)]
               Identifier(name) [12-16] [name]
               InputTableArgument [18-29] [INPUT TABLE]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT foo(MODEL a.b)
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT foo(MODEL a.b)
 QueryStatement [0-21] [SELECT foo(MODEL a.b)]
   Query [0-21] [SELECT foo(MODEL a.b)]
     Select [0-21] [SELECT foo(MODEL a.b)]
@@ -4121,7 +4121,7 @@ QueryStatement [0-21] [SELECT foo(MODEL a.b)]
                 Identifier(a) [17-18] [a]
                 Identifier(b) [19-20] [b]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT f(MODEL m, SEQUENCE s)
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT f(MODEL m, SEQUENCE s)
 QueryStatement [0-29] [SELECT f(MODEL m, SEQUENCE s)]
   Query [0-29] [SELECT f(MODEL m, SEQUENCE s)]
     Select [0-29] [SELECT f(MODEL m, SEQUENCE s)]
@@ -12665,58 +12665,58 @@ ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
 == parse::drop::drop_aggregate_function_is_answered_at_the_reduce_and_beats_the_three_below_it :: drop aggregate function f RESTRICT extra
 ERROR: DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION [at 1:6]
 
-== parse::drop::an_undrop_tail_past_the_grammar_is_a_syntax_error_the_service_agrees_on :: UNDROP SCHEMA s EXTRA
+== parse::drop::trailing_input_after_undrop_schema_is_a_syntax_error :: UNDROP SCHEMA s EXTRA
 ERROR: Syntax error: Expected end of input but got identifier "EXTRA" [at 1:17]
 
-== parse::drop::an_undrop_tail_past_the_grammar_is_a_syntax_error_the_service_agrees_on :: UNDROP SCHEMA a-b
+== parse::drop::trailing_input_after_undrop_schema_is_a_syntax_error :: UNDROP SCHEMA a-b
 ERROR: Syntax error: Expected end of input but got "-" [at 1:16]
 
-== parse::drop::an_undrop_tail_past_the_grammar_is_a_syntax_error_the_service_agrees_on :: UNDROP SCHEMA s OPTIONS(a=1) FOR SYSTEM_TIME AS OF x
+== parse::drop::trailing_input_after_undrop_schema_is_a_syntax_error :: UNDROP SCHEMA s OPTIONS(a=1) FOR SYSTEM_TIME AS OF x
 ERROR: Syntax error: Expected end of input but got keyword FOR [at 1:30]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP
 ERROR: Syntax error: Unexpected end of statement [at 1:7]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP TABLE t
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP TABLE t
 ERROR: Syntax error: Unexpected keyword TABLE [at 1:8]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP FOOBAR x
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP FOOBAR x
 ERROR: Syntax error: Unexpected identifier "FOOBAR" [at 1:8]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP DATA_POLICY p
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP DATA_POLICY p
 ERROR: Syntax error: Unexpected keyword DATA_POLICY [at 1:8]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP `x` y
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP `x` y
 ERROR: Syntax error: Unexpected identifier `x` [at 1:8]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP 1
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP 1
 ERROR: Syntax error: Unexpected integer literal "1" [at 1:8]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP SCHEMA
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP SCHEMA
 ERROR: Syntax error: Unexpected end of statement [at 1:14]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP VIEW
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP VIEW
 ERROR: Syntax error: Unexpected end of statement [at 1:12]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP MATERIALIZED
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP MATERIALIZED
 ERROR: Syntax error: Expected keyword VIEW but got end of statement [at 1:20]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP MATERIALIZED x
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP MATERIALIZED x
 ERROR: Syntax error: Expected keyword VIEW but got identifier "x" [at 1:21]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP EXTERNAL
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP EXTERNAL
 ERROR: Syntax error: Expected keyword SCHEMA or keyword TABLE but got end of statement [at 1:16]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP EXTERNAL x
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP EXTERNAL x
 ERROR: Syntax error: Expected keyword SCHEMA or keyword TABLE but got identifier "x" [at 1:17]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP PROPERTY
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP PROPERTY
 ERROR: Syntax error: Expected keyword GRAPH but got end of statement [at 1:16]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP PROPERTY x
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP PROPERTY x
 ERROR: Syntax error: Expected keyword GRAPH but got identifier "x" [at 1:17]
 
-== parse::drop::an_undrop_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: UNDROP SCHEMA s OPTIONS
+== parse::drop::an_undrop_bigquery_rejects_is_a_syntax_error_not_unsupported :: UNDROP SCHEMA s OPTIONS
 ERROR: Syntax error: Expected "(" but got end of statement [at 1:24]
 
 == parse::drop::every_undrop_object_kind_but_schema_raises_the_gate_upstream_ships :: UNDROP VIEW v
@@ -13568,22 +13568,22 @@ ERROR: Syntax error: Expected "(" but got keyword GROUP [at 1:23]
 == parse::expr_call::within_group_is_a_syntax_error_and_only_within_paren_is_unported :: SELECT COUNT() WITHIN
 ERROR: Syntax error: Expected "(" but got end of statement [at 1:22]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT ML.PREDICT(MODEL m, TABLE t)
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT ML.PREDICT(MODEL m, TABLE t)
 ERROR: Syntax error: Expected ")" but got identifier "t" [at 1:34]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT ML.PREDICT(MODEL m,)
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT ML.PREDICT(MODEL m,)
 ERROR: Syntax error: Unexpected ")" [at 1:27]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT f(MODEL m AS x)
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT f(MODEL m AS x)
 ERROR: Syntax error: Expected ")" but got keyword AS [at 1:18]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT f(MODEL m
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT f(MODEL m
 ERROR: Syntax error: Expected ")" but got end of statement [at 1:17]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT f(MODEL m) FROM t WHERE
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT f(MODEL m) FROM t WHERE
 ERROR: Syntax error: Unexpected end of statement [at 1:31]
 
-== parse::expr_call::a_model_argument_parses_as_its_own_node_exactly_where_the_service_parses_one :: SELECT f(MODEL m) FROM t GROUP
+== parse::expr_call::a_model_argument_parses_as_its_own_node_where_bigquery_accepts_one :: SELECT f(MODEL m) FROM t GROUP
 ERROR: Syntax error: Expected @ for hint or keyword BY but got end of statement [at 1:31]
 
 == parse::expr_constructor::array_constructor_boundaries :: select ARRAY<int32>(1, 2, 3)
@@ -15683,10 +15683,10 @@ ERROR: Syntax error: The number of join conditions is 2 but the number of joins 
 == parse::join::a_surplus_condition_is_reported_at_the_clause_that_has_no_join :: select 1 from a join b on c1 join c on c2 on c3 on c4 join d on c5 on c6
 ERROR: Syntax error: The number of join conditions is 3 but the number of joins that require a join condition is only 1. Unexpected keyword ON [at 1:43]
 
-== parse::join::a_saved_surplus_condition_outranks_every_later_one :: select 1 from a NATURAL JOIN b ON c1 JOIN c JOIN d ON c2 ON c3
+== parse::join::the_first_surplus_join_condition_is_reported :: select 1 from a NATURAL JOIN b ON c1 JOIN c JOIN d ON c2 ON c3
 ERROR: Syntax error: The number of join conditions is 1 but the number of joins that require a join condition is only 0. Unexpected keyword ON [at 1:32]
 
-== parse::join::a_saved_surplus_condition_outranks_every_later_one :: select 1 from a cross join b on c1 cross join c on c2 join d join e on c3 on c4
+== parse::join::the_first_surplus_join_condition_is_reported :: select 1 from a cross join b on c1 cross join c on c2 join d join e on c3 on c4
 ERROR: Syntax error: The number of join conditions is 1 but the number of joins that require a join condition is only 0. Unexpected keyword ON [at 1:30]
 
 == parse::join::a_missing_condition_is_reported_at_the_first_unmatched_join :: select 1 from a FULL JOIN b JOIN c JOIN d ON c1 ON c2
@@ -15857,109 +15857,109 @@ ERROR: Syntax error: Expected end of input but got "**" [at 1:10]
 == parse::lexical::double_star_is_one_token_and_the_longest_match_wins :: select a***:1
 ERROR: Syntax error: Expected end of input but got "**" [at 1:9]
 
-== parse::load::overwrite_partitions_belongs_after_the_target_and_the_service_agrees :: LOAD DATA OVERWRITE PARTITIONS(_PARTITIONTIME = TIMESTAMP '2026-01-01') sq_scratch.load_probe FROM FILES(uris=['gs://b/x.csv'], format='CSV')
+== parse::load::overwrite_partitions_before_the_target_is_a_syntax_error :: LOAD DATA OVERWRITE PARTITIONS(_PARTITIONTIME = TIMESTAMP '2026-01-01') sq_scratch.load_probe FROM FILES(uris=['gs://b/x.csv'], format='CSV')
 ERROR: Syntax error: Unexpected "=" [at 1:47]
 
-== parse::load::overwrite_partitions_belongs_after_the_target_and_the_service_agrees :: LOAD DATA OVERWRITE PARTITIONS(x = 1) t FROM FILES(uris=['u'])
+== parse::load::overwrite_partitions_before_the_target_is_a_syntax_error :: LOAD DATA OVERWRITE PARTITIONS(x = 1) t FROM FILES(uris=['u'])
 ERROR: Syntax error: Unexpected "=" [at 1:34]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD
 ERROR: Syntax error: Expected keyword DATA but got end of statement [at 1:5]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD zz
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD zz
 ERROR: Syntax error: Expected keyword DATA but got identifier "zz" [at 1:6]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD FOO
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD FOO
 ERROR: Syntax error: Expected keyword DATA but got identifier "FOO" [at 1:6]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA
 ERROR: Syntax error: Expected keyword INTO or keyword OVERWRITE but got end of statement [at 1:10]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA FOO t
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA FOO t
 ERROR: Syntax error: Expected keyword INTO or keyword OVERWRITE but got identifier "FOO" [at 1:11]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO
 ERROR: Syntax error: Unexpected end of statement [at 1:15]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO 1
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO 1
 ERROR: Syntax error: Unexpected integer literal "1" [at 1:16]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO TEMP
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO TEMP
 ERROR: Syntax error: Unexpected end of statement [at 1:20]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO TEMP x
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO TEMP x
 ERROR: Syntax error: Unexpected identifier "x" [at 1:21]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO TEMP TABLE
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO TEMP TABLE
 ERROR: Syntax error: Unexpected end of statement [at 1:26]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t
 ERROR: Syntax error: Unexpected end of statement [at 1:17]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t BOGUS
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t BOGUS
 ERROR: Syntax error: Unexpected identifier "BOGUS" [at 1:18]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t (
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t (
 ERROR: Syntax error: Unexpected end of statement [at 1:19]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t () FROM FILES(uris=['u'])
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t () FROM FILES(uris=['u'])
 ERROR: A table must define at least one column. [at 1:19]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t OVERWRITE
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t OVERWRITE
 ERROR: Syntax error: Expected keyword PARTITIONS but got end of statement [at 1:27]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t PARTITIONS
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t PARTITIONS
 ERROR: Syntax error: Expected "(" but got end of statement [at 1:28]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t PARTITIONS (
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t PARTITIONS (
 ERROR: Syntax error: Unexpected end of statement [at 1:30]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t PARTITIONS(x = 1) PARTITIONS(y = 2) FROM FILES(uris=['u'])
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t PARTITIONS(x = 1) PARTITIONS(y = 2) FROM FILES(uris=['u'])
 ERROR: Syntax error: Unexpected keyword PARTITIONS [at 1:36]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t COLLATE
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t COLLATE
 ERROR: Syntax error: Expected "@" or "@@" or string literal but got end of statement [at 1:25]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t PARTITION
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t PARTITION
 ERROR: Syntax error: Expected keyword BY but got end of statement [at 1:27]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t CLUSTER
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t CLUSTER
 ERROR: Syntax error: Expected keyword BY but got end of statement [at 1:25]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t OPTIONS
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t OPTIONS
 ERROR: Syntax error: Expected "(" but got end of statement [at 1:25]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM
 ERROR: Syntax error: Expected keyword FILES but got end of statement [at 1:22]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES
 ERROR: Syntax error: Expected "(" but got end of statement [at 1:28]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES(uris=['u']) EXTRA
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES(uris=['u']) EXTRA
 ERROR: Syntax error: Expected end of input but got identifier "EXTRA" [at 1:41]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH
 ERROR: Syntax error: Expected keyword CONNECTION or keyword PARTITION but got end of statement [at 1:45]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH x
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH x
 ERROR: Syntax error: Expected keyword CONNECTION or keyword PARTITION but got identifier "x" [at 1:46]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH PARTITION
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH PARTITION
 ERROR: Syntax error: Expected keyword COLUMNS but got end of statement [at 1:55]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION
 ERROR: Syntax error: Unexpected end of statement [at 1:56]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION c EXTRA
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION c EXTRA
 ERROR: Syntax error: Expected end of input but got identifier "EXTRA" [at 1:59]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION c WITH PARTITION COLUMNS
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA INTO t FROM FILES(uris=['u']) WITH CONNECTION c WITH PARTITION COLUMNS
 ERROR: Syntax error: Expected end of input but got keyword WITH [at 1:59]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA OVERWRITE
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA OVERWRITE
 ERROR: Syntax error: Unexpected end of statement [at 1:20]
 
-== parse::load::a_load_the_service_rejects_is_a_syntax_error_and_not_the_frontier :: LOAD DATA OVERWRITE t OVERWRITE
+== parse::load::a_load_bigquery_rejects_is_a_syntax_error_not_unsupported :: LOAD DATA OVERWRITE t OVERWRITE
 ERROR: Syntax error: Expected keyword PARTITIONS but got end of statement [at 1:32]
 
 == parse::merge::merge_error_wording_and_position_match_upstream :: MERGE\nUSING S\nON C1 = S1\nWHEN MATCHED THEN\nDELETE
@@ -16673,10 +16673,10 @@ ERROR: Syntax error: Unexpected keyword TABLE [at 1:34]
 == parse::pipe::a_pipe_set_operands_paren_stands_on_the_metadata_or_on_a_comma :: FROM t |> UNION ALL (SELECT 1), ((TABLE pivot(1)))
 ERROR: Syntax error: Unexpected keyword TABLE [at 1:35]
 
-== parse::pipe::an_align_pipe_head_gets_the_join_expectation_the_service_answers_with :: select 1 |> align
+== parse::pipe::align_after_a_pipe_expects_join :: select 1 |> align
 ERROR: Syntax error: Expected keyword JOIN but got keyword ALIGN [at 1:13]
 
-== parse::pipe::an_align_pipe_head_gets_the_join_expectation_the_service_answers_with :: select 1 |> align (x)
+== parse::pipe::align_after_a_pipe_expects_join :: select 1 |> align (x)
 ERROR: Syntax error: Expected keyword JOIN but got keyword ALIGN [at 1:13]
 
 == parse::grant::an_unknown_row_access_policy_action_is_unexpected :: alter row access policy p1 on t1 set options (a = 2);
@@ -16724,91 +16724,91 @@ ERROR: Syntax error: Unexpected "@" [at 1:32]
 == parse::grant::a_generic_entity_alter_is_not_mistaken_for_a_policy_statement :: alter p1 on t1 filter using(true)
 ERROR: p1 is not a supported object type [at 1:7]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES ()
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES ()
 ERROR: Syntax error: Unexpected ")" [at 1:38]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES ()
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES ()
 ERROR: Syntax error: Unexpected ")" [at 1:54]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t x)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t x)
 ERROR: Syntax error: Expected ")" or "," but got identifier "x" [at 1:40]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t,,)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t,,)
 ERROR: Syntax error: Unexpected "," [at 1:40]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t KEY)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t KEY)
 ERROR: Syntax error: Expected "(" but got ")" [at 1:43]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a,))
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a,))
 ERROR: Syntax error: Unexpected ")" [at 1:47]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t LABEL)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t LABEL)
 ERROR: Syntax error: Unexpected ")" [at 1:45]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES)
 ERROR: Syntax error: Expected "(" or keyword ALL or keyword ARE but got ")" [at 1:50]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ALL)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ALL)
 ERROR: Syntax error: Expected keyword COLUMNS but got ")" [at 1:54]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ARE COLUMNS)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ARE COLUMNS)
 ERROR: Syntax error: Expected keyword ALL but got keyword COLUMNS [at 1:55]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a b))
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a b))
 ERROR: Syntax error: Expected ")" but got identifier "b" [at 1:54]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ALL COLUMNS EXCEPT a)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES ALL COLUMNS EXCEPT a)
 ERROR: EXCEPT must be followed by ALL, DISTINCT, or "(" [at 1:63]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE (a) REFERENCES t)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE (a) REFERENCES t)
 ERROR: Syntax error: Expected keyword KEY but got "(" [at 1:63]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE KEY (a) REFERENCES)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE KEY (a) REFERENCES)
 ERROR: Syntax error: Unexpected ")" [at 1:81]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE e JOIN KEY (a) REFERENCES u)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE e JOIN KEY (a) REFERENCES u)
 ERROR: Syntax error: Expected keyword AS but got identifier "e" [at 1:45]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e KEY (a) REFERENCES u)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e KEY (a) REFERENCES u)
 ERROR: Syntax error: Expected keyword JOIN but got keyword KEY [at 1:50]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a))
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a))
 ERROR: Syntax error: Expected keyword REFERENCES but got ")" [at 1:62]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC x)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC x)
 ERROR: Syntax error: Expected keyword LABEL or keyword PROPERTIES but got identifier "x" [at 1:48]
 
-== parse::property_graph::each_clauses_own_truncation_names_what_the_service_names :: CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL c)
+== parse::property_graph::an_empty_or_unfinished_clause_reports_what_it_expects :: CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL c)
 ERROR: Syntax error: Expected "(" but got identifier "c" [at 1:54]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a) LABEL l)
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a) LABEL l)
 ERROR: Syntax error: Expected ")" or "," but got keyword LABEL [at 1:55]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l KEY (a))
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l KEY (a))
 ERROR: Syntax error: Expected ")" or "," but got keyword KEY [at 1:48]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a) AS x)
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a) AS x)
 ERROR: Syntax error: Expected ")" or "," but got keyword AS [at 1:48]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t OPTIONS(a=1) KEY (b))
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t OPTIONS(a=1) KEY (b))
 ERROR: Syntax error: Expected ")" or "," but got keyword KEY [at 1:53]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t DESTINATION KEY (a) REFERENCES u SOURCE KEY (b) REFERENCES v)
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t DESTINATION KEY (a) REFERENCES u SOURCE KEY (b) REFERENCES v)
 ERROR: Syntax error: Expected ")" or "," but got keyword SOURCE [at 1:73]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL l)
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL l)
 ERROR: Syntax error: Expected ")" or "," but got identifier "l" [at 1:54]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l OPTIONS(a=1))
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l OPTIONS(a=1))
 ERROR: Syntax error: Expected ")" or "," but got keyword OPTIONS [at 1:48]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t NO PROPERTIES EXCEPT (a))
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t NO PROPERTIES EXCEPT (a))
 ERROR: Syntax error: Expected ")" or "," but got keyword EXCEPT [at 1:54]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u FORWARDS BACKWARDS)
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u FORWARDS BACKWARDS)
 ERROR: Syntax error: Expected ")" or "," but got keyword BACKWARDS [at 1:85]
 
-== parse::property_graph::a_clause_out_of_grammar_order_fails_at_the_list_the_way_the_service_fails :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e) OPTIONS(a=1) EDGE TABLES (f)
+== parse::property_graph::an_element_table_clause_out_of_grammar_order_is_a_syntax_error_at_that_clause :: CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e) OPTIONS(a=1) EDGE TABLES (f)
 ERROR: Syntax error: Expected end of input but got keyword EDGE [at 1:70]
 
 == parse::property_graph::a_static_clause_after_a_dynamic_one_or_a_duplicate_dynamic_is_refused :: CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) NO PROPERTIES)
@@ -18752,7 +18752,7 @@ CreateTableAsSelectStmt
         x#2 := error(Literal(String("x")) [STRING]) [INT64]
         SingleRowScan
 
-== analyze::column_definitions::the_max_keyword_rule_and_the_array_not_null_rule_share_one_reverse_pass :: CREATE TABLE sq_scratch.r8 (s STRING(MAX), n NUMERIC(0))
+== analyze::column_definitions::a_later_columns_error_is_reported_before_an_earlier_max_parameter :: CREATE TABLE sq_scratch.r8 (s STRING(MAX), n NUMERIC(0))
 ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:53]
 
 == analyze::column_definitions::rounding_mode_belongs_to_numeric_and_bignumeric_fields :: CREATE TABLE sq_scratch.r9 (n NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
@@ -19500,10 +19500,10 @@ ERROR: DELETE with USING clause is not supported [at 1:15]
 == analyze::dml::a_delete_with_offset_is_refused_ahead_of_its_using_clause :: DELETE FROM t WITH OFFSET USING t AS s WHERE TRUE
 ERROR: Non-nested DELETE statement does not support WITH OFFSET [at 1:15]
 
-== analyze::dml::a_table_missing_from_a_delete_using_clause_answers_first :: DELETE FROM t USING no_such_table AS s WHERE TRUE
+== analyze::dml::a_table_missing_from_a_delete_using_clause_is_reported_first :: DELETE FROM t USING no_such_table AS s WHERE TRUE
 ERROR: Table not found: no_such_table [at 1:21]
 
-== analyze::dml::a_string_literal_in_a_delete_using_clause_answers_first :: DELETE FROM t USING 'a.csv' WHERE true
+== analyze::dml::a_string_literal_in_a_delete_using_clause_is_reported_first :: DELETE FROM t USING 'a.csv' WHERE true
 ERROR: String literal table references are not supported [at 1:21]
 
 == analyze::dml::a_nested_delete_using_clause_is_refused_at_using :: UPDATE nested SET (DELETE arr USING t WHERE TRUE) WHERE TRUE
@@ -20358,10 +20358,10 @@ ERROR: GROUPING must have an argument that exists within the group-by expression
 == analyze::group_by::grouping_without_a_group_by_key_is_refused_where_the_call_was_written :: FROM UNNEST([1]) AS x |> AGGREGATE COUNT(*) AS n, GROUPING(x) AS g
 ERROR: GROUPING must have an argument that exists within the group-by expression list. [at 1:51]
 
-== analyze::group_by::a_grouping_call_answers_its_own_refusals_before_the_deferred_group_by_one :: SELECT SAFE.GROUPING(x) FROM UNNEST([1]) AS x
+== analyze::group_by::a_grouping_call_reports_its_own_errors_before_the_missing_group_by :: SELECT SAFE.GROUPING(x) FROM UNNEST([1]) AS x
 ERROR: Function `GROUPING` does not support SAFE error mode [at 1:8]
 
-== analyze::group_by::a_grouping_call_answers_its_own_refusals_before_the_deferred_group_by_one :: SELECT GROUPING(x) OVER () FROM UNNEST([1]) AS x
+== analyze::group_by::a_grouping_call_reports_its_own_errors_before_the_missing_group_by :: SELECT GROUPING(x) OVER () FROM UNNEST([1]) AS x
 ERROR: Aggregate function GROUPING does not support an OVER clause [at 1:8]
 
 == analyze::group_by::grouping_constructs_build_grouping_set_nodes :: SELECT x, GROUPING(x) AS g, COUNT(*) AS n FROM UNNEST([1]) AS x GROUP BY ROLLUP(x)
@@ -22914,7 +22914,7 @@ ERROR: Column name Key is ambiguous [at 1:8]
 == analyze::name_resolution::a_range_variable_narrows_what_a_qualified_name_sees :: SELECT kv1.label FROM KeyValue kv1, t kv2
 ERROR: Name label not found inside kv1 [at 1:12]
 
-== analyze::name_resolution::a_range_variable_outranks_a_column_of_the_same_name :: SELECT Value FROM KeyValue Value
+== analyze::name_resolution::a_range_variable_shadows_a_column_of_the_same_name :: SELECT Value FROM KeyValue Value
 QueryStmt
   output_columns:
     Value := $query.Value#4 [STRUCT<Key INT64, Value STRING>]
@@ -22922,7 +22922,7 @@ QueryStmt
     Value#4 := MakeStruct(ColumnRef(KeyValue.Key#1) [INT64], ColumnRef(KeyValue.Value#2) [STRING]) [STRUCT<Key INT64, Value STRING>]
     TableScan(KeyValue AS Value) [KeyValue.Key#1, KeyValue.Value#2] column_index_list=[0, 1]
 
-== analyze::name_resolution::a_range_variable_outranks_a_column_of_the_same_name :: SELECT Value.Value FROM KeyValue Value
+== analyze::name_resolution::a_range_variable_shadows_a_column_of_the_same_name :: SELECT Value.Value FROM KeyValue Value
 QueryStmt
   output_columns:
     Value := KeyValue.Value#2 [STRING]
@@ -22958,10 +22958,10 @@ QueryStmt
     ProjectScan [KeyValue.Key#1]
       TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
 
-== analyze::name_resolution::a_select_alias_outranks_a_range_variable_in_the_order_by_scope :: SELECT 1 AS kv FROM KeyValue kv ORDER BY kv.Key
+== analyze::name_resolution::a_select_alias_shadows_a_range_variable_in_order_by :: SELECT 1 AS kv FROM KeyValue kv ORDER BY kv.Key
 ERROR: Cannot access field Key on a value with type INT64 [at 1:45]
 
-== analyze::name_resolution::a_select_alias_outranks_a_range_variable_in_the_order_by_scope :: SELECT 1 AS kv, 2 AS kv FROM KeyValue kv ORDER BY kv.Key
+== analyze::name_resolution::a_select_alias_shadows_a_range_variable_in_order_by :: SELECT 1 AS kv, 2 AS kv FROM KeyValue kv ORDER BY kv.Key
 ERROR: Column name kv is ambiguous [at 1:51]
 
 == analyze::name_resolution::two_from_operands_may_not_share_a_range_variable :: SELECT 1 FROM KeyValue kv, KeyValue AS kv
@@ -25000,7 +25000,7 @@ Provided: z
 KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}
 Provided: z
 
-== analyze::function_call::a_subquery_in_an_unnest_joins_on_leaves_the_check_to_answer :: SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS c FROM UNNEST([1]) AS a JOIN UNNEST([1]) AS b ON a = b AND EXISTS(SELECT 1)
+== analyze::function_call::a_keyset_argument_error_is_reported_despite_a_subquery_in_the_join_condition :: SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS c FROM UNNEST([1]) AS a JOIN UNNEST([1]) AS b ON a = b AND EXISTS(SELECT 1)
 KMS Key should be in the following format: gcp-kms://projects/{project_id}/locations/{location}/keyRings/{key_ring_name}/cryptoKeys/{key_name}
 Provided: y
 
