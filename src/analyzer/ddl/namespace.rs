@@ -1,5 +1,5 @@
 use super::{
-    create_mode, create_modifiers, create_statement_options, identifier_vector,
+    create_modifiers, create_statement_options, exclusive_create_mode, identifier_vector,
     resolve_default_collation,
 };
 use crate::analyzer::{Analyzer, WrittenStatement};
@@ -47,13 +47,10 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::CreateConnectionStatement,
     ) -> Result<r::Statement> {
-        if stmt.is_or_replace && stmt.is_if_not_exists {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE,
-            ));
-        }
-        let create_mode = create_mode(stmt.is_or_replace, stmt.is_if_not_exists);
+        let create_mode =
+            exclusive_create_mode(stmt.span, stmt.is_or_replace, stmt.is_if_not_exists, || {
+                CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE
+            })?;
         let option_list = self.resolve_options_list(
             stmt.options.as_ref(),
             Some(Namespace::CreateConnection.option_site()),

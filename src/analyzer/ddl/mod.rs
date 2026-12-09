@@ -55,27 +55,29 @@ pub(super) struct CreateModifiers {
     pub(super) is_if_not_exists: bool,
 }
 
-pub(super) const fn create_mode(is_or_replace: bool, is_if_not_exists: bool) -> r::CreateMode {
-    if is_or_replace {
-        r::CreateMode::CreateOrReplace
-    } else if is_if_not_exists {
-        r::CreateMode::CreateIfNotExists
-    } else {
-        r::CreateMode::CreateDefault
-    }
+/// The create mode the written modifiers ask for, rejecting `OR REPLACE` beside
+/// `IF NOT EXISTS` with the message `both` builds.
+pub(super) fn exclusive_create_mode<M: Into<String>>(
+    span: Span,
+    is_or_replace: bool,
+    is_if_not_exists: bool,
+    both: impl FnOnce() -> M,
+) -> Result<r::CreateMode> {
+    Ok(match (is_or_replace, is_if_not_exists) {
+        (true, true) => return Err(Error::invalid_clause(Some(span), both())),
+        (true, false) => r::CreateMode::CreateOrReplace,
+        (false, true) => r::CreateMode::CreateIfNotExists,
+        (false, false) => r::CreateMode::CreateDefault,
+    })
 }
 
 pub(super) fn create_statement_options(
     ast: CreateModifiers,
     written: &str,
 ) -> Result<(r::CreateScope, r::CreateMode)> {
-    if ast.is_or_replace && ast.is_if_not_exists {
-        return Err(Error::invalid_clause(
-            Some(ast.span),
-            format!("{written} cannot have both OR REPLACE and IF NOT EXISTS"),
-        ));
-    }
-    let mode = create_mode(ast.is_or_replace, ast.is_if_not_exists);
+    let mode = exclusive_create_mode(ast.span, ast.is_or_replace, ast.is_if_not_exists, || {
+        format!("{written} cannot have both OR REPLACE and IF NOT EXISTS")
+    })?;
     let scope = match ast.scope {
         ast::CreateScope::Default => r::CreateScope::CreateDefaultScope,
         ast::CreateScope::Temporary => r::CreateScope::CreateTemp,

@@ -1,4 +1,4 @@
-use super::{create_mode, identifier_vector};
+use super::{exclusive_create_mode, identifier_vector};
 use crate::analyzer::hint_or_option::reject_unpositioned_option_names;
 use crate::analyzer::scope::Scope;
 use crate::analyzer::{Analyzer, ExprContext};
@@ -47,13 +47,12 @@ impl Analyzer<'_> {
                 return Err(Error::product_restriction(Some(stmt.span), sentence));
             }
         }
-        if stmt.is_or_replace && stmt.is_if_not_exists {
-            return Err(Error::invalid_clause(
-                Some(stmt.span),
-                "CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS",
-            ));
-        }
-        let create_mode = create_mode(stmt.is_or_replace, stmt.is_if_not_exists);
+        let create_mode = exclusive_create_mode(
+            stmt.span,
+            stmt.is_or_replace,
+            stmt.is_if_not_exists,
+            || "CREATE INDEX cannot have both OR REPLACE and IF NOT EXISTS",
+        )?;
         reject_unmodeled_index_clause(kind, stmt)?;
 
         let read_ahead_of_the_catalog = kind
