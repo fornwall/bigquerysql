@@ -138,7 +138,7 @@ impl Validator<'_> {
 
     pub(super) fn check_snapshot_is_evaluable(&mut self, node: &'static str, expr: &Expr) {
         self.report_if(
-            crate::product::time_travel::snapshot_expression_offence(expr).is_some(),
+            crate::product::time_travel::unsupported_snapshot_expression(expr).is_some(),
             ViolationKind::NonConstantSnapshot,
             node,
             || "a FOR SYSTEM_TIME AS OF expression the service cannot evaluate",
@@ -1524,7 +1524,7 @@ mod tests {
         );
         assert!(
             kinds(&stmt).contains(&ViolationKind::NonConstantSnapshot),
-            "the query snapshot answers the same offence, beside the column-id violations \
+            "the query snapshot reports the same violation, beside the column-id violations \
              planting one query's subquery into another's tree also raises",
         );
     }

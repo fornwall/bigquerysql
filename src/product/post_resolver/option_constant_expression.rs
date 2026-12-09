@@ -13,7 +13,7 @@ use crate::product::entity::Entity;
 use crate::product::namespace::Namespace;
 use crate::product::option_setting::{
     OptionEvaluator, OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate,
-    failed_to_set, first_offence, invalid_option_value,
+    failed_to_set, first_non_constant_part, invalid_option_value,
     specified_more_than_once as specified_more_than_once_in,
 };
 
@@ -168,8 +168,8 @@ fn entity_option_noun(entity_type: &str, verb: DdlVerb) -> Option<&'static str> 
 
 fn entity_options(options: &[r::ResolvedOption], noun: &str) -> Result<()> {
     for option in options {
-        if let Some(offence) = first_offence(&option.value, OptionEvaluator::Ddl) {
-            return reject(offence.message(&failed_to_evaluate(
+        if let Some(part) = first_non_constant_part(&option.value, OptionEvaluator::Ddl) {
+            return reject(part.message(&failed_to_evaluate(
                 &option.name,
                 &format!("{noun} OPTIONS"),
             )));
@@ -308,9 +308,9 @@ pub(super) fn export_data_option_values(stmt: &r::Statement) -> Result<()> {
         if has_option(&export.option_list[..index], &option.name) {
             return reject(repeated_export_data_option(&option.name));
         }
-        if let Some(offence) = first_offence(&option.value, OptionEvaluator::Ddl) {
+        if let Some(part) = first_non_constant_part(&option.value, OptionEvaluator::Ddl) {
             return reject(
-                offence.message(&failed_to_evaluate(&option.name, EXPORT_DATA_OPTION_LIST)),
+                part.message(&failed_to_evaluate(&option.name, EXPORT_DATA_OPTION_LIST)),
             );
         }
     }
@@ -439,9 +439,9 @@ pub(super) fn ordered_option_values(
 }
 
 fn constant_option_value(option: &r::ResolvedOption, site: &ListSite<'_>) -> Result<()> {
-    match first_offence(&option.value, OptionEvaluator::Ddl) {
-        Some(offence) => match site.suffix(&option.name) {
-            Some(suffix) => reject(offence.message(&suffix)),
+    match first_non_constant_part(&option.value, OptionEvaluator::Ddl) {
+        Some(part) => match site.suffix(&option.name) {
+            Some(suffix) => reject(part.message(&suffix)),
             None => Ok(()),
         },
         None => Ok(()),

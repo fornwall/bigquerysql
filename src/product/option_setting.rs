@@ -86,10 +86,10 @@ pub(crate) fn constant_value_set_before_analysis(
         "an option read before analysis words a bad value with `failed to set`, which names no \
          list"
     );
-    match first_offence(&option.value, OptionEvaluator::Request) {
-        Some(offence) => Err(Error::product_restriction(
+    match first_non_constant_part(&option.value, OptionEvaluator::Request) {
+        Some(part) => Err(Error::product_restriction(
             None,
-            offence.message(&failed_to_set(&option.name)),
+            part.message(&failed_to_set(&option.name)),
         )),
         None => Ok(()),
     }
@@ -101,32 +101,42 @@ pub(crate) enum OptionEvaluator {
     Request,
 }
 
-pub(crate) enum Offence {
+pub(crate) enum NonConstantPart {
     Function(String),
     Collation(&'static str),
     Alias(&'static str),
     StatementOrClause,
 }
 
-impl Offence {
+impl NonConstantPart {
     pub(crate) fn message(&self, suffix: &str) -> String {
         match self {
-            Offence::Function(name) => format!("{}; {suffix}", unsupported_function_call(name)),
-            Offence::Collation(name) => {
+            NonConstantPart::Function(name) => {
+                format!("{}; {suffix}", unsupported_function_call(name))
+            }
+            NonConstantPart::Collation(name) => {
                 format!("Collation is not supported for function: {name}; {suffix}")
             }
-            Offence::Alias(alias) => format!("Unsupported built-in function: {alias}; {suffix}"),
-            Offence::StatementOrClause => format!("{NOT_A_CONSTANT_EXPRESSION}; {suffix}"),
+            NonConstantPart::Alias(alias) => {
+                format!("Unsupported built-in function: {alias}; {suffix}")
+            }
+            NonConstantPart::StatementOrClause => format!("{NOT_A_CONSTANT_EXPRESSION}; {suffix}"),
         }
     }
 }
 
-pub(crate) fn first_offence(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Offence> {
-    offence_read_before_evaluation(value, evaluator)
-        .or_else(|| offence_met_in_evaluation(value, evaluator))
+pub(crate) fn first_non_constant_part(
+    value: &r::Expr,
+    evaluator: OptionEvaluator,
+) -> Option<NonConstantPart> {
+    non_constant_part_before_evaluation(value, evaluator)
+        .or_else(|| non_constant_part_during_evaluation(value, evaluator))
 }
 
-fn offence_read_before_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Offence> {
+fn non_constant_part_before_evaluation(
+    value: &r::Expr,
+    evaluator: OptionEvaluator,
+) -> Option<NonConstantPart> {
     for node in r::visit::Node::Expr(value).descendants() {
         let Some(expr) = node.as_expr() else {
             continue;
@@ -139,7 +149,7 @@ fn offence_read_before_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -
                         match reading(builtin.option_constant_expression_support(), evaluator) {
                             Reading::Evaluated => continue,
                             Reading::ByName => builtin.sql_name(),
-                            Reading::AsAClause => return Some(Offence::StatementOrClause),
+                            Reading::AsAClause => return Some(NonConstantPart::StatementOrClause),
                             Reading::AsAnArray => {
                                 if args.iter().all(collapses_to_a_literal) {
                                     continue;
@@ -149,9 +159,9 @@ fn offence_read_before_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -
                         }
                     }
                 };
-                return Some(Offence::Function(name));
+                return Some(NonConstantPart::Function(name));
             }
-            r::Expr::SubqueryExpr(_) => return Some(Offence::StatementOrClause),
+            r::Expr::SubqueryExpr(_) => return Some(NonConstantPart::StatementOrClause),
             r::Expr::Literal { .. }
             | r::Expr::ColumnRef { .. }
             | r::Expr::CatalogColumnRef { .. }
@@ -201,7 +211,10 @@ fn reading(support: OptionConstantExpressionSupport, evaluator: OptionEvaluator)
     }
 }
 
-fn offence_met_in_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Option<Offence> {
+fn non_constant_part_during_evaluation(
+    value: &r::Expr,
+    evaluator: OptionEvaluator,
+) -> Option<NonConstantPart> {
     let mut stack = vec![(r::visit::Node::Expr(value), false)];
     let mut children = Vec::new();
     while let Some((node, leaving)) = stack.pop() {
@@ -223,7 +236,7 @@ fn offence_met_in_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Opt
         if let (r::WrittenAlias::Alias(at), OptionEvaluator::Ddl) = (written_alias, evaluator)
             && let Some(alias) = builtin.aliases().get(usize::from(*at))
         {
-            return Some(Offence::Alias(alias));
+            return Some(NonConstantPart::Alias(alias));
         }
         if builtin.option_constant_expression_support()
             == OptionConstantExpressionSupport::RejectedWhenCollated
@@ -231,7 +244,7 @@ fn offence_met_in_evaluation(value: &r::Expr, evaluator: OptionEvaluator) -> Opt
                 .operation()
                 .is_some_and(Collation::is_specified)
         {
-            return Some(Offence::Collation(builtin.name()));
+            return Some(NonConstantPart::Collation(builtin.name()));
         }
     }
     None

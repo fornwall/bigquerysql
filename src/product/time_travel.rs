@@ -48,17 +48,19 @@ pub(crate) fn null_snapshot(path: &str) -> Error {
     Error::product_restriction(None, table_snapshot_is_null(path))
 }
 
-pub(crate) enum SnapshotOffence {
+pub(crate) enum UnsupportedSnapshotExpression {
     Rejected(String),
     Unmodelled(String),
 }
 
-pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<SnapshotOffence> {
+pub(crate) fn unsupported_snapshot_expression(
+    expression: &r::Expr,
+) -> Option<UnsupportedSnapshotExpression> {
     let mut unmodelled = None;
     for node in expression.descendants() {
         let function = match node {
             Node::Expr(r::Expr::SubqueryExpr(_)) => {
-                return Some(SnapshotOffence::Rejected(
+                return Some(UnsupportedSnapshotExpression::Rejected(
                     crate::product::option_setting::NOT_A_CONSTANT_EXPRESSION.to_string(),
                 ));
             }
@@ -71,7 +73,7 @@ pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<Snapsh
         match snapshot_evaluation(function) {
             SnapshotEvaluation::Evaluated => {}
             SnapshotEvaluation::Rejected => {
-                return Some(SnapshotOffence::Rejected(
+                return Some(UnsupportedSnapshotExpression::Rejected(
                     crate::product::option_setting::unsupported_function_call(
                         &function.name().to_ascii_uppercase(),
                     ),
@@ -82,7 +84,7 @@ pub(crate) fn snapshot_expression_offence(expression: &r::Expr) -> Option<Snapsh
             }
         }
     }
-    unmodelled.map(SnapshotOffence::Unmodelled)
+    unmodelled.map(UnsupportedSnapshotExpression::Unmodelled)
 }
 
 enum SnapshotEvaluation {
@@ -143,12 +145,14 @@ pub(crate) fn unmodelled_snapshot_call(name: &str) -> Error {
 }
 
 pub(crate) fn validate_snapshot_expression(path: &str, expression: &r::Expr) -> Result<()> {
-    match snapshot_expression_offence(expression) {
-        Some(SnapshotOffence::Rejected(message)) => Err(Error::product_restriction(
+    match unsupported_snapshot_expression(expression) {
+        Some(UnsupportedSnapshotExpression::Rejected(message)) => Err(Error::product_restriction(
             None,
             table_snapshot_failed_to_evaluate(&message, path),
         )),
-        Some(SnapshotOffence::Unmodelled(name)) => Err(unmodelled_snapshot_call(&name)),
+        Some(UnsupportedSnapshotExpression::Unmodelled(name)) => {
+            Err(unmodelled_snapshot_call(&name))
+        }
         None => Ok(()),
     }
 }

@@ -158,7 +158,7 @@ fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()>
             ),
         ));
     }
-    let offence = match read(&default.expression) {
+    let reason = match read(&default.expression) {
         Reading::UnsupportedCall(name) => {
             crate::product::option_setting::unsupported_function_call(&name)
         }
@@ -169,7 +169,7 @@ fn unsupported_call(column: &str, default: &r::ColumnDefaultValue) -> Result<()>
     };
     Err(Error::invalid_column_default(
         None,
-        format!("Invalid default value expression for column {column}; {offence}"),
+        format!("Invalid default value expression for column {column}; {reason}"),
     ))
 }
 

@@ -51,9 +51,11 @@ pub(super) fn undrop_snapshot(stmt: &r::Statement) -> Result<()> {
     let Some(expression) = &undrop.for_system_time_expr else {
         return Ok(());
     };
-    match crate::product::time_travel::snapshot_expression_offence(expression) {
-        Some(crate::product::time_travel::SnapshotOffence::Rejected(message)) => reject(message),
-        Some(crate::product::time_travel::SnapshotOffence::Unmodelled(name)) => {
+    match crate::product::time_travel::unsupported_snapshot_expression(expression) {
+        Some(crate::product::time_travel::UnsupportedSnapshotExpression::Rejected(message)) => {
+            reject(message)
+        }
+        Some(crate::product::time_travel::UnsupportedSnapshotExpression::Unmodelled(name)) => {
             Err(crate::product::time_travel::unmodelled_snapshot_call(&name))
         }
         None => Ok(()),
