@@ -84,7 +84,7 @@ impl OverrideReason {
             OverrideReason::CorpusOnlyConfig(what) if *what == MACRO_EXPANSION => format!(
                 "recorded under {what}, the one axis of the corpus's configuration nothing here \
                  can be asked about: `LanguageOptionsProto` carries no `macro_expansion_mode` \
-                 field, so neither this port nor googlesql-frontend takes a value for it"
+                 field, so neither bigquerysql nor googlesql-frontend takes a value for it"
             ),
             OverrideReason::CorpusOnlyConfig(what) => format!(
                 "recorded under a `{what}` list the corpus picks per file, which is not the set \

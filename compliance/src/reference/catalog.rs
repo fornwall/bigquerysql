@@ -3183,8 +3183,8 @@ const ROUNDING_MODE_DESCRIPTOR_PATH: &str = "the descriptor path of the enum who
      name is ROUNDING_MODE, and the two spellings are charged to opposite sides on purpose. \
      The short name is inserted with the third-argument ROUND signatures by \
      `common/builtin_function_internal_3.cc:2473-2504` behind FEATURE_ROUND_WITH_ROUNDING_MODE \
-     — a builtin the resolver sees with no sample catalog in sight, so its cases stay the \
-     port's. `type_factory.cc:1725` is **not** that registration and citing it would send a \
+     — a builtin the resolver sees with no sample catalog in sight, so its cases stay \
+     bigquerysql's. `type_factory.cc:1725` is **not** that registration and citing it would send a \
      reader to the wrong file: that map is the *deserializer's*, read by \
      `GetOpaqueEnumTypeFromSqlName`, which nothing but `type_deserializer.cc` calls. That is \
      also what leaves the dotted spelling with exactly one route — a descriptor pool — and \
@@ -3224,7 +3224,7 @@ macro_rules! constant_path {
 // Each name is the first name of an expression path that upstream resolves to a named
 // constant (`SampleCatalogImpl::LoadConstants`, `LoadNestedCatalogs`), because
 // `Unrecognized name` reports nothing past it. A one-name constant of a type the fixture can
-// model is absent: the port resolves a BigQuery script variable as such a constant, so
+// model is absent: bigquerysql resolves a BigQuery script variable as such a constant, so
 // declaring one is fixture work.
 pub const UNMODELLED_CONSTANTS: &[Omission] = omissions![
     "JSON_ENUM" BigQueryLacksTheType "ENUM<googlesql.functions.DifferentialPrivacyReportFormat> \
@@ -3526,7 +3526,7 @@ fn every_omission_out_of_bigquerys_reach_is_counted() {
         count(UNMODELLED_CONSTANTS, Blocker::StillToBuild),
         0,
         "`Unrecognized name` has no gap reason, because it also reports columns: a constant \
-         still to build would leave its rows charged to the port as ordinary comparisons \
+         still to build would leave its rows charged to bigquerysql as ordinary comparisons \
          rather than on the catalog worklist",
     );
 }
@@ -4147,7 +4147,7 @@ fn a_name_googlesql_answers_without_the_sample_catalog_is_never_declined() {
             "upstream reports `{name}` missing itself (`Property graph not found: amt; Did \
              you mean aml?`, where BigQuery answers `Not found: Property graph \
              bigquerytest-503519:sq_scratch.amt`), so a case that answers differently is \
-             measuring this port's message, not the fixture's contents",
+             measuring bigquerysql's message, not the fixture's contents",
         );
     }
     for name in [

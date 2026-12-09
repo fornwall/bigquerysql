@@ -248,8 +248,8 @@ fn a_refusal_the_grpc_status_calls_something_other_than_invalid_argument_says_so
     };
     assert_eq!(
         text, "ERROR: UNIMPLEMENTED: Statement not supported [at 1:1]",
-        "only INVALID_ARGUMENT is a verdict about the SQL, and this port renders every rejection it \
-         makes as `ERROR: <sentence> [at L:C]`.",
+        "only INVALID_ARGUMENT is a verdict about the SQL, and bigquerysql renders every \
+         rejection it makes as `ERROR: <sentence> [at L:C]`.",
     );
 
     let mut client = Client::spawn_command(stub_that_answers(&refusal(

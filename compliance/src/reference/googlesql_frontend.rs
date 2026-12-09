@@ -187,7 +187,7 @@ impl Client {
                      newline. Those bytes are the front of a reply and not a reply: the id it \
                      echoes is at the front and still matches, and a `debugString` cut short \
                      reads as a shorter tree, so taking this as an answer would report the \
-                     tool's own death as a divergence in the port. The fragment was: {line}"
+                     tool's own death as a divergence in bigquerysql. The fragment was: {line}"
                 )
             )
         );

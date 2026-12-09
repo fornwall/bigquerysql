@@ -83,7 +83,7 @@ pub fn product_mode_bigquery_lacks(case: &Case, evaluation: &Evaluation) -> Opti
 }
 
 /// Our refusal of a decimal or hex literal in (INT64_MAX, UINT64_MAX], when the recording does
-/// not refuse the statement earlier: an earlier recorded refusal is one the port passed over.
+/// not refuse the statement earlier: an earlier recorded refusal is one bigquerysql missed.
 /// Both products fold a unary minus into the literal it negates, so a refusal of a negated
 /// literal is a port regression whatever the recording.
 fn an_integer_literal_only_internal_reads(case: &Case, evaluation: &Evaluation) -> Option<String> {
@@ -161,7 +161,7 @@ pub fn reserved_keyword_bigquery_lacks(case: &Case) -> Option<String> {
     ))
 }
 
-/// The sentence this port answered with, `ERROR: ` stripped, and whether it
+/// The sentence bigquerysql answered with, `ERROR: ` stripped, and whether it
 /// carried a position. Which of the two a rule requires is the rule's whole
 /// claim about BigQuery, so it is stated rather than left to a bare `?`.
 fn our_refusal_with_position(evaluation: &Evaluation) -> Option<(&str, Option<&str>)> {
@@ -702,7 +702,7 @@ const MEASURED_REFUSALS: &[MeasuredRefusal] = &[
                    (SELECT 5)` and every pipe_with.test query this excuses, dry-run verbatim \
                    with their tables present, answer `WITH RECURSIVE is not supported in pipe \
                    syntax.` (bigquerytest-503519, 2026-11-07). A table the service cannot look \
-                   up answers first, which this port's analysis does not model, so only a \
+                   up answers first, which bigquerysql's analysis does not model, so only a \
                    resolved QueryStmt, upstream's own gate on that pipe WITH, its RECURSIVE or \
                    its depth modifier, or the dependency cycle upstream finds in its entries is \
                    excused",
@@ -1012,7 +1012,7 @@ pub fn recorded_module_context_refusal(case: &Case, evaluation: &Evaluation) -> 
     Some(format!(
         "the recording was taken under CONTEXT_MODULE and holds a refusal upstream guards on \
          exactly that context ({}), so the service — which has only CONTEXT_DEFAULT — never \
-         answers this case with an error at all, and what the port met is that acceptance",
+         answers this case with an error at all, and what bigquerysql gave is that acceptance",
         refusal.upstream,
     ))
 }
@@ -1145,7 +1145,7 @@ pub fn missing_name_of_a_feature_bigquery_has(
 
 /// The feature among `features` whose BigQuery setting leaves out the name our refusal names.
 /// BigQuery refuses such a name before the call's own arguments resolve, so a recording that
-/// refuses the statement earlier than we do points at a check the port passed over, as does a
+/// refuses the statement earlier than we do points at a check bigquerysql missed, as does a
 /// statement BigQuery refuses before resolving its query.
 fn feature_leaving_out_the_name_we_refuse(
     case: &Case,
@@ -1216,7 +1216,7 @@ pub fn recorded_error_of_a_feature_bigquery_lacks(
     Some(format!(
         "the case turned FEATURE_{} on, which BigQuery lacks, and the recording is the error \
          upstream raises only with it — so the service never answers this case with that error, \
-         and what the port met is the acceptance it gives instead",
+         and what bigquerysql gave is the acceptance it gives instead",
         feature.upstream_name(),
     ))
 }
@@ -1291,7 +1291,7 @@ pub fn lateral_reference_bigquery_lacks(case: &Case, evaluation: &Evaluation) ->
              outputs and no FROM item in between provides. BigQuery does not resolve such a \
              lateral reference: every such lateral_column_alias.test case, dry-run verbatim \
              against \
-             bigquerytest-503519 on 2026-11-07, answered byte for byte what the port answered, \
+             bigquerytest-503519 on 2026-11-07, answered byte for byte what bigquerysql answered, \
              e.g. `SELECT x.field1 AS b, b+rand() AS c FROM (SELECT STRUCT(1 AS field1) AS x) \
              GROUP BY x.field1, b` with `Unrecognized name: b at [1:23]`",
         )
@@ -2197,7 +2197,7 @@ pub fn recorded_gate_error_for_a_feature_bigquery_has(
     Some(format!(
         "the case left FEATURE_{} off, which BigQuery has on, and the recording is the error \
          upstream raises only without it — so the service never answers this case with an error \
-         at all, and what the port met is that acceptance",
+         at all, and what bigquerysql gave is that acceptance",
         feature.upstream_name(),
     ))
 }
@@ -2221,7 +2221,7 @@ pub fn recorded_body_clause_under_a_feature_bigquery_has(
         "the case left FEATURE_CREATE_AGGREGATE_FUNCTION off, which BigQuery has on, and the \
          recording names the function body's clause in the spelling upstream uses only without \
          it — the service answers this sentence with `for non-AGGREGATE function` appended, \
-         which is what the port met"
+         which is what bigquerysql gave"
             .to_string()
     })
 }
@@ -2247,7 +2247,7 @@ pub fn recorded_concat_listing_without_graph_paths(
     (only_the_mismatch && (listing, at) == split_position(&evaluation.expected)).then(|| {
         "the case left FEATURE_SQL_GRAPH_PATH_TYPE off, which BigQuery has on, and the recording \
          lists `||`'s signatures without the GRAPH_PATH one upstream registers only with it — \
-         the service lists it last, which is what the port met"
+         the service lists it last, which is what bigquerysql gave"
             .to_string()
     })
 }
@@ -2907,7 +2907,7 @@ fn a_recorded_gate_error_is_excused_only_where_the_port_accepted() {
     assert!(
         fires(true, crate::analyzer::outcome::RESOLVED_SUCCESSFULLY),
         "the case left a feature BigQuery has off, upstream recorded its off-branch error, and \
-         the port accepted — which is what BigQuery does with the feature on",
+         bigquerysql accepted — which is what BigQuery does with the feature on",
     );
     assert!(
         !fires(false, crate::analyzer::outcome::RESOLVED_SUCCESSFULLY),
@@ -2976,7 +2976,7 @@ fn an_error_only_a_lacking_feature_raises_is_excused_only_where_the_port_accepte
     assert!(
         fires(true, crate::analyzer::outcome::RESOLVED_SUCCESSFULLY),
         "the case turned on a feature BigQuery lacks, upstream recorded its on-branch error, and \
-         the port accepted — which is what BigQuery does without the feature",
+         bigquerysql accepted — which is what BigQuery does without the feature",
     );
     assert!(
         !fires(false, crate::analyzer::outcome::RESOLVED_SUCCESSFULLY),
@@ -3312,7 +3312,7 @@ fn the_generic_object_type_rule_asks_the_front_ends_own_two_sets() {
                 "ERROR: {known} is not a supported object type [at 1:8]"
             ))
             .is_none(),
-            "{known} is in BigQuery's own fixed set, so this port never raises the sentence over \
+            "{known} is in BigQuery's own fixed set, so bigquerysql never raises the sentence over \
              it — and were the two sets ever to disagree, excusing the case would assert the \
              opposite of what the front end does",
         );
@@ -3419,7 +3419,7 @@ fn every_listed_module_refusal_excuses_a_case() {
         "a row here excuses a corpus case or it claims nothing, and a row claiming nothing reads \
          as accounted-for debt while accounting for none. Nine further CONTEXT_MODULE guards \
          exist upstream and are deliberately unlisted for exactly this reason — every case \
-         recording one is a statement this port refuses before it could accept, so listing them \
+         recording one is a statement bigquerysql rejects before it could accept, so listing them \
          would move nothing. Delete these, or name the case each reaches:\n  {}",
         unused.join("\n  "),
     );
@@ -3443,7 +3443,7 @@ fn the_statement_kind_witness_reads_our_own_answer_and_needs_a_listed_kind() {
     assert!(
         fires("ERROR: Statement not supported: AlterTableStatement [at 1:1]").is_none(),
         "upstream raises this sentence for every kind its own options leave out, so only the \
-         kinds this port refuses on BigQuery's behalf are excused by it",
+         kinds bigquerysql rejects on BigQuery's behalf are excused by it",
     );
     assert!(
         fires("ERROR: Statement not supported: AlterRowAccessPolicyStatement").is_none(),

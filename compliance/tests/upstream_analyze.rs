@@ -479,7 +479,7 @@ fn resolved_trees_match_the_reference_implementation() {
         };
         assert_eq!(
             normalizations.occurrences, before,
-            "`{}`: `normalize` rewrote this port's own output, which it must never do — it exists \
+            "`{}`: `normalize` rewrote our own output, which it must never do — it exists \
              to absorb what upstream's dumper prints and this one does not, which is \
              `float_literal_id` and nothing else.",
             case.sql
@@ -567,7 +567,7 @@ fn normalize_strips_float_literal_ids_but_preserves_signatures_and_columns() {
             &mut counts
         ),
         "+-$col1#1 := Literal(type=DOUBLE, value=1.5)",
-        "`float_literal_id` is a counter upstream's dumper prints and this port's dumper omits.",
+        "`float_literal_id` is a counter upstream's dumper prints and ours omits.",
     );
     let signature_markers =
         "+-FunctionCall(GoogleSQL:concat(STRING, repeated(2) STRING) -> STRING)";

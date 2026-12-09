@@ -205,7 +205,7 @@ pub fn split_position(message: &str) -> (&str, Option<&str>) {
 }
 
 /// `split_position`'s twin for the other of the two position notations this
-/// crate reads. GoogleSQL records ` [at L:C]`; BigQuery, and so this port's own
+/// crate reads. GoogleSQL records ` [at L:C]`; BigQuery, and so bigquerysql's own
 /// errors, write ` at [L:C]`.
 pub fn split_bigquery_position(message: &str) -> (&str, Option<&str>) {
     let Some((head, span)) = message

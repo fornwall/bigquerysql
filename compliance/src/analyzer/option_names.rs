@@ -245,7 +245,7 @@ pub(super) fn missing_training_options_bigquery_raises_first(
 /// (`Functions 'SUM' are not supported in TRANSFORM clause`) or repeating an output name
 /// (`Duplicate column names in the TRANSFORM clause are not supported. Found duplicate: A`)
 /// ahead of the training options, measured 2026-11-08; any call stays out, scalar ones
-/// included, since the port declines them all.
+/// included, since bigquerysql rejects them all.
 fn transform_calls_a_function_or_repeats_a_name(create: &CreateModelStatement) -> bool {
     let Some(transform) = &create.transform else {
         return false;

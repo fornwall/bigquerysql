@@ -598,7 +598,7 @@ language_features! {
                (analyzer_options.cc:850-856), so that row is a consequence of this one and \
                `tests/feature_dependencies.rs` holds the two together. Each create statement \
                writes the same refusal under its own name (resolver_stmt.cc:2861,4032,4961), so \
-               a statement kind this port resolves owes its spelling a row here",
+               a statement kind bigquerysql resolves owes its spelling a row here",
         analyzer_gate_errors: &[
             "COLLATE is not supported",
             "CREATE SCHEMA with DEFAULT COLLATE is not supported",
@@ -1245,7 +1245,7 @@ language_features! {
                STRUCT is rejected at statement output; `SELECT AS STRUCT measure` answers \
                `SELECT AS STRUCT cannot contain MEASURE at [1:8]`. Explicit arrays, array \
                subqueries, and generic function arguments also reject containers with measures. \
-               **No written spelling of the type exists in any position, and the port must not \
+               **No written spelling of the type exists in any position, and bigquerysql must not \
                grow one.** `CAST(NULL AS MEASURE)`, `CREATE TABLE t (x INT64, m MEASURE)`, `ALTER \
                TABLE t ADD COLUMN m MEASURE` and `CREATE FUNCTION f() RETURNS MEASURE` all answer \
                `Type not found: MEASURE`; `MEASURE<…>` is a *parser* error wherever written \
@@ -1262,7 +1262,7 @@ language_features! {
                shut too. GQL cannot reach a measure property either — `GRAPH sq_scratch.mg MATCH \
                (n) RETURN AGG(n.total)` answers `Property total is not exposed by element type \
                GRAPH_NODE(…)<c_int64 INT64>` — leaving `GRAPH_EXPAND` the only access path, which \
-               is what BigQuery\'s own graph-measures page documents. So for this port a measure \
+               is what BigQuery\'s own graph-measures page documents. So for bigquerysql a measure \
                column is a *catalog* question, as it is for upstream, whose corpus supplies one \
                the same way (the MeasureTable_* fixtures in measures.test; `MEASURE` appears \
                nowhere in googlesql.tm outside MATCH_RECOGNIZE\'s unrelated `MEASURES` keyword). \
@@ -2542,7 +2542,7 @@ language_features! {
                `STRUCT<x INT64, y STRING>`, and the service's own refusals spell it STRUCT too \
                (`FROM sq_scratch.sweep AS t |> AGGREGATE COUNT(*) GROUP BY t` answers `Grouping \
                by expressions of type STRUCT containing JSON is not allowed at [1:59]`). The \
-               direction that matters for the port: `SELECT t FROM sq_scratch.sweep AS t` and \
+               direction that matters for bigquerysql: `SELECT t FROM sq_scratch.sweep AS t` and \
                `FROM sq_scratch.sweep AS t |> SELECT t` are both accepted outright, where \
                upstream with the feature on refuses `Returning expressions of type ROW is not \
                allowed`, so porting that refusal would reject SQL the service runs. \
@@ -2960,7 +2960,7 @@ language_features! {
                Expected keyword AS or keyword DEFAULT or keyword ON or keyword OPTIONS but got \
                identifier \"CONDITION\" at [1:43]`. BigQuery's grammar has no condition clause \
                to gate, where upstream has one and gates it, so the `gate_errors` below are \
-               upstream's words for reading the corpus and never this port's answer — the port \
+               upstream's words for reading the corpus and never bigquerysql's answer, which \
                already matches the service on both probes. The DDL either side of the \
                condition is BigQuery surface (`CREATE DATA_POLICY sq_scratch.dp_probe` and \
                `ALTER DATA_POLICY sq_scratch.dp_probe SET OPTIONS(description = 'x')` both \
@@ -3084,8 +3084,8 @@ language_features! {
                and under `MAXIMUM,+TUMBLE_HOP_TVFS` the same statement resolves to a tree with \
                ts_col, WINDOW_START and WINDOW_END. The builtin is registered only behind the \
                feature (builtin_function_time_series.cc:152,160), so with it off the name is \
-               absent from the catalog rather than gated at resolution — which is why the port \
-               answering the same sentence is correct behaviour and not a porting gap. The \
+               absent from the catalog rather than gated at resolution — which is why bigquerysql \
+               answering the same sentence is correct behaviour and not a gap in bigquerysql. The \
                refusal echoes the name as the statement spells it, `tumble` above, so the gate \
                names compare in any letter case (dry runs and googlesql-frontend A/B \
                2026-07-31)",
@@ -3169,7 +3169,7 @@ language_features! {
                FLATTEN([[1,2],[3]])` the nested-array refusal at [1:17], and `SELECT \
                FLATTEN([STRUCT([1] AS a)].a)` `Function not found: FLATTEN at [1:8]`, so its \
                arguments resolve first, the first one as an array path. Its refusal is therefore \
-               not a gate sentence this port can answer from the name alone",
+               not a gate sentence bigquerysql can answer from the name alone",
     },
     Unpivot => "UNPIVOT" {
         enabled: true,

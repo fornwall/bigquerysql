@@ -950,7 +950,7 @@ fn a_missing_object_is_the_fixtures_only_when_its_own_list_declines_it() {
             "property graph amt".to_string()
         ),
         "GoogleSQL reports `amt` missing itself, so our answer is being compared with \
-         upstream's and belongs to the port",
+         upstream's and the failure is bigquerysql's",
     );
     assert_eq!(
         of("ERROR: Table not found: NoSuchTable; Did you mean SuchTable? [at 1:7]").2,
@@ -997,7 +997,7 @@ fn a_missing_object_is_the_fixtures_only_when_its_own_list_declines_it() {
     );
     assert!(
         !of("ERROR: Function not found: MAP_GET [at 1:8]").1,
-        "MAP_GET is a builtin this port has not ported, and stays charged to it",
+        "MAP_GET is a builtin bigquerysql lacks, and stays charged to it",
     );
     assert_eq!(
         of("ERROR: Type not found: googlesql_test.TestEnum [at 1:21]"),
@@ -1035,8 +1035,8 @@ fn a_missing_object_is_the_fixtures_only_when_its_own_list_declines_it() {
         (Reason::CatalogGap, false, "table KeyValue".to_string()),
         "the control for the row above: KeyValue *is* supplied and so is declined by nothing, so \
          this funnel hands back its default reason with `is_the_fixtures()` false, and \
-         `evaluate_against_recording` turns that pair into `NotATableName` — the port failing to \
-         find a table it has. A blocker only ever *replaces* that default",
+         `evaluate_against_recording` turns that pair into `NotATableName` — bigquerysql \
+         failing to find a table it has. A blocker only ever *replaces* that default",
     );
     assert_eq!(
         of("ERROR: Type not found: DeclInt [at 1:21]"),
@@ -1051,7 +1051,7 @@ fn a_missing_object_is_the_fixtures_only_when_its_own_list_declines_it() {
         "the name is spelled back through `AstPathExpression::to_sql`, so the same sample-catalog \
          object arrives quoted when the query wrote it as one backticked identifier and unquoted \
          when it wrote it as a dotted path; matching on the quoted form would split one object's \
-         cases across two worklist rows and leave half of them charged to the port",
+         cases across two worklist rows and leave half of them charged to bigquerysql",
     );
     assert!(
         !of("ERROR: Type not found: int32 [at 1:18]").1,
@@ -1062,7 +1062,7 @@ fn a_missing_object_is_the_fixtures_only_when_its_own_list_declines_it() {
     assert!(
         !of("ERROR: Type not found: VECTOR [at 1:18]").1,
         "VECTOR is a builtin type name, registered by upstream's own type factory rather than \
-         by sample_catalog_impl.cc, so its cases stay charged to the port",
+         by sample_catalog_impl.cc, so its cases stay charged to bigquerysql",
     );
     assert_eq!(
         of("ERROR: Model not found: randommodel [at 2:27]"),
@@ -1105,7 +1105,7 @@ fn a_missing_object_is_the_fixtures_only_when_its_own_list_declines_it() {
     for (answer, why) in [
         (
             "ERROR: Unrecognized name: TestConstantInt64 [at 1:8]",
-            "an INT64 constant is what the port resolves a BigQuery script variable as, so its \
+            "an INT64 constant is what bigquerysql resolves a BigQuery script variable as, so its \
              cases are fixture work and stay compared",
         ),
         (
@@ -1143,7 +1143,7 @@ fn a_declined_constant_counts_only_where_the_recording_shows_upstream_resolving_
              nested_catalog",
         ),
         "constant.test names a range variable nested_catalog, and upstream reads its column: an \
-         answer that loses the range variable is the port's to fix",
+         answer that loses the range variable is bigquerysql's to fix",
     );
     assert!(
         !resolved(
@@ -1809,8 +1809,8 @@ fn an_unreproducible_option_does_not_absorb_the_porting_frontier() {
     assert_eq!(
         evaluate(&case, &catalog, None).reason,
         Some(Reason::UnsupportedButRejected),
-        "an unimplemented EXECUTE IMMEDIATE resolver remains a porting gap despite unrelated \
-         options",
+        "an unimplemented EXECUTE IMMEDIATE resolver remains a gap in bigquerysql despite \
+         unrelated options",
     );
 }
 
