@@ -3,13 +3,11 @@ mod argument_set;
 pub(crate) mod builtins;
 mod collation;
 mod constraint;
-mod encryption;
 mod format;
 mod matcher;
 pub(in crate::analyzer) mod message;
 pub(crate) mod named;
 mod product_builtins;
-mod safe;
 mod signature;
 mod slot;
 
@@ -22,7 +20,8 @@ pub(in crate::analyzer) use constraint::remove_wrapping_casts;
 pub use message::is_report_format_refusal;
 pub(super) use message::{
     argument_debug_string, argument_type_set, argument_user_facing_name, check_bitwise_same_type,
-    check_shift_first_argument, no_matching_signature_for_case, set_member_name, unable_to_coerce,
+    check_shift_first_argument, no_matching_signature_for_case, safe_error_mode_not_supported,
+    set_member_name, unable_to_coerce,
 };
 pub(in crate::analyzer) use named::{
     Binding, BoundCall, Misplaced, NamedCall, WrittenName, at_argument,
@@ -30,7 +29,6 @@ pub(in crate::analyzer) use named::{
     does_not_exist_in_signature, duplicate_or_trailing_positional, misplaced_argument,
     not_found_in_signature, slot_of_declared_name,
 };
-pub(super) use safe::{resolver_refuses_safe_error_mode, safe_error_mode_not_supported};
 pub(in crate::analyzer) use signature::{CallInput, accepts_at_most, requires_at_least};
 pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
 

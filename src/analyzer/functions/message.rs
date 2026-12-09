@@ -584,6 +584,16 @@ pub(in crate::analyzer) fn check_shift_first_argument(
     ))
 }
 
+pub(in crate::analyzer) fn safe_error_mode_not_supported(name: &str, span: Span) -> Error {
+    Error::feature_not_enabled(
+        Some(span),
+        format!(
+            "Function {} does not support SAFE error mode",
+            crate::lexer::keyword::to_identifier_literal(name)
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

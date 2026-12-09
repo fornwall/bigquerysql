@@ -347,7 +347,7 @@ fn reject_refused_modifiers(
             || count_star
             || builtin.is_some_and(BuiltinFunction::is_scalar_call)
             || builtin.is_some_and(BuiltinFunction::is_graph_scalar))
-        && builtin.is_some_and(functions::resolver_refuses_safe_error_mode)
+        && builtin.is_some_and(BuiltinFunction::resolver_rejects_safe_prefix)
     {
         return Err(functions::safe_error_mode_not_supported(
             call.name, call.span,

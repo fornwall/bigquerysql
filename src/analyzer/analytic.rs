@@ -665,7 +665,7 @@ impl<'a> Analyzer<'a> {
         if found.error_mode == r::ErrorMode::SafeErrorMode
             && found
                 .builtin
-                .is_some_and(super::functions::resolver_refuses_safe_error_mode)
+                .is_some_and(BuiltinFunction::resolver_rejects_safe_prefix)
         {
             return Err(super::functions::safe_error_mode_not_supported(
                 written_name,

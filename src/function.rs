@@ -189,11 +189,15 @@ pub struct WindowSupport {
     pub null_handling: bool,
 }
 
+/// Whether a builtin accepts the `SAFE.` prefix, and where a rejection is reported.
 #[derive(Clone, Copy)]
 pub(crate) enum SafeErrorMode {
-    BigQueryAllows,
-    BigQueryRefuses,
-    ResolverRefuses,
+    Allowed,
+    /// Rejected after resolution: "SAFE with function ... not supported".
+    Rejected,
+    /// Rejected at the call: "Function ... does not support SAFE error mode".
+    RejectedByResolver,
+    /// No written call reaches the check: the function is internal or has no signatures.
     Unreachable,
 }
 
