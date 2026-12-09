@@ -1,4 +1,4 @@
-//! How BigQuery narrows GoogleSQL, for tools that compare this crate with upstream GoogleSQL.
+//! Which parts of GoogleSQL BigQuery enables, for tools that compare this crate with GoogleSQL.
 //!
 //! GoogleSQL's own corpora exercise language options and statements BigQuery does not enable.
 //! These items state the BigQuery side of each difference, so corpus tooling can tell a

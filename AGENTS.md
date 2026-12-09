@@ -1,6 +1,6 @@
 # bigquerysql
 
-A dependency-free Rust port of the GoogleSQL front end, narrowed to BigQuery:
+A dependency-free Rust port of the GoogleSQL front end, adapted to BigQuery:
 parsing, resolution, types, coercion, and resolved AST validation. Prioritize
 fidelity, then analysis throughput, binary size, and memory use. Keep runtime
 dependencies empty and execution semantics out.

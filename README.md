@@ -11,7 +11,8 @@ no dependencies and executes nothing.
 
 The crate is a Rust port of the front end of
 [GoogleSQL](https://github.com/google/googlesql), the SQL dialect BigQuery
-uses, narrowed to what BigQuery accepts. It is not affiliated with Google.
+uses, adapted to BigQuery: where the two differ, it follows BigQuery. It is not
+affiliated with Google.
 
 ## Who it is for
 
@@ -142,8 +143,8 @@ length, precision and scale parameters written with it, and its collation.
 an emulator; parsing and analyzing SQL needs none of them. [`service`] holds
 the rules BigQuery applies around analysis when it runs a request, with the
 messages it returns, [`encoding`] BigQuery's text and binary encodings of
-values, and [`column_schema`] a table's stored schema. [`dialect`] states how
-BigQuery narrows GoogleSQL, for tools that compare this crate with
+values, and [`column_schema`] a table's stored schema. [`dialect`] states which
+parts of GoogleSQL BigQuery enables, for tools that compare this crate with
 GoogleSQL's own test corpora.
 
 ## Stack size
@@ -179,6 +180,8 @@ GoogleSQL's documentation of its resolved AST largely applies.
 
 It differs from GoogleSQL where BigQuery does:
 
+- Functions and system variables that BigQuery adds to GoogleSQL, such as
+  `SEARCH`, `VECTOR_SEARCH` and `@@project_id`, are built in.
 - Language features BigQuery does not enable are rejected, with BigQuery's
   error where it is known.
 - Error messages follow BigQuery's wording and positions.
