@@ -87,7 +87,11 @@ fn stack_trace_element_fields_have_their_types() {
             &listing(ty),
         )]);
     }
-    assert_analysis_error(&["SELECT @@error.stack_trace[OFFSET(0)].nosuchfield"]);
+    assert_outcomes(&[(
+        "SELECT @@error.stack_trace[OFFSET(0)].nosuchfield",
+        "Field name nosuchfield does not exist in STRUCT<line INT64, column INT64, filename \
+             STRING, ...> at [1:39]",
+    )]);
 }
 
 #[test]

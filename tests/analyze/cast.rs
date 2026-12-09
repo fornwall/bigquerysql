@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED, assert_analysis_error, assert_divergences, assert_outcomes, assert_resolves,
-    rejected, resolved,
-};
+use super::{ACCEPTED, assert_divergences, assert_outcomes, assert_resolves, rejected, resolved};
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalysisKind, Span};
@@ -100,11 +97,23 @@ QueryStmt
         )
         .contains("Cast")
     );
-    assert_analysis_error(&[
-        "SELECT CAST(x AS DATE) FROM t",
-        "SELECT CAST(x AS int32) FROM t",
-        "SELECT CAST(x AS ARRAY<INT64>) FROM t",
-        "SELECT CAST(x AS STRUCT<a INT64>) FROM t",
+    assert_outcomes(&[
+        (
+            "SELECT CAST(x AS DATE) FROM t",
+            "Invalid cast from INT64 to DATE at [1:13]",
+        ),
+        (
+            "SELECT CAST(x AS int32) FROM t",
+            "Type not found: int32 at [1:18]",
+        ),
+        (
+            "SELECT CAST(x AS ARRAY<INT64>) FROM t",
+            "Invalid cast from INT64 to ARRAY<INT64> at [1:13]",
+        ),
+        (
+            "SELECT CAST(x AS STRUCT<a INT64>) FROM t",
+            "Invalid cast from INT64 to STRUCT<a INT64> at [1:13]",
+        ),
     ]);
     assert_outcomes(&[
         (
@@ -229,13 +238,31 @@ fn types_without_a_bigquery_spelling_are_not_found() {
 
 #[test]
 fn type_lookup_resolves_proto_and_enum_types() {
-    assert_analysis_error(&[
-        "SELECT CAST(NULL AS INT8)",
-        "SELECT CAST(NULL AS VARCHAR)",
-        "SELECT CAST(NULL AS CHAR)",
-        "SELECT CAST(NULL AS NOSUCHTYPE)",
-        "CREATE TABLE u (a NOSUCHTYPE)",
-        "SELECT STRUCT<a NOSUCHTYPE>(1)",
+    assert_outcomes(&[
+        (
+            "SELECT CAST(NULL AS INT8)",
+            "Type not found: INT8 at [1:21]",
+        ),
+        (
+            "SELECT CAST(NULL AS VARCHAR)",
+            "Type not found: VARCHAR at [1:21]",
+        ),
+        (
+            "SELECT CAST(NULL AS CHAR)",
+            "Type not found: CHAR at [1:21]",
+        ),
+        (
+            "SELECT CAST(NULL AS NOSUCHTYPE)",
+            "Type not found: NOSUCHTYPE at [1:21]",
+        ),
+        (
+            "CREATE TABLE u (a NOSUCHTYPE)",
+            "Type not found: NOSUCHTYPE at [1:19]",
+        ),
+        (
+            "SELECT STRUCT<a NOSUCHTYPE>(1)",
+            "Type not found: NOSUCHTYPE at [1:17]",
+        ),
     ]);
     let enum_dump = resolved("SELECT CAST(NULL AS TestEnum)");
     assert!(

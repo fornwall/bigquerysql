@@ -1,4 +1,4 @@
-use super::{assert_analysis_error, assert_outcomes, assert_resolves, catalog, resolved};
+use super::{assert_outcomes, assert_resolves, catalog, resolved};
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
 
@@ -21,12 +21,6 @@ fn a_deeply_nested_expression_is_an_analysis_error() {
         .map(|n| (format!("SELECT 1{}", "+1".repeat(n)), OUT_OF_STACK))
         .collect();
     assert_outcomes(&cases);
-    assert_analysis_error(
-        &cases
-            .iter()
-            .map(|(sql, _)| sql.as_str())
-            .collect::<Vec<_>>(),
-    );
 }
 
 #[test]
@@ -50,12 +44,6 @@ fn a_deep_field_access_path_is_an_analysis_error() {
         }
     }
     assert_outcomes(&cases);
-    assert_analysis_error(
-        &cases
-            .iter()
-            .map(|(sql, _)| sql.as_str())
-            .collect::<Vec<_>>(),
-    );
     assert!(
         resolved(&format!(
             "SELECT json_col{} FROM JSONTable",

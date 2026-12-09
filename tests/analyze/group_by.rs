@@ -1,6 +1,6 @@
 use super::{
-    assert_analysis_error, assert_divergences, assert_outcomes, assert_product_restrictions,
-    assert_resolves, assert_unsupported, rejected, resolved,
+    assert_divergences, assert_outcomes, assert_product_restrictions, assert_resolves,
+    assert_unsupported, rejected, resolved,
 };
 use bigquerysql::AnalysisKind;
 use bigquerysql::ErrorKind;
@@ -554,7 +554,11 @@ fn distinct_is_refused_on_the_binary_stats_family() {
         "SELECT COUNT(DISTINCT x) FROM UNNEST([1.0]) AS x",
     ]);
     // a qualified name is not the builtin family
-    assert_analysis_error(&["SELECT sq_scratch.corr(DISTINCT 1, 1)"]);
+    assert_outcomes(&[(
+        "SELECT sq_scratch.corr(DISTINCT 1, 1)",
+        "Function not found: sq_scratch.corr; Chained function calls require parentheses on \
+             input paths; Did you mean (sq_scratch).corr(...)? at [1:8]",
+    )]);
 }
 
 #[test]

@@ -181,14 +181,3 @@ fn assert_unsupported(sqls: &[&str]) {
         assert_eq!(error.kind(), ErrorKind::Unsupported, "`{sql}`: {error:?}");
     }
 }
-
-#[track_caller]
-fn assert_analysis_error(sqls: &[&str]) {
-    for sql in sqls {
-        let error = rejected(sql);
-        assert!(
-            matches!(error.kind(), ErrorKind::Analysis(_)),
-            "`{sql}`: {error:?}"
-        );
-    }
-}

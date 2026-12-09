@@ -1,4 +1,4 @@
-use super::{assert_analysis_error, assert_outcomes, assert_unsupported, rejected, resolved};
+use super::{assert_outcomes, assert_unsupported, rejected, resolved};
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, dialect::UNANALYZED_STATEMENT_KINDS};
 
@@ -277,7 +277,10 @@ fn create_table_with_connection_records_the_connection() {
 
 #[test]
 fn create_live_table_is_an_analysis_error() {
-    assert_analysis_error(&["CREATE LIVE TABLE t AS SELECT 1"]);
+    assert_outcomes(&[(
+        "CREATE LIVE TABLE t AS SELECT 1",
+        "Statement not supported: CreateLiveTableStatement at [1:1]",
+    )]);
 }
 
 #[test]

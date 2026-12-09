@@ -1,17 +1,41 @@
-use super::{
-    ACCEPTED, assert_analysis_error, assert_outcomes, assert_resolves, rejected, resolved,
-};
+use super::{ACCEPTED, assert_outcomes, assert_resolves, rejected, resolved};
 
 #[test]
 fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
-    assert_analysis_error(&[
-        "SELECT arr = arr FROM nested",
-        "SELECT st < st FROM nested",
-        "SELECT arr BETWEEN arr AND arr FROM nested",
-        "SELECT arr IN (arr) FROM nested",
-        "SELECT NULLIF(arr, arr) FROM nested",
-        "SELECT arr IS DISTINCT FROM label FROM nested",
-        "SELECT COALESCE(arr, [1.5]) FROM nested",
+    assert_outcomes(&[
+        (
+            "SELECT arr = arr FROM nested",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
+        ),
+        (
+            "SELECT st < st FROM nested",
+            "Less than is not defined for arguments of type STRUCT<a INT64, b STRING> at [1:8]",
+        ),
+        (
+            "SELECT arr BETWEEN arr AND arr FROM nested",
+            "BETWEEN is not defined for arguments of type ARRAY<INT64> at [1:12]",
+        ),
+        (
+            "SELECT arr IN (arr) FROM nested",
+            "IN is not defined for arguments of type ARRAY<INT64> at [1:12]",
+        ),
+        (
+            "SELECT NULLIF(arr, arr) FROM nested",
+            "NULLIF is not defined for arguments of type ARRAY<INT64> at [1:8]",
+        ),
+        (
+            "SELECT arr IS DISTINCT FROM label FROM nested",
+            "No matching signature for operator IS DISTINCT FROM\n  Argument types: ARRAY<INT64>, \
+             INT64\n  Signature: T1 IS DISTINCT FROM T1\n    Unable to find common supertype for \
+             templated argument <T1>\n      Input types for <T1>: {INT64, ARRAY<INT64>} at [1:8]",
+        ),
+        (
+            "SELECT COALESCE(arr, [1.5]) FROM nested",
+            "No matching signature for function COALESCE\n  Argument types: ARRAY<INT64>, \
+             ARRAY<FLOAT64>\n  Signature: COALESCE([T1, ...])\n    Unable to find common \
+             supertype for templated argument <T1>\n      Input types for <T1>: {ARRAY<INT64>, \
+             ARRAY<DOUBLE>} at [1:8]",
+        ),
     ]);
     assert_resolves(&[
         "SELECT st = st FROM nested",
@@ -53,7 +77,6 @@ fn composite_comparison_keeps_arrays_out_and_struct_equality_in() {
         "SELECT COALESCE(arr, 1) FROM nested",
         "SELECT COALESCE(st, (1, 2, 3)) FROM nested",
     ] {
-        assert_analysis_error(&[sql]);
         let message = rejected(sql).message().to_string();
         assert!(
             message.starts_with("No matching signature for function COALESCE\n")

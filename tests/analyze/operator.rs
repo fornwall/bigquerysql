@@ -1,7 +1,4 @@
-use super::{
-    assert_analysis_error, assert_outcomes, assert_resolves, catalog, rejected, rejected_with,
-    resolved,
-};
+use super::{assert_outcomes, assert_resolves, catalog, rejected, rejected_with, resolved};
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{AnalyzeOptions, QueryParameters, Type};
 
@@ -160,10 +157,19 @@ fn safe_prefix_becomes_an_error_mode_on_the_call() {
         resolved("SELECT saFE.SUBSTR(label, 1) AS n FROM t"),
         resolved("SELECT SAFE.SUBSTR(label, 1) AS n FROM t")
     );
-    assert_analysis_error(&[
-        "SELECT safe.safe.length(label) FROM t",
-        "SELECT safe.net.parse_ip(label) FROM t",
-        "SELECT safe(label) FROM t",
+    assert_outcomes(&[
+        (
+            "SELECT safe.safe.length(label) FROM t",
+            "Function not found: safe.length at [1:8]",
+        ),
+        (
+            "SELECT safe.net.parse_ip(label) FROM t",
+            "Function not found: net.parse_ip at [1:8]",
+        ),
+        (
+            "SELECT safe(label) FROM t",
+            "Function not found: safe at [1:8]",
+        ),
     ]);
 }
 
@@ -693,12 +699,55 @@ fn concat_operator_lists_its_four_overloads() {
             listing("BYTES, STRING, STRING").as_str(),
         ),
     ]);
-    assert_analysis_error(&[
-        r#"SELECT label || b"y" FROM t"#,
-        r#"SELECT x || b"y" FROM t"#,
-        "SELECT [1] || 'a'",
-        "SELECT [1] || 1",
-        "SELECT arr || 'a' FROM nested",
+    assert_outcomes(&[
+        (
+            r#"SELECT label || b"y" FROM t"#,
+            "No matching signature for operator ||\n  Argument types: STRING, BYTES\n  Signature: \
+             STRING || ([STRING, ...])\n    Argument 2: Unable to coerce type BYTES to expected \
+             type STRING\n  Signature: BYTES || ([BYTES, ...])\n    Argument 1: Unable to coerce \
+             type STRING to expected type BYTES\n  Signature: (ARRAY<T1>) || ([ARRAY<T1>, \
+             ...])\n    Argument 1: expected array type but found STRING\n  Signature: GRAPH_PATH \
+             || ([GRAPH_PATH, ...])\n    Argument 1: expected GRAPH_PATH, found STRING at [1:8]",
+        ),
+        (
+            r#"SELECT x || b"y" FROM t"#,
+            "No matching signature for operator ||\n  Argument types: INT64, BYTES\n  Signature: \
+             STRING || ([STRING, ...])\n    Argument 2: Unable to coerce type BYTES to expected \
+             type STRING\n  Signature: BYTES || ([BYTES, ...])\n    Argument 1: Unable to coerce \
+             type INT64 to expected type BYTES\n  Signature: (ARRAY<T1>) || ([ARRAY<T1>, \
+             ...])\n    Argument 1: expected array type but found INT64\n  Signature: GRAPH_PATH \
+             || ([GRAPH_PATH, ...])\n    Argument 1: expected GRAPH_PATH, found INT64 at [1:8]",
+        ),
+        (
+            "SELECT [1] || 'a'",
+            "No matching signature for operator ||\n  Argument types: ARRAY<INT64>, STRING\n  \
+             Signature: STRING || ([STRING, ...])\n    Argument 1: Unable to coerce type \
+             ARRAY<INT64> to expected type STRING\n  Signature: BYTES || ([BYTES, ...])\n    \
+             Argument 1: Unable to coerce type ARRAY<INT64> to expected type BYTES\n  Signature: \
+             (ARRAY<T1>) || ([ARRAY<T1>, ...])\n    Argument 2: expected array type but found \
+             STRING\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    Argument 1: expected \
+             GRAPH_PATH, found ARRAY<INT64> at [1:8]",
+        ),
+        (
+            "SELECT [1] || 1",
+            "No matching signature for operator ||\n  Argument types: ARRAY<INT64>, INT64\n  \
+             Signature: STRING || ([STRING, ...])\n    Argument 1: Unable to coerce type \
+             ARRAY<INT64> to expected type STRING\n  Signature: BYTES || ([BYTES, ...])\n    \
+             Argument 1: Unable to coerce type ARRAY<INT64> to expected type BYTES\n  Signature: \
+             (ARRAY<T1>) || ([ARRAY<T1>, ...])\n    Argument 2: expected array type but found \
+             INT64\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    Argument 1: expected \
+             GRAPH_PATH, found ARRAY<INT64> at [1:8]",
+        ),
+        (
+            "SELECT arr || 'a' FROM nested",
+            "No matching signature for operator ||\n  Argument types: ARRAY<INT64>, STRING\n  \
+             Signature: STRING || ([STRING, ...])\n    Argument 1: Unable to coerce type \
+             ARRAY<INT64> to expected type STRING\n  Signature: BYTES || ([BYTES, ...])\n    \
+             Argument 1: Unable to coerce type ARRAY<INT64> to expected type BYTES\n  Signature: \
+             (ARRAY<T1>) || ([ARRAY<T1>, ...])\n    Argument 2: expected array type but found \
+             STRING\n  Signature: GRAPH_PATH || ([GRAPH_PATH, ...])\n    Argument 1: expected \
+             GRAPH_PATH, found ARRAY<INT64> at [1:8]",
+        ),
     ]);
 }
 
@@ -997,24 +1046,117 @@ fn literal_null_operands_are_refused_after_the_call_resolves() {
          Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]",
     )]);
     // None of these may stop at an unported-feature guard.
-    assert_analysis_error(&[
-        "SELECT CURRENT_DATE() + NULL",
-        "SELECT NULL + CURRENT_DATE()",
-        "SELECT CURRENT_DATE() - NULL",
-        "SELECT CURRENT_TIMESTAMP() + NULL",
-        "SELECT CURRENT_DATE() * NULL",
-        "SELECT CURRENT_DATE() + CURRENT_DATE()",
-        "SELECT CURRENT_TIMESTAMP() - CURRENT_DATE()",
-        "SELECT '2020-01-01' + NULL",
-        "SELECT NULL + '2020-01-01'",
-        "SELECT '2020-01-01' - NULL",
-        "SELECT NULL - '2020-01-01'",
-        "SELECT NULL = STRUCT(1 AS a)",
-        "SELECT STRUCT(STRUCT(1 AS b) AS a) = NULL",
-        "SELECT [1] = NULL",
-        "SELECT NULL = [1]",
-        "SELECT STRUCT([1] AS a) = NULL",
-        "SELECT STRUCT(1 AS a) < NULL",
+    assert_outcomes(&[
+        (
+            "SELECT CURRENT_DATE() + NULL",
+            "Operands of + cannot be literal NULL at [1:25]",
+        ),
+        (
+            "SELECT NULL + CURRENT_DATE()",
+            "Operands of + cannot be literal NULL at [1:8]",
+        ),
+        (
+            "SELECT CURRENT_DATE() - NULL",
+            "Operands of - cannot be literal NULL at [1:25]",
+        ),
+        (
+            "SELECT CURRENT_TIMESTAMP() + NULL",
+            "Operands of + cannot be literal NULL at [1:30]",
+        ),
+        (
+            "SELECT CURRENT_DATE() * NULL",
+            "No matching signature for operator *\n  Argument types: DATE, NULL\n  Signature: \
+             INT64 * INT64\n    Argument 1: Unable to coerce type DATE to expected type INT64\n  \
+             Signature: FLOAT64 * FLOAT64\n    Argument 1: Unable to coerce type DATE to expected \
+             type FLOAT64\n  Signature: NUMERIC * NUMERIC\n    Argument 1: Unable to coerce type \
+             DATE to expected type NUMERIC\n  Signature: BIGNUMERIC * BIGNUMERIC\n    Argument 1: \
+             Unable to coerce type DATE to expected type BIGNUMERIC\n  Signature: INTERVAL * \
+             INT64\n    Argument 1: Unable to coerce type DATE to expected type INTERVAL\n  \
+             Signature: INT64 * INTERVAL\n    Argument 1: Unable to coerce type DATE to expected \
+             type INT64 at [1:8]",
+        ),
+        (
+            "SELECT CURRENT_DATE() + CURRENT_DATE()",
+            "No matching signature for operator +\n  Argument types: DATE, DATE\n  Signature: \
+             INT64 + INT64\n    Argument 1: Unable to coerce type DATE to expected type INT64\n  \
+             Signature: FLOAT64 + FLOAT64\n    Argument 1: Unable to coerce type DATE to expected \
+             type FLOAT64\n  Signature: NUMERIC + NUMERIC\n    Argument 1: Unable to coerce type \
+             DATE to expected type NUMERIC\n  Signature: BIGNUMERIC + BIGNUMERIC\n    Argument 1: \
+             Unable to coerce type DATE to expected type BIGNUMERIC\n  Signature: DATE + \
+             INT64\n    Argument 2: Unable to coerce type DATE to expected type INT64\n  \
+             Signature: INT64 + DATE\n    Argument 1: Unable to coerce type DATE to expected type \
+             INT64\n  Signature: TIMESTAMP + INTERVAL\n    Argument 1: Unable to coerce type DATE \
+             to expected type TIMESTAMP\n  Signature: INTERVAL + TIMESTAMP\n    Argument 1: \
+             Unable to coerce type DATE to expected type INTERVAL\n  Signature: DATE + \
+             INTERVAL\n    Argument 2: Unable to coerce type DATE to expected type INTERVAL\n  \
+             Signature: INTERVAL + DATE\n    Argument 1: Unable to coerce type DATE to expected \
+             type INTERVAL\n  Signature: DATETIME + INTERVAL\n    Argument 2: Unable to coerce \
+             type DATE to expected type INTERVAL\n  Signature: INTERVAL + DATETIME\n    Argument \
+             1: Unable to coerce type DATE to expected type INTERVAL\n  Signature: INTERVAL + \
+             INTERVAL\n    Argument 1: Unable to coerce type DATE to expected type INTERVAL at \
+             [1:8]",
+        ),
+        (
+            "SELECT CURRENT_TIMESTAMP() - CURRENT_DATE()",
+            "No matching signature for operator -\n  Argument types: TIMESTAMP, DATE\n  Signature: \
+             INT64 - INT64\n    Argument 1: Unable to coerce type TIMESTAMP to expected type \
+             INT64\n  Signature: NUMERIC - NUMERIC\n    Argument 1: Unable to coerce type \
+             TIMESTAMP to expected type NUMERIC\n  Signature: BIGNUMERIC - BIGNUMERIC\n    \
+             Argument 1: Unable to coerce type TIMESTAMP to expected type BIGNUMERIC\n  \
+             Signature: FLOAT64 - FLOAT64\n    Argument 1: Unable to coerce type TIMESTAMP to \
+             expected type FLOAT64\n  Signature: DATE - INT64\n    Argument 1: Unable to coerce \
+             type TIMESTAMP to expected type DATE\n  Signature: DATE - DATE\n    Argument 1: \
+             Unable to coerce type TIMESTAMP to expected type DATE\n  Signature: TIMESTAMP - \
+             TIMESTAMP\n    Argument 2: Unable to coerce type DATE to expected type TIMESTAMP\n  \
+             Signature: DATETIME - DATETIME\n    Argument 1: Unable to coerce type TIMESTAMP to \
+             expected type DATETIME\n  Signature: TIME - TIME\n    Argument 1: Unable to coerce \
+             type TIMESTAMP to expected type TIME\n  Signature: TIMESTAMP - INTERVAL\n    \
+             Argument 2: Unable to coerce type DATE to expected type INTERVAL\n  Signature: DATE \
+             - INTERVAL\n    Argument 1: Unable to coerce type TIMESTAMP to expected type DATE\n  \
+             Signature: DATETIME - INTERVAL\n    Argument 1: Unable to coerce type TIMESTAMP to \
+             expected type DATETIME\n  Signature: INTERVAL - INTERVAL\n    Argument 1: Unable to \
+             coerce type TIMESTAMP to expected type INTERVAL at [1:8]",
+        ),
+        (
+            "SELECT '2020-01-01' + NULL",
+            "Operands of + cannot be literal NULL at [1:23]",
+        ),
+        (
+            "SELECT NULL + '2020-01-01'",
+            "Operands of + cannot be literal NULL at [1:8]",
+        ),
+        (
+            "SELECT '2020-01-01' - NULL",
+            "Operands of - cannot be literal NULL at [1:23]",
+        ),
+        (
+            "SELECT NULL - '2020-01-01'",
+            "Operands of - cannot be literal NULL at [1:8]",
+        ),
+        (
+            "SELECT NULL = STRUCT(1 AS a)",
+            "Operands of = cannot be literal NULL at [1:8]",
+        ),
+        (
+            "SELECT STRUCT(STRUCT(1 AS b) AS a) = NULL",
+            "Operands of = cannot be literal NULL at [1:38]",
+        ),
+        (
+            "SELECT [1] = NULL",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
+        ),
+        (
+            "SELECT NULL = [1]",
+            "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]",
+        ),
+        (
+            "SELECT STRUCT([1] AS a) = NULL",
+            "Equality is not defined for arguments of type STRUCT<a ARRAY<INT64>> at [1:8]",
+        ),
+        (
+            "SELECT STRUCT(1 AS a) < NULL",
+            "Less than is not defined for arguments of type STRUCT<a INT64> at [1:8]",
+        ),
     ]);
     assert_resolves(&["SELECT STRUCT(1 AS a) = STRUCT(2 AS a)"]);
 }

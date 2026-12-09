@@ -1,6 +1,4 @@
-use super::{
-    assert_analysis_error, assert_divergences, assert_outcomes, assert_outcomes_against, resolved,
-};
+use super::{assert_divergences, assert_outcomes, assert_outcomes_against, resolved};
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type};
 
 #[test]
@@ -323,18 +321,140 @@ fn a_string_literal_folds_into_a_temporal_slot() {
         let dump = resolved(sql);
         assert!(dump.contains(call), "for `{sql}`:\n{dump}");
     }
-    assert_analysis_error(&[
-        "SELECT d = s FROM dated",
-        "SELECT 1 - '2020-01-01'",
-        "SELECT '2020-01-01' + '2020-01-02'",
-        "SELECT '2020-01-01' + 1.5",
-        "SELECT '2020-01-01' * 1",
-        "SELECT '2020-01-01' / 1",
-        "SELECT s + 1 FROM dated",
-        "SELECT CASE WHEN true THEN d ELSE s END FROM dated",
-        "SELECT [d, s] FROM dated",
-        "SELECT IFNULL(d, s) FROM dated",
-        "SELECT CASE d WHEN s THEN 1 END FROM dated",
+    assert_outcomes(&[
+        (
+            "SELECT d = s FROM dated",
+            "No matching signature for operator = for argument types: DATE, STRING\n  Signature: \
+             T1 = T1\n    Unable to find common supertype for templated argument <T1>\n      \
+             Input types for <T1>: {STRING, DATE} at [1:8]",
+        ),
+        (
+            "SELECT 1 - '2020-01-01'",
+            "No matching signature for operator -\n  Argument types: INT64, STRING\n  Signature: \
+             INT64 - INT64\n    Argument 2: Unable to coerce type STRING to expected type \
+             INT64\n  Signature: NUMERIC - NUMERIC\n    Argument 2: Unable to coerce type STRING \
+             to expected type NUMERIC\n  Signature: BIGNUMERIC - BIGNUMERIC\n    Argument 2: \
+             Unable to coerce type STRING to expected type BIGNUMERIC\n  Signature: FLOAT64 - \
+             FLOAT64\n    Argument 2: Unable to coerce type STRING to expected type FLOAT64\n  \
+             Signature: DATE - INT64\n    Argument 1: Unable to coerce type INT64 to expected \
+             type DATE\n  Signature: DATE - DATE\n    Argument 1: Unable to coerce type INT64 to \
+             expected type DATE\n  Signature: TIMESTAMP - TIMESTAMP\n    Argument 1: Unable to \
+             coerce type INT64 to expected type TIMESTAMP\n  Signature: DATETIME - DATETIME\n    \
+             Argument 1: Unable to coerce type INT64 to expected type DATETIME\n  Signature: TIME \
+             - TIME\n    Argument 1: Unable to coerce type INT64 to expected type TIME\n  \
+             Signature: TIMESTAMP - INTERVAL\n    Argument 1: Unable to coerce type INT64 to \
+             expected type TIMESTAMP\n  Signature: DATE - INTERVAL\n    Argument 1: Unable to \
+             coerce type INT64 to expected type DATE\n  Signature: DATETIME - INTERVAL\n    \
+             Argument 1: Unable to coerce type INT64 to expected type DATETIME\n  Signature: \
+             INTERVAL - INTERVAL\n    Argument 1: Unable to coerce type INT64 to expected type \
+             INTERVAL at [1:8]",
+        ),
+        (
+            "SELECT '2020-01-01' + '2020-01-02'",
+            "No matching signature for operator +\n  Argument types: STRING, STRING\n  Signature: \
+             INT64 + INT64\n    Argument 1: Unable to coerce type STRING to expected type \
+             INT64\n  Signature: FLOAT64 + FLOAT64\n    Argument 1: Unable to coerce type STRING \
+             to expected type FLOAT64\n  Signature: NUMERIC + NUMERIC\n    Argument 1: Unable to \
+             coerce type STRING to expected type NUMERIC\n  Signature: BIGNUMERIC + \
+             BIGNUMERIC\n    Argument 1: Unable to coerce type STRING to expected type \
+             BIGNUMERIC\n  Signature: DATE + INT64\n    Argument 2: Unable to coerce type STRING \
+             to expected type INT64\n  Signature: INT64 + DATE\n    Argument 1: Unable to coerce \
+             type STRING to expected type INT64\n  Signature: TIMESTAMP + INTERVAL\n    Argument \
+             2: Unable to coerce type STRING to expected type INTERVAL\n  Signature: INTERVAL + \
+             TIMESTAMP\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL\n  \
+             Signature: DATE + INTERVAL\n    Argument 2: Unable to coerce type STRING to expected \
+             type INTERVAL\n  Signature: INTERVAL + DATE\n    Argument 1: Unable to coerce type \
+             STRING to expected type INTERVAL\n  Signature: DATETIME + INTERVAL\n    Argument 2: \
+             Unable to coerce type STRING to expected type INTERVAL\n  Signature: INTERVAL + \
+             DATETIME\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL\n  \
+             Signature: INTERVAL + INTERVAL\n    Argument 1: Unable to coerce type STRING to \
+             expected type INTERVAL at [1:8]",
+        ),
+        (
+            "SELECT '2020-01-01' + 1.5",
+            "No matching signature for operator +\n  Argument types: STRING, FLOAT64\n  Signature: \
+             INT64 + INT64\n    Argument 1: Unable to coerce type STRING to expected type \
+             INT64\n  Signature: FLOAT64 + FLOAT64\n    Argument 1: Unable to coerce type STRING \
+             to expected type FLOAT64\n  Signature: NUMERIC + NUMERIC\n    Argument 1: Unable to \
+             coerce type STRING to expected type NUMERIC\n  Signature: BIGNUMERIC + \
+             BIGNUMERIC\n    Argument 1: Unable to coerce type STRING to expected type \
+             BIGNUMERIC\n  Signature: DATE + INT64\n    Argument 2: Unable to coerce type FLOAT64 \
+             to expected type INT64\n  Signature: INT64 + DATE\n    Argument 1: Unable to coerce \
+             type STRING to expected type INT64\n  Signature: TIMESTAMP + INTERVAL\n    Argument \
+             2: Unable to coerce type FLOAT64 to expected type INTERVAL\n  Signature: INTERVAL + \
+             TIMESTAMP\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL\n  \
+             Signature: DATE + INTERVAL\n    Argument 2: Unable to coerce type FLOAT64 to \
+             expected type INTERVAL\n  Signature: INTERVAL + DATE\n    Argument 1: Unable to \
+             coerce type STRING to expected type INTERVAL\n  Signature: DATETIME + INTERVAL\n    \
+             Argument 2: Unable to coerce type FLOAT64 to expected type INTERVAL\n  Signature: \
+             INTERVAL + DATETIME\n    Argument 1: Unable to coerce type STRING to expected type \
+             INTERVAL\n  Signature: INTERVAL + INTERVAL\n    Argument 1: Unable to coerce type \
+             STRING to expected type INTERVAL at [1:8]",
+        ),
+        (
+            "SELECT '2020-01-01' * 1",
+            "No matching signature for operator *\n  Argument types: STRING, INT64\n  Signature: \
+             INT64 * INT64\n    Argument 1: Unable to coerce type STRING to expected type \
+             INT64\n  Signature: FLOAT64 * FLOAT64\n    Argument 1: Unable to coerce type STRING \
+             to expected type FLOAT64\n  Signature: NUMERIC * NUMERIC\n    Argument 1: Unable to \
+             coerce type STRING to expected type NUMERIC\n  Signature: BIGNUMERIC * \
+             BIGNUMERIC\n    Argument 1: Unable to coerce type STRING to expected type \
+             BIGNUMERIC\n  Signature: INTERVAL * INT64\n    Argument 1: Unable to coerce type \
+             STRING to expected type INTERVAL\n  Signature: INT64 * INTERVAL\n    Argument 1: \
+             Unable to coerce type STRING to expected type INT64 at [1:8]",
+        ),
+        (
+            "SELECT '2020-01-01' / 1",
+            "No matching signature for operator /\n  Argument types: STRING, INT64\n  Signature: \
+             FLOAT64 / FLOAT64\n    Argument 1: Unable to coerce type STRING to expected type \
+             FLOAT64\n  Signature: NUMERIC / NUMERIC\n    Argument 1: Unable to coerce type \
+             STRING to expected type NUMERIC\n  Signature: BIGNUMERIC / BIGNUMERIC\n    Argument \
+             1: Unable to coerce type STRING to expected type BIGNUMERIC\n  Signature: INTERVAL / \
+             INT64\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL at \
+             [1:8]",
+        ),
+        (
+            "SELECT s + 1 FROM dated",
+            "No matching signature for operator +\n  Argument types: STRING, INT64\n  Signature: \
+             INT64 + INT64\n    Argument 1: Unable to coerce type STRING to expected type \
+             INT64\n  Signature: FLOAT64 + FLOAT64\n    Argument 1: Unable to coerce type STRING \
+             to expected type FLOAT64\n  Signature: NUMERIC + NUMERIC\n    Argument 1: Unable to \
+             coerce type STRING to expected type NUMERIC\n  Signature: BIGNUMERIC + \
+             BIGNUMERIC\n    Argument 1: Unable to coerce type STRING to expected type \
+             BIGNUMERIC\n  Signature: DATE + INT64\n    Argument 1: Unable to coerce type STRING \
+             to expected type DATE\n  Signature: INT64 + DATE\n    Argument 1: Unable to coerce \
+             type STRING to expected type INT64\n  Signature: TIMESTAMP + INTERVAL\n    Argument \
+             1: Unable to coerce type STRING to expected type TIMESTAMP\n  Signature: INTERVAL + \
+             TIMESTAMP\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL\n  \
+             Signature: DATE + INTERVAL\n    Argument 1: Unable to coerce type STRING to expected \
+             type DATE\n  Signature: INTERVAL + DATE\n    Argument 1: Unable to coerce type \
+             STRING to expected type INTERVAL\n  Signature: DATETIME + INTERVAL\n    Argument 1: \
+             Unable to coerce type STRING to expected type DATETIME\n  Signature: INTERVAL + \
+             DATETIME\n    Argument 1: Unable to coerce type STRING to expected type INTERVAL\n  \
+             Signature: INTERVAL + INTERVAL\n    Argument 1: Unable to coerce type STRING to \
+             expected type INTERVAL at [1:8]",
+        ),
+        (
+            "SELECT CASE WHEN true THEN d ELSE s END FROM dated",
+            "No matching signature for operator CASE; all THEN/ELSE arguments must be coercible to \
+             a common type but found: DATE, STRING; actual argument types (WHEN THEN) ELSE: (BOOL \
+             DATE) STRING at [1:8]",
+        ),
+        (
+            "SELECT [d, s] FROM dated",
+            "Array elements of types {STRING, DATE} do not have a common supertype at [1:8]",
+        ),
+        (
+            "SELECT IFNULL(d, s) FROM dated",
+            "No matching signature for function IFNULL\n  Argument types: DATE, STRING\n  \
+             Signature: IFNULL(T1, T1)\n    Unable to find common supertype for templated \
+             argument <T1>\n      Input types for <T1>: {STRING, DATE} at [1:8]",
+        ),
+        (
+            "SELECT CASE d WHEN s THEN 1 END FROM dated",
+            "No matching signature for operator CASE\n  Argument types: DATE, STRING, INT64, NULL \
+             at [1:8]",
+        ),
     ]);
 }
 

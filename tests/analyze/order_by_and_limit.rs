@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED, assert_analysis_error, assert_outcomes, assert_outcomes_with, assert_resolves,
-    catalog, rejected, resolved, resolved_with,
+    ACCEPTED, assert_outcomes, assert_outcomes_with, assert_resolves, catalog, rejected, resolved,
+    resolved_with,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze_with;
@@ -24,12 +24,27 @@ QueryStmt
         resolved("SELECT x FROM t ORDER BY (1)").trim_end(),
         by_ordinal
     );
-    assert_analysis_error(&[
-        "SELECT Key AS k, Key AS k FROM KeyValue ORDER BY k",
-        "SELECT x FROM t ORDER BY nonesuch",
-        "SELECT x FROM t ORDER BY 1.0",
-        "SELECT x, x FROM t ORDER BY x",
-        "SELECT * FROM t ORDER BY 3",
+    assert_outcomes(&[
+        (
+            "SELECT Key AS k, Key AS k FROM KeyValue ORDER BY k",
+            "Column name k is ambiguous at [1:50]",
+        ),
+        (
+            "SELECT x FROM t ORDER BY nonesuch",
+            "Unrecognized name: nonesuch at [1:26]",
+        ),
+        (
+            "SELECT x FROM t ORDER BY 1.0",
+            "Cannot ORDER BY literal values at [1:26]",
+        ),
+        (
+            "SELECT x, x FROM t ORDER BY x",
+            "Column name x is ambiguous at [1:29]",
+        ),
+        (
+            "SELECT * FROM t ORDER BY 3",
+            "ORDER BY is out of SELECT column number range: 3 at [1:26]",
+        ),
     ]);
     assert_outcomes(&[
         (
@@ -60,14 +75,32 @@ fn a_name_carried_by_two_from_columns_is_ambiguous() {
 
 #[test]
 fn a_limit_count_must_be_a_non_negative_integer_constant() {
-    assert_analysis_error(&[
-        "SELECT 1 LIMIT 1.5",
-        "SELECT 1 LIMIT 1 OFFSET 1.5",
-        "SELECT x FROM t LIMIT x",
-        "SELECT 1 LIMIT CAST(-1 AS INT64)",
-        "SELECT 1 LIMIT CAST(LENGTH('a') AS INT64)",
-        "SELECT 1 LIMIT CAST(1 AS STRING)",
-        "SELECT 1 LIMIT CAST(1 AS FLOAT64)",
+    assert_outcomes(&[
+        (
+            "SELECT 1 LIMIT 1.5",
+            "LIMIT expects an integer literal or parameter at [1:16]",
+        ),
+        (
+            "SELECT 1 LIMIT 1 OFFSET 1.5",
+            "OFFSET expects an integer literal or parameter at [1:25]",
+        ),
+        ("SELECT x FROM t LIMIT x", "Unrecognized name: x at [1:23]"),
+        (
+            "SELECT 1 LIMIT CAST(-1 AS INT64)",
+            "LIMIT expects a non-negative integer literal or parameter at [1:16]",
+        ),
+        (
+            "SELECT 1 LIMIT CAST(LENGTH('a') AS INT64)",
+            "LIMIT expects an integer literal or parameter at [1:16]",
+        ),
+        (
+            "SELECT 1 LIMIT CAST(1 AS STRING)",
+            "LIMIT expects an integer literal or parameter at [1:16]",
+        ),
+        (
+            "SELECT 1 LIMIT CAST(1 AS FLOAT64)",
+            "LIMIT expects an integer literal or parameter at [1:16]",
+        ),
     ]);
     assert_outcomes(&[
         (

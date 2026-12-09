@@ -1,7 +1,6 @@
 use super::{
-    ACCEPTED, analyzed, assert_analysis_error, assert_divergences, assert_outcomes,
-    assert_product_restrictions, assert_resolves, assert_unsupported, catalog, rejected_with,
-    resolved,
+    ACCEPTED, analyzed, assert_divergences, assert_outcomes, assert_product_restrictions,
+    assert_resolves, assert_unsupported, catalog, rejected_with, resolved,
 };
 use bigquerysql::DeprecationKind;
 use bigquerysql::ErrorKind;
@@ -310,9 +309,19 @@ fn a_window_clause_ordinal_is_a_constant_key() {
         "SELECT SUM(x) OVER (ORDER BY 0) FROM (SELECT 1 AS x)",
         "SELECT SUM(x) OVER (ORDER BY NULL) FROM (SELECT 1 AS x)",
     ]);
-    assert_analysis_error(&[
-        "SELECT DENSE_RANK(1, 2) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
-        "SELECT ROW_NUMBER(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
+    assert_outcomes(&[
+        (
+            "SELECT DENSE_RANK(1, 2) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
+            "No matching signature for analytic function DENSE_RANK\n  Argument types: INT64, \
+             INT64\n  Signature: DENSE_RANK()\n    Signature accepts at most 0 arguments, found 2 \
+             arguments at [1:8]",
+        ),
+        (
+            "SELECT ROW_NUMBER(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",
+            "No matching signature for analytic function ROW_NUMBER\n  Argument types: INT64\n  \
+             Signature: ROW_NUMBER()\n    Signature accepts at most 0 arguments, found 1 argument \
+             at [1:8]",
+        ),
     ]);
     assert_outcomes(&[(
         "SELECT RANK(1) OVER (ORDER BY 1) FROM (SELECT 1 AS x)",

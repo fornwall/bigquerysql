@@ -1,6 +1,6 @@
 use super::{
-    ACCEPTED, assert_analysis_error, assert_divergences, assert_outcomes, assert_outcomes_against,
-    assert_resolves, assert_trees_contain, rejected, resolved,
+    ACCEPTED, assert_divergences, assert_outcomes, assert_outcomes_against, assert_resolves,
+    assert_trees_contain, rejected, resolved,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
@@ -154,13 +154,43 @@ fn an_error_call_is_named_null_in_every_argument_type_listing() {
 
 #[test]
 fn bad_builtin_calls_are_analysis_errors() {
-    assert_analysis_error(&[
-        "SELECT LENGTH(label, x) FROM t",
-        "SELECT LENGTH(x) FROM t",
-        "SELECT IFNULL(label, x) FROM t",
-        "SELECT CONCAT() AS c",
-        "SELECT NOSUCHFN(x) FROM t",
-        "SELECT ds.length(label) FROM t",
+    assert_outcomes(&[
+        (
+            "SELECT LENGTH(label, x) FROM t",
+            "No matching signature for function LENGTH\n  Argument types: STRING, INT64\n  \
+             Signature: LENGTH(STRING)\n    Signature accepts at most 1 argument, found 2 \
+             arguments\n  Signature: LENGTH(BYTES)\n    Signature accepts at most 1 argument, \
+             found 2 arguments at [1:8]",
+        ),
+        (
+            "SELECT LENGTH(x) FROM t",
+            "No matching signature for function LENGTH\n  Argument types: INT64\n  Signature: \
+             LENGTH(STRING)\n    Argument 1: Unable to coerce type INT64 to expected type \
+             STRING\n  Signature: LENGTH(BYTES)\n    Argument 1: Unable to coerce type INT64 to \
+             expected type BYTES at [1:8]",
+        ),
+        (
+            "SELECT IFNULL(label, x) FROM t",
+            "No matching signature for function IFNULL\n  Argument types: STRING, INT64\n  \
+             Signature: IFNULL(T1, T1)\n    Unable to find common supertype for templated \
+             argument <T1>\n      Input types for <T1>: {INT64, STRING} at [1:8]",
+        ),
+        (
+            "SELECT CONCAT() AS c",
+            "No matching signature for function CONCAT with no arguments\n  Signature: \
+             CONCAT(STRING, [STRING, ...])\n    Signature requires at least 1 argument, found 0 \
+             arguments\n  Signature: CONCAT(BYTES, [BYTES, ...])\n    Signature requires at least \
+             1 argument, found 0 arguments at [1:8]",
+        ),
+        (
+            "SELECT NOSUCHFN(x) FROM t",
+            "Function not found: NOSUCHFN at [1:8]",
+        ),
+        (
+            "SELECT ds.length(label) FROM t",
+            "Function not found: ds.length; Chained function calls require parentheses on input \
+             paths; Did you mean (ds).length(...)? at [1:8]",
+        ),
     ]);
     // The function is spelled with its qualifier and SQL name, which for CONTAINS_SUBSTR is not
     // the written name.
@@ -200,10 +230,19 @@ fn aggregate_call_modifiers_resolve() {
         "SELECT ARRAY_AGG(x LIMIT 5) FROM t",
         "SELECT SUM(x WHERE x > 1) FROM t",
     ]);
-    assert_analysis_error(&[
-        "SELECT ANON_COUNT(x CLAMPED BETWEEN 0 AND 1) FROM t",
-        "SELECT ANON_COUNT(x WITH REPORT) FROM t",
-        "SELECT ARRAY_ZIP(x AS first) FROM t",
+    assert_outcomes(&[
+        (
+            "SELECT ANON_COUNT(x CLAMPED BETWEEN 0 AND 1) FROM t",
+            "Function not found: ANON_COUNT at [1:8]",
+        ),
+        (
+            "SELECT ANON_COUNT(x WITH REPORT) FROM t",
+            "Function not found: ANON_COUNT at [1:8]",
+        ),
+        (
+            "SELECT ARRAY_ZIP(x AS first) FROM t",
+            "Function not found: ARRAY_ZIP at [1:8]",
+        ),
     ]);
 }
 

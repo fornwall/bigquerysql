@@ -1,7 +1,6 @@
 use super::{
-    ACCEPTED, analyzed, analyzed_against, assert_analysis_error, assert_outcomes,
-    assert_outcomes_against, assert_product_restrictions, assert_resolves, assert_unsupported,
-    catalog, rejected, resolved,
+    ACCEPTED, analyzed, analyzed_against, assert_outcomes, assert_outcomes_against,
+    assert_product_restrictions, assert_resolves, assert_unsupported, catalog, rejected, resolved,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
@@ -554,11 +553,23 @@ fn dml_statement_shapes_are_checked() {
             "THEN RETURN is not supported at [1:33]",
         ),
     ]);
-    assert_analysis_error(&[
-        "INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING",
-        "DELETE FROM KeyValue WHERE true THEN RETURN *",
-        "INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *",
-        "UPDATE KeyValue SET Value = 'a' WHERE true THEN RETURN *",
+    assert_outcomes(&[
+        (
+            "INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING",
+            "ON CONFLICT is not supported at [1:39]",
+        ),
+        (
+            "DELETE FROM KeyValue WHERE true THEN RETURN *",
+            "THEN RETURN is not supported at [1:33]",
+        ),
+        (
+            "INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *",
+            "THEN RETURN is not supported at [1:39]",
+        ),
+        (
+            "UPDATE KeyValue SET Value = 'a' WHERE true THEN RETURN *",
+            "THEN RETURN is not supported at [1:44]",
+        ),
     ]);
 }
 
@@ -575,7 +586,11 @@ fn an_explicitly_cast_string_is_not_a_literal_in_a_dml_value() {
             "Value of type STRING cannot be assigned to d, which has type DATE at [1:22]",
         ),
     ]);
-    assert_analysis_error(&["INSERT INTO dated (d) VALUES (CAST(NULL AS STRING))"]);
+    assert_outcomes(&[(
+        "INSERT INTO dated (d) VALUES (CAST(NULL AS STRING))",
+        "Value has type STRING which cannot be inserted into column d, which has type DATE at \
+             [1:31]",
+    )]);
 }
 
 #[test]
@@ -594,9 +609,16 @@ fn an_anonymous_struct_is_inserted_into_a_named_column() {
         "SELECT STRUCT<p STRUCT<q STRUCT<r INT64>>>(STRUCT(STRUCT(1)))",
         "SELECT ARRAY<STRUCT<x ARRAY<STRUCT<a INT64>>>>[STRUCT([STRUCT(1)])]",
     ]);
-    assert_analysis_error(&[
-        "INSERT INTO nested (st) VALUES (STRUCT('a', 1))",
-        "SELECT ARRAY<STRUCT<x INT64>>[STRUCT('a')]",
+    assert_outcomes(&[
+        (
+            "INSERT INTO nested (st) VALUES (STRUCT('a', 1))",
+            "Value has type STRUCT<STRING, INT64> which cannot be inserted into column st, which \
+             has type STRUCT<a INT64, b STRING> at [1:33]",
+        ),
+        (
+            "SELECT ARRAY<STRUCT<x INT64>>[STRUCT('a')]",
+            "Array element type STRUCT<STRING> does not coerce to STRUCT<x INT64> at [1:31]",
+        ),
     ]);
 }
 
