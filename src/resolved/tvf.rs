@@ -114,8 +114,8 @@ impl GraphExpandCall {
             assert!(
                 Arc::ptr_eq(entered, &node_table) && Arc::ptr_eq(left, &joined.node_table),
                 "GRAPH_EXPAND joins `{}` to `{}` over the edge table `{}`, which that direction \
-                 walks from `{}` to `{}`: a call naming any other pair would answer columns in \
-                 an order the service does not",
+                 walks from `{}` to `{}`: a call naming any other pair would return columns in \
+                 an order BigQuery does not",
                 node_table.name(),
                 joined.node_table.name(),
                 edge.name(),

@@ -57,7 +57,7 @@ fn library(language: &str, value: &r::Expr) -> Result<()> {
         Some(r::Value::Array(libraries)) if libraries.is_empty() => Ok(()),
         Some(_) => reject("Invalid library option for language SQL"),
         None => Err(Error::unsupported(
-            "a library option computed by an expression on a SQL function (BigQuery refuses it \
+            "a library option computed by an expression on a SQL function (BigQuery rejects it \
              unless the expression evaluates to NULL or to an empty array)",
         )),
     }

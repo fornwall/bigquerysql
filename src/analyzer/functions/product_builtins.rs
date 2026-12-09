@@ -675,7 +675,7 @@ pub(super) fn result(
         B::AiAgg => {
             if named("output_schema").is_some() {
                 return Err(Error::unsupported(
-                    "AI.AGG customized output schemas are unavailable in the measured BigQuery service",
+                    "AI.AGG with a customized output_schema (BigQuery did not offer it when tested)",
                 ));
             }
             Type::String

@@ -128,7 +128,7 @@ pub(in crate::analyzer) fn reject_sql_argument_annotations(
         return Ok(());
     }
     let parameter_name = parameter_name.ok_or_else(|| {
-        Error::unsupported("SQL-function argument annotation refusal without a parameter name")
+        Error::unsupported("a collated argument to an unnamed SQL function parameter")
     })?;
     Err(Error::invalid_clause_argument(
         Some(span),

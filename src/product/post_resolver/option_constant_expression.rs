@@ -42,8 +42,8 @@ impl<'c> OptionValueChecker<'c> {
                     && error.analysis_kind() != Some(AnalysisKind::CatalogFailure) =>
             {
                 Err(Error::unsupported(
-                    "a refusal behind an option value computed by an expression the catalog did \
-                     not evaluate",
+                    "a rejection that depends on an option value computed by an expression the \
+                     catalog did not evaluate",
                 ))
             }
             outcome => outcome,
@@ -358,12 +358,12 @@ fn replication_interval_seconds_on_a_created_view(
             "replication_interval_seconds option is not supported for CREATE MATERIALIZED VIEW",
         ),
         (Some(_), _) => Err(Error::unsupported(
-            "replication_interval_seconds on CREATE MATERIALIZED VIEW AS REPLICA OF, which the \
-             service answers with an internal error",
+            "replication_interval_seconds on CREATE MATERIALIZED VIEW AS REPLICA OF, which \
+             BigQuery rejects with an internal error",
         )),
         (None, _) => Err(Error::unsupported(
-            "a replication_interval_seconds value other than an INT64 literal, whose refusal is \
-             unmeasured",
+            "a replication_interval_seconds value other than an INT64 literal, whose BigQuery \
+             error is not known",
         )),
     }
 }

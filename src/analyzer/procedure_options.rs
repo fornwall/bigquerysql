@@ -110,7 +110,7 @@ impl Analyzer<'_> {
                     {
                         Error::unsupported(
                             "a declared query parameter as a procedure's strict_mode, whose \
-                             refusal is unmeasured",
+                             BigQuery error is not known",
                         )
                     } else {
                         Error::parameter_not_found(
@@ -315,8 +315,8 @@ fn first_call_or_parameter(value: &ast::Expr) -> Option<Error> {
                     ),
                     Missing::Nothing | Missing::Unmodelled => Error::unsupported(
                         "a procedure option value that calls a function or operator in a shape \
-                         whose refusal is unmeasured (BigQuery resolves these values without its \
-                         function catalog)",
+                         whose BigQuery error is not known (BigQuery resolves these values \
+                         without its function catalog)",
                     ),
                 });
             }

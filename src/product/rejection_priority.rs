@@ -86,8 +86,8 @@ mod tests {
         );
         assert!(
             collected.raise_at(RejectionPriority::DdlValueTable).is_ok(),
-            "a rejection handed back at any other position would answer ahead of, or behind, the \
-             rules the service ranks it against"
+            "a rejection raised at any other position would be reported ahead of, or behind, the \
+             rules BigQuery ranks it against"
         );
         assert!(
             collected

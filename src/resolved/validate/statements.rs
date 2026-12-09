@@ -863,7 +863,7 @@ impl Validator<'_> {
                     ViolationKind::ContradictoryStatementModifiers,
                     "CreateProcedureStmt",
                     format!(
-                        "table argument {:?} carries mode {:?}, which the resolver refuses \
+                        "table argument {:?} carries mode {:?}, which the resolver rejects \
                          with `Table parameters cannot have OUT or INOUT mode`",
                         argument.name,
                         argument.mode.label(),
@@ -899,7 +899,7 @@ impl Validator<'_> {
                 ViolationKind::ContradictoryStatementModifiers,
                 "CreateProcedureStmt",
                 "external_security is set on a procedure with a BEGIN...END body, which the \
-                 resolver refuses with `EXTERNAL SECURITY clause cannot be used with BEGIN \
+                 resolver rejects with `EXTERNAL SECURITY clause cannot be used with BEGIN \
                  END statement`",
             );
         }

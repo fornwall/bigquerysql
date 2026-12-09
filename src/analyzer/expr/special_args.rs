@@ -84,7 +84,7 @@ pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
         return Ok(());
     }
     let last = &name.names[name.names.len() - 1].name;
-    if !functions::refuses_distinct_by_name(ascii::lower(last).as_str()) {
+    if !functions::rejects_distinct_by_name(ascii::lower(last).as_str()) {
         return Ok(());
     }
     Err(Error::invalid_clause_argument(

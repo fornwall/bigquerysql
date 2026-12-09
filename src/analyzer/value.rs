@@ -887,7 +887,7 @@ mod tests {
                 days: 18262,
                 nanos: 0
             })),
-            "CAST(DATE '2020-01-01' AS DATETIME) is 2020-01-01T00:00:00 at the service"
+            "CAST(DATE '2020-01-01' AS DATETIME) is 2020-01-01T00:00:00 in BigQuery"
         );
         assert_ne!(
             fold(r::Value::Date(18262), &Type::Date, &Type::Datetime),
@@ -1639,7 +1639,7 @@ mod tests {
             "Los Angeles ran on local mean time, UTC-07:52:58, until 1883-11-18, and no \
              sub-minute offset is ever rendered: the zone is swapped for a fixed -07:52:00 and \
              the civil fields read through that, giving 11:08:00 and not the 11:07:02 the exact \
-             offset would. The live service answered `1883-11-18 11:08:00-07:52` for \
+             offset would. BigQuery returned `1883-11-18 11:08:00-07:52` for \
              `SET @@time_zone = 'America/Los_Angeles'; \
              SELECT CAST(TIMESTAMP '1883-11-18 19:00:00+00' AS STRING)`, measured 2026-08-05",
         );

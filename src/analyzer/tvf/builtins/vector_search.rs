@@ -83,7 +83,7 @@ pub(super) fn resolve(
         .as_ref()
         .and_then(|metadata| metadata.as_ref().ok())
         .map(Option::is_some);
-    if let Some(reason) = service_error(arguments, concrete, base, query, generation) {
+    if let Some(reason) = bigquery_error(arguments, concrete, base, query, generation) {
         analyzer
             .collected_rejections
             .note(RejectionPriority::BuiltinTvf, reason);
@@ -93,7 +93,7 @@ pub(super) fn resolve(
         analyzer.collected_rejections.note_error(
             RejectionPriority::BuiltinTvf,
             Error::unsupported(
-                "VECTOR_SEARCH NULL lexical column names have no established service diagnostic",
+                "VECTOR_SEARCH with a NULL lexical column name (BigQuery's error for it is not known)",
             ),
         );
     } else if generation == Some(true) && generated_query_needs_diagnostic(concrete, query) {
@@ -278,7 +278,7 @@ fn source_table(mut scan: &r::Scan) -> Option<&r::TableScan> {
     }
 }
 
-fn service_error(
+fn bigquery_error(
     arguments: &[r::TvfArgument],
     concrete: &[r::ConcreteTvfArgument],
     base: &[Column],

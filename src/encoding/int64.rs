@@ -95,7 +95,7 @@ mod tests {
             "\u{b}3",
             Some(3),
             "\\v is absl::ascii_isspace but NOT Rust's u8::is_ascii_whitespace, and \
-             CAST('\\v3' AS INT64) is 3 on the live service",
+             CAST('\\v3' AS INT64) is 3 in BigQuery",
         ),
         ("\u{c}3", Some(3), "\\f is absl::ascii_isspace"),
         ("\u{a0}3", None, "non-ASCII whitespace is never whitespace"),
@@ -253,8 +253,8 @@ mod tests {
             assert_eq!(
                 parse(input).ok(),
                 want,
-                "CAST({input:?} AS INT64), which the live service answers over a \
-                 non-constant column: {why}"
+                "CAST({input:?} AS INT64), as BigQuery evaluates it over a non-constant \
+                 column: {why}"
             );
         }
     }
@@ -265,7 +265,7 @@ mod tests {
             parse(" abc"),
             Err("abc"),
             "TrimLeadingSpaces mutates the string_view FormatError then quotes, so \
-             CAST(' abc' AS INT64) is `Bad int64 value: abc` on the live service"
+             CAST(' abc' AS INT64) is `Bad int64 value: abc` in BigQuery"
         );
         assert_eq!(
             parse("\tx"),

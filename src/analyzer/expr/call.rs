@@ -144,7 +144,7 @@ fn unbindable_user_defined_call(
         }
     };
     Error::unsupported(format!(
-        "{spelling} in a call to user-defined function `{}`: BigQuery's refusal names the \
+        "{spelling} in a call to user-defined function `{}`: BigQuery's error names the \
          routine's function group (`Lazy_resolution_function`, `js` or \
          `Templated_SQL_Function`), which the catalog does not expose",
         function.name_path().join("."),

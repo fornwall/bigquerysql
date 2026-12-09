@@ -141,7 +141,7 @@ pub(super) fn schema_table_expiration_labels_then_time_travel(
 
 fn unevaluated(name: &str) -> Error {
     Error::unsupported(format!(
-        "a computed `{name}` in schema OPTIONS, whose value decides a refusal this analysis \
+        "a computed `{name}` in schema OPTIONS, whose value decides a rejection this analysis \
          cannot evaluate"
     ))
 }

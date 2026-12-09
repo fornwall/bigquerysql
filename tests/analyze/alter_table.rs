@@ -783,8 +783,8 @@ fn an_added_or_renamed_column_name_is_checked_after_other_rules() {
 fn a_computed_rounding_mode_leaves_later_refusals_unsupported() {
     // BigQuery evaluates the mode first in either order; a catalog without a DDL option
     // evaluator leaves it unknown.
-    const UNEVALUATED: &str = "unsupported: a refusal behind an option value computed by an \
-                               expression the catalog did not evaluate";
+    const UNEVALUATED: &str = "unsupported: a rejection that depends on an option value computed \
+                               by an expression the catalog did not evaluate";
     const REPEATED: &str = "Field X already exists in schema";
     assert_divergences(&[
         (

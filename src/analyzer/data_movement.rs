@@ -186,9 +186,9 @@ fn reject_movement_connection(
 fn reject_unmodeled_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result<()> {
     if let Some(partitions) = &stmt.partitions {
         return Err(Error::unsupported(format!(
-            "the {} clause of {} (BigQuery accepts it with the result of the same statement \
-             without the clause, and GoogleSQL resolves its filter into `partition_filter` over \
-             the destination's own columns, a scope no BigQuery measurement confirms)",
+            "the {} clause of {} (BigQuery accepts it as it accepts the statement without the \
+             clause, and GoogleSQL resolves its filter into `partition_filter` over the \
+             destination's own columns, a scope not confirmed against BigQuery)",
             if partitions.is_overwrite {
                 "OVERWRITE PARTITIONS"
             } else {
@@ -199,9 +199,8 @@ fn reject_unmodeled_load_data_clause(stmt: &ast::AuxLoadDataStatement) -> Result
     }
     if stmt.with_partition_columns.is_some() {
         return Err(Error::unsupported(format!(
-            "the WITH PARTITION COLUMNS clause of {} (upstream shares it with CREATE EXTERNAL \
-             TABLE through the create-table base, and no BigQuery reply to one on a LOAD \
-             DATA has been measured)",
+            "the WITH PARTITION COLUMNS clause of {} (GoogleSQL shares it with CREATE EXTERNAL \
+             TABLE, and BigQuery's response to it on a LOAD DATA is not known)",
             Movement::LoadData.written()
         )));
     }

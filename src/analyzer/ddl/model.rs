@@ -254,14 +254,13 @@ fn reject_query_modifier(stmt: &ast::CreateModelStatement) -> Result<()> {
     Ok(())
 }
 
+// SHORTCUT: resolve TRANSFORM as GoogleSQL's `ResolveModelTransformSelectList` does. That
+// needs the select-list resolution to run over a bare list rather than over a `SELECT`,
+// keeping only the empty-OVER() analytic groups, and the query's column definitions
+// (`ColumnDefinitionList::Wanted`), which `transform_input_column_list` is built from.
 fn transform_clause_rejection() -> Error {
     Error::unsupported(
-        "a `TRANSFORM` clause on CREATE MODEL (upstream resolves its select list through \
-         `ResolveModelTransformSelectList`, which needs the select-list state machinery to run \
-         over a bare list rather than over a `SELECT`, and the analytic groups it keeps are the \
-         empty-OVER() ones only; it also asks `ResolveQueryAndOutputColumns` for the body's \
-         column definitions, which is where `transform_input_column_list` comes from, so porting \
-         it means passing `ColumnDefinitionList::Wanted` there rather than the `Unwanted` this \
-         refusal makes unobservable)",
+        "a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model \
+         query's output, which is not modelled)",
     )
 }

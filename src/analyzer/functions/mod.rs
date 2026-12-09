@@ -83,14 +83,14 @@ fn aggregate_or_over_only_call(name: &str) -> Option<BuiltinFunction> {
     BuiltinFunction::aggregate_call(name).or_else(|| BuiltinFunction::over_only_call(name))
 }
 
-pub(super) fn refuses_distinct_by_name(name: &str) -> bool {
-    aggregate_or_over_only_call(name).is_some_and(BuiltinFunction::refuses_distinct_by_name)
+pub(super) fn rejects_distinct_by_name(name: &str) -> bool {
+    aggregate_or_over_only_call(name).is_some_and(BuiltinFunction::rejects_distinct_by_name)
 }
 
 pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Span) -> Error {
     debug_assert!(
         !function.is_resolvable(),
-        "`{}` resolves calls, so a call to it is not answered as a name the service does not hold",
+        "`{}` resolves calls, so a call to it is never reported as an unknown function",
         function.name()
     );
     Error::name_not_found(
@@ -772,7 +772,7 @@ mod tests {
 
     #[test]
     fn concat_coerces_the_mixed_types_the_hook_admits_and_no_others() {
-        let call = resolve("concat", vec![int_lit(1), int_lit(2)]).expect("the service accepts it");
+        let call = resolve("concat", vec![int_lit(1), int_lit(2)]).expect("BigQuery accepts it");
         assert_eq!(shape(&call), "concat(STRING, STRING) -> STRING");
         assert_eq!(args_of(&call)[0], str_lit("1"));
         assert_eq!(args_of(&call)[1], str_lit("2"));
@@ -811,7 +811,7 @@ mod tests {
         ];
         for (value, ty, image) in cases {
             let arg = lit(value, ty.clone(), true);
-            let call = resolve("concat", vec![arg, str_lit("a")]).expect("the service accepts it");
+            let call = resolve("concat", vec![arg, str_lit("a")]).expect("BigQuery accepts it");
             assert_eq!(
                 args_of(&call)[0],
                 lit(r::Value::String(image.into()), Type::String, true),
@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(
             shape_of("mod", vec![float_lit(1.5), col(Type::Numeric)]),
             "mod(NUMERIC, NUMERIC) -> NUMERIC",
-            "`SELECT MOD(1.5, CAST(2 AS NUMERIC))` is accepted by the service (dry run, \
+            "`SELECT MOD(1.5, CAST(2 AS NUMERIC))` is accepted by BigQuery (dry run, \
              2026-08-04), where `SELECT MOD(1.5, 2.5)` is the listing above"
         );
         assert!(
@@ -1020,7 +1020,7 @@ mod tests {
         }
         for named in ["corr", "covar_pop", "covar_samp"] {
             assert!(
-                refuses_distinct_by_name(named),
+                rejects_distinct_by_name(named),
                 "{named} rejects DISTINCT through the by-name rule, which is why it is not \
                  also a supports_distinct_modifier exception: the two rules carry different \
                  BigQuery sentences"

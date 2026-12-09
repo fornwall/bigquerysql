@@ -558,7 +558,7 @@ macro_rules! builtin_functions {
         $(window: $window:expr,)?
         $(coercible: $coercible:expr,)?
         $(distinct: $distinct:expr,)?
-        $(refuses_distinct_by_name: $refuses_distinct_by_name:expr,)?
+        $(rejects_distinct_by_name: $rejects_distinct_by_name:expr,)?
         $(match_row_number_order: $match_row_number_order:expr,)?
         $(order_by_arguments: $order_by_arguments:expr,)?
         $(having_modifier: $having_modifier:expr,)?
@@ -718,9 +718,9 @@ macro_rules! builtin_functions {
 
             /// Whether `DISTINCT` is rejected for this aggregate by its name alone,
             /// before its argument types are checked.
-            pub(in crate::analyzer) const fn refuses_distinct_by_name(self) -> bool {
+            pub(in crate::analyzer) const fn rejects_distinct_by_name(self) -> bool {
                 match self {
-                    $($(Self::$variant => $refuses_distinct_by_name,)?)+
+                    $($(Self::$variant => $rejects_distinct_by_name,)?)+
                     _ => false,
                 }
             }
@@ -1259,7 +1259,7 @@ builtin_functions! {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
-        refuses_distinct_by_name: true,
+        rejects_distinct_by_name: true,
         signatures: BIVARIATE_STATISTIC,
     },
     Cos => "cos" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
@@ -1289,14 +1289,14 @@ builtin_functions! {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
-        refuses_distinct_by_name: true,
+        rejects_distinct_by_name: true,
         signatures: BIVARIATE_STATISTIC,
     },
     CovarSamp => "covar_samp" = Aggregate {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: NonScalar,
         window: AGGREGATE_WINDOW,
-        refuses_distinct_by_name: true,
+        rejects_distinct_by_name: true,
         signatures: BIVARIATE_STATISTIC,
     },
     Csc => "csc" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DOUBLE_TO_DOUBLE, },
@@ -4620,7 +4620,7 @@ impl BuiltinFunction {
     pub const fn allows_distinct(self) -> bool {
         matches!(self.kind(), FunctionKind::Aggregate)
             && self.supports_distinct_modifier()
-            && !self.refuses_distinct_by_name()
+            && !self.rejects_distinct_by_name()
     }
 
     /// Finds the function a call names, ignoring case: a single-part name also matches

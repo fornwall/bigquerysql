@@ -947,7 +947,7 @@ fn a_struct_coercion_of_unequal_arity_is_rejected_rather_than_truncated() {
             add_cast_or_convert_literal(make_struct(from), &fields_of(to, &Type::Int64), env, None)
                 .is_err(),
             "a {from}-field MakeStruct zipped against a {to}-field target once produced a \
-             tree whose type claimed {to} fields; the service rejects both directions with \
+             tree whose type claimed {to} fields; BigQuery rejects both directions with \
              `No matching signature`, dry run 2026-08-03",
         );
     }

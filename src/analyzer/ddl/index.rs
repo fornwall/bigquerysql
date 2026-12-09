@@ -27,7 +27,7 @@ fn reject_index_verb(kind: ast::IndexType, verb: DdlVerb, span: Span) -> Result<
 
 fn resolved_kind(kind: ast::IndexType) -> r::IndexType {
     kind.resolves_to().unwrap_or_else(|| {
-        unreachable!("`reject_index_verb` answered for every kind that does not resolve")
+        unreachable!("`reject_index_verb` rejected every kind that does not resolve")
     })
 }
 
@@ -140,25 +140,23 @@ impl Analyzer<'_> {
             ast::IndexItems::AllColumns(column_options) => {
                 if !kind.indexes_all_columns() {
                     return Err(Error::unsupported(format!(
-                        "ALL COLUMNS in CREATE {} (upstream refuses it as `'ALL COLUMNS' is not a \
-                         supported index key expression`; no BigQuery reply to one has been \
-                         measured)",
+                        "ALL COLUMNS in CREATE {} (GoogleSQL rejects it as `'ALL COLUMNS' is not a \
+                         supported index key expression`; BigQuery's response is not known)",
                         kind.written()
                     )));
                 }
                 if column_options.is_some() {
                     return Err(Error::unsupported(
-                        "ALL COLUMNS WITH COLUMN OPTIONS in CREATE SEARCH INDEX (upstream \
-                         resolves the per-column options; no BigQuery reply to one has been \
-                         measured)",
+                        "ALL COLUMNS WITH COLUMN OPTIONS in CREATE SEARCH INDEX (GoogleSQL \
+                         resolves the per-column options; BigQuery's response is not known)",
                     ));
                 }
                 return Ok((true, Vec::new()));
             }
             ast::IndexItems::AutoColumns => {
                 return Err(Error::unsupported(format!(
-                    "AUTO COLUMNS in CREATE {} (upstream keeps it for an AI index only, and \
-                     CREATE AI INDEX is refused outright)",
+                    "AUTO COLUMNS in CREATE {} (GoogleSQL accepts it on an AI index only, and \
+                     CREATE AI INDEX is not supported)",
                     kind.written()
                 )));
             }
@@ -182,8 +180,8 @@ impl Analyzer<'_> {
             let r::Expr::ColumnRef { column, .. } = &column_ref else {
                 return Err(Error::unsupported(format!(
                     "a CREATE {} key expression that is not a column of the indexed table \
-                     (upstream resolves it into `computed_columns_list`; no BigQuery reply to \
-                     one has been measured)",
+                     (GoogleSQL resolves it into `computed_columns_list`; BigQuery's response is \
+                     not known)",
                     kind.written()
                 )));
             };
@@ -245,7 +243,7 @@ impl Analyzer<'_> {
                 other => {
                     return Err(Error::unsupported(format!(
                         "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an \
-                         ALTER, so its reply to this action has not been measured)",
+                         ALTER, so its response to this action is not known)",
                         crate::analyzer::alter::written_alter_action(other),
                         kind.written()
                     )));
@@ -298,16 +296,15 @@ fn reject_unmodeled_index_clause(
 ) -> Result<()> {
     if stmt.unnest.is_some() {
         return Err(Error::unsupported(format!(
-            "the UNNEST clause of CREATE {} (upstream resolves it into \
-             `unnest_expressions_list`; no BigQuery reply to one has been measured)",
+            "the UNNEST clause of CREATE {} (GoogleSQL resolves it into \
+             `unnest_expressions_list`; BigQuery's response is not known)",
             kind.written()
         )));
     }
     if stmt.with_connection.is_some() {
         return Err(Error::unsupported(format!(
-            "the WITH CONNECTION clause of CREATE {} (upstream keeps it for an AI index \
-             only, and no BigQuery reply to one on a search or vector index has been \
-             measured)",
+            "the WITH CONNECTION clause of CREATE {} (GoogleSQL accepts it on an AI index \
+             only, and BigQuery's response to it on a search or vector index is not known)",
             kind.written()
         )));
     }
@@ -323,10 +320,10 @@ fn reject_unmodeled_index_clause(
             ast::IndexType::Vector => Error::unsupported(
                 "the PARTITION BY clause of CREATE VECTOR INDEX (BigQuery rejects it as \
                  `Partition by clause is not supported for IVF index type.`, a sentence that \
-                 names the index type, and only IVF has been measured)",
+                 names the index type, and only IVF has been tested)",
             ),
             ast::IndexType::Default | ast::IndexType::Ai => {
-                unreachable!("`reject_index_verb` answered for every kind that does not resolve")
+                unreachable!("`reject_index_verb` rejected every kind that does not resolve")
             }
         });
     }
@@ -356,7 +353,7 @@ fn reject_index_item_modifier(kind: ast::IndexType, item: &ast::OrderingExpressi
             return Err(Error::unsupported(format!(
                 "{clause} on a CREATE {} key expression (BigQuery checks a key \
                  expression's own OPTIONS list against a separate set of option names, which \
-                 has not been measured)",
+                 is not known)",
                 kind.written()
             )));
         }

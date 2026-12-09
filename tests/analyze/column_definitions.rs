@@ -397,8 +397,8 @@ fn a_default_collate_is_reported_after_table_options_and_sampling() {
 fn a_refusal_behind_an_unevaluated_option_value_is_unsupported() {
     // BigQuery evaluates the table's option values first, then walks the columns last to first;
     // a value the catalog did not evaluate leaves every refusal behind it unknown.
-    const UNEVALUATED: &str = "unsupported: a refusal behind an option value computed by an \
-                               expression the catalog did not evaluate";
+    const UNEVALUATED: &str = "unsupported: a rejection that depends on an option value computed \
+                               by an expression the catalog did not evaluate";
     assert_outcomes_against(
         &catalog(),
         &[

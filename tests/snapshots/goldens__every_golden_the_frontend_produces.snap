@@ -2933,11 +2933,11 @@ unsupported option zz_not_an_option
 == analyze::data_movement::a_load_data_option_value_is_worded_per_list :: LOAD DATA INTO ds.t FROM FILES(uris='gs://b/x.csv', format='CSV')
 ERROR: Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() [at 1:37]
 
-== analyze::data_movement::the_load_data_clauses_this_fork_does_not_model_stop_at_the_frontier :: LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris=['gs://b/x.csv'])
-the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it with the result of the same statement without the clause, and GoogleSQL resolves its filter into `partition_filter` over the destination's own columns, a scope no BigQuery measurement confirms)
+== analyze::data_movement::load_data_partition_clauses_are_unsupported :: LOAD DATA INTO ds.t OVERWRITE PARTITIONS(x = 1) FROM FILES(uris=['gs://b/x.csv'])
+the OVERWRITE PARTITIONS clause of LOAD DATA (BigQuery accepts it as it accepts the statement without the clause, and GoogleSQL resolves its filter into `partition_filter` over the destination's own columns, a scope not confirmed against BigQuery)
 
-== analyze::data_movement::the_load_data_clauses_this_fork_does_not_model_stop_at_the_frontier :: LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv']) WITH PARTITION COLUMNS (p INT64)
-the WITH PARTITION COLUMNS clause of LOAD DATA (upstream shares it with CREATE EXTERNAL TABLE through the create-table base, and no BigQuery reply to one on a LOAD DATA has been measured)
+== analyze::data_movement::load_data_partition_clauses_are_unsupported :: LOAD DATA INTO ds.t FROM FILES(uris=['gs://b/x.csv']) WITH PARTITION COLUMNS (p INT64)
+the WITH PARTITION COLUMNS clause of LOAD DATA (GoogleSQL shares it with CREATE EXTERNAL TABLE, and BigQuery's response to it on a LOAD DATA is not known)
 
 == analyze::data_movement::load_data_refuses_the_three_iceberg_table_options_by_name_after_the_from_files_list :: LOAD DATA INTO ds.t OPTIONS(table_format='ICEBERG') FROM FILES(uris=['gs://b/x.csv'], format='CSV')
 Creating BigQuery tables for Apache Iceberg in LOAD DATA is not supported.

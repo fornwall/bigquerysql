@@ -397,7 +397,7 @@ impl Analyzer<'_> {
         {
             return Err(Error::unsupported(
                 "a table written only in QUALIFY or WINDOW inside a row access policy predicate \
-                 that names a table without its project (real BigQuery refuses such a predicate \
+                 that names a table without its project (BigQuery rejects such a predicate \
                  before analysis)",
             ));
         }

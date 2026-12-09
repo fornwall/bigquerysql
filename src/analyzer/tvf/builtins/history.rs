@@ -56,7 +56,7 @@ pub(super) fn resolve(
             Some(TableKind::Wildcard) => Input::Wildcard(scan),
             Some(TableKind::View) if written_as_table_clause => {
                 return Err(Error::unsupported(
-                    "a history TVF whose TABLE argument names a view, which BigQuery refuses, \
+                    "a history TVF whose TABLE argument names a view, which BigQuery rejects, \
                      in a stored body too, as `Change history are not supported on \
                      <project>:<dataset>.<view>`",
                 ));

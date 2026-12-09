@@ -210,8 +210,7 @@ impl Analyzer<'_> {
         )?;
         if stmt.is_remote || stmt.connection.is_some() {
             return Err(Error::unsupported(
-                "`REMOTE` / `WITH CONNECTION` on CREATE FUNCTION (`ResolvedConnection` is not \
-                 modelled, the same gap `CREATE TABLE ... WITH CONNECTION` is refused for)",
+                "`REMOTE` / `WITH CONNECTION` on CREATE FUNCTION (connections are not modelled)",
             ));
         }
 
@@ -368,8 +367,7 @@ impl Analyzer<'_> {
         }
         if stmt.with_connection.is_some() {
             return Err(Error::unsupported(
-                "`WITH CONNECTION` on CREATE TABLE FUNCTION (`ResolvedConnection` is not \
-                 modelled, the same gap `CREATE FUNCTION ... WITH CONNECTION` is refused for)",
+                "`WITH CONNECTION` on CREATE TABLE FUNCTION (connections are not modelled)",
             ));
         }
 
@@ -546,8 +544,7 @@ impl Analyzer<'_> {
         }
         if stmt.connection.is_some() {
             return Err(Error::unsupported(
-                "`WITH CONNECTION` on CREATE PROCEDURE (`ResolvedConnection` is not modelled, \
-                 the same gap `CREATE FUNCTION ... WITH CONNECTION` is refused for)",
+                "`WITH CONNECTION` on CREATE PROCEDURE (connections are not modelled)",
             ));
         }
 

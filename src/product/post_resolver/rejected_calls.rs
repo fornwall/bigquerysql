@@ -201,7 +201,7 @@ fn safe_rejected_for_the_matched_overload(
     };
     debug_assert!(
         !rejected || builtin.bigquery_allows_safe_prefix(),
-        "`{}` reaches this table because the service's verdict splits *within* the name: the \
+        "`{}` reaches this table because BigQuery's verdict splits *within* the name: the \
          overload named by the first argument's type is rejected while another overload of the \
          same name is accepted, so the name-keyed verdict in `builtin_functions!` must stay \
          permissive or this table would be unreachable behind it. Dry runs against \
