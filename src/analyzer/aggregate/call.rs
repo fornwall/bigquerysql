@@ -182,30 +182,15 @@ impl Analyzer<'_> {
         if site.multi_level {
             self.reject_nested_grouping(span)?;
         }
-        let functions::BoundCall {
+        let call = functions::BoundCall {
             args: resolved_args,
-            spans: arg_spans,
-            named,
-        } = functions::BoundCall {
-            args: resolved_args,
-            spans: arg_spans,
+            spans: special_args::ArgumentSpans::Slots(arg_spans),
             named: None,
         }
-        .bind(binding, function, name, args, span, input)?;
-        let input = input.with_named_opt(&named);
-        let call = functions::resolve_aggregate_call(
-            functions::Call {
-                function,
-                written_name: name,
-                args: resolved_args,
-                arg_span: &|index| arg_spans.get(index).copied().flatten(),
-                span,
-                env: self.fold_env(),
-                input,
-            },
-            site.distinct,
-            site.error_mode,
-        )?;
+        .bind(binding, function, name, args, span, input)?
+        .resolve(function, name, span, self.fold_env(), input, |call| {
+            functions::resolve_aggregate_call(call, site.distinct, site.error_mode)
+        })?;
         self.facts.resolves_measure_aggregate |= function == BuiltinFunction::Agg;
 
         let has_analytic_argument = self.num_analytic_functions() > site.before.analytic;

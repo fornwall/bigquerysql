@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 
 use crate::analyzer::expr::WrittenArguments;
+use crate::analyzer::expr::special_args::ArgumentSpans;
+use crate::analyzer::value::FoldEnv;
 use crate::ascii;
 use crate::ast;
 use crate::catalog::TableValuedFunctionArgument;
@@ -406,13 +408,14 @@ fn full_name(builtin: BuiltinFunction) -> String {
     format!("{namespace}:{}", ascii::lower(builtin.name()).as_str())
 }
 
-pub(in crate::analyzer) struct BoundCall<'a, S> {
+/// A builtin call's resolved arguments, bound to the signature's parameter order.
+pub(in crate::analyzer) struct BoundCall<'a> {
     pub(in crate::analyzer) args: Vec<r::Expr>,
-    pub(in crate::analyzer) spans: S,
+    pub(in crate::analyzer) spans: ArgumentSpans<'a>,
     pub(in crate::analyzer) named: Option<NamedCall<'a>>,
 }
 
-impl<'a, S: From<Vec<Option<Span>>>> BoundCall<'a, S> {
+impl<'a> BoundCall<'a> {
     pub(in crate::analyzer) fn bind(
         self,
         binding: Option<Binding<'a>>,
@@ -431,10 +434,9 @@ impl<'a, S: From<Vec<Option<Span>>>> BoundCall<'a, S> {
                 named,
             }) => {
                 return Ok(BoundCall {
-                    spans: bound_argument_spans(&order, &fills, |index| {
+                    spans: ArgumentSpans::Slots(bound_argument_spans(&order, &fills, |index| {
                         written.get(index).map(ast::Expr::span)
-                    })
-                    .into(),
+                    })),
                     args: apply(&order, self.args, fills),
                     named: Some(named),
                 });
@@ -455,6 +457,28 @@ impl<'a, S: From<Vec<Option<Span>>>> BoundCall<'a, S> {
             }
         };
         Ok(BoundCall { named, ..self })
+    }
+
+    /// Hands `finish` the call to `function` these arguments make.
+    pub(in crate::analyzer) fn resolve<T>(
+        self,
+        function: BuiltinFunction,
+        written_name: &str,
+        span: Span,
+        env: FoldEnv<'_>,
+        input: CallInput<'_>,
+        finish: impl FnOnce(super::Call<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let BoundCall { args, spans, named } = self;
+        finish(super::Call {
+            function,
+            written_name,
+            args,
+            arg_span: &|index| spans.at(index),
+            span,
+            env,
+            input: input.with_named_opt(&named),
+        })
     }
 }
 

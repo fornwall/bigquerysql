@@ -565,13 +565,11 @@ impl<'a> Analyzer<'a> {
                 ),
             ));
         };
-        let super::functions::BoundCall {
+        let matched = super::functions::BoundCall {
             args: resolved_args,
-            spans: arg_spans,
-            named,
-        } = super::functions::BoundCall {
-            args: resolved_args,
-            spans: args.iter().map(|arg| Some(arg.span())).collect::<Vec<_>>(),
+            spans: super::expr::special_args::ArgumentSpans::Slots(
+                args.iter().map(|arg| Some(arg.span())).collect(),
+            ),
             named: None,
         }
         .bind(
@@ -581,19 +579,14 @@ impl<'a> Analyzer<'a> {
             args,
             call_span,
             super::functions::CallInput::WRITTEN,
-        )?;
-        let input = super::functions::CallInput::WRITTEN.with_named_opt(&named);
-        let matched = super::functions::match_analytic_call(
-            super::functions::Call {
-                function: builtin,
-                written_name: lookup,
-                args: resolved_args,
-                arg_span: &|index| arg_spans.get(index).copied().flatten(),
-                span,
-                env: self.fold_env(),
-                input,
-            },
-            distinct,
+        )?
+        .resolve(
+            builtin,
+            lookup,
+            span,
+            self.fold_env(),
+            super::functions::CallInput::WRITTEN,
+            |call| super::functions::match_analytic_call(call, distinct),
         )?;
         Ok(MatchedWindowFunction {
             subject: WindowedFunction::Builtin {

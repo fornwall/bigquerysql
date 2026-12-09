@@ -97,12 +97,6 @@ impl ArgumentSpans<'_> {
     }
 }
 
-impl From<Vec<Option<Span>>> for ArgumentSpans<'_> {
-    fn from(slots: Vec<Option<Span>>) -> Self {
-        ArgumentSpans::Slots(slots)
-    }
-}
-
 fn any_named_argument(args: WrittenArguments<'_>) -> bool {
     args.iter()
         .any(|arg| matches!(arg, ast::Expr::NamedArgument { .. }))
@@ -151,7 +145,7 @@ impl Analyzer<'_> {
         builtin: BuiltinFunction,
         call: &WrittenCall<'a>,
         scope: &Scope,
-    ) -> Result<functions::BoundCall<'a, ArgumentSpans<'a>>> {
+    ) -> Result<functions::BoundCall<'a>> {
         let (args, call_span) = (call.args, call.span);
         let family = builtin.special_argument_family();
         let binding = bind_call_arguments(builtin, args);
