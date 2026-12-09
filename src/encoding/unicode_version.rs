@@ -24,8 +24,13 @@ const ASSIGNED_AFTER_UNICODE_17: &[(u32, u32)] = &[
 /// Whether `c` was unassigned in Unicode 17 and is assigned in Unicode 18, so
 /// BigQuery treats it as unassigned.
 pub(crate) fn assigned_after_unicode_17(c: char) -> bool {
+    in_ranges(ASSIGNED_AFTER_UNICODE_17, c)
+}
+
+/// Whether `c` lies in one of `ranges`, sorted and disjoint inclusive bounds of scalar values.
+pub(crate) fn in_ranges(ranges: &[(u32, u32)], c: char) -> bool {
     let code = u32::from(c);
-    ASSIGNED_AFTER_UNICODE_17
+    ranges
         .binary_search_by(|&(start, end)| {
             if code < start {
                 std::cmp::Ordering::Greater

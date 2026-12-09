@@ -22,7 +22,7 @@ pub mod range;
 pub mod rfc4648;
 pub mod temporal;
 pub mod text;
-pub mod unicode_version;
+pub(crate) mod unicode_version;
 
 use crate::ascii::is_space;
 

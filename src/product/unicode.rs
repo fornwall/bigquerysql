@@ -1,4 +1,4 @@
-use crate::encoding::unicode_version::assigned_after_unicode_17;
+use crate::encoding::unicode_version::{assigned_after_unicode_17, in_ranges};
 
 pub(crate) const MAX_FIELD_NAME_CHARS: usize = 300;
 
@@ -31,21 +31,6 @@ pub(crate) fn is_lowercase_or_other_letter(ch: char) -> bool {
         && !ch.is_uppercase()
         && !ch.is_numeric()
         && !in_ranges(ALPHABETIC_NEITHER_LL_NOR_LO, ch)
-}
-
-fn in_ranges(ranges: &[(u32, u32)], ch: char) -> bool {
-    let code = ch as u32;
-    ranges
-        .binary_search_by(|(start, end)| {
-            if code < *start {
-                std::cmp::Ordering::Greater
-            } else if code > *end {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        })
-        .is_ok()
 }
 
 #[rustfmt::skip]
