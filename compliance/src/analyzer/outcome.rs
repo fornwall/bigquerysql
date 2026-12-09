@@ -55,12 +55,11 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
             let expression = fe::parse_expression(&case.sql)?;
             let analysis =
                 fe::analyze_expression(&expression, &case.sql, catalog, &options_for(case), None)?;
-            let mut out = upstream_expression_debug_string(analysis.expression());
-            for warning in analysis.deprecation_warnings() {
-                out.push_str("\n\nDEPRECATION WARNING:\n");
-                out.push_str(&warning.upstream_caret_string(&case.sql));
-            }
-            Ok(out)
+            Ok(with_deprecation_warnings(
+                upstream_expression_debug_string(analysis.expression()),
+                analysis.deprecation_warnings(),
+                &case.sql,
+            ))
         }
         Mode::Type => {
             analyze_type_text(&case.sql, catalog).map(|ty| type_name_with_reparse(&ty, catalog))
@@ -95,12 +94,30 @@ fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
 }
 
 fn render(analysis: &bigquerysql::Analysis, sql: &str) -> String {
-    let mut out = upstream_debug_string(analysis.statement());
-    for warning in analysis.deprecation_warnings() {
-        out.push_str("\n\nDEPRECATION WARNING:\n");
-        out.push_str(&warning.upstream_caret_string(sql));
+    with_deprecation_warnings(
+        upstream_debug_string(analysis.statement()),
+        analysis.deprecation_warnings(),
+        sql,
+    )
+}
+
+/// The tree followed by each warning, as the reference test driver writes them: it strips the
+/// tree's trailing whitespace before appending warnings (run_analyzer_test.cc:1583), so one
+/// blank line separates them.
+fn with_deprecation_warnings(
+    mut tree: String,
+    warnings: &[fe::DeprecationWarning],
+    sql: &str,
+) -> String {
+    if warnings.is_empty() {
+        return tree;
     }
-    out
+    tree.truncate(tree.trim_end().len());
+    for warning in warnings {
+        tree.push_str("\n\nDEPRECATION WARNING:\n");
+        tree.push_str(&warning.upstream_caret_string(sql));
+    }
+    tree
 }
 
 const DIFFERENT_TYPE_ON_REPARSING: &str = "FAILED: got different type on reparsing DebugString: ";

@@ -1525,8 +1525,8 @@ analytic_functions.test :: select key\nfrom keyvalue\ngroup by (afn_agg() over (
 analytic_functions.test :: select key\nfrom keyvalue\ngroup by key\nhaving (afn_agg(key) over ()) > 1\n	passing	
 analytic_functions.test :: select key\nfrom keyvalue\nwhere key > (afn_agg() over ())\n	passing	
 analytic_functions.test :: select rank(WHERE key < 10) over (ORDER BY value)\nfrom KeyValue\n :: {{rank}}	passing	
-analytic_functions.test :: select row_number() over ( ORDER BY 2)\nfrom KeyValue\n :: {{}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$analytic.$analytic1#4 AS `$col1` [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[$analytic.$analytic1#4] ⏎     +-input_scan= ⏎       …
-analytic_functions.test :: select row_number() over (PARTITION BY 1 ORDER BY 2)\nfrom KeyValue\n :: {{PARTITION BY 1}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$analytic.$analytic1#4 AS `$col1` [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[$analytic.$analytic1#4] ⏎     +-input_scan= ⏎       …
+analytic_functions.test :: select row_number() over ( ORDER BY 2)\nfrom KeyValue\n :: {{}}	passing	
+analytic_functions.test :: select row_number() over (PARTITION BY 1 ORDER BY 2)\nfrom KeyValue\n :: {{PARTITION BY 1}}	passing	
 analytic_functions.test :: select row_number(WHERE key < 10) over (ORDER BY value)\nfrom KeyValue\n :: {{row_number}}	passing	
 analytic_functions.test :: select row_number(distinct) over ()\nfrom keyvalue\n	passing	
 analytic_functions.test :: select sqrt(123) over () from keyvalue;\n	passing	
@@ -17226,7 +17226,7 @@ pipe_order_preservation.test :: select * from TestTable\norder by key\n|> LIMIT 
 pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> AS t;\n	passing	
 pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> LIMIT 10\n	passing	
 pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> WHERE x=1\n :: {{WHERE x=1}}	passing	
-pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> WINDOW count(*) OVER ()\n :: {{WINDOW count(*) OVER ()}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.x#1 AS x [INT64] ⏎ | +-$analytic.$analytic1#3 AS `$col1` [INT64] ⏎ +-query= ⏎   +-AnalyticScan ⏎     +-column_list=[$query.x#1, $analytic…
+pipe_order_preservation.test :: select 1 x\n|> ORDER BY x\n|> WINDOW count(*) OVER ()\n :: {{WINDOW count(*) OVER ()}}	passing	
 pipe_order_preservation.test :: select 1\n|> extend ARRAY(from KeyValue |> order by key |> select AS STRUCT *)\n	passing	
 pipe_order_preservation.test :: select 1\n|> extend ARRAY(from KeyValue |> select Key |> order by key)\n	passing	
 pipe_parenthesized_query_alias.test ::  (select 1 x, 2 y)  |> AS q\n|> STATIC_DESCRIBE\n|> SELECT x, q.y\n :: {{ |> AS q}}	passing(override)	
@@ -17964,13 +17964,13 @@ pipe_window.test :: FROM EnumTable\n|> WINDOW COUNT(*) OVER ()\n|> WHERE RowId =
 pipe_window.test :: FROM KeyValue\n|> WINDOW ANY_VALUE(STRUCT(key, value)) OVER ().*\n     REPLACE(COUNT(*) OVER () AS value)\n	passing	
 pipe_window.test :: FROM TestExtraValueTable t\n|> WINDOW sum(int32_val1) OVER (order by t.int32_val2) AS sum_col\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestExtraValueTable
 pipe_window.test :: FROM TestTable\n|> WINDOW SUM(key)\n	ignored	recorded over a sample-catalog object typed with something BigQuery does not have: table TestTable
-pipe_window.test :: SELECT 1 pos\n|> WINDOW (FIRST_VALUE(STRUCT(1 AS x, 2, 'abc' AS x, null AS y))\n             OVER (ORDER BY pos)).*\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.pos#1 AS pos [INT64] ⏎ | +-$pipe_window.x#4 AS x [INT64] ⏎ | +-$pipe_window.$field2#5 AS `$field2` [INT64] ⏎ | +-$pipe_window.x#6 AS x [S…
-pipe_window.test :: from CollatedTable\n|> SELECT string_ci\n|> WINDOW MAX(COALESCE(string_ci)) OVER () AS newcol\n :: {{,+ANNOTATION_FRAMEWORK,+COLLATION_SUPPORT}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-CollatedTable.string_ci#1{Collation:"und:ci"} AS string_ci [STRING] ⏎ | +-$analytic.newcol#6{Collation:"und:ci"} AS newcol [STRING] ⏎ +-query= ⏎…
+pipe_window.test :: SELECT 1 pos\n|> WINDOW (FIRST_VALUE(STRUCT(1 AS x, 2, 'abc' AS x, null AS y))\n             OVER (ORDER BY pos)).*\n	passing	
+pipe_window.test :: from CollatedTable\n|> SELECT string_ci\n|> WINDOW MAX(COALESCE(string_ci)) OVER () AS newcol\n :: {{,+ANNOTATION_FRAMEWORK,+COLLATION_SUPPORT}}	passing	
 pipe_window.test :: from CollatedTable\n|> SELECT string_ci\n|> WINDOW MAX(COALESCE(string_ci)) OVER () AS newcol\n :: {{,+ANNOTATION_FRAMEWORK}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-CollatedTable.string_ci#1{Collation:"und:ci"} AS string_ci [STRING] ⏎ | +-$analytic.newcol#6{Collation:"und:ci"} AS newcol [STRING] ⏎ +-query= ⏎…
 pipe_window.test :: from CollatedTable\n|> SELECT string_ci\n|> WINDOW MAX(COALESCE(string_ci)) OVER () AS newcol\n :: {{}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-CollatedTable.string_ci#1{Collation:"und:ci"} AS string_ci [STRING] ⏎ | +-$analytic.newcol#6{Collation:"und:ci"} AS newcol [STRING] ⏎ +-query= ⏎…
-pipe_window.test :: select 1 x, 2 y, 3 z\n|> window sum(x) OVER (ORDER BY y) + avg(x) OVER (ORDER BY y DESC)\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.x#1 AS x [INT64] ⏎ | +-$query.y#2 AS y [INT64] ⏎ | +-$query.z#3 AS z [INT64] ⏎ | +-$pipe_window.$col1#8 AS `$col1` [DOUBLE] ⏎ +-query= ⏎ …
-pipe_window.test :: select 1 x, 2 y, 3 z\n|> window x+sum(y+1) OVER (ORDER BY z),\n          count(*) OVER (),\n          sum(x) OVER (),\n          rank() OVER(ORDER BY z)\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.x#1 AS x [INT64] ⏎ | +-$query.y#2 AS y [INT64] ⏎ | +-$query.z#3 AS z [INT64] ⏎ | +-$pipe_window.$col1#9 AS `$col1` [INT64] ⏎ | +-$analyti…
-pipe_window.test :: select 1 x, 2 y\n|> window rank() over (order by y) AS r\n|> where x=r\n|> select *\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.x#1 AS x [INT64] ⏎ | +-$query.y#2 AS y [INT64] ⏎ | +-$analytic.r#4 AS r [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     +-column_list=[$query.…
+pipe_window.test :: select 1 x, 2 y, 3 z\n|> window sum(x) OVER (ORDER BY y) + avg(x) OVER (ORDER BY y DESC)\n	passing	
+pipe_window.test :: select 1 x, 2 y, 3 z\n|> window x+sum(y+1) OVER (ORDER BY z),\n          count(*) OVER (),\n          sum(x) OVER (),\n          rank() OVER(ORDER BY z)\n	passing	
+pipe_window.test :: select 1 x, 2 y\n|> window rank() over (order by y) AS r\n|> where x=r\n|> select *\n	passing	
 pipe_window.test :: select 1 x\n|> WINDOW SUM(SUM(SUM(x))) OVER ()\n	passing	
 pipe_window.test :: select 1 x\n|> WINDOW SUM(SUM(x)) OVER ()\n	passing	
 pipe_window.test :: select 1 x\n|> WINDOW count(*) OVER () + 1 + sum(x)\n	passing	
@@ -17978,7 +17978,7 @@ pipe_window.test :: select 1 x\n|> WINDOW count(*) OVER (ORDER BY 1+sum(x))\n	pa
 pipe_window.test :: select 1 x\n|> window (select x)\n :: {{(select x)}}	passing	
 pipe_window.test :: select 1 x\n|> window 1\n :: {{1}}	passing	
 pipe_window.test :: select 1 x\n|> window rand()\n :: {{rand()}}	passing	
-pipe_window.test :: select 1 x\n|> window sum(x) OVER (), count(*) OVER () AS c\n	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-$query.x#1 AS x [INT64] ⏎ | +-$analytic.$analytic1#4 AS `$col1` [INT64] ⏎ | +-$analytic.c#5 AS c [INT64] ⏎ +-query= ⏎   +-AnalyticScan ⏎     +-c…
+pipe_window.test :: select 1 x\n|> window sum(x) OVER (), count(*) OVER () AS c\n	passing	
 pipe_window.test :: select 1 x\n|> window sum(x)\n :: {{sum(x)}}	passing	
 pipe_window.test :: select 1 x\n|> window x+x\n :: {{x+x}}	passing	
 pipe_window.test :: select 1 x\n|> window x\n :: {{x}}	passing	
@@ -23758,7 +23758,7 @@ unpivot.test :: # 2 UNNESTs\nSELECT * FROM UNNEST(['a', 'b']) AS k, UNNEST([1,2]
 unpivot.test :: # Table with 2 UNNESTs\nSELECT * FROM KeyValue, UNNEST(['a', 'b']) AS k, UNNEST([1,2]) AS Value UNPIVOT(a for b in (Key));\n :: {{,+DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS}}	passing(override)	
 unpivot.test :: # Table with 2 UNNESTs\nSELECT * FROM KeyValue, UNNEST(['a', 'b']) AS k, UNNEST([1,2]) AS Value UNPIVOT(a for b in (Key));\n :: {{}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Key#1 AS Key [INT64] ⏎ | +-KeyValue.Value#2 AS Value [STRING] ⏎ | +-$array.k#3 AS k [STRING] ⏎ | +-$array.Value#4 AS Value [INT64] ⏎ +-…
 unpivot.test :: # Table with UNNEST\nSELECT * FROM KeyValue, UNNEST([1,2]) AS Value UNPIVOT(a for b in (Key));\n :: {{,+DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS}}	passing(override)	
-unpivot.test :: # Table with UNNEST\nSELECT * FROM KeyValue, UNNEST([1,2]) AS Value UNPIVOT(a for b in (Key));\n :: {{}}	failing	wrong tree: got QueryStmt ⏎ +-output_column_list= ⏎ | +-KeyValue.Key#1 AS Key [INT64] ⏎ | +-KeyValue.Value#2 AS Value [STRING] ⏎ | +-$array.Value#3 AS Value [INT64] ⏎ +-query= ⏎   +-ProjectScan ⏎     …
+unpivot.test :: # Table with UNNEST\nSELECT * FROM KeyValue, UNNEST([1,2]) AS Value UNPIVOT(a for b in (Key));\n :: {{}}	passing	
 unpivot.test :: ARRAY(\n  SELECT AS STRUCT * FROM KeyValue UNPIVOT(a for b in (Key))\n)\n	passing	
 unpivot.test :: SELECT * FROM (SELECT * FROM KeyValue\nUNPIVOT INCLUDE NULLS(a for b in (Key AS "Label"))) UNPIVOT EXCLUDE NULLS(x for y in (a));\n	passing	
 unpivot.test :: SELECT * FROM (SELECT AS STRUCT 1 AS x, 2 AS y) UNPIVOT(a FOR b IN (x,y));\n	passing	
