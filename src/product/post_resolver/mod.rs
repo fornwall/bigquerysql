@@ -33,6 +33,7 @@ mod pre_order;
 mod primary_key;
 mod query_rules;
 mod rejected_calls;
+mod rounding_mode;
 mod routine_language;
 mod routine_options;
 mod schema_option_values;
@@ -228,6 +229,7 @@ fn rules_from_table_option_values(
     }
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         fields::field_repeated_in_another_case(stmt)?;
+        rounding_mode::rounding_mode_outside_numeric(stmt, values)?;
         if !creates_a_materialized_view {
             fields::reserved_field_name_then_column_default(stmt)?;
         }

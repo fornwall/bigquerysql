@@ -3254,6 +3254,18 @@ sql security invoker language testlang options(a=b) as select 1 as x"),
     ("analyze::create_table::a_declared_type_the_query_only_coerces_to_gets_a_create_as_cast_projection", Render::ResolvedTree, "CREATE TABLE t1 (x FLOAT64, y INT64) AS SELECT Key, Key FROM KeyValue"),
     ("analyze::create_table::a_declared_type_the_query_only_coerces_to_gets_a_create_as_cast_projection", Render::ResolvedTree, "CREATE TABLE t1 (x FLOAT64) AS SELECT ERROR('x') AS x"),
     ("analyze::ddl_column_refusals::the_max_keyword_rule_and_the_array_not_null_rule_share_one_reverse_pass", Render::PositionedRejection, "CREATE TABLE sq_scratch.r8 (s STRING(MAX), n NUMERIC(0))"),
+    ("analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (n NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))"),
+    ("analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))"),
+    ("analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), y STRING OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')>)"),
+    ("analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a ARRAY<NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<FLOAT64> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))"),
+    ("analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields", Render::ResolvedTree, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = NULL))"),
+    ("analyze::ddl_column_refusals::rounding_mode_on_a_field_waits_for_every_field_option_value", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b NUMERIC OPTIONS(rounding_mode = 'nope'))"),
+    ("analyze::ddl_column_refusals::rounding_mode_on_a_field_waits_for_every_field_option_value", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<INT64> NOT NULL)"),
+    ("analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b STRUCT<x INT64, X INT64>)"),
+    ("analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), _PARTITIONTIME INT64)"),
+    ("analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) CLUSTER BY a, a"),
+    ("analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) OPTIONS(labels = [('A', 'b')])"),
+    ("analyze::ddl_column_refusals::rounding_mode_on_a_field_of_a_queried_table_is_unsupported", Render::RejectionMessage, "CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) AS SELECT 1 AS a"),
     ("analyze::create_table::create_external_table_resolves_its_columns_partition_columns_and_connection", Render::ResolvedTree, "CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) \
              WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn \
              OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])"),
@@ -3270,7 +3282,7 @@ sql security invoker language testlang options(a=b) as select 1 as x"),
     ("analyze::create_model::a_temporary_model_needs_a_script_or_session", Render::PositionedRejection, "CREATE TEMP MODEL m OPTIONS(model_type='linear_reg') AS SELECT nope"),
     ("analyze::create_model::a_model_name_of_empty_pieces_is_invalid", Render::PositionedRejection, "CREATE MODEL `..` OPTIONS(model_type='linear_reg') AS SELECT 1 AS label"),
     ("analyze::create_table::create_table_resolves_its_column_definitions", Render::ResolvedTree, "CREATE TABLE t1 (a INT64, b STRING)"),
-    ("analyze::create_table::create_table_carries_its_modifiers_options_and_annotations", Render::ResolvedTree, "CREATE OR REPLACE TABLE sq_scratch.t1 (x INT64 NOT NULL \
+    ("analyze::create_table::create_table_carries_its_modifiers_options_and_annotations", Render::ResolvedTree, "CREATE OR REPLACE TABLE sq_scratch.t1 (x NUMERIC NOT NULL \
              OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')"),
     ("analyze::create_table::a_lone_temp_table_wants_a_script_or_session_and_says_so_without_a_position", Render::RejectionMessage, "CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL \
              OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')"),

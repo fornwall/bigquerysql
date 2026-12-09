@@ -18707,6 +18707,46 @@ CreateTableAsSelectStmt
 == analyze::ddl_column_refusals::the_max_keyword_rule_and_the_array_not_null_rule_share_one_reverse_pass :: CREATE TABLE sq_scratch.r8 (s STRING(MAX), n NUMERIC(0))
 ERROR: In NUMERIC(P), P must be between 1 and 29 [at 1:53]
 
+== analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields :: CREATE TABLE sq_scratch.r9 (n NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
+Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+== analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields :: CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
+Field s with type RECORD has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+== analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields :: CREATE TABLE sq_scratch.r9 (s STRUCT<x NUMERIC OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), y STRING OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')>)
+Field y with type STRING has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+== analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields :: CREATE TABLE sq_scratch.r9 (a ARRAY<NUMERIC> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<FLOAT64> OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'))
+Field b with type FLOAT has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+== analyze::ddl_column_refusals::rounding_mode_belongs_to_numeric_and_bignumeric_fields :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = NULL))
+CreateTableStmt
+  name_path: sq_scratch.r9
+  ColumnDefinition a [INT64] := sq_scratch.r9.a#1
+    option_list:
+      rounding_mode := Literal(Null) [STRING]
+
+== analyze::ddl_column_refusals::rounding_mode_on_a_field_waits_for_every_field_option_value :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b NUMERIC OPTIONS(rounding_mode = 'nope'))
+'nope' is not a valid value; failed to set 'rounding_mode' in OPTIONS for field b
+
+== analyze::ddl_column_refusals::rounding_mode_on_a_field_waits_for_every_field_option_value :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b ARRAY<INT64> NOT NULL)
+NOT NULL cannot be applied to ARRAY field 'b'. NULL arrays are always stored as an empty array.
+
+== analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), b STRUCT<x INT64, X INT64>)
+Field b.X already exists in schema
+
+== analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN'), _PARTITIONTIME INT64)
+Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+== analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) CLUSTER BY a, a
+Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+== analyze::ddl_column_refusals::rounding_mode_on_a_field_follows_field_names_and_precedes_reserved_names :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) OPTIONS(labels = [('A', 'b')])
+Field a with type INTEGER has rounding_mode, but rounding_mode is only allowed for types NUMERIC or BIGNUMERIC
+
+== analyze::ddl_column_refusals::rounding_mode_on_a_field_of_a_queried_table_is_unsupported :: CREATE TABLE sq_scratch.r9 (a INT64 OPTIONS(rounding_mode = 'ROUND_HALF_EVEN')) AS SELECT 1 AS a
+rounding_mode on a column whose type is not NUMERIC or BIGNUMERIC in a table a query or LOAD DATA creates, which BigQuery answers with an internal error
+
 == analyze::create_table::create_external_table_resolves_its_columns_partition_columns_and_connection :: CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])
 CreateExternalTableStmt
   name_path: a.b.et
@@ -18806,13 +18846,13 @@ CreateTableStmt
   ColumnDefinition a [INT64] := t1.a#1
   ColumnDefinition b [STRING] := t1.b#2
 
-== analyze::create_table::create_table_carries_its_modifiers_options_and_annotations :: CREATE OR REPLACE TABLE sq_scratch.t1 (x INT64 NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
+== analyze::create_table::create_table_carries_its_modifiers_options_and_annotations :: CREATE OR REPLACE TABLE sq_scratch.t1 (x NUMERIC NOT NULL OPTIONS(rounding_mode='ROUND_HALF_EVEN')) OPTIONS(description='q')
 CreateTableStmt
   name_path: sq_scratch.t1
   create_mode: CREATE_OR_REPLACE
   option_list:
     description := Literal(String("q")) [STRING]
-  ColumnDefinition x [INT64] := sq_scratch.t1.x#1
+  ColumnDefinition x [NUMERIC] := sq_scratch.t1.x#1
     not_null
     option_list:
       rounding_mode := Literal(String("ROUND_HALF_EVEN")) [STRING]

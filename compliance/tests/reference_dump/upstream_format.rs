@@ -2070,7 +2070,7 @@ DeleteStmt
 fn upstream_format_matches_the_reference_implementation_over_ddl() {
     assert_eq!(
         upstream(
-            "CREATE OR REPLACE TABLE t1 (x INT64 NOT NULL \
+            "CREATE OR REPLACE TABLE t1 (x NUMERIC NOT NULL \
              OPTIONS(rounding_mode=\"ROUND_HALF_EVEN\")) OPTIONS(description=\"q\")"
         ),
         "\
@@ -2082,7 +2082,7 @@ CreateTableStmt
 +-column_definition_list=
   +-ColumnDefinition
     +-name=\"x\"
-    +-type=INT64
+    +-type=NUMERIC
     +-annotations=
     | +-ColumnAnnotations
     |   +-not_null=TRUE
@@ -2093,7 +2093,7 @@ CreateTableStmt
     );
     assert_eq!(
         upstream_in_a_script(
-            "CREATE OR REPLACE TEMP TABLE t1 (x INT64 NOT NULL \
+            "CREATE OR REPLACE TEMP TABLE t1 (x NUMERIC NOT NULL \
              OPTIONS(rounding_mode=\"ROUND_HALF_EVEN\"))"
         ),
         "\
@@ -2104,7 +2104,7 @@ CreateTableStmt
 +-column_definition_list=
   +-ColumnDefinition
     +-name=\"x\"
-    +-type=INT64
+    +-type=NUMERIC
     +-annotations=
     | +-ColumnAnnotations
     |   +-not_null=TRUE
