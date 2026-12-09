@@ -1,9 +1,22 @@
 //! The GoogleSQL type system as BigQuery uses it.
 //!
-//! [`Type`] is a resolved SQL type. Written length, precision and scale parameters live
-//! beside it in a [`TypeParameterTree`], and collations in a [`Collation`];
-//! [`AnalyzedType`] holds all three. The module also defines the protocol buffer, enum,
-//! graph and measure types that [`Type`] refers to.
+//! [`Type`] is a resolved SQL type, one variant per BigQuery type: [`Type::Int64`],
+//! [`Type::String`], [`Type::Array`] with its element type, [`Type::Struct`] with its
+//! [`StructField`]s in order, and so on. Nested types are shared behind [`Arc`]s, so cloning
+//! a type is cheap. [`Type::array_element`] and [`Type::struct_fields`] read a container's
+//! contents without a `match`.
+//!
+//! A type prints as BigQuery spells it, such as `ARRAY<STRUCT<a INT64>>`, through
+//! [`Display`](fmt::Display) or [`Type::type_name`]; [`Type::short_type_name`] abbreviates long
+//! `STRUCT`s as BigQuery's error messages do. `==` compares types exactly, field names
+//! included; [`Type::equals`] ignores the case of field names and [`Type::equivalent`] ignores
+//! them altogether. [`type_is_assignable`] tells whether a value of one type may be stored in
+//! a column, variable or parameter of another.
+//!
+//! What a column or parameter declares beyond its type lives beside it: written length,
+//! precision and scale parameters in a [`TypeParameterTree`], and collations in a
+//! [`Collation`]; [`AnalyzedType`] holds all three. The module also defines the protocol
+//! buffer, enum, graph and measure types that [`Type`] refers to.
 
 use crate::ascii::NameSet;
 use crate::product::type_name::ProductMode;

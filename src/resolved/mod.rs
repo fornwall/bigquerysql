@@ -1,10 +1,26 @@
 //! The resolved tree: the typed, name-resolved output of analysis.
 //!
 //! [`analyze`](crate::analyze) returns an [`Analysis`](crate::Analysis) whose
-//! [`statement`](crate::Analysis::statement) is a [`Statement`]. Queries are
-//! trees of relational [`Scan`]s whose expressions are [`Expr`]s; every value a
-//! scan produces is a [`ResolvedColumn`] with a statement-unique id and a
-//! [`Type`].
+//! [`statement`](crate::Analysis::statement) is a [`Statement`], one variant per kind of
+//! statement. Every name in the tree is already bound: a table reference holds the catalog
+//! [`Table`](crate::catalog::Table), a function call the [`Function`] it calls, and every expression
+//! its [`Type`].
+//!
+//! # Scans and columns
+//!
+//! A query is a tree of relational [`Scan`]s, read from the root down: a `SELECT` with a
+//! `WHERE` clause is a [`ProjectScan`] over a [`FilterScan`] over a [`TableScan`]. Each scan
+//! lists the columns it produces in its `column_list` ([`Scan::column_list`]), and holds its
+//! input scans in [`ScanSpine`] boxes.
+//!
+//! A [`ResolvedColumn`] is identified by an id unique within the statement, and keeps that
+//! identity as it passes up through the scans above the one that produces it. An expression
+//! reads a column through [`Expr::ColumnRef`]; a scan that computes new columns, such as a
+//! [`ProjectScan`] or an [`AggregateScan`], pairs each new column with its defining expression
+//! in a [`ComputedColumn`]. A query statement's [`QueryStmt::output_columns`] names the
+//! columns of the root scan that form the result.
+//!
+//! # Names and tools
 //!
 //! Node and field names follow GoogleSQL's resolved AST without the `Resolved`
 //! prefix: `ResolvedFilterScan` is [`FilterScan`], reached through
