@@ -238,11 +238,6 @@ fn an_unknown_function_suggests_a_similar_builtin() {
 
 #[test]
 fn no_registered_builtin_name_is_reported_as_not_found() {
-    // SHORTCUT: these builtins have no signatures, so a call is reported as not found.
-    // BigQuery has them; its dry runs answer `SELECT f()` with `Number of arguments does not
-    // match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64])`.
-    // Port their signatures and empty this list.
-    let without_signatures = ["FLATTEN"];
     let not_found: Vec<String> = BuiltinFunction::ALL
         .iter()
         .filter(|builtin| !builtin.name().starts_with('$'))
@@ -251,9 +246,36 @@ fn no_registered_builtin_name_is_reported_as_not_found() {
         .map(|error| error.to_string())
         .filter(|rendered| rendered.starts_with("Function not found"))
         .collect();
-    assert_eq!(
-        not_found,
-        without_signatures.map(|name| format!("Function not found: {name} at [1:8]"))
+    assert_eq!(not_found, Vec::<String>::new());
+}
+
+#[test]
+fn flatten_counts_its_arguments_and_is_otherwise_not_found() {
+    // BigQuery dry runs, 2026-11-07 to 2026-12-09.
+    let arity = "Number of arguments does not match for function FLATTEN. Supported signature: \
+                 FLATTEN(ARRAY, [depth => INT64]) at [1:8]";
+    assert_outcomes_against(
+        &catalog(),
+        &[
+            ("SELECT FLATTEN()", arity),
+            ("SELECT flatten()", arity),
+            ("SELECT SAFE.FLATTEN()", arity),
+            ("SELECT FLATTEN(1, 2, 3)", arity),
+            ("SELECT FLATTEN(1, depth => 1, x => 2)", arity),
+            (
+                "SELECT FLATTEN(DISTINCT 1)",
+                "Non-aggregate function FLATTEN cannot be called with DISTINCT at [1:8]",
+            ),
+            ("SELECT FLATTEN(1)", "Function not found: FLATTEN at [1:8]"),
+            (
+                "SELECT FLATTEN([1], depth => 1)",
+                "Function not found: FLATTEN at [1:8]",
+            ),
+            (
+                "SELECT [1].FLATTEN()",
+                "Function not found: FLATTEN at [1:12]",
+            ),
+        ],
     );
 }
 

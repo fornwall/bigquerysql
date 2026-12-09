@@ -458,6 +458,20 @@ impl Analyzer<'_> {
             reject_scalar_call_modifiers(&call)?;
             return Ok((CallTarget::PropertyExists, call));
         }
+        if found.builtin == Some(BuiltinFunction::Flatten) {
+            // BigQuery counts FLATTEN's arguments before reading them, and reports a call with
+            // one or two as a function it does not have. SHORTCUT: it reads those arguments
+            // first, flattening array paths, so an argument error is reported instead; resolve
+            // them under array path flattening before reporting the name.
+            reject_scalar_call_modifiers(&call)?;
+            if !matches!(call.args.len(), 1 | 2) {
+                return Err(Error::no_matching_signature(
+                    Some(span),
+                    "Number of arguments does not match for function FLATTEN. Supported \
+                     signature: FLATTEN(ARRAY, [depth => INT64])",
+                ));
+            }
+        }
         if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
             let not_found = functions::unresolvable_builtin_not_found(unported, span);
             let last = &path.names[path.names.len() - 1].name;
