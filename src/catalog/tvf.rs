@@ -212,11 +212,16 @@ pub trait TableValuedFunction: fmt::Debug + Send + Sync {
     fn name_path(&self) -> &[String];
     /// The overloads a call is matched against; never empty.
     fn signatures(&self) -> &[TableValuedFunctionSignature];
-    /// Whether error messages spell the function name in upper case.
-    fn uses_upper_case_sql_name(&self) -> bool;
-    /// Why calls cannot be analyzed, which analysis reports as unsupported; `None` when they
-    /// can.
-    fn unsupported_call_reason(&self) -> Option<String>;
+    /// Whether error messages spell the function name in upper case; `false` by default.
+    fn uses_upper_case_sql_name(&self) -> bool {
+        false
+    }
+
+    /// Why calls cannot be analyzed, which analysis reports as unsupported; `None`, the
+    /// default, when they can.
+    fn unsupported_call_reason(&self) -> Option<String> {
+        None
+    }
 
     /// Computes the output columns of a call that matched `matched_signature` with
     /// `actual_arguments`; `None` when the arguments admit no output, which analysis reports
@@ -269,22 +274,16 @@ impl SimpleTableValuedFunction {
         assert!(!name_path.is_empty(), "a TVF name path is never empty");
         assert!(!signatures.is_empty(), "a TVF has at least one signature");
         let name = || name_path.join(".");
+        let returns_any_table = |signature: &TableValuedFunctionSignature| {
+            signature.result == TableValuedFunctionResult::AnyRelation
+        };
         match &output {
             TableValuedFunctionOutput::Fixed(_) => {
                 for signature in &signatures {
                     assert!(
-                        matches!(
-                            signature.result,
-                            TableValuedFunctionResult::RelationWithSchema(_)
-                        ),
-                        "{} declares a signature whose result is ANY TABLE, which is a schema \
-                         only the call can compute, and a fixed output never computes one — \
-                         every call gets the fixed schema. Upstream's FixedOutputSchemaTVF \
-                         declares a concrete relation on every signature it is built with, so an \
-                         ANY TABLE result here is a transcription of a different class: a TVF \
-                         whose output follows its input takes \
-                         TableValuedFunctionOutput::ForwardInput, as it is a different class \
-                         upstream",
+                        !returns_any_table(signature),
+                        "{}: a fixed output needs every signature to return a fixed schema, not \
+                         ANY TABLE",
                         name(),
                     );
                 }
@@ -296,17 +295,12 @@ impl SimpleTableValuedFunction {
                             .arguments
                             .first()
                             .is_some_and(|argument| argument.kind.is_relation()),
-                        "{} forwards its first argument's schema to its output, so every \
-                         signature must take a relation first — upstream's \
-                         ForwardInputSchemaToOutputSchemaTVF checks the same thing in CheckIsValid",
+                        "{}: a forwarded output needs every signature to take a table first",
                         name(),
                     );
                     assert!(
-                        matches!(signature.result, TableValuedFunctionResult::AnyRelation),
-                        "{} forwards its input schema, so no signature of it knows its result \
-                         before the call: upstream builds every such signature with \
-                         ARG_KIND_RELATION as the result type, which is what the \
-                         `(ANY TABLE) -> ANY TABLE` in a `+-tvf=` dump line says",
+                        returns_any_table(signature),
+                        "{}: a forwarded output needs every signature to return ANY TABLE",
                         name(),
                     );
                 }
@@ -315,46 +309,33 @@ impl SimpleTableValuedFunction {
                 assert_eq!(
                     signatures.len(),
                     1,
-                    "{} appends columns to its input schema, and upstream's Resolve opens \
-                     with `RET_CHECK_EQ(signatures_.size(), 1)` — it reads the relation out of \
-                     `actual_arguments[0]` without asking which signature matched, so a second \
-                     signature would be a claim this type cannot honour",
+                    "{}: appended columns need exactly one signature",
                     name(),
                 );
                 for signature in &signatures {
                     assert!(
                         signature.arguments.first().map(|argument| &argument.kind)
                             == Some(&TableValuedFunctionArgumentKind::AnyRelation),
-                        "{} appends columns to the schema of its first argument, so that \
-                         argument must be a *templated* relation: upstream's \
-                         IsValidForwardInputSchemaToOutputSchemaWithAppendedColumnTVF requires \
-                         `IsRelation() && !IsFixedRelation()`, a fixed relation already naming \
-                         the schema the call would otherwise carry",
+                        "{}: appended columns need a first argument that is a table of any schema",
                         name(),
                     );
                     assert!(
-                        matches!(signature.result, TableValuedFunctionResult::AnyRelation),
-                        "{} computes its result from the call, so no signature of it can name \
-                         one: upstream builds every such signature with ARG_KIND_RELATION as the \
-                         result type",
+                        returns_any_table(signature),
+                        "{}: appended columns need a signature that returns ANY TABLE",
                         name(),
                     );
                 }
                 for (index, column) in appended_columns.iter().enumerate() {
                     assert!(
                         !column.name().is_empty(),
-                        "{} appends a column with an empty name, which upstream's \
-                         IsValidForwardInputSchemaToOutputSchemaWithAppendedColumnTVF rejects",
+                        "{}: an appended column needs a name",
                         name(),
                     );
                     assert!(
                         !appended_columns[..index]
                             .iter()
                             .any(|earlier| earlier.name() == column.name()),
-                        "{} appends the name {} twice, which upstream's \
-                         IsValidForwardInputSchemaToOutputSchemaWithAppendedColumnTVF rejects; a \
-                         collision against the *input* schema is a different verdict, decidable \
-                         only per call and answered by resolve",
+                        "{}: appends the column {} twice",
                         name(),
                         column.name(),
                     );
@@ -397,10 +378,6 @@ impl TableValuedFunction for SimpleTableValuedFunction {
 
     fn uses_upper_case_sql_name(&self) -> bool {
         self.uses_upper_case_sql_name
-    }
-
-    fn unsupported_call_reason(&self) -> Option<String> {
-        None
     }
 
     fn resolve(

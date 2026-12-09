@@ -1360,7 +1360,7 @@ fn an_appended_column_named_like_an_input_column_invalidates_the_call() {
 }
 
 #[test]
-#[should_panic(expected = "appends the name append_col_int64 twice")]
+#[should_panic(expected = "repeats: appends the column append_col_int64 twice")]
 fn an_appended_column_list_repeating_a_name_panics() {
     SimpleTableValuedFunction::new(
         ["repeats"],
@@ -1376,7 +1376,9 @@ fn an_appended_column_list_repeating_a_name_panics() {
 }
 
 #[test]
-#[should_panic(expected = "must be a *templated* relation")]
+#[should_panic(
+    expected = "fixed_input: appended columns need a first argument that is a table of any schema"
+)]
 fn appending_to_a_relation_of_a_fixed_schema_panics() {
     SimpleTableValuedFunction::new(
         ["fixed_input"],
@@ -1446,7 +1448,7 @@ fn a_tvf_without_a_signature_panics() {
 }
 
 #[test]
-#[should_panic(expected = "f declares a signature whose result is ANY TABLE")]
+#[should_panic(expected = "f: a fixed output needs every signature to return a fixed schema")]
 fn a_fixed_output_tvf_with_an_any_table_result_panics() {
     SimpleTableValuedFunction::new(
         ["f"],
@@ -1459,7 +1461,7 @@ fn a_fixed_output_tvf_with_an_any_table_result_panics() {
 }
 
 #[test]
-#[should_panic(expected = "f forwards its first argument's schema to its output")]
+#[should_panic(expected = "f: a forwarded output needs every signature to take a table first")]
 fn a_forwarding_tvf_whose_first_argument_is_not_a_relation_panics() {
     SimpleTableValuedFunction::new(
         ["f"],
@@ -1475,7 +1477,7 @@ fn a_forwarding_tvf_whose_first_argument_is_not_a_relation_panics() {
 }
 
 #[test]
-#[should_panic(expected = "f forwards its input schema, so no signature of it knows its result")]
+#[should_panic(expected = "f: a forwarded output needs every signature to return ANY TABLE")]
 fn a_forwarding_tvf_with_a_declared_result_panics() {
     SimpleTableValuedFunction::new(
         ["f"],

@@ -18,6 +18,9 @@ experimental: any release may change its API.
   without implementing `UserDefinedFunction`.
 - `catalog::UserDefinedArgumentInfo::new(name, ty)` builds a required argument
   of a concrete type, as `CREATE FUNCTION` declares one.
+- `TableValuedFunction::uses_upper_case_sql_name` and
+  `unsupported_call_reason` have defaults, `false` and `None`, so an
+  implementation leaves them out.
 
 ### Changed
 
