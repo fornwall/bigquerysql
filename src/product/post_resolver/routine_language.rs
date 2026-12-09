@@ -67,6 +67,35 @@ pub(super) fn language_rejected_before_option_values(stmt: &r::Statement) -> Res
     }
 }
 
+/// A stored SQL function takes no determinism specifier, and a stored JavaScript function only
+/// `DETERMINISTIC` or `NOT DETERMINISTIC`; a temporary function takes any of them.
+pub(super) fn stored_function_determinism(stmt: &r::Statement) -> Result<()> {
+    let r::Statement::CreateFunction(function) = stmt else {
+        return Ok(());
+    };
+    if function.create_scope == r::CreateScope::CreateTemp {
+        return Ok(());
+    }
+    match function.determinism_level {
+        r::DeterminismLevel::Unspecified => Ok(()),
+        _ if function.language == SQL => {
+            reject("determinism specifier is not available for SQL UDFs")
+        }
+        r::DeterminismLevel::Immutable
+        | r::DeterminismLevel::Stable
+        | r::DeterminismLevel::Volatile
+            if function.language == JAVASCRIPT =>
+        {
+            reject("Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.")
+        }
+        r::DeterminismLevel::Deterministic
+        | r::DeterminismLevel::NotDeterministic
+        | r::DeterminismLevel::Immutable
+        | r::DeterminismLevel::Stable
+        | r::DeterminismLevel::Volatile => Ok(()),
+    }
+}
+
 pub(super) fn language_rejected_after_option_values(stmt: &r::Statement) -> Result<()> {
     match stmt {
         r::Statement::CreateFunction(function)

@@ -24766,6 +24766,38 @@ ERROR: Temporary function name contains a period, which is not allowed [at 1:32]
 == analyze::function_declaration::a_temporary_function_name_with_a_period_is_refused_before_its_declaration_resolves :: CREATE TEMP FUNCTION a.f() RETURNS INT64 LANGUAGE js AS 'return 1'
 ERROR: Temporary function name contains a period, which is not allowed [at 1:22]
 
+== analyze::function_declaration::a_stored_sql_function_takes_no_determinism_specifier :: CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC AS (s)
+ERROR: determinism specifier is not available for SQL UDFs
+
+== analyze::function_declaration::a_stored_sql_function_takes_no_determinism_specifier :: CREATE AGGREGATE FUNCTION f(x INT64) DETERMINISTIC AS (SUM(x))
+ERROR: determinism specifier is not available for SQL UDFs
+
+== analyze::function_declaration::a_stored_sql_function_takes_no_determinism_specifier :: CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC AS (nope)
+ERROR: Unrecognized name: nope [at 1:66]
+
+== analyze::function_declaration::a_stored_javascript_function_takes_only_deterministic_or_not_deterministic :: CREATE FUNCTION f(s STRING) RETURNS STRING VOLATILE LANGUAGE js AS 'return s;'
+ERROR: Only DETERMINISTIC/NOT DETERMINISTIC are supported determinism specifiers.
+
+== analyze::function_declaration::a_stored_javascript_function_takes_only_deterministic_or_not_deterministic :: CREATE FUNCTION f(s STRING) RETURNS STRING NOT DETERMINISTIC LANGUAGE js AS 'return s;'
+CreateFunctionStmt
+  name_path: f
+  signature: (STRING s) -> STRING
+  language: js
+  code: return s;
+  has_explicit_return_type
+  determinism_level: DETERMINISM_NOT_DETERMINISTIC
+
+== analyze::function_declaration::a_temporary_function_takes_any_determinism_specifier :: CREATE TEMP FUNCTION f(s STRING) RETURNS STRING IMMUTABLE AS (s)
+CreateFunctionStmt
+  name_path: f
+  create_scope: CREATE_TEMP
+  signature: (STRING s) -> STRING
+  language: SQL
+  code: s
+  has_explicit_return_type
+  determinism_level: DETERMINISM_IMMUTABLE
+  function_expression: ArgumentRef(s) [STRING]
+
 == analyze::function_call::an_unread_computed_columns_destination_kms_name_is_not_checked :: SELECT x FROM (SELECT KEYS.REWRAP_KEYSET('x', 'y', b'x') AS b, 1 AS x)
 QueryStmt
   output_columns:

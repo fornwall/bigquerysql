@@ -170,6 +170,7 @@ fn rules_from_table_option_values(
     schema_option_values::schema_expirations_are_positive(stmt, values)?;
     routine_language::language_rejected_after_option_values(stmt)?;
     collected.raise_at(RejectionPriority::RoutineBody)?;
+    routine_language::stored_function_determinism(stmt)?;
     iceberg_options::file_format_and_table_format(stmt)?;
     collected.raise_at(RejectionPriority::CloneOrCopyFromPartition)?;
     option_constant_expression::snapshot_table_option_values(stmt)?;
