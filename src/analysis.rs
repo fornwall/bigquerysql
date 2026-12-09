@@ -128,7 +128,7 @@ impl Analysis {
         self.undeclared_parameters.as_ref()
     }
 
-    /// The root of the resolved tree.
+    /// The root of the resolved tree. [`resolved::visit`](crate::resolved::visit) walks it.
     pub fn statement(&self) -> &r::Statement {
         &self.statement
     }
@@ -154,6 +154,29 @@ impl Analysis {
 
     /// Every catalog table the statement reads or writes, as the scans of it in the resolved
     /// tree, in tree order. A table the statement reads twice, as in a self-join, appears twice.
+    ///
+    /// Each scan lists only the columns the statement uses:
+    ///
+    /// ```
+    /// use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
+    ///
+    /// let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
+    ///     "orders",
+    ///     vec![
+    ///         Column::new("id", Type::Int64),
+    ///         Column::new("total", Type::Numeric),
+    ///         Column::new("note", Type::String),
+    ///     ],
+    /// ));
+    /// let analysis = analyze("SELECT SUM(total) FROM shop.orders WHERE id > 10", &catalog)?;
+    /// let scans: Vec<_> = analysis.table_scans().collect();
+    /// assert_eq!(scans.len(), 1);
+    /// assert_eq!(scans[0].table.name(), "orders");
+    /// assert_eq!(&*scans[0].written_path, "shop.orders");
+    /// let read: Vec<&str> = scans[0].column_list.iter().map(|c| &*c.name).collect();
+    /// assert_eq!(read, ["id", "total"]);
+    /// # Ok::<(), bigquerysql::Error>(())
+    /// ```
     pub fn table_scans(&self) -> impl Iterator<Item = &r::TableScan> {
         use r::visit::Visitable as _;
         self.statement

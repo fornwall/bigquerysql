@@ -887,6 +887,60 @@ impl SimpleCatalog {
     }
 
     /// Adds a user-defined function; the first function added wins among equal names.
+    ///
+    /// A function describes its name and overloads by implementing
+    /// [`UserDefinedFunction`]:
+    ///
+    /// ```
+    /// use bigquerysql::catalog::{
+    ///     UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
+    ///     UserDefinedFunctionSignature,
+    /// };
+    /// use bigquerysql::resolved::{ArgumentCardinality, FunctionKind};
+    /// use bigquerysql::{SimpleCatalog, Type, analyze};
+    ///
+    /// #[derive(Debug)]
+    /// struct AddTax {
+    ///     name: Vec<String>,
+    ///     signatures: Vec<UserDefinedFunctionSignature>,
+    /// }
+    ///
+    /// impl UserDefinedFunction for AddTax {
+    ///     fn as_any(&self) -> &dyn std::any::Any {
+    ///         self
+    ///     }
+    ///     fn name_path(&self) -> &[String] {
+    ///         &self.name
+    ///     }
+    ///     fn kind(&self) -> FunctionKind {
+    ///         FunctionKind::Scalar
+    ///     }
+    ///     fn signatures(&self) -> &[UserDefinedFunctionSignature] {
+    ///         &self.signatures
+    ///     }
+    /// }
+    ///
+    /// let add_tax = AddTax {
+    ///     name: vec!["shop".into(), "add_tax".into()],
+    ///     signatures: vec![UserDefinedFunctionSignature {
+    ///         arguments: vec![UserDefinedArgumentInfo {
+    ///             name: Some("amount".into()),
+    ///             ty: UserDefinedArgumentType::Concrete(Type::Numeric),
+    ///             cardinality: ArgumentCardinality::Required,
+    ///             is_not_aggregate: false,
+    ///         }],
+    ///         result_type: Type::Numeric,
+    ///     }],
+    /// };
+    /// let catalog = SimpleCatalog::new().with_function(add_tax);
+    ///
+    /// let analysis = analyze("SELECT shop.add_tax(100) AS gross", &catalog)?;
+    /// assert_eq!(analysis.output_columns().unwrap()[0].column.ty, Type::Numeric);
+    ///
+    /// let error = analyze("SELECT shop.add_tax('free')", &catalog).unwrap_err();
+    /// assert!(error.message().starts_with("No matching signature for function shop.add_tax"));
+    /// # Ok::<(), bigquerysql::Error>(())
+    /// ```
     #[must_use]
     pub fn with_function<F: UserDefinedFunction + 'static>(self, function: F) -> Self {
         self.with_shared_function(Arc::new(function))
