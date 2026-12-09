@@ -8,6 +8,12 @@ ERROR: Argument 2 to PERCENTILE_CONT must be between 0 and 1 [at 1:40]
 == analyze::analytic::percentile_disc_preserves_the_last_decimal_digit_in_its_bound :: SELECT PERCENTILE_DISC(BIGNUMERIC "1", BIGNUMERIC "1.00000000000000000000000000000000000001") OVER () FROM UNNEST([1])
 ERROR: Argument 2 to PERCENTILE_DISC must be between 0 and 1 [at 1:40]
 
+== analyze::analytic::an_aggregate_cannot_read_a_select_alias_computing_a_window_function :: SELECT ROW_NUMBER() OVER () AS r, SUM(x) AS s FROM (SELECT 1 AS x, 2 AS y) HAVING SUM(r) > 0
+ERROR: Analytic functions cannot be arguments to aggregate functions [at 1:87]
+
+== analyze::analytic::an_aggregate_cannot_read_a_select_alias_computing_a_window_function_over_an_aggregate :: SELECT SUM(SUM(x)) OVER () AS r FROM (SELECT 1 AS x) HAVING SUM(r) > 0
+ERROR: Aggregations of aggregations are not allowed [at 1:65]
+
 == analyze::property_graph::return_rejects_grouping_after_its_argument_resolves :: GRAPH g LET k=1 RETURN GROUPING(k) AS grouped GROUP BY k
 ERROR: GROUPING function is not allowed in RETURN [at 1:24]
 

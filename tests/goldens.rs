@@ -30,6 +30,8 @@ enum Render {
 const CASES: &[(&str, Render, &str)] = &[
     ("analyze::analytic::percentile_cont_preserves_the_last_decimal_digit_in_its_bound", Render::PositionedRejection, "SELECT PERCENTILE_CONT(BIGNUMERIC \"1\", BIGNUMERIC \"1.00000000000000000000000000000000000001\") OVER () FROM UNNEST([1])"),
     ("analyze::analytic::percentile_disc_preserves_the_last_decimal_digit_in_its_bound", Render::PositionedRejection, "SELECT PERCENTILE_DISC(BIGNUMERIC \"1\", BIGNUMERIC \"1.00000000000000000000000000000000000001\") OVER () FROM UNNEST([1])"),
+    ("analyze::analytic::an_aggregate_cannot_read_a_select_alias_computing_a_window_function", Render::PositionedRejection, "SELECT ROW_NUMBER() OVER () AS r, SUM(x) AS s FROM (SELECT 1 AS x, 2 AS y) HAVING SUM(r) > 0"),
+    ("analyze::analytic::an_aggregate_cannot_read_a_select_alias_computing_a_window_function_over_an_aggregate", Render::PositionedRejection, "SELECT SUM(SUM(x)) OVER () AS r FROM (SELECT 1 AS x) HAVING SUM(r) > 0"),
     ("analyze::property_graph::return_rejects_grouping_after_its_argument_resolves", Render::PositionedRejection, "GRAPH g LET k=1 RETURN GROUPING(k) AS grouped GROUP BY k"),
     ("analyze::property_graph::return_resolves_grouping_arguments_before_its_clause_refusal", Render::PositionedRejection, "GRAPH g LET k=1 RETURN GROUPING(missing) AS grouped GROUP BY k"),
     ("analyze::property_graph::return_requires_a_name_for_a_computed_column", Render::PositionedRejection, "GRAPH graph_properties MATCH (a) RETURN a.id + 1"),

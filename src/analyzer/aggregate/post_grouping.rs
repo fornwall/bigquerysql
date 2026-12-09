@@ -1,6 +1,7 @@
 use super::*;
 use crate::analyzer::NamedColumn;
 use crate::analyzer::scope::RangeVariable;
+use crate::analyzer::select::SelectOutput;
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn select_item_findings(&self, item: &SelectItem<'_>) -> (bool, bool) {
@@ -229,14 +230,21 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(in crate::analyzer) fn aggregate_argument_scope(&mut self, items: &[SelectItem<'_>]) {
+    /// Builds the scope aggregate arguments resolve in. `outputs` are the items' second-pass
+    /// results: the first pass's analytic columns are gone by then, so only they tell which
+    /// items compute a window function, over an aggregate or not.
+    pub(in crate::analyzer) fn aggregate_argument_scope(
+        &mut self,
+        items: &[SelectItem<'_>],
+        outputs: &[SelectOutput],
+    ) {
         let Some(agg) = self.aggregation.as_ref() else {
             return;
         };
         let mut aliases: Vec<NamedColumn> = Vec::with_capacity(items.len());
         let mut alias_errors = Vec::new();
         let select_aliases = SelectAliases::new(items);
-        for (index, item) in items.iter().enumerate() {
+        for (index, (item, output)) in items.iter().zip(outputs).enumerate() {
             let name = item.name();
             let duplicated = select_aliases.is_ambiguous(name);
             let column =
@@ -249,11 +257,17 @@ impl Analyzer<'_> {
             if let Some(column) = column {
                 aliases.push(NamedColumn::explicit(item.shared_name(), column));
             }
-            if !duplicated && self.select_item_findings(item).0 {
-                alias_errors.push((
-                    name.to_string(),
-                    "Aggregations of aggregations are not allowed".into(),
-                ));
+            let refusal = if duplicated {
+                None
+            } else if output.finding.has_aggregation || self.select_item_findings(item).0 {
+                Some("Aggregations of aggregations are not allowed")
+            } else if output.finding.has_analytic {
+                Some("Analytic functions cannot be arguments to aggregate functions")
+            } else {
+                None
+            };
+            if let Some(refusal) = refusal {
+                alias_errors.push((name.to_string(), refusal.into()));
             }
         }
         let scope = agg.pre_scope.with_aggregate_aliases(aliases, alias_errors);

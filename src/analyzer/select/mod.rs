@@ -1079,7 +1079,7 @@ impl Analyzer<'_> {
             resolved.push(output);
         }
         self.reject_window_without_surviving_calls(form)?;
-        self.aggregate_argument_scope(&items);
+        self.aggregate_argument_scope(&items, &resolved);
         Ok(resolved)
     }
 
