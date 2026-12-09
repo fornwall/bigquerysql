@@ -1,4 +1,5 @@
 use super::*;
+use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
 
 /// The rejection of a builtin call BigQuery checks before reading its arguments: its SAFE prefix.
@@ -118,7 +119,7 @@ impl BuiltinCall<'_> {
         .then(|| {
             format!(
                 "Function {} is not yet implemented.",
-                self.builtin.name().to_ascii_uppercase()
+                self.builtin.name().to_upper()
             )
         })
     }

@@ -7,6 +7,7 @@
 //! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
 //! as its documentation shows.
 
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::resolved::{ProcedureSignature, Value};
 use crate::types::{Collation, StructField, Type, TypeParameterTree, TypeParameters};
@@ -881,7 +882,7 @@ impl SimpleCatalog {
     fn push_table(&mut self, table: SimpleTable) {
         let index = self.tables.len();
         self.table_indices
-            .entry(table.name.to_ascii_lowercase())
+            .entry(table.name.to_lower())
             .or_insert(index);
         self.tables.push(Arc::new(table));
     }

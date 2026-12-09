@@ -1,4 +1,5 @@
 use crate::analyzer::types::is_string_literal;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::plural;
 use crate::function::{ArgumentCardinality, FunctionKind};
@@ -664,7 +665,7 @@ impl Render {
                 let mut out = String::new();
                 for text in args {
                     if !out.is_empty() {
-                        let _ = write!(out, " {} ", name.to_ascii_uppercase());
+                        let _ = write!(out, " {} ", name.to_upper());
                     }
                     if text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                         out.push_str(text);

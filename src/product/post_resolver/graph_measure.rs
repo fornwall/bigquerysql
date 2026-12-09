@@ -1,4 +1,5 @@
 use super::{Nodes, nodes_except_options};
+use crate::ascii::AsciiCase as _;
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction as B, Function};
 use crate::resolved::{self as r, visit::Node};
@@ -28,7 +29,7 @@ pub(super) fn definitions(nodes: &Nodes<'_>) -> Result<()> {
                             None,
                             format!(
                                 "Aggregate function {} is not allowed in a measure expression in BigQuery.",
-                                function.name().to_ascii_lowercase()
+                                function.name().to_lower()
                             ),
                         ));
                     }

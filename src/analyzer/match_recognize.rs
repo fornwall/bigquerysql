@@ -1,6 +1,7 @@
 use super::expr::name::implicit_field_name;
 use super::scope::RangeVariable;
 use super::{AnalyticContext, Analyzer, ExprContext, NamedColumn, Scope};
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
@@ -281,7 +282,7 @@ impl MatchRecognizeContext {
                 Some(at),
                 format!(
                     "{} must be called directly from the MEASURES clause, not from a subquery",
-                    name.to_ascii_uppercase()
+                    name.to_upper()
                 ),
             ));
         }
@@ -329,7 +330,7 @@ impl MatchRecognizeContext {
                     Some(span),
                     format!(
                         "aggregate function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
-                        name.to_ascii_uppercase()
+                        name.to_upper()
                     ),
                 )
             })?;
@@ -416,7 +417,7 @@ impl Analyzer<'_> {
                 Some(*span),
                 format!(
                     "Function {} does not support SAFE error mode",
-                    simple.to_ascii_uppercase()
+                    simple.to_upper()
                 ),
             ));
         }
@@ -428,7 +429,7 @@ impl Analyzer<'_> {
                 format!(
                     "function {} must be directly inside a MATCH_RECOGNIZE's DEFINE clause, \
                      without any enclosing subquery",
-                    simple.to_ascii_uppercase()
+                    simple.to_upper()
                 ),
             ));
         }
@@ -443,12 +444,12 @@ impl Analyzer<'_> {
                 {
                     format!(
                         "{} must be called directly from the MEASURES clause, not from a subquery",
-                        simple.to_ascii_uppercase()
+                        simple.to_upper()
                     )
                 } else {
                     format!(
                         "function {} can only be used inside a MATCH_RECOGNIZE's MEASURES clause",
-                        simple.to_ascii_uppercase()
+                        simple.to_upper()
                     )
                 },
             ));
@@ -465,7 +466,7 @@ impl Analyzer<'_> {
             return Err(Error::unsupported(format!(
                 "`IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on \
                  {}, which upstream resolves as the ordinary scalar function it is",
-                simple.to_ascii_uppercase()
+                simple.to_upper()
             )));
         }
         if special.is_navigation() {
@@ -501,7 +502,7 @@ impl Analyzer<'_> {
                 Some(span),
                 format!(
                     "function {} cannot be nested in another PREV() or NEXT() call",
-                    name.to_ascii_uppercase()
+                    name.to_upper()
                 ),
             ));
         }
@@ -521,10 +522,7 @@ impl Analyzer<'_> {
         }) {
             return Err(Error::invalid_clause(
                 Some(span),
-                format!(
-                    "{} cannot reference a pattern variable",
-                    name.to_ascii_uppercase()
-                ),
+                format!("{} cannot reference a pattern variable", name.to_upper()),
             ));
         }
         self.match_recognize
@@ -1174,7 +1172,7 @@ fn pattern_variable_names(clause: &ast::MatchRecognizeClause) -> Result<HashMap<
             unreachable!("the MATCH_RECOGNIZE grammar requires a DEFINE alias");
         };
         let name = alias.name.name.clone();
-        let folded = name.to_ascii_lowercase();
+        let folded = name.to_lower();
         if definitions.insert(folded, name).is_some() {
             return Err(Error::duplicate_name(
                 Some(alias.span),
@@ -1263,10 +1261,7 @@ fn partition_names(partition_by: Option<&ast::PartitionBy>) -> Vec<Arc<str>> {
 fn no_matching_signature_for(name: &str, span: Span) -> Error {
     Error::invalid_clause_argument(
         Some(span),
-        format!(
-            "No matching signature for function {}",
-            name.to_ascii_uppercase()
-        ),
+        format!("No matching signature for function {}", name.to_upper()),
     )
 }
 

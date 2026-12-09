@@ -1,6 +1,7 @@
 use crate::analyzer::functions;
 use crate::analyzer::types::{explicit_lit, lit, range_element, resolve_constructor_type};
 use crate::analyzer::value;
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::encoding::decimal::{self, DecimalKind};
 use crate::encoding::{interval, range};
@@ -15,9 +16,7 @@ fn prefixed_literal_type_name(src: &str, span: crate::Span) -> String {
     while end < bytes.len() && bytes[end].is_ascii_alphabetic() {
         end += 1;
     }
-    src.get(span.start..end)
-        .unwrap_or_default()
-        .to_ascii_uppercase()
+    src.get(span.start..end).unwrap_or_default().to_upper()
 }
 
 pub(in crate::analyzer) fn parse_int_literal(text: &str, negative: bool) -> Option<i64> {

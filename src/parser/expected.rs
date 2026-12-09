@@ -1,4 +1,5 @@
 use super::Parser;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::is_space_char;
 use crate::error::{Error, Span};
 use crate::lexer::keyword::kw;
@@ -30,7 +31,7 @@ impl Expectation {
     }
 
     fn render_keyword(kw: &str) -> String {
-        let name = kw.to_ascii_uppercase();
+        let name = kw.to_upper();
         if !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase()) {
             format!("keyword {name}")
         } else {

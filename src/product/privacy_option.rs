@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
@@ -66,7 +67,7 @@ pub(crate) fn rejected_value(option: &r::ResolvedOption) -> Option<String> {
         ));
     };
     let value = match value {
-        r::Value::Null => return Some(unset_option(&name.to_ascii_uppercase())),
+        r::Value::Null => return Some(unset_option(&name.to_upper())),
         r::Value::Float64(value) => *value,
         _ => return None,
     };

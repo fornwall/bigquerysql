@@ -1,4 +1,5 @@
 use crate::analyzer::Analyzer;
+use crate::ascii::AsciiCase as _;
 use crate::error::{Error, Result, Span};
 use crate::options::QueryParameters;
 use crate::resolved as r;
@@ -33,7 +34,7 @@ impl Analyzer<'_> {
             ));
         }
         let binding = match reference {
-            Reference::Named(name) => r::ParameterBinding::Name(name.to_ascii_lowercase()),
+            Reference::Named(name) => r::ParameterBinding::Name(name.to_lower()),
             Reference::Positional(position) => r::ParameterBinding::Position(position),
         };
         let ty = match (self.analyze_options.query_parameters(), &reference) {

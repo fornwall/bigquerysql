@@ -4,6 +4,7 @@ use super::types;
 use super::value;
 use super::{AnalyticContext, Analyzer, ExprContext, Scope, null_order_mode, order_by_item};
 use crate::analysis::DeprecationKind;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -279,7 +280,7 @@ impl<'a> Analyzer<'a> {
         let clause = self.window_clauses.find(clause);
         for definition in &clause.definitions {
             let window = self.flatten_window(&definition.window)?;
-            let name = definition.name.name.to_ascii_lowercase();
+            let name = definition.name.name.to_lower();
             if self.analytic.named_windows.iter().any(|w| w.name == name) {
                 return Err(Error::duplicate_name(
                     Some(definition.name.span),
@@ -541,7 +542,7 @@ impl<'a> Analyzer<'a> {
             }
             return Err(Error::unsupported(format!(
                 "analytic function call `{}`",
-                written_name.to_ascii_uppercase()
+                written_name.to_upper()
             )));
         }
         let builtin = builtin.expect("an analytic function was resolved above");
@@ -1368,7 +1369,7 @@ impl WindowedFunction<'_> {
                 count_star: true,
                 ..
             } => function.sql_name(),
-            WindowedFunction::Builtin { written_name, .. } => written_name.to_ascii_uppercase(),
+            WindowedFunction::Builtin { written_name, .. } => written_name.to_upper(),
             WindowedFunction::Catalog(function) => function.sql_name(),
         }
     }

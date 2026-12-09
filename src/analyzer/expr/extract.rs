@@ -1,4 +1,5 @@
 use crate::analyzer::{Analyzer, Scope, types};
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
@@ -267,7 +268,7 @@ fn date_part_from_names(
                 ),
             ));
         }
-        part_value = match weekday.name.to_ascii_uppercase().as_str() {
+        part_value = match weekday.name.to_upper().as_str() {
             "SUNDAY" => DateTimestampPart::Week,
             "MONDAY" => DateTimestampPart::WeekMonday,
             "TUESDAY" => DateTimestampPart::WeekTuesday,

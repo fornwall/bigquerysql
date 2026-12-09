@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use std::collections::HashMap;
 
@@ -536,7 +537,7 @@ fn validate_edge_cost_declaration(
     let Some(name) = &filler.name else {
         return Ok(());
     };
-    let key = name.name.to_ascii_lowercase();
+    let key = name.name.to_lower();
     let has_cost = filler.cost.is_some();
     if variables_with_cost.get(&key).copied() == Some(true) {
         return invalid(

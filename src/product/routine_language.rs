@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 pub(crate) const SQL: &str = "SQL";
 pub(crate) const JAVASCRIPT: &str = "js";
@@ -37,10 +38,7 @@ pub(crate) fn procedure_does_not_support(language: &str) -> String {
 }
 
 pub(crate) fn missing_engine_option(language: &str) -> String {
-    format!(
-        "Missing engine option for language {}",
-        language.to_ascii_uppercase()
-    )
+    format!("Missing engine option for language {}", language.to_upper())
 }
 
 /// Whether a procedure's `engine` option names Spark, the only engine BigQuery offers, in any
@@ -108,7 +106,7 @@ pub(crate) fn spark_procedure_without_a_connection(
     is_set: impl Fn(&str) -> bool,
 ) -> SparkProcedureWithoutAConnection {
     use SparkProcedureWithoutAConnection::{Rejected, Unmodelled};
-    let language = language.to_ascii_uppercase();
+    let language = language.to_upper();
     if language == "PYTHON" {
         if has_body == is_set("main_file_uri") {
             return Rejected(format!(

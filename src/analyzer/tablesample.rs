@@ -1,5 +1,6 @@
 use super::limit::non_negative_operand;
 use super::{Analyzer, ExprContext, PartitioningClause, Scope};
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{Error, Result};
@@ -138,7 +139,7 @@ impl Analyzer<'_> {
         Ok((
             r::Scan::Sample(Box::new(r::SampleScan {
                 input_scan: r::ScanSpine::new(input),
-                method: sample.method.name.to_ascii_lowercase(),
+                method: sample.method.name.to_lower(),
                 size,
                 unit,
                 repeatable_argument,

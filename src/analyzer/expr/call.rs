@@ -3,6 +3,7 @@ use crate::analyzer::functions::builtins::Dispatch;
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::encoding::literal::to_identifier_literal;
@@ -327,7 +328,7 @@ fn reject_unsupported_modifiers(
         if count_star && !dp_aggregate {
             special_args::count_star_rewrite("count", call.args, call.distinct, call.span)?;
         }
-        let name = call.path.names[0].name.to_ascii_uppercase();
+        let name = call.path.names[0].name.to_upper();
         let message = if modifiers.with_report.is_some() {
             format!("WITH REPORT is not allowed for function {name}")
         } else {
@@ -522,10 +523,7 @@ impl Analyzer<'_> {
         {
             return Err(Error::name_not_found(
                 Some(span),
-                format!(
-                    "Function not found: {}",
-                    function.name().to_ascii_uppercase()
-                ),
+                format!("Function not found: {}", function.name().to_upper()),
             ));
         }
         let user_defined = if builtin.is_some()
@@ -1167,7 +1165,7 @@ fn wrapper_is_not_function(name: &str, span: crate::Span) -> Option<Error> {
         "key" => ("map", "key"),
         _ => return None,
     };
-    let upper = name.to_ascii_uppercase();
+    let upper = name.to_upper();
     Some(Error::invalid_clause(
         Some(span),
         format!(

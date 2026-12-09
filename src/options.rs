@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::encoding::temporal::{ZoneOffsetForm, parse_zone_offset};
 use crate::resolved::{ParameterBinding, Value};
 use crate::types::Type;
@@ -355,7 +356,7 @@ impl NamedParameters {
         NamedParameters {
             declared: parameters
                 .into_iter()
-                .map(|(name, ty)| (name.into().to_ascii_lowercase(), ty))
+                .map(|(name, ty)| (name.into().to_lower(), ty))
                 .collect(),
         }
     }

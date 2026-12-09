@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 mod range_variables;
 
@@ -553,17 +554,15 @@ impl Scope {
     }
 
     pub(super) fn bind_expression(&mut self, name: &str, column: r::ResolvedColumn) {
-        Rc::make_mut(&mut self.expression_bindings).insert(
-            name.to_ascii_lowercase(),
-            NamedColumn::explicit(name, column),
-        );
+        Rc::make_mut(&mut self.expression_bindings)
+            .insert(name.to_lower(), NamedColumn::explicit(name, column));
     }
 
     pub(super) fn expression_binding(&self, name: &str) -> Option<&NamedColumn> {
         if self.expression_bindings.is_empty() {
             return None;
         }
-        self.expression_bindings.get(&name.to_ascii_lowercase())
+        self.expression_bindings.get(&name.to_lower())
     }
 
     pub(super) fn select_alias(&self, name: &str) -> Lookup<'_> {

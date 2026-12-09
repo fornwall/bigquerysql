@@ -1,6 +1,7 @@
 use super::cluster_by::column_entry;
 use super::*;
 use crate::analyzer::is_constant_expression;
+use crate::ascii::AsciiCase as _;
 use crate::function::{BuiltinFunction, Function};
 use crate::types::DateTimestampPart;
 
@@ -198,7 +199,7 @@ pub(super) fn partition_only_table_options(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     }
     for option in &table.base().option_list {
-        let name = option.name.to_ascii_lowercase();
+        let name = option.name.to_lower();
         if is_a_partition_option(&name) && !option.value.is_null_literal() {
             return reject(format!(
                 "{name} value in table OPTIONS is only supported for a CREATE TABLE statement \
@@ -220,7 +221,7 @@ pub(super) fn clone_or_copy_partition_options(stmt: &r::Statement) -> Result<()>
         return Ok(());
     }
     for option in &table.base().option_list {
-        let name = option.name.to_ascii_lowercase();
+        let name = option.name.to_lower();
         if is_a_partition_option(&name) {
             return reject(format!(
                 "Cannot set the {name} option for table {}, which is not partitioned",

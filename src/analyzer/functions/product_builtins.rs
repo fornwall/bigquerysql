@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::stable_sort;
 use std::collections::HashSet;
@@ -74,7 +75,7 @@ fn vector_kind(ty: &Type) -> Option<VectorKind> {
 }
 
 pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
-    let name = builtin.name().to_ascii_uppercase();
+    let name = builtin.name().to_upper();
     let expected_input = match builtin {
         B::MlLabelEncoder
         | B::MlOneHotEncoder
@@ -207,7 +208,7 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
 }
 
 fn expansion(builtin: B, args: &[r::Expr], span: Span) -> Result<Type> {
-    let name = builtin.name().to_ascii_uppercase();
+    let name = builtin.name().to_upper();
     let Type::Struct(fields) = args[0].ty() else {
         unreachable!("the signature requires STRUCT")
     };
@@ -253,7 +254,7 @@ fn expansion(builtin: B, args: &[r::Expr], span: Span) -> Result<Type> {
                 ),
             ));
         }
-        if !names.insert(field.name.as_deref().unwrap_or("").to_ascii_lowercase()) {
+        if !names.insert(field.name.as_deref().unwrap_or("").to_lower()) {
             return Err(invalid(
                 span,
                 format!(
@@ -432,7 +433,7 @@ fn output_schema(image: &str, span: Span) -> Result<Vec<StructField>> {
                         span,
                         format!(
                             "Unsupported field type: TYPE_{}. Only INT64, FLOAT64, BOOL, STRING, ARRAY, and STRUCT are supported.",
-                            ty.to_string().to_ascii_uppercase()
+                            ty.to_string().to_upper()
                         ),
                     )),
                     _ => Err(invalid(span, PARSE_MESSAGE)),

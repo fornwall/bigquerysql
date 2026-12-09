@@ -53,6 +53,30 @@ impl EqIgnoreCase for str {
     }
 }
 
+/// ASCII case conversion of names into new strings, compiled once.
+///
+/// `str::to_ascii_lowercase` and `str::to_ascii_uppercase` inline their allocation, copy and
+/// conversion loop wherever they are called, which is at about seventy sites that normalize
+/// names and keywords for lookups and messages.
+pub(crate) trait AsciiCase {
+    /// A copy of `self` with ASCII letters lowercased.
+    fn to_lower(&self) -> String;
+    /// A copy of `self` with ASCII letters uppercased.
+    fn to_upper(&self) -> String;
+}
+
+impl AsciiCase for str {
+    #[inline(never)]
+    fn to_lower(&self) -> String {
+        self.to_ascii_lowercase()
+    }
+
+    #[inline(never)]
+    fn to_upper(&self) -> String {
+        self.to_ascii_uppercase()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct CaseInsensitiveName<'a>(pub(crate) &'a str);
 

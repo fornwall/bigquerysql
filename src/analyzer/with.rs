@@ -1,5 +1,6 @@
 use crate::analyzer::{Analyzer, NamedColumn, Scope, join::operand_scope, wrap_in_with};
 use crate::ascii;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -23,14 +24,14 @@ impl SubqueryName {
     pub(super) fn single(alias: &str) -> Self {
         SubqueryName {
             written: alias.to_string(),
-            key: SubqueryKey::Single(alias.to_ascii_lowercase()),
+            key: SubqueryKey::Single(alias.to_lower()),
         }
     }
 
     pub(super) fn path(components: &[String], written: String) -> Self {
         let key = match components {
-            [single] => SubqueryKey::Single(single.to_ascii_lowercase()),
-            _ => SubqueryKey::Path(components.iter().map(|c| c.to_ascii_lowercase()).collect()),
+            [single] => SubqueryKey::Single(single.to_lower()),
+            _ => SubqueryKey::Path(components.iter().map(|c| c.to_lower()).collect()),
         };
         SubqueryName { written, key }
     }
@@ -135,7 +136,7 @@ impl NamedSubqueries {
                 .copied(),
             _ if self.path_indices.is_empty() => None,
             _ => {
-                let key: Vec<String> = names.iter().map(|name| name.to_ascii_lowercase()).collect();
+                let key: Vec<String> = names.iter().map(|name| name.to_lower()).collect();
                 self.path_indices.get(&key).copied()
             }
         }
@@ -152,7 +153,7 @@ struct UniqueWithAliases(HashSet<String>);
 impl UniqueWithAliases {
     fn claim(&mut self, alias: &str) -> String {
         let mut candidate = alias.to_string();
-        while !self.0.insert(candidate.to_ascii_lowercase()) {
+        while !self.0.insert(candidate.to_lower()) {
             candidate = format!("{candidate}_{}", self.0.len());
         }
         candidate

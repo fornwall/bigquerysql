@@ -598,7 +598,7 @@ impl<'a> Definition<'a> {
                                         (&parameter.name, argument)
                                     {
                                         relation_arguments.insert(
-                                            (source_namespace, name.to_ascii_lowercase()),
+                                            (source_namespace, name.to_lower()),
                                             (relation, scope, namespace),
                                         );
                                     }
@@ -614,8 +614,8 @@ impl<'a> Definition<'a> {
                         }
                     }
                     r::Scan::RelationArgument(argument) => {
-                        let Some((relation, source_scope, source_namespace)) = relation_arguments
-                            .get(&(namespace, argument.name.to_ascii_lowercase()))
+                        let Some((relation, source_scope, source_namespace)) =
+                            relation_arguments.get(&(namespace, argument.name.to_lower()))
                         else {
                             return Err(Error::unsupported(
                                 "an unbound table-function relation argument",

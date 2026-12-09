@@ -2,6 +2,7 @@ use super::*;
 use crate::analyzer::expr::WrittenArguments;
 use crate::analyzer::expr::call::{UserDefinedMatch, WrittenCall, attach_call_hints};
 use crate::analyzer::expr::special_args;
+use crate::ascii::AsciiCase as _;
 use crate::function::{Function, UserDefinedFunction};
 
 impl Analyzer<'_> {
@@ -995,7 +996,7 @@ impl<'a> BuiltinAggregate<'a> {
                 Some(span),
                 format!(
                     "GROUPING function is not supported in {} queries",
-                    mode.sentence_label().to_ascii_lowercase(),
+                    mode.sentence_label().to_lower(),
                 ),
             ));
         }
@@ -1064,7 +1065,7 @@ fn unsupported_in_differential_privacy(
             ),
             None => format!(
                 "Unsupported function in DIFFERENTIAL_PRIVACY clause: {}",
-                crate::function::bare_function_name(name).to_ascii_uppercase()
+                crate::function::bare_function_name(name).to_upper()
             ),
         },
     )

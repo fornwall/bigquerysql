@@ -1,4 +1,5 @@
 use super::*;
+use crate::ascii::AsciiCase as _;
 
 pub(super) fn tablesample_method(stmt: &r::Statement, checking: Checking) -> Result<()> {
     let only_reservoir_is_rejected = checking == Checking::ViewBodyOnRead;
@@ -14,7 +15,7 @@ pub(super) fn tablesample_method(stmt: &r::Statement, checking: Checking) -> Res
         if rejected {
             return reject(format!(
                 "Unsupported sampling method {} for TABLESAMPLE.",
-                sample.method.to_ascii_uppercase()
+                sample.method.to_upper()
             ));
         }
     }

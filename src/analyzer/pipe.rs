@@ -6,6 +6,7 @@ use super::{
     wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_with,
 };
 use crate::analysis::DeprecationKind;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::CaseInsensitiveName;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -415,7 +416,7 @@ fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>
         Some(with_modifier.span),
         format!(
             "AGGREGATE WITH {} is not supported",
-            with_modifier.kind.name.to_ascii_uppercase(),
+            with_modifier.kind.name.to_upper(),
         ),
     ))
 }

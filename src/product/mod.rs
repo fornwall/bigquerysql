@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 pub(crate) mod data_movement;
 pub(crate) mod dcl;
@@ -68,7 +69,7 @@ pub(crate) fn unimplemented_function(
             None,
             format!(
                 "Function {} is not yet implemented",
-                builtin.name().to_ascii_uppercase()
+                builtin.name().to_upper()
             ),
         )
     })

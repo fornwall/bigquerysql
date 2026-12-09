@@ -1,4 +1,5 @@
 use super::{Ctx, IdSet, Named, Validator, ViolationKind, address, aggregate_output_ids};
+use crate::ascii::AsciiCase as _;
 use crate::function::FunctionKind;
 use crate::resolved::visit::Node;
 use crate::resolved::{
@@ -771,7 +772,7 @@ impl Validator<'_> {
         let mut has_max_groups = false;
         let mut has_max_rows = false;
         for option in options {
-            let name = option.name.to_ascii_lowercase();
+            let name = option.name.to_lower();
             has_max_groups |= name == "max_groups_contributed";
             has_max_rows |= name == "max_rows_contributed";
             if seen.contains(&name) {

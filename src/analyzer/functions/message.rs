@@ -1,6 +1,7 @@
 use crate::analyzer::types::{
     Operand, is_literal, is_untyped_argument, is_untyped_empty_array, is_untyped_null_argument,
 };
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -505,7 +506,7 @@ pub(in crate::analyzer) fn no_matching_signature_for_case(
 fn case_without_operand(whens: &[r::Expr], thens: &[r::Expr], otherwise: &r::Expr) -> String {
     let caseless_set = |args: &mut dyn Iterator<Item = &r::Expr>| {
         let mut names: Vec<String> = args.map(argument_user_facing_name).collect();
-        stable_sort::sort_by_key(&mut names, |name| name.to_ascii_lowercase());
+        stable_sort::sort_by_key(&mut names, |name| name.to_lower());
         names.dedup_by(|a, b| a.eq_ignore_case(b));
         names
     };

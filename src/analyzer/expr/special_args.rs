@@ -2,6 +2,7 @@ use crate::analyzer::expr::WrittenArguments;
 use crate::analyzer::expr::call::WrittenCall;
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -90,7 +91,7 @@ pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
         Some(span),
         format!(
             "DISTINCT is not allowed for function {}",
-            name.names[0].name.to_ascii_uppercase()
+            name.names[0].name.to_upper()
         ),
     ))
 }

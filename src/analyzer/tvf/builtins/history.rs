@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::catalog::{
@@ -193,7 +194,7 @@ fn check_timestamps(
             RejectionPriority::BuiltinTvf,
             format!(
                 "{} TVF requires that start timestamp value be less than end timestamp value",
-                tvf.name.names[0].name.to_ascii_uppercase()
+                tvf.name.names[0].name.to_upper()
             ),
         );
     } else if let Some((slot, subquery)) = [start, end]

@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::error::Span;
 use crate::lexer::keyword::KeywordId;
 use std::borrow::Cow;
@@ -60,7 +61,7 @@ macro_rules! punctuation_tokens {
                     TokenKind::Keyword(kw)
                     | TokenKind::Identifier {
                         keyword: Some(kw), ..
-                    } => format!("keyword {}", kw.as_str().to_ascii_uppercase()).into(),
+                    } => format!("keyword {}", kw.as_str().to_upper()).into(),
                     TokenKind::Identifier { text, .. } => {
                         format!("identifier \"{}\"", text.as_deref().unwrap_or(source)).into()
                     }

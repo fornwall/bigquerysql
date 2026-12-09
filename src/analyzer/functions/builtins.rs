@@ -1,5 +1,6 @@
 use crate::analyzer::expr::special_args::SpecialArgumentFamily;
 use crate::ascii;
+use crate::ascii::AsciiCase as _;
 use crate::function::{ArgumentCardinality, FunctionKind, WindowOrdering, WindowSupport};
 use crate::lexer::keyword::{str_eq, str_lt};
 use crate::product::option_setting::OptionConstantExpressionSupport;
@@ -4626,7 +4627,7 @@ impl BuiltinFunction {
     pub(in crate::analyzer) fn null_handling_error_name(self, written: &str) -> String {
         match self {
             Self::Agg => self.registered_name().to_owned(),
-            _ => crate::function::bare_function_name(written).to_ascii_lowercase(),
+            _ => crate::function::bare_function_name(written).to_lower(),
         }
     }
 

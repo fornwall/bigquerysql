@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 mod argument_check;
 mod argument_set;
@@ -94,10 +95,7 @@ pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Sp
     );
     Error::name_not_found(
         Some(span),
-        format!(
-            "Function not found: {}",
-            function.name().to_ascii_uppercase()
-        ),
+        format!("Function not found: {}", function.name().to_upper()),
     )
 }
 

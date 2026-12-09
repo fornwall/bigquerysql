@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -273,7 +274,7 @@ impl Analyzer<'_> {
             }
         }
         let sql_name = if function.uses_upper_case_sql_name() {
-            path.join(".").to_ascii_uppercase()
+            path.join(".").to_upper()
         } else {
             path.join(".")
         };

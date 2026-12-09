@@ -8,6 +8,7 @@ use super::query_output::{
 };
 use super::{create_modifiers, create_statement_options, identifier_vector};
 use crate::analyzer::{Analyzer, WrittenStatement};
+use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::product::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED;
@@ -361,7 +362,7 @@ impl Analyzer<'_> {
             for declared in crate::service::resource::DdlPseudoColumn::ALL {
                 pseudo_column_list.push(self.new_column(
                     Arc::clone(&producer),
-                    declared.name().to_ascii_lowercase(),
+                    declared.name().to_lower(),
                     declared.ty(),
                 ));
             }

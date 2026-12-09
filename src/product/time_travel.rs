@@ -1,3 +1,4 @@
+use crate::ascii::AsciiCase as _;
 use crate::error::{Error, Result};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved::{
@@ -75,12 +76,12 @@ pub(crate) fn unsupported_snapshot_expression(
             SnapshotEvaluation::Rejected => {
                 return Some(UnsupportedSnapshotExpression::Rejected(
                     crate::product::option_setting::unsupported_function_call(
-                        &function.name().to_ascii_uppercase(),
+                        &function.name().to_upper(),
                     ),
                 ));
             }
             SnapshotEvaluation::Unmodelled => {
-                unmodelled.get_or_insert_with(|| function.sql_name().to_ascii_uppercase());
+                unmodelled.get_or_insert_with(|| function.sql_name().to_upper());
             }
         }
     }
