@@ -238,6 +238,9 @@ struct Analyzer<'a> {
     match_recognize: MatchRecognizeContext,
     collected_rejections: rejection_priority::CollectedRejections,
     correlation: Option<Rc<CorrelationScope>>,
+    // Set while second_pass_item resolves a select item that a GROUP BY expression stands in
+    // for: an ungrouped column reference then fails the resolution unreported.
+    ungrouped_reference_unreported: bool,
     graph_measure: Option<ddl::property_graph::GraphMeasureContext>,
     graph: graph::GraphQuery,
     enclosure: Enclosure,
@@ -313,6 +316,7 @@ impl<'a> Analyzer<'a> {
             match_recognize: MatchRecognizeContext::default(),
             collected_rejections: rejection_priority::CollectedRejections::default(),
             correlation: None,
+            ungrouped_reference_unreported: false,
             graph_measure: None,
             graph: graph::GraphQuery::default(),
             enclosure: Enclosure::default(),

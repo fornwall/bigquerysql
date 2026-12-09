@@ -113,16 +113,20 @@ impl Analyzer<'_> {
                 None => reject(&column.name),
             };
         };
-        match self.resolve_expr(ast, scope) {
-            Ok(expr) => Ok(expr),
-            Err(err) => self
-                .aggregation
-                .as_ref()
-                .and_then(|agg| agg.expression_key(resolved))
-                .cloned()
-                .map(r::Expr::local_column_ref)
-                .ok_or(err),
-        }
+        let Some(key) = self
+            .aggregation
+            .as_ref()
+            .and_then(|agg| agg.expression_key(resolved))
+            .cloned()
+        else {
+            return self.resolve_expr(ast, scope);
+        };
+        // The item matches a GROUP BY expression, whose column stands in for it when it does not
+        // resolve on its own, so no error from resolving it is reported.
+        let unreported = std::mem::replace(&mut self.ungrouped_reference_unreported, true);
+        let item = self.resolve_expr(ast, scope);
+        self.ungrouped_reference_unreported = unreported;
+        Ok(item.unwrap_or_else(|_| r::Expr::local_column_ref(key)))
     }
 
     pub(in crate::analyzer) fn resolve_ordering_expr(
@@ -370,6 +374,10 @@ impl Analyzer<'_> {
         }
         match agg.grouped_path_prefix(column.id, rest) {
             Some((post, consumed)) => Ok((post.clone(), consumed)),
+            // second_pass_item discards this error for the GROUP BY column its item matches.
+            None if self.ungrouped_reference_unreported => {
+                Err(Error::not_grouped_or_aggregated(Some(span), String::new()))
+            }
             None => Err(Error::not_grouped_or_aggregated(Some(span), {
                 let clause = self.expr_context.ungrouped_reference_clause();
                 let written = written();

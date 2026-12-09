@@ -489,7 +489,7 @@ const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[
     ("group_by_w50", 814),
     ("group_aliases_800", 8_289),
     ("group_ordinals_800", 14_089),
-    ("group_exprs_800", 18_989),
+    ("group_exprs_800", 6_600),
     ("order_by_w200", 1_285),
     ("window_w50_paths", 160),
     ("window_w50_computed", 440),
