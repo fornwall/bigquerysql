@@ -144,14 +144,6 @@ fn googlesql_functions_bigquery_lacks_are_not_found() {
                 "Function not found: MONTHS_BETWEEN at [1:8]",
             ),
             (
-                "SELECT ZSTD_COMPRESS('a')",
-                "Function not found: ZSTD_COMPRESS at [1:8]",
-            ),
-            (
-                "SELECT ZSTD_DECOMPRESS_TO_STRING(b'x')",
-                "Function not found: ZSTD_DECOMPRESS_TO_STRING at [1:8]",
-            ),
-            (
                 "SELECT TO_SECONDS_INTERVAL(INTERVAL 1 DAY)",
                 "Function not found: TO_SECONDS_INTERVAL at [1:8]",
             ),

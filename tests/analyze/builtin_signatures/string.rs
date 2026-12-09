@@ -444,3 +444,81 @@ fn optional_search_arguments_bind_in_registry_order() {
         ["BOOL", "ARRAY<STRING>"]
     );
 }
+
+#[test]
+fn the_zstd_functions_take_a_level_by_position_or_name_and_a_size_limit_by_name() {
+    assert_call_shapes(&[
+        (
+            "SELECT ZSTD_COMPRESS(b) FROM t",
+            "zstd_compress(BYTES, INT64) -> BYTES",
+        ),
+        (
+            "SELECT ZSTD_COMPRESS(s, level => 22) FROM t",
+            "zstd_compress(STRING, INT64) -> BYTES",
+        ),
+        (
+            "SELECT ZSTD_DECOMPRESS_TO_STRING(b) FROM t",
+            "zstd_decompress_to_string(BYTES, INT64) -> STRING",
+        ),
+    ]);
+    // BigQuery dry runs on 2026-12-09.
+    assert_outcomes_against(
+        &catalog(),
+        &[
+            ("SELECT ZSTD_COMPRESS(b'x')", ACCEPTED),
+            ("SELECT ZSTD_COMPRESS('x', level => 22)", ACCEPTED),
+            ("SELECT ZSTD_COMPRESS(NULL)", ACCEPTED),
+            ("SELECT ZSTD_DECOMPRESS_TO_BYTES(b'x')", ACCEPTED),
+            (
+                "SELECT ZSTD_DECOMPRESS_TO_STRING(b'x', size_limit => 10)",
+                ACCEPTED,
+            ),
+            (
+                "SELECT ZSTD_COMPRESS()",
+                "No matching signature for function ZSTD_COMPRESS with no arguments\n  Signature: ZSTD_COMPRESS(BYTES, [INT64])\n    Signature requires at least 1 argument, found 0 arguments\n  Signature: ZSTD_COMPRESS(STRING, [INT64])\n    Signature requires at least 1 argument, found 0 arguments at [1:8]",
+            ),
+            (
+                "SELECT ZSTD_COMPRESS(b'x', 'a')",
+                "No matching signature for function ZSTD_COMPRESS\n  Argument types: BYTES, STRING\n  Signature: ZSTD_COMPRESS(BYTES, [INT64])\n    Argument 2: Unable to coerce type STRING to expected type INT64\n  Signature: ZSTD_COMPRESS(STRING, [INT64])\n    Argument 1: Unable to coerce type BYTES to expected type STRING at [1:8]",
+            ),
+            (
+                "SELECT ZSTD_COMPRESS(b'x', size_limit => 1)",
+                "No matching signature for function ZSTD_COMPRESS\n  Argument types: BYTES, size_limit => INT64\n  Signature: ZSTD_COMPRESS(BYTES, [[level=>]INT64])\n    Named argument `size_limit` does not exist in signature\n  Signature: ZSTD_COMPRESS(STRING, [[level=>]INT64])\n    Named argument `size_limit` does not exist in signature at [1:8]",
+            ),
+            (
+                "SELECT ZSTD_COMPRESS(b'x', level => 1, level => 2)",
+                "No matching signature for function ZSTD_COMPRESS\n  Argument types: BYTES, level => INT64, level => INT64\n  Signature: ZSTD_COMPRESS(BYTES, [[level=>]INT64])\n    Signature accepts at most 2 arguments, found 3 arguments\n  Signature: ZSTD_COMPRESS(STRING, [[level=>]INT64])\n    Signature accepts at most 2 arguments, found 3 arguments at [1:8]",
+            ),
+            (
+                "SELECT ZSTD_DECOMPRESS_TO_BYTES(b'x', 10)",
+                "No matching signature for function ZSTD_DECOMPRESS_TO_BYTES\n  Argument types: BYTES, INT64\n  Signature: ZSTD_DECOMPRESS_TO_BYTES(BYTES, [size_limit => INT64])\n    Positional argument at 2 is invalid because argument `size_limit` can only be referred to by name at [1:8]",
+            ),
+            (
+                "SELECT ZSTD_DECOMPRESS_TO_BYTES(b'x', size_limit => 1.5)",
+                "No matching signature for function ZSTD_DECOMPRESS_TO_BYTES\n  Argument types: BYTES, size_limit => FLOAT64\n  Signature: ZSTD_DECOMPRESS_TO_BYTES(BYTES, [size_limit => INT64])\n    Named argument `size_limit`: Unable to coerce type FLOAT64 to expected type INT64 at [1:8]",
+            ),
+            (
+                "SELECT ZSTD_DECOMPRESS_TO_STRING(1)",
+                "No matching signature for function ZSTD_DECOMPRESS_TO_STRING\n  Argument types: INT64\n  Signature: ZSTD_DECOMPRESS_TO_STRING(BYTES, [size_limit => INT64])\n    Argument 1: Unable to coerce type INT64 to expected type BYTES at [1:8]",
+            ),
+            (
+                "SELECT SAFE.ZSTD_COMPRESS(b'x')",
+                "SAFE with function zstd_compress is not supported.",
+            ),
+            (
+                "SELECT ZSTD_COMPRESS(DISTINCT b'x')",
+                "Non-aggregate function ZSTD_COMPRESS cannot be called with DISTINCT at [1:8]",
+            ),
+            (
+                "CREATE TABLE sq_scratch.zz_zstd (a BYTES DEFAULT ZSTD_COMPRESS(b'x'))",
+                "Invalid default value expression for column a; Found unsupported function call 'ZSTD_COMPRESS'",
+            ),
+            (
+                "CREATE TABLE sq_scratch.zz_zstd (a INT64) OPTIONS (description = \
+                 ZSTD_DECOMPRESS_TO_STRING(b'x'))",
+                "Found unsupported function call 'ZSTD_DECOMPRESS_TO_STRING'; failed to evaluate \
+                 'description' in table OPTIONS",
+            ),
+        ],
+    );
+}

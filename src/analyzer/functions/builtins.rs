@@ -3253,6 +3253,24 @@ builtin_functions! {
         aliases: &["variance"],
         signatures: UNARY_STATISTIC,
     },
+    ZstdCompress => "zstd_compress" = Scalar {
+        constant_expression: Evaluated,
+        safe: Rejected, script_evaluation: Deferred,
+        signatures: &[
+            sig!([req!(Bytes), pos_or_named!(Int64, "level" = 3)] -> Bytes),
+            sig!([req!(String), pos_or_named!(Int64, "level" = 3)] -> Bytes),
+        ],
+    },
+    ZstdDecompressToBytes => "zstd_decompress_to_bytes" = Scalar {
+        constant_expression: Rejected,
+        safe: Rejected, script_evaluation: Deferred,
+        signatures: &[sig!([req!(Bytes), named_opt!(Int64, "size_limit" = 1 << 30)] -> Bytes)],
+    },
+    ZstdDecompressToString => "zstd_decompress_to_string" = Scalar {
+        constant_expression: Rejected,
+        safe: Rejected, script_evaluation: Deferred,
+        signatures: &[sig!([req!(Bytes), named_opt!(Int64, "size_limit" = 1 << 30)] -> String)],
+    },
     AeadDecryptBytes => "aead.decrypt_bytes" = Scalar {
         constant_expression: Rejected,
         safe: Allowed, script_evaluation: Deferred, signatures: DECRYPT_BYTES,
