@@ -28,7 +28,7 @@ impl Parser<'_> {
             TokenKind::Tilde => {
                 return self.parse_unary(UnaryOp::BitNot, start, binding_power::UNARY);
             }
-            TokenKind::Keyword(id::NOT) if self.at_any_not_special() => {
+            TokenKind::Keyword(id::NOT) if self.at_negated_predicate() => {
                 return Err(self.unexpected());
             }
             TokenKind::Keyword(id::NOT) => {

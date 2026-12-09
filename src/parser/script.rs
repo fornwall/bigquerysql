@@ -8,8 +8,8 @@ use crate::lexer::token::TokenKind;
 /// it does not at the start of a procedure's `BEGIN` body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HeadLookback {
-    Installed,
-    Absent,
+    Known,
+    Unknown,
 }
 
 impl Parser<'_> {
@@ -28,7 +28,7 @@ impl Parser<'_> {
         let mut statements = Vec::new();
         let mut end;
         loop {
-            self.unlookbacked_stmt_head = None;
+            self.statement_start_unknown_to_lexer = None;
             let statement = self.parse_script_statement()?;
             end = statement.span;
             statements.push(statement);
@@ -53,7 +53,7 @@ impl Parser<'_> {
         head: HeadLookback,
     ) -> Result<StatementList> {
         self.recurse(|p| {
-            if head == HeadLookback::Installed {
+            if head == HeadLookback::Known {
                 p.override_script_label_lookback();
             }
             let empty_at = p.empty_span_after_prev();
@@ -69,8 +69,8 @@ impl Parser<'_> {
                 if p.at_eof() {
                     return Err(p.unexpected());
                 }
-                p.unlookbacked_stmt_head =
-                    (statements.is_empty() && head == HeadLookback::Absent).then_some(p.mark());
+                p.statement_start_unknown_to_lexer =
+                    (statements.is_empty() && head == HeadLookback::Unknown).then_some(p.mark());
                 let statement = p.parse_script_statement()?;
                 statements.push(statement);
                 end = p.expect_token(&TokenKind::Semicolon)?;
@@ -145,7 +145,7 @@ impl Parser<'_> {
         }
         if self.at_keyword(kw!("begin")) && self.begin_opens_block() {
             let start = self.bump();
-            return self.parse_begin_end_block(start, None, HeadLookback::Installed);
+            return self.parse_begin_end_block(start, None, HeadLookback::Known);
         }
         self.parse_statement()
     }
@@ -153,7 +153,7 @@ impl Parser<'_> {
     /// Whether GoogleSQL's lexer knows that a statement starts at token `at`, which decides,
     /// for example, whether `TABLE` there can open a query.
     pub(super) fn valid_previous_token_to_sql_statement(&self, at: usize) -> bool {
-        self.unlookbacked_stmt_head != Some(at)
+        self.statement_start_unknown_to_lexer != Some(at)
     }
 
     fn parse_labelled_statement(&mut self, name: String, start: Span) -> Result<Statement> {

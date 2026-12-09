@@ -25,7 +25,7 @@ impl Parser<'_> {
     }
 
     fn parse_statement_body(&mut self) -> Result<Statement> {
-        self.reject_table_clause_at_unlookbacked_head()?;
+        self.reject_table_clause_unknown_to_lexer()?;
         if self.at_pipe_operator() {
             self.parse_subpipeline_statement()
         } else if self.peek_query_head(0) || self.at_lparen() || self.at_keyword(kw!("table")) {
@@ -105,7 +105,7 @@ impl Parser<'_> {
         }
     }
 
-    fn reject_table_clause_at_unlookbacked_head(&self) -> Result<()> {
+    fn reject_table_clause_unknown_to_lexer(&self) -> Result<()> {
         if self.valid_previous_token_to_sql_statement(self.mark()) {
             return Ok(());
         }
@@ -140,7 +140,7 @@ impl Parser<'_> {
         if self.valid_previous_token_to_sql_statement(explain_at) {
             self.override_lookback(explain_at);
         } else {
-            self.unlookbacked_stmt_head = Some(self.mark());
+            self.statement_start_unknown_to_lexer = Some(self.mark());
         }
         let statement = self.recurse(Self::parse_statement)?;
         let span = start.to(statement.span);

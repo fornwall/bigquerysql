@@ -237,18 +237,19 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_predicate_start(&self, kw: KeywordId) -> bool {
-        self.at_keyword(kw) || self.at_not_special(kw)
+        self.at_keyword(kw) || self.at_negated(kw)
     }
 
-    pub(super) fn at_not_special(&self, kw: KeywordId) -> bool {
+    /// Whether the cursor is at `NOT` followed by the keyword `kw`, as in `NOT IN`.
+    pub(super) fn at_negated(&self, kw: KeywordId) -> bool {
         self.at_keyword(kw!("not")) && self.peek_keyword(1, kw)
     }
 
-    pub(super) fn at_any_not_special(&self) -> bool {
-        self.at_not_special(kw!("between"))
-            || self.at_not_special(kw!("in"))
-            || self.at_not_special(kw!("like"))
-            || self.at_not_special(kw!("distinct"))
+    pub(super) fn at_negated_predicate(&self) -> bool {
+        self.at_negated(kw!("between"))
+            || self.at_negated(kw!("in"))
+            || self.at_negated(kw!("like"))
+            || self.at_negated(kw!("distinct"))
     }
 
     #[inline(never)]

@@ -131,7 +131,7 @@ impl Parser<'_> {
         &mut self,
     ) -> Result<(Option<Script>, Option<Identifier>, Option<Expr>)> {
         if let Some(begin) = self.eat_keyword_span(kw!("begin")) {
-            let block = self.parse_begin_end_block(begin, None, HeadLookback::Absent)?;
+            let block = self.parse_begin_end_block(begin, None, HeadLookback::Unknown)?;
             let span = block.span;
             let statements = StatementList {
                 statements: vec![block],

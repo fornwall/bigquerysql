@@ -20,7 +20,7 @@ pub(super) enum DepthLookback {
 /// the lexer's lookback, so that a `TABLE` behind `(` there may be a plain word rather than
 /// open a query; `forces_plain_table` reads it as [`ParenLookback::ForcesPlain`] does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct UnmarkedDepthModifier {
+pub(super) struct DepthModifierWithoutOverride {
     at: usize,
     forces_plain_table: bool,
 }
@@ -312,18 +312,18 @@ impl Parser<'_> {
         &mut self,
         lookback: DepthLookback,
     ) -> Result<RecursionDepthModifier> {
-        let mut marked = lookback == DepthLookback::EndOfWithRecursive;
-        let chain = |p: &mut Self, marked: bool| {
-            if marked {
+        let mut overriding = lookback == DepthLookback::EndOfWithRecursive;
+        let pass_on_override = |p: &mut Self, overriding: bool| {
+            if overriding {
                 p.override_lookback_behind_cursor();
             }
         };
         let start = self.bump();
         let depth = self.expect_keyword(kw!("depth"))?;
-        chain(self, marked);
+        pass_on_override(self, overriding);
         let alias = self.parse_optional_alias_with_required_as()?;
         if alias.is_some() {
-            chain(self, marked);
+            pass_on_override(self, overriding);
         }
 
         let after = alias.as_ref().map_or(depth, |a| a.span).end;
@@ -339,27 +339,27 @@ impl Parser<'_> {
             )
         };
         let (lower_bound, upper_bound, forces_plain_table) = if self.eat_keyword(kw!("between")) {
-            chain(self, marked);
-            let lower = self.parse_marked_bound(&mut marked)?;
-            chain(self, marked);
+            pass_on_override(self, overriding);
+            let lower = self.parse_depth_bound(&mut overriding)?;
+            pass_on_override(self, overriding);
             self.expect_keyword(kw!("and"))?;
-            chain(self, marked);
-            let upper = self.parse_marked_bound(&mut marked)?;
-            chain(self, marked);
+            pass_on_override(self, overriding);
+            let upper = self.parse_depth_bound(&mut overriding)?;
+            pass_on_override(self, overriding);
             let forces = ends_in_written_bound(&upper);
             (lower, upper, forces)
         } else if self.eat_keyword(kw!("max")) {
-            chain(self, marked);
-            let upper = self.parse_marked_bound(&mut marked)?;
-            chain(self, marked);
+            pass_on_override(self, overriding);
+            let upper = self.parse_depth_bound(&mut overriding)?;
+            pass_on_override(self, overriding);
             let forces = ends_in_written_bound(&upper);
             (unwritten, upper, forces)
         } else {
             (unwritten.clone(), unwritten, true)
         };
 
-        if !marked {
-            self.unmarked_depth_modifier = Some(UnmarkedDepthModifier {
+        if !overriding {
+            self.depth_modifier_without_override = Some(DepthModifierWithoutOverride {
                 at: self.mark(),
                 forces_plain_table,
             });
@@ -374,8 +374,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn plain_table_after_depth_modifier(&self) -> Option<usize> {
-        let unmarked = self
-            .unmarked_depth_modifier
+        let modifier = self
+            .depth_modifier_without_override
             .filter(|d| d.at == self.mark())?;
         let parens = self.leading_lparens_at(0);
         if !self.peek_keyword(parens, kw!("table")) {
@@ -383,14 +383,14 @@ impl Parser<'_> {
         }
         let retagged = match parens {
             0 => false,
-            1 if unmarked.forces_plain_table => false,
+            1 if modifier.forces_plain_table => false,
             _ => self.at_table_clause_open(parens),
         };
         (!retagged).then_some(parens)
     }
 
-    fn parse_marked_bound(&mut self, marked: &mut bool) -> Result<IntOrUnbounded> {
-        if !*marked {
+    fn parse_depth_bound(&mut self, overriding: &mut bool) -> Result<IntOrUnbounded> {
+        if !*overriding {
             return self.parse_possibly_unbounded_int();
         }
         let name_at = match self.kind() {
@@ -402,7 +402,7 @@ impl Parser<'_> {
             self.override_lookback(at);
         }
         let bound = self.parse_possibly_unbounded_int()?;
-        *marked = name_at.is_none_or(|at| self.mark() == at + 1);
+        *overriding = name_at.is_none_or(|at| self.mark() == at + 1);
         Ok(bound)
     }
 

@@ -243,7 +243,7 @@ impl Parser<'_> {
                 open_chain = OpenChain::None;
                 continue;
             }
-            if self.at_not_special(kw!("distinct")) {
+            if self.at_negated(kw!("distinct")) {
                 if binding_power::COMPARISON < min_bp {
                     break;
                 }
@@ -316,7 +316,7 @@ impl Parser<'_> {
 
     fn nonassoc_lookahead_preempts(&self, min_bp: u8) -> bool {
         binding_power::COMPARISON >= min_bp
-            && (self.peek_infix_predicate().is_some() || self.at_not_special(kw!("distinct")))
+            && (self.peek_infix_predicate().is_some() || self.at_negated(kw!("distinct")))
     }
 
     fn nonassoc_left_error(

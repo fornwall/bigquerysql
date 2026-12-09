@@ -4,7 +4,7 @@ mod tokens;
 
 pub(in crate::parser) use tokens::Tokens;
 
-use super::query::UnmarkedDepthModifier;
+use super::query::DepthModifierWithoutOverride;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::KeywordId;
 use crate::lexer::token::{Token, TokenKind};
@@ -19,10 +19,10 @@ pub(super) struct Parser<'a> {
     /// The kind of input, such as `statement`, which messages name as in `end of statement`.
     pub(super) mode: &'static str,
     /// The token at which a statement starts without GoogleSQL's lexer knowing it.
-    pub(super) unlookbacked_stmt_head: Option<usize>,
+    pub(super) statement_start_unknown_to_lexer: Option<usize>,
     /// Where a `WITH DEPTH` modifier ended without the parser overriding GoogleSQL's
     /// lookback after it, and whether a `TABLE` behind one `(` there is a plain word.
-    pub(super) unmarked_depth_modifier: Option<UnmarkedDepthModifier>,
+    pub(super) depth_modifier_without_override: Option<DepthModifierWithoutOverride>,
 }
 
 impl<'a> Parser<'a> {
@@ -40,8 +40,8 @@ impl<'a> Parser<'a> {
             stack: crate::stack::StackRoom::of_this_thread(),
             positional_param_count: 0,
             mode,
-            unlookbacked_stmt_head: None,
-            unmarked_depth_modifier: None,
+            statement_start_unknown_to_lexer: None,
+            depth_modifier_without_override: None,
         }
     }
 
