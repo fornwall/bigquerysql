@@ -25,18 +25,14 @@ uses, narrowed to what BigQuery accepts. It is not affiliated with Google.
 It is not a query engine, a BigQuery client, a formatter or a parser for other
 SQL dialects.
 
-## Status
-
-Experimental: the API may change in any release.
-
-The crate is published on [crates.io](https://crates.io/crates/bigquerysql),
-and its API documentation is on [docs.rs](https://docs.rs/bigquerysql):
+## Installation
 
 ```sh
 cargo add bigquerysql
 ```
 
-The minimum supported Rust version is the `rust-version` in `Cargo.toml`.
+The crate is experimental: any release may change its API. It needs the Rust
+version its `Cargo.toml` names as `rust-version`, or a later one.
 
 ## Quick start
 
@@ -77,14 +73,14 @@ assert_eq!(error.to_string(), "Unrecognized name: total at [1:8]");
 # Ok::<(), bigquerysql::Error>(())
 ```
 
-The examples go further:
+The repository's examples go further:
 
 ```sh
 cargo run --example hello -- "SELECT 1 + 2 AS x"   # print the parse and resolved trees
 cargo run --example referenced_columns              # list the columns a query reads
 ```
 
-## Concepts
+## A tour of the API
 
 **Parsing** turns SQL text into a syntax tree in the [`ast`] module. [`parse`]
 reads one statement, [`parse_statements`] a sequence of them, and
@@ -104,24 +100,26 @@ sequence does not make its table visible to later statements.
 [`Catalog`] trait looks up tables, views, functions, table-valued functions,
 procedures, models, connections, types, constants and property graphs by the
 path written in the SQL. [`SimpleCatalog`] is an in-memory implementation for
-tests and small tools; implement [`Catalog`] to analyze against your own
-metadata. The [`catalog`] module holds the trait and the object traits it
-returns.
+tests and small tools. To analyze against your own metadata, implement
+[`Catalog`]; its documentation shows how. The [`catalog`] module holds the
+trait and the object traits its lookups return.
 
-**Options** in [`AnalyzeOptions`] declare query parameters (named,
-positional, or undeclared with their types inferred), the default time zone,
-and how statements in scripts and sessions are treated.
+**Options** in [`AnalyzeOptions`] set the query parameters a statement may
+use, the default time zone, and whether the statement runs on its own or in a
+script or session. [`QueryParameters`] declares parameters by name or
+position with their types, or lets analysis infer the types from how the
+statement uses them.
 
-**The result** of analysis is an [`Analysis`]. It answers the common
-questions directly: `output_columns()` lists a query's result columns and
-their types, and `table_scans()` the tables a statement reads or writes. Its
-`statement()` is the root of the resolved tree in the [`resolved`] module: a
-[`resolved::Statement`] whose queries are trees of relational scans
-(`TableScan`, `FilterScan`, `AggregateScan`, ...) computing typed expressions
-over numbered columns. Node and field names follow GoogleSQL's resolved AST.
-[`resolved::visit`] walks a tree, [`debug_string`] prints one, and
-[`resolved::validate`] checks a tree's invariants. An [`Analysis`] also
-carries deprecation warnings and the inferred types of undeclared parameters.
+**The result** of analysis is an [`Analysis`]. Its `output_columns()` lists a
+query's result columns and their types, and `table_scans()` the tables a
+statement reads or writes. Its `statement()` is the root of the resolved tree
+in the [`resolved`] module: a [`resolved::Statement`] whose queries are trees
+of relational scans (`TableScan`, `FilterScan`, `AggregateScan`, ...)
+computing typed expressions over numbered columns. Node and field names follow
+GoogleSQL's resolved AST. [`resolved::visit`] walks a tree, [`debug_string`]
+prints one, and [`resolved::validate`] checks a tree's invariants. An
+[`Analysis`] also carries deprecation warnings and the inferred types of
+undeclared query parameters.
 
 **Errors** are one [`Error`] type whose [`ErrorKind`] says what went wrong:
 
@@ -182,7 +180,7 @@ GoogleSQL's documentation of its resolved AST largely applies.
 It differs from GoogleSQL where BigQuery does:
 
 - Language features BigQuery does not enable are rejected, with BigQuery's
-  error where it has been measured.
+  error where it is known.
 - Error messages follow BigQuery's wording and positions.
 - BigQuery-specific rules, such as option validation and restrictions on DDL,
   are enforced during analysis.
@@ -196,25 +194,24 @@ resolved nodes for the consumer to lower.
 BigQuery itself is the reference. Three kinds of evidence back the crate's
 behavior:
 
-- **GoogleSQL's test corpora.** The `bigquerysql-compliance` crate in
-  `compliance/` replays the thousands of parser and analyzer cases that
-  GoogleSQL ships, at the commit `googlesql.pin` names, and pins the outcome
-  of every case. Where BigQuery answers differently from GoogleSQL's
-  recording, BigQuery's answer is the expectation. See
+- **GoogleSQL's test corpora.** The thousands of parser and analyzer cases
+  GoogleSQL ships are replayed against the crate, and the outcome of every
+  case is pinned. Where BigQuery behaves differently from GoogleSQL's recorded
+  output, BigQuery's behavior is the expectation. See
   [compliance/README.md](https://github.com/fornwall/bigquerysql/blob/main/compliance/README.md).
-- **Live BigQuery.** Accept and reject verdicts and error messages are checked
-  against BigQuery with dry runs, and the observations are recorded as
-  offline tests. Tests and CI need no credentials.
-- **The reference implementation.** Resolved trees can be compared with those
-  GoogleSQL's own analyzer produces, through
+- **Live BigQuery.** Whether BigQuery accepts a statement, and the error it
+  reports when it does not, are checked with dry runs and recorded as offline
+  tests.
+- **GoogleSQL's own analyzer.** Resolved trees are compared with those it
+  produces, through
   [googlesql-frontend](https://github.com/fornwall/googlesql-frontend).
 
 ## Known limitations
 
 - Some valid GoogleSQL is not supported yet and fails with
   [`ErrorKind::Unsupported`].
-  The status files in `compliance/data/` list every corpus case that fails and
-  why.
+  The status files in the repository's `compliance/data/` list every corpus
+  case that fails and why.
 - Analysis does not evaluate anything that needs data, storage or a clock,
   such as time travel timestamps, table snapshots or option values computed at
   run time. The catalog supplies those through optional hooks; without them,
@@ -227,8 +224,7 @@ behavior:
 ## Contributing
 
 [CONTRIBUTING.md](https://github.com/fornwall/bigquerysql/blob/main/CONTRIBUTING.md)
-describes the repository layout, how to run the checks and what a change
-needs.
+describes how to build and test the crate and what a change needs.
 
 ## License
 
@@ -246,6 +242,7 @@ Apache-2.0; see
 [`analyze_parsed`]: src/lib.rs
 [`analyze_statements`]: src/lib.rs
 [`AnalyzeOptions`]: src/options.rs
+[`QueryParameters`]: src/options.rs
 [`Catalog`]: src/catalog.rs
 [`SimpleCatalog`]: src/catalog.rs
 [`catalog`]: src/catalog.rs
@@ -267,4 +264,5 @@ Apache-2.0; see
 [`column_schema`]: src/column_schema.rs
 [`encoding`]: src/encoding/mod.rs
 [`service`]: src/service.rs
+[`dialect`]: src/dialect.rs
 [`REQUIRED_STACK_SIZE`]: src/stack.rs

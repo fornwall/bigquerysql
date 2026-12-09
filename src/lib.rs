@@ -13,6 +13,7 @@
 //! [`analyze_parsed`]: analyze_parsed
 //! [`analyze_statements`]: analyze_statements
 //! [`AnalyzeOptions`]: AnalyzeOptions
+//! [`QueryParameters`]: QueryParameters
 //! [`Catalog`]: Catalog
 //! [`SimpleCatalog`]: SimpleCatalog
 //! [`catalog`]: catalog
@@ -76,14 +77,35 @@ pub use parser::{parse, parse_expression, parse_script, parse_type};
 pub use stack::REQUIRED_STACK_SIZE;
 pub use types::{AnalyzedType, Type};
 
-/// Parses and analyzes one statement with default options, without executing it.
+/// Parses one statement and analyzes it against `catalog` with the default
+/// [`AnalyzeOptions`]: resolves its names, checks its types and applies BigQuery's rules,
+/// without running it.
 ///
-/// The calling thread must provide [`REQUIRED_STACK_SIZE`] bytes of stack.
+/// Fails with the error BigQuery would report for invalid SQL, or with an
+/// [`ErrorKind::Unsupported`] error for valid SQL this crate cannot analyze yet. The calling
+/// thread must provide [`REQUIRED_STACK_SIZE`] bytes of stack.
+///
+/// ```
+/// use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
+///
+/// let catalog = SimpleCatalog::new()
+///     .with_table(SimpleTable::new("t", vec![Column::new("x", Type::Int64)]));
+/// let analysis = analyze("SELECT x / 2 AS half FROM t", &catalog)?;
+/// assert_eq!(analysis.output_columns().unwrap()[0].column.ty, Type::Float64);
+///
+/// let error = analyze("SELECT x FROM t WHERE x", &catalog).unwrap_err();
+/// assert_eq!(
+///     error.to_string(),
+///     "WHERE clause should return type BOOL, but returns INT64 at [1:23]",
+/// );
+/// # Ok::<(), bigquerysql::Error>(())
+/// ```
 pub fn analyze(sql: &str, catalog: &dyn Catalog) -> Result<Analysis> {
     analyze_with(sql, catalog, &AnalyzeOptions::default())
 }
 
-/// Parses and analyzes one statement using the supplied catalog and options.
+/// Parses one statement and analyzes it as [`analyze`] does, with `options`; see
+/// [`AnalyzeOptions`] for an example.
 ///
 /// The calling thread must provide [`REQUIRED_STACK_SIZE`] bytes of stack.
 pub fn analyze_with(
@@ -95,10 +117,26 @@ pub fn analyze_with(
     analyze_parsed(&statement, sql, catalog, options)
 }
 
-/// Analyzes successive statements with a shared catalog and a copy of the options, stopping at
-/// the first error.
+/// Parses and analyzes the statements of `sql`, separated by semicolons, one at a time as the
+/// iterator advances; it ends after the first error.
 ///
-/// Statements are not executed, so this does not install objects declared by earlier statements.
+/// Each statement is analyzed on its own against `catalog`: since nothing runs, a table an
+/// earlier `CREATE TABLE` creates does not exist for later statements. Script statements such
+/// as `DECLARE` and `IF` are not accepted; [`parse_script`] parses a script.
+///
+/// ```
+/// use bigquerysql::{SimpleCatalog, analyze_statements};
+///
+/// let catalog = SimpleCatalog::new();
+/// let sql = "SELECT 1; SELECT 'two'; SELECT nope";
+/// let results: Vec<_> = analyze_statements(sql, &catalog, &Default::default()).collect();
+/// assert_eq!(results.len(), 3);
+/// assert!(results[0].is_ok() && results[1].is_ok());
+/// assert_eq!(
+///     results[2].as_ref().unwrap_err().to_string(),
+///     "Unrecognized name: nope at [1:32]",
+/// );
+/// ```
 pub fn analyze_statements<'sql, 'catalog>(
     sql: &'sql str,
     catalog: &'catalog dyn Catalog,
@@ -107,7 +145,8 @@ pub fn analyze_statements<'sql, 'catalog>(
     Analyses::new(sql, catalog, options.clone())
 }
 
-/// Analyzes a statement [`parse`] returned for `sql`.
+/// Analyzes a statement [`parse`] returned for `sql`, as [`analyze_with`] does, for a caller
+/// that also needs the syntax tree.
 ///
 /// `sql` must be the complete text the statement was parsed from, since the statement's byte
 /// spans, and so the positions of errors, refer to it. The calling thread must provide

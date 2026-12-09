@@ -4,18 +4,22 @@ use crate::types::Type;
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Types inferred for undeclared query parameters, keyed by normalized name or positional order.
+/// The types analysis inferred for query parameters the options leave undeclared; see
+/// [`QueryParameters`](crate::QueryParameters).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndeclaredParameters {
-    /// Types of `@name` parameters, keyed by lowercase name.
+    /// The types of `@name` parameters, by lowercase name.
     Named(BTreeMap<String, Type>),
-    /// Types of `?` parameters, in placeholder order.
+    /// The types of `?` parameters, in placeholder order.
     Positional(Vec<Type>),
 }
 
-/// A resolved statement together with inferred parameters and non-fatal warnings.
+/// The result of analyzing a statement: its resolved tree, with the types inferred for
+/// undeclared query parameters and any deprecation warnings.
 ///
-/// Analysis does not execute the statement or guarantee that an execution engine supports it.
+/// [`output_columns`](Self::output_columns) and [`table_scans`](Self::table_scans) answer the
+/// common questions directly; [`statement`](Self::statement) is the root of the tree that the
+/// [`resolved`](crate::resolved) module describes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Analysis {
     statement: r::Statement,
@@ -32,7 +36,8 @@ pub(crate) enum ExpressionContext {
     Script,
 }
 
-/// A resolved expression with inferred parameters and non-fatal warnings.
+/// The result of [`analyze_expression`](crate::analyze_expression): the resolved expression,
+/// with the types inferred for undeclared query parameters and any deprecation warnings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpressionAnalysis {
     expression: r::ComputedColumn,
@@ -64,22 +69,24 @@ impl ExpressionAnalysis {
         }
     }
 
-    /// Returns the resolved expression, including any requested assignment coercion.
+    /// The resolved expression, coerced to the type it is assigned to when one was given.
     pub fn expression(&self) -> &r::Expr {
         &self.expression.expr
     }
 
-    /// Returns inferred parameter types when undeclared-parameter analysis is enabled.
+    /// The types inferred for query parameters the options leave undeclared; `None` unless
+    /// the options allow undeclared parameters.
     pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
         self.undeclared_parameters.as_ref()
     }
 
-    /// Returns non-fatal deprecation diagnostics collected during analysis.
+    /// The deprecated constructs the expression uses.
     pub fn deprecation_warnings(&self) -> &[DeprecationWarning] {
         &self.deprecation_warnings
     }
 
-    /// Wraps the expression in a single-column query over one row, preserving warnings and parameters.
+    /// The analysis of `SELECT expression`: a query with one column, computed over one row,
+    /// keeping the warnings and inferred parameter types.
     pub fn into_query(self) -> Analysis {
         let column = self.expression.column.clone();
         Analysis::new(
@@ -115,12 +122,13 @@ impl Analysis {
         }
     }
 
-    /// Returns inferred parameter types when undeclared-parameter analysis is enabled.
+    /// The types inferred for query parameters the options leave undeclared; `None` unless
+    /// the options allow undeclared parameters.
     pub fn undeclared_parameters(&self) -> Option<&UndeclaredParameters> {
         self.undeclared_parameters.as_ref()
     }
 
-    /// Returns the resolved statement for inspection or lowering.
+    /// The root of the resolved tree.
     pub fn statement(&self) -> &r::Statement {
         &self.statement
     }
@@ -153,18 +161,19 @@ impl Analysis {
             .filter_map(r::visit::Node::base_table)
     }
 
-    /// Consumes the result and returns its statement, discarding warnings and inferred parameters.
+    /// The root of the resolved tree, discarding the warnings and inferred parameter types.
     pub fn into_statement(self) -> r::Statement {
         self.statement
     }
 
-    /// Returns non-fatal deprecation diagnostics collected during analysis.
+    /// The deprecated constructs the statement uses.
     pub fn deprecation_warnings(&self) -> &[DeprecationWarning] {
         &self.deprecation_warnings
     }
 }
 
-/// A non-fatal diagnostic with a span and position in the original SQL.
+/// A construct the statement uses that BigQuery accepts but has deprecated, such as an
+/// ordinal in a window's `ORDER BY`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeprecationWarning {
     kind: DeprecationKind,
@@ -188,22 +197,22 @@ impl DeprecationWarning {
         }
     }
 
-    /// Returns the warning category.
+    /// What is deprecated.
     pub fn kind(&self) -> DeprecationKind {
         self.kind
     }
 
-    /// Returns the diagnostic text without source rendering.
+    /// The warning's message, without the position.
     pub fn message(&self) -> &str {
         &self.message
     }
 
-    /// Returns the byte range in the original SQL.
+    /// The byte range of the deprecated construct in the analyzed SQL.
     pub fn span(&self) -> Span {
         self.span
     }
 
-    /// Returns the one-based source position.
+    /// The line and column of the deprecated construct.
     pub fn position(&self) -> Position {
         self.position
     }
