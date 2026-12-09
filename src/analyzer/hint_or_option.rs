@@ -202,16 +202,11 @@ impl Analyzer<'_> {
                 unknown_option_message(name),
             ));
         }
-        let resolved = match value {
-            ast::Expr::Path(path)
-                if path.names.len() == 1 && !matches!(kind, HintOrOption::EvaluatedOption(_)) =>
-            {
-                self.option_identifier_value(value, path.names[0].name.clone())?
-            }
-            _ => self.in_context(ExprContext::clause(kind.clause()), |analyzer| {
-                analyzer.resolve_expr(value, &Scope::empty())
-            })?,
-        };
+        let resolved = self.resolve_option_value(
+            value,
+            kind.clause(),
+            !matches!(kind, HintOrOption::EvaluatedOption(_)),
+        )?;
         let resolved = match (kind.site(), declared) {
             (Some(site), Some(option)) => {
                 self.coerce_option_value(resolved, name, value, option, site)?
@@ -232,11 +227,26 @@ impl Analyzer<'_> {
         })
     }
 
-    pub(super) fn option_identifier_value(
-        &self,
+    /// Resolves an option or hint value in `clause`. Where `identifiers_are_strings`, a bare
+    /// identifier is the string it spells, and is rejected as ambiguous if a constant shares
+    /// its name.
+    pub(super) fn resolve_option_value(
+        &mut self,
         value: &ast::Expr,
-        name: String,
+        clause: &'static str,
+        identifiers_are_strings: bool,
     ) -> Result<r::Expr> {
+        match value {
+            ast::Expr::Path(path) if path.names.len() == 1 && identifiers_are_strings => {
+                self.option_identifier_value(value, path.names[0].name.clone())
+            }
+            _ => self.in_context(ExprContext::clause(clause), |analyzer| {
+                analyzer.resolve_expr(value, &Scope::empty())
+            }),
+        }
+    }
+
+    fn option_identifier_value(&self, value: &ast::Expr, name: String) -> Result<r::Expr> {
         if self.catalog.find_constant(&[name.as_str()]).is_ok() {
             return Err(Error::invalid_clause_argument(
                 Some(value.span()),

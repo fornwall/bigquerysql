@@ -135,14 +135,7 @@ impl Analyzer<'_> {
         if let Some(rejection) = first_call_or_parameter(value) {
             return Err(rejection);
         }
-        match value {
-            ast::Expr::Path(path) if path.names.len() == 1 => {
-                self.option_identifier_value(value, path.names[0].name.clone())
-            }
-            _ => self.in_context(ExprContext::clause(OPTION_CLAUSE), |analyzer| {
-                analyzer.resolve_expr(value, &Scope::empty())
-            }),
-        }
+        self.resolve_option_value(value, OPTION_CLAUSE, true)
     }
 
     /// Rejects `stmt`'s options as BigQuery does once it has resolved the statement: it reads
