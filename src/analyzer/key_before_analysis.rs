@@ -8,18 +8,20 @@ use crate::product::ddl_option::OptionSite;
 use crate::product::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::product::resource::{KmsKeyNameScope, validate_kms_key_name};
 use crate::product::tables_before_analysis::{
-    failed_to_set_location, invalid_location, kms_keys_read_before_analysis,
-    location_read_before_analysis, unrecognized_location_name,
+    failed_to_set_location, invalid_location, location_read_before_analysis,
+    unrecognized_location_name,
 };
 use crate::resolved as r;
 
+/// Evaluates `entries`, the `kms_key_name` options BigQuery reads from `stmt` before analysis,
+/// through the catalog's request option hook.
 pub(crate) fn evaluate_kms_keys(
     stmt: &ast::Statement,
+    entries: Vec<&ast::OptionsEntry>,
     src: &str,
     catalog: &dyn Catalog,
     analyze_options: &AnalyzeOptions,
 ) -> Result<Vec<r::Value>> {
-    let entries = kms_keys_read_before_analysis(stmt);
     if entries.is_empty() {
         return Ok(Vec::new());
     }

@@ -29,13 +29,11 @@ pub(super) struct Prefetch<'a> {
 
 pub(crate) fn look_up_tables_before_analysis(
     stmt: &ast::Statement,
+    reads: &TablesLookedUpFirst<'_>,
     src: &str,
     catalog: &dyn Catalog,
     analyze_options: &AnalyzeOptions,
 ) -> Result<()> {
-    let Some(reads) = tables_looked_up_before_analysis(stmt) else {
-        return Ok(());
-    };
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.history_timestamps = match reads.statement {
         ReadingStatement::View => analyzer.stored_body_history_timestamps(),
@@ -44,7 +42,7 @@ pub(crate) fn look_up_tables_before_analysis(
         | ReadingStatement::MaterializedView => r::HistoryBoundsEvaluation::AtStatementTime,
     };
     analyzer
-        .look_up_tables(&reads)
+        .look_up_tables(reads)
         .map_err(|e| e.with_source(src))?;
     if reads.statement == ReadingStatement::MaterializedView {
         crate::product::materialized_view_sources::read(reads.query, catalog)?;
@@ -77,12 +75,10 @@ pub(crate) fn read_routines_before_analysis(
     catalog: &dyn Catalog,
     analyze_options: &AnalyzeOptions,
 ) -> Result<()> {
-    if tables_looked_up_before_analysis(stmt).is_some()
-        || matches!(
-            stmt.kind,
-            ast::StatementKind::CreateProcedure(_) | ast::StatementKind::Call(_)
-        )
-    {
+    if matches!(
+        stmt.kind,
+        ast::StatementKind::CreateProcedure(_) | ast::StatementKind::Call(_)
+    ) {
         return Ok(());
     }
     Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options)
@@ -115,13 +111,11 @@ pub(crate) fn look_up_routine_reads(
 
 pub(crate) fn read_snapshot_windows_before_analysis(
     stmt: &ast::Statement,
+    reads: &TablesLookedUpFirst<'_>,
     src: &str,
     catalog: &dyn Catalog,
     analyze_options: &AnalyzeOptions,
 ) -> Result<()> {
-    let Some(reads) = tables_looked_up_before_analysis(stmt) else {
-        return Ok(());
-    };
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     analyzer.history_timestamps = r::HistoryBoundsEvaluation::AtStatementTime;
     let mut tables = Node::Query(reads.query).catalog_table_paths(&[]);

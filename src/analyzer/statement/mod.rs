@@ -10,7 +10,10 @@ use crate::catalog::Catalog;
 use crate::error::{Error, Result};
 use crate::options::AnalyzeOptions;
 use crate::product::post_resolver;
-use crate::product::tables_before_analysis::string_literal_table_rejected_first;
+use crate::product::tables_before_analysis::{
+    kms_keys_read_before_analysis, string_literal_table_rejected_first,
+    tables_looked_up_before_analysis,
+};
 use crate::resolved as r;
 use std::borrow::Cow;
 
@@ -50,14 +53,37 @@ fn analyze_request_in_service_order(
     analyze_options: &AnalyzeOptions,
 ) -> Result<Analysis> {
     key_before_analysis::read_location_before_analysis(stmt, src, catalog, analyze_options)?;
-    if !crate::product::tables_before_analysis::kms_keys_read_before_analysis(stmt).is_empty() {
+    let key_entries = kms_keys_read_before_analysis(stmt);
+    if !key_entries.is_empty() {
         table_prefetch::read_snapshot_times_before_ids(stmt, src, catalog, analyze_options)?;
     }
-    let keys = key_before_analysis::evaluate_kms_keys(stmt, src, catalog, analyze_options)?;
-    table_prefetch::look_up_tables_before_analysis(stmt, src, catalog, analyze_options)?;
-    table_prefetch::read_routines_before_analysis(stmt, src, catalog, analyze_options)?;
-    if !keys.is_empty() {
-        table_prefetch::read_snapshot_windows_before_analysis(stmt, src, catalog, analyze_options)?;
+    let keys =
+        key_before_analysis::evaluate_kms_keys(stmt, key_entries, src, catalog, analyze_options)?;
+    let tables_read_first = tables_looked_up_before_analysis(stmt);
+    match &tables_read_first {
+        Some(reads) => {
+            table_prefetch::look_up_tables_before_analysis(
+                stmt,
+                reads,
+                src,
+                catalog,
+                analyze_options,
+            )?;
+        }
+        None => {
+            table_prefetch::read_routines_before_analysis(stmt, src, catalog, analyze_options)?;
+        }
+    }
+    if !keys.is_empty()
+        && let Some(reads) = &tables_read_first
+    {
+        table_prefetch::read_snapshot_windows_before_analysis(
+            stmt,
+            reads,
+            src,
+            catalog,
+            analyze_options,
+        )?;
     }
     let materialized_view = matches!(
         &stmt.unhinted().kind,

@@ -41,7 +41,15 @@ pub fn evaluate_before_routing(
     options: &AnalyzeOptions,
 ) -> Result<()> {
     read_snapshot_times(statement, sql, catalog, options)?;
-    analyzer::key_before_analysis::evaluate_kms_keys(statement, sql, catalog, options)?;
+    let key_entries =
+        crate::product::tables_before_analysis::kms_keys_read_before_analysis(statement);
+    analyzer::key_before_analysis::evaluate_kms_keys(
+        statement,
+        key_entries,
+        sql,
+        catalog,
+        options,
+    )?;
     Ok(())
 }
 
@@ -175,9 +183,13 @@ pub mod stored_body {
         options: &AnalyzeOptions,
     ) -> Result<Analysis> {
         let statement = crate::parse(sql)?;
-        analyzer::table_prefetch::look_up_tables_before_analysis(
-            &statement, sql, catalog, options,
-        )?;
+        if let Some(reads) =
+            crate::product::tables_before_analysis::tables_looked_up_before_analysis(&statement)
+        {
+            analyzer::table_prefetch::look_up_tables_before_analysis(
+                &statement, &reads, sql, catalog, options,
+            )?;
+        }
         analyzer::analyze(&statement, sql, catalog, options)
     }
 
