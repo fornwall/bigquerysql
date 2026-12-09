@@ -1,3 +1,6 @@
+//! The parser's state, and the primitives through which productions read and consume
+//! tokens.
+
 mod recursion;
 mod retokenize;
 mod tokens;
@@ -9,6 +12,8 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::KeywordId;
 use crate::lexer::token::{Token, TokenKind};
 
+/// One parse in progress: the tokens, the cursor into them and the nesting depth. The
+/// grammar's productions are its methods, grouped into modules by construct.
 pub(super) struct Parser<'a> {
     tokens: Tokens,
     pos: usize,

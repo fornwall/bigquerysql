@@ -1,3 +1,7 @@
+//! The parser's token list. Re-lexing replaces tokens at the cursor as parsing moves
+//! forward, so the list keeps its free slots there: each edit moves only the tokens
+//! between it and the previous edit, instead of every token after it.
+
 use std::ops::{Index, IndexMut, Range};
 
 use crate::Span;
@@ -8,6 +12,8 @@ thread_local! {
     pub(super) static TOKEN_MOVE_CHARGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Tokens indexed in input order, with the free slots (the gap) kept where the last
+/// edit happened.
 #[derive(Debug, Default)]
 pub(in crate::parser) struct Tokens {
     items: Vec<Token>,

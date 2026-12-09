@@ -1,3 +1,7 @@
+//! Clones, compares, hashes, formats and drops the chains an expression can repeat
+//! without bound, such as `a + b + c` or `x.f.g`, in loops instead of by recursion,
+//! so that a long chain cannot overflow the stack.
+
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
