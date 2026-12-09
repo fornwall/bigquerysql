@@ -6,14 +6,15 @@ const RECURSION_BUDGET: usize = 7 * 256 * 1024;
 
 const RESERVE_PAST_THE_LAST_CHARGE: usize = 256 * 1024;
 
-/// Required stack size in bytes for each thread that parses or analyzes SQL.
+/// The stack, in bytes, that each thread parsing or analyzing SQL must have left when it
+/// calls this crate: 2 MiB.
 ///
-/// Configure the calling thread's stack before invoking the frontend; recursion guards
-/// limit nesting but do not enlarge the stack or discover the thread's remaining space.
-/// The 2 MiB provision includes a 256 KiB reserve beyond the byte guard for entry frames,
-/// work between guard checks, and cleanup. Stack tests cover parser-produced trees at the
-/// accepted nesting boundaries, including unoptimized builds on Linux x86-64.
-/// Callers must account separately for their own stack use and recursive catalog callbacks.
+/// SQL nested too deeply is rejected with an error before it exhausts this much stack, but
+/// that check cannot enlarge the stack or see how much of it is left, so start parsing and
+/// analysis on a thread with at least this much room, for example one created with
+/// [`std::thread::Builder::stack_size`]. Tests check that it covers the deepest nesting
+/// the parser and analyzer accept, in unoptimized builds too, on Linux x86-64. Add room for
+/// your own code, including a [`Catalog`](crate::Catalog) that analyzes SQL itself.
 pub const REQUIRED_STACK_SIZE: usize = RECURSION_BUDGET + RESERVE_PAST_THE_LAST_CHARGE;
 
 fn stack_address() -> usize {
