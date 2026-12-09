@@ -2,8 +2,8 @@ use super::udf_stub::StubFunction;
 use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
-    ResolvedFunctionBody, UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
-    UserDefinedFunctionNameOptions, UserDefinedFunctionSignature,
+    FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgumentInfo, UserDefinedArgumentType,
+    UserDefinedFunction, UserDefinedFunctionSignature,
 };
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::resolved::visit::Node;
@@ -323,14 +323,14 @@ fn signature_argument_names_compare_by_content() {
 }
 
 #[test]
-fn name_options_change_only_how_diagnostics_spell_a_udf() {
+fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
     #[derive(Debug)]
     struct NamedFunction {
         function: StubFunction,
-        options: Option<UserDefinedFunctionNameOptions<'static>>,
+        options: Option<FunctionNameInErrors<'static>>,
     }
     impl UserDefinedFunction for NamedFunction {
-        fn name_options(&self) -> Option<UserDefinedFunctionNameOptions<'_>> {
+        fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
             self.options
         }
         fn as_any(&self) -> &dyn std::any::Any {
@@ -362,10 +362,10 @@ fn name_options_change_only_how_diagnostics_spell_a_udf() {
                 ],
                 Type::Bool,
             ),
-            options: policy.map(|(upper, grouped)| UserDefinedFunctionNameOptions {
+            options: policy.map(|(upper, grouped)| FunctionNameInErrors {
                 group: "Group",
-                uses_upper_case_sql_name: upper,
-                sql_name_includes_group: grouped,
+                upper_case: upper,
+                group_in_every_error: grouped,
             }),
         });
         let mismatch = format!(

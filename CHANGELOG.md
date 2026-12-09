@@ -13,6 +13,8 @@ experimental: any release may change its API.
   questions need neither a match on the statement nor a tree walk.
 - `DeprecationWarning` implements `Display`, rendering its message and
   position as a positioned `Error` does: `message at [line:column]`.
+- `catalog::UserDefinedArgumentInfo::new(name, ty)` builds a required argument
+  of a concrete type, as `CREATE FUNCTION` declares one.
 
 ### Changed
 
@@ -112,6 +114,10 @@ experimental: any release may change its API.
   and `GraphPropertyDefinition`, alongside `GraphNodeTable` and
   `GraphEdgeTable`. The `resolved` module's nodes of the same names, which a
   `CREATE PROPERTY GRAPH` statement resolves to, are unchanged.
+- `UserDefinedFunction::name_options` is `name_in_errors`, and the
+  `UserDefinedFunctionNameOptions` it returns is `FunctionNameInErrors`, whose
+  fields `uses_upper_case_sql_name` and `sql_name_includes_group` are
+  `upper_case` and `group_in_every_error`.
 
 ## 0.2.0 - 2026-12-09
 

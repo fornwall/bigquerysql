@@ -133,8 +133,8 @@ fn unbindable_user_defined_call(
     function: &dyn UserDefinedFunction,
     misplaced: &functions::Misplaced<'_>,
 ) -> Error {
-    if let Some(options) = function.name_options() {
-        return misplaced.rejection(&options.full_name(&function.name_path().join(".")));
+    if let Some(name) = function.name_in_errors() {
+        return misplaced.rejection(&name.full_name(&function.name_path().join(".")));
     }
     let spelling = match misplaced {
         functions::Misplaced::RepeatedName(_) => "a named argument repeated",
@@ -178,10 +178,10 @@ fn no_matching_user_defined_signature(
     span: Span,
 ) -> Error {
     let path = function.name_path().join(".");
-    let options = function.name_options();
     let name = function.sql_name();
-    let signature_name =
-        options.map_or_else(|| path.clone(), |options| options.signature_name(&path));
+    let signature_name = function
+        .name_in_errors()
+        .map_or_else(|| path.clone(), |name| name.signature_name(&path));
     let kind = match function.kind() {
         FunctionKind::Scalar => "function",
         FunctionKind::Analytic => "analytic function",

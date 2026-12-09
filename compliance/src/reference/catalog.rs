@@ -1815,11 +1815,11 @@ impl SampleFunction {
 }
 
 impl UserDefinedFunction for SampleFunction {
-    fn name_options(&self) -> Option<bigquerysql::catalog::UserDefinedFunctionNameOptions<'_>> {
-        Some(bigquerysql::catalog::UserDefinedFunctionNameOptions {
+    fn name_in_errors(&self) -> Option<bigquerysql::catalog::FunctionNameInErrors<'_>> {
+        Some(bigquerysql::catalog::FunctionNameInErrors {
             group: self.group,
-            uses_upper_case_sql_name: self.group == SAMPLE_FUNCTIONS_GROUP,
-            sql_name_includes_group: true,
+            upper_case: self.group == SAMPLE_FUNCTIONS_GROUP,
+            group_in_every_error: true,
         })
     }
 

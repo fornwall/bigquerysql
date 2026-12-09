@@ -59,10 +59,12 @@ pub struct WindowSupport {
 /// The declared type of a user-defined function argument.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UserDefinedArgumentType {
-    /// A declared SQL type.
+    /// A SQL type.
     Concrete(Type),
-    /// Every argument declared this way unifies to one type, which the call then takes. Only a
-    /// plain catalog function declares this: a routine's `ANY TYPE` is a templated SQL body.
+    /// Any type, the same for every argument declared this way: a call's arguments of this kind
+    /// must have a common supertype, which they are coerced to. Only a function that is not a
+    /// routine declares this; a SQL function with an `ANY TYPE` argument has a
+    /// [`TemplatedFunctionBody`] instead.
     Any1,
 }
 
@@ -75,7 +77,7 @@ impl UserDefinedArgumentType {
     }
 }
 
-/// The type, cardinality, and naming metadata for a user-defined function argument.
+/// One argument of a [`UserDefinedFunctionSignature`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserDefinedArgumentInfo {
     /// The argument's declared name; `None` if it has none.
@@ -89,7 +91,19 @@ pub struct UserDefinedArgumentInfo {
     pub is_not_aggregate: bool,
 }
 
-/// Argument metadata and result type for one user-defined function overload.
+impl UserDefinedArgumentInfo {
+    /// A required argument named `name` of type `ty`, as `CREATE FUNCTION` declares one.
+    pub fn new(name: impl Into<String>, ty: Type) -> Self {
+        UserDefinedArgumentInfo {
+            name: Some(name.into()),
+            ty: UserDefinedArgumentType::Concrete(ty),
+            cardinality: ArgumentCardinality::Required,
+            is_not_aggregate: false,
+        }
+    }
+}
+
+/// One overload of a user-defined function: its arguments and result type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserDefinedFunctionSignature {
     /// The arguments in declaration order.
@@ -98,35 +112,41 @@ pub struct UserDefinedFunctionSignature {
     pub result_type: Type,
 }
 
-/// The clauses a plain catalog function accepts that BigQuery rejects on every routine.
+/// The clauses that calls to a function which is not a routine may use, though BigQuery
+/// rejects them in calls to every routine; see
+/// [`UserDefinedFunction::catalog_function_options`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CatalogFunctionOptions {
-    /// `None` rejects an OVER clause.
+    /// The `OVER` clause a call may have; `None` rejects `OVER`.
     pub window: Option<WindowSupport>,
     /// Whether an aggregate call takes `ORDER BY` and `LIMIT` inside its argument list.
     pub order_by_and_limit: bool,
 }
 
-/// A borrowed resolved function expression and its extracted aggregate expressions.
+/// The analyzed body of a SQL function.
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedFunctionBody<'a> {
-    /// The body expression.
+    /// The body's expression.
     pub expr: &'a crate::resolved::Expr,
     /// The aggregates an aggregate function's body computes, which `expr` refers to by
     /// column; empty for a scalar function.
     pub aggregate_expression_list: &'a [crate::resolved::ComputedColumn],
 }
 
-/// A SQL template whose parameter and result types are resolved at each call.
+/// The parsed body of a SQL function with an `ANY TYPE` argument, which each call analyzes
+/// for the types of the arguments it passes.
 #[derive(Debug, Clone, Copy)]
 pub struct TemplatedFunctionBody<'a> {
-    /// The declared signature, with `ANY TYPE` arguments still unresolved.
+    /// The declared signature, with its `ANY TYPE` arguments.
     pub signature: &'a crate::resolved::ScalarFunctionSignature,
     /// The SQL text `expression`'s spans refer to.
     pub source: &'a str,
-    /// The parsed body expression.
+    /// The body's expression.
     pub expression: &'a crate::ast::Expr,
-    /// Owning project for relative routine names in persistent SQL bodies.
+    /// The project that owns a persistent function, which qualifies the `dataset.table` paths
+    /// in its body through
+    /// [`Catalog::table_path_in_project`](crate::Catalog::table_path_in_project); `None` for a
+    /// temporary function.
     pub default_project: Option<&'a str>,
 }
 
@@ -141,53 +161,73 @@ impl<'a> ResolvedFunctionBody<'a> {
     }
 }
 
-/// Catalog metadata for a user-defined function and, optionally, its resolved SQL body.
+/// A function the catalog provides, such as a SQL or JavaScript UDF: its name, kind and
+/// signatures, which calls are matched against, and for a SQL function, optionally its body.
+///
+/// Only the last four methods are required. Analysis checks a call to the function as
+/// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
+/// [`catalog_function_options`](Self::catalog_function_options) says otherwise.
 pub trait UserDefinedFunction: fmt::Debug + Send + Sync {
-    /// Returns catalog naming policy for diagnostics without changing callable identity.
-    fn name_options(&self) -> Option<UserDefinedFunctionNameOptions<'_>> {
+    /// How error messages write the function's name; `None`, the default, writes its
+    /// [`name_path`](Self::name_path) joined with dots.
+    fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
         None
     }
 
-    /// Returns the clauses of a plain catalog function. `None` marks a routine, which keeps
-    /// BigQuery's rejections of OVER and of the aggregate call modifiers.
+    /// The clauses calls to the function may use that BigQuery rejects in calls to a routine.
+    /// `None`, the default, makes the function a routine, so calls to it reject `OVER`, and an
+    /// aggregate's `ORDER BY` and `LIMIT` inside its argument list.
     fn catalog_function_options(&self) -> Option<CatalogFunctionOptions> {
         None
     }
 
-    /// Returns a parsed SQL body for a declaration containing `ANY TYPE`.
+    /// The parsed body of a SQL function with an `ANY TYPE` argument, which analysis analyzes
+    /// again for each call; `None`, the default, for any other function.
     fn templated_body(&self) -> Option<TemplatedFunctionBody<'_>> {
         None
     }
 
-    /// Retains catalog identity while attaching one call's resolved SQL body.
+    /// The function a call to a function with a [`templated_body`](Self::templated_body)
+    /// resolves to, once analysis has analyzed the body for the call's argument types:
+    /// `signature` holds those types and the result type, and `body` the analyzed body. The
+    /// returned function keeps this function's name and returns `body` from
+    /// [`resolved_body`](Self::resolved_body). The default fails as unsupported.
     fn specialize_sql_body(
         &self,
         _signature: UserDefinedFunctionSignature,
         _body: crate::resolved::Expr,
     ) -> crate::Result<Arc<dyn UserDefinedFunction>> {
         Err(crate::Error::unsupported(
-            "specializing a catalog SQL function without a specialization implementation",
+            "a call to a SQL function with an ANY TYPE argument whose catalog does not implement \
+             specialize_sql_body",
         ))
     }
 
-    /// The resolved SQL body, when available, so that the rules checked on a calling query
-    /// also reach the body.
+    /// The analyzed body of a SQL function, so that the rules checked on a query, such as a
+    /// materialized view's, also reach the functions it calls; `None`, the default, when the
+    /// catalog does not have it.
     fn resolved_body(&self) -> Option<ResolvedFunctionBody<'_>> {
         None
     }
 
-    /// Identifies SQL declarations even when their bodies are unavailable to the catalog.
+    /// Whether the function is written in SQL, even when the catalog has no body for it. The
+    /// default is whether it has a [`resolved_body`](Self::resolved_body) or a
+    /// [`templated_body`](Self::templated_body).
     fn is_sql_function(&self) -> bool {
         self.resolved_body().is_some() || self.templated_body().is_some()
     }
 
-    /// Returns a SQL-body parameter's declared name, which may differ from its signature name.
+    /// The name a SQL function's body gives the argument at `index`, which errors about a
+    /// collated argument quote; it can differ from the name in its signature. The default
+    /// is `None`.
     fn sql_parameter_name(&self, _index: usize) -> Option<&str> {
         None
     }
 
-    /// Volatile calls never match one another and are never constant expressions. BigQuery
-    /// treats no SQL or JavaScript function as volatile, whatever its body or determinism.
+    /// Whether calls can return different results for the same arguments, like `RAND()`:
+    /// such calls never match one another, as in `GROUP BY`, and are never constant. BigQuery
+    /// treats no SQL or JavaScript function as volatile, whatever its body; the default is
+    /// `false`.
     fn is_volatile(&self) -> bool {
         false
     }
@@ -205,36 +245,42 @@ pub trait UserDefinedFunction: fmt::Debug + Send + Sync {
 impl dyn UserDefinedFunction + '_ {
     pub(crate) fn sql_name(&self) -> String {
         let path = self.name_path().join(".");
-        match self.name_options() {
-            Some(options) => options.sql_name(&path),
+        match self.name_in_errors() {
+            Some(name) => name.sql_name(&path),
             None => path,
         }
     }
 }
 
-/// Naming policy for diagnostic SQL names, supported signatures, and full diagnostic names.
+/// How error messages write a function's name, where that differs from its dotted name path.
+///
+/// BigQuery's errors about a misplaced or repeated named argument in a call to a routine write
+/// the routine's function group before its name, as in
+/// `Lazy_resolution_function:dataset.f` for a SQL function; without a group, analysis reports
+/// such a call as unsupported. The other fields reproduce how GoogleSQL's test catalog writes
+/// function names.
 #[derive(Debug, Clone, Copy)]
-pub struct UserDefinedFunctionNameOptions<'a> {
-    /// The group prefixed to the full name in diagnostics, as in `group:name`.
+pub struct FunctionNameInErrors<'a> {
+    /// The function group, written as `group:name` in errors about named arguments.
     pub group: &'a str,
-    /// Whether diagnostics write the name in upper case.
-    pub uses_upper_case_sql_name: bool,
-    /// Whether the name in diagnostics is the full `group:name` form.
-    pub sql_name_includes_group: bool,
+    /// Whether the other errors, and the signatures they list, write the name in upper case.
+    pub upper_case: bool,
+    /// Whether the other errors write `group:name` too, though the signatures they list do not.
+    pub group_in_every_error: bool,
 }
 
-impl UserDefinedFunctionNameOptions<'_> {
+impl FunctionNameInErrors<'_> {
     pub(crate) fn full_name(self, path: &str) -> String {
         format!("{}:{path}", self.group)
     }
 
     pub(crate) fn sql_name(self, path: &str) -> String {
-        let mut name = if self.sql_name_includes_group {
+        let mut name = if self.group_in_every_error {
             self.full_name(path)
         } else {
             path.to_owned()
         };
-        if self.uses_upper_case_sql_name {
+        if self.upper_case {
             name.make_ascii_uppercase();
         }
         name
@@ -242,7 +288,7 @@ impl UserDefinedFunctionNameOptions<'_> {
 
     pub(crate) fn signature_name(self, path: &str) -> String {
         let mut name = path.to_owned();
-        if self.uses_upper_case_sql_name {
+        if self.upper_case {
             name.make_ascii_uppercase();
         }
         name

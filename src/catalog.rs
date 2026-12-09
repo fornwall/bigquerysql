@@ -122,8 +122,8 @@ pub use tvf::{
 };
 
 pub use crate::function::{
-    CatalogFunctionOptions, ResolvedFunctionBody, TemplatedFunctionBody, UserDefinedArgumentInfo,
-    UserDefinedArgumentType, UserDefinedFunction, UserDefinedFunctionNameOptions,
+    CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, TemplatedFunctionBody,
+    UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
     UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
 };
 pub use crate::product::temporary_table::{dotted_pieces, written_path_segments};
