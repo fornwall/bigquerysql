@@ -108,6 +108,36 @@ command-line wrapper around GoogleSQL's parser and analyzer, on `PATH`:
 cargo test -p bigquerysql-compliance --test upstream_analyze -- --ignored
 ```
 
+## Examples
+
+`upstream_diff` compares bigquerysql's parse tree with googlesql-frontend's,
+run with BigQuery's language options, and prints each difference. It exits
+non-zero when any case differs.
+
+```sh
+cargo run -p bigquerysql-compliance --example upstream_diff -- "SELECT 1"
+cargo run -p bigquerysql-compliance --example upstream_diff -- --expression "a + 1"
+cargo run -p bigquerysql-compliance --example upstream_diff -- --cases cases.txt
+```
+
+A cases file holds one input per line, skipping blank and `#` lines; `-`
+reads standard input. `--script`, `--type` and `--multiple` select the other
+parse roots, `--show`
+prints matching trees too, and `--features=<spec>` replaces BigQuery's feature
+set. `--answer=<export>` answers a `PARSER_GOLDEN_TREE_SQL` export for
+`scripts/ask_googlesql_frontend.py`.
+
+`port_answers` analyzes each line of a file of SQL statements, one per line
+with newlines escaped, against a catalog that mirrors the `sq_scratch` fixtures
+`scripts/bq_oracle.py` creates. It prints one tab-separated row per statement:
+the SQL, `ACCEPTS` or the error kind, and the error message. The root
+crate's `scripts/sweep_functions.py` and `scripts/diff_signatures.py` use it to
+compare function signatures with BigQuery's:
+
+```sh
+cargo run --release -p bigquerysql-compliance --example port_answers -- cases.txt
+```
+
 ## Library
 
 The crate is also a library, so that an execution engine built on bigquerysql
