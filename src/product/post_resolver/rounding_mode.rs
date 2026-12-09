@@ -1,4 +1,4 @@
-use super::option_constant_expression::OptionValueJudge;
+use super::option_constant_expression::OptionValueChecker;
 use super::*;
 use crate::product::table_schema::schema_type_name;
 
@@ -8,7 +8,7 @@ use crate::product::table_schema::schema_type_name;
 /// or `LOAD DATA` creates with an internal error, in a dry run and on execution alike.
 pub(super) fn rounding_mode_outside_numeric(
     stmt: &r::Statement,
-    values: &mut OptionValueJudge<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<()> {
     let Some(table) = TableCreation::of(stmt) else {
         return Ok(());
@@ -55,7 +55,7 @@ fn first_rounded_field<'a>(
     name: &'a str,
     ty: &'a Type,
     annotations: &'a r::ColumnAnnotations,
-    values: &mut OptionValueJudge<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<Option<RoundedField<'a>>> {
     let mut element = ty;
     while let Type::Array(inner) = element {
@@ -90,7 +90,7 @@ fn sets_rounding_mode(
     table: TableCreation<'_>,
     path: &str,
     options: &[r::ResolvedOption],
-    values: &mut OptionValueJudge<'_>,
+    values: &mut OptionValueChecker<'_>,
 ) -> Result<bool> {
     let Some(option) = options
         .iter()
