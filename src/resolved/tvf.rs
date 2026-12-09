@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use crate::catalog::{
-    Column, Connection, GraphEdgeTable, GraphNodeTable, GraphPropertyValue,
-    InstalledGraphElementTable, InstalledGraphNodeTableReference, Model, TableValuedFunction,
-    TableValuedFunctionSignature,
+    Column, Connection, GraphEdgeTable, GraphElementTable, GraphNodeTable, GraphNodeTableReference,
+    GraphPropertyValue, Model, TableValuedFunction, TableValuedFunctionSignature,
 };
 use crate::types::Type;
 
@@ -55,7 +54,7 @@ pub enum GraphEdgeDirection {
 
 impl GraphEdgeDirection {
     /// The edge's reference to the node table the walk enters it from.
-    pub fn entered(self, edge: &GraphEdgeTable) -> &InstalledGraphNodeTableReference {
+    pub fn entered(self, edge: &GraphEdgeTable) -> &GraphNodeTableReference {
         match self {
             Self::Forward => edge.source(),
             Self::Reverse => edge.destination(),
@@ -63,7 +62,7 @@ impl GraphEdgeDirection {
     }
 
     /// The edge's reference to the node table the walk leaves it for.
-    pub fn left(self, edge: &GraphEdgeTable) -> &InstalledGraphNodeTableReference {
+    pub fn left(self, edge: &GraphEdgeTable) -> &GraphNodeTableReference {
         match self {
             Self::Forward => edge.destination(),
             Self::Reverse => edge.source(),
@@ -218,7 +217,7 @@ impl GraphExpandJoin {
     }
 }
 
-fn assert_reads_own_columns(element: &InstalledGraphElementTable, values: &[GraphPropertyValue]) {
+fn assert_reads_own_columns(element: &GraphElementTable, values: &[GraphPropertyValue]) {
     let width = element.input_table().columns().len();
     for value in values {
         if let GraphPropertyValue::InputColumn(column) = value {

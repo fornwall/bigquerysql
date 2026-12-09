@@ -2820,7 +2820,7 @@ fn type_is_simple(ty: &Type) -> bool {
 }
 
 fn property_declaration_string(
-    declaration: &bigquerysql::catalog::InstalledGraphPropertyDeclaration,
+    declaration: &bigquerysql::catalog::GraphPropertyDeclaration,
 ) -> String {
     format!(
         "{}({})",

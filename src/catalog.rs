@@ -111,10 +111,9 @@ mod graph;
 mod tvf;
 
 pub use graph::{
-    GraphEdgeTable, GraphNodeTable, GraphPropertyKind, GraphPropertyValue,
-    InstalledGraphElementLabel, InstalledGraphElementTable, InstalledGraphNodeTableReference,
-    InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, PropertyGraph,
-    SimplePropertyGraph,
+    GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTable, GraphNodeTableReference,
+    GraphPropertyDeclaration, GraphPropertyDefinition, GraphPropertyKind, GraphPropertyValue,
+    PropertyGraph, SimplePropertyGraph,
 };
 pub use tvf::{
     SimpleTableValuedFunction, TableValuedFunction, TableValuedFunctionArgument,

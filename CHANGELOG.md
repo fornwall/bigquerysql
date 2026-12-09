@@ -104,6 +104,14 @@ experimental: any release may change its API.
 - In `column_schema`, `ScalarType::to_frontend` and `ColumnType::to_frontend`
   are `to_type`, `ColumnType::from_frontend` is `from_type`, and
   `StoredTypeParameters::to_frontend` is `to_type_parameter_tree`.
+- The catalog's property graph types lose their `Installed` prefix:
+  `catalog::InstalledGraphElementLabel`, `InstalledGraphElementTable`,
+  `InstalledGraphNodeTableReference`, `InstalledGraphPropertyDeclaration` and
+  `InstalledGraphPropertyDefinition` are `catalog::GraphElementLabel`,
+  `GraphElementTable`, `GraphNodeTableReference`, `GraphPropertyDeclaration`
+  and `GraphPropertyDefinition`, alongside `GraphNodeTable` and
+  `GraphEdgeTable`. The `resolved` module's nodes of the same names, which a
+  `CREATE PROPERTY GRAPH` statement resolves to, are unchanged.
 
 ## 0.2.0 - 2026-12-09
 

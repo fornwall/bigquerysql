@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use bigquerysql::catalog::{
-    GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
-    InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimplePropertyGraph,
+    GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
+    GraphPropertyDefinition, SimplePropertyGraph,
 };
 use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, analyze};
 use bigquerysql_compliance::corpus::format::{escape_one_line, unescape_one_line};
@@ -14,12 +14,9 @@ fn person_graph() -> SimplePropertyGraph {
     let path = ["sq_scratch", "g2"];
     let properties: Vec<_> = [("id", Type::Int64), ("name", Type::String)]
         .into_iter()
-        .map(|(name, ty)| Arc::new(InstalledGraphPropertyDeclaration::new(name, ty)))
+        .map(|(name, ty)| Arc::new(GraphPropertyDeclaration::new(name, ty)))
         .collect();
-    let label = Arc::new(InstalledGraphElementLabel::new(
-        "Person",
-        properties.clone(),
-    ));
+    let label = Arc::new(GraphElementLabel::new("Person", properties.clone()));
     let input = Arc::new(SimpleTable::new(
         "g_person",
         properties
@@ -31,10 +28,10 @@ fn person_graph() -> SimplePropertyGraph {
         .iter()
         .enumerate()
         .map(|(index, property)| {
-            InstalledGraphPropertyDefinition::from_input_column(Arc::clone(property), index)
+            GraphPropertyDefinition::from_input_column(Arc::clone(property), index)
         })
         .collect();
-    let node = Arc::new(GraphNodeTable::new(InstalledGraphElementTable::new(
+    let node = Arc::new(GraphNodeTable::new(GraphElementTable::new(
         "g_person",
         path,
         input,

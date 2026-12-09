@@ -5,9 +5,7 @@ use crate::catalog::{Column, Table};
 use crate::types::CollationName;
 
 use crate::catalog::{
-    GraphEdgeTable, GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
-    InstalledGraphNodeTableReference, InstalledGraphPropertyDeclaration,
-    InstalledGraphPropertyDefinition, PropertyGraph, SimpleConstant, SimplePropertyGraph,
+    self, GraphEdgeTable, GraphNodeTable, PropertyGraph, SimpleConstant, SimplePropertyGraph,
     SimpleTable, SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
     TableValuedFunctionResult, TableValuedFunctionSignature,
 };

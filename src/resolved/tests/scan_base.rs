@@ -363,7 +363,7 @@ fn one_of_each_scan_variant_holds_every_scan_variant_once() {
 
 fn graph_expand_call_over_no_property() -> GraphExpandCall {
     GraphExpandCall::new(
-        Arc::new(GraphNodeTable::new(InstalledGraphElementTable::new(
+        Arc::new(GraphNodeTable::new(catalog::GraphElementTable::new(
             "t",
             ["g"],
             Arc::new(SimpleTable::new("t", vec![Column::new("a", Type::Int64)])),

@@ -5,13 +5,12 @@ use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
     Catalog, Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
-        CatalogError, Connection, Constant, GraphEdgeTable, GraphNodeTable,
-        InstalledGraphElementLabel, InstalledGraphPropertyDeclaration, Model, PropertyGraph,
-        SimpleConnection, SimpleConstant, SimpleModel, SimplePropertyGraph,
-        SimpleTableValuedFunction, Table, TableValuedFunction, TableValuedFunctionArgument,
-        TableValuedFunctionOutput, TableValuedFunctionResult, TableValuedFunctionSignature,
-        UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
-        UserDefinedFunctionSignature,
+        CatalogError, Connection, Constant, GraphEdgeTable, GraphElementLabel, GraphNodeTable,
+        GraphPropertyDeclaration, Model, PropertyGraph, SimpleConnection, SimpleConstant,
+        SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table, TableValuedFunction,
+        TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+        TableValuedFunctionSignature, UserDefinedArgumentInfo, UserDefinedArgumentType,
+        UserDefinedFunction, UserDefinedFunctionSignature,
     },
     resolved as r,
     resolved::{ArgumentCardinality, Function},
@@ -100,11 +99,11 @@ impl PropertyGraph for HostPropertyGraph {
         &[]
     }
 
-    fn labels(&self) -> &[Arc<InstalledGraphElementLabel>] {
+    fn labels(&self) -> &[Arc<GraphElementLabel>] {
         &[]
     }
 
-    fn property_declarations(&self) -> &[Arc<InstalledGraphPropertyDeclaration>] {
+    fn property_declarations(&self) -> &[Arc<GraphPropertyDeclaration>] {
         &[]
     }
 }

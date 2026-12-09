@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::ast;
 use crate::catalog::{
-    Column, GraphEdgeTable, GraphNodeTable, GraphPropertyKind, GraphPropertyValue,
-    InstalledGraphPropertyDefinition, TableValuedFunctionArgumentKind, TableValuedFunctionResult,
+    Column, GraphEdgeTable, GraphNodeTable, GraphPropertyDefinition, GraphPropertyKind,
+    GraphPropertyValue, TableValuedFunctionArgumentKind, TableValuedFunctionResult,
     TableValuedFunctionSignature,
 };
 use crate::error::plural;

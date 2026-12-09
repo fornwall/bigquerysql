@@ -1244,20 +1244,20 @@ fn tvf_relation_argument_fixture() -> Statement {
 struct GraphSchema {
     person: Arc<GraphNodeTable>,
     knows: Arc<GraphEdgeTable>,
-    person_label: Arc<InstalledGraphElementLabel>,
-    knows_label: Arc<InstalledGraphElementLabel>,
-    weight: Arc<InstalledGraphPropertyDeclaration>,
+    person_label: Arc<catalog::GraphElementLabel>,
+    knows_label: Arc<catalog::GraphElementLabel>,
+    weight: Arc<catalog::GraphPropertyDeclaration>,
     node_type: Arc<GraphElementType>,
     edge_type: Arc<GraphElementType>,
 }
 
 fn graph_schema() -> GraphSchema {
-    let weight = Arc::new(InstalledGraphPropertyDeclaration::new(
+    let weight = Arc::new(catalog::GraphPropertyDeclaration::new(
         "weight",
         Type::Int64,
     ));
-    let person_label = Arc::new(InstalledGraphElementLabel::new("Person", Vec::new()));
-    let knows_label = Arc::new(InstalledGraphElementLabel::new(
+    let person_label = Arc::new(catalog::GraphElementLabel::new("Person", Vec::new()));
+    let knows_label = Arc::new(catalog::GraphElementLabel::new(
         "Knows",
         vec![Arc::clone(&weight)],
     ));
@@ -1273,7 +1273,7 @@ fn graph_schema() -> GraphSchema {
             Column::new("weight", Type::Int64),
         ],
     ));
-    let person = Arc::new(GraphNodeTable::new(InstalledGraphElementTable::new(
+    let person = Arc::new(GraphNodeTable::new(catalog::GraphElementTable::new(
         "PersonTable",
         ["catalog", "graph"],
         people,
@@ -1282,19 +1282,19 @@ fn graph_schema() -> GraphSchema {
         Vec::new(),
     )));
     let knows = Arc::new(GraphEdgeTable::new(
-        InstalledGraphElementTable::new(
+        catalog::GraphElementTable::new(
             "KnowsTable",
             ["catalog", "graph"],
             edges,
             vec![0, 1],
             vec![Arc::clone(&knows_label)],
-            vec![InstalledGraphPropertyDefinition::from_input_column(
+            vec![catalog::GraphPropertyDefinition::from_input_column(
                 Arc::clone(&weight),
                 2,
             )],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&person), vec![0], vec![0]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&person), vec![1], vec![0]),
+        catalog::GraphNodeTableReference::new(Arc::clone(&person), vec![0], vec![0]),
+        catalog::GraphNodeTableReference::new(Arc::clone(&person), vec![1], vec![0]),
     ));
     let element_type = |kind| {
         Arc::new(GraphElementType::new_with_element_tables(
@@ -1318,7 +1318,7 @@ fn graph_schema() -> GraphSchema {
     }
 }
 
-fn graph_label_expr(label: &Arc<InstalledGraphElementLabel>) -> GraphLabelExpr {
+fn graph_label_expr(label: &Arc<catalog::GraphElementLabel>) -> GraphLabelExpr {
     GraphLabelExpr::Nary {
         op: GraphLabelLogicalOp::And,
         operand_list: vec![

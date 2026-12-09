@@ -30,7 +30,7 @@ fn declared_property(
     graph: &dyn crate::catalog::PropertyGraph,
     name: &str,
     span: Span,
-) -> Result<std::sync::Arc<crate::catalog::InstalledGraphPropertyDeclaration>> {
+) -> Result<std::sync::Arc<crate::catalog::GraphPropertyDeclaration>> {
     graph.find_property_declaration(name).ok_or_else(|| {
         Error::catalog_failure(
             Some(span),

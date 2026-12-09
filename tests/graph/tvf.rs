@@ -6,11 +6,11 @@ use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
     AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type, analyze,
     catalog::{
-        GraphEdgeTable, GraphNodeTable, GraphPropertyKind, GraphPropertyValue,
-        InstalledGraphElementLabel, InstalledGraphElementTable, InstalledGraphNodeTableReference,
-        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimplePropertyGraph,
-        SimpleTableValuedFunction, Table, TableValuedFunctionArgument, TableValuedFunctionOutput,
-        TableValuedFunctionResult, TableValuedFunctionSignature,
+        GraphEdgeTable, GraphElementLabel, GraphElementTable, GraphNodeTable,
+        GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition,
+        GraphPropertyKind, GraphPropertyValue, SimplePropertyGraph, SimpleTableValuedFunction,
+        Table, TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
+        TableValuedFunctionSignature,
     },
     resolved as r,
 };
@@ -25,10 +25,10 @@ fn node_table(
     name: &str,
     input: &str,
     columns: Vec<Column>,
-    labels: Vec<Arc<InstalledGraphElementLabel>>,
-    definitions: Vec<InstalledGraphPropertyDefinition>,
+    labels: Vec<Arc<GraphElementLabel>>,
+    definitions: Vec<GraphPropertyDefinition>,
 ) -> Arc<GraphNodeTable> {
-    Arc::new(GraphNodeTable::new(InstalledGraphElementTable::new(
+    Arc::new(GraphNodeTable::new(GraphElementTable::new(
         name,
         ["ds", "g"],
         table(input, columns),
@@ -38,22 +38,19 @@ fn node_table(
     )))
 }
 
-fn int64_property(name: &str) -> Arc<InstalledGraphPropertyDeclaration> {
-    Arc::new(InstalledGraphPropertyDeclaration::new(name, Type::Int64))
+fn int64_property(name: &str) -> Arc<GraphPropertyDeclaration> {
+    Arc::new(GraphPropertyDeclaration::new(name, Type::Int64))
 }
 
 fn catalog() -> SimpleCatalog {
     let id = int64_property("id");
-    let person = Arc::new(InstalledGraphElementLabel::new(
-        "Person",
-        vec![Arc::clone(&id)],
-    ));
+    let person = Arc::new(GraphElementLabel::new("Person", vec![Arc::clone(&id)]));
     let node = node_table(
         "PersonTable",
         "people",
         vec![Column::new("person_id", Type::Int64)],
         vec![Arc::clone(&person)],
-        vec![InstalledGraphPropertyDefinition::from_input_column(
+        vec![GraphPropertyDefinition::from_input_column(
             Arc::clone(&id),
             0,
         )],
@@ -234,17 +231,14 @@ fn choose_numeric_output_schema() -> Vec<Column> {
 
 fn graph_expand_multi_node_catalog() -> SimpleCatalog {
     let id = int64_property("id");
-    let label = Arc::new(InstalledGraphElementLabel::new(
-        "Person",
-        vec![Arc::clone(&id)],
-    ));
+    let label = Arc::new(GraphElementLabel::new("Person", vec![Arc::clone(&id)]));
     let node = |name: &str, input: &str| {
         node_table(
             name,
             input,
             vec![Column::new("id", Type::Int64)],
             vec![Arc::clone(&label)],
-            vec![InstalledGraphPropertyDefinition::from_input_column(
+            vec![GraphPropertyDefinition::from_input_column(
                 Arc::clone(&id),
                 0,
             )],
@@ -263,21 +257,15 @@ fn graph_expand_multi_node_catalog() -> SimpleCatalog {
 fn graph_expand_edge_catalog(node_tables: usize, edge_key_columns: Vec<usize>) -> SimpleCatalog {
     let id = int64_property("id");
     let since = int64_property("since");
-    let person = Arc::new(InstalledGraphElementLabel::new(
-        "Person",
-        vec![Arc::clone(&id)],
-    ));
-    let knows = Arc::new(InstalledGraphElementLabel::new(
-        "Knows",
-        vec![Arc::clone(&since)],
-    ));
+    let person = Arc::new(GraphElementLabel::new("Person", vec![Arc::clone(&id)]));
+    let knows = Arc::new(GraphElementLabel::new("Knows", vec![Arc::clone(&since)]));
     let node = |name: &str, input: &str| {
         node_table(
             name,
             input,
             vec![Column::new("id", Type::Int64)],
             vec![Arc::clone(&person)],
-            vec![InstalledGraphPropertyDefinition::from_input_column(
+            vec![GraphPropertyDefinition::from_input_column(
                 Arc::clone(&id),
                 0,
             )],
@@ -290,7 +278,7 @@ fn graph_expand_edge_catalog(node_tables: usize, edge_key_columns: Vec<usize>) -
         other => panic!("this fixture builds one or two node tables, not {other}"),
     };
     let edge = Arc::new(GraphEdgeTable::new(
-        InstalledGraphElementTable::new(
+        GraphElementTable::new(
             "LinkTable",
             ["ds", "g"],
             table(
@@ -303,13 +291,13 @@ fn graph_expand_edge_catalog(node_tables: usize, edge_key_columns: Vec<usize>) -
             ),
             edge_key_columns,
             vec![Arc::clone(&knows)],
-            vec![InstalledGraphPropertyDefinition::from_input_column(
+            vec![GraphPropertyDefinition::from_input_column(
                 Arc::clone(&since),
                 0,
             )],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&source), vec![1], vec![0]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&destination), vec![2], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&source), vec![1], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&destination), vec![2], vec![0]),
     ));
     let mut node_list = vec![Arc::clone(&source)];
     if node_tables == 2 {
@@ -330,15 +318,9 @@ fn input_column(index: usize) -> GraphPropertyValue {
 
 fn graph_expand_retyped_endpoint_catalog() -> SimpleCatalog {
     let id = int64_property("id");
-    let source_id = Arc::new(InstalledGraphPropertyDeclaration::new(
-        "source_id",
-        Type::String,
-    ));
-    let person = Arc::new(InstalledGraphElementLabel::new(
-        "Person",
-        vec![Arc::clone(&id)],
-    ));
-    let knows = Arc::new(InstalledGraphElementLabel::new(
+    let source_id = Arc::new(GraphPropertyDeclaration::new("source_id", Type::String));
+    let person = Arc::new(GraphElementLabel::new("Person", vec![Arc::clone(&id)]));
+    let knows = Arc::new(GraphElementLabel::new(
         "Knows",
         vec![Arc::clone(&source_id)],
     ));
@@ -348,7 +330,7 @@ fn graph_expand_retyped_endpoint_catalog() -> SimpleCatalog {
             input,
             vec![Column::new("id", Type::Int64)],
             vec![Arc::clone(&person)],
-            vec![InstalledGraphPropertyDefinition::from_input_column(
+            vec![GraphPropertyDefinition::from_input_column(
                 Arc::clone(&id),
                 0,
             )],
@@ -357,7 +339,7 @@ fn graph_expand_retyped_endpoint_catalog() -> SimpleCatalog {
     let source = node("PersonTable", "people");
     let destination = node("OtherTable", "others");
     let edge = Arc::new(GraphEdgeTable::new(
-        InstalledGraphElementTable::new(
+        GraphElementTable::new(
             "LinkTable",
             ["ds", "g"],
             table(
@@ -370,13 +352,13 @@ fn graph_expand_retyped_endpoint_catalog() -> SimpleCatalog {
             ),
             vec![0],
             vec![Arc::clone(&knows)],
-            vec![InstalledGraphPropertyDefinition::from_input_column(
+            vec![GraphPropertyDefinition::from_input_column(
                 Arc::clone(&source_id),
                 2,
             )],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&source), vec![0], vec![0]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&destination), vec![1], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&source), vec![0], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&destination), vec![1], vec![0]),
     ));
     SimpleCatalog::new().with_property_graph(SimplePropertyGraph::with_schema(
         ["ds", "g"],
@@ -388,12 +370,9 @@ fn graph_expand_retyped_endpoint_catalog() -> SimpleCatalog {
 }
 
 fn graph_expand_unsorted_catalog() -> SimpleCatalog {
-    let declarations: Vec<Arc<InstalledGraphPropertyDeclaration>> =
+    let declarations: Vec<Arc<GraphPropertyDeclaration>> =
         ["Zeta", "apple", "Bravo"].map(int64_property).into();
-    let label = Arc::new(InstalledGraphElementLabel::new(
-        "Person",
-        declarations.clone(),
-    ));
+    let label = Arc::new(GraphElementLabel::new("Person", declarations.clone()));
     let node = node_table(
         "PersonTable",
         "people",
@@ -407,7 +386,7 @@ fn graph_expand_unsorted_catalog() -> SimpleCatalog {
             .iter()
             .enumerate()
             .map(|(index, declaration)| {
-                InstalledGraphPropertyDefinition::from_input_column(Arc::clone(declaration), index)
+                GraphPropertyDefinition::from_input_column(Arc::clone(declaration), index)
             })
             .collect(),
     );
@@ -422,12 +401,12 @@ fn graph_expand_unsorted_catalog() -> SimpleCatalog {
 
 fn graph_expand_measure_catalog() -> SimpleCatalog {
     let id = int64_property("id");
-    let score = Arc::new(InstalledGraphPropertyDeclaration::of_kind(
+    let score = Arc::new(GraphPropertyDeclaration::of_kind(
         "score",
         Type::Int64,
         GraphPropertyKind::Measure,
     ));
-    let label = Arc::new(InstalledGraphElementLabel::new(
+    let label = Arc::new(GraphElementLabel::new(
         "Person",
         vec![Arc::clone(&id), Arc::clone(&score)],
     ));
@@ -440,8 +419,8 @@ fn graph_expand_measure_catalog() -> SimpleCatalog {
         ],
         vec![Arc::clone(&label)],
         vec![
-            InstalledGraphPropertyDefinition::from_input_column(Arc::clone(&id), 0),
-            InstalledGraphPropertyDefinition::from_input_column(Arc::clone(&score), 1),
+            GraphPropertyDefinition::from_input_column(Arc::clone(&id), 0),
+            GraphPropertyDefinition::from_input_column(Arc::clone(&score), 1),
         ],
     );
     SimpleCatalog::new().with_property_graph(SimplePropertyGraph::with_schema(

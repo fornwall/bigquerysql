@@ -266,8 +266,8 @@ pub(crate) fn catalog() -> SimpleCatalog {
 
 fn graph_properties() -> SimplePropertyGraph {
     use bigquerysql::catalog::{
-        GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
-        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition,
+        GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
+        GraphPropertyDefinition,
     };
     let properties: Vec<_> = [
         ("id", Type::Int64),
@@ -277,7 +277,7 @@ fn graph_properties() -> SimplePropertyGraph {
         ("balance", Type::Int64),
     ]
     .into_iter()
-    .map(|(name, ty)| Arc::new(InstalledGraphPropertyDeclaration::new(name, ty)))
+    .map(|(name, ty)| Arc::new(GraphPropertyDeclaration::new(name, ty)))
     .collect();
     let mut labels = Vec::new();
     let mut nodes = Vec::new();
@@ -286,7 +286,7 @@ fn graph_properties() -> SimplePropertyGraph {
             .into_iter()
             .map(|index| Arc::clone(&properties[index]))
             .collect();
-        let label = Arc::new(InstalledGraphElementLabel::new(name, exposed.clone()));
+        let label = Arc::new(GraphElementLabel::new(name, exposed.clone()));
         let input = Arc::new(SimpleTable::new(
             name,
             exposed
@@ -294,22 +294,20 @@ fn graph_properties() -> SimplePropertyGraph {
                 .map(|property| Column::new(property.name(), property.ty().clone()))
                 .collect(),
         ));
-        nodes.push(Arc::new(GraphNodeTable::new(
-            InstalledGraphElementTable::new(
-                name,
-                ["graph_properties"],
-                input,
-                vec![0],
-                vec![Arc::clone(&label)],
-                exposed
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, property)| {
-                        InstalledGraphPropertyDefinition::from_input_column(property, index)
-                    })
-                    .collect(),
-            ),
-        )));
+        nodes.push(Arc::new(GraphNodeTable::new(GraphElementTable::new(
+            name,
+            ["graph_properties"],
+            input,
+            vec![0],
+            vec![Arc::clone(&label)],
+            exposed
+                .into_iter()
+                .enumerate()
+                .map(|(index, property)| {
+                    GraphPropertyDefinition::from_input_column(property, index)
+                })
+                .collect(),
+        ))));
         labels.push(label);
     }
     SimplePropertyGraph::with_schema(["graph_properties"], properties, labels, nodes, Vec::new())

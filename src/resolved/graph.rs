@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use crate::catalog::{
-    GraphEdgeTable, GraphNodeTable, InstalledGraphElementLabel, InstalledGraphPropertyDeclaration,
-    PropertyGraph,
+    GraphEdgeTable, GraphElementLabel, GraphNodeTable, GraphPropertyDeclaration, PropertyGraph,
 };
 use crate::error::Span;
 use crate::types::Type;
@@ -44,7 +43,7 @@ impl GraphLabelExpr {
 #[derive(Debug, Clone)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphLabel {
-    pub label: Option<Arc<InstalledGraphElementLabel>>,
+    pub label: Option<Arc<GraphElementLabel>>,
     pub label_name: Option<Expr>,
     pub parse_location: Option<Span>,
 }
@@ -249,7 +248,7 @@ fn arc_lists_eq<T>(left: &[Arc<T>], right: &[Arc<T>]) -> bool {
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub struct GraphGetElementProperty {
     pub expr: Box<Expr>,
-    pub property: Arc<InstalledGraphPropertyDeclaration>,
+    pub property: Arc<GraphPropertyDeclaration>,
     pub ty: Type,
 }
 

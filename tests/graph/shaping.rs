@@ -4,30 +4,26 @@ use crate::analysis::assert_outcomes_against;
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
-        GraphNodeTable, InstalledGraphElementLabel, InstalledGraphElementTable,
-        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimplePropertyGraph,
-        Table,
+        GraphElementLabel, GraphElementTable, GraphNodeTable, GraphPropertyDeclaration,
+        GraphPropertyDefinition, SimplePropertyGraph, Table,
     },
     resolved as r,
 };
 
 fn catalog() -> SimpleCatalog {
-    let id = Arc::new(InstalledGraphPropertyDeclaration::new("id", Type::Int64));
-    let person = Arc::new(InstalledGraphElementLabel::new(
-        "Person",
-        vec![Arc::clone(&id)],
-    ));
+    let id = Arc::new(GraphPropertyDeclaration::new("id", Type::Int64));
+    let person = Arc::new(GraphElementLabel::new("Person", vec![Arc::clone(&id)]));
     let input: Arc<dyn Table> = Arc::new(SimpleTable::new(
         "people",
         vec![Column::new("person_id", Type::Int64)],
     ));
-    let node = Arc::new(GraphNodeTable::new(InstalledGraphElementTable::new(
+    let node = Arc::new(GraphNodeTable::new(GraphElementTable::new(
         "PersonTable",
         ["g"],
         input,
         vec![0],
         vec![Arc::clone(&person)],
-        vec![InstalledGraphPropertyDefinition::from_input_column(
+        vec![GraphPropertyDefinition::from_input_column(
             Arc::clone(&id),
             0,
         )],

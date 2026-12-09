@@ -1,5 +1,5 @@
 use super::*;
-use crate::catalog::{InstalledGraphElementTable, InstalledGraphNodeTableReference, PropertyGraph};
+use crate::catalog::{GraphElementTable, GraphNodeTableReference, PropertyGraph};
 
 const SQL_NAME: &str = "GRAPH_EXPAND";
 const START_NODE_SLOT: usize = 1;
@@ -422,8 +422,8 @@ impl<'c> Published<'c> {
         }
     }
 
-    fn element(&mut self, element: &InstalledGraphElementTable) -> Result<Vec<GraphPropertyValue>> {
-        let mut definitions: Vec<&InstalledGraphPropertyDefinition> =
+    fn element(&mut self, element: &GraphElementTable) -> Result<Vec<GraphPropertyValue>> {
+        let mut definitions: Vec<&GraphPropertyDefinition> =
             element.property_definitions().iter().collect();
         definitions.sort_by(|left, right| {
             left.declaration()
@@ -458,12 +458,7 @@ impl<'c> Published<'c> {
         Ok(values)
     }
 
-    fn column(
-        &mut self,
-        element: &InstalledGraphElementTable,
-        name: &str,
-        ty: &Type,
-    ) -> Result<()> {
+    fn column(&mut self, element: &GraphElementTable, name: &str, ty: &Type) -> Result<()> {
         let name = if self.flatten_results {
             format!("{}_{name}", element.name())
         } else {
@@ -509,7 +504,7 @@ fn edge_direction(edge: &GraphEdgeTable) -> Option<r::GraphEdgeDirection> {
     }
 }
 
-fn references_node_key(reference: &InstalledGraphNodeTableReference) -> bool {
+fn references_node_key(reference: &GraphNodeTableReference) -> bool {
     same_columns(
         reference.node_columns(),
         reference.node_table().element().key_columns(),
@@ -523,7 +518,7 @@ fn same_columns(left: &[usize], right: &[usize]) -> bool {
 
 fn edge_publishes_columns(edge: &GraphEdgeTable) -> bool {
     let columns = edge.element().input_table().columns();
-    let is_an_endpoint_column = |definition: &InstalledGraphPropertyDefinition| {
+    let is_an_endpoint_column = |definition: &GraphPropertyDefinition| {
         let GraphPropertyValue::InputColumn(input_column) = definition.value() else {
             return false;
         };
@@ -544,7 +539,7 @@ fn edge_publishes_columns(edge: &GraphEdgeTable) -> bool {
 
 fn join_keys(
     edge: &GraphEdgeTable,
-    reference: &InstalledGraphNodeTableReference,
+    reference: &GraphNodeTableReference,
 ) -> Result<Vec<r::GraphExpandJoinKey>> {
     let node = reference.node_table().element();
     reference
@@ -577,7 +572,7 @@ struct JoinSide {
     renamed: bool,
 }
 
-fn read_by_name(element: &InstalledGraphElementTable, column: usize) -> Result<JoinSide> {
+fn read_by_name(element: &GraphElementTable, column: usize) -> Result<JoinSide> {
     let input = element
         .input_table()
         .columns()

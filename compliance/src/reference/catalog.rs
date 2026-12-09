@@ -4,13 +4,13 @@ use bigquerysql::types::MeasureType;
 use bigquerysql::{
     Catalog, Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
-        CatalogFunctionOptions, GraphEdgeTable, GraphNodeTable, InstalledGraphElementLabel,
-        InstalledGraphElementTable, InstalledGraphNodeTableReference,
-        InstalledGraphPropertyDeclaration, InstalledGraphPropertyDefinition, SimpleConnection,
-        SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table, TableKind,
-        TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-        TableValuedFunctionSignature, UserDefinedArgumentInfo, UserDefinedArgumentType,
-        UserDefinedFunction, UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
+        CatalogFunctionOptions, GraphEdgeTable, GraphElementLabel, GraphElementTable,
+        GraphNodeTable, GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition,
+        SimpleConnection, SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table,
+        TableKind, TableValuedFunctionArgument, TableValuedFunctionOutput,
+        TableValuedFunctionResult, TableValuedFunctionSignature, UserDefinedArgumentInfo,
+        UserDefinedArgumentType, UserDefinedFunction, UserDefinedFunctionSignature, WindowOrdering,
+        WindowSupport,
     },
     resolved::{ArgumentCardinality, FunctionKind},
     types::{Collation, StructField},
@@ -2284,15 +2284,12 @@ fn concrete_aggregate_functions() -> Vec<SampleFunction> {
     ]
 }
 
-fn declaration(name: &str, ty: Type) -> Arc<InstalledGraphPropertyDeclaration> {
-    Arc::new(InstalledGraphPropertyDeclaration::new(name, ty))
+fn declaration(name: &str, ty: Type) -> Arc<GraphPropertyDeclaration> {
+    Arc::new(GraphPropertyDeclaration::new(name, ty))
 }
 
-fn label(
-    name: &str,
-    properties: &[&Arc<InstalledGraphPropertyDeclaration>],
-) -> Arc<InstalledGraphElementLabel> {
-    Arc::new(InstalledGraphElementLabel::new(
+fn label(name: &str, properties: &[&Arc<GraphPropertyDeclaration>]) -> Arc<GraphElementLabel> {
+    Arc::new(GraphElementLabel::new(
         name,
         properties.iter().map(|p| Arc::clone(p)).collect(),
     ))
@@ -2301,9 +2298,9 @@ fn label(
 fn element(
     input: &Arc<dyn Table>,
     key_columns: Vec<usize>,
-    labels: &[&Arc<InstalledGraphElementLabel>],
-    definitions: &[(&Arc<InstalledGraphPropertyDeclaration>, usize)],
-) -> InstalledGraphElementTable {
+    labels: &[&Arc<GraphElementLabel>],
+    definitions: &[(&Arc<GraphPropertyDeclaration>, usize)],
+) -> GraphElementTable {
     graph_element("aml", input.name(), input, key_columns, labels, definitions)
 }
 
@@ -2312,10 +2309,10 @@ fn graph_element(
     name: &str,
     input: &Arc<dyn Table>,
     key_columns: Vec<usize>,
-    labels: &[&Arc<InstalledGraphElementLabel>],
-    definitions: &[(&Arc<InstalledGraphPropertyDeclaration>, usize)],
-) -> InstalledGraphElementTable {
-    InstalledGraphElementTable::new(
+    labels: &[&Arc<GraphElementLabel>],
+    definitions: &[(&Arc<GraphPropertyDeclaration>, usize)],
+) -> GraphElementTable {
+    GraphElementTable::new(
         name,
         [graph],
         Arc::clone(input),
@@ -2324,10 +2321,7 @@ fn graph_element(
         definitions
             .iter()
             .map(|(declaration, column)| {
-                InstalledGraphPropertyDefinition::from_input_column(
-                    Arc::clone(declaration),
-                    *column,
-                )
+                GraphPropertyDefinition::from_input_column(Arc::clone(declaration), *column)
             })
             .collect(),
     )
@@ -2401,8 +2395,8 @@ fn aml_multi_property_graph(catalog: &SimpleCatalog) -> SimplePropertyGraph {
             &[&relation_label],
             &[(&value, 4)],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&node), vec![0, 2], vec![0, 1]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&node), vec![1, 2], vec![0, 1]),
+        GraphNodeTableReference::new(Arc::clone(&node), vec![0, 2], vec![0, 1]),
+        GraphNodeTableReference::new(Arc::clone(&node), vec![1, 2], vec![0, 1]),
     ));
     SimplePropertyGraph::with_schema(
         ["aml_multi"],
@@ -2439,8 +2433,8 @@ fn aml_composite_key_property_graph(catalog: &SimpleCatalog) -> SimplePropertyGr
             &[&relation_label],
             &[(&value, 3)],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&node), vec![2, 0], vec![1, 0]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&node), vec![1, 2], vec![0, 1]),
+        GraphNodeTableReference::new(Arc::clone(&node), vec![2, 0], vec![1, 0]),
+        GraphNodeTableReference::new(Arc::clone(&node), vec![1, 2], vec![0, 1]),
     ));
     let by_value = Arc::new(GraphEdgeTable::new(
         graph_element(
@@ -2451,8 +2445,8 @@ fn aml_composite_key_property_graph(catalog: &SimpleCatalog) -> SimplePropertyGr
             &[&value_label],
             &[],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&node), vec![2, 0], vec![1, 0]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&node), vec![1, 2, 3], vec![0, 1, 2]),
+        GraphNodeTableReference::new(Arc::clone(&node), vec![2, 0], vec![1, 0]),
+        GraphNodeTableReference::new(Arc::clone(&node), vec![1, 2, 3], vec![0, 1, 2]),
     ));
     SimplePropertyGraph::with_schema(
         ["aml_composite_key"],
@@ -2526,8 +2520,8 @@ fn aml_property_graph(catalog: &SimpleCatalog) -> SimplePropertyGraph {
             &[&own_label],
             &[(&person_id, 0), (&account_id, 1)],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&person), vec![0], vec![0]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&account), vec![1], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&person), vec![0], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&account), vec![1], vec![0]),
     ));
     let transfer = Arc::new(GraphEdgeTable::new(
         element(
@@ -2536,8 +2530,8 @@ fn aml_property_graph(catalog: &SimpleCatalog) -> SimplePropertyGraph {
             &[&transfer_label],
             &[(&account_id, 1), (&target_account_id, 2), (&amount, 4)],
         ),
-        InstalledGraphNodeTableReference::new(Arc::clone(&account), vec![1], vec![0]),
-        InstalledGraphNodeTableReference::new(Arc::clone(&account), vec![2], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&account), vec![1], vec![0]),
+        GraphNodeTableReference::new(Arc::clone(&account), vec![2], vec![0]),
     ));
 
     SimplePropertyGraph::with_schema(
@@ -2940,7 +2934,7 @@ const GRAPH_DERIVED_PROPERTY_DEFINITIONS: &str = "the DML schema \
      one is a `GRAPH aml_dml` terminal INSERT, a statement `crate::feature` keeps off for \
      BigQuery (SQL_GRAPH_TERMINAL_INSERT). Two of its properties have no representation here: \
      `derived_prop` is defined by the literal `'!'` and `derived_func_prop` by an analyzed \
-     `CONCAT(val, '!')`, where `InstalledGraphPropertyDefinition::from_input_column` is the only \
+     `CONCAT(val, '!')`, where `GraphPropertyDefinition::from_input_column` is the only \
      constructor there is, so a property that is an expression cannot be said at all; and \
      `measure_prop` is a `GraphPropertyDeclaration::Kind::kMeasure`, which \
      `GraphPropertyKind::Measure` can spell but `crate::feature` carries no MEASURE row to give a \
@@ -3997,7 +3991,7 @@ fn aml_graph() -> Arc<dyn PropertyGraph> {
 }
 
 #[cfg(test)]
-fn aml_element(graph: &dyn PropertyGraph, name: &str) -> InstalledGraphElementTable {
+fn aml_element(graph: &dyn PropertyGraph, name: &str) -> GraphElementTable {
     graph
         .find_node_table(name)
         .map(|node| node.element().clone())
@@ -4006,7 +4000,7 @@ fn aml_element(graph: &dyn PropertyGraph, name: &str) -> InstalledGraphElementTa
 }
 
 #[cfg(test)]
-fn column_names(table: &InstalledGraphElementTable, offsets: &[usize]) -> Vec<String> {
+fn column_names(table: &GraphElementTable, offsets: &[usize]) -> Vec<String> {
     offsets
         .iter()
         .map(|at| table.input_table().columns()[*at].name().to_string())

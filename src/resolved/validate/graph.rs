@@ -1,6 +1,6 @@
 use super::{IdSet, Named, Validator, ViolationKind};
 use crate::ascii::{CaseInsensitiveName, same_names};
-use crate::catalog::InstalledGraphElementTable;
+use crate::catalog::GraphElementTable;
 use crate::resolved::{
     GraphCallScan, GraphLabel, GraphLabelExpr, GraphLabelLogicalOp, GraphPathScan, GraphRefScan,
     ResolvedColumn, Scan,
@@ -284,7 +284,7 @@ impl Validator<'_> {
         node: &'static str,
         column_list: &[ResolvedColumn],
         label_expr: &GraphLabelExpr,
-        target_element_table_list: impl Iterator<Item = &'a InstalledGraphElementTable> + Clone,
+        target_element_table_list: impl Iterator<Item = &'a GraphElementTable> + Clone,
         expected_kind: GraphElementKind,
     ) {
         if column_list.len() != 1 {
@@ -324,7 +324,7 @@ impl Validator<'_> {
                 element.element_table_names(),
                 target_element_table_list
                     .clone()
-                    .map(InstalledGraphElementTable::name),
+                    .map(GraphElementTable::name),
             ) {
                 self.report(
                     ViolationKind::BadGraphReference,
@@ -548,9 +548,7 @@ fn same_element_table_names<'a>(
 #[cfg(test)]
 mod tests {
     use super::same_element_table_names;
-    use crate::catalog::{
-        Column, InstalledGraphElementTable, InstalledGraphPropertyDeclaration, SimpleTable,
-    };
+    use crate::catalog::{Column, GraphElementTable, GraphPropertyDeclaration, SimpleTable};
     use crate::resolved::validate::test_support::*;
     use crate::resolved::validate::{ViolationKind, validate};
     use crate::resolved::visit::NodeMut;
@@ -599,16 +597,14 @@ mod tests {
                 format!("{name}_input"),
                 vec![Column::new("id", Type::Int64)],
             ));
-            Arc::new(crate::catalog::GraphNodeTable::new(
-                InstalledGraphElementTable::new(
-                    name,
-                    ["catalog", "graph"],
-                    input,
-                    vec![0],
-                    Vec::new(),
-                    Vec::new(),
-                ),
-            ))
+            Arc::new(crate::catalog::GraphNodeTable::new(GraphElementTable::new(
+                name,
+                ["catalog", "graph"],
+                input,
+                vec![0],
+                Vec::new(),
+                Vec::new(),
+            )))
         };
         let alpha = table("aLPHA");
         let beta = table("BETA");
@@ -705,7 +701,7 @@ mod tests {
 
     #[test]
     fn graph_property_access_keeps_catalog_declaration_and_result_type_in_step() {
-        let declaration = Arc::new(InstalledGraphPropertyDeclaration::new("id", Type::Int64));
+        let declaration = Arc::new(GraphPropertyDeclaration::new("id", Type::Int64));
         let element_type = Type::GraphElement(Arc::new(crate::types::GraphElementType::new(
             ["catalog", "graph"],
             GraphElementKind::Node,

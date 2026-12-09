@@ -2,7 +2,7 @@ use crate::ascii::EqIgnoreCase as _;
 use std::sync::Arc;
 
 use crate::ast;
-use crate::catalog::{InstalledGraphElementLabel, PropertyGraph};
+use crate::catalog::{GraphElementLabel, PropertyGraph};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
@@ -357,10 +357,10 @@ fn resolve_label_expr_inner(
 
 fn label_applies_to_kind(
     graph: &dyn PropertyGraph,
-    label: &Arc<InstalledGraphElementLabel>,
+    label: &Arc<GraphElementLabel>,
     kind: GraphElementKind,
 ) -> bool {
-    let carried = |labels: &[Arc<InstalledGraphElementLabel>]| {
+    let carried = |labels: &[Arc<GraphElementLabel>]| {
         labels.iter().any(|candidate| Arc::ptr_eq(candidate, label))
     };
     match kind {
@@ -375,10 +375,7 @@ fn label_applies_to_kind(
     }
 }
 
-fn label_expr_matches(
-    expr: &r::GraphLabelExpr,
-    labels: &[Arc<InstalledGraphElementLabel>],
-) -> bool {
+fn label_expr_matches(expr: &r::GraphLabelExpr, labels: &[Arc<GraphElementLabel>]) -> bool {
     match expr {
         r::GraphLabelExpr::Label(label) => label.label.as_ref().is_some_and(|wanted| {
             labels
@@ -406,7 +403,7 @@ fn label_expr_matches(
 fn element_type<'a>(
     graph: &dyn PropertyGraph,
     kind: GraphElementKind,
-    element_tables: impl IntoIterator<Item = &'a crate::catalog::InstalledGraphElementTable>,
+    element_tables: impl IntoIterator<Item = &'a crate::catalog::GraphElementTable>,
 ) -> Type {
     let mut properties: Vec<GraphPropertyType> = Vec::new();
     let mut element_table_names = Vec::new();
