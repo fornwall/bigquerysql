@@ -478,5 +478,5 @@ fn path_order(a: &ast::PathExpression, b: &ast::PathExpression) -> std::cmp::Ord
 }
 
 fn dotted_components(path: &ast::PathExpression) -> impl Iterator<Item = &str> {
-    crate::catalog::dotted_pieces(name_parts(path))
+    crate::product::temporary_table::dotted_pieces(name_parts(path))
 }

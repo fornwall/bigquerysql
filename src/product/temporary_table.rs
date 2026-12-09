@@ -54,7 +54,7 @@ impl StoredBody {
 
 /// The pieces between the dots of a path's written identifiers, empty ones
 /// included.
-pub fn dotted_pieces<'a>(
+pub(crate) fn dotted_pieces<'a>(
     names: impl IntoIterator<Item = &'a str>,
 ) -> impl Iterator<Item = &'a str> {
     names.into_iter().flat_map(|name| name.split('.'))

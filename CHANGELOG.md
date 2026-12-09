@@ -128,6 +128,9 @@ experimental: any release may change its API.
   `with_stored_bodies` and `with_temporary_table_holder` take, move to the
   crate root from `service` and `service::session`: use
   `bigquerysql::StoredBodies` and `bigquerysql::TemporaryTableHolder`.
+- `catalog::dotted_pieces` is removed. It split each name at its dots, which
+  `names.flat_map(|name| name.split('.'))` does;
+  `catalog::written_path_segments` remains.
 
 ## 0.2.0 - 2026-12-09
 
