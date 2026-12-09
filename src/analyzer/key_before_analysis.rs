@@ -75,7 +75,7 @@ fn request_option_rejection(
                 span: parameter_span,
             }) = node.as_expr()
             {
-                if Some(*parameter_span) == error.span {
+                if Some(*parameter_span) == error.span() {
                     missing = Some(position);
                 }
                 if *position as usize <= declared.len() {
@@ -84,13 +84,13 @@ fn request_option_rejection(
             }
         }
         if let Some(position) = missing {
-            error.message =
+            *error.message_mut() =
                 format!("Query parameter number {position} is not defined ({provided} provided)");
         }
     }
     let failed_to_set_the_option = format!("; {}", failed_to_set(&entry.name.name));
-    if error.analysis_kind().is_some() && !error.message.contains(&failed_to_set_the_option) {
-        error.message.push_str(&failed_to_set_the_option);
+    if error.analysis_kind().is_some() && !error.message().contains(&failed_to_set_the_option) {
+        error.message_mut().push_str(&failed_to_set_the_option);
     }
     error
 }
@@ -131,7 +131,7 @@ pub(crate) fn read_location_before_analysis(
         .resolve_evaluated_option(entry, site)
         .map_err(|error| match error.analysis_kind() {
             Some(AnalysisKind::NameNotFound) => {
-                Error::name_not_found(error.span, failed_to_set_location(&error.message))
+                Error::name_not_found(error.span(), failed_to_set_location(error.message()))
             }
             _ => error,
         })

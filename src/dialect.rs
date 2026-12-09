@@ -32,7 +32,7 @@ impl ErrorExt for crate::Error {
         let mut rendered = String::from("ERROR: ");
         // Writing to a String cannot fail.
         let _ = self.write_sentence(&mut rendered);
-        if let Some(position) = self.position {
+        if let Some(position) = self.position() {
             let _ = write!(rendered, " [at {position}]");
         }
         rendered

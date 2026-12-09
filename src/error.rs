@@ -351,13 +351,32 @@ pub enum ErrorKind {
 /// assert_eq!(error.position(), Some(Position { line: 1, column: 11 }));
 /// assert_eq!(error.to_string(), "Syntax error: Unexpected end of statement at [1:11]");
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error {
-    pub(crate) kind: ErrorKind,
-    pub(crate) message: String,
-    pub(crate) span: Option<Span>,
-    pub(crate) position: Option<Position>,
+#[derive(Clone, PartialEq, Eq)]
+pub struct Error(Box<Fields>);
+
+// An error's contents. `Error` boxes them because every fallible call in the crate returns
+// `Result<T, Error>`: held inline, they made each such result, and each `?` that moves one,
+// 72 bytes wide.
+#[derive(Clone, PartialEq, Eq)]
+struct Fields {
+    kind: ErrorKind,
+    message: String,
+    span: Option<Span>,
+    position: Option<Position>,
     details: Option<Box<Details>>,
+}
+
+// Lists the fields as `Error`'s own rather than as a wrapped `Fields`.
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Error")
+            .field("kind", &self.0.kind)
+            .field("message", &self.0.message)
+            .field("span", &self.0.span)
+            .field("position", &self.0.position)
+            .field("details", &self.0.details)
+            .finish()
+    }
 }
 
 /// What an analysis error knows beyond its message, kept out of line because few errors have it.
@@ -374,7 +393,7 @@ struct Details {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.write_sentence(f)?;
-        if let Some(position) = self.position {
+        if let Some(position) = self.0.position {
             write!(f, " at [{position}]")?;
         }
         f.write_str(crate::product::syntax_error_hint(self))
@@ -407,40 +426,54 @@ impl Error {
     /// What kind of problem the error reports.
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
-        self.kind
+        self.0.kind
     }
 
     /// The error's message as BigQuery words it, without the position. For an
     /// [`ErrorKind::Unsupported`] error, a description of the unsupported construct.
     #[must_use]
     pub fn message(&self) -> &str {
-        &self.message
+        &self.0.message
+    }
+
+    /// The message, for a rule that adds context to an error it passes on.
+    pub(crate) fn message_mut(&mut self) -> &mut String {
+        &mut self.0.message
+    }
+
+    /// The error with its analysis kind replaced by `kind`; other kinds of error are unchanged.
+    #[must_use]
+    pub(crate) fn reclassified_as(mut self, kind: AnalysisKind) -> Error {
+        if let ErrorKind::Analysis(current) = &mut self.0.kind {
+            *current = kind;
+        }
+        self
     }
 
     /// The byte range of the SQL the error is about, when it has one.
     #[must_use]
     pub fn span(&self) -> Option<Span> {
-        self.span
+        self.0.span
     }
 
     /// The line and column BigQuery reports for the error, when it has one.
     #[must_use]
     pub fn position(&self) -> Option<Position> {
-        self.position
+        self.0.position
     }
 
     /// The path, as written in the SQL, of the catalog object an analysis error is about, such as
     /// the table an [`AnalysisKind::TableNotFound`] error could not find.
     #[must_use]
     pub fn object_path(&self) -> Option<&[Box<str>]> {
-        self.details.as_ref()?.object_path.as_deref()
+        self.0.details.as_ref()?.object_path.as_deref()
     }
 
     /// The failure a [`Catalog`](crate::Catalog) lookup returned, for an
     /// [`AnalysisKind::CatalogFailure`] error.
     #[must_use]
     pub fn catalog_cause(&self) -> Option<&crate::catalog::CatalogFailure> {
-        self.details.as_ref()?.catalog_failure.as_ref()
+        self.0.details.as_ref()?.catalog_failure.as_ref()
     }
 
     /// The error as [`Display`](fmt::Display) renders it, followed by the line of `sql` the
@@ -458,7 +491,7 @@ impl Error {
     #[must_use]
     pub fn caret_string(&self, sql: &str) -> String {
         let rendered = self.to_string();
-        match (self.position, self.span) {
+        match (self.0.position, self.0.span) {
             (Some(position), Some(span)) => with_caret_line(rendered, position.column, span, sql),
             _ => rendered,
         }
@@ -476,21 +509,21 @@ impl Error {
     #[inline(never)]
     #[must_use]
     pub fn unsupported(feature: impl Into<String>) -> Error {
-        Error {
+        Error(Box::new(Fields {
             kind: ErrorKind::Unsupported,
             message: feature.into(),
             span: None,
             position: None,
             details: None,
-        }
+        }))
     }
 
     /// The error with its location replaced, for example to remove a location that does not
     /// apply, or to place an error found in a fragment of a larger text into that text.
     #[must_use]
     pub fn with_location(mut self, span: Option<Span>, position: Option<Position>) -> Error {
-        self.span = span;
-        self.position = position;
+        self.0.span = span;
+        self.0.position = position;
         self
     }
 
@@ -506,26 +539,26 @@ impl Error {
     }
 
     fn details_mut(&mut self) -> &mut Details {
-        self.details.get_or_insert_default()
+        self.0.details.get_or_insert_default()
     }
 
     pub(crate) fn write_sentence(&self, out: &mut impl fmt::Write) -> fmt::Result {
-        if self.kind == ErrorKind::Unsupported {
+        if self.0.kind == ErrorKind::Unsupported {
             out.write_str("unsupported: ")?;
         }
-        out.write_str(&self.message)
+        out.write_str(&self.0.message)
     }
 
     /// The analysis category, for an analysis error.
     pub(crate) fn analysis_kind(&self) -> Option<AnalysisKind> {
-        match self.kind {
+        match self.0.kind {
             ErrorKind::Analysis(kind) => Some(kind),
             _ => None,
         }
     }
 
     pub(crate) fn is_unsupported(&self) -> bool {
-        self.kind == ErrorKind::Unsupported
+        self.0.kind == ErrorKind::Unsupported
     }
 
     #[cold]
@@ -551,8 +584,8 @@ impl Error {
     #[must_use]
     pub(crate) fn failing_to_parse_function(mut self) -> Self {
         if self.names_a_stored_body("failed to parse CREATE [TEMP] FUNCTION statement") {
-            self.span = None;
-            self.position = None;
+            self.0.span = None;
+            self.0.position = None;
         }
         self
     }
@@ -570,7 +603,7 @@ impl Error {
     /// Whether a script step reading the stored body this error names reports it without a
     /// position: a table function's always, and a view's past the first line of its body.
     pub(crate) fn unpositioned_in_script(&self) -> bool {
-        let (Some(position), Some(details)) = (self.position, &self.details) else {
+        let (Some(position), Some(details)) = (self.0.position, &self.0.details) else {
             return false;
         };
         details.names_its_stored_body && (details.names_a_table_function || position.line > 1)
@@ -581,7 +614,7 @@ impl Error {
     #[must_use]
     pub(crate) fn positioned_in_script_statement_at(mut self, start: Position) -> Self {
         if self.names_its_stored_body()
-            && let Some(position) = &mut self.position
+            && let Some(position) = &mut self.0.position
         {
             if position.line == 1 {
                 position.column += start.column - 1;
@@ -594,12 +627,12 @@ impl Error {
     /// This error of a body a script step reads, at `at` when it has no position of its own.
     #[must_use]
     pub(crate) fn in_a_script_step_at(mut self, at: Span) -> Self {
-        if let ErrorKind::Analysis(kind) = &mut self.kind
+        if let ErrorKind::Analysis(kind) = &mut self.0.kind
             && *kind != AnalysisKind::CatalogFailure
         {
             *kind = AnalysisKind::ScriptStepRestriction;
-            if self.position.is_none() && self.span.is_none() {
-                self.span = Some(at);
+            if self.0.position.is_none() && self.0.span.is_none() {
+                self.0.span = Some(at);
             }
         }
         self
@@ -618,18 +651,19 @@ impl Error {
 
     /// Whether this error's message already names the stored body it arose in.
     pub(crate) fn names_its_stored_body(&self) -> bool {
-        self.details
+        self.0
+            .details
             .as_ref()
             .is_some_and(|details| details.names_its_stored_body)
     }
 
     fn names_a_stored_body(&mut self, clause: &str) -> bool {
-        if !matches!(self.kind, ErrorKind::Analysis(_)) || self.names_its_stored_body() {
+        if !matches!(self.0.kind, ErrorKind::Analysis(_)) || self.names_its_stored_body() {
             return false;
         }
         self.details_mut().names_its_stored_body = true;
-        self.message.push_str("; ");
-        self.message.push_str(clause);
+        self.0.message.push_str("; ");
+        self.0.message.push_str(clause);
         true
     }
 
@@ -642,25 +676,25 @@ impl Error {
     #[cold]
     #[inline(never)]
     pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error {
+        Error(Box::new(Fields {
             kind: ErrorKind::Parse,
             message: message.into(),
             span: Some(span),
             position: Some(Position::in_source(src, span.start)),
             details: None,
-        }
+        }))
     }
 
     #[cold]
     #[inline(never)]
     pub(crate) fn lex(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error {
+        Error(Box::new(Fields {
             kind: ErrorKind::Lex,
             message: format!("Syntax error: {}", message.into()),
             span: Some(span),
             position: Some(Position::in_source(src, span.start)),
             details: None,
-        }
+        }))
     }
 
     #[cold]
@@ -670,13 +704,13 @@ impl Error {
         span: Option<Span>,
         message: impl Into<String>,
     ) -> Error {
-        Error {
+        Error(Box::new(Fields {
             kind: ErrorKind::Analysis(kind),
             message: message.into(),
             span,
             position: None,
             details: None,
-        }
+        }))
     }
 
     #[must_use]
@@ -690,8 +724,10 @@ impl Error {
     }
 
     pub(crate) fn with_source(mut self, src: &str) -> Error {
-        if let (ErrorKind::Analysis(_), Some(span), None) = (self.kind, self.span, self.position) {
-            self.position = Some(Position::in_source(src, span.start));
+        if let (ErrorKind::Analysis(_), Some(span), None) =
+            (self.0.kind, self.0.span, self.0.position)
+        {
+            self.0.position = Some(Position::in_source(src, span.start));
         }
         self
     }

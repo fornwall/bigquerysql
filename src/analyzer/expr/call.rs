@@ -1170,8 +1170,8 @@ fn wrapper_is_not_function(name: &str, span: crate::Span) -> Option<Error> {
 
 fn with_suggestion(mut failure: Error, suggestion: &str) -> Error {
     if failure.analysis_kind().is_some() {
-        failure.message.push_str("; ");
-        failure.message.push_str(suggestion);
+        failure.message_mut().push_str("; ");
+        failure.message_mut().push_str(suggestion);
     }
     failure
 }

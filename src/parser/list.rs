@@ -88,10 +88,10 @@ impl Parser<'_> {
     }
 
     fn is_bare_unexpected_at_cursor(&self, err: &Error) -> bool {
-        err.kind == ErrorKind::Parse
-            && err.span == Some(self.cursor_error_span())
+        err.kind() == ErrorKind::Parse
+            && err.span() == Some(self.cursor_error_span())
             && err
-                .message
+                .message()
                 .strip_prefix("Syntax error: Unexpected ")
                 .is_some_and(|description| description.as_bytes() == self.desc_bytes().as_ref())
     }

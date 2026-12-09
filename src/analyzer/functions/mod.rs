@@ -603,14 +603,14 @@ mod tests {
 
     fn error_message(name: &str, args: Vec<r::Expr>) -> String {
         match resolve(name, args) {
-            Err(error) if error.analysis_kind().is_some() => error.message,
+            Err(error) if error.analysis_kind().is_some() => error.message().to_owned(),
             other => panic!("expected an analysis error, got {other:?}"),
         }
     }
 
     fn unsupported_message(name: &str, args: Vec<r::Expr>) -> String {
         match resolve(name, args) {
-            Err(error) if error.is_unsupported() => error.message,
+            Err(error) if error.is_unsupported() => error.message().to_owned(),
             other => panic!("expected an unsupported error, got {other:?}"),
         }
     }
@@ -620,7 +620,7 @@ mod tests {
             error.analysis_kind().is_some(),
             "expected an analysis error, got {error:?}"
         );
-        error.message
+        error.message().to_owned()
     }
 
     #[test]
@@ -697,8 +697,8 @@ mod tests {
                 panic!("NTILE's constrained argument must be rejected")
             };
             assert!(error.analysis_kind().is_some(), "{error:?}");
-            assert_eq!(error.span, Some(at));
-            assert_eq!(error.message, message);
+            assert_eq!(error.span(), Some(at));
+            assert_eq!(error.message(), message);
         }
     }
 
@@ -713,9 +713,9 @@ mod tests {
         )
         .expect_err("two different specified collations conflict");
         assert!(error.analysis_kind().is_some(), "{error:?}");
-        assert_eq!(error.span, Some(Span::new(0, 1)));
+        assert_eq!(error.span(), Some(Span::new(0, 1)));
         assert_eq!(
-            error.message,
+            error.message(),
             "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 \
              (\"binary\") in function CONCAT is not compatible with other arguments"
         );

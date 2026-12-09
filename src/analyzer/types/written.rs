@@ -71,11 +71,12 @@ impl TypeUse<'_> {
         }
     }
 
-    fn at_variable(&self, mut error: Error) -> Error {
+    fn at_variable(&self, error: Error) -> Error {
         if let TypeUse::Variable(variable) = self
             && error.analysis_kind().is_some()
         {
-            error.span = Some(*variable);
+            let position = error.position();
+            return error.with_location(Some(*variable), position);
         }
         error
     }
@@ -337,10 +338,11 @@ fn struct_field_hint(error: Error, field: &ast::StructField, src: &str) -> Error
     };
     Error::analysis_of(
         kind,
-        error.span,
+        error.span(),
         format!(
             "{}; Did you mean to define the STRUCT field as `{written} {}` instead? ",
-            error.message, name.name
+            error.message(),
+            name.name
         ),
     )
 }

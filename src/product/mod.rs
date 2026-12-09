@@ -75,7 +75,9 @@ pub(crate) fn unimplemented_function(
 }
 
 pub(crate) fn syntax_error_hint(error: &crate::error::Error) -> &'static str {
-    if error.kind == crate::ErrorKind::Parse && error.message == "Syntax error: Unexpected \"[\"" {
+    if error.kind() == crate::ErrorKind::Parse
+        && error.message() == "Syntax error: Unexpected \"[\""
+    {
         ". If this is a table identifier, escape the name with `, e.g. `table.name` rather than [table.name]."
     } else {
         ""

@@ -73,7 +73,7 @@ impl Analyzer<'_> {
             })
             .map_err(|mut error| {
                 if error.analysis_kind().is_some() {
-                    let _ = write!(error.message, "; {}", failed_to_set(STRICT_MODE));
+                    let _ = write!(error.message_mut(), "; {}", failed_to_set(STRICT_MODE));
                 }
                 error
             })?;
@@ -233,11 +233,8 @@ const ENGINE: &str = "engine";
 
 const PROCEDURE_OPTIONS: &str = "procedure OPTIONS";
 
-fn as_script_step_restriction(mut error: Error) -> Error {
-    if error.analysis_kind().is_some() {
-        error.kind = crate::ErrorKind::Analysis(AnalysisKind::ScriptStepRestriction);
-    }
-    error
+fn as_script_step_restriction(error: Error) -> Error {
+    error.reclassified_as(AnalysisKind::ScriptStepRestriction)
 }
 
 /// BigQuery's rejection to set option `written` to `value`, which is a constant. A SQL

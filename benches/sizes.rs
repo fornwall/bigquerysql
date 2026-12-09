@@ -3,10 +3,10 @@ use std::mem::{align_of, size_of};
 use bigquerysql::{Error, ast, resolved};
 
 const _: () = assert!(
-    size_of::<Error>() <= 80,
-    "every fallible call in the crate returns Result<T, Error>, so a byte added to the widest \
-     variant is paid by all of them. Optional analysis metadata is boxed together so object \
-     paths and retained caller failures do not widen every fallible frontend operation"
+    size_of::<Error>() <= 8,
+    "every fallible call in the crate returns Result<T, Error>, so a byte added to Error is paid \
+     by all of them. Errors are rare, so the error keeps its contents behind one box: held \
+     inline, its 72 bytes widened every result and every `?` that moved one"
 );
 const _: () = assert!(size_of::<ast::Expr>() <= 112);
 const _: () = assert!(size_of::<ast::Identifier>() <= 40);
