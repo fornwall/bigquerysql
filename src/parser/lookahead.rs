@@ -122,8 +122,18 @@ impl Parser<'_> {
 
     pub(super) fn peek_query_head(&self, offset: usize) -> bool {
         self.peek_keyword(offset, kw!("select"))
-            || self.peek_keyword(offset, kw!("with"))
+            || (self.peek_keyword(offset, kw!("with")) && !self.peek_with_expression(offset))
             || self.peek_keyword(offset, kw!("from"))
+    }
+
+    /// Whether `WITH ( name AS` at `offset` opens a WITH expression. GoogleSQL's lookahead
+    /// reads that WITH as the expression's own keyword everywhere, so it never opens a query,
+    /// not even directly inside a parenthesis.
+    pub(super) fn peek_with_expression(&self, offset: usize) -> bool {
+        self.peek_keyword(offset, kw!("with"))
+            && self.peek_token(offset + 1, &TokenKind::LParen)
+            && self.peek_identifier(offset + 2)
+            && self.peek_keyword(offset + 3, kw!("as"))
     }
 
     pub(super) fn at_table_clause_open(&self, offset: usize) -> bool {

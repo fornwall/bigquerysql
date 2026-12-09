@@ -90,7 +90,7 @@ impl Parser<'_> {
     }
 
     fn parse_query_at<Q: ParsedQuery>(&mut self) -> Result<Q> {
-        let with_clause = if self.at_keyword(kw!("with")) {
+        let with_clause = if self.at_with_outside_expression() {
             let clause = self.parse_with_clause_before_query()?;
             if let Some(parens) = self.plain_table_after_depth_modifier() {
                 return Err(self.unexpected_table_after_parens(parens));

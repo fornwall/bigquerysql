@@ -5994,6 +5994,45 @@ QueryStatement [0-32] [SELECT WITH...AS 2, a+b)]
               PathExpression [30-31] [b]
                 Identifier(b) [30-31] [b]
 
+== parse::expr_primary::a_parenthesized_with_expression_is_an_expression_and_not_a_query :: SELECT 1 + (WITH(x AS 1, x + 1))
+QueryStatement [0-32] [SELECT 1 +...1, x + 1))]
+  Query [0-32] [SELECT 1 +...1, x + 1))]
+    Select [0-32] [SELECT 1 +...1, x + 1))]
+      SelectList [7-32] [1 + (WITH(x AS 1, x + 1))]
+        SelectColumn [7-32] [1 + (WITH(x AS 1, x + 1))]
+          BinaryExpression(+) [7-32] [1 + (WITH(x AS 1, x + 1))]
+            IntLiteral(1) [7-8] [1]
+            WithExpression [12-31] [WITH(x AS 1, x + 1)]
+              SelectList [17-23] [x AS 1]
+                SelectColumn [17-23] [x AS 1]
+                  IntLiteral(1) [22-23] [1]
+                  Alias [17-21] [x AS]
+                    Identifier(x) [17-18] [x]
+              BinaryExpression(+) [25-30] [x + 1]
+                PathExpression [25-26] [x]
+                  Identifier(x) [25-26] [x]
+                IntLiteral(1) [29-30] [1]
+
+== parse::expr_primary::a_parenthesized_with_expression_is_an_expression_and_not_a_query :: SELECT 1 IN (WITH(a AS 1, a), 2)
+QueryStatement [0-32] [SELECT 1 IN...1, a), 2)]
+  Query [0-32] [SELECT 1 IN...1, a), 2)]
+    Select [0-32] [SELECT 1 IN...1, a), 2)]
+      SelectList [7-32] [1 IN (WITH(a AS 1, a), 2)]
+        SelectColumn [7-32] [1 IN (WITH(a AS 1, a), 2)]
+          InExpression(IN) [7-32] [1 IN (WITH(a AS 1, a), 2)]
+            IntLiteral(1) [7-8] [1]
+            Location [9-11] [IN]
+            InList [13-31] [WITH(a AS 1, a), 2]
+              WithExpression [13-28] [WITH(a AS 1, a)]
+                SelectList [18-24] [a AS 1]
+                  SelectColumn [18-24] [a AS 1]
+                    IntLiteral(1) [23-24] [1]
+                    Alias [18-22] [a AS]
+                      Identifier(a) [18-19] [a]
+                PathExpression [26-27] [a]
+                  Identifier(a) [26-27] [a]
+              IntLiteral(2) [30-31] [2]
+
 == parse::from::unqualified_join_dumps_without_a_join_type :: select x from a JOIN b ON a.x = b.y
 QueryStatement [0-35] [select x from...a.x = b.y]
   Query [0-35] [select x from...a.x = b.y]
@@ -14392,6 +14431,15 @@ ERROR: Syntax error: Expected ")" or "," but got "." [at 1:55]
 
 == parse::expr_primary::a_primary_suffix_after_a_column_list_spec_arm_applies_to_the_unpack :: SELECT 1 FROM Foo(COLUMNS(['a']).b)
 ERROR: Syntax error: Expected ")" but got "." [at 1:33]
+
+== parse::expr_primary::a_with_expression_cannot_open_a_query :: SELECT ARRAY(WITH(x AS 1, x))
+ERROR: Syntax error: Unexpected keyword WITH [at 1:14]
+
+== parse::expr_primary::a_with_expression_cannot_open_a_query :: SELECT EXISTS((WITH(x AS 1, x)))
+ERROR: Syntax error: Unexpected keyword WITH [at 1:16]
+
+== parse::expr_primary::a_with_expression_cannot_open_a_query :: WITH(x AS 1, x)
+ERROR: Syntax error: Unexpected keyword WITH [at 1:1]
 
 == parse::expr_primary::a_with_expression_names_one_token_at_each_of_its_three_positions :: SELECT WITH (a AS 1) FROM t
 ERROR: Syntax error: Expected "," but got ")" [at 1:20]
@@ -24365,6 +24413,14 @@ QueryStmt
 
 == analyze::with_expression::a_later_variable_reads_an_earlier_one_and_a_forward_reference_is_not_a_name :: SELECT WITH(a AS b + 1, b AS 1, a)
 ERROR: Unrecognized name: b [at 1:18]
+
+== analyze::with_expression::a_parenthesized_with_expression_takes_a_field_access :: SELECT (WITH(x AS STRUCT(1 AS a), x)).a
+QueryStmt
+  output_columns:
+    a := $query.a#2 [INT64]
+  ProjectScan [$query.a#2]
+    a#2 := GetStructField(WithExpr(x#1 := Literal(Struct([Int64(1)])) [STRUCT<a INT64>], ColumnRef($with_expr.x#1) [STRUCT<a INT64>]) [STRUCT<a INT64>], 0) [INT64]
+    SingleRowScan
 
 == analyze::with_expression::an_aggregate_is_lifted_to_the_scan_and_the_variable_it_computes_needs_no_grouping :: SELECT WITH(len AS LENGTH(KeyValue.Value), sumk AS SUM(KeyValue.Key), len * sumk) FROM KeyValue GROUP BY Value
 QueryStmt

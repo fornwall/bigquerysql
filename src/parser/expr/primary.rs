@@ -253,10 +253,7 @@ impl Parser<'_> {
     }
 
     fn at_with_expression(&self) -> bool {
-        self.at_keyword(kw!("with"))
-            && self.peek_token(1, &TokenKind::LParen)
-            && self.peek_identifier(2)
-            && self.peek_keyword(3, kw!("as"))
+        self.peek_with_expression(0)
     }
 
     fn parse_with_expression(&mut self) -> Result<Expr> {
