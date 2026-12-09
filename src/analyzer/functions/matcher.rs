@@ -2,8 +2,7 @@ use std::sync::Arc;
 
 use crate::analyzer::types::{
     Operand, add_cast_or_convert_literal, array_coerces_implicitly, coerces_by_value,
-    coerces_implicitly, coercion_cost, folded_cast_value, implicitly_coerces_to,
-    is_float_literal_coercion, is_literal, is_literal_only_coercion, is_narrowing_literal_coercion,
+    coerces_implicitly, coercion_cost, folded_cast_value, implicitly_coerces_to, is_literal,
     is_untyped_argument, is_untyped_empty_array, unify_arguments,
 };
 use crate::analyzer::value::FoldEnv;
@@ -435,12 +434,7 @@ fn match_one(
             continue;
         }
         if !coercible || !coerces_implicitly(actual, &param) {
-            if coercible
-                && ((coerces_by_value(arg) && is_literal_only_coercion(actual, &param))
-                    || (is_literal(arg)
-                        && (is_float_literal_coercion(actual, &param)
-                            || is_narrowing_literal_coercion(actual, &param))))
-            {
+            if coercible && coerces_by_value(Operand::of(arg), &param) {
                 cost.charge(true, coercion_cost(actual, &param));
                 continue;
             }

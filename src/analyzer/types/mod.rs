@@ -12,17 +12,17 @@ pub(super) use cast::{cast_resolution_error, explicit_cast_allowed};
 pub use coercion::type_is_assignable;
 pub(super) use coercion::{
     AssignmentCoercion, CoercionMode, array_coerces_implicitly, assignment_coercion,
-    coerces_implicitly, coercion_cost, expected_type_found, implicitly_coerces_to,
-    is_float_literal_coercion, is_literal_only_coercion, is_narrowing_literal_coercion,
+    coerces_by_value, coerces_implicitly, coercion_cost, expected_type_found,
+    implicitly_coerces_to,
 };
 pub(super) use conversion::{
     add_cast_or_convert_literal, add_cast_or_convert_literal_with_collation, cast_failure,
     coerce_null, folded_cast_value,
 };
 pub(super) use literal::{
-    coerces_by_value, collapse_explicit_literal_struct, explicit_lit, float_lit, is_error_call,
-    is_untyped_argument, is_untyped_empty_array, is_untyped_null, is_untyped_null_argument,
-    is_untyped_parameter, lit, retype_error_call,
+    collapse_explicit_literal_struct, explicit_lit, float_lit, is_error_call, is_untyped_argument,
+    is_untyped_empty_array, is_untyped_null, is_untyped_null_argument, is_untyped_parameter, lit,
+    retype_error_call,
 };
 pub(crate) use literal::{is_literal, is_string_literal};
 pub(super) use properties::{

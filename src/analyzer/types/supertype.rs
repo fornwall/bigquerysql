@@ -1,7 +1,4 @@
-use super::coercion::{
-    coerces_implicitly, is_float_literal_coercion, is_literal_only_coercion,
-    is_narrowing_literal_coercion,
-};
+use super::coercion::{coerces_by_value, coerces_implicitly};
 use super::literal::{is_literal, is_untyped_argument, is_untyped_empty_array};
 use super::properties::ungroupable_description;
 use crate::ascii::EqIgnoreCase as _;
@@ -222,11 +219,7 @@ pub(super) fn supertypes(ty: &Type) -> &'static [Type] {
 }
 
 pub(super) fn admits_by_value(operand: Operand<'_>, to: &Type) -> bool {
-    let from = operand.ty;
-    coerces_implicitly(from, to)
-        || is_literal_only_coercion(from, to)
-        || (operand.literal
-            && (is_float_literal_coercion(from, to) || is_narrowing_literal_coercion(from, to)))
+    coerces_implicitly(operand.ty, to) || coerces_by_value(operand, to)
 }
 
 #[derive(PartialEq, Eq, Hash)]

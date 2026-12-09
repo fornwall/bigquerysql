@@ -118,14 +118,6 @@ pub(in crate::analyzer) fn collapse_explicit_literal_struct(
     }
 }
 
-pub(in crate::analyzer) fn coerces_by_value(e: &r::Expr) -> bool {
-    is_literal(e) || is_query_parameter(e)
-}
-
-fn is_query_parameter(e: &r::Expr) -> bool {
-    matches!(e, r::Expr::Parameter { .. })
-}
-
 pub(crate) fn is_literal(e: &r::Expr) -> bool {
     matches!(
         e,

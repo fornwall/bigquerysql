@@ -166,17 +166,10 @@ fn operand_implicitly_coerces_to<'a>(
     if comparisons.equals(from, target) {
         return Ok(true);
     }
-    let reads_a_value = operand.literal || operand.parameter;
-    if reads_a_value && is_literal_only_coercion(from, target) {
-        return Ok(true);
+    if operand.literal && *target == Type::Float32 && is_float_literal_coercion(from, target) {
+        return Err(unported_float32_literal_coercion());
     }
-    if operand.literal && is_float_literal_coercion(from, target) {
-        if *target == Type::Float32 {
-            return Err(unported_float32_literal_coercion());
-        }
-        return Ok(true);
-    }
-    if operand.literal && is_narrowing_literal_coercion(from, target) {
+    if coerces_by_value(operand, target) {
         return Ok(true);
     }
     if from.is_composite() || target.is_composite() {
@@ -260,7 +253,17 @@ pub(in crate::analyzer) fn assignment_coercion(
     }
 }
 
-pub(in crate::analyzer) fn is_literal_only_coercion(from: &Type, to: &Type) -> bool {
+/// Whether `operand` coerces to `to` because its value is written into the query rather than
+/// computed: a literal or a query parameter takes the literal-only coercions, and an untyped
+/// literal also takes the narrowing ones, such as INT64 to INT32 or FLOAT64 to NUMERIC.
+pub(in crate::analyzer) fn coerces_by_value(operand: Operand<'_>, to: &Type) -> bool {
+    let from = operand.ty;
+    ((operand.literal || operand.parameter) && is_literal_only_coercion(from, to))
+        || (operand.literal
+            && (is_float_literal_coercion(from, to) || is_narrowing_literal_coercion(from, to)))
+}
+
+pub(super) fn is_literal_only_coercion(from: &Type, to: &Type) -> bool {
     (*from == Type::String
         && matches!(
             to,
@@ -276,11 +279,11 @@ fn integer_coerces_to(to: &Type) -> bool {
     }
 }
 
-pub(in crate::analyzer) fn is_float_literal_coercion(from: &Type, to: &Type) -> bool {
+pub(super) fn is_float_literal_coercion(from: &Type, to: &Type) -> bool {
     *from == Type::Float64 && matches!(to, Type::Float32 | Type::Numeric | Type::BigNumeric)
 }
 
-pub(in crate::analyzer) fn is_narrowing_literal_coercion(from: &Type, to: &Type) -> bool {
+fn is_narrowing_literal_coercion(from: &Type, to: &Type) -> bool {
     use Type::{Float32, Int32, Int64, Uint32, Uint64};
     (matches!(from, Int32 | Int64 | Uint32 | Uint64) && integer_coerces_to(to))
         || matches!(
