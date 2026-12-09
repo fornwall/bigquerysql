@@ -1,3 +1,11 @@
+//! A recursive-descent parser that follows GoogleSQL's grammar, down to which error it
+//! reports first and where.
+//!
+//! The lexer turns the whole input into tokens before the parser starts. Each production
+//! is a method named for what it parses, in a module per construct. Recursive productions
+//! go through `Parser::recurse`, which bounds the nesting depth and checks the remaining
+//! stack; left-deep chains such as `a + b + c` and joins are built in loops.
+
 mod alias;
 mod alter;
 mod alter_action;

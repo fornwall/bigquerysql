@@ -1,3 +1,9 @@
+//! Splits SQL into tokens as GoogleSQL's lexer does, with its error messages.
+//!
+//! The parser lexes the whole input before parsing. GoogleSQL's lexer decides a few tokens
+//! from their neighbours as it goes; here passes over the finished token list retag those,
+//! and the parser re-lexes where it learns more.
+
 pub(crate) mod keyword;
 pub(crate) mod string;
 pub(crate) mod token;

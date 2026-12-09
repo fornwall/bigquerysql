@@ -8,18 +8,25 @@ use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::{KeywordId, kw};
 use crate::lexer::token::TokenKind;
 
+/// Whether GoogleSQL's parser overrides the lexer's lookback after the tokens of a
+/// `WITH DEPTH` modifier, as it does at the end of a `WITH RECURSIVE` entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DepthLookback {
     EndOfWithRecursive,
     Plain,
 }
 
+/// The end of a `WITH DEPTH` modifier after which GoogleSQL's parser no longer overrode
+/// the lexer's lookback, so that a `TABLE` behind `(` there may be a plain word rather than
+/// open a query; `forces_plain_table` reads it as [`ParenLookback::ForcesPlain`] does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct UnmarkedDepthModifier {
     at: usize,
     forces_plain_table: bool,
 }
 
+/// Which `ORDER BY` item syntax applies: graph queries also accept `ASCENDING` and
+/// `DESCENDING`, and index keys take `OPTIONS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OrderingItemKind {
     Plain,
@@ -27,6 +34,8 @@ pub(super) enum OrderingItemKind {
     Graph,
 }
 
+/// A query as its caller stores it, inline or boxed, so that a parenthesized query the
+/// parser already boxed is handed over without boxing it again.
 pub(super) trait ParsedQuery {
     fn built(query: Query) -> Self;
     fn unwrapped(query: Box<Query>) -> Self;

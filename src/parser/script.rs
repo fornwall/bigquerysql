@@ -14,7 +14,7 @@ pub(super) enum HeadLookback {
 
 impl Parser<'_> {
     pub(super) fn parse_script(&mut self) -> Result<Script> {
-        if self.at_eof() && self.nothing_consumed() {
+        if self.at_eof() && self.at_first_token() {
             let at_end = self.end_of_input_span();
             return Ok(Script {
                 statements: StatementList {

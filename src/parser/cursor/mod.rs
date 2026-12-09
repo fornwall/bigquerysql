@@ -63,7 +63,7 @@ impl Parser<'_> {
         self.pos != mark
     }
 
-    pub(super) fn nothing_consumed(&self) -> bool {
+    pub(super) fn at_first_token(&self) -> bool {
         self.pos == 0
     }
 

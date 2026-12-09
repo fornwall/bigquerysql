@@ -5,8 +5,11 @@ use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use std::borrow::Cow;
 
+/// The most tokens GoogleSQL names in an `Expected ... but got ...` message; with more, it
+/// reports only the unexpected token.
 const MAX_EXPECTED: usize = 4;
 
+/// One alternative in an `Expected ... but got ...` message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Expectation {
     Keyword(&'static str),
@@ -17,6 +20,8 @@ pub(super) enum Expectation {
 }
 
 impl Expectation {
+    /// How many of GoogleSQL's tokens this alternative stands for against [`MAX_EXPECTED`]:
+    /// `@ for hint` names each of its three hint-opening tokens.
     fn terminal_count(self) -> usize {
         match self {
             Expectation::Hint => 3,
@@ -56,6 +61,8 @@ impl Expectation {
     }
 }
 
+/// Whether GoogleSQL leaves this alternative out of its messages: `?` and `|>` confuse more
+/// than they help, and end of input, `FROM` and `OR` would be offered almost everywhere.
 fn erased_expectation(rendered: &str) -> bool {
     matches!(
         rendered,
@@ -149,7 +156,7 @@ impl Parser<'_> {
             return self.span();
         }
         let end_of_input = self.span().start;
-        let offset = if self.nothing_consumed() {
+        let offset = if self.at_first_token() {
             0
         } else {
             self.prev_span().end
