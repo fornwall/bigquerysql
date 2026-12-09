@@ -75,7 +75,7 @@ impl Parser<'_> {
         self.special_case_error().unwrap_or_else(|| {
             let mut message = b"Unexpected ".to_vec();
             message.extend_from_slice(&self.desc_bytes());
-            self.error_bytes(self.cursor_error_span(), message)
+            self.error_bytes(self.cursor_error_span(), &message)
         })
     }
 
@@ -105,7 +105,7 @@ impl Parser<'_> {
         self.special_case_error().unwrap_or_else(|| {
             let mut message = format!("Expected {what} but got ").into_bytes();
             message.extend_from_slice(&self.desc_bytes());
-            self.error_bytes(self.cursor_error_span(), message)
+            self.error_bytes(self.cursor_error_span(), &message)
         })
     }
 
@@ -182,8 +182,8 @@ impl Parser<'_> {
         Error::parse(self.src(), span, message)
     }
 
-    fn error_bytes(&self, span: Span, message: Vec<u8>) -> Error {
-        Error::parse_bytes(self.src(), span, message)
+    fn error_bytes(&self, span: Span, message: &[u8]) -> Error {
+        Error::parse(self.src(), span, String::from_utf8_lossy(message))
     }
 
     pub(super) fn error_unprefixed(&self, span: Span, message: impl Into<String>) -> Error {

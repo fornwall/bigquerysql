@@ -140,7 +140,7 @@ fn array_is_distinct_reads_a_typed_null_as_its_type() {
             "SELECT ARRAY_IS_DISTINCT([STRUCT(1 AS x)])",
         ),
     ] {
-        let rejection = |sql| crate::rejected_against(&catalog(), sql).bigquery_string();
+        let rejection = |sql| crate::rejected_against(&catalog(), sql).to_string();
         assert_eq!(rejection(typed_null), rejection(written));
     }
     assert_call_shapes(&[

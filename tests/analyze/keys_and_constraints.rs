@@ -3,6 +3,7 @@ use super::{
     ACCEPTED, analyzed_against, assert_outcomes, assert_outcomes_against,
     assert_product_restrictions, assert_resolves, rejected, rejected_against, resolved,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalysisKind, Column, SimpleCatalog, SimpleTable, Type,
     catalog::{CatalogError, Table},
@@ -1007,8 +1008,8 @@ fn an_alter_foreign_key_cannot_reference_its_own_table() {
             vec![Column::new("x", Type::Int64)],
         ));
     assert_eq!(
-        rejected_against(&catalog, SELF_REFERENCE).analysis_kind(),
-        Some(AnalysisKind::ProductRestriction)
+        rejected_against(&catalog, SELF_REFERENCE).kind(),
+        ErrorKind::Analysis(AnalysisKind::ProductRestriction)
     );
     // The rule stands down beside a foreign key it cannot judge, and CREATE is outside it.
     assert_outcomes_against(

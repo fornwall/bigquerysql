@@ -1,4 +1,5 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
+use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalysisKind, Column, SimpleTable, Type,
     catalog::{
@@ -119,18 +120,14 @@ fn a_catalog_failure_keeps_the_callers_error_through_cloning() {
         let first_error = analyze(first.clone());
         let second_error = analyze(second);
         assert_eq!(
-            first_error.analysis_kind(),
-            Some(AnalysisKind::CatalogFailure),
+            first_error.kind(),
+            ErrorKind::Analysis(AnalysisKind::CatalogFailure),
             "for `{sql}`: {first_error}"
         );
         assert_eq!(first_error.message(), second_error.message(), "for `{sql}`");
         assert_ne!(first_error, second_error, "for `{sql}`");
-        let mut clone = first_error.clone();
+        let clone = first_error.clone();
         drop(first_error);
-        let bigquerysql::Error::Analysis { message, .. } = &mut clone else {
-            unreachable!()
-        };
-        *message = "caller failure with additional context".to_owned();
         let cause = clone
             .catalog_cause()
             .unwrap()

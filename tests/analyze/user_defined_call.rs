@@ -1,5 +1,6 @@
 use super::udf_stub::StubFunction;
 use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
+use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
     ResolvedFunctionBody, UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
     UserDefinedFunctionNameOptions, UserDefinedFunctionSignature,
@@ -388,7 +389,7 @@ fn name_options_change_only_how_diagnostics_spell_a_udf() {
                  [at 1:22]"
             );
         } else {
-            assert!(duplicate.is_unsupported(), "{duplicate:?}");
+            assert_eq!(duplicate.kind(), ErrorKind::Unsupported, "{duplicate:?}");
         }
     }
 }
@@ -487,7 +488,11 @@ fn a_udf_call_refuses_unknown_names_before_arity() {
         "SELECT sq_scratch.sq_w2_named_pair_20261014(x => 1, x => 2)",
     ] {
         let error = analyze(misplaced, &catalog).unwrap_err();
-        assert!(error.is_unsupported(), "for `{misplaced}`: {error:?}");
+        assert_eq!(
+            error.kind(),
+            ErrorKind::Unsupported,
+            "for `{misplaced}`: {error:?}"
+        );
     }
 }
 
@@ -561,7 +566,7 @@ fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
                     sql.find("signature_name")
                 );
             }
-            None => assert!(error.is_unsupported(), "{error:?}"),
+            None => assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}"),
         }
     }
 }

@@ -71,8 +71,8 @@ impl Analyzer<'_> {
                 analyzer.resolve_expr(value, &Scope::empty())
             })
             .map_err(|mut error| {
-                if let Error::Analysis { message, .. } = &mut error {
-                    let _ = write!(message, "; {}", failed_to_set(STRICT_MODE));
+                if error.analysis_kind().is_some() {
+                    let _ = write!(error.message, "; {}", failed_to_set(STRICT_MODE));
                 }
                 error
             })?;
@@ -233,8 +233,8 @@ const ENGINE: &str = "engine";
 const PROCEDURE_OPTIONS: &str = "procedure OPTIONS";
 
 fn as_script_step_restriction(mut error: Error) -> Error {
-    if let Error::Analysis { kind, .. } = &mut error {
-        *kind = AnalysisKind::ScriptStepRestriction;
+    if error.analysis_kind().is_some() {
+        error.kind = crate::ErrorKind::Analysis(AnalysisKind::ScriptStepRestriction);
     }
     error
 }

@@ -1,4 +1,5 @@
 use super::{ACCEPTED, assert_outcomes, assert_unsupported, catalog, rejected, resolved};
+use bigquerysql::ErrorKind;
 use bigquerysql::resolved as r;
 use bigquerysql::{AnalysisKind, analyze};
 
@@ -203,8 +204,8 @@ fn except_all_and_intersect_all_are_refused_unpositioned() {
         "SELECT 1 INTERSECT ALL SELECT 2",
     ] {
         assert_eq!(
-            rejected(sql).analysis_kind(),
-            Some(AnalysisKind::FeatureNotEnabled)
+            rejected(sql).kind(),
+            ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled)
         );
     }
 }

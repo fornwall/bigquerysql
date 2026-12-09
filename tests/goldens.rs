@@ -4,6 +4,7 @@ mod analyze_fixture;
 mod well_formed;
 
 use analyze_fixture::catalog;
+use bigquerysql::ErrorKind;
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{Error, analyze, parse, parse_expression, parse_script, parse_type};
 use well_formed::analyzed_against;
@@ -3953,7 +3954,7 @@ fn rejection(label: &str, sql: &str) -> Error {
 
 fn parse_rejection<T>(label: &str, what: &str, got: Result<T, Error>) -> String {
     match got {
-        Err(error @ Error::Parse { .. }) => error.upstream_string(),
+        Err(error) if error.kind() == ErrorKind::Parse => error.upstream_string(),
         Err(error) => panic!("{label}: expected {what}, got {}", error.upstream_string()),
         Ok(_) => panic!("{label}: expected {what}, but it parsed"),
     }
@@ -3961,7 +3962,7 @@ fn parse_rejection<T>(label: &str, what: &str, got: Result<T, Error>) -> String 
 
 fn lex_rejection<T>(label: &str, what: &str, got: Result<T, Error>) -> String {
     match got {
-        Err(error @ Error::Lex { .. }) => error.upstream_string(),
+        Err(error) if error.kind() == ErrorKind::Lex => error.upstream_string(),
         Err(error) => panic!("{label}: expected {what}, got {}", error.upstream_string()),
         Ok(_) => panic!("{label}: expected {what}, but it parsed"),
     }

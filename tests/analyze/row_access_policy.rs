@@ -2,9 +2,10 @@ use super::{
     ACCEPTED, assert_divergences, assert_outcomes, catalog, rejected, resolved,
     udf_stub::StubFunction,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, AnalyzeOptions, Catalog, Column, Error, QueryParameters, SimpleCatalog,
-    SimpleTable, Type,
+    AnalysisKind, AnalyzeOptions, Catalog, Column, QueryParameters, SimpleCatalog, SimpleTable,
+    Type,
     catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
     resolved as r,
     resolved::ArgumentCardinality,
@@ -124,7 +125,7 @@ fn a_predicate_the_unparser_cannot_render_is_unsupported() {
         );
         let error = rejected(&sql);
         assert!(
-            error.is_unsupported() && error.message().starts_with(feature),
+            error.kind() == ErrorKind::Unsupported && error.message().starts_with(feature),
             "for `{sql}`: {error:?}"
         );
     }
@@ -225,10 +226,12 @@ fn a_predicate_too_deep_for_the_parser_never_reaches_the_unparser() {
             )
         };
         assert!(analyze(&policy(100), &catalog()).is_ok());
-        assert!(matches!(
-            analyze(&policy(5_000), &catalog()),
-            Err(Error::Parse { .. })
-        ));
+        assert_eq!(
+            analyze(&policy(5_000), &catalog())
+                .map_err(|error| error.kind())
+                .err(),
+            Some(ErrorKind::Parse)
+        );
 
         // A left-associative `+` chain escapes the parser's recursion budget; the analyzer's
         // expression depth guards the unparser.
@@ -272,8 +275,8 @@ fn alter_row_access_policy_is_refused_at_the_statement() {
     assert_outcomes(&cases);
     for (sql, _) in cases {
         assert_eq!(
-            rejected(sql).analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
+            rejected(sql).kind(),
+            ErrorKind::Analysis(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );
     }

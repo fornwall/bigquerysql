@@ -1,5 +1,6 @@
 use super::{ACCEPTED, assert_outcomes, assert_resolves, assert_unsupported, rejected};
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 
 #[test]
 fn graph_queries_resolve_bounded_patterns_and_path_modes() {
@@ -42,12 +43,12 @@ fn graph_query_refusals() {
         ),
     ]);
     assert_eq!(
-        rejected("GRAPH g INSERT (n:Person {id: 1})").analysis_kind(),
-        Some(AnalysisKind::FeatureNotEnabled)
+        rejected("GRAPH g INSERT (n:Person {id: 1})").kind(),
+        ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled)
     );
     assert_eq!(
-        rejected("GRAPH absent INSERT (n:Person {id: 1})").analysis_kind(),
-        Some(AnalysisKind::PropertyGraphNotFound)
+        rejected("GRAPH absent INSERT (n:Person {id: 1})").kind(),
+        ErrorKind::Analysis(AnalysisKind::PropertyGraphNotFound)
     );
 }
 

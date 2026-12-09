@@ -2,6 +2,7 @@ use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{
     ACCEPTED, analyzed_against, assert_outcomes_against, assert_outcomes_with, rejected_against,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Column, Error, SimpleCatalog, Type,
     catalog::{CatalogError, StoredBodyRead, Table, TableKind},
@@ -72,13 +73,10 @@ impl CatalogAnswers for RefusingView {
         };
         assert_eq!(view.name(), "v");
         self.reads.set(self.reads.get() + 1);
-        Err(Error::Analysis {
-            span: None,
-            position: None,
-            message: BODY_REFUSAL.to_owned(),
-            kind: AnalysisKind::ProductRestriction,
-            context: None,
-        })
+        Err(Error::analysis(
+            AnalysisKind::ProductRestriction,
+            BODY_REFUSAL,
+        ))
     }
 }
 
@@ -158,6 +156,10 @@ fn a_history_call_over_a_view_is_unsupported() {
         "CREATE VIEW w AS FROM v |> CALL APPENDS(NULL, NULL) |> SELECT a",
     ] {
         let error = rejected_against(&catalog, sql);
-        assert!(error.is_unsupported(), "for `{sql}`: {error:?}");
+        assert_eq!(
+            error.kind(),
+            ErrorKind::Unsupported,
+            "for `{sql}`: {error:?}"
+        );
     }
 }

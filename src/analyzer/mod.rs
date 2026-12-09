@@ -909,10 +909,7 @@ mod tests {
                 &AnalyzeOptions::default(),
             )
             .unwrap_err();
-            let Error::Analysis { kind: got, .. } = &err else {
-                panic!("expected the feature-off analysis error for `{sql}`, got {err:?}");
-            };
-            assert_eq!(*got, kind, "{sql}");
+            assert_eq!(err.analysis_kind(), Some(kind), "{sql}: {err:?}");
             assert_eq!(err.upstream_string(), upstream, "{sql}");
         }
     }

@@ -617,7 +617,7 @@ fn load_data_checks_schema_partitioning_and_clustering() {
     ]);
     let truncated_to_minutes =
         super::rejected("CREATE TABLE ds.u (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE)")
-            .bigquery_string();
+            .to_string();
     assert_outcomes(&[(
         "LOAD DATA INTO ds.t (a TIMESTAMP) PARTITION BY TIMESTAMP_TRUNC(a, MINUTE) FROM \
          FILES(uris = ['gs://b/x.csv'], format = 'CSV')",

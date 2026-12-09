@@ -1,4 +1,5 @@
 use super::{ACCEPTED, assert_outcomes, assert_unsupported, catalog, rejected, resolved_with};
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, resolved as r};
 
 #[test]
@@ -262,8 +263,12 @@ fn assert_invalid_values(cases: &[(&str, &str)]) {
     for (sql, sentence) in cases {
         let error = rejected(sql);
         assert_eq!(
-            (error.analysis_kind(), error.span(), error.message()),
-            (Some(AnalysisKind::InvalidOptionValue), None, *sentence),
+            (error.kind(), error.span(), error.message()),
+            (
+                ErrorKind::Analysis(AnalysisKind::InvalidOptionValue),
+                None,
+                *sentence
+            ),
             "for `{sql}`"
         );
     }
@@ -925,8 +930,8 @@ fn a_deferred_procedure_option_check_answers_as_analysis_does() {
         .unwrap_err();
         let analyzed = rejected(&sql);
         assert_eq!(
-            (deferred.analysis_kind(), deferred.bigquery_string()),
-            (analyzed.analysis_kind(), analyzed.bigquery_string()),
+            (deferred.kind(), deferred.to_string()),
+            (analyzed.kind(), analyzed.to_string()),
             "for `{sql}`"
         );
     }

@@ -1,5 +1,6 @@
 use super::{assert_analysis_error, assert_outcomes, assert_resolves, catalog, resolved};
-use bigquerysql::{Error, analyze};
+use bigquerysql::ErrorKind;
+use bigquerysql::analyze;
 
 const OUT_OF_STACK: &str =
     "Out of stack space due to deeply nested query expression during query resolution";
@@ -87,9 +88,11 @@ fn deeply_nested_expression_subqueries_are_bounded_by_the_parser() {
         let nested =
             |depth: usize| format!("SELECT {}1{}", "(SELECT ".repeat(depth), ")".repeat(depth));
         assert_eq!(resolved(&nested(19)).matches("SubqueryExpr").count(), 19);
-        assert!(matches!(
-            analyze(&nested(5_000), &catalog()),
-            Err(Error::Parse { .. })
-        ));
+        assert_eq!(
+            analyze(&nested(5_000), &catalog())
+                .map_err(|error| error.kind())
+                .err(),
+            Some(ErrorKind::Parse)
+        );
     });
 }

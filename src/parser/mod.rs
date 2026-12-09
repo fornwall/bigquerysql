@@ -125,7 +125,7 @@ fn parse_root<'a, T>(
 /// Whether the lexer's error, found where lexing stopped, outranks the parse `outcome`: the
 /// parser read every token the lexer produced, or failed with an unsupported construct.
 fn lexical_error_wins(stopped_at_last_token: bool, outcome: Option<&Error>) -> bool {
-    stopped_at_last_token || matches!(outcome, Some(Error::Unsupported { .. }))
+    stopped_at_last_token || outcome.is_some_and(Error::is_unsupported)
 }
 
 /// Passes `parsed` through, except that an unsupported construct gives way to the

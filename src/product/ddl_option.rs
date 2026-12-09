@@ -1159,9 +1159,9 @@ mod tests {
         match crate::analyze(sql, &probe_catalog()) {
             Ok(_) => "accepted outright".to_string(),
             Err(error) if a_procedure_step_dresses(sql, &error) => {
-                format!("Query error: {}", error.bigquery_string())
+                format!("Query error: {error}")
             }
-            Err(error) => error.bigquery_string(),
+            Err(error) => error.to_string(),
         }
     }
 

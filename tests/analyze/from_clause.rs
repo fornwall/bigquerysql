@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_outcomes, assert_outcomes_against, assert_resolves, rejected, resolved,
 };
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 
 // The parser refuses these, so the analyzer's FROM-query path never sees either clause.
 #[test]
@@ -430,17 +431,16 @@ fn a_path_into_a_preceding_scan_is_refused_as_a_query_error() {
         ),
     ] {
         let error = rejected(sql);
-        assert_eq!(error.bigquery_string(), reply, "for `{sql}`");
+        assert_eq!(error.to_string(), reply, "for `{sql}`");
         assert_ne!(
-            error.analysis_kind(),
-            Some(AnalysisKind::TableNotFound),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::TableNotFound),
             "for `{sql}`"
         );
     }
     assert_eq!(
-        rejected("SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e")
-            .analysis_kind(),
-        Some(AnalysisKind::NameNotFound)
+        rejected("SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e").kind(),
+        ErrorKind::Analysis(AnalysisKind::NameNotFound)
     );
 }
 
@@ -467,13 +467,13 @@ fn assert_head_refusals(cases: &[(String, &str, &str)]) {
     for (sql, refusal, at) in cases {
         let error = rejected(sql);
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             format!("{refusal} at [{at}]"),
             "for `{sql}`"
         );
         assert_ne!(
-            error.analysis_kind(),
-            Some(AnalysisKind::TableNotFound),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::TableNotFound),
             "for `{sql}`"
         );
     }

@@ -23,12 +23,12 @@
 //! [`debug_string`]: crate::resolved::Statement::debug_string
 //! [`resolved::validate`]: resolved::validate
 //! [`Error`]: Error
-//! [`Error::Lex`]: Error::Lex
-//! [`Error::Parse`]: Error::Parse
-//! [`Error::Analysis`]: Error::Analysis
-//! [`Error::Unsupported`]: Error::Unsupported
+//! [`ErrorKind`]: ErrorKind
+//! [`ErrorKind::Lex`]: ErrorKind::Lex
+//! [`ErrorKind::Parse`]: ErrorKind::Parse
+//! [`ErrorKind::Analysis`]: ErrorKind::Analysis
+//! [`ErrorKind::Unsupported`]: ErrorKind::Unsupported
 //! [`AnalysisKind`]: AnalysisKind
-//! [`bigquery_string`]: Error::bigquery_string
 //! [`caret_string`]: Error::caret_string
 //! [`types`]: types
 //! [`column_schema`]: column_schema
@@ -67,7 +67,7 @@ pub use analysis::{
 };
 pub use analyzer::analyses::Analyses;
 pub use catalog::{Catalog, Column, SimpleCatalog, SimpleTable};
-pub use error::{AnalysisContext, AnalysisKind, Error, ErrorKind, Position, Result, Span};
+pub use error::{AnalysisKind, Error, ErrorKind, Position, Result, Span};
 pub use options::{
     AnalyzeOptions, NamedParameters, QueryParameters, TimeZone, TimeZoneOffsets, ZoneOffset,
 };

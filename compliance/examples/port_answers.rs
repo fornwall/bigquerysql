@@ -98,10 +98,10 @@ fn main() {
                 let kind = match e.kind() {
                     bigquerysql::ErrorKind::Lex => "LEX",
                     bigquerysql::ErrorKind::Parse => "PARSE",
-                    bigquerysql::ErrorKind::Analysis => "ANALYSIS",
+                    bigquerysql::ErrorKind::Analysis(_) => "ANALYSIS",
                     bigquerysql::ErrorKind::Unsupported => "UNSUPPORTED",
                 };
-                (kind, e.bigquery_string())
+                (kind, e.to_string())
             }
         };
         out.push_str(&escape_one_line(&sql));

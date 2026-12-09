@@ -3,8 +3,8 @@ use crate::ast::visit::Node;
 
 /// What the stored body of a CREATE statement names, as written.
 #[derive(Debug)]
-pub struct StoredBodyReads<'a> {
-    /// The object as BigQuery's refusals call it.
+pub struct NamedObjects<'a> {
+    /// The kind of object the statement creates, as BigQuery's error messages name it.
     pub object: &'static str,
     /// The name of the object the statement creates.
     pub target: &'a ast::PathExpression,
@@ -16,7 +16,7 @@ pub struct StoredBodyReads<'a> {
 
 /// `None` for a statement storing no body, a temporary function's or a templated function's, whose
 /// body is not resolved at creation. A procedure's table reads are not held to its creation.
-pub fn stored_body_reads(stmt: &ast::Statement) -> Option<StoredBodyReads<'_>> {
+pub fn named_objects(stmt: &ast::Statement) -> Option<NamedObjects<'_>> {
     use ast::StatementKind as Kind;
     let (object, target, relation_arguments, reads_tables) = match &stmt.kind {
         Kind::CreateView(create) => {
@@ -66,7 +66,7 @@ pub fn stored_body_reads(stmt: &ast::Statement) -> Option<StoredBodyReads<'_>> {
             _ => None,
         })
         .collect();
-    Some(StoredBodyReads {
+    Some(NamedObjects {
         object,
         target,
         tables,

@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_outcomes, assert_outcomes_with, assert_unsupported, catalog, rejected,
     rejected_with, resolved, resolved_with,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalyzeOptions, Column, SimpleCatalog, SimpleTable, TimeZone, Type, ZoneOffset};
 use std::sync::Arc;
 
@@ -205,8 +206,9 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
         "SELECT TIMESTAMP '2020-01-01'",
         "SELECT CAST('2020-01-01' AS TIMESTAMP)",
     ] {
-        assert!(
-            rejected_with(&catalog(), sql, &la).is_unsupported(),
+        assert_eq!(
+            rejected_with(&catalog(), sql, &la).kind(),
+            ErrorKind::Unsupported,
             "for `{sql}`"
         );
     }
@@ -314,8 +316,9 @@ fn a_supplied_zone_resolver_folds_named_zones() {
     ] {
         let dump = resolved_with(sql, &resolved_la);
         assert!(dump.contains(&christmas), "for `{sql}`:\n{dump}");
-        assert!(
-            rejected_with(&catalog(), sql, &los_angeles()).is_unsupported(),
+        assert_eq!(
+            rejected_with(&catalog(), sql, &los_angeles()).kind(),
+            ErrorKind::Unsupported,
             "for `{sql}`"
         );
     }
@@ -358,7 +361,10 @@ fn a_supplied_zone_resolver_folds_named_zones() {
         &resolved_la,
         &[(bogus, "Invalid TIMESTAMP literal at [1:8]")],
     );
-    assert!(rejected_with(&catalog(), bogus, &los_angeles()).is_unsupported());
+    assert_eq!(
+        rejected_with(&catalog(), bogus, &los_angeles()).kind(),
+        ErrorKind::Unsupported
+    );
 }
 
 #[test]
@@ -415,13 +421,14 @@ fn a_temporal_literal_renders_into_a_string_through_a_cast() {
 
     // Only a TIMESTAMP rendering needs the default zone.
     let la = los_angeles();
-    assert!(
+    assert_eq!(
         rejected_with(
             &catalog(),
             "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING)",
             &la
         )
-        .is_unsupported()
+        .kind(),
+        ErrorKind::Unsupported
     );
     for sql in [
         "SELECT CAST(DATE '2020-01-01' AS STRING) AS c",

@@ -3679,7 +3679,7 @@ fn measured_aggregate_shape_refusals_replace_upstream_success_trees() {
     )
     .unwrap_err();
     assert_eq!(
-        error.bigquery_string(),
+        error.to_string(),
         "WHERE modifier should return type BOOL, but returns INT64 at [1:20]",
     );
     assert!(
@@ -3823,7 +3823,7 @@ fn measured_braced_constructor_refusals_match_the_constructor_position() {
     ] {
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             format!("Braced constructors are not supported at [{position}]"),
             "{sql}",
         );
@@ -3835,10 +3835,7 @@ fn measured_braced_constructor_refusals_match_the_constructor_position() {
     bigquerysql::analyze("SELECT STRUCT(1 AS x)", &catalog).unwrap();
     let sql = "SELECT missing, STRUCT {x: 1}";
     let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
-    assert_eq!(
-        error.bigquery_string(),
-        "Unrecognized name: missing at [1:8]"
-    );
+    assert_eq!(error.to_string(), "Unrecognized name: missing at [1:8]");
     let case = case_for(sql, recorded.clone(), ProductMode::External);
     assert!(
         braced_constructor_bigquery_refuses(
@@ -3912,7 +3909,7 @@ fn measured_map_expression_type_refusals_match_the_first_resolved_map_type() {
     ] {
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             format!("MAP datatype is not supported at [{position}]"),
             "{sql}",
         );
@@ -4010,7 +4007,7 @@ fn measured_plain_create_index_refusals_precede_catalog_and_clause_errors() {
         );
         let error = bigquerysql::analyze(&sql, &catalog).unwrap_err();
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             "CREATE INDEX is not supported at [1:1]",
             "{sql}",
         );
@@ -4038,7 +4035,7 @@ fn measured_plain_create_index_refusals_precede_catalog_and_clause_errors() {
     ] {
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             format!("CREATE INDEX is not supported at [{position}]"),
             "{sql}",
         );
@@ -4116,7 +4113,7 @@ fn measured_plain_index_refusals_replace_later_recorded_errors_but_preserve_synt
         };
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             "CREATE INDEX is not supported at [1:1]",
             "{sql}",
         );
@@ -4139,7 +4136,7 @@ fn measured_plain_index_refusals_replace_later_recorded_errors_but_preserve_synt
          sq_scratch.sq_completion_missing20261024(x) OPTIONS(bad=)",
     ] {
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
-        assert!(matches!(error, bigquerysql::Error::Parse { .. }), "{sql}");
+        assert_eq!(error.kind(), bigquerysql::ErrorKind::Parse, "{sql}");
         let case = case_for(sql, recorded.clone(), ProductMode::External);
         assert!(
             plain_create_index_bigquery_refuses(
@@ -4160,15 +4157,12 @@ fn measured_quantified_comparison_refusals_are_analysis_errors_for_each_operator
         for quantifier in ["ANY", "SOME", "ALL"] {
             let sql = format!("SELECT 1 {operator} {quantifier} (1, 2)");
             let error = bigquerysql::analyze(&sql, &catalog).unwrap_err();
-            assert!(matches!(
-                error,
-                bigquerysql::Error::Analysis {
-                    kind: bigquerysql::AnalysisKind::FeatureNotEnabled,
-                    ..
-                }
-            ));
             assert_eq!(
-                error.bigquery_string(),
+                error.kind(),
+                bigquerysql::ErrorKind::Analysis(bigquerysql::AnalysisKind::FeatureNotEnabled),
+            );
+            assert_eq!(
+                error.to_string(),
                 format!(
                     "Quantified comparisons ({operator} {quantifier}) are not supported at [1:10]"
                 ),
@@ -4344,15 +4338,12 @@ fn measured_like_subquery_refusals_are_analysis_errors_for_every_quantifier_and_
             let column = if quantifier == "SOME" { 23 } else { 22 }
                 + if negation.is_empty() { 0 } else { 4 };
             let error = bigquerysql::analyze(&sql, &catalog).unwrap_err();
-            assert!(matches!(
-                error,
-                bigquerysql::Error::Analysis {
-                    kind: bigquerysql::AnalysisKind::FeatureNotEnabled,
-                    ..
-                }
-            ));
             assert_eq!(
-                error.bigquery_string(),
+                error.kind(),
+                bigquerysql::ErrorKind::Analysis(bigquerysql::AnalysisKind::FeatureNotEnabled),
+            );
+            assert_eq!(
+                error.to_string(),
                 format!(
                     "The LIKE ANY|SOME|ALL operator does not support subquery expression \
                      as patterns. Patterns must be string or bytes; did you mean LIKE \
@@ -4571,17 +4562,12 @@ fn measured_like_fixture_refusals_precede_column_checks_without_claiming_complet
         ),
     ] {
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
-        assert!(matches!(
-            error,
-            bigquerysql::Error::Analysis {
-                kind: bigquerysql::AnalysisKind::FeatureNotEnabled,
-                ..
-            }
-        ));
+        assert_eq!(
+            error.kind(),
+            bigquerysql::ErrorKind::Analysis(bigquerysql::AnalysisKind::FeatureNotEnabled),
+        );
         assert!(
-            error
-                .bigquery_string()
-                .ends_with(&format!(" at [1:{column}]")),
+            error.to_string().ends_with(&format!(" at [1:{column}]")),
             "{error}"
         );
         let case = case_for(sql, recorded.clone(), ProductMode::External);
@@ -4614,7 +4600,7 @@ fn measured_like_fixture_refusals_precede_column_checks_without_claiming_complet
         let error = bigquerysql::analyze(sql, &catalog).unwrap_err();
         assert!(
             error
-                .bigquery_string()
+                .to_string()
                 .starts_with("Column name in pipe DROP not found"),
             "{error}"
         );

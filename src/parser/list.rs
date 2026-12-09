@@ -1,6 +1,6 @@
 use super::Parser;
 use super::expected::Expectation;
-use crate::error::{Error, Result, Span};
+use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::token::TokenKind;
 
 pub(super) fn list_span<T>(items: &[T], span_of: impl Fn(&T) -> Span) -> Span {
@@ -88,13 +88,12 @@ impl Parser<'_> {
     }
 
     fn is_bare_unexpected_at_cursor(&self, err: &Error) -> bool {
-        matches!(
-            err,
-            Error::Parse { span, prefixed: true, .. }
-                if *span == self.cursor_error_span()
-                    && err.message_bytes().strip_prefix(b"Unexpected ")
-                        .is_some_and(|description| description == self.desc_bytes().as_ref())
-        )
+        err.kind == ErrorKind::Parse
+            && err.span == Some(self.cursor_error_span())
+            && err
+                .message
+                .strip_prefix("Syntax error: Unexpected ")
+                .is_some_and(|description| description.as_bytes() == self.desc_bytes().as_ref())
     }
 
     pub(super) fn expect_list_close(&mut self, closer: ListCloser) -> Result<Span> {

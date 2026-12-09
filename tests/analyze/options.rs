@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_outcomes, assert_outcomes_against, assert_product_restrictions,
     assert_resolves, rejected,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Span, Type};
 
 const SET_OPTIONS_FIRST: &str = "ALTER TABLE does not support mixing SET OPTIONS and {ADD | \
@@ -196,8 +197,8 @@ fn every_options_site_validates_the_name_and_the_value_type() {
         .filter(|(_, reply)| reply.starts_with("Unknown option:"));
     for (sql, _) in unknown {
         assert_eq!(
-            rejected(sql).analysis_kind(),
-            Some(AnalysisKind::InvalidClauseArgument),
+            rejected(sql).kind(),
+            ErrorKind::Analysis(AnalysisKind::InvalidClauseArgument),
             "for `{sql}`"
         );
     }
@@ -608,14 +609,14 @@ fn alter_table_constraint_changes_do_not_support_if_exists() {
     ] {
         let error = rejected(sql);
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             format!("{IF_EXISTS} at [1:1]"),
             "for `{sql}`"
         );
         assert_eq!(error.span(), Some(Span::new(0, sql.len())), "for `{sql}`");
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::InvalidClause),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::InvalidClause),
             "for `{sql}`"
         );
     }

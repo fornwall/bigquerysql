@@ -3,6 +3,7 @@ use super::{
     assert_outcomes_against, assert_product_restrictions, assert_resolves, assert_unsupported,
     catalog, rejected, resolved,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type, resolved as r};
 
 #[test]
@@ -42,8 +43,8 @@ fn update_generalized_fields_are_rejected_before_the_base_and_value_resolve() {
     ] {
         let error = rejected(sql);
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::FeatureNotEnabled),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled),
             "{sql}"
         );
         assert_eq!(
@@ -135,12 +136,12 @@ fn update_set_refuses_a_subscripted_or_json_field_target() {
         ),
     ]);
     assert_eq!(
-        rejected("UPDATE deep SET sarr[0].e = 1 WHERE true").analysis_kind(),
-        Some(AnalysisKind::FeatureNotEnabled),
+        rejected("UPDATE deep SET sarr[0].e = 1 WHERE true").kind(),
+        ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled),
     );
     assert_eq!(
-        rejected("UPDATE deep SET n[0] = 1 WHERE true").analysis_kind(),
-        Some(AnalysisKind::InvalidClause),
+        rejected("UPDATE deep SET n[0] = 1 WHERE true").kind(),
+        ErrorKind::Analysis(AnalysisKind::InvalidClause),
     );
 }
 
@@ -177,8 +178,8 @@ fn overlapping_update_items_are_refused_within_one_clause() {
     assert_outcomes(&overlapping);
     for (sql, _) in overlapping {
         assert_eq!(
-            rejected(sql).analysis_kind(),
-            Some(AnalysisKind::DuplicateName),
+            rejected(sql).kind(),
+            ErrorKind::Analysis(AnalysisKind::DuplicateName),
             "for `{sql}`"
         );
     }

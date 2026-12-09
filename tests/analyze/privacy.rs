@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_outcomes, assert_outcomes_against, assert_outcomes_with,
     assert_product_restrictions, catalog, rejected, resolved,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Column, QueryParameters, SimpleCatalog, SimpleTable, Type,
 };
@@ -70,7 +71,7 @@ fn a_parenthesized_privacy_unit_column_is_still_a_path_expression() {
             "SELECT WITH DIFFERENTIAL_PRIVACY \
              OPTIONS(epsilon=1.0, privacy_unit_column=('x')) COUNT(*) FROM t"
         )
-        .bigquery_string(),
+        .to_string(),
         "Differential privacy option must be a path expression at [1:76]",
     );
     assert_eq!(
@@ -78,7 +79,7 @@ fn a_parenthesized_privacy_unit_column_is_still_a_path_expression() {
             "SELECT WITH DIFFERENTIAL_PRIVACY \
              OPTIONS(epsilon=1.0, privacy_unit_column=(SELECT 1)) COUNT(*) FROM t"
         )
-        .bigquery_string(),
+        .to_string(),
         "Differential privacy option must be a path expression at [1:75]",
     );
 }
@@ -253,8 +254,8 @@ fn select_with_privacy_kinds_and_shape_are_checked() {
          AGGREGATION_THRESHOLD but got: anonymization at [1:13]",
     )]);
     assert_eq!(
-        rejected("SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) x FROM t").analysis_kind(),
-        Some(AnalysisKind::InvalidClause),
+        rejected("SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0) x FROM t").kind(),
+        ErrorKind::Analysis(AnalysisKind::InvalidClause),
     );
 }
 
@@ -278,8 +279,8 @@ fn differential_privacy_enum_options_resolve() {
             "SELECT WITH DIFFERENTIAL_PRIVACY \
              OPTIONS(group_selection_strategy=NOT_A_STRATEGY) COUNT(*) FROM t"
         )
-        .analysis_kind(),
-        Some(AnalysisKind::InvalidClauseArgument),
+        .kind(),
+        ErrorKind::Analysis(AnalysisKind::InvalidClauseArgument),
     );
 }
 
@@ -468,9 +469,10 @@ fn a_report_format_refusal_needs_every_signature_to_refuse() {
         ("COUNT(*, epsilon => 0.5)", false),
         ("SUM('x')", false),
     ] {
-        let sentence = rejected(&format!("{DP_OPTIONS} {call} {DP_INPUT}")).sentence();
+        let error = rejected(&format!("{DP_OPTIONS} {call} {DP_INPUT}"));
+        let sentence = error.message();
         assert_eq!(
-            bigquerysql::dialect::is_report_format_refusal(&sentence),
+            bigquerysql::dialect::is_report_format_refusal(sentence),
             is_the_refusal,
             "{sentence}",
         );
@@ -718,13 +720,16 @@ fn dp_var_pop_stddev_pop_and_approx_aggregates_are_not_found() {
     ] {
         let error = rejected(&format!("SELECT WITH DIFFERENTIAL_PRIVACY {call} FROM t"));
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             format!("Function not found: `{dp_name}` at [1:34]"),
             "for `{call}`",
         );
-        assert_eq!(error.analysis_kind(), Some(AnalysisKind::NameNotFound));
+        assert_eq!(
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::NameNotFound)
+        );
         assert!(
-            bigquerysql::dialect::is_unregistered_differential_privacy_function(&error.sentence())
+            bigquerysql::dialect::is_unregistered_differential_privacy_function(error.message())
         );
     }
     for registered_or_absent in ["sum", "count_star", "percentile_cont", "max"] {

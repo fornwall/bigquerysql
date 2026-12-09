@@ -1,6 +1,7 @@
 use super::{
     ACCEPTED, analyzed, assert_outcomes, assert_resolves, assert_unsupported, rejected, resolved,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::resolved as r;
 
 #[test]
@@ -436,7 +437,8 @@ fn multi_level_aggregation_over_a_pattern_variable_is_unsupported() {
         let sql = over_rows(measures);
         let error = rejected(&sql);
         assert!(
-            error.is_unsupported() && error.message().contains("ranges over a pattern variable"),
+            error.kind() == ErrorKind::Unsupported
+                && error.message().contains("ranges over a pattern variable"),
             "for `{sql}`: {error:?}"
         );
     }

@@ -248,7 +248,7 @@ mod tests {
     fn adjacent_literal_rejection_leaves_the_token_before_a_deferred_lex_error() {
         for sql in ["'a''b' 'unclosed", "b'a'b'b' b'unclosed"] {
             let error = crate::parser::parse_expression(sql).unwrap_err();
-            assert!(matches!(error, crate::Error::Parse { .. }), "{error:?}");
+            assert_eq!(error.kind(), crate::ErrorKind::Parse, "{error:?}");
             assert_eq!(
                 error.span().unwrap().start,
                 if sql.starts_with('b') { 4 } else { 3 }

@@ -1,4 +1,5 @@
 use super::{ACCEPTED, analyzed, assert_outcomes, assert_resolves};
+use bigquerysql::ErrorKind;
 use bigquerysql::Type;
 use bigquerysql::resolved::{
     self as r,
@@ -307,8 +308,8 @@ fn body_traversal_checks_nested_aggregate_definitions() {
     catalog.add_function_handle(wrapper);
     let error = bigquerysql::analyze("SELECT wrapper()", &catalog).unwrap_err();
     assert_eq!(
-        error.analysis_kind(),
-        Some(bigquerysql::AnalysisKind::ProductRestriction)
+        error.kind(),
+        ErrorKind::Analysis(bigquerysql::AnalysisKind::ProductRestriction)
     );
     assert_eq!(
         error.message(),

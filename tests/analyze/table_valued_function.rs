@@ -1,10 +1,11 @@
 use super::{
     ACCEPTED, analyzed_against, assert_outcomes_against, assert_well_formed, rejected_against,
 };
+use bigquerysql::ErrorKind;
 
 use bigquerysql::resolved::visit::{Node, NodeMut, Visitable, VisitableMut};
 use bigquerysql::{
-    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type,
+    AnalysisKind, Column, SimpleCatalog, SimpleTable, Type,
     catalog::{
         SimpleConnection, SimpleModel, SimpleTableValuedFunction, TableValuedFunction,
         TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
@@ -411,7 +412,7 @@ fn a_pipe_call_with_an_uncertain_optional_placement_is_unsupported() {
             one_int64_column(),
         ));
         let error = rejected_against(&catalog, "FROM KeyValue |> CALL optional_inputs()");
-        assert!(error.is_unsupported(), "{error:?}");
+        assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
     }
     let catalog = catalog().with_table_valued_function(fixed_output(
         "optional_inputs",
@@ -442,7 +443,7 @@ fn a_catalog_default_must_match_a_concrete_scalar_type() {
             one_int64_column(),
         ));
         let error = rejected_against(&catalog, "SELECT * FROM optional_input()");
-        assert!(error.is_unsupported(), "{error:?}");
+        assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
     }
 }
 
@@ -457,7 +458,7 @@ fn a_skipped_optional_model_is_unsupported() {
         one_int64_column(),
     ));
     let error = rejected_against(&catalog, "SELECT * FROM optional_inputs(mode => 'text')");
-    assert!(error.is_unsupported(), "{error:?}");
+    assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
 }
 
 #[test]
@@ -499,8 +500,8 @@ fn a_non_descriptor_in_a_descriptor_slot_is_a_signature_mismatch() {
     ] {
         let error = rejected_against(&catalog, sql);
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::NoMatchingSignature),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),
             "for `{sql}`"
         );
         assert!(error.position().is_some(), "for `{sql}`");
@@ -714,7 +715,7 @@ fn a_graph_argument_is_unsupported() {
         &catalog(),
         "SELECT * FROM tvf_one_relation_arg_with_fixed_output(GRAPH g)",
     );
-    assert!(error.is_unsupported(), "{error:?}");
+    assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
 }
 
 #[test]
@@ -1119,7 +1120,7 @@ fn overloads_disagreeing_on_a_slots_kind_are_unsupported() {
         "SELECT out FROM tvf_overload_int64_or_relation_arg(TABLE KeyValue)",
     );
     assert!(
-        matches!(&error, Error::Unsupported { feature } if feature.contains("overloads disagree")),
+        error.kind() == ErrorKind::Unsupported && error.message().contains("overloads disagree"),
         "{error:?}"
     );
 }
@@ -1267,7 +1268,7 @@ fn nested_relation_arguments_are_bounded_by_the_parsers_depth_guard() {
             deep = format!("tvf_one_relation_arg_with_fixed_output(TABLE {deep})");
         }
         let error = parse(&format!("SELECT * FROM {deep}")).expect_err("too deep");
-        assert!(matches!(error, Error::Parse { .. }), "{error:?}");
+        assert_eq!(error.kind(), ErrorKind::Parse, "{error:?}");
     });
 }
 
@@ -1571,8 +1572,8 @@ fn a_signature_enforces_its_argument_modes() {
     ] {
         let error = rejected_against(&overloaded_catalog(vec![vec![argument]]), sql);
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::NoMatchingSignature),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),
             "for `{sql}`"
         );
     }
@@ -1592,7 +1593,7 @@ fn named_overloads_of_different_argument_kinds_are_unsupported() {
     ]);
     let error = rejected_against(&catalog, "SELECT out FROM overloaded(input => (SELECT 1))");
     assert!(
-        matches!(&error, Error::Unsupported { feature } if feature.contains("kind")),
+        error.kind() == ErrorKind::Unsupported && error.message().contains("kind"),
         "{error:?}"
     );
 }
@@ -1656,7 +1657,7 @@ fn a_history_timestamp_subquery_in_an_insert_is_unsupported() {
         "INSERT INTO KeyValue (Key) SELECT Key FROM APPENDS(TABLE KeyValue, \
          (SELECT CURRENT_TIMESTAMP()), NULL)",
     );
-    assert!(error.is_unsupported(), "{error:?}");
+    assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}");
 }
 
 #[derive(Debug)]

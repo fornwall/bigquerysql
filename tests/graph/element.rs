@@ -1,4 +1,5 @@
 use super::support::inner_linear as linear;
+use bigquerysql::ErrorKind;
 use std::sync::Arc;
 
 use bigquerysql::analyze;
@@ -183,7 +184,7 @@ fn published_graph_types_are_rejected_when_a_stored_body_is_created() {
         "EXPORT DATA OPTIONS(uri='gs://bucket/rows*.json', format='JSON') AS SELECT n FROM GRAPH_TABLE(g MATCH(n) RETURN n)",
     ] {
         assert_eq!(
-            rejected(sql).bigquery_string(),
+            rejected(sql).to_string(),
             "Returning expressions of type GRAPH_ELEMENT is not allowed at [1:1]",
             "{sql}; measured with scripts/bq_oracle.py against sq_scratch.ggraph_20261021_audit on 2026-10-21",
         );
@@ -1333,6 +1334,9 @@ fn an_element_table_property_the_graph_does_not_declare_is_a_catalog_failure() {
              inconsistent, which the analyzer reports rather than panicking over",
         );
         assert_eq!(error.upstream_string(), reply, "for `{sql}`");
-        assert_eq!(error.analysis_kind(), Some(AnalysisKind::CatalogFailure));
+        assert_eq!(
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::CatalogFailure)
+        );
     }
 }

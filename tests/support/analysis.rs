@@ -62,7 +62,7 @@ pub(crate) fn assert_outcomes_with<S: AsRef<str>, E: AsRef<str>>(
                 assert_well_formed(sql, analysis.statement());
                 ACCEPTED.to_string()
             }
-            Err(error) => error.bigquery_string(),
+            Err(error) => error.to_string(),
         };
         if outcome != expected {
             mismatches += &format!("\n`{sql}`\n  expected: {expected:?}\n  got:      {outcome:?}");

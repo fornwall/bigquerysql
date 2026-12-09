@@ -1,5 +1,6 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::request;
+use bigquerysql::ErrorKind;
 use bigquerysql::{
     Column, SimpleCatalog, SimpleTable, Type,
     catalog::{CatalogError, SnapshotChecks, SnapshotEvaluation, Table, TableSnapshot},
@@ -83,7 +84,7 @@ fn only_request_analysis_needs_a_key_evaluator() {
     let catalog = SimpleCatalog::new();
     assert!(bigquerysql::analyze(sql, &catalog).is_ok());
     let error = request(sql, &catalog).unwrap_err();
-    assert!(error.is_unsupported());
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
     assert!(
         error
             .to_string()
@@ -146,8 +147,8 @@ fn a_key_failure_precedes_source_lookup_as_a_catalog_failure() {
     )
     .unwrap_err();
     assert_eq!(
-        error.analysis_kind(),
-        Some(bigquerysql::AnalysisKind::CatalogFailure)
+        error.kind(),
+        ErrorKind::Analysis(bigquerysql::AnalysisKind::CatalogFailure)
     );
     assert_eq!(error.message(), "key runtime failure");
     assert_eq!(catalog.0.events.borrow().len(), 1);
@@ -394,7 +395,7 @@ fn an_evaluated_option_must_keep_its_composite_type() {
             request(sql, &StubCatalog(TypedCatalog(value)))
                 .unwrap_err()
                 .to_string(),
-            "analysis error: The request option evaluator returned a value with an incompatible type"
+            "The request option evaluator returned a value with an incompatible type"
         );
     }
     request(

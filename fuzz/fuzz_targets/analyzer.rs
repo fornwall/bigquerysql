@@ -73,7 +73,6 @@ fn consume_result(result: Result<Analysis, Error>, sql: &str) {
         Err(error) => {
             let _ = error.to_string();
             let _ = error.upstream_string();
-            let _ = error.bigquery_string();
             let _ = error.caret_string(sql);
         }
     }

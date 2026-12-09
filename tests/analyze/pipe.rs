@@ -3,6 +3,7 @@ use super::{
     rejected, resolved,
 };
 use crate::sink::Sink;
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, analyze};
 
 #[test]
@@ -306,8 +307,8 @@ fn pipe_aggregate_with_anonymization_is_always_refused() {
         "AGGREGATE WITH ANONYMIZATION is not supported at [1:21]",
     )]);
     assert_eq!(
-        rejected(sql).analysis_kind(),
-        Some(AnalysisKind::FeatureNotEnabled)
+        rejected(sql).kind(),
+        ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled)
     );
 }
 

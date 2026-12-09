@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_analysis_error, assert_outcomes, assert_outcomes_against, assert_resolves,
     assert_trees_contain, rejected, resolved,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
     SimpleTableValuedFunction, TableValuedFunctionArgument, TableValuedFunctionOutput,
     TableValuedFunctionResult, TableValuedFunctionSignature,
@@ -375,8 +376,8 @@ fn argument_values_resolve_before_their_names_are_refused() {
 fn coalesce_with_no_arguments_has_no_type_to_return() {
     let error = rejected("SELECT COALESCE()");
     assert_eq!(
-        error.analysis_kind(),
-        Some(AnalysisKind::NoMatchingSignature)
+        error.kind(),
+        ErrorKind::Analysis(AnalysisKind::NoMatchingSignature)
     );
     assert_eq!(
         error.message(),

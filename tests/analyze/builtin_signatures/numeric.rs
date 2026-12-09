@@ -1,5 +1,6 @@
 use super::{analyzed, assert_call_shapes, catalog};
 use crate::{ACCEPTED, assert_outcomes, assert_outcomes_against};
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, Column, SimpleCatalog, SimpleTable, Type};
 
 #[test]
@@ -254,8 +255,8 @@ fn mixed_sign_rows_are_listed_and_never_matched() {
     ] {
         let error = crate::rejected_against(&catalog, sql);
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::NoMatchingSignature),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::NoMatchingSignature),
             "for `{sql}`: {error:?}"
         );
     }

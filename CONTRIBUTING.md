@@ -5,7 +5,7 @@ the way BigQuery does, and reject the rest with BigQuery's error. Most changes
 therefore port more of GoogleSQL or align the crate with observed BigQuery
 behavior. Fidelity comes before feature count: SQL that BigQuery rejects must
 be rejected, and valid GoogleSQL the crate cannot yet analyze must fail with
-`Error::Unsupported` rather than with a guess.
+`ErrorKind::Unsupported` rather than with a guess.
 
 ## Repository layout
 

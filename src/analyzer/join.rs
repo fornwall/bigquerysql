@@ -447,7 +447,7 @@ impl Analyzer<'_> {
             name.span,
         ) {
             Ok(equal) => Ok(equal),
-            Err(error @ Error::Unsupported { .. }) => Err(error),
+            Err(error) if error.is_unsupported() => Err(error),
             Err(_) if lhs_ty.equivalent(&rhs_ty) => Err(Error::type_mismatch(
                 Some(name.span),
                 format!(

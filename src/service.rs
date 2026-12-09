@@ -12,10 +12,8 @@
 use crate::{Analysis, AnalyzeOptions, Catalog, Error, Result, analyzer, ast};
 
 pub use crate::analyzer::alter::alter_table_if_exists_refusal;
-pub use crate::analyzer::stored_body_reads::{StoredBodyReads, stored_body_reads};
 pub use crate::analyzer::tvf::relation_schema_text;
 pub use crate::options::StoredBodies;
-pub use crate::product::materialized_view_sources::MOST_NESTED_STORED_BODIES;
 pub use crate::product::statement_type::{StatementCategory, StatementType};
 pub use crate::script::{RequestShape, defines_procedure, request_shape};
 
@@ -93,48 +91,112 @@ pub fn validate_procedure_options(
     )
 }
 
-/// Analyzes a stored view's query as a statement reading the view does: the tables it names and
-/// the views among them first, then the query.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
-pub fn analyze_stored_view_body(
-    sql: &str,
-    catalog: &dyn Catalog,
-    options: &AnalyzeOptions,
-) -> Result<Analysis> {
-    let stmt = crate::parse(sql)?;
-    analyzer::table_prefetch::look_up_tables_before_analysis(&stmt, sql, catalog, options)?;
-    analyzer::analyze(&stmt, sql, catalog, options)
-}
+/// Stored bodies: the queries of views and the statements of routines and property graphs that
+/// a statement reads, which the service analyzes again when they are read, and the errors a
+/// reading statement reports for them.
+pub mod stored_body {
+    use crate::{Analysis, AnalyzeOptions, Catalog, Error, Position, Result, analyzer, ast};
 
-/// Analyzes a stored property graph's definition as a statement reading the graph does.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
-pub fn analyze_stored_property_graph(
-    sql: &str,
-    catalog: &dyn Catalog,
-    options: &AnalyzeOptions,
-) -> Result<Analysis> {
-    let stmt = crate::parse(sql)?;
-    analyzer::analyze(
-        &stmt,
-        sql,
-        catalog,
-        &options.clone().reading_a_stored_property_graph(),
-    )
-}
+    pub use crate::analyzer::stored_body_reads::{NamedObjects, named_objects};
+    pub use crate::product::materialized_view_sources::MAX_NESTING_DEPTH;
 
-/// Analyzes a stored routine's statement as a call reads it: what it names first, then the body.
-///
-/// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
-pub fn analyze_stored_routine(
-    statement: &ast::Statement,
-    sql: &str,
-    catalog: &dyn Catalog,
-    options: &AnalyzeOptions,
-) -> Result<Analysis> {
-    analyzer::table_prefetch::look_up_routine_reads(statement, sql, catalog, options)?;
-    analyzer::analyze(statement, sql, catalog, options)
+    /// Analyzes a stored view's query as a statement reading the view does: the tables it names
+    /// and the views among them first, then the query.
+    ///
+    /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+    pub fn analyze_view(
+        sql: &str,
+        catalog: &dyn Catalog,
+        options: &AnalyzeOptions,
+    ) -> Result<Analysis> {
+        let statement = crate::parse(sql)?;
+        analyzer::table_prefetch::look_up_tables_before_analysis(
+            &statement, sql, catalog, options,
+        )?;
+        analyzer::analyze(&statement, sql, catalog, options)
+    }
+
+    /// Analyzes a stored property graph's definition as a statement reading the graph does.
+    ///
+    /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+    pub fn analyze_property_graph(
+        sql: &str,
+        catalog: &dyn Catalog,
+        options: &AnalyzeOptions,
+    ) -> Result<Analysis> {
+        let statement = crate::parse(sql)?;
+        analyzer::analyze(
+            &statement,
+            sql,
+            catalog,
+            &options.clone().reading_a_stored_property_graph(),
+        )
+    }
+
+    /// Analyzes a stored routine's statement as a call reads it: what it names first, then the
+    /// body.
+    ///
+    /// The calling thread must provide [`crate::REQUIRED_STACK_SIZE`] bytes of stack.
+    pub fn analyze_routine(
+        statement: &ast::Statement,
+        sql: &str,
+        catalog: &dyn Catalog,
+        options: &AnalyzeOptions,
+    ) -> Result<Analysis> {
+        analyzer::table_prefetch::look_up_routine_reads(statement, sql, catalog, options)?;
+        analyzer::analyze(statement, sql, catalog, options)
+    }
+
+    /// The error a statement reports when the query of a view it reads, named `written` in the
+    /// statement, fails with `error`: the message names the view, and the position stays in
+    /// the view's query. An error that already names a stored body is returned unchanged.
+    #[must_use]
+    pub fn view_error(error: Error, written: &str) -> Error {
+        error.failing_to_parse_view(written)
+    }
+
+    /// The error a call reports when the statement of the persistent function it calls fails
+    /// with `error`: the message names the function's statement, and the error has no
+    /// position. An error that already names a stored body is returned unchanged.
+    #[must_use]
+    pub fn function_error(error: Error) -> Error {
+        error.failing_to_parse_function()
+    }
+
+    /// The error a call reports when the statement of the table function it calls fails with
+    /// `error`: the message names the function's statement, and the position stays in it. An
+    /// error that already names a stored body is returned unchanged.
+    #[must_use]
+    pub fn table_function_error(error: Error) -> Error {
+        error.failing_to_parse_table_function()
+    }
+
+    /// The error for a cycle of stored bodies, or for bodies nested deeper than
+    /// [`MAX_NESTING_DEPTH`], which a statement reports ahead of its own name resolution.
+    #[must_use]
+    pub fn too_deeply_nested() -> Error {
+        Error::too_many_nested_stored_bodies()
+    }
+
+    /// Whether the error's message already names the stored body it arose in.
+    #[must_use]
+    pub fn names_the_body(error: &Error) -> bool {
+        error.names_its_stored_body()
+    }
+
+    /// Whether a script statement reading the stored body the error names reports it without a
+    /// position: always for a table function's body, and for a view's past its first line.
+    #[must_use]
+    pub fn unpositioned_in_script(error: &Error) -> bool {
+        error.unpositioned_in_script()
+    }
+
+    /// The error with a position in the stored body it names placed as a script reports it:
+    /// counted on from `statement_start`, the start of the script statement that read it.
+    #[must_use]
+    pub fn positioned_in_script(error: Error, statement_start: Position) -> Error {
+        error.positioned_in_script_statement_at(statement_start)
+    }
 }
 
 /// Scripts: the checks the service applies to a script before running it, the analysis of its

@@ -10,11 +10,7 @@ use libfuzzer_sys::fuzz_target;
 fn consume_error(error: &Error, sql: &str) {
     let _ = error.to_string();
     let _ = error.upstream_string();
-    let _ = error.upstream_bytes();
-    let _ = error.bigquery_string();
-    let _ = error.bigquery_bytes();
     let _ = error.caret_string(sql);
-    let _ = error.caret_bytes(sql);
 }
 
 fn consume_tree(tree: &impl Visitable, sql: &str) {

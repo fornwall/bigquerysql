@@ -1,7 +1,6 @@
 use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
-use bigquerysql::{
-    Column, Error, SimpleCatalog, SimpleTable, Type, resolved as r, types::StructField,
-};
+use bigquerysql::ErrorKind;
+use bigquerysql::{Column, SimpleCatalog, SimpleTable, Type, resolved as r, types::StructField};
 
 fn catalog() -> SimpleCatalog {
     SimpleCatalog::new()
@@ -82,7 +81,7 @@ fn a_non_writable_column_is_refused_where_it_is_written() {
         &catalog(),
         "INSERT INTO stamped(_PARTITIONTIME) VALUES(TIMESTAMP '2020-01-01')",
     );
-    assert!(matches!(error, Error::Analysis { .. }), "{error:?}");
+    assert!(matches!(error.kind(), ErrorKind::Analysis(_)), "{error:?}");
 }
 
 #[test]

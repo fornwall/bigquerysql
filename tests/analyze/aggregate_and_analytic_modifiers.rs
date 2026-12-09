@@ -1,5 +1,6 @@
 use super::{ACCEPTED, analyzed, assert_outcomes, assert_resolves, rejected};
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 
 const NULLS_LAST: &str =
     "NULLS LAST not supported with ascending sort order in aggregate functions.";
@@ -1050,13 +1051,13 @@ fn count_star_distinct_is_refused_in_aggregate_and_analytic_calls() {
     ] {
         let error = rejected(sql);
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             "COUNT(*) cannot be used with DISTINCT at [1:8]",
             "for `{sql}`"
         );
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::InvalidClause),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::InvalidClause),
             "for `{sql}`"
         );
     }

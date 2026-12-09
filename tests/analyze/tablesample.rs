@@ -35,7 +35,7 @@ fn tablesample_takes_parameters_for_its_size_and_seed() {
     )
     .expect_err("BigQuery has neither the RESERVOIR method nor a REPEATABLE clause");
     assert_eq!(
-        refused.bigquery_string(),
+        refused.to_string(),
         "Unsupported sampling method RESERVOIR for TABLESAMPLE."
     );
 

@@ -72,8 +72,10 @@ impl TypeUse<'_> {
     }
 
     fn at_variable(&self, mut error: Error) -> Error {
-        if let (TypeUse::Variable(variable), Error::Analysis { span, .. }) = (self, &mut error) {
-            *span = Some(*variable);
+        if let TypeUse::Variable(variable) = self
+            && error.analysis_kind().is_some()
+        {
+            error.span = Some(*variable);
         }
         error
     }
@@ -318,13 +320,7 @@ pub(in crate::analyzer) fn resolve_constructor_struct_type(
 }
 
 fn struct_field_hint(error: Error, field: &ast::StructField, src: &str) -> Error {
-    let Error::Analysis {
-        kind,
-        span,
-        message,
-        ..
-    } = &error
-    else {
+    let Some(kind) = error.analysis_kind() else {
         return error;
     };
     let Some(name) = &field.name else {
@@ -340,11 +336,11 @@ fn struct_field_hint(error: Error, field: &ast::StructField, src: &str) -> Error
         return error;
     };
     Error::analysis_of(
-        *kind,
-        *span,
+        kind,
+        error.span,
         format!(
-            "{message}; Did you mean to define the STRUCT field as `{written} {}` instead? ",
-            name.name
+            "{}; Did you mean to define the STRUCT field as `{written} {}` instead? ",
+            error.message, name.name
         ),
     )
 }

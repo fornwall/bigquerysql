@@ -167,7 +167,7 @@ impl Parser<'_> {
 mod tests {
     use super::super::tokens::TOKEN_MOVE_CHARGES;
     use super::{Parser, RETOKENIZED_BYTES};
-    use crate::error::{Error, Span};
+    use crate::error::Span;
     use crate::lexer::token::{Token, TokenKind};
 
     fn retokenized_bytes(statements: usize) -> usize {
@@ -283,17 +283,20 @@ mod tests {
             let (resynchronized, reference) = override_pair(sql);
             assert_eq!(resynchronized, reference, "{sql:?}");
         }
-        let Error::Lex {
-            span,
-            position,
-            message,
-        } = crate::parser::parse_script("@2select 1;\r\n@2select é")
-            .expect_err("the trailing non-ASCII byte remains the deferred lexer error")
-        else {
-            panic!("the deferred error remains lexical")
-        };
-        assert_eq!(span, Span::new(22, 24));
-        assert_eq!((position.line, position.column), (2, 10));
-        assert_eq!(message, "Illegal input character \"\\303\"");
+        let error = crate::parser::parse_script("@2select 1;\r\n@2select é")
+            .expect_err("the trailing non-ASCII byte remains the deferred lexer error");
+        assert_eq!(error.kind(), crate::ErrorKind::Lex);
+        assert_eq!(error.span(), Some(Span::new(22, 24)));
+        assert_eq!(
+            error.position(),
+            Some(crate::Position {
+                line: 2,
+                column: 10
+            })
+        );
+        assert_eq!(
+            error.message(),
+            "Syntax error: Illegal input character \"\\303\""
+        );
     }
 }

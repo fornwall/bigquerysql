@@ -3,8 +3,8 @@ use crate::harness::outcome::ErrorMismatch;
 pub use crate::harness::outcome::Reach;
 use crate::parser::corpus::{self, Case, Expected, Mode};
 use bigquerysql as fe;
-use bigquerysql::Error;
 use bigquerysql::ast::visit::Visitable;
+use bigquerysql::{Error, ErrorKind};
 
 pub fn parse_case(case: &Case, snippets: bool) -> Result<String, Error> {
     parse_case_joined_by(case, snippets, corpus::SECTION_SEPARATOR)
@@ -169,12 +169,12 @@ pub fn evaluate(case: &Case) -> Evaluation {
             ((&got != want).then_some(Reason::WrongTree), got)
         }
         (Ok(_), Expected::Error { .. }) => (Some(Reason::NoError), "(parsed successfully)".into()),
-        (Err(Error::Unsupported { feature }), expected) => (
+        (Err(e), expected) if e.kind() == ErrorKind::Unsupported => (
             Some(match expected {
                 Expected::Tree(_) => Reason::Unsupported,
                 Expected::Error { .. } => Reason::UnsupportedButRejected,
             }),
-            format!("Unsupported: {feature}"),
+            format!("Unsupported: {}", e.message()),
         ),
         (Err(e), Expected::Tree(_)) => (Some(Reason::NoTree), e.upstream_string()),
         (

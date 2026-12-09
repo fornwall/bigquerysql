@@ -1,4 +1,5 @@
 use super::{assert_well_formed, catalog};
+use bigquerysql::ErrorKind;
 use bigquerysql::{
     AnalyzeOptions, Error, ExpressionContext, QueryParameters, SimpleCatalog, Type,
     UndeclaredParameters, ast, resolved as r,
@@ -85,9 +86,7 @@ fn analyze_parsed_refuses_an_empty_path_expression() {
     .expect_err("a malformed path must be refused");
     assert_eq!(
         error,
-        Error::Unsupported {
-            feature: "an empty path expression (the grammar requires at least one name)".to_owned(),
-        }
+        Error::unsupported("an empty path expression (the grammar requires at least one name)")
     );
 }
 
@@ -178,7 +177,7 @@ fn script_evaluator_runs_only_after_resolution_and_coercion_succeed() {
             |_| panic!("evaluation must follow successful resolution and coercion"),
         )
         .unwrap_err();
-        assert!(!error.is_unsupported());
+        assert_ne!(error.kind(), ErrorKind::Unsupported);
     }
 }
 
@@ -361,7 +360,7 @@ fn a_variable_type_refusal_inside_the_type_is_positioned_at_the_whole_type() {
         let error = bigquerysql::service::script::analyze_variable_type(&parsed, sql, &catalog())
             .expect_err("the variable type is refused");
         assert_eq!(
-            error.bigquery_string(),
+            error.to_string(),
             format!("{message} at [1:1]"),
             "for `{sql}`"
         );
@@ -482,8 +481,8 @@ fn the_service_entry_points_refuse_a_string_literal_table_before_any_lookup() {
     let refusal = "String literal table references are not supported at [1:51]";
     let request =
         bigquerysql::service::analyze_request(&stmt, sql, &catalog(), &options).unwrap_err();
-    assert_eq!(request.bigquery_string(), refusal);
+    assert_eq!(request.to_string(), refusal);
     let routing =
         bigquerysql::service::read_snapshot_times(&stmt, sql, &catalog(), &options).unwrap_err();
-    assert_eq!(routing.bigquery_string(), refusal);
+    assert_eq!(routing.to_string(), refusal);
 }

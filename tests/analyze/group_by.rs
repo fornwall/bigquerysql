@@ -3,6 +3,7 @@ use super::{
     assert_unsupported, rejected, resolved,
 };
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 
 #[test]
 fn select_distinct_groups_by_the_projected_output() {
@@ -19,7 +20,7 @@ fn select_distinct_groups_by_the_projected_output() {
     assert!(two.contains("$distinct.label#"));
 
     assert_eq!(
-        rejected("SELECT DISTINCT 1").bigquery_string(),
+        rejected("SELECT DISTINCT 1").to_string(),
         "Query without FROM clause cannot use SELECT DISTINCT at [1:1]",
     );
 }
@@ -32,7 +33,7 @@ fn grouping_constructs_build_grouping_set_nodes() {
             .contains("AggregateScan")
     );
     assert_eq!(
-        rejected("SELECT x + RAND() AS z, label, COUNT(*) FROM t GROUP BY ALL").bigquery_string(),
+        rejected("SELECT x + RAND() AS z, label, COUNT(*) FROM t GROUP BY ALL").to_string(),
         "Column `z`, which is included in the grouping list by GROUP BY ALL, contains a volatile \
          expression which must be explicitly listed as a group by key. To include this expression \
          in GROUP BY, explicitly enumerate group by columns at [1:8]",
@@ -141,8 +142,8 @@ fn grouping_without_a_key_is_refused_at_the_call() {
         "SELECT COUNT(*) AS n FROM t HAVING GROUPING(x) = 0",
     ] {
         assert_eq!(
-            rejected(sql).analysis_kind(),
-            Some(AnalysisKind::InvalidClauseArgument),
+            rejected(sql).kind(),
+            ErrorKind::Analysis(AnalysisKind::InvalidClauseArgument),
             "for `{sql}`"
         );
     }
@@ -710,7 +711,7 @@ fn the_aggregate_result_types_are_upstreams_registrations() {
 fn grouping_set_refusal(sql: &str) -> Option<String> {
     let error = bigquerysql::analyze(sql, &super::catalog()).err()?;
     assert_eq!(error.position(), None, "`{sql}`: {error:?}");
-    Some(error.bigquery_string())
+    Some(error.to_string())
 }
 
 fn grouping_columns(n: usize) -> String {

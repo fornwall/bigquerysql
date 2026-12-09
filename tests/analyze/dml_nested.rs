@@ -1,6 +1,7 @@
 use super::assert_outcomes_against;
+use bigquerysql::ErrorKind;
 use bigquerysql::{
-    AnalysisKind, Column, Error, SimpleCatalog, SimpleTable, Type, analyze, types::StructField,
+    AnalysisKind, Column, SimpleCatalog, SimpleTable, Type, analyze, types::StructField,
 };
 use std::sync::Arc;
 
@@ -128,8 +129,8 @@ fn a_nested_statement_resolves_before_the_product_refusal() {
     )
     .unwrap_err();
     assert_eq!(
-        error.analysis_kind(),
-        Some(AnalysisKind::ProductRestriction)
+        error.kind(),
+        ErrorKind::Analysis(AnalysisKind::ProductRestriction)
     );
 }
 
@@ -351,8 +352,8 @@ fn recursive_nested_update_analysis_stays_within_the_required_stack_budget() {
                 assert_eq!(error.message(), "Nested UPDATE not yet supported.");
             } else {
                 assert!(matches!(
-                    error,
-                    Error::Parse { .. } | Error::Analysis { .. }
+                    error.kind(),
+                    ErrorKind::Parse | ErrorKind::Analysis(_)
                 ));
                 assert!(error.message().contains("nest"), "{error:?}");
             }

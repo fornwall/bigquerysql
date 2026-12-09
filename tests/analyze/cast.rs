@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_analysis_error, assert_divergences, assert_outcomes, assert_resolves,
     rejected, resolved,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, Span};
 
 fn folded(sql: &str) -> String {
@@ -214,8 +215,8 @@ fn types_without_a_bigquery_spelling_are_not_found() {
     ] {
         let error = rejected(sql);
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::TypeNotFound),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::TypeNotFound),
             "for `{sql}`"
         );
         assert_eq!(error.upstream_string(), reply, "for `{sql}`");

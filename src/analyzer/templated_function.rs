@@ -239,8 +239,11 @@ impl Analyzer<'_> {
         let body = analyzer
             .resolve_function_body_expression(body_arguments, template.expression)
             .map_err(|error| {
-                if matches!(error, Error::Unsupported { .. })
-                    || error.unresolved_table_path().is_some()
+                if error.is_unsupported()
+                    || matches!(
+                        error.analysis_kind(),
+                        Some(AnalysisKind::TableNotFound | AnalysisKind::CatalogFailure)
+                    ) && error.object_path().is_some()
                 {
                     return error;
                 }

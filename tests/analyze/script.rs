@@ -20,7 +20,7 @@ fn assert_script_replies<S: AsRef<str>>(cases: &[(S, &str)]) {
         let script = parse_script(sql).expect("parses as a script");
         let got = match validate(&script, sql) {
             Ok(()) => ACCEPTED.to_owned(),
-            Err(error) => error.bigquery_string(),
+            Err(error) => error.to_string(),
         };
         assert_eq!(got, *reply, "for `{sql}`");
     }
@@ -61,7 +61,7 @@ fn a_session_name_can_be_replaced_only_by_a_new_top_level_declaration() {
     ] {
         let script = parse_script(sql).expect("parses");
         let actual = validate_session(&script, sql, &["v"])
-            .map_or_else(|error| error.bigquery_string(), |()| ACCEPTED.to_owned());
+            .map_or_else(|error| error.to_string(), |()| ACCEPTED.to_owned());
         assert_eq!(actual, expected, "for `{sql}`");
     }
 }
@@ -197,7 +197,7 @@ fn an_undeclared_variable_is_positioned_on_the_name_as_written() {
             })
             .expect("a SET statement");
         let refusal = declared_variable(target, sql, None::<()>).unwrap_err();
-        assert_eq!(refusal.bigquery_string(), reply, "for `{sql}`");
+        assert_eq!(refusal.to_string(), reply, "for `{sql}`");
     }
 }
 
@@ -223,7 +223,7 @@ fn a_variable_assigned_twice_by_one_set_is_positioned_on_the_second_name() {
             })
             .expect("a multi-target SET statement");
         let refusal = reject_repeated_assignment_targets(targets, sql).unwrap_err();
-        assert_eq!(refusal.bigquery_string(), reply, "for `{sql}`");
+        assert_eq!(refusal.to_string(), reply, "for `{sql}`");
     }
 }
 
@@ -259,7 +259,7 @@ fn assigned_to(sql: &str, written_type: &str) -> String {
             };
             query.output_columns[0].column.ty.to_string()
         }
-        Err(e) => e.bigquery_string(),
+        Err(e) => e.to_string(),
     }
 }
 
@@ -766,7 +766,7 @@ fn dynamic_sql_refuses_every_statement_the_script_executor_owns() {
 }
 
 #[test]
-fn a_sentence_is_the_bigquery_string_without_its_position() {
+fn the_message_is_the_displayed_error_without_its_position() {
     for (sql, sentence, positioned) in [
         (
             "SELCT 1",
@@ -783,8 +783,8 @@ fn a_sentence_is_the_bigquery_string_without_its_position() {
             Err(e) => e,
             Ok(script) => validate(&script, sql).expect_err("refused"),
         };
-        assert_eq!(refusal.sentence(), sentence, "for `{sql}`");
-        assert_eq!(refusal.bigquery_string(), positioned, "for `{sql}`");
+        assert_eq!(refusal.message(), sentence, "for `{sql}`");
+        assert_eq!(refusal.to_string(), positioned, "for `{sql}`");
     }
 }
 

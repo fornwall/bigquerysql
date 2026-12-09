@@ -26,7 +26,7 @@ fn catalog_measure_values_cannot_escape_as_statement_outputs() {
         "CREATE TABLE sq.t AS SELECT m FROM measures",
     ] {
         assert_eq!(
-            super::support::rejected_against(&catalog(), sql).bigquery_string(),
+            super::support::rejected_against(&catalog(), sql).to_string(),
             "Returning expressions of type MEASURE is not allowed at [1:1]",
             "{sql}",
         );
@@ -42,7 +42,7 @@ fn catalog_measure_values_cannot_escape_as_statement_outputs() {
         )],
     ));
     assert_eq!(
-        super::support::rejected_against(&nested, "SELECT a FROM nested").bigquery_string(),
+        super::support::rejected_against(&nested, "SELECT a FROM nested").to_string(),
         "Returning expressions of type MEASURE is not allowed at [1:1]",
     );
 }
@@ -245,8 +245,7 @@ fn distinct_measure_types_still_reject_a_common_array_element_type() {
         ],
     ));
     assert_eq!(
-        super::support::rejected_against(&distinct, "SELECT [m,n] FROM independent")
-            .bigquery_string(),
+        super::support::rejected_against(&distinct, "SELECT [m,n] FROM independent").to_string(),
         "Array elements of types {MEASURE<INT64>, MEASURE<INT64>} do not have a common supertype; each MEASURE type is unique and does not coerce to other MEASURE types at [1:8]",
         "BigQuery dry run on 2026-11-07 over two measures of one GRAPH_EXPAND node table: \
          distinct MEASURE types stay two members of the set though they print alike"

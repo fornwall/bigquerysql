@@ -1,6 +1,5 @@
 use std::borrow::Cow;
-use std::fmt;
-use std::io::Write;
+use std::fmt::{self, Write as _};
 
 /// A half-open byte range in the original SQL source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -103,36 +102,19 @@ impl Position {
 }
 
 pub(crate) fn caret_render(message: &str, position: Position, span: Span, src: &str) -> String {
-    String::from_utf8(caret_render_bytes(
-        b"",
-        message.as_bytes(),
-        position,
-        span,
-        src,
-    ))
-    .expect("UTF-8 inputs produce a UTF-8 rendering")
-}
-
-fn caret_render_bytes(
-    prefix: &[u8],
-    message: &[u8],
-    position: Position,
-    span: Span,
-    src: &str,
-) -> Vec<u8> {
     let bytes = src.as_bytes();
     let start = span.start.min(bytes.len());
     let (_, line_start) = line_of(bytes, start);
     let line = expand_tabs(&src[line_start..line_end(bytes, line_start)]);
     let column = (position.column as usize).clamp(1, line.chars().count() + 1);
-    let mut rendered = Vec::with_capacity(prefix.len() + message.len() + line.len() + column + 32);
-    rendered.extend_from_slice(prefix);
-    rendered.extend_from_slice(message);
-    writeln!(rendered, " [at {position}]").expect("writing to a Vec cannot fail");
-    rendered.extend_from_slice(line.as_bytes());
-    rendered.push(b'\n');
-    rendered.resize(rendered.len() + column - 1, b' ');
-    rendered.push(b'^');
+    let mut rendered = String::with_capacity(message.len() + line.len() + column + 32);
+    rendered.push_str(message);
+    // Writing to a String cannot fail.
+    let _ = writeln!(rendered, " [at {position}]");
+    rendered.push_str(&line);
+    rendered.push('\n');
+    rendered.extend(std::iter::repeat_n(' ', column - 1));
+    rendered.push('^');
     rendered
 }
 
@@ -330,105 +312,64 @@ analysis_kinds! {
     }
 }
 
-/// The frontend stage or unsupported-feature category of an error.
+/// What an [`Error`] reports: invalid SQL, SQL that does not analyze, or SQL this crate does
+/// not support.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorKind {
-    /// [`Error::Lex`].
+    /// The input contains text that is not a SQL token, such as an unterminated string.
     Lex,
-    /// [`Error::Parse`].
+    /// The tokens do not form a valid statement, expression or type.
     Parse,
-    /// [`Error::Analysis`].
-    Analysis,
-    /// [`Error::Unsupported`].
+    /// The SQL is well-formed but does not resolve against the catalog, does not type-check or
+    /// breaks a BigQuery rule.
+    Analysis(AnalysisKind),
+    /// Valid GoogleSQL that this crate does not support yet. It is not a verdict on the input.
     Unsupported,
 }
 
-/// Optional metadata retained by an analysis diagnostic.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct AnalysisContext {
-    /// The catalog path of the object the error is about, as written in the SQL.
-    pub object_path: Option<Box<[Box<str>]>>,
-    /// The failure a catalog lookup reported, with its caller-owned cause.
-    pub catalog_failure: Option<crate::catalog::CatalogFailure>,
-    /// Whether the message already names the stored view or routine body it arose in.
-    pub names_its_stored_body: bool,
-    /// Whether that stored body is a table function's.
-    pub names_a_table_function: bool,
+/// An error that parsing or analysis reports: what kind of problem it is, BigQuery's message
+/// for it, and where in the SQL it arose.
+///
+/// [`Display`](fmt::Display) renders the error as BigQuery reports it, with an
+/// `at [line:column]` suffix when the error has a position;
+/// [`caret_string`](Error::caret_string) also shows the offending line.
+///
+/// ```
+/// use bigquerysql::{ErrorKind, Position};
+///
+/// let error = bigquerysql::parse("SELECT 1 +").unwrap_err();
+/// assert_eq!(error.kind(), ErrorKind::Parse);
+/// assert_eq!(error.message(), "Syntax error: Unexpected end of statement");
+/// assert_eq!(error.position(), Some(Position { line: 1, column: 11 }));
+/// assert_eq!(error.to_string(), "Syntax error: Unexpected end of statement at [1:11]");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    pub(crate) kind: ErrorKind,
+    pub(crate) message: String,
+    pub(crate) span: Option<Span>,
+    pub(crate) position: Option<Position>,
+    details: Option<Box<Details>>,
 }
 
-/// A lexical, syntactic, semantic, or unsupported-feature diagnostic.
-///
-/// [`Lex`](Error::Lex) and [`Parse`](Error::Parse) mean the input is not valid SQL.
-/// [`Analysis`](Error::Analysis) means valid syntax that does not resolve, type-check or
-/// satisfy a BigQuery rule. [`Unsupported`](Error::Unsupported) means valid GoogleSQL that this
-/// crate does not implement, not invalid input.
-///
-/// [`Display`](fmt::Display) names the stage and byte span, for debugging. For user-facing text
-/// use [`bigquery_string`](Error::bigquery_string), BigQuery's wording with an `at [line:column]`
-/// suffix, or [`caret_string`](Error::caret_string), which also points into the source.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Error {
-    /// The input contains text that is not a token, such as an unterminated string.
-    Lex {
-        /// Byte range of the offending input.
-        span: Span,
-        /// Line and column of `span.start`.
-        position: Position,
-        /// The diagnostic, without the `Syntax error: ` prefix renderings add.
-        message: String,
-    },
-    /// The tokens do not form a valid statement, expression or type.
-    Parse {
-        /// Byte range of the offending input.
-        span: Span,
-        /// Line and column of `span.start`.
-        position: Position,
-        /// The diagnostic, with any invalid UTF-8 replaced; see `raw_message`.
-        message: String,
-        /// The exact diagnostic bytes when it quotes input that is not valid UTF-8.
-        raw_message: Option<Vec<u8>>,
-        /// Whether renderings prefix the message with `Syntax error: `.
-        prefixed: bool,
-    },
-    /// The SQL parsed but does not resolve against the catalog or breaks a BigQuery rule.
-    Analysis {
-        /// Byte range of the offending input, when the error has a source location.
-        span: Option<Span>,
-        /// Line and column of the error, when it has one.
-        position: Option<Position>,
-        /// The diagnostic, in BigQuery's wording.
-        message: String,
-        /// The category, stable across wording changes.
-        kind: AnalysisKind,
-        /// Metadata about the object the error concerns.
-        context: Option<Box<AnalysisContext>>,
-    },
-    /// Valid GoogleSQL that this crate does not support.
-    Unsupported {
-        /// A description of the unsupported construct.
-        feature: String,
-    },
+/// What an analysis error knows beyond its message, kept out of line because few errors have it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct Details {
+    object_path: Option<Box<[Box<str>]>>,
+    catalog_failure: Option<crate::catalog::CatalogFailure>,
+    /// Whether the message already names the stored view or routine body it arose in.
+    names_its_stored_body: bool,
+    /// Whether that stored body is a table function's.
+    names_a_table_function: bool,
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Lex { span, message, .. } => write!(f, "lex error at {span}: {message}"),
-            Error::Parse { span, message, .. } => write!(f, "parse error at {span}: {message}"),
-            Error::Analysis {
-                span: Some(s),
-                message,
-                ..
-            } => {
-                write!(f, "analysis error at {s}: {message}")
-            }
-            Error::Analysis {
-                span: None,
-                message,
-                ..
-            } => write!(f, "analysis error: {message}"),
-            Error::Unsupported { feature } => write!(f, "unsupported: {feature}"),
+        self.write_sentence(f)?;
+        if let Some(position) = self.position {
+            write!(f, " at [{position}]")?;
         }
+        f.write_str(crate::product::syntax_error_hint(self))
     }
 }
 
@@ -438,112 +379,220 @@ impl std::error::Error for Error {
     }
 }
 
-/// The result type returned by parsing, analysis, and validation entry points.
+/// Wraps a [`Catalog`](crate::Catalog) failure in an unpositioned
+/// [`AnalysisKind::CatalogFailure`] error that keeps the failure as its
+/// [`catalog_cause`](Error::catalog_cause).
+impl From<crate::catalog::CatalogFailure> for Error {
+    fn from(failure: crate::catalog::CatalogFailure) -> Self {
+        Error::from_catalog_failure(None, failure)
+    }
+}
+
+/// The result type of parsing and analysis.
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) const fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-fn lossy_string(bytes: Vec<u8>) -> String {
-    String::from_utf8(bytes)
-        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
-}
-
 impl Error {
-    /// Preserves a catalog failure and its caller-owned cause in an analysis diagnostic.
-    pub fn from_catalog_failure(
-        span: Option<Span>,
-        failure: crate::catalog::CatalogFailure,
-    ) -> Self {
-        Self::Analysis {
-            span,
-            position: None,
-            message: failure.message().to_owned(),
-            kind: AnalysisKind::CatalogFailure,
-            context: Some(Box::new(AnalysisContext {
-                object_path: None,
-                catalog_failure: Some(failure),
-                names_its_stored_body: false,
-                names_a_table_function: false,
-            })),
+    /// What kind of problem the error reports.
+    #[must_use]
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    /// The error's message as BigQuery words it, without the position. For an
+    /// [`ErrorKind::Unsupported`] error, a description of the unsupported construct.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// The byte range of the SQL the error is about, when it has one.
+    #[must_use]
+    pub fn span(&self) -> Option<Span> {
+        self.span
+    }
+
+    /// The line and column BigQuery reports for the error, when it has one.
+    #[must_use]
+    pub fn position(&self) -> Option<Position> {
+        self.position
+    }
+
+    /// The path, as written in the SQL, of the catalog object an analysis error is about, such as
+    /// the table an [`AnalysisKind::TableNotFound`] error could not find.
+    #[must_use]
+    pub fn object_path(&self) -> Option<&[Box<str>]> {
+        self.details.as_ref()?.object_path.as_deref()
+    }
+
+    /// The failure a [`Catalog`](crate::Catalog) lookup returned, for an
+    /// [`AnalysisKind::CatalogFailure`] error.
+    #[must_use]
+    pub fn catalog_cause(&self) -> Option<&crate::catalog::CatalogFailure> {
+        self.details.as_ref()?.catalog_failure.as_ref()
+    }
+
+    /// Renders the error followed by the line of `sql` it is about and a caret under its
+    /// column; `sql` must be the text that was parsed or analyzed. An error without a position
+    /// renders as its message alone.
+    ///
+    /// ```
+    /// let sql = "SELECT 1 +";
+    /// let error = bigquerysql::parse(sql).unwrap_err();
+    /// assert_eq!(
+    ///     error.caret_string(sql),
+    ///     "Syntax error: Unexpected end of statement [at 1:11]\nSELECT 1 +\n          ^",
+    /// );
+    /// ```
+    #[must_use]
+    pub fn caret_string(&self, sql: &str) -> String {
+        match (self.position, self.span) {
+            (Some(position), Some(span)) => caret_render(&self.message, position, span, sql),
+            _ => self.sentence(),
         }
     }
 
-    /// This refusal as a read of the view it came from, as `written` names it. Its position
-    /// stays in that view's query, and a body it reached keeps the naming.
+    /// An unpositioned analysis error, for example for a [`Catalog`](crate::Catalog) hook to
+    /// return.
     #[must_use]
-    pub fn failing_to_parse_view(mut self, written: &str) -> Self {
+    pub fn analysis(kind: AnalysisKind, message: impl Into<String>) -> Error {
+        Error::analysis_of(kind, None, message)
+    }
+
+    /// An error for valid SQL that a program cannot handle yet, described by `feature`.
+    #[cold]
+    #[must_use]
+    pub fn unsupported(feature: impl Into<String>) -> Error {
+        Error {
+            kind: ErrorKind::Unsupported,
+            message: feature.into(),
+            span: None,
+            position: None,
+            details: None,
+        }
+    }
+
+    /// The error with its location replaced, for example to remove a location that does not
+    /// apply, or to place an error found in a fragment of a larger text into that text.
+    #[must_use]
+    pub fn with_location(mut self, span: Option<Span>, position: Option<Position>) -> Error {
+        self.span = span;
+        self.position = position;
+        self
+    }
+
+    /// The error naming `path` as the catalog object it is about; see
+    /// [`object_path`](Error::object_path).
+    #[must_use]
+    pub fn with_object_path<S: Into<Box<str>>>(
+        mut self,
+        path: impl IntoIterator<Item = S>,
+    ) -> Error {
+        self.details_mut().object_path = Some(path.into_iter().map(Into::into).collect());
+        self
+    }
+
+    fn details_mut(&mut self) -> &mut Details {
+        self.details.get_or_insert_default()
+    }
+
+    /// The message with the `unsupported: ` label an unsupported error renders with.
+    pub(crate) fn sentence(&self) -> String {
+        let mut sentence = String::new();
+        // Writing to a String cannot fail.
+        let _ = self.write_sentence(&mut sentence);
+        sentence
+    }
+
+    fn write_sentence(&self, out: &mut impl fmt::Write) -> fmt::Result {
+        if self.kind == ErrorKind::Unsupported {
+            out.write_str("unsupported: ")?;
+        }
+        out.write_str(&self.message)
+    }
+
+    /// The analysis category, for an analysis error.
+    pub(crate) fn analysis_kind(&self) -> Option<AnalysisKind> {
+        match self.kind {
+            ErrorKind::Analysis(kind) => Some(kind),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_unsupported(&self) -> bool {
+        self.kind == ErrorKind::Unsupported
+    }
+
+    /// Renders the error as GoogleSQL's tools print it: an `ERROR: ` prefix and, when
+    /// positioned, a `[at line:column]` suffix.
+    #[must_use]
+    pub fn upstream_string(&self) -> String {
+        let mut rendered = String::from("ERROR: ");
+        // Writing to a String cannot fail.
+        let _ = self.write_sentence(&mut rendered);
+        if let Some(position) = self.position {
+            let _ = write!(rendered, " [at {position}]");
+        }
+        rendered
+    }
+
+    #[cold]
+    pub(crate) fn from_catalog_failure(
+        span: Option<Span>,
+        failure: crate::catalog::CatalogFailure,
+    ) -> Self {
+        let mut error = Error::analysis_of(AnalysisKind::CatalogFailure, span, failure.message());
+        error.details_mut().catalog_failure = Some(failure);
+        error
+    }
+
+    /// This error as a read of the view it came from, as `written` names it. Its position
+    /// stays in that view's query, and an error that already names a stored body keeps it.
+    #[must_use]
+    pub(crate) fn failing_to_parse_view(mut self, written: &str) -> Self {
         self.names_a_stored_body(&format!("failed to parse view '{written}'"));
         self
     }
 
-    /// This refusal as a call of the persistent function it came from, which answers no position.
-    /// A body it reached keeps the naming and its position.
+    /// This error as a call of the persistent function it came from, which has no position.
+    /// An error that already names a stored body keeps it and its position.
     #[must_use]
-    pub fn failing_to_parse_function(mut self) -> Self {
-        if self.names_a_stored_body("failed to parse CREATE [TEMP] FUNCTION statement")
-            && let Self::Analysis { span, position, .. } = &mut self
-        {
-            *span = None;
-            *position = None;
+    pub(crate) fn failing_to_parse_function(mut self) -> Self {
+        if self.names_a_stored_body("failed to parse CREATE [TEMP] FUNCTION statement") {
+            self.span = None;
+            self.position = None;
         }
         self
     }
 
-    /// This refusal as a call of the table function it came from, at its position in the function's
-    /// statement. A body it reached keeps the naming.
+    /// This error as a call of the table function it came from, at its position in the
+    /// function's statement. An error that already names a stored body keeps it.
     #[must_use]
-    pub fn failing_to_parse_table_function(mut self) -> Self {
-        if self.names_a_stored_body("failed to parse CREATE TABLE FUNCTION statement")
-            && let Self::Analysis {
-                context: Some(context),
-                ..
-            } = &mut self
-        {
-            context.names_a_table_function = true;
+    pub(crate) fn failing_to_parse_table_function(mut self) -> Self {
+        if self.names_a_stored_body("failed to parse CREATE TABLE FUNCTION statement") {
+            self.details_mut().names_a_table_function = true;
         }
         self
     }
 
-    /// This refusal with its position replaced, for a stored body whose reported text differs from
-    /// the statement it was analyzed in.
-    #[must_use]
-    pub fn repositioned(mut self, place: impl FnOnce(Position) -> Position) -> Self {
-        if let Self::Analysis {
-            position: Some(position),
-            ..
-        } = &mut self
-        {
-            *position = place(*position);
-        }
-        self
-    }
-
-    /// Whether a script step reading the stored body this refusal names answers it at no position
-    /// at all: a table function's always, and a view's past the first line of its body.
-    #[must_use]
-    pub fn answers_unpositioned_in_script(&self) -> bool {
-        let Self::Analysis {
-            position: Some(position),
-            context: Some(context),
-            ..
-        } = self
-        else {
+    /// Whether a script step reading the stored body this error names reports it without a
+    /// position: a table function's always, and a view's past the first line of its body.
+    pub(crate) fn unpositioned_in_script(&self) -> bool {
+        let (Some(position), Some(details)) = (self.position, &self.details) else {
             return false;
         };
-        context.names_its_stored_body && (context.names_a_table_function || position.line > 1)
+        details.names_its_stored_body && (details.names_a_table_function || position.line > 1)
     }
 
-    /// A position in a stored body's text, as a script answers it: counted on from the start of
+    /// A position in a stored body's text as a script reports it: counted on from the start of
     /// the statement at `start`.
     #[must_use]
-    pub fn read_by_script_statement_at(mut self, start: Position) -> Self {
+    pub(crate) fn positioned_in_script_statement_at(mut self, start: Position) -> Self {
         if self.names_its_stored_body()
-            && let Self::Analysis {
-                position: Some(position),
-                ..
-            } = &mut self
+            && let Some(position) = &mut self.position
         {
             if position.line == 1 {
                 position.column += start.column - 1;
@@ -553,311 +602,72 @@ impl Error {
         self
     }
 
-    /// This refusal of a body a script step reads, at `at` when it answers no position of its own.
+    /// This error of a body a script step reads, at `at` when it has no position of its own.
     #[must_use]
     pub(crate) fn in_a_script_step_at(mut self, at: Span) -> Self {
-        if let Self::Analysis {
-            span,
-            position,
-            kind,
-            ..
-        } = &mut self
+        if let ErrorKind::Analysis(kind) = &mut self.kind
             && *kind != AnalysisKind::CatalogFailure
         {
             *kind = AnalysisKind::ScriptStepRestriction;
-            if position.is_none() && span.is_none() {
-                *span = Some(at);
+            if self.position.is_none() && self.span.is_none() {
+                self.span = Some(at);
             }
         }
         self
     }
 
-    /// The refusal of a cycle or of a chain of stored bodies past the service's depth, which
-    /// answers ahead of the reading statement's own names.
-    #[must_use]
-    pub fn too_many_nested_stored_bodies() -> Self {
-        Self::Analysis {
-            span: None,
-            position: None,
-            message: crate::service::message::TOO_MANY_NESTED_STORED_BODIES.to_owned(),
-            kind: AnalysisKind::ProductRestriction,
-            context: Some(Box::new(AnalysisContext {
-                names_its_stored_body: true,
-                ..AnalysisContext::default()
-            })),
-        }
+    /// The error for a cycle of stored bodies, or a chain of them nested deeper than BigQuery
+    /// allows, which a statement reports ahead of its own name resolution.
+    pub(crate) fn too_many_nested_stored_bodies() -> Self {
+        let mut error = Error::product_restriction(
+            None,
+            crate::service::message::TOO_MANY_NESTED_STORED_BODIES,
+        );
+        error.details_mut().names_its_stored_body = true;
+        error
     }
 
-    /// Whether this refusal already names the stored body that gave it.
-    #[must_use]
-    pub fn names_its_stored_body(&self) -> bool {
-        matches!(
-            self,
-            Self::Analysis { context: Some(context), .. } if context.names_its_stored_body
-        )
+    /// Whether this error's message already names the stored body it arose in.
+    pub(crate) fn names_its_stored_body(&self) -> bool {
+        self.details
+            .as_ref()
+            .is_some_and(|details| details.names_its_stored_body)
     }
 
     fn names_a_stored_body(&mut self, clause: &str) -> bool {
-        let Self::Analysis {
-            message, context, ..
-        } = self
-        else {
-            return false;
-        };
-        let context = context.get_or_insert_default();
-        if context.names_its_stored_body {
+        if !matches!(self.kind, ErrorKind::Analysis(_)) || self.names_its_stored_body() {
             return false;
         }
-        context.names_its_stored_body = true;
-        message.push_str("; ");
-        message.push_str(clause);
+        self.details_mut().names_its_stored_body = true;
+        self.message.push_str("; ");
+        self.message.push_str(clause);
         true
-    }
-
-    /// Returns the retained catalog failure independently of diagnostic wording and positioning.
-    pub fn catalog_cause(&self) -> Option<&crate::catalog::CatalogFailure> {
-        match self {
-            Self::Analysis { context, .. } => context.as_ref()?.catalog_failure.as_ref(),
-            _ => None,
-        }
-    }
-
-    /// Returns the broad diagnostic category without interpreting its text.
-    #[must_use]
-    pub fn kind(&self) -> ErrorKind {
-        match self {
-            Error::Lex { .. } => ErrorKind::Lex,
-            Error::Parse { .. } => ErrorKind::Parse,
-            Error::Analysis { .. } => ErrorKind::Analysis,
-            Error::Unsupported { .. } => ErrorKind::Unsupported,
-        }
-    }
-
-    /// Reports whether the error identifies an unsupported frontend feature.
-    #[must_use]
-    pub fn is_unsupported(&self) -> bool {
-        matches!(self, Error::Unsupported { .. })
-    }
-
-    /// Returns diagnostic text without a category prefix or source position.
-    #[must_use]
-    pub fn message(&self) -> &str {
-        self.labelled_message().1
-    }
-
-    /// Renders the diagnostic with its category prefix but without a source position.
-    #[must_use]
-    pub fn sentence(&self) -> String {
-        lossy_string(self.rendered(b"", format_args!("")))
-    }
-
-    /// Returns the original message bytes, preserving non-UTF-8 parse diagnostics.
-    #[must_use]
-    pub fn message_bytes(&self) -> &[u8] {
-        match self {
-            Error::Parse {
-                raw_message: Some(message),
-                ..
-            } => message,
-            _ => self.message().as_bytes(),
-        }
-    }
-
-    /// Returns the source byte range when the diagnostic has one.
-    pub fn span(&self) -> Option<Span> {
-        match self {
-            Error::Lex { span, .. } | Error::Parse { span, .. } => Some(*span),
-            Error::Analysis { span, .. } => *span,
-            Error::Unsupported { .. } => None,
-        }
-    }
-
-    /// Returns the source position when the diagnostic has one.
-    pub fn position(&self) -> Option<Position> {
-        match self {
-            Error::Lex { position, .. } | Error::Parse { position, .. } => Some(*position),
-            Error::Analysis { position, .. } => *position,
-            Error::Unsupported { .. } => None,
-        }
-    }
-
-    /// Returns the semantic error category for analysis errors only.
-    pub fn analysis_kind(&self) -> Option<AnalysisKind> {
-        match self {
-            Error::Analysis { kind, .. } => Some(*kind),
-            _ => None,
-        }
-    }
-
-    /// The path of the table a [`TableNotFound`](AnalysisKind::TableNotFound) or
-    /// [`CatalogFailure`](AnalysisKind::CatalogFailure) error could not resolve, as written.
-    #[must_use]
-    pub fn unresolved_table_path(&self) -> Option<&[Box<str>]> {
-        self.object_path_named_by(&[AnalysisKind::TableNotFound, AnalysisKind::CatalogFailure])
-    }
-
-    /// The path of the table a [`ConstraintTableNotFound`](AnalysisKind::ConstraintTableNotFound)
-    /// error could not resolve.
-    #[must_use]
-    pub fn constraint_table_path(&self) -> Option<&[Box<str>]> {
-        self.object_path_named_by(&[AnalysisKind::ConstraintTableNotFound])
-    }
-
-    /// The path of the property graph a
-    /// [`PropertyGraphNotFound`](AnalysisKind::PropertyGraphNotFound) error could not resolve.
-    #[must_use]
-    pub fn unresolved_property_graph_path(&self) -> Option<&[Box<str>]> {
-        self.object_path_named_by(&[AnalysisKind::PropertyGraphNotFound])
-    }
-
-    /// The path of the table whose stored schema a
-    /// [`ProductRestriction`](AnalysisKind::ProductRestriction) error found inconsistent with the
-    /// statement.
-    #[must_use]
-    pub fn schema_mismatch_table_path(&self) -> Option<&[Box<str>]> {
-        self.object_path_named_by(&[AnalysisKind::ProductRestriction])
-    }
-
-    fn object_path_named_by(&self, kinds: &[AnalysisKind]) -> Option<&[Box<str>]> {
-        match self {
-            Error::Analysis { kind, context, .. } if kinds.contains(kind) => {
-                context.as_ref()?.object_path.as_deref()
-            }
-            _ => None,
-        }
-    }
-
-    fn labelled_message(&self) -> (&'static str, &str) {
-        match self {
-            Error::Lex { message, .. } => ("Syntax error: ", message),
-            Error::Parse {
-                message,
-                prefixed: true,
-                ..
-            } => ("Syntax error: ", message),
-            Error::Parse {
-                message,
-                prefixed: false,
-                ..
-            } => ("", message),
-            Error::Analysis { message, .. } => ("", message),
-            Error::Unsupported { feature } => ("unsupported: ", feature),
-        }
-    }
-
-    fn message_prefix(&self) -> &'static str {
-        self.labelled_message().0
-    }
-
-    fn rendered(&self, lead: &[u8], suffix: fmt::Arguments<'_>) -> Vec<u8> {
-        let prefix = self.message_prefix();
-        let mut rendered = Vec::with_capacity(
-            lead.len()
-                + prefix.len()
-                + self.message_bytes().len()
-                + suffix.as_str().map_or(32, str::len),
-        );
-        rendered.extend_from_slice(lead);
-        rendered.extend_from_slice(prefix.as_bytes());
-        rendered.extend_from_slice(self.message_bytes());
-        rendered
-            .write_fmt(suffix)
-            .expect("writing to a Vec cannot fail");
-        rendered
-    }
-
-    /// Renders the diagnostic as GoogleSQL's tools print it: an `ERROR: ` prefix and, when
-    /// positioned, a `[at line:column]` suffix.
-    pub fn upstream_string(&self) -> String {
-        lossy_string(self.upstream_bytes())
-    }
-
-    /// Like [`upstream_string`](Self::upstream_string), preserving the original message bytes.
-    #[must_use]
-    pub fn upstream_bytes(&self) -> Vec<u8> {
-        match self.position() {
-            Some(position) => self.rendered(b"ERROR: ", format_args!(" [at {position}]")),
-            None => self.rendered(b"ERROR: ", format_args!("")),
-        }
-    }
-
-    /// Renders a BigQuery-style diagnostic with an optional `at [line:column]` suffix.
-    pub fn bigquery_string(&self) -> String {
-        lossy_string(self.bigquery_bytes())
-    }
-
-    /// Renders a BigQuery-style diagnostic while preserving original message bytes.
-    #[must_use]
-    pub fn bigquery_bytes(&self) -> Vec<u8> {
-        let mut rendered = match self.position() {
-            Some(position) => self.rendered(b"", format_args!(" at [{position}]")),
-            None => self.rendered(b"", format_args!("")),
-        };
-        rendered.extend_from_slice(crate::product::syntax_error_hint(self).as_bytes());
-        rendered
-    }
-
-    /// Renders a source line and caret when positioned; `src` must be the original SQL.
-    #[must_use]
-    pub fn caret_string(&self, src: &str) -> String {
-        lossy_string(self.caret_bytes(src))
-    }
-
-    /// Renders a source caret while preserving message bytes; `src` must be the original SQL.
-    #[must_use]
-    pub fn caret_bytes(&self, src: &str) -> Vec<u8> {
-        let prefix = self.message_prefix();
-        let (Some(position), Some(span)) = (self.position(), self.span()) else {
-            return self.rendered(b"", format_args!(""));
-        };
-        caret_render_bytes(prefix.as_bytes(), self.message_bytes(), position, span, src)
     }
 
     #[cold]
     pub(crate) fn parse(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error::Parse {
-            span,
-            position: Position::in_source(src, span.start),
-            message: message.into(),
-            raw_message: None,
-            prefixed: true,
-        }
-    }
-
-    #[cold]
-    pub(crate) fn parse_bytes(src: &str, span: Span, message: Vec<u8>) -> Error {
-        match String::from_utf8(message) {
-            Ok(message) => Self::parse(src, span, message),
-            Err(error) => {
-                let message = error.into_bytes();
-                Error::Parse {
-                    span,
-                    position: Position::in_source(src, span.start),
-                    message: String::from_utf8_lossy(&message).into_owned(),
-                    raw_message: Some(message),
-                    prefixed: true,
-                }
-            }
-        }
+        Self::parse_unprefixed(src, span, format!("Syntax error: {}", message.into()))
     }
 
     #[cold]
     pub(crate) fn parse_unprefixed(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error::Parse {
-            span,
-            position: Position::in_source(src, span.start),
+        Error {
+            kind: ErrorKind::Parse,
             message: message.into(),
-            raw_message: None,
-            prefixed: false,
+            span: Some(span),
+            position: Some(Position::in_source(src, span.start)),
+            details: None,
         }
     }
 
     #[cold]
     pub(crate) fn lex(src: &str, span: Span, message: impl Into<String>) -> Error {
-        Error::Lex {
-            span,
-            position: Position::in_source(src, span.start),
-            message: message.into(),
+        Error {
+            kind: ErrorKind::Lex,
+            message: format!("Syntax error: {}", message.into()),
+            span: Some(span),
+            position: Some(Position::in_source(src, span.start)),
+            details: None,
         }
     }
 
@@ -867,60 +677,28 @@ impl Error {
         span: Option<Span>,
         message: impl Into<String>,
     ) -> Error {
-        Error::Analysis {
+        Error {
+            kind: ErrorKind::Analysis(kind),
+            message: message.into(),
             span,
             position: None,
-            message: message.into(),
-            kind,
-            context: None,
+            details: None,
         }
     }
 
     #[must_use]
     pub(crate) fn naming_the_unresolved_object_path(self, path: &[&str]) -> Error {
-        self.naming_the_object_path(path.iter().map(|segment| (*segment).into()))
+        self.with_object_path(path.iter().copied())
     }
 
     #[must_use]
     pub(crate) fn naming_the_schema_mismatched_table(self, path: &[String]) -> Error {
-        self.naming_the_object_path(path.iter().map(|segment| segment.as_str().into()))
-    }
-
-    #[must_use]
-    fn naming_the_object_path(mut self, path: impl Iterator<Item = Box<str>>) -> Error {
-        let Error::Analysis { kind, context, .. } = &mut self else {
-            panic!("only analysis errors carry object paths")
-        };
-        assert!(
-            matches!(
-                kind,
-                AnalysisKind::TableNotFound
-                    | AnalysisKind::PropertyGraphNotFound
-                    | AnalysisKind::ConstraintTableNotFound
-                    | AnalysisKind::CatalogFailure
-                    | AnalysisKind::ProductRestriction
-            ),
-            "this analysis error kind does not support an object path"
-        );
-        context.get_or_insert_default().object_path = Some(path.collect());
-        self
-    }
-
-    #[cold]
-    pub(crate) fn unsupported(feature: impl Into<String>) -> Error {
-        Error::Unsupported {
-            feature: feature.into(),
-        }
+        self.with_object_path(path.iter().map(String::as_str))
     }
 
     pub(crate) fn with_source(mut self, src: &str) -> Error {
-        if let Error::Analysis {
-            span: Some(span),
-            position: position @ None,
-            ..
-        } = &mut self
-        {
-            *position = Some(Position::in_source(src, span.start));
+        if let (ErrorKind::Analysis(_), Some(span), None) = (self.kind, self.span, self.position) {
+            self.position = Some(Position::in_source(src, span.start));
         }
         self
     }
@@ -929,14 +707,6 @@ impl Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn utf8_diagnostic_conversion_reuses_the_rendered_buffer() {
-        let bytes = "Syntax error: é".as_bytes().to_vec();
-        let original = bytes.as_ptr();
-        let rendered = lossy_string(bytes);
-        assert_eq!(rendered.as_ptr(), original);
-    }
 
     #[test]
     fn diagnostic_lines_without_tabs_remain_borrowed() {
@@ -1062,48 +832,29 @@ mod tests {
             ),
         ] {
             assert_eq!(err.upstream_string(), upstream, "{err:?}");
-            assert_eq!(err.bigquery_string(), bigquery, "{err:?}");
-        }
-    }
-
-    #[test]
-    fn display_names_the_stage_and_the_byte_span() {
-        for (err, display) in [
-            (
-                Error::parse(
-                    "select col BETWEEN NOT a AND b",
-                    Span::new(19, 22),
-                    "Expression in BETWEEN must be parenthesized",
-                ),
-                "parse error at [19-22]: Expression in BETWEEN must be parenthesized",
-            ),
-            (
-                Error::parse_unprefixed(
-                    "select x IN UNNEST(select 1)",
-                    Span::new(19, 25),
-                    "The argument to UNNEST is …",
-                ),
-                "parse error at [19-25]: The argument to UNNEST is …",
-            ),
-        ] {
-            assert!(matches!(err, Error::Parse { .. }), "{err:?}");
-            assert_eq!(err.to_string(), display);
+            assert_eq!(err.to_string(), bigquery, "{err:?}");
         }
     }
 
     #[test]
     fn analysis_errors_carry_their_kind() {
         let err = Error::table_not_found(Some(Span::new(14, 18)), "Table not found: ds.t");
-        assert_eq!(err.analysis_kind(), Some(AnalysisKind::TableNotFound));
+        assert_eq!(err.kind(), ErrorKind::Analysis(AnalysisKind::TableNotFound));
         let located = err.clone().with_source("SELECT * FROM ds.t");
-        assert_eq!(located.analysis_kind(), Some(AnalysisKind::TableNotFound));
+        assert_eq!(
+            located.kind(),
+            ErrorKind::Analysis(AnalysisKind::TableNotFound)
+        );
         assert_eq!(
             located.upstream_string(),
             "ERROR: Table not found: ds.t [at 1:15]"
         );
 
         let stated = Error::catalog_failure(Some(Span::new(14, 18)), "Table not found: ds.t");
-        assert_eq!(stated.analysis_kind(), Some(AnalysisKind::CatalogFailure));
+        assert_eq!(
+            stated.kind(),
+            ErrorKind::Analysis(AnalysisKind::CatalogFailure)
+        );
         assert_eq!(stated.upstream_string(), err.upstream_string());
     }
 
@@ -1209,14 +960,12 @@ mod tests {
             ("", usize::MAX, 0, "\n^"),
             ("", usize::MAX, u32::MAX, "\n^"),
         ] {
-            let error = Error::Lex {
-                span: Span::new(start, 0),
-                position: Position { line: 0, column },
-                message: "boom".into(),
-            };
+            let error = Error::lex("", Span::new(0, 0), "boom").with_location(
+                Some(Span::new(start, 0)),
+                Some(Position { line: 0, column }),
+            );
             let expected = format!("Syntax error: boom [at 0:{column}]\n{body}");
             assert_eq!(error.caret_string(src), expected, "{src:?}");
-            assert_eq!(error.caret_bytes(src), expected.as_bytes(), "{src:?}");
         }
     }
 
@@ -1235,7 +984,7 @@ mod tests {
         );
         for rendered in [
             err.upstream_string(),
-            err.bigquery_string(),
+            err.to_string(),
             err.caret_string(src),
         ] {
             assert!(rendered.contains(err.message()), "{rendered}");
@@ -1243,7 +992,7 @@ mod tests {
     }
 
     #[test]
-    fn kind_discriminates_the_stage_and_only_unsupported_is_a_gap() {
+    fn kind_discriminates_the_stage() {
         for (err, kind) in [
             (Error::lex("%", Span::new(0, 1), "boom"), ErrorKind::Lex),
             (Error::parse("x", Span::new(0, 1), "boom"), ErrorKind::Parse),
@@ -1251,31 +1000,24 @@ mod tests {
                 Error::parse_unprefixed("x", Span::new(0, 1), "boom"),
                 ErrorKind::Parse,
             ),
-            (Error::type_mismatch(None, "boom"), ErrorKind::Analysis),
+            (
+                Error::type_mismatch(None, "boom"),
+                ErrorKind::Analysis(AnalysisKind::TypeMismatch),
+            ),
             (Error::unsupported("aggregation"), ErrorKind::Unsupported),
         ] {
             assert_eq!(err.kind(), kind, "{err:?}");
-            assert_eq!(
-                err.is_unsupported(),
-                kind == ErrorKind::Unsupported,
-                "{err:?}"
-            );
-            assert_eq!(
-                err.analysis_kind().is_some(),
-                kind == ErrorKind::Analysis,
-                "{err:?}"
-            );
         }
         assert_eq!(Error::unsupported("aggregation").position(), None);
     }
 
     #[test]
-    fn message_is_the_sentence_alone() {
+    fn the_message_is_bigquerys_without_the_position() {
         let err = Error::parse("x", Span::new(0, 1), "Unexpected end of statement");
-        assert_eq!(err.message(), "Unexpected end of statement");
+        assert_eq!(err.message(), "Syntax error: Unexpected end of statement");
         assert_eq!(
             err.upstream_string(),
-            format!("ERROR: Syntax error: {} [at 1:1]", err.message())
+            format!("ERROR: {} [at 1:1]", err.message())
         );
 
         let bare = Error::parse_unprefixed("x", Span::new(0, 1), "The argument to UNNEST is …");
@@ -1305,7 +1047,7 @@ mod tests {
 mod end_to_end {
     use super::AnalysisKind;
     use crate::{
-        Catalog, Column, Error, SimpleCatalog, SimpleTable, Type, analyze,
+        Catalog, Column, SimpleCatalog, SimpleTable, Type, analyze,
         catalog::{CatalogError, Table},
     };
     use std::sync::Arc;
@@ -1540,16 +1282,12 @@ mod end_to_end {
                 analyze(&sql, &catalog)
             };
             let err = result.expect_err(&format!("{sql:?} should not analyze"));
-            let Error::Analysis {
-                kind: raised,
-                message: raised_message,
-                ..
-            } = &err
-            else {
-                panic!("{sql:?} raised {err:?}, not an analysis error");
-            };
-            assert_eq!(raised, &kind, "{sql:?} raised the wrong kind");
-            assert_eq!(raised_message, message, "{sql:?} raised the wrong message");
+            assert_eq!(
+                err.kind(),
+                crate::ErrorKind::Analysis(kind),
+                "{sql:?} raised the wrong kind"
+            );
+            assert_eq!(err.message(), message, "{sql:?} raised the wrong message");
         }
     }
 }

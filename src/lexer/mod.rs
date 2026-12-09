@@ -879,12 +879,11 @@ mod tests {
         let cases = [("\u{1680}", "\\341"), ("\u{180E}", "\\341"), ("\u{200B}", "\\342"), ("\u{FEFF}", "\\357")];
         for (ws, byte) in cases {
             let sql = format!("select{ws}1");
-            let Error::Lex { message, .. } = lex_err(&sql) else {
-                panic!("expected a lex error for {ws:?}");
-            };
+            let error = lex_err(&sql);
+            assert_eq!(error.kind(), crate::ErrorKind::Lex, "{ws:?}");
             assert_eq!(
-                message,
-                format!("Illegal input character \"{byte}\""),
+                error.message(),
+                format!("Syntax error: Illegal input character \"{byte}\""),
                 "{ws:?} should not be whitespace",
             );
         }
@@ -914,10 +913,13 @@ mod tests {
     #[test]
     fn a_backslash_before_crlf_escapes_the_whole_pair() {
         for sql in ["select 'a\\\r\nb'", "select `a\\\r\nb`"] {
-            let Error::Lex { message, .. } = lex_err(sql) else {
-                panic!("expected a lex error for {sql:?}");
-            };
-            assert_eq!(message, "Illegal escaped newline", "{sql:?}");
+            let error = lex_err(sql);
+            assert_eq!(error.kind(), crate::ErrorKind::Lex, "{sql:?}");
+            assert_eq!(
+                error.message(),
+                "Syntax error: Illegal escaped newline",
+                "{sql:?}"
+            );
         }
         #[rustfmt::skip]
         let want = vec![TokenKind::Keyword(kw!("select")), TokenKind::StringLiteral { value: "a\\\r\nb".into() }, TokenKind::Eof];
@@ -1082,32 +1084,35 @@ mod tests {
     fn illegal_character_spans_the_whole_char_but_names_one_byte() {
         #[rustfmt::skip]
         let cases = [
-            ("SELECT é", "Illegal input character \"\\303\"", Span::new(7, 9)),
-            ("SELECT 🙂", "Illegal input character \"\\360\"", Span::new(7, 11)),
+            ("SELECT é", "Syntax error: Illegal input character \"\\303\"", Span::new(7, 9)),
+            ("SELECT 🙂", "Syntax error: Illegal input character \"\\360\"", Span::new(7, 11)),
         ];
         for (sql, expected, span) in cases {
-            let Error::Lex {
-                span: got,
-                position,
-                message,
-            } = lex_err(sql)
-            else {
-                panic!("expected a lex error for {sql:?}");
-            };
-            assert_eq!(message, expected, "{sql:?}");
-            assert_eq!(got, span, "{sql:?}");
-            assert!(sql.is_char_boundary(got.end), "{sql:?}");
-            assert_eq!((position.line, position.column), (1, 8), "{sql:?}");
+            let error = lex_err(sql);
+            assert_eq!(error.kind(), crate::ErrorKind::Lex, "{sql:?}");
+            assert_eq!(error.message(), expected, "{sql:?}");
+            assert_eq!(error.span(), Some(span), "{sql:?}");
+            assert!(sql.is_char_boundary(span.end), "{sql:?}");
+            assert_eq!(
+                error.position(),
+                Some(crate::Position { line: 1, column: 8 }),
+                "{sql:?}"
+            );
         }
     }
 
     #[test]
     fn the_span_handed_to_an_error_is_in_bytes() {
-        let Error::Lex { span, position, .. } = lex_err("SELECT `é` é") else {
-            panic!("expected a lex error");
-        };
-        assert_eq!(span.start, 12, "byte offset");
-        assert_eq!((position.line, position.column), (1, 12));
+        let error = lex_err("SELECT `é` é");
+        assert_eq!(error.kind(), crate::ErrorKind::Lex);
+        assert_eq!(error.span().map(|span| span.start), Some(12), "byte offset");
+        assert_eq!(
+            error.position(),
+            Some(crate::Position {
+                line: 1,
+                column: 12
+            })
+        );
     }
 
     #[test]

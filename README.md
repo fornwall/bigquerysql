@@ -82,7 +82,7 @@ assert_eq!(tables, ["orders"]);
 
 // Rejections carry BigQuery's message and position.
 let error = analyze("SELECT total FROM orders", &catalog).unwrap_err();
-assert_eq!(error.bigquery_string(), "Unrecognized name: total at [1:8]");
+assert_eq!(error.to_string(), "Unrecognized name: total at [1:8]");
 # Ok::<(), bigquerysql::Error>(())
 ```
 
@@ -130,18 +130,19 @@ tree, [`debug_string`] prints one, and [`resolved::validate`] checks a tree's
 invariants. An [`Analysis`] also carries deprecation warnings and the inferred
 types of undeclared parameters.
 
-**Errors** are one [`Error`] type whose variant says what went wrong:
+**Errors** are one [`Error`] type whose [`ErrorKind`] says what went wrong:
 
-- [`Error::Lex`] and [`Error::Parse`]: the input is not valid SQL.
-- [`Error::Analysis`]: the SQL is well-formed but does not resolve, does not
-  type-check or breaks a BigQuery rule. Its [`AnalysisKind`] classifies the
-  problem, and the message follows BigQuery's wording.
-- [`Error::Unsupported`]: valid GoogleSQL that this crate does not support
+- [`ErrorKind::Lex`] and [`ErrorKind::Parse`]: the input is not valid SQL.
+- [`ErrorKind::Analysis`]: the SQL is well-formed but does not resolve, does
+  not type-check or breaks a BigQuery rule. Its [`AnalysisKind`] classifies
+  the problem.
+- [`ErrorKind::Unsupported`]: valid GoogleSQL that this crate does not support
   yet. It is not a verdict on the input.
 
-Errors with a source location carry a byte span and a line and column.
-[`bigquery_string`] renders an error as BigQuery does (`... at [1:8]`), and
-[`caret_string`] adds the source line with a caret under the position.
+An error's message follows BigQuery's wording, and an error with a source
+location carries a byte span and a line and column. Displaying an error
+renders it as BigQuery does (`... at [1:8]`), and [`caret_string`] adds the
+source line with a caret under the position.
 
 The [`types`] module holds the type system, [`column_schema`] a stored table
 schema, [`encoding`] BigQuery's text formats for values, and [`service`] the
@@ -210,7 +211,8 @@ behavior:
 
 ## Known limitations
 
-- Some valid GoogleSQL is not supported yet and returns [`Error::Unsupported`].
+- Some valid GoogleSQL is not supported yet and fails with
+  [`ErrorKind::Unsupported`].
   The status files in `compliance/data/` list every corpus case that fails and
   why.
 - Analysis does not evaluate anything that needs data, storage or a clock,
@@ -254,12 +256,12 @@ Apache-2.0; see
 [`debug_string`]: src/resolved/dump/mod.rs
 [`resolved::validate`]: src/resolved/validate/mod.rs
 [`Error`]: src/error.rs
-[`Error::Lex`]: src/error.rs
-[`Error::Parse`]: src/error.rs
-[`Error::Analysis`]: src/error.rs
-[`Error::Unsupported`]: src/error.rs
+[`ErrorKind`]: src/error.rs
+[`ErrorKind::Lex`]: src/error.rs
+[`ErrorKind::Parse`]: src/error.rs
+[`ErrorKind::Analysis`]: src/error.rs
+[`ErrorKind::Unsupported`]: src/error.rs
 [`AnalysisKind`]: src/error.rs
-[`bigquery_string`]: src/error.rs
 [`caret_string`]: src/error.rs
 [`types`]: src/types/mod.rs
 [`column_schema`]: src/column_schema.rs

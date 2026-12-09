@@ -1,4 +1,5 @@
 use super::{assert_outcomes, rejected, resolved};
+use bigquerysql::ErrorKind;
 
 #[test]
 fn drop_function_resolves_its_name_and_argument_types() {
@@ -75,7 +76,7 @@ fn a_drop_function_table_argument_is_unsupported() {
     ] {
         let error = rejected(sql);
         assert!(
-            error.is_unsupported() && error.to_string().contains("21631273"),
+            error.kind() == ErrorKind::Unsupported && error.to_string().contains("21631273"),
             "for `{sql}`: {error:?}"
         );
     }

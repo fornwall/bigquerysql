@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_divergences, assert_outcomes, assert_product_restrictions, assert_resolves,
     assert_unsupported, catalog, request, resolved,
 };
+use bigquerysql::ErrorKind;
 
 const BARE_CONNECTION: &str = "connection name \"zz_bare_conn\" cannot be resolved: cannot determine project name or \
      location.";
@@ -637,7 +638,7 @@ fn a_request_checks_the_schema_location_before_analysis() {
         ),
     ] {
         assert_eq!(
-            request(sql, &catalog()).expect_err(sql).bigquery_string(),
+            request(sql, &catalog()).expect_err(sql).to_string(),
             reply,
             "for `{sql}`"
         );
@@ -657,7 +658,7 @@ fn a_request_checks_the_schema_location_before_analysis() {
             "CREATE SCHEMA sq_zz_s OPTIONS(location=LOWER(COLLATE('US','und:ci')))",
             &catalog()
         )
-        .is_err_and(|e| e.is_unsupported())
+        .is_err_and(|e| e.kind() == ErrorKind::Unsupported)
     );
 }
 

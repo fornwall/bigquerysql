@@ -16,7 +16,7 @@ use crate::reference::dump::{upstream_debug_string, upstream_expression_debug_st
 use crate::reference::parameters;
 use bigquerysql as fe;
 use bigquerysql::{
-    AnalyzeOptions, Catalog, Error, QueryParameters, Type,
+    AnalyzeOptions, Catalog, Error, ErrorKind, QueryParameters, Type,
     encoding::literal::to_identifier_literal, service::session::TemporaryTableHolder,
 };
 #[cfg(test)]
@@ -71,10 +71,9 @@ pub fn analyze_case(case: &Case, catalog: &dyn Catalog) -> Result<String, Error>
         Mode::Type => {
             analyze_type_text(&case.sql, catalog).map(|ty| type_name_with_reparse(&ty, catalog))
         }
-        Mode::MeasureExpression => Err(Error::Unsupported {
-            feature: "mode=measure_expression (no analyzer entry point for a measure expression)"
-                .into(),
-        }),
+        Mode::MeasureExpression => Err(Error::unsupported(
+            "mode=measure_expression (no analyzer entry point for a measure expression)",
+        )),
     }
 }
 
@@ -90,7 +89,7 @@ fn analyze_multi(case: &Case, catalog: &dyn Catalog) -> Result<String, Error> {
         let answer = analysis.map(|analysis| render(&analysis, &case.sql));
         match answer {
             Ok(dump) => rendered.push(dump.trim_end_matches('\n').to_string()),
-            Err(e @ Error::Unsupported { .. }) => return Err(e),
+            Err(e) if e.kind() == ErrorKind::Unsupported => return Err(e),
             Err(e) if rendered.is_empty() => return Err(e),
             Err(e) => {
                 rendered.push(e.upstream_string());
@@ -721,13 +720,13 @@ fn evaluate_against_recording(
         (Ok(_), Expected::Error { .. }) => {
             fail(Reason::NoError, expected_text, RESOLVED_SUCCESSFULLY.into())
         }
-        (Err(Error::Unsupported { feature }), expected) => fail(
+        (Err(e), expected) if e.kind() == ErrorKind::Unsupported => fail(
             match expected {
                 Expected::Tree(_) => Reason::Unsupported,
                 Expected::Error { .. } => Reason::UnsupportedButRejected,
             },
             expected_text,
-            format!("Unsupported: {feature}"),
+            format!("Unsupported: {}", e.message()),
         ),
         (Err(e), expected) => {
             let got = e.upstream_string();
@@ -1546,8 +1545,8 @@ fn a_later_unsupported_answers_for_the_case_and_never_becomes_a_section() {
 
     let case = a_parse_multiple_case("select 1;\nexecute immediate 'select 2';\n");
     match analyze_multi(&case, &catalog) {
-        Err(Error::Unsupported { feature }) => {
-            assert!(feature.contains("EXECUTE IMMEDIATE"), "{feature}");
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            assert!(e.message().contains("EXECUTE IMMEDIATE"), "{e}");
         }
         other => panic!("a later Unsupported must answer for the case, got {other:?}"),
     }

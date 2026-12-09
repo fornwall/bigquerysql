@@ -51,9 +51,7 @@ pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
 }
 
 pub(crate) fn syntax_error_hint(error: &crate::error::Error) -> &'static str {
-    if matches!(error, crate::error::Error::Parse { .. })
-        && error.message_bytes() == b"Unexpected \"[\""
-    {
+    if error.kind == crate::ErrorKind::Parse && error.message == "Syntax error: Unexpected \"[\"" {
         ". If this is a table identifier, escape the name with `, e.g. `table.name` rather than [table.name]."
     } else {
         ""

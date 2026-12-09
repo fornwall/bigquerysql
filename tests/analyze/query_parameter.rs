@@ -1,6 +1,7 @@
 use super::{
     ACCEPTED, assert_outcomes_with, assert_well_formed, catalog, rejected_with, resolved_with,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, NamedParameters, QueryParameters, Span, Type,
@@ -197,7 +198,7 @@ fn each_parameter_mode_refuses_what_it_cannot_bind() {
         let options = with_parameters(parameters);
         let error = rejected_with(&catalog(), sql, &options);
         assert_eq!(error.upstream_string(), reply, "for `{sql}`");
-        assert_eq!(error.analysis_kind(), Some(kind), "for `{sql}`");
+        assert_eq!(error.kind(), ErrorKind::Analysis(kind), "for `{sql}`");
     }
 }
 

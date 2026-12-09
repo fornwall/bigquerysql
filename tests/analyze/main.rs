@@ -88,7 +88,8 @@ mod vector_search_metadata;
 mod with_clause;
 mod with_expression;
 
-use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, Error, analyze_with, parse};
+use bigquerysql::ErrorKind;
+use bigquerysql::{Analysis, AnalysisKind, AnalyzeOptions, Catalog, analyze_with, parse};
 
 #[path = "../support/analyze_fixture.rs"]
 mod analyze_fixture;
@@ -165,8 +166,8 @@ fn assert_product_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
         let error = rejected(sql);
         assert_eq!(error.message(), message.as_ref(), "for `{sql}`");
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );
         assert_eq!(error.span(), None, "for `{sql}`");
@@ -177,7 +178,7 @@ fn assert_product_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) {
 fn assert_unsupported(sqls: &[&str]) {
     for sql in sqls {
         let error = rejected(sql);
-        assert!(error.is_unsupported(), "`{sql}`: {error:?}");
+        assert_eq!(error.kind(), ErrorKind::Unsupported, "`{sql}`: {error:?}");
     }
 }
 
@@ -186,7 +187,7 @@ fn assert_analysis_error(sqls: &[&str]) {
     for sql in sqls {
         let error = rejected(sql);
         assert!(
-            matches!(error, Error::Analysis { .. }),
+            matches!(error.kind(), ErrorKind::Analysis(_)),
             "`{sql}`: {error:?}"
         );
     }

@@ -63,9 +63,8 @@ pub(crate) fn assert_bigquery_parse_errors(cases: &[(&str, &str)], why: &str) {
         Err(err) if err.kind() != ErrorKind::Parse => {
             Err(format!("expected a parse error for `{sql}`, got {err:?}"))
         }
-        Err(err) if err.bigquery_string() != *reply => Err(format!(
-            "for `{sql}`:\n    expected `{reply}`\n    got      `{}`\n  {why}",
-            err.bigquery_string()
+        Err(err) if err.to_string() != *reply => Err(format!(
+            "for `{sql}`:\n    expected `{reply}`\n    got      `{err}`\n  {why}"
         )),
         Err(_) => Ok(()),
     });

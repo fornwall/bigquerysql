@@ -757,7 +757,7 @@ mod tests {
                  a stored view body does not, because BigQuery evaluates it at creation",
             );
             assert_eq!(
-                error.bigquery_string(),
+                error.to_string(),
                 rejection,
                 "`{materialized}` answered {error:?}",
             );
@@ -777,7 +777,7 @@ mod tests {
                  created-column sentence, not the collate-call one",
             );
             assert_eq!(
-                error.bigquery_string(),
+                error.to_string(),
                 "Collation 'binary' is unsupported.",
                 "`{sql}` answered {error:?}",
             );

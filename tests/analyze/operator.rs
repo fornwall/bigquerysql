@@ -247,8 +247,8 @@ fn arithmetic_mismatches_list_every_overload() {
 
 #[test]
 fn a_cast_string_operand_lists_overloads_instead_of_folding() {
-    let plus = rejected("SELECT CAST('2020-01-01' AS STRING) + 1").bigquery_string();
-    let minus = rejected("SELECT CAST('2020-01-01' AS STRING) - 1").bigquery_string();
+    let plus = rejected("SELECT CAST('2020-01-01' AS STRING) + 1").to_string();
+    let minus = rejected("SELECT CAST('2020-01-01' AS STRING) - 1").to_string();
     for (reply, head) in [
         (
             &plus,

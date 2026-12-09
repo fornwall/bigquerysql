@@ -187,8 +187,8 @@ fn our_dump(sql: &str, start_symbol: ParseRoot) -> Answer {
         },
         Err(e) => Answer {
             text: e.upstream_string(),
-            kind: match e {
-                bigquerysql::Error::Unsupported { .. } => Kind::Unported,
+            kind: match e.kind() {
+                bigquerysql::ErrorKind::Unsupported => Kind::Unported,
                 _ => Kind::Rejected,
             },
         },

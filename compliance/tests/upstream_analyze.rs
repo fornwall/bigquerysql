@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
 use bigquerysql as fe;
-use bigquerysql::{AnalysisKind, AnalyzeOptions, Error, QueryParameters, Type, types::StructField};
+use bigquerysql::{
+    AnalysisKind, AnalyzeOptions, ErrorKind, QueryParameters, Type, types::StructField,
+};
 use bigquerysql_compliance::harness::all_variants::enum_with_all;
 use bigquerysql_compliance::harness::report::diff_block;
 use bigquerysql_compliance::reference::dump::upstream_debug_string;
@@ -352,9 +354,9 @@ fn our_answer(catalog: &dyn bigquerysql::Catalog, options: &AnalyzeOptions, sql:
         },
         Err(e) => Answer {
             text: e.upstream_string(),
-            kind: match e.analysis_kind() {
-                _ if matches!(e, Error::Unsupported { .. }) => Kind::Unported,
-                Some(
+            kind: match e.kind() {
+                ErrorKind::Unsupported => Kind::Unported,
+                ErrorKind::Analysis(
                     AnalysisKind::ProductRestriction
                     | AnalysisKind::ScriptStepRestriction
                     | AnalysisKind::InvalidColumnDefault,
@@ -627,7 +629,9 @@ fn the_case_list_parses_and_holds_each_statement_once() {
             "one statement per line, without a terminator: {}",
             case.sql
         );
-        if let Err(error @ (Error::Lex { .. } | Error::Parse { .. })) = fe::parse(&case.sql) {
+        if let Err(error) = fe::parse(&case.sql)
+            && matches!(error.kind(), ErrorKind::Lex | ErrorKind::Parse)
+        {
             panic!(
                 "invalid SQL in case list: `{}` — {}\n\
                  Check for `: ` inside a KNOWN reason; the first `: ` starts the SQL.",

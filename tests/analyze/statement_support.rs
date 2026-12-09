@@ -1,4 +1,5 @@
 use super::{assert_analysis_error, assert_outcomes, assert_unsupported, rejected, resolved};
+use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, dialect::UNANALYZED_STATEMENT_KINDS};
 
 /// Statements of a kind BigQuery's analyzer lacks, with BigQuery's reply.
@@ -203,8 +204,8 @@ fn a_statement_kind_bigquery_lacks_is_refused_at_the_statement() {
     assert_outcomes(LACKED_KINDS);
     for (sql, _) in LACKED_KINDS {
         assert_eq!(
-            rejected(sql).analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
+            rejected(sql).kind(),
+            ErrorKind::Analysis(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );
     }
@@ -221,7 +222,7 @@ fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
     let replies: Vec<String> = LACKED_KINDS
         .iter()
         .map(|(_, reply)| reply.to_string())
-        .chain(measured_elsewhere.map(|sql| rejected(sql).bigquery_string()))
+        .chain(measured_elsewhere.map(|sql| rejected(sql).to_string()))
         .collect();
     for kind in UNANALYZED_STATEMENT_KINDS {
         let sentence = format!("Statement not supported: {kind} at ");
@@ -236,7 +237,10 @@ fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
 fn a_check_constraint_is_a_feature_bigquery_leaves_off() {
     let error = rejected("CREATE TABLE t1 (a INT64, CHECK (a > 0))");
     assert_eq!(error.message(), "CHECK constraints are not supported");
-    assert_eq!(error.analysis_kind(), Some(AnalysisKind::FeatureNotEnabled));
+    assert_eq!(
+        error.kind(),
+        ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled)
+    );
 }
 
 // BigQuery answers HIDDEN with `HIDDEN columns are not supported`; how that ranks against

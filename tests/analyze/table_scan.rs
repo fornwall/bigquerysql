@@ -1,5 +1,6 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::{assert_outcomes_against, catalog, rejected, resolved};
+use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
 use bigquerysql::resolved::visit::{Node, Visitable};
 use bigquerysql::{
@@ -127,7 +128,7 @@ fn a_missing_table_carries_the_path_the_catalog_was_asked_for() {
     ] {
         let err = analyze(sql, &SimpleCatalog::new()).expect_err("no such table");
         let carried: Vec<&str> = err
-            .unresolved_table_path()
+            .object_path()
             .expect("a missing table names the path it was looked up under")
             .iter()
             .map(Box::as_ref)
@@ -136,13 +137,13 @@ fn a_missing_table_carries_the_path_the_catalog_was_asked_for() {
     }
 
     let err = analyze("SELECT nosuchname", &SimpleCatalog::new()).expect_err("no such name");
-    assert_eq!(err.unresolved_table_path(), None);
+    assert_eq!(err.object_path(), None);
 }
 
 #[test]
 fn an_unknown_name_still_reports_unrecognized_name() {
     let err = rejected("SELECT nosuchname");
-    assert_eq!(err.analysis_kind(), Some(AnalysisKind::NameNotFound));
+    assert_eq!(err.kind(), ErrorKind::Analysis(AnalysisKind::NameNotFound));
     assert_eq!(
         err.upstream_string(),
         "ERROR: Unrecognized name: nosuchname [at 1:8]",
@@ -171,11 +172,17 @@ fn a_constant_lookup_that_fails_is_not_a_missing_name() {
 
     let err = analyze("SELECT whatever", &StubCatalog(Outage))
         .expect_err("the catalog could not be asked");
-    assert_eq!(err.analysis_kind(), Some(AnalysisKind::CatalogFailure));
+    assert_eq!(
+        err.kind(),
+        ErrorKind::Analysis(AnalysisKind::CatalogFailure)
+    );
     assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:8]");
 
     let err = analyze("SELECT CAST(NULL AS Whatever)", &StubCatalog(Outage))
         .expect_err("the type catalog could not be asked");
-    assert_eq!(err.analysis_kind(), Some(AnalysisKind::CatalogFailure));
+    assert_eq!(
+        err.kind(),
+        ErrorKind::Analysis(AnalysisKind::CatalogFailure)
+    );
     assert_eq!(err.upstream_string(), "ERROR: Deadline exceeded [at 1:21]");
 }

@@ -150,7 +150,7 @@ fn a_transform_with_a_call_or_a_repeated_name_is_unsupported() {
     // rule tells them apart, so a scalar call gets the same refusal.
     let transform =
         rejected("CREATE MODEL m TRANSFORM (c) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c")
-            .bigquery_string();
+            .to_string();
     assert_divergences(&[(
         "CREATE MODEL sq_scratch.m TRANSFORM(CONCAT(a, 'x') AS t) AS SELECT 'a' AS a",
         &transform,

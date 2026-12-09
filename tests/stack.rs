@@ -1,12 +1,13 @@
+use bigquerysql::ErrorKind;
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::process::Command;
 
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{
-    Analysis, AnalysisKind, AnalyzeOptions, Column, Error, ExpressionContext, SimpleCatalog,
-    SimpleTable, Type, analyze, analyze_expression, analyze_parsed, analyze_statements,
-    analyze_type, catalog::SimplePropertyGraph, parse, parse_expression, parse_type, resolved,
+    Analysis, AnalysisKind, AnalyzeOptions, Column, ExpressionContext, SimpleCatalog, SimpleTable,
+    Type, analyze, analyze_expression, analyze_parsed, analyze_statements, analyze_type,
+    catalog::SimplePropertyGraph, parse, parse_expression, parse_type, resolved,
 };
 
 #[path = "support/nestings.rs"]
@@ -146,7 +147,7 @@ fn parser_lifecycle(nestings: impl Iterator<Item = &'static nestings::Nesting>) 
         let deeper = (nesting.nest)(nesting.depth + 1);
         let error = nesting.root.parse(&deeper).unwrap_err();
         assert!(
-            matches!(error, Error::Parse { .. })
+            error.kind() == ErrorKind::Parse
                 && error
                     .message()
                     .contains("input nests deeper than 128 levels"),
@@ -156,7 +157,7 @@ fn parser_lifecycle(nestings: impl Iterator<Item = &'static nestings::Nesting>) 
         let malformed = format!("{sql} )");
         let error = nesting.root.parse(&malformed).unwrap_err();
         assert!(
-            matches!(error, Error::Parse { .. })
+            error.kind() == ErrorKind::Parse
                 && !error.message().contains("input nests deeper than"),
             "{} must finish parsing its accepted depth before rejecting the extra ')': {error}",
             nesting.name,
@@ -198,11 +199,7 @@ fn analyze_nesting(nesting: &nestings::Nesting, depth: usize, marker: &str, leaf
     let mut invalid = sql.clone();
     invalid.replace_range(range.clone(), ",");
     let error = parse(&invalid).unwrap_err();
-    assert!(
-        matches!(error, Error::Parse { .. }),
-        "{}: {error}",
-        nesting.name
-    );
+    assert_eq!(error.kind(), ErrorKind::Parse, "{}: {error}", nesting.name);
     assert!(!error.message().contains("input nests deeper than"));
     assert!(!error.caret_string(&invalid).is_empty());
 
@@ -210,8 +207,8 @@ fn analyze_nesting(nesting: &nestings::Nesting, depth: usize, marker: &str, leaf
     invalid.replace_range(range, "missing_column");
     let error = analyze(&invalid, &catalog).unwrap_err();
     assert_eq!(
-        error.analysis_kind(),
-        Some(AnalysisKind::NameNotFound),
+        error.kind(),
+        ErrorKind::Analysis(AnalysisKind::NameNotFound),
         "{}: {error}",
         nesting.name
     );
@@ -280,14 +277,17 @@ fn graph_array_lifecycle() {
     let invalid = sql.replace("RETURN 1 AS c", "RETURN , AS c");
     assert_ne!(invalid, sql);
     let error = parse(&invalid).unwrap_err();
-    assert!(matches!(error, Error::Parse { .. }));
+    assert_eq!(error.kind(), ErrorKind::Parse);
     assert!(!error.message().contains("input nests deeper than"));
     assert!(!error.caret_string(&invalid).is_empty());
 
     let invalid = sql.replace("RETURN 1 AS c", "RETURN missing_column AS c");
     assert_ne!(invalid, sql);
     let error = analyze(&invalid, &catalog).unwrap_err();
-    assert_eq!(error.analysis_kind(), Some(AnalysisKind::NameNotFound));
+    assert_eq!(
+        error.kind(),
+        ErrorKind::Analysis(AnalysisKind::NameNotFound)
+    );
     assert!(
         error
             .message()
@@ -343,7 +343,7 @@ fn analyzer_lifecycle() {
         let malformed = format!("SELECT {expression}, missing_column");
         let error = analyze(&malformed, &catalog).unwrap_err();
         assert!(
-            error.analysis_kind() == Some(AnalysisKind::NameNotFound)
+            error.kind() == ErrorKind::Analysis(AnalysisKind::NameNotFound)
                 && error.message().contains("Unrecognized name"),
             "{name}: {error}"
         );
@@ -380,7 +380,7 @@ fn analyzer_lifecycle() {
         let sql = format!("SELECT 1{}", " + 1".repeat(depth));
         let error = analyze(&sql, &catalog).unwrap_err();
         assert!(
-            error.analysis_kind() == Some(AnalysisKind::ResourceExhausted)
+            error.kind() == ErrorKind::Analysis(AnalysisKind::ResourceExhausted)
                 && error
                     .message()
                     .contains("deeply nested query expression during query resolution")

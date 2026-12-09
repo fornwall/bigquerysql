@@ -471,7 +471,7 @@ fn set_data_type_parameters_may_only_become_less_restrictive() {
     );
     assert_eq!(error.message(), NARROWING);
     assert_eq!(
-        error.schema_mismatch_table_path(),
+        error.object_path(),
         Some(["project", "dataset", "params"].map(Box::from).as_slice()),
     );
 }

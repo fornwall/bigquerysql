@@ -1,6 +1,7 @@
 use super::time_travel::{BOOL, FLOAT64, INT64, NULL, NUMERIC};
 use super::{ACCEPTED, assert_divergences, assert_outcomes, assert_resolves, rejected, resolved};
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 
 const DATETIME: &str =
     "FOR SYSTEM_TIME AS OF must be of type TIMESTAMP but was of type DATETIME at [1:49]";
@@ -101,8 +102,8 @@ fn a_clone_where_clause_reads_the_source_columns() {
         ),
     ]);
     assert_eq!(
-        rejected("CREATE TABLE d.t2 CLONE t WHERE nosuchcolumn = 1").analysis_kind(),
-        Some(AnalysisKind::NameNotFound)
+        rejected("CREATE TABLE d.t2 CLONE t WHERE nosuchcolumn = 1").kind(),
+        ErrorKind::Analysis(AnalysisKind::NameNotFound)
     );
 }
 

@@ -3,6 +3,7 @@
 
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
 use super::*;
+use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{CatalogError, DdlOptionEvaluation};
 use bigquerysql::resolved as r;
 
@@ -14,8 +15,12 @@ fn a_refused_label_is_an_invalid_value() {
     // step reports `Invalid value: Label key "A" has invalid characters. at [1:7]`.
     let error = rejected("CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')])");
     assert_eq!(
-        (error.analysis_kind(), error.span(), error.message()),
-        (Some(AnalysisKind::InvalidOptionValue), None, UPPER_KEY)
+        (error.kind(), error.span(), error.message()),
+        (
+            ErrorKind::Analysis(AnalysisKind::InvalidOptionValue),
+            None,
+            UPPER_KEY
+        )
     );
 }
 
@@ -420,7 +425,7 @@ fn a_computed_label_value_is_judged_once_the_catalog_evaluates_it() {
     ];
     for (sql, catalog, service) in cases {
         let error = request(sql, &StubCatalog(catalog)).unwrap_err();
-        assert_eq!(error.bigquery_string(), service, "for `{sql}`");
+        assert_eq!(error.to_string(), service, "for `{sql}`");
         // Without an evaluating catalog the value passes unjudged.
         assert_divergences(&[(sql, ACCEPTED, service)]);
     }

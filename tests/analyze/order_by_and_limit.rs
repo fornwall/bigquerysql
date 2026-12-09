@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, assert_analysis_error, assert_outcomes, assert_outcomes_with, assert_resolves,
     catalog, rejected, resolved, resolved_with,
 };
+use bigquerysql::ErrorKind;
 use bigquerysql::analyze_with;
 use bigquerysql::{AnalysisKind, AnalyzeOptions, QueryParameters, Type, resolved as r};
 
@@ -107,8 +108,8 @@ fn a_limit_count_must_be_a_non_negative_integer_constant() {
         "ERROR: ASSERT_ROWS_MODIFIED expects an integer literal or parameter [at 1:51]",
     );
     assert_eq!(
-        error.analysis_kind(),
-        Some(AnalysisKind::InvalidClauseArgument)
+        error.kind(),
+        ErrorKind::Analysis(AnalysisKind::InvalidClauseArgument)
     );
 
     for sql in [

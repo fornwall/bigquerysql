@@ -2,6 +2,7 @@ use super::{
     ACCEPTED, analyzed_against, assert_outcomes_against, assert_outcomes_with, rejected_against,
     udf_stub::StubFunction,
 };
+use bigquerysql::ErrorKind;
 
 use bigquerysql::{
     AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
@@ -220,7 +221,7 @@ fn a_sql_declaration_refuses_argument_annotations() {
                         sql.find("signature_name")
                     );
                 }
-                None => assert!(error.is_unsupported(), "{error:?}"),
+                None => assert_eq!(error.kind(), ErrorKind::Unsupported, "{error:?}"),
             }
         }
     }

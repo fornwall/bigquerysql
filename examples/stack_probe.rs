@@ -6,8 +6,8 @@ use std::process::{Command, Output};
 
 use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::{
-    Analysis, AnalyzeOptions, AnalyzedType, Column, Error, SimpleCatalog, SimpleTable, Type,
-    analyze, analyze_parsed, analyze_type, catalog::SimplePropertyGraph, resolved,
+    Analysis, AnalyzeOptions, AnalyzedType, Column, Error, ErrorKind, SimpleCatalog, SimpleTable,
+    Type, analyze, analyze_parsed, analyze_type, catalog::SimplePropertyGraph, resolved,
 };
 
 #[path = "../tests/support/nestings.rs"]
@@ -249,7 +249,7 @@ fn phase_body(phase: &str, shape: &Shape, depth: usize) -> Result<Body, Error> {
             let error = root
                 .parse(&format!("{sql} )"))
                 .expect_err("trailing ')' is invalid");
-            assert!(matches!(error, Error::Parse { .. }), "{error}");
+            assert_eq!(error.kind(), ErrorKind::Parse, "{error}");
             std::hint::black_box(error.to_string());
             Ok(())
         }));
@@ -259,7 +259,7 @@ fn phase_body(phase: &str, shape: &Shape, depth: usize) -> Result<Body, Error> {
             .parse(&format!("{sql} )"))
             .expect_err("trailing ')' is invalid");
         return Ok(Box::new(move || {
-            std::hint::black_box(error.bigquery_string());
+            std::hint::black_box(error.to_string());
             Ok(())
         }));
     }

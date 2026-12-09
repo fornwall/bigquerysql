@@ -1,5 +1,6 @@
 use super::{ACCEPTED, analyzed, assert_outcomes, assert_resolves, rejected, resolved};
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 use bigquerysql::resolved::Statement;
 
 #[test]
@@ -308,8 +309,8 @@ fn a_temp_external_table_is_refused_before_anything_resolves() {
     );
     for sql in cases {
         assert_eq!(
-            rejected(sql).analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
+            rejected(sql).kind(),
+            ErrorKind::Analysis(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );
     }

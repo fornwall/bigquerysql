@@ -1181,9 +1181,9 @@ fn wrapper_is_not_function(name: &str, span: crate::Span) -> Option<Error> {
 }
 
 fn with_suggestion(mut failure: Error, suggestion: &str) -> Error {
-    if let Error::Analysis { message, .. } = &mut failure {
-        message.push_str("; ");
-        message.push_str(suggestion);
+    if failure.analysis_kind().is_some() {
+        failure.message.push_str("; ");
+        failure.message.push_str(suggestion);
     }
     failure
 }
@@ -1241,7 +1241,7 @@ mod tests {
         let error = super::with_suggestion(error, "use parentheses");
         assert_eq!(error.message(), "caller failure; use parentheses");
         assert_eq!(
-            error.unresolved_table_path().unwrap(),
+            error.object_path().unwrap(),
             [Box::<str>::from("ds"), Box::<str>::from("t")]
         );
         assert!(std::ptr::eq(

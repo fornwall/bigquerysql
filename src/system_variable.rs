@@ -349,7 +349,7 @@ mod tests {
             ("k:x\u{1c5}", Err(QUERY_LABEL_LIST_RULE)),
         ] {
             assert_eq!(
-                normalized_query_label_list(written).map_err(|error| error.bigquery_string()),
+                normalized_query_label_list(written).map_err(|error| error.to_string()),
                 verdict
                     .map(str::to_owned)
                     .map_err(|why| format!("Invalid query label list '{written}'. {why}")),

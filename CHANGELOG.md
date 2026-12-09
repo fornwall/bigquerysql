@@ -13,6 +13,49 @@ experimental: any release may change its API.
   replace `f(ParsedIn::new(node, sql), ...)` with `f(node, sql, ...)`. This
   applies to `analyze_parsed`, `analyze_expression`, `analyze_type` and the
   `service` functions that took a `ParsedIn`.
+- `Error` is a struct instead of an enum. Read it through `kind()`,
+  `message()`, `span()`, `position()`, `object_path()` and `catalog_cause()`;
+  build one with `Error::analysis(kind, message)`, `Error::unsupported(feature)`
+  or `Error::from(catalog_failure)`, and adjust it with `with_location` and
+  `with_object_path`. Replace a match on `Error::Lex { .. }`,
+  `Error::Parse { .. }`, `Error::Analysis { kind, .. }` or
+  `Error::Unsupported { .. }` with a match on `error.kind()`, which returns
+  `ErrorKind::Lex`, `ErrorKind::Parse`, `ErrorKind::Analysis(kind)` or
+  `ErrorKind::Unsupported`.
+- `Error::analysis_kind()` and `Error::is_unsupported()` are removed: compare
+  `kind()` with `ErrorKind::Analysis(kind)` or `ErrorKind::Unsupported`.
+- `Display` for `Error` renders the error as BigQuery reports it, which
+  `bigquery_string()` did before; `bigquery_string()` is removed. Use
+  `to_string()`.
+- `Error::message()` of a syntax error starts with `Syntax error: ` where
+  BigQuery's message does, so it is BigQuery's message without the position.
+  `sentence()` is removed: it is `message()`, prefixed with `unsupported: ` for
+  an `ErrorKind::Unsupported` error.
+- The byte renderings `message_bytes()`, `upstream_bytes()`, `bigquery_bytes()`
+  and `caret_bytes()` are removed. A message that quotes a bytes literal cut
+  inside a UTF-8 sequence has always rendered the cut with U+FFFD in the string
+  renderings, which remain.
+- `unresolved_table_path()`, `constraint_table_path()`,
+  `unresolved_property_graph_path()` and `schema_mismatch_table_path()` are
+  replaced by `object_path()`; check `kind()` for the kind of object.
+- `AnalysisContext` is removed; its fields are reached through `object_path()`
+  and `catalog_cause()`, and `Error::from_catalog_failure(None, failure)` is
+  `Error::from(failure)`.
+- The methods `Error` had for reading stored bodies are functions in the new
+  `service::stored_body` module: `failing_to_parse_view` is `view_error`,
+  `failing_to_parse_function` is `function_error`,
+  `failing_to_parse_table_function` is `table_function_error`,
+  `too_many_nested_stored_bodies` is `too_deeply_nested`,
+  `names_its_stored_body` is `names_the_body`, `answers_unpositioned_in_script`
+  is `unpositioned_in_script` and `read_by_script_statement_at` is
+  `positioned_in_script`. `repositioned(f)` is
+  `with_location(error.span(), error.position().map(f))`.
+- `service::stored_body` also holds what `service` had for stored bodies:
+  `analyze_stored_view_body`, `analyze_stored_property_graph` and
+  `analyze_stored_routine` are `analyze_view`, `analyze_property_graph` and
+  `analyze_routine`; `StoredBodyReads` and `stored_body_reads` are
+  `NamedObjects` and `named_objects`; `MOST_NESTED_STORED_BODIES` is
+  `MAX_NESTING_DEPTH`.
 
 ## 0.2.0 - 2026-12-09
 

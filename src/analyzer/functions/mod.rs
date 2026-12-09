@@ -603,23 +603,24 @@ mod tests {
 
     fn error_message(name: &str, args: Vec<r::Expr>) -> String {
         match resolve(name, args) {
-            Err(Error::Analysis { message, .. }) => message,
+            Err(error) if error.analysis_kind().is_some() => error.message,
             other => panic!("expected an analysis error, got {other:?}"),
         }
     }
 
     fn unsupported_message(name: &str, args: Vec<r::Expr>) -> String {
         match resolve(name, args) {
-            Err(Error::Unsupported { feature }) => feature,
-            other => panic!("expected Error::Unsupported, got {other:?}"),
+            Err(error) if error.is_unsupported() => error.message,
+            other => panic!("expected an unsupported error, got {other:?}"),
         }
     }
 
     fn analysis_message(error: Error) -> String {
-        match error {
-            Error::Analysis { message, .. } => message,
-            other => panic!("expected an analysis error, got {other:?}"),
-        }
+        assert!(
+            error.analysis_kind().is_some(),
+            "expected an analysis error, got {error:?}"
+        );
+        error.message
     }
 
     #[test]
@@ -681,9 +682,7 @@ mod tests {
             ),
             (int_lit(0), "The argument to NTILE must be at least 1"),
         ] {
-            let Err(Error::Analysis {
-                span, message: got, ..
-            }) = match_analytic_call(
+            let Err(error) = match_analytic_call(
                 Call {
                     function: BuiltinFunction::Ntile,
                     written_name: "ntile",
@@ -694,12 +693,12 @@ mod tests {
                     input: CallInput::WRITTEN,
                 },
                 false,
-            )
-            else {
-                panic!("NTILE's constrained argument must be refused with an analysis error")
+            ) else {
+                panic!("NTILE's constrained argument must be refused")
             };
-            assert_eq!(span, Some(at));
-            assert_eq!(got, message);
+            assert!(error.analysis_kind().is_some(), "{error:?}");
+            assert_eq!(error.span, Some(at));
+            assert_eq!(error.message, message);
         }
     }
 
@@ -713,12 +712,10 @@ mod tests {
             ],
         )
         .expect_err("two different specified collations conflict");
-        let Error::Analysis { message, span, .. } = error else {
-            panic!("expected an analysis error");
-        };
-        assert_eq!(span, Some(Span::new(0, 1)));
+        assert!(error.analysis_kind().is_some(), "{error:?}");
+        assert_eq!(error.span, Some(Span::new(0, 1)));
         assert_eq!(
-            message,
+            error.message,
             "Collation conflict: \"binary\" vs. \"und:ci\". Collation on argument 2 \
              (\"binary\") in function CONCAT is not compatible with other arguments"
         );

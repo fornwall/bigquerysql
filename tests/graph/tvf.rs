@@ -1,3 +1,4 @@
+use bigquerysql::ErrorKind;
 use std::sync::Arc;
 
 use bigquerysql::resolved::visit::{Node, Visitable};
@@ -528,8 +529,8 @@ fn catalog_lookup_precedes_tvf_argument_resolution() {
     let error = analyze("SELECT * FROM missing_tvf(no_such_column)", &catalog())
         .expect_err("a missing TVF is rejected before its argument is resolved");
     assert_eq!(
-        error.analysis_kind(),
-        Some(bigquerysql::AnalysisKind::TableValuedFunctionNotFound),
+        error.kind(),
+        ErrorKind::Analysis(bigquerysql::AnalysisKind::TableValuedFunctionNotFound),
         "not `TableNotFound`, the one kind a caller may answer 404 with: the service answers \
          `400 invalidQuery` for a missing table-valued function and `404 notFound` for a missing \
          table (bigquerytest-503519, 2026-08-05; `smallquery-gcp-api`'s CLIENT_ERROR_QUERIES)"
@@ -1006,7 +1007,7 @@ fn a_pipe_call_into_graph_expand_outranks_the_graphs_own_shape() {
     )
     .expect_err("GRAPH_EXPAND declares no relation argument for a pipe input table");
     assert_eq!(
-        error.bigquery_string(),
+        error.to_string(),
         "Table-valued function cannot be called with pipe CALL syntax because its \
          signature does not include a table-typed argument; Supported signature: \
          GRAPH_EXPAND(STRING, [start_node => STRING], [flatten_results => BOOL]) at [1:23]",
@@ -1069,7 +1070,7 @@ fn a_missing_graph_is_unpositioned_and_names_the_reference_as_written() {
         );
         assert_eq!(
             error
-                .unresolved_property_graph_path()
+                .object_path()
                 .expect("the reference travels with the rejection for the catalog to resolve")
                 .iter()
                 .map(AsRef::as_ref)

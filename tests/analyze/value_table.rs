@@ -1,5 +1,6 @@
 use super::{ACCEPTED, assert_outcomes, rejected};
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 
 // The sentences are pinned in smallquery's spectests (testdata/query/value_table.yml).
 #[test]
@@ -17,8 +18,8 @@ fn a_value_table_is_refused_unpositioned() {
     ] {
         let error = rejected(sql);
         assert_eq!(
-            error.analysis_kind(),
-            Some(AnalysisKind::ProductRestriction),
+            error.kind(),
+            ErrorKind::Analysis(AnalysisKind::ProductRestriction),
             "for `{sql}`"
         );
         assert_eq!(error.span(), None, "for `{sql}`");

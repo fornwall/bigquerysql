@@ -64,12 +64,7 @@ fn request_option_refusal(
     entry: &ast::OptionsEntry,
     analyze_options: &AnalyzeOptions,
 ) -> Error {
-    if let Error::Analysis {
-        kind: AnalysisKind::ParameterNotFound,
-        span,
-        message,
-        ..
-    } = &mut error
+    if error.analysis_kind() == Some(AnalysisKind::ParameterNotFound)
         && let crate::QueryParameters::Positional(declared) = analyze_options.query_parameters()
     {
         let mut missing = None;
@@ -80,7 +75,7 @@ fn request_option_refusal(
                 span: parameter_span,
             }) = node.as_expr()
             {
-                if Some(*parameter_span) == *span {
+                if Some(*parameter_span) == error.span {
                     missing = Some(position);
                 }
                 if *position as usize <= declared.len() {
@@ -89,15 +84,13 @@ fn request_option_refusal(
             }
         }
         if let Some(position) = missing {
-            *message =
+            error.message =
                 format!("Query parameter number {position} is not defined ({provided} provided)");
         }
     }
     let failed_to_set_the_option = format!("; {}", failed_to_set(&entry.name.name));
-    if let Error::Analysis { message, .. } = &mut error
-        && !message.contains(&failed_to_set_the_option)
-    {
-        message.push_str(&failed_to_set_the_option);
+    if error.analysis_kind().is_some() && !error.message.contains(&failed_to_set_the_option) {
+        error.message.push_str(&failed_to_set_the_option);
     }
     error
 }
@@ -136,14 +129,11 @@ pub(crate) fn read_location_before_analysis(
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     let option = analyzer
         .resolve_evaluated_option(entry, site)
-        .map_err(|error| match error {
-            Error::Analysis {
-                kind: AnalysisKind::NameNotFound,
-                span,
-                message,
-                ..
-            } => Error::name_not_found(span, failed_to_set_location(&message)),
-            error => error,
+        .map_err(|error| match error.analysis_kind() {
+            Some(AnalysisKind::NameNotFound) => {
+                Error::name_not_found(error.span, failed_to_set_location(&error.message))
+            }
+            _ => error,
         })
         .map_err(|e| e.with_source(src))?;
     constant_value_set_before_analysis(&option, site)?;

@@ -3,6 +3,7 @@ use super::{
     assert_resolves, assert_unsupported, catalog, rejected_with, resolved,
 };
 use bigquerysql::DeprecationKind;
+use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
 
 #[test]
@@ -741,8 +742,9 @@ fn is_first_does_not_assume_a_value_for_an_unbound_parameter() {
         ),
     ] {
         let options = AnalyzeOptions::default().with_query_parameters(parameters);
-        assert!(
-            rejected_with(&catalog(), sql, &options).is_unsupported(),
+        assert_eq!(
+            rejected_with(&catalog(), sql, &options).kind(),
+            ErrorKind::Unsupported,
             "for `{sql}`"
         );
     }

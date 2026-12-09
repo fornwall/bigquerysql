@@ -1,5 +1,6 @@
 use super::{assert_outcomes, rejected, resolved};
 use bigquerysql::AnalysisKind;
+use bigquerysql::ErrorKind;
 
 #[test]
 fn dot_star_expands_a_range_variable_to_its_columns() {
@@ -100,8 +101,8 @@ fn an_unexpected_braced_suffix_is_refused_after_parsing() {
     bigquerysql::parse(sql).unwrap();
     assert_outcomes(&[(sql, "Syntax error: Unexpected braced constructor at [1:24]")]);
     assert_eq!(
-        rejected(sql).analysis_kind(),
-        Some(AnalysisKind::InvalidClauseArgument)
+        rejected(sql).kind(),
+        ErrorKind::Analysis(AnalysisKind::InvalidClauseArgument)
     );
 }
 
