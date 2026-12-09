@@ -54,8 +54,6 @@ pub struct Run {
     pub not_table_names: BTreeMap<String, usize>,
     pub unmodelled_features: BTreeMap<String, usize>,
     pub unsupported_by_file: BTreeMap<String, usize>,
-    pub comparisons: usize,
-    pub comparisons_under_lacking_features: BTreeMap<&'static str, usize>,
     pub syntax_verified: BTreeMap<String, crate::harness::ledger::Verified>,
     pub syntax_verdicts: expectations::SyntaxVerdicts,
 }
@@ -256,13 +254,6 @@ impl Run {
                 } else if let Some((reason, why)) = comparison_out_of_reach(case) {
                     evaluation.reason = Some(reason);
                     evaluation.actual = why;
-                } else {
-                    run.comparisons += 1;
-                    for feature in applicability::features_bigquery_lacks(case) {
-                        *run.comparisons_under_lacking_features
-                            .entry(feature.upstream_name())
-                            .or_insert(0) += 1;
-                    }
                 }
             }
 
@@ -316,6 +307,28 @@ impl Run {
             run.rows.insert(key.clone(), row);
             run.evaluations.insert(key, evaluation);
         }
+
+        let counts = run.counts();
+        let overrides: usize = run.override_buckets.values().sum();
+        assert_eq!(
+            run.rows.len(),
+            run.total(),
+            "every case has exactly one row"
+        );
+        assert_eq!(
+            counts.passing + run.breakdown.values().sum::<usize>(),
+            run.total(),
+            "every case is passing or counted under exactly one reason",
+        );
+        assert_eq!(
+            counts.overrides, overrides,
+            "every `passing(override)` row is counted under one override reason",
+        );
+        assert_eq!(
+            run.tree_pass + run.error_pass + overrides,
+            counts.passing,
+            "a pass matches a recorded tree, a recorded error, or an override",
+        );
         run
     }
 

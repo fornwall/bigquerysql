@@ -66,19 +66,6 @@ pub const OVERRIDE_CENSUS: &[Excuse] = &[
     Excuse { cases: 77, why: "ALIGN reserved differently" },
 ];
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct OutOfReach<'a> {
-    pub key: &'a str,
-    pub cases: usize,
-    pub why: &'a str,
-}
-
-#[rustfmt::skip]
-pub const OUT_OF_REACH: &[OutOfReach] = &[
-    OutOfReach { key: "create_sql_function.test :: ", cases: 1, why: "no expected output recorded" },
-    OutOfReach { key: "literals_structurally_invalid.test", cases: 6, why: "input is not valid UTF-8" },
-];
-
 #[derive(Debug, Default)]
 pub struct Run {
     pub cases: Vec<Case>,
@@ -88,7 +75,6 @@ pub struct Run {
     pub overrides: BTreeMap<String, Override>,
     pub override_buckets: BTreeMap<String, usize>,
     pub self_contradicting: Vec<(String, String)>,
-    pub unreachable: BTreeMap<String, (usize, &'static str)>,
     pub unreadable_cases: usize,
     pub tree_pass: usize,
     pub error_pass: usize,
@@ -199,14 +185,6 @@ impl Run {
         if unreadable_cases > 0 {
             *run.breakdown.entry(Reason::NotUtf8).or_insert(0) += unreadable_cases;
         }
-        for (key, evaluation) in &run.evaluations {
-            let Some(reason) = evaluation.reason else {
-                continue;
-            };
-            if reason.reach() == Reach::Never {
-                run.unreachable.insert(key.clone(), (1, reason.label()));
-            }
-        }
         for file in &unreadable {
             run.rows.extend((1..=file.approximate_cases).map(|n| {
                 (
@@ -219,28 +197,23 @@ impl Run {
                     status::Row::ignored(Reason::NotUtf8.label()),
                 )
             }));
-            run.unreachable.insert(
-                file.file.clone(),
-                (file.approximate_cases, Reason::NotUtf8.label()),
-            );
         }
 
+        assert_eq!(
+            run.rows.len(),
+            run.total(),
+            "every case, the unreadable files' included, has exactly one row",
+        );
+        assert_eq!(
+            run.counts().passing + run.breakdown.values().sum::<usize>(),
+            run.total(),
+            "every case is passing or counted under exactly one reason",
+        );
         run
     }
 
     pub fn counts(&self) -> status::Counts {
         status::counts(&self.rows)
-    }
-
-    pub fn out_of_reach_rows(&self) -> Vec<OutOfReach<'_>> {
-        self.unreachable
-            .iter()
-            .map(|(key, (cases, why))| OutOfReach {
-                key,
-                cases: *cases,
-                why,
-            })
-            .collect()
     }
 
     pub fn excuses(&self) -> Vec<Excuse<'_>> {

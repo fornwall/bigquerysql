@@ -21,8 +21,8 @@ Scores the parser and analyzer against GoogleSQL corpora; reports track measured
 ## Tiers and reference tooling
 
 - Compare parser output byte-for-byte; substitute only evidence from BigQuery,
-  upstream tooling, or sibling corpora. `OUT_OF_REACH` covers only unrepresentable
-  Rust inputs or absent recorded output; growth is a regression.
+  upstream tooling, or sibling corpora. Parser `ignored` rows cover only
+  unrepresentable Rust inputs or absent recorded output; growth is a regression.
 - Compare analyzer trees/errors byte-for-byte with `src/reference/`'s catalog.
   Overrides require verified BigQuery rejections. Fixture gaps fail; syntax
   evidence is not resolved-tree evidence.

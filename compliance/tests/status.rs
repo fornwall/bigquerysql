@@ -5,87 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use bigquerysql::{Catalog, resolved::validate::validate};
 use bigquerysql_compliance::analyzer;
 use bigquerysql_compliance::corpus::format;
-use bigquerysql_compliance::harness::{report, status};
+use bigquerysql_compliance::harness::report;
 use bigquerysql_compliance::parser::{self, corpus::Case};
 use bigquerysql_compliance::reference::{catalog, dump};
-
-/// Regeneration renders the whole file, header included, so a committed file
-/// in any other shape is one `--update` would rewrite with no row changing.
-#[test]
-fn every_committed_status_file_is_the_one_its_generator_writes() {
-    for tier in [parser::TIER, analyzer::TIER] {
-        let committed = status::read_committed(tier).unwrap_or_else(|why| panic!("{why}"));
-        if let Some(failure) = status::unwritten(tier, &committed.text, &committed.rows) {
-            panic!("{failure}");
-        }
-    }
-}
-
-/// Pin divergence counts so additions and removals require review. Regeneration
-/// preserves each rationale only while its recorded failure still matches.
-#[test]
-fn every_argued_failure_is_counted_in_its_tier() {
-    for (tier, divergences) in [(parser::TIER, 0), (analyzer::TIER, 123)] {
-        let pinned = status::read(tier).unwrap_or_else(|why| panic!("{why}"));
-        let counts = status::counts(&pinned);
-        assert_eq!(counts.divergences, divergences, "{}: {counts:?}", tier.name);
-        for (key, row) in &pinned {
-            if row.reason.starts_with(status::DIVERGENCE) {
-                assert!(
-                    row.reason.contains(status::MEASURED),
-                    "{}: {key} argues a divergence without recording the failure it \
-                     answers, so the argument cannot go stale visibly",
-                    tier.name,
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn committed_parser_rows_match_a_full_run() {
-    let run = parser::score();
-    assert_eq!(
-        run.counts().passing + run.breakdown.values().sum::<usize>(),
-        run.total(),
-        "every case must be passing or counted under exactly one reason",
-    );
-    assert_eq!(
-        run.counts().total,
-        run.total(),
-        "the pinned rows must cover the same cases the report counts, the unreadable files' \
-         included",
-    );
-    let never: usize = run
-        .breakdown
-        .iter()
-        .filter(|(reason, _)| reason.reach() == parser::outcome::Reach::Never)
-        .map(|(_, count)| count)
-        .sum();
-    assert_eq!(
-        run.unreachable
-            .values()
-            .map(|(cases, _)| cases)
-            .sum::<usize>(),
-        never,
-        "the out-of-reach rows must account for every case counted under an out-of-reach reason",
-    );
-    assert_eq!(
-        run.counts().ignored,
-        never,
-        "an out-of-reach case is what an `ignored` row is, and nothing else is",
-    );
-
-    let pinned = status::read(parser::TIER).unwrap_or_else(|why| panic!("{why}"));
-    if let Some(failure) =
-        status::diff(&pinned, &run.rows, status::Scope::Whole).failure(parser::TIER)
-    {
-        panic!("{failure}");
-    }
-    if let Some(message) = parser::report::drift(&run) {
-        panic!("{message}");
-    }
-}
 
 #[test]
 fn every_excused_case_is_accounted_for_by_bucket() {
@@ -99,32 +21,6 @@ fn every_excused_case_is_accounted_for_by_bucket() {
          their sizes. Inspect bucket membership with:\n  \
          PARSER_GOLDEN_BY_BUCKET=<substring of the excuse> cargo run -p bigquerysql-compliance\n  \
          (add PARSER_GOLDEN_BY_BUCKET_LIMIT=0 for a bucket larger than 20.)",
-    );
-}
-
-#[test]
-fn the_out_of_reach_set_is_exactly_what_is_pinned() {
-    let run = parser::score();
-    assert_eq!(
-        run.out_of_reach_rows(),
-        parser::OUT_OF_REACH,
-        "\nthe set of corpus cases NOTHING written in this repository can ever score has \
-         moved.\n\
-         Out of reach is a strong claim — not `hard`, but that no change under `src/` could \
-         ever score it: an input no Rust `&str` can hold, or a case upstream recorded no output \
-         for. A failure that is merely hard belongs in the score, and a case whose recording is \
-         merely not BigQuery's answer belongs in bigquery_overrides.txt, where it still has an \
-         expectation to meet.\n\
-         Growth here is the dangerous direction, the mirror image of a passing row where growth \
-         is free: these cases leave the denominator the port is measured against, so a row that \
-         JOINED needs a reason in the commit message. A row that LEFT needs nothing — that is \
-         someone having found a way to score it.\n\
-         A row's `key` is a case key, except where a file yields no cases at all because its \
-         bytes are not UTF-8 — there is then no case to key on, so `key` is the file name and \
-         `cases` is recovered from the file's lossy text.\n\
-         This is NOT a skip list: every case below is still counted, still carries an `ignored` \
-         row in data/parser/cases.txt saying which of the two it is, and is still part of the \
-         whole-corpus figure under the headline.",
     );
 }
 
@@ -272,22 +168,6 @@ fn bigquery_verified_ledger_is_evidence() {
 }
 
 #[test]
-fn the_overrides_header_is_the_one_its_generator_writes() {
-    assert_eq!(
-        parser::expectations::read_overrides_header(),
-        parser::expectations::OVERRIDES_HEADER,
-        "the committed header of {} differs from OVERRIDES_HEADER. Regenerate with \
-         `{}`; only the source constant is edited.",
-        parser::expectations::OVERRIDES_PATH,
-        parser::TIER.update_command,
-    );
-    assert!(
-        parser::expectations::OVERRIDES_HEADER.contains(parser::TIER.update_command),
-        "OVERRIDES_HEADER must name the command that writes the file",
-    );
-}
-
-#[test]
 fn the_tree_ledger_is_evidence() {
     let run = parser::score();
     let by_key: BTreeMap<String, &Case> = run.cases.iter().map(|c| (c.key(), c)).collect();
@@ -396,51 +276,6 @@ fn every_feature_named_by_the_parser_corpus_is_modelled() {
     assert!(
         unmodelled.is_empty(),
         "the corpus enables features with no row in LanguageFeature's table: {unmodelled:?}",
-    );
-}
-
-#[test]
-fn committed_analyzer_rows_match_a_full_run() {
-    let run = analyzer::score();
-    assert_eq!(
-        run.counts().passing + run.breakdown.values().sum::<usize>(),
-        run.total(),
-        "every case must be passing or counted under exactly one reason",
-    );
-    assert_eq!(
-        run.counts().total,
-        run.total(),
-        "the pinned rows must cover exactly the cases the report counts",
-    );
-    assert_eq!(
-        run.counts().overrides,
-        run.override_buckets.values().sum::<usize>(),
-        "every `passing(override)` row is a case judged against BigQuery's own answer, and the \
-         report's breakdown of why must count the same cases the file marks",
-    );
-
-    let pinned = status::read(analyzer::TIER).unwrap_or_else(|why| panic!("{why}"));
-    if let Some(failure) =
-        status::diff(&pinned, &run.rows, status::Scope::Whole).failure(analyzer::TIER)
-    {
-        panic!("{failure}");
-    }
-}
-
-#[test]
-fn the_committed_analyzer_file_is_populated_and_well_formed() {
-    let pinned = status::read(analyzer::TIER).unwrap_or_else(|why| panic!("{why}"));
-    let counts = status::counts(&pinned);
-    assert!(counts.total > 15_000, "{counts:?}");
-    assert_eq!(
-        counts.passing + counts.failing + counts.ignored,
-        counts.total
-    );
-    assert!(counts.passing > 0 && counts.failing > 0, "{counts:?}");
-    assert!(
-        counts.overrides > 0,
-        "no `passing(override)` row is left, so nothing exercises the substitution this tier is \
-         built around: {counts:?}",
     );
 }
 

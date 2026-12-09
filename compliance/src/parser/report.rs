@@ -120,15 +120,6 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
         Reason::label,
         "out of reach (invalid UTF-8 or no recorded expectation)",
     );
-    if !run.unreachable.is_empty() {
-        report.push_str(
-            "  Out-of-reach counts pinned by OUT_OF_REACH in compliance/src/parser/mod.rs:\n",
-        );
-        let rows: Vec<(&String, &(usize, &'static str))> = run.unreachable.iter().collect();
-        some_of(&mut report, &rows, |out, (key, (cases, why))| {
-            out.push_str(&format!("    {cases:>5}  {key} — {why}\n"));
-        });
-    }
     self_judged(
         &mut report,
         &run.tree_unasked,

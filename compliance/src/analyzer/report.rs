@@ -25,12 +25,6 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
     let failing = |reach: Reach| group_total(&groups, &reach);
     let reachable = passing + failing(Reach::Port);
 
-    debug_assert_eq!(
-        run.tree_pass + run.error_pass + override_total,
-        passing,
-        "passing count must equal tree matches, error matches, and overrides",
-    );
-
     let mut report = format!(
         "\nUpstream analyzer corpus ({} runnable variants from {} files, {}):\n",
         total,
@@ -67,15 +61,6 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
              compliance/data/analyzer/cases.txt), by reason:\n",
         ));
         count_rows(&mut report, ranked_counts(&run.override_buckets));
-    }
-    if !run.comparisons_under_lacking_features.is_empty() {
-        let named = ranked_counts(&run.comparisons_under_lacking_features);
-        report.push_str(&format!(
-            "  Of {} output mismatches, these cases enable features BigQuery lacks.\n  \
-             Configuration differences alone do not establish the cause of a mismatch:\n",
-            run.comparisons,
-        ));
-        count_rows(&mut report, named);
     }
     if !run.syntax_verdicts.accepted_by_bigquery.is_empty() {
         report.push_str(&format!(
