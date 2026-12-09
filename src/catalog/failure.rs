@@ -2,10 +2,12 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::sync::Arc;
 
-/// A catalog failure whose optional caller-owned cause survives frontend propagation and cloning.
+/// Why a [`Catalog`](crate::Catalog) lookup failed: a message, and optionally the caller's own
+/// error, which the resulting analysis error keeps as its
+/// [`catalog_cause`](crate::Error::catalog_cause).
 ///
-/// Clones of a typed failure compare equal by shared identity; separate captures remain distinct
-/// even when their messages match. Failures constructed from strings compare by message.
+/// A failure made from an error equals its clones, but not another failure made from an equal
+/// error. A failure made from a message equals any other made from the same message.
 #[derive(Debug, Clone)]
 pub struct CatalogFailure(Arc<Failure>);
 
@@ -16,7 +18,7 @@ struct Failure {
 }
 
 impl CatalogFailure {
-    /// Retains a typed caller error and captures its diagnostic message.
+    /// A failure that keeps `error`, with `error`'s `Display` as its message.
     pub fn from_error(error: impl StdError + Send + Sync + 'static) -> Self {
         Self(Arc::new(Failure {
             message: error.to_string(),
@@ -24,12 +26,12 @@ impl CatalogFailure {
         }))
     }
 
-    /// Returns the diagnostic message captured when the failure was created.
+    /// The failure's message.
     pub fn message(&self) -> &str {
         &self.0.message
     }
 
-    /// Borrows the original caller error without consuming it, including through cloned failures.
+    /// The error the failure was made from, if it was made from an error of type `E`.
     pub fn downcast_ref<E: StdError + 'static>(&self) -> Option<&E> {
         self.0.cause.as_ref()?.downcast_ref()
     }

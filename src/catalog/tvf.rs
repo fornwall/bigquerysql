@@ -212,7 +212,7 @@ pub trait TableValuedFunction: fmt::Debug + Send + Sync {
     fn name_path(&self) -> &[String];
     /// The overloads a call is matched against; never empty.
     fn signatures(&self) -> &[TableValuedFunctionSignature];
-    /// Whether diagnostics spell the function name in upper case.
+    /// Whether error messages spell the function name in upper case.
     fn uses_upper_case_sql_name(&self) -> bool;
     /// Why calls cannot be analyzed, which analysis reports as unsupported; `None` when they
     /// can.
@@ -369,7 +369,7 @@ impl SimpleTableValuedFunction {
         }
     }
 
-    /// Spells the function name in upper case in diagnostics.
+    /// Spells the function name in upper case in error messages.
     #[must_use]
     pub fn with_upper_case_sql_name(mut self) -> Self {
         self.uses_upper_case_sql_name = true;

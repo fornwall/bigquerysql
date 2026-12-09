@@ -4,7 +4,8 @@
 //! constant and property graph a statement names. The lookups return the object traits defined
 //! here, such as [`Table`] and [`TableValuedFunction`]. [`SimpleCatalog`] is an in-memory
 //! implementation for tests and small tools, built from [`SimpleTable`]s and the other
-//! `Simple*` objects. Implement [`Catalog`] yourself to analyze against your own metadata.
+//! `Simple*` objects. To analyze against your own metadata, implement [`Catalog`] yourself,
+//! as its documentation shows.
 
 use crate::resolved::{ProcedureSignature, Value};
 use crate::types::{Collation, StructField, Type, TypeParameterTree, TypeParameters};
@@ -127,30 +128,103 @@ pub use crate::function::{
 };
 pub use crate::product::temporary_table::{dotted_pieces, written_path_segments};
 
-/// The analyzer's view of the objects a statement may reference.
+/// The objects a statement may name, as analysis looks them up.
 ///
 /// Analysis asks the catalog for tables and views, user-defined and table-valued functions,
 /// procedures, models, connections, named types, constants and property graphs, each by the
-/// identifier path written in the SQL (`["dataset", "orders"]` for `dataset.orders`). A lookup
-/// returns [`CatalogError::NotFound`] when nothing has that name, which analysis reports as an
-/// ordinary "not found" error, and [`CatalogError::Failed`] when the lookup itself failed,
-/// which analysis propagates as a catalog failure. Every method has a default: lookups find
-/// nothing, and the evaluation hooks leave checks that need runtime state, such as snapshot
-/// times and computed option values, unevaluated.
+/// identifier path written in the SQL: `["shop", "orders"]` for `shop.orders`, and
+/// `["shop.orders"]` for `` `shop.orders` ``. A lookup returns [`CatalogError::NotFound`] when
+/// nothing has that name, which analysis reports as the "not found" error BigQuery reports,
+/// and [`CatalogError::Failed`] when the lookup itself failed, which stops analysis with an
+/// [`AnalysisKind::CatalogFailure`](crate::AnalysisKind::CatalogFailure) error.
 ///
-/// [`SimpleCatalog`] is an in-memory implementation for tests and tools. Implement the trait
-/// to analyze against your own metadata store; the handles it returns appear unchanged in
-/// the resolved tree, where `as_any` downcasts them back to your types.
+/// Every method has a default, so an implementation overrides only the lookups it needs:
+/// lookups find nothing, and the hooks for what analysis cannot know without data or a clock,
+/// such as snapshot times and computed option values, leave those checks out.
+///
+/// [`SimpleCatalog`] is an in-memory implementation for tests and small tools. To analyze
+/// against your own metadata, implement this trait and the object traits its lookups return,
+/// such as [`Table`]. The handles a lookup returns appear unchanged in the resolved tree,
+/// where `as_any` downcasts them back to your types:
 ///
 /// ```
-/// use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type};
+/// use std::any::Any;
+/// use std::collections::HashMap;
+/// use std::sync::Arc;
 ///
-/// let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
-///     "orders",
-///     vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
-/// ));
-/// let orders = catalog.find_table(&["shop", "orders"]).unwrap();
-/// assert_eq!(orders.columns()[1].name(), "total");
+/// use bigquerysql::catalog::{CatalogError, CatalogFailure, Table};
+/// use bigquerysql::{AnalysisKind, Catalog, Column, ErrorKind, Type, analyze};
+///
+/// /// A table as your metadata store describes it.
+/// #[derive(Debug)]
+/// struct StoredTable {
+///     name: String,
+///     columns: Vec<Column>,
+///     owner: String,
+/// }
+///
+/// impl Table for StoredTable {
+///     fn as_any(&self) -> &dyn Any {
+///         self
+///     }
+///     fn name(&self) -> &str {
+///         &self.name
+///     }
+///     fn columns(&self) -> &[Column] {
+///         &self.columns
+///     }
+///     fn primary_key(&self) -> Option<&[usize]> {
+///         None
+///     }
+///     fn anonymization_user_id_column_name_path(&self) -> Option<&[String]> {
+///         None
+///     }
+///     fn is_partitioned(&self) -> bool {
+///         false
+///     }
+/// }
+///
+/// /// Tables by `dataset.table` name.
+/// struct Metadata {
+///     tables: HashMap<String, Arc<StoredTable>>,
+/// }
+///
+/// impl Catalog for Metadata {
+///     fn find_table(&self, path: &[&str]) -> Result<Arc<dyn Table>, CatalogError> {
+///         // `shop.orders` and `` `shop.orders` `` name the same table.
+///         let name = path.join(".");
+///         if name.starts_with("archive.") {
+///             return Err(CatalogError::Failed(CatalogFailure::from("the archive is offline")));
+///         }
+///         match self.tables.get(&name) {
+///             Some(table) => Ok(table.clone()),
+///             None => Err(CatalogError::NotFound),
+///         }
+///     }
+/// }
+///
+/// let orders = StoredTable {
+///     name: "orders".into(),
+///     columns: vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
+///     owner: "sales".into(),
+/// };
+/// let catalog = Metadata {
+///     tables: HashMap::from([("shop.orders".to_string(), Arc::new(orders))]),
+/// };
+///
+/// let analysis = analyze("SELECT SUM(total) FROM shop.orders", &catalog)?;
+/// let scan = analysis.table_scans().next().unwrap();
+/// let table = scan.table.as_any().downcast_ref::<StoredTable>().unwrap();
+/// assert_eq!(table.owner, "sales");
+///
+/// let missing = analyze("SELECT * FROM shop.customers", &catalog).unwrap_err();
+/// assert_eq!(missing.kind(), ErrorKind::Analysis(AnalysisKind::TableNotFound));
+/// assert_eq!(missing.object_path().unwrap(), ["shop", "customers"].map(Box::from));
+///
+/// let failed = analyze("SELECT * FROM archive.orders", &catalog).unwrap_err();
+/// assert_eq!(failed.kind(), ErrorKind::Analysis(AnalysisKind::CatalogFailure));
+/// assert_eq!(failed.message(), "the archive is offline");
+/// # Ok::<(), bigquerysql::Error>(())
 /// ```
 pub trait Catalog {
     /// Computes the output columns of an `EXTERNAL_QUERY` call from its connection, query and
@@ -453,21 +527,22 @@ impl std::error::Error for CatalogError {
     }
 }
 
-/// Schema and analysis-relevant metadata for a table, without row storage.
+/// A table, view or other relation a statement can read: its schema and the properties
+/// analysis checks, without its rows.
 ///
-/// Where a method answers `None` for "unknown", analysis rejects the constructs that depend
-/// on the answer as unsupported instead of guessing.
+/// Where a method returns `None` for "unknown", analysis rejects the SQL that depends on the
+/// answer as unsupported instead of guessing.
 pub trait Table: fmt::Debug + Send + Sync {
     /// Exposes the concrete implementation for caller-side downcasting.
     fn as_any(&self) -> &dyn std::any::Any;
 
-    /// Returns the table name used by resolution and diagnostics.
+    /// The table's name, as the resolved tree and error messages show it.
     fn name(&self) -> &str;
 
-    /// Returns columns in schema order; column indexes elsewhere refer to this slice.
+    /// The columns in schema order; column indexes elsewhere refer to this slice.
     fn columns(&self) -> &[Column];
 
-    /// Returns primary-key column indexes, or `None` when no key is declared.
+    /// The indexes of the primary key's columns, or `None` when the table has none.
     fn primary_key(&self) -> Option<&[usize]>;
 
     /// The key a graph element table without a written KEY takes.
@@ -740,11 +815,25 @@ impl Column {
     }
 }
 
-/// An in-memory [`Catalog`] for tests and tools.
+/// An in-memory [`Catalog`] for tests and small tools, built with its `with_*` methods.
 ///
-/// Table lookup uses the final path segment, ignores ASCII case, and keeps the first
-/// table registered under each name. Other objects match their whole name path, with dotted
-/// segments split and ASCII case ignored. Procedures are never found, and the evaluation hooks keep their defaults.
+/// A table is found by the last segment of the path written in the SQL, ignoring ASCII case,
+/// so `orders`, `shop.orders` and `` `project.shop.orders` `` all find the table `orders`;
+/// of tables whose names differ only in case, the first one added is found. A constant is
+/// found by the last segment of its name path, matched against the first segment written.
+/// Other objects are found by their whole name path, ignoring ASCII case, with `` `a.b` ``
+/// matching `a.b`. Procedures are never found, and the hooks keep [`Catalog`]'s defaults.
+///
+/// ```
+/// use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type};
+///
+/// let catalog = SimpleCatalog::new().with_table(SimpleTable::new(
+///     "orders",
+///     vec![Column::new("id", Type::Int64), Column::new("total", Type::Numeric)],
+/// ));
+/// let orders = catalog.find_table(&["shop", "Orders"]).unwrap();
+/// assert_eq!(orders.columns()[1].name(), "total");
+/// ```
 #[derive(Clone, Default)]
 pub struct SimpleCatalog {
     tables: Vec<Arc<SimpleTable>>,
@@ -836,7 +925,7 @@ impl SimpleCatalog {
         self
     }
 
-    /// The registered tables, in registration order.
+    /// The tables, in the order they were added.
     pub fn tables(&self) -> impl Iterator<Item = &SimpleTable> {
         self.tables.iter().map(Arc::as_ref)
     }
@@ -865,8 +954,8 @@ impl SimpleCatalog {
         self
     }
 
-    /// Adds a constant. Lookup matches its last name segment against the first written
-    /// segment, ignoring ASCII case.
+    /// Adds a constant, found by the last segment of its name path matched against the first
+    /// segment written in the SQL, ignoring ASCII case.
     #[must_use]
     pub fn with_constant(mut self, constant: SimpleConstant) -> Self {
         self.constants.push(Arc::new(constant));
