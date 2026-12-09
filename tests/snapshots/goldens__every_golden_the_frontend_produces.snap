@@ -20395,6 +20395,12 @@ QueryStmt
           right:
             TableScan(KeyValue AS kv3) [KeyValue.Key#5] column_index_list=[0]
 
+== analyze::join::a_duplicate_alias_precedes_a_missing_inner_join_condition :: SELECT * FROM t JOIN t
+ERROR: Duplicate table alias t in the same FROM clause [at 1:22]
+
+== analyze::join::a_duplicate_alias_precedes_a_missing_outer_join_condition :: SELECT * FROM t AS a LEFT JOIN t AS a
+ERROR: Duplicate table alias a in the same FROM clause [at 1:37]
+
 == analyze::operator::a_literal_null_operand_is_rejected_at_the_operand_it_was_written_at :: SELECT -NULL
 ERROR: Operands of - cannot be literal NULL [at 1:9]
 

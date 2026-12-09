@@ -222,6 +222,15 @@ impl Analyzer<'_> {
                 let scope =
                     merge_scopes(left_scope, right_scope, &[], alias_location(&join.right))?
                         .correlated_by(self.correlation.clone());
+                if kind.takes_condition {
+                    return Err(Error::invalid_clause(
+                        Some(join.op_loc),
+                        format!(
+                            "{} must have an immediately following ON or USING clause",
+                            kind.name
+                        ),
+                    ));
+                }
                 (scope, None, Vec::new())
             }
         };
@@ -595,22 +604,15 @@ fn refuse_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<(
             },
         ));
     }
-    match &join.condition {
-        Some(ast::JoinCondition::Using { span, .. }) if !kind.takes_condition => {
-            Err(Error::invalid_clause(
-                Some(*span),
-                format!("USING clause cannot be used with {}", kind.name),
-            ))
-        }
-        None if kind.takes_condition => Err(Error::invalid_clause(
-            Some(join.op_loc),
-            format!(
-                "{} must have an immediately following ON or USING clause",
-                kind.name
-            ),
-        )),
-        _ => Ok(()),
+    if let Some(ast::JoinCondition::Using { span, .. }) = &join.condition
+        && !kind.takes_condition
+    {
+        return Err(Error::invalid_clause(
+            Some(*span),
+            format!("USING clause cannot be used with {}", kind.name),
+        ));
     }
+    Ok(())
 }
 
 #[inline(never)]
