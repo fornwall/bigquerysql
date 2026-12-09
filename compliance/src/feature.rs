@@ -3070,7 +3070,7 @@ language_features! {
                DESCRIPTOR one, all answer `Table-valued function not found`. So the verdict is \
                false because the name does not resolve in an ordinary query, not because \
                BigQuery lacks the concept; it is a product surface a dry run cannot reach and \
-               this emulator does not model, and being Pre-GA it can be withdrawn in a way a GA \
+               bigquerysql does not model, and being Pre-GA it can be withdrawn in a way a GA \
                verdict cannot. One row covers both names because they share the feature. \
                **Trap for whoever re-measures**: `TUMBLE(TABLE sq_scratch.no_such_t, …)` answers \
                `Not found: Table …` — the table error fires ahead of the function error, so a \

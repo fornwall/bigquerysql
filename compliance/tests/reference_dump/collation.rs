@@ -482,9 +482,9 @@ QueryStmt
          ORDER BY does (`resolver_expr.cc:10381`), which runs \
          `CollationAnnotation::ResolveCollationForResolvedOrderByItem` under \
          FEATURE_COLLATION_SUPPORT, so the item's `collation` and the computed key column's \
-         annotation are both upstream's. This port built both empty, and the emulator \
-         answered `STRING_AGG(col ORDER BY COLLATE(col,'und:ci'))` over `a,B,d,C,e` with \
-         `B,C,a,d,e` where the live service answers `a,B,C,d,e`. It cannot be a row in \
+         annotation are both upstream's. bigquerysql built both empty, so smallquery, which \
+         executes its trees, answered `STRING_AGG(col ORDER BY COLLATE(col,'und:ci'))` over \
+         `a,B,d,C,e` with `B,C,a,d,e` where BigQuery answers `a,B,C,d,e`. It cannot be a row in \
          `tests/upstream_analyze/cases.txt`: the comparator's catalog has no `collate` under \
          its own request options, so that row would measure the fixture",
     );

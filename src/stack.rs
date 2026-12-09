@@ -105,7 +105,7 @@ mod tests {
             depth_rejected_at(BUDGET, 4 * 1024 * 1024),
             depth_rejected_at(BUDGET, 64 * 1024 * 1024),
             "the same budget rejected at different depths on a 4 MiB and a 64 MiB thread; a \
-             query the emulator accepts must not become one it rejects because a caller sized \
+             query bigquerysql accepts must not become one it rejects because a caller sized \
              its thread differently",
         );
     }
