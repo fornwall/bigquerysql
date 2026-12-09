@@ -11,8 +11,8 @@ impl Parser<'_> {
         scope: CreateScope,
         is_or_replace: bool,
     ) -> Result<Statement> {
-        let recursive = self.eat_reserved(kw!("recursive"));
-        self.expect_unreserved(kw!("view"))?;
+        let recursive = self.eat_keyword(kw!("recursive"));
+        self.expect_keyword(kw!("view"))?;
 
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
@@ -28,11 +28,11 @@ impl Parser<'_> {
 
         let options = self.parse_optional_options_list()?;
 
-        self.expect_reserved(kw!("as"))?;
+        self.expect_keyword(kw!("as"))?;
         let (query, replica_source) =
-            if matches!(kind, ViewKind::Materialized) && self.at_unreserved(kw!("replica")) {
+            if matches!(kind, ViewKind::Materialized) && self.at_keyword(kw!("replica")) {
                 self.bump();
-                self.expect_reserved(kw!("of"))?;
+                self.expect_keyword(kw!("of"))?;
                 (None, Some(self.parse_maybe_dashed_path_expression()?))
             } else {
                 (Some(self.parse_query_after_as()?), None)

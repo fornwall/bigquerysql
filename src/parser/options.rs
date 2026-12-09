@@ -8,7 +8,7 @@ use crate::parser::path::path_of;
 
 impl Parser<'_> {
     pub(super) fn parse_optional_options_list(&mut self) -> Result<Option<OptionsList>> {
-        self.parse_after_unreserved(kw!("options"), Self::parse_options_list)
+        self.parse_after_keyword(kw!("options"), Self::parse_options_list)
     }
 
     pub(super) fn parse_options_list(&mut self) -> Result<OptionsList> {
@@ -23,7 +23,7 @@ impl Parser<'_> {
     }
 
     fn parse_options_entry(&mut self) -> Result<OptionsEntry> {
-        if self.at_reserved(kw!("from")) {
+        if self.at_keyword(kw!("from")) {
             let from = self.span();
             return Err(self.error(from, "OPTIONS (FROM <struct_expression>) is not supported"));
         }
@@ -41,7 +41,7 @@ impl Parser<'_> {
             }
         };
         self.bump();
-        let value = if let Some(span) = self.eat_reserved_span(kw!("proto")) {
+        let value = if let Some(span) = self.eat_keyword_span(kw!("proto")) {
             Expr::Path(path_of(Identifier {
                 name: "PROTO".to_string(),
                 span,
@@ -60,7 +60,7 @@ impl Parser<'_> {
     pub(super) fn parse_identifier_in_hints(&mut self) -> Result<Identifier> {
         if [kw!("hash"), kw!("proto"), kw!("partition")]
             .iter()
-            .any(|&kw| self.at_reserved(kw))
+            .any(|&kw| self.at_keyword(kw))
         {
             let span = self.bump();
             return Ok(self.identifier_from(span));

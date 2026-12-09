@@ -34,12 +34,12 @@ impl Parser<'_> {
     pub(super) fn parse_optional_with_connection_clause(
         &mut self,
     ) -> Result<Option<WithConnectionClause>> {
-        self.parse_at_reserved(kw!("with"), Self::parse_with_connection_clause)
+        self.parse_at_keyword(kw!("with"), Self::parse_with_connection_clause)
     }
 
     pub(super) fn parse_connection_clause(&mut self) -> Result<ConnectionClause> {
-        let connection_kw = self.expect_unreserved(kw!("connection"))?;
-        let name = if self.at_reserved(kw!("default")) {
+        let connection_kw = self.expect_keyword(kw!("connection"))?;
+        let name = if self.at_keyword(kw!("default")) {
             Expr::DefaultLiteral { span: self.bump() }
         } else {
             Expr::Path(self.parse_path_expression()?)
@@ -54,7 +54,7 @@ impl Parser<'_> {
         if !self.peek_token(1, &TokenKind::LParen) {
             return self.parse_connection_clause();
         }
-        let connection_kw = self.expect_unreserved(kw!("connection"))?;
+        let connection_kw = self.expect_keyword(kw!("connection"))?;
         let open = self.bump();
         let pairs = self.comma_separated(|p| {
             let key = p.parse_identifier()?;

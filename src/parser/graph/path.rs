@@ -41,7 +41,7 @@ impl Parser<'_> {
             }
             paths.push(path);
         }
-        let where_clause = self.parse_at_reserved(kw!("where"), Self::parse_where_clause)?;
+        let where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
         Ok(GraphPattern {
             paths,
             where_clause: where_clause.map(Box::new),
@@ -62,7 +62,7 @@ impl Parser<'_> {
             Self::parse_graph_search_prefix,
         )?;
         let path_mode = self.parse_optional_graph_path_mode();
-        if self.at_word(kw!("path")) || self.at_word(kw!("paths")) {
+        if self.at_keyword(kw!("path")) || self.at_keyword(kw!("paths")) {
             self.bump();
             if !self.at_graph_path_factor() {
                 return Err(self.expected_graph_path_factor());
@@ -91,15 +91,15 @@ impl Parser<'_> {
     }
 
     fn at_graph_search_prefix(&self) -> bool {
-        self.at_word(kw!("any"))
-            || self.at_word(kw!("all"))
+        self.at_keyword(kw!("any"))
+            || self.at_keyword(kw!("all"))
             || self.at_graph_search_prefix_with_count()
     }
 
     fn parse_graph_search_prefix(&mut self) -> Result<GraphPathSearchPrefix> {
-        let is_any = self.at_word(kw!("any"));
-        if !is_any && !self.at_word(kw!("all")) {
-            let kind = if self.at_word(kw!("shortest")) {
+        let is_any = self.at_keyword(kw!("any"));
+        if !is_any && !self.at_keyword(kw!("all")) {
+            let kind = if self.at_keyword(kw!("shortest")) {
                 GraphPathSearchPrefixKind::Shortest
             } else {
                 GraphPathSearchPrefixKind::Cheapest
@@ -120,7 +120,7 @@ impl Parser<'_> {
                 GraphPathSearchPrefixKind::AllCheapest,
             ),
         ] {
-            if self.at_word(word) {
+            if self.at_keyword(word) {
                 let end = self.bump();
                 return Ok(GraphPathSearchPrefix {
                     kind: if is_any { any_kind } else { all_kind },
@@ -161,7 +161,7 @@ impl Parser<'_> {
     fn parse_optional_graph_path_mode(&mut self) -> Option<GraphPathMode> {
         let (_, mode) = PATH_MODE_WORDS
             .iter()
-            .find(|(word, _)| self.at_word(*word))?;
+            .find(|(word, _)| self.at_keyword(*word))?;
         Some(GraphPathMode {
             mode: *mode,
             span: self.bump(),
@@ -357,7 +357,7 @@ impl Parser<'_> {
     }
 
     fn at_graph_path_pattern_start(&self) -> bool {
-        let prefix_word = || PATH_PREFIX_WORDS.iter().any(|&w| self.at_word(w));
+        let prefix_word = || PATH_PREFIX_WORDS.iter().any(|&w| self.at_keyword(w));
         match self.peek_kind(0) {
             Some(TokenKind::LParen | TokenKind::Minus | TokenKind::Lt | TokenKind::Arrow) => true,
             Some(TokenKind::Identifier { .. }) => {
@@ -371,7 +371,7 @@ impl Parser<'_> {
     }
 
     fn at_graph_search_prefix_with_count(&self) -> bool {
-        (self.at_unreserved(kw!("shortest")) || self.at_unreserved(kw!("cheapest")))
+        (self.at_keyword(kw!("shortest")) || self.at_keyword(kw!("cheapest")))
             && self.int_literal_or_parameter_at(1)
     }
 
@@ -381,7 +381,7 @@ impl Parser<'_> {
         hint: Option<Hint>,
     ) -> Result<GraphPathPattern> {
         let inner = self.recurse(Self::parse_graph_path_pattern)?;
-        let where_clause = self.parse_at_reserved(kw!("where"), Self::parse_where_clause)?;
+        let where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
         let rparen = self.expect_token(&TokenKind::RParen)?;
         if let Some(hint) = hint {
             return Err(self.error_unprefixed(

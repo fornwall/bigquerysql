@@ -61,111 +61,111 @@ impl Parser<'_> {
     fn parse_pipe_operator(&mut self) -> Result<PipeOperator> {
         let start = self.bump();
 
-        if self.at_reserved(kw!("where")) {
+        if self.at_keyword(kw!("where")) {
             return self.parse_pipe_where(start);
         }
-        if self.at_reserved(kw!("select")) {
+        if self.at_keyword(kw!("select")) {
             return self.parse_pipe_select(start);
         }
-        if self.at_reserved(kw!("limit")) {
+        if self.at_keyword(kw!("limit")) {
             return self.parse_pipe_limit_offset(start);
         }
-        if self.at_reserved(kw!("order")) {
+        if self.at_keyword(kw!("order")) {
             return self.parse_pipe_order_by(start);
         }
-        if self.eat_reserved(kw!("distinct")) {
+        if self.eat_keyword(kw!("distinct")) {
             return Ok(self.pipe_op(start, PipeOperatorKind::Distinct));
         }
-        if self.eat_reserved(kw!("as")) {
+        if self.eat_keyword(kw!("as")) {
             return self.parse_pipe_as(start);
         }
-        if self.at_reserved(kw!("set")) {
+        if self.at_keyword(kw!("set")) {
             return self.parse_pipe_set(start);
         }
-        if self.at_reserved(kw!("window")) {
+        if self.at_keyword(kw!("window")) {
             return self.parse_pipe_window(start);
         }
-        if self.at_reserved(kw!("tablesample")) {
+        if self.at_keyword(kw!("tablesample")) {
             return self.parse_pipe_tablesample(start);
         }
         if self.at_match_recognize() {
             return self.parse_pipe_match_recognize(start);
         }
-        if self.at_reserved(kw!("group")) {
+        if self.at_keyword(kw!("group")) {
             return Err(self.error(
                 self.span(),
                 "GROUP BY should be part of a pipe AGGREGATE operator, \
                  without a leading pipe symbol",
             ));
         }
-        if self.at_reserved(kw!("else")) {
+        if self.at_keyword(kw!("else")) {
             return Err(self.error(
                 self.span(),
                 "ELSE should be part of a pipe IF, without a leading pipe symbol",
             ));
         }
 
-        if self.at_unreserved(kw!("aggregate")) {
+        if self.at_keyword(kw!("aggregate")) {
             return self.parse_pipe_aggregate(start);
         }
-        if self.at_unreserved(kw!("extend")) {
+        if self.at_keyword(kw!("extend")) {
             return self.parse_pipe_extend(start);
         }
-        if self.at_unreserved(kw!("drop")) {
+        if self.at_keyword(kw!("drop")) {
             return self.parse_pipe_drop(start);
         }
-        if self.at_unreserved(kw!("rename")) {
+        if self.at_keyword(kw!("rename")) {
             return self.parse_pipe_rename(start);
         }
-        if self.at_unreserved(kw!("assert")) {
+        if self.at_keyword(kw!("assert")) {
             return self.parse_pipe_assert(start);
         }
-        if self.eat_unreserved(kw!("describe")) {
+        if self.eat_keyword(kw!("describe")) {
             return Ok(self.pipe_op(start, PipeOperatorKind::Describe));
         }
-        if self.eat_unreserved(kw!("static_describe")) {
+        if self.eat_keyword(kw!("static_describe")) {
             return Ok(self.pipe_op(start, PipeOperatorKind::StaticDescribe));
         }
-        if self.eat_unreserved(kw!("finish")) {
+        if self.eat_keyword(kw!("finish")) {
             return self.parse_pipe_finish(start);
         }
-        if self.at_unreserved(kw!("pivot")) {
+        if self.at_keyword(kw!("pivot")) {
             return self.parse_pipe_pivot(start);
         }
-        if self.at_unreserved(kw!("unpivot")) {
+        if self.at_keyword(kw!("unpivot")) {
             return self.parse_pipe_unpivot(start);
         }
-        if self.at_unreserved(kw!("elseif")) {
+        if self.at_keyword(kw!("elseif")) {
             return Err(self.error(
                 self.span(),
                 "ELSEIF should be part of a pipe IF, without a leading pipe symbol",
             ));
         }
-        if self.at_unreserved(kw!("export")) {
+        if self.at_keyword(kw!("export")) {
             return self.parse_pipe_export_data(start);
         }
         if self.at_with_outside_expression() {
             return self.parse_pipe_with(start);
         }
-        if self.at_reserved(kw!("create")) {
+        if self.at_keyword(kw!("create")) {
             return self.parse_pipe_create_table(start);
         }
-        if self.at_unreserved(kw!("insert")) {
+        if self.at_keyword(kw!("insert")) {
             return self.parse_pipe_insert(start);
         }
-        if self.at_unreserved(kw!("log")) {
+        if self.at_keyword(kw!("log")) {
             return self.parse_pipe_log(start);
         }
-        if self.at_unreserved(kw!("fork")) {
+        if self.at_keyword(kw!("fork")) {
             return self.parse_pipe_fork(start);
         }
-        if self.at_unreserved(kw!("tee")) {
+        if self.at_keyword(kw!("tee")) {
             return self.parse_pipe_tee(start);
         }
-        if self.at_reserved(kw!("if")) {
+        if self.at_keyword(kw!("if")) {
             return self.parse_pipe_if(start);
         }
-        if self.at_reserved(kw!("recursive")) {
+        if self.at_keyword(kw!("recursive")) {
             return self.parse_pipe_recursive_union(start);
         }
         if self.set_operation_starts_at(0) {
@@ -174,7 +174,7 @@ impl Parser<'_> {
         if self.at_join_start() {
             return self.parse_pipe_join_operator(start);
         }
-        if self.eat_unreserved(kw!("call")) {
+        if self.eat_keyword(kw!("call")) {
             return self.parse_pipe_call(start);
         }
         Err(self.expected_kw("join"))
@@ -200,11 +200,11 @@ impl Parser<'_> {
     #[inline(never)]
     fn parse_pipe_export_data(&mut self, start: Span) -> Result<PipeOperator> {
         let export_kw = self.bump();
-        if !self.at_unreserved(kw!("data")) {
+        if !self.at_keyword(kw!("data")) {
             return Err(self.expected_kw("data"));
         }
         let export = self.parse_export_data_no_query(export_kw)?;
-        if self.at_reserved(kw!("as")) {
+        if self.at_keyword(kw!("as")) {
             return Err(self.error(self.span(), "AS query is not allowed on pipe EXPORT DATA"));
         }
         Ok(self.pipe_op(start, PipeOperatorKind::ExportData(Box::new(export))))
@@ -221,13 +221,13 @@ impl Parser<'_> {
     fn parse_pipe_create_table(&mut self, start: Span) -> Result<PipeOperator> {
         let (create_kw, is_or_replace, scope, _) = self.parse_create_head()?;
 
-        self.expect_unreserved(kw!("table"))?;
-        if self.at_unreserved(kw!("function")) {
+        self.expect_keyword(kw!("table"))?;
+        if self.at_keyword(kw!("function")) {
             return Err(self.error(self.span(), "Unexpected \"FUNCTION\""));
         }
 
         let create = self.parse_create_table_prefix(create_kw, scope, is_or_replace)?;
-        if self.at_reserved(kw!("as")) {
+        if self.at_keyword(kw!("as")) {
             return Err(self.error(self.span(), "AS query is not allowed on pipe CREATE TABLE"));
         }
         Ok(self.pipe_op(start, PipeOperatorKind::CreateTable(Box::new(create))))
@@ -240,7 +240,7 @@ impl Parser<'_> {
     }
 
     fn parse_opt_window_clause_with_trailing_comma(&mut self, select: &mut Select) -> Result<()> {
-        if self.at_reserved(kw!("window")) {
+        if self.at_keyword(kw!("window")) {
             select.window_clause = Some(self.parse_window_clause_of(true)?);
             select.span = select.span.to(self.prev_span());
         }
@@ -275,7 +275,7 @@ impl Parser<'_> {
         let with_modifier =
             self.parse_if(self.at_with_outside_expression(), Self::parse_with_modifier)?;
         let mut select = self.pipe_selection_select(aggregate, SelectionList::PipeWithOrder)?;
-        if self.at_reserved(kw!("group")) {
+        if self.at_keyword(kw!("group")) {
             select.group_by = Some(self.parse_group_by_clause_in_pipe()?);
             select.span = select.span.to(self.prev_span());
         }
@@ -363,7 +363,7 @@ impl Parser<'_> {
                      is not supported",
                     ));
                 }
-                p.eat_reserved(kw!("as"));
+                p.eat_keyword(kw!("as"));
                 let new_name = p.parse_identifier()?;
                 Ok(PipeRenameItem {
                     span: old_name.span.to(new_name.span),
@@ -417,8 +417,8 @@ impl Parser<'_> {
     }
 
     fn reject_subpipeline_prefix(&self) -> Result<()> {
-        if self.at_reserved(kw!("select"))
-            || self.at_reserved(kw!("from"))
+        if self.at_keyword(kw!("select"))
+            || self.at_keyword(kw!("from"))
             || self.at_with_outside_expression()
         {
             return Err(self.error(
@@ -427,11 +427,11 @@ impl Parser<'_> {
             ));
         }
         if self.at_identifier()
-            || self.at_reserved(kw!("where"))
-            || self.at_reserved(kw!("limit"))
-            || self.at_reserved(kw!("join"))
-            || self.at_reserved(kw!("order"))
-            || self.at_reserved(kw!("group"))
+            || self.at_keyword(kw!("where"))
+            || self.at_keyword(kw!("limit"))
+            || self.at_keyword(kw!("join"))
+            || self.at_keyword(kw!("order"))
+            || self.at_keyword(kw!("group"))
             || self.at_lparen()
         {
             return Err(self.error(self.span(), "Expected subpipeline starting with |>"));
@@ -491,12 +491,12 @@ impl Parser<'_> {
         let mut cases = vec![self.parse_pipe_if_case(if_kw)?];
         let mut else_subpipeline = None;
         loop {
-            if let Some(elseif) = self.eat_unreserved_span(kw!("elseif")) {
+            if let Some(elseif) = self.eat_keyword_span(kw!("elseif")) {
                 cases.push(self.parse_pipe_if_case(elseif)?);
                 continue;
             }
-            if let Some(else_kw) = self.eat_reserved_span(kw!("else")) {
-                if self.at_reserved(kw!("if")) {
+            if let Some(else_kw) = self.eat_keyword_span(kw!("else")) {
+                if self.at_keyword(kw!("if")) {
                     return Err(self.error(else_kw, "Unexpected ELSE IF; Expected ELSEIF"));
                 }
                 if !self.at_lparen() {
@@ -540,11 +540,11 @@ impl Parser<'_> {
     }
 
     fn at_pipe_set_input(&self) -> bool {
-        self.at_lparen() || self.at_unreserved(kw!("table"))
+        self.at_lparen() || self.at_keyword(kw!("table"))
     }
 
     fn parse_pipe_set_input(&mut self, lookback: ParenLookback) -> Result<PipeSetInput> {
-        if self.at_unreserved(kw!("table")) {
+        if self.at_keyword(kw!("table")) {
             return Ok(PipeSetInput::Table(self.parse_table_clause()?));
         }
         if !self.at_lparen() {
@@ -620,7 +620,7 @@ impl Parser<'_> {
 
     fn parse_pipe_if_case(&mut self, keyword: Span) -> Result<PipeIfCase> {
         let condition = self.parse_expr(0)?;
-        self.expect_reserved(kw!("then"))?;
+        self.expect_keyword(kw!("then"))?;
         let subpipeline = self.parse_subpipeline()?;
         Ok(PipeIfCase {
             span: keyword.to(subpipeline.span),

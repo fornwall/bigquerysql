@@ -8,8 +8,8 @@ use crate::parser::expected::Expectation;
 impl Parser<'_> {
     pub(super) fn at_generic_entity_type(&self) -> bool {
         self.at_non_keyword_identifier()
-            || self.at_unreserved(kw!("project"))
-            || self.at_unreserved(kw!("data_policy"))
+            || self.at_keyword(kw!("project"))
+            || self.at_keyword(kw!("data_policy"))
     }
 
     fn at_non_keyword_identifier(&self) -> bool {
@@ -43,11 +43,11 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_generic_sub_entity_type(&self) -> bool {
-        self.at_non_keyword_identifier() || self.at_unreserved(kw!("replica"))
+        self.at_non_keyword_identifier() || self.at_keyword(kw!("replica"))
     }
 
     pub(super) fn parse_generic_entity_body(&mut self) -> Result<Expr> {
-        if self.at_unreserved(kw!("json"))
+        if self.at_keyword(kw!("json"))
             && matches!(self.peek_kind(1), Some(TokenKind::StringLiteral { .. }))
         {
             return self.parse_typed_literal(TypedLiteralKind::Json);
@@ -71,13 +71,13 @@ impl Parser<'_> {
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_path_expression()?;
         let options = self.parse_optional_options_list()?;
-        let as_kw = self.eat_reserved_span(kw!("as"));
+        let as_kw = self.eat_keyword_span(kw!("as"));
         let body = self.parse_if(as_kw.is_some(), Self::parse_generic_entity_body)?;
         let is_a_data_policy = entity_type.name.eq_ignore_ascii_case("data_policy");
         let with_condition = self.parse_if(
             is_a_data_policy
-                && self.at_reserved(kw!("with"))
-                && self.peek_unreserved(1, kw!("condition")),
+                && self.at_keyword(kw!("with"))
+                && self.peek_keyword(1, kw!("condition")),
             Self::parse_with_condition_clause,
         )?;
         if let Some(as_kw) = as_kw.filter(|_| is_a_data_policy) {
@@ -116,7 +116,7 @@ impl Parser<'_> {
         let is_if_exists = self.parse_if_exists()?;
         let (name, actions) = if entity_type.name.eq_ignore_ascii_case("data_policy") {
             let name = self.parse_path_expression()?;
-            if !self.at_reserved(kw!("set")) {
+            if !self.at_keyword(kw!("set")) {
                 return Err(self.expected_dot_or(Expectation::Keyword("set")));
             }
             let actions = self.parse_alter_action_list(Self::parse_data_policy_alter_action)?;
@@ -141,15 +141,15 @@ impl Parser<'_> {
     }
 
     fn parse_data_policy_alter_action(&mut self) -> Result<AlterAction> {
-        let set = self.expect_reserved(kw!("set"))?;
-        if self.eat_unreserved(kw!("options")) {
+        let set = self.expect_keyword(kw!("set"))?;
+        if self.eat_keyword(kw!("options")) {
             let options = self.parse_options_list()?;
             return Ok(AlterAction::SetOptions {
                 span: set.to(options.span),
                 options,
             });
         }
-        if self.eat_unreserved(kw!("condition")) {
+        if self.eat_keyword(kw!("condition")) {
             let (condition, close) = self.parse_expr_in_parens()?;
             return Ok(AlterAction::SetCondition {
                 condition,

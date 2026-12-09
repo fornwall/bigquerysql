@@ -28,77 +28,77 @@ impl Parser<'_> {
         self.reject_table_clause_at_unlookbacked_head()?;
         if self.at_pipe_operator() {
             self.parse_subpipeline_statement()
-        } else if self.peek_query_head(0) || self.at_lparen() || self.at_unreserved(kw!("table")) {
+        } else if self.peek_query_head(0) || self.at_lparen() || self.at_keyword(kw!("table")) {
             Ok(self.parse_query_statement()?.into())
-        } else if self.at_unreserved(kw!("graph")) {
+        } else if self.at_keyword(kw!("graph")) {
             let query = self.parse_gql_query()?;
             let span = query.span;
             Ok(QueryStatement { query, span }.into())
-        } else if self.at_reserved(kw!("create")) {
+        } else if self.at_keyword(kw!("create")) {
             self.parse_create_statement()
-        } else if self.at_unreserved(kw!("drop")) {
+        } else if self.at_keyword(kw!("drop")) {
             self.parse_drop_statement()
-        } else if self.at_unreserved(kw!("undrop")) {
+        } else if self.at_keyword(kw!("undrop")) {
             self.parse_undrop_statement()
-        } else if self.at_unreserved(kw!("load")) {
+        } else if self.at_keyword(kw!("load")) {
             self.parse_load_data_statement()
-        } else if self.at_unreserved(kw!("alter")) {
+        } else if self.at_keyword(kw!("alter")) {
             self.parse_alter_statement()
-        } else if self.at_unreserved(kw!("grant")) {
+        } else if self.at_keyword(kw!("grant")) {
             self.parse_grant_statement()
-        } else if self.at_unreserved(kw!("revoke")) {
+        } else if self.at_keyword(kw!("revoke")) {
             self.parse_revoke_statement()
-        } else if self.at_unreserved(kw!("insert")) {
+        } else if self.at_keyword(kw!("insert")) {
             self.parse_insert_statement()
-        } else if self.at_unreserved(kw!("delete")) {
+        } else if self.at_keyword(kw!("delete")) {
             self.parse_delete_statement()
-        } else if self.at_unreserved(kw!("update")) {
+        } else if self.at_keyword(kw!("update")) {
             self.parse_update_statement()
-        } else if self.at_unreserved(kw!("truncate")) {
+        } else if self.at_keyword(kw!("truncate")) {
             self.parse_truncate_statement()
-        } else if self.at_reserved(kw!("merge")) {
+        } else if self.at_keyword(kw!("merge")) {
             self.parse_merge_statement()
-        } else if self.at_reserved(kw!("set")) {
+        } else if self.at_keyword(kw!("set")) {
             self.parse_set_statement()
-        } else if self.at_unreserved(kw!("start")) && self.peek_unreserved(1, kw!("batch")) {
+        } else if self.at_keyword(kw!("start")) && self.peek_keyword(1, kw!("batch")) {
             self.parse_start_batch_statement()
-        } else if self.at_unreserved(kw!("begin")) || self.at_unreserved(kw!("start")) {
+        } else if self.at_keyword(kw!("begin")) || self.at_keyword(kw!("start")) {
             self.parse_begin_statement()
-        } else if self.at_unreserved(kw!("run")) {
+        } else if self.at_keyword(kw!("run")) {
             self.parse_run_statement()
-        } else if self.at_unreserved(kw!("abort")) {
+        } else if self.at_keyword(kw!("abort")) {
             self.parse_abort_batch_statement()
-        } else if self.at_unreserved(kw!("clone")) {
+        } else if self.at_keyword(kw!("clone")) {
             self.parse_clone_data_statement()
-        } else if self.at_unreserved(kw!("explain")) {
+        } else if self.at_keyword(kw!("explain")) {
             self.parse_explain_statement()
-        } else if self.at_unreserved(kw!("analyze")) {
+        } else if self.at_keyword(kw!("analyze")) {
             self.parse_analyze_statement()
-        } else if self.at_reserved(kw!("define")) {
+        } else if self.at_keyword(kw!("define")) {
             self.parse_define_statement()
-        } else if self.at_unreserved(kw!("rename")) {
+        } else if self.at_keyword(kw!("rename")) {
             self.parse_rename_statement()
-        } else if self.at_unreserved(kw!("commit")) {
+        } else if self.at_keyword(kw!("commit")) {
             self.parse_commit_statement()
-        } else if self.at_unreserved(kw!("rollback")) {
+        } else if self.at_keyword(kw!("rollback")) {
             self.parse_rollback_statement()
-        } else if self.at_unreserved(kw!("assert")) {
+        } else if self.at_keyword(kw!("assert")) {
             self.parse_assert_statement()
-        } else if self.at_unreserved(kw!("call")) {
+        } else if self.at_keyword(kw!("call")) {
             let stmt = self.parse_call_statement()?;
             self.reject_statement_pipe_suffix(stmt)
-        } else if self.at_unreserved(kw!("execute")) {
+        } else if self.at_keyword(kw!("execute")) {
             let stmt = self.parse_execute_immediate_statement()?;
             self.reject_statement_pipe_suffix(stmt)
-        } else if self.at_unreserved(kw!("import")) {
+        } else if self.at_keyword(kw!("import")) {
             self.parse_import_statement()
-        } else if self.at_unreserved(kw!("module")) {
+        } else if self.at_keyword(kw!("module")) {
             self.parse_module_statement()
-        } else if self.at_unreserved(kw!("export")) {
+        } else if self.at_keyword(kw!("export")) {
             self.parse_export_statement()
-        } else if self.at_unreserved(kw!("describe")) || self.at_reserved(kw!("desc")) {
+        } else if self.at_keyword(kw!("describe")) || self.at_keyword(kw!("desc")) {
             self.parse_describe_statement()
-        } else if self.at_unreserved(kw!("show")) {
+        } else if self.at_keyword(kw!("show")) {
             self.parse_show_statement()
         } else {
             Err(self.unexpected())
@@ -110,7 +110,7 @@ impl Parser<'_> {
             return Ok(());
         }
         let parens = self.leading_lparens_at(0);
-        if !self.peek_unreserved(parens, kw!("table")) {
+        if !self.peek_keyword(parens, kw!("table")) {
             return Ok(());
         }
         if parens >= 2 && self.at_table_clause_open(parens) {
@@ -158,7 +158,7 @@ impl Parser<'_> {
         let expr = self.parse_expr(0)?;
         let mut end = expr.span();
 
-        let description = if self.eat_reserved(kw!("as")) {
+        let description = if self.eat_keyword(kw!("as")) {
             let description = self.expect_string_literal()?;
             end = description.span();
             Some(description)
@@ -192,11 +192,11 @@ impl Parser<'_> {
 
     pub(super) fn parse_execute_immediate_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        self.expect_unreserved(kw!("immediate"))?;
+        self.expect_keyword(kw!("immediate"))?;
         let sql = self.parse_expr(0)?;
         let mut end = sql.span();
 
-        let into_clause = if let Some(into_start) = self.eat_reserved_span(kw!("into")) {
+        let into_clause = if let Some(into_start) = self.eat_keyword_span(kw!("into")) {
             let first = self.parse_identifier()?;
             let identifiers = self.continue_identifier_list(first)?;
             let span = into_start.to(identifiers.span);
@@ -206,7 +206,7 @@ impl Parser<'_> {
             None
         };
 
-        let using_clause = if self.eat_reserved(kw!("using")) {
+        let using_clause = if self.eat_keyword(kw!("using")) {
             let args = self.comma_separated(Self::parse_execute_using_argument)?;
             let span = list_span(&args, |a| a.span);
             end = span;
@@ -227,7 +227,7 @@ impl Parser<'_> {
 
     fn parse_execute_using_argument(&mut self) -> Result<ExecuteUsingArgument> {
         let expr = self.parse_expr(0)?;
-        let alias = if self.eat_reserved(kw!("as")) {
+        let alias = if self.eat_keyword(kw!("as")) {
             let name = self.parse_identifier()?;
             Some(Alias {
                 span: name.span,

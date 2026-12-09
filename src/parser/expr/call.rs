@@ -74,9 +74,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_function_name_keyword(&self) -> bool {
-        FUNCTION_NAME_KEYWORDS
-            .iter()
-            .any(|&kw| self.at_reserved(kw))
+        FUNCTION_NAME_KEYWORDS.iter().any(|&kw| self.at_keyword(kw))
     }
 
     pub(super) fn at_keyword_named_call(&self) -> bool {
@@ -97,7 +95,7 @@ impl Parser<'_> {
         base: Option<Expr>,
         (distinct, args, modifiers): CallArgs,
     ) -> Result<Expr> {
-        if self.eat_reserved(kw!("within")) {
+        if self.eat_keyword(kw!("within")) {
             self.expect_token(&TokenKind::LParen)?;
             return Err(Error::unsupported("`WITHIN` estimator function call"));
         }
@@ -116,7 +114,7 @@ impl Parser<'_> {
     }
 
     fn finish_analytic_call(&mut self, call: Expr) -> Result<Expr> {
-        if !self.at_reserved(kw!("over")) {
+        if !self.at_keyword(kw!("over")) {
             return Ok(call);
         }
         let window = self.parse_over_clause()?;
@@ -130,7 +128,7 @@ impl Parser<'_> {
     fn parse_call_args(&mut self) -> Result<CallArgs> {
         self.expect_token(&TokenKind::LParen)?;
 
-        let distinct = self.eat_reserved(kw!("distinct"));
+        let distinct = self.eat_keyword(kw!("distinct"));
 
         let args = if self.at_call_modifier() {
             Vec::new()
@@ -159,7 +157,7 @@ impl Parser<'_> {
             kw!("limit"),
         ]
         .iter()
-        .any(|&kw| self.at_reserved(kw))
+        .any(|&kw| self.at_keyword(kw))
             || self.at_with_outside_expression()
     }
 
@@ -167,38 +165,38 @@ impl Parser<'_> {
     fn parse_call_modifiers(&mut self, has_args: bool) -> Result<Option<Box<CallModifiers>>> {
         let mut m = CallModifiers::default();
 
-        if self.at_reserved(kw!("ignore")) || self.at_reserved(kw!("respect")) {
-            let ignore = self.at_reserved(kw!("ignore"));
+        if self.at_keyword(kw!("ignore")) || self.at_keyword(kw!("respect")) {
+            let ignore = self.at_keyword(kw!("ignore"));
             self.bump();
-            self.expect_reserved(kw!("nulls"))?;
+            self.expect_keyword(kw!("nulls"))?;
             m.null_handling = Some(if ignore {
                 NullHandling::Ignore
             } else {
                 NullHandling::Respect
             });
         }
-        m.where_clause = self.parse_at_reserved(kw!("where"), Self::parse_where_clause)?;
-        m.having_modifier = self.parse_at_reserved(kw!("having"), Self::parse_having_modifier)?;
-        if self.at_reserved(kw!("group")) {
+        m.where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
+        m.having_modifier = self.parse_at_keyword(kw!("having"), Self::parse_having_modifier)?;
+        if self.at_keyword(kw!("group")) {
             m.group_by = Some(self.parse_group_by_clause(GroupByAllSupport::Forbidden)?);
-            m.having = self.parse_at_reserved(kw!("having"), Self::parse_having_clause)?;
+            m.having = self.parse_at_keyword(kw!("having"), Self::parse_having_clause)?;
         }
         m.clamped_between = self.parse_if(
-            has_args && self.at_unreserved(kw!("clamped")),
+            has_args && self.at_keyword(kw!("clamped")),
             Self::parse_clamped_between,
         )?;
-        m.with_report = self.parse_at_reserved(kw!("with"), Self::parse_with_report)?;
-        m.order_by = self.parse_at_reserved(kw!("order"), Self::parse_order_by_clause)?;
-        m.limit_offset = self.parse_at_reserved(kw!("limit"), Self::parse_limit_offset)?;
+        m.with_report = self.parse_at_keyword(kw!("with"), Self::parse_with_report)?;
+        m.order_by = self.parse_at_keyword(kw!("order"), Self::parse_order_by_clause)?;
+        m.limit_offset = self.parse_at_keyword(kw!("limit"), Self::parse_limit_offset)?;
 
         Ok((!m.is_empty()).then(|| Box::new(m)))
     }
 
     fn parse_having_modifier(&mut self) -> Result<HavingModifier> {
-        let start = self.expect_reserved(kw!("having"))?;
-        let kind = if self.at_unreserved(kw!("max")) {
+        let start = self.expect_keyword(kw!("having"))?;
+        let kind = if self.at_keyword(kw!("max")) {
             HavingModifierKind::Max
-        } else if self.at_unreserved(kw!("min")) {
+        } else if self.at_keyword(kw!("min")) {
             HavingModifierKind::Min
         } else {
             return Err(
@@ -215,10 +213,10 @@ impl Parser<'_> {
     }
 
     fn parse_clamped_between(&mut self) -> Result<ClampedBetweenModifier> {
-        let start = self.expect_unreserved(kw!("clamped"))?;
-        self.expect_reserved(kw!("between"))?;
+        let start = self.expect_keyword(kw!("clamped"))?;
+        self.expect_keyword(kw!("between"))?;
         let low = self.parse_expr(BETWEEN_BINDING_POWER)?;
-        if !self.eat_reserved(kw!("and")) {
+        if !self.eat_keyword(kw!("and")) {
             return Err(self.expected_one_of(AWAITING_BETWEEN_AND));
         }
         let high = self.parse_expr(0)?;
@@ -230,15 +228,15 @@ impl Parser<'_> {
     }
 
     fn parse_with_report(&mut self) -> Result<WithReportModifier> {
-        let start = self.expect_reserved(kw!("with"))?;
-        let report = self.expect_unreserved(kw!("report"))?;
+        let start = self.expect_keyword(kw!("with"))?;
+        let report = self.expect_keyword(kw!("report"))?;
         let options = self.parse_if(self.at_lparen(), Self::parse_options_list)?;
         let span = start.to(report).to_end_of(&options);
         Ok(WithReportModifier { options, span })
     }
 
     fn parse_call_argument(&mut self) -> Result<Expr> {
-        if self.at_reserved(kw!("select")) {
+        if self.at_keyword(kw!("select")) {
             return Err(self.error_unprefixed(
                 self.span(),
                 "Each function argument is an expression, not a query; to use a query as an \
@@ -353,7 +351,7 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn at_keyword_path_arg(&self, kw: KeywordId) -> bool {
-        self.at_keyword_path(kw) && !self.peek_unreserved(1, kw!("clamped"))
+        self.at_keyword_path(kw) && !self.peek_keyword(1, kw!("clamped"))
     }
 
     pub(super) fn parse_replace_fields(&mut self) -> Result<Expr> {
@@ -363,7 +361,7 @@ impl Parser<'_> {
         self.expect_token(&TokenKind::Comma)?;
         let args = self.comma_separated(|p| {
             let value = p.parse_expr(0)?;
-            p.expect_reserved(kw!("as"))?;
+            p.expect_keyword(kw!("as"))?;
             let path = p.parse_replace_fields_target()?;
             Ok(ReplaceFieldsArg {
                 span: value.span().to(path.span()),

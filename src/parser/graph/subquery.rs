@@ -99,7 +99,7 @@ impl Parser<'_> {
     }
 
     fn parse_graph_subquery_name_prefix(&mut self) -> Result<Option<PathExpression>> {
-        if !self.at_word(kw!("graph")) || self.peek_token(1, &TokenKind::Eq) {
+        if !self.at_keyword(kw!("graph")) || self.peek_token(1, &TokenKind::Eq) {
             return Ok(None);
         }
         self.bump();

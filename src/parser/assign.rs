@@ -7,7 +7,7 @@ use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_set_statement(&mut self) -> Result<Statement> {
-        if self.peek_unreserved(1, kw!("transaction"))
+        if self.peek_keyword(1, kw!("transaction"))
             && !matches!(self.peek_kind(2), Some(TokenKind::Eq | TokenKind::Comma))
         {
             return self.parse_set_transaction_statement();

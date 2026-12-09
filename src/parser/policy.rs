@@ -14,20 +14,20 @@ impl Parser<'_> {
         is_or_replace: bool,
     ) -> Result<Statement> {
         self.bump();
-        let has_access_keyword = self.eat_unreserved(kw!("access"));
-        self.expect_unreserved(kw!("policy"))?;
+        let has_access_keyword = self.eat_keyword(kw!("access"));
+        self.expect_keyword(kw!("policy"))?;
         let is_if_not_exists = self.parse_if_not_exists()?;
 
         let name = self
             .parse_if(self.at_identifier(), Self::parse_identifier)?
             .map(path_of);
 
-        self.expect_reserved(kw!("on"))?;
+        self.expect_keyword(kw!("on"))?;
         let target = self.parse_path_expression()?;
 
-        let grant_to = if self.at_unreserved(kw!("grant")) {
+        let grant_to = if self.at_keyword(kw!("grant")) {
             Some(self.parse_grant_to_clause()?)
-        } else if let Some(start) = self.eat_reserved_span(kw!("to")) {
+        } else if let Some(start) = self.eat_keyword_span(kw!("to")) {
             let grantees = self.parse_grantee_list()?;
             Some(GrantToClause {
                 span: start.to(grantees.span),
@@ -38,10 +38,7 @@ impl Parser<'_> {
             None
         };
 
-        if grant_to.is_none()
-            && !self.at_unreserved(kw!("filter"))
-            && !self.at_reserved(kw!("using"))
-        {
+        if grant_to.is_none() && !self.at_keyword(kw!("filter")) && !self.at_keyword(kw!("using")) {
             return Err(self.unexpected());
         }
         let filter_using = self.parse_filter_using_clause()?;
@@ -63,11 +60,11 @@ impl Parser<'_> {
         &mut self,
     ) -> Result<(bool, Identifier, PathExpression)> {
         self.bump();
-        self.expect_unreserved(kw!("access"))?;
-        self.expect_unreserved(kw!("policy"))?;
+        self.expect_keyword(kw!("access"))?;
+        self.expect_keyword(kw!("policy"))?;
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_identifier()?;
-        self.expect_reserved(kw!("on"))?;
+        self.expect_keyword(kw!("on"))?;
         let target = self.parse_path_expression()?;
         Ok((is_if_exists, name, target))
     }
@@ -86,11 +83,11 @@ impl Parser<'_> {
 
     pub(super) fn parse_drop_all_row_access_policies(&mut self, start: Span) -> Result<Statement> {
         self.bump();
-        self.expect_unreserved(kw!("row"))?;
-        let has_access_keyword = if self.eat_unreserved(kw!("access")) {
-            self.expect_unreserved(kw!("policies"))?;
+        self.expect_keyword(kw!("row"))?;
+        let has_access_keyword = if self.eat_keyword(kw!("access")) {
+            self.expect_keyword(kw!("policies"))?;
             true
-        } else if self.eat_unreserved(kw!("policies")) {
+        } else if self.eat_keyword(kw!("policies")) {
             false
         } else {
             return Err(self.expected_one_of(&[
@@ -98,7 +95,7 @@ impl Parser<'_> {
                 Expectation::Keyword("policies"),
             ]));
         };
-        self.expect_reserved(kw!("on"))?;
+        self.expect_keyword(kw!("on"))?;
         let target = self.parse_path_expression()?;
         let span = start.to(target.span);
         Ok(DropAllRowAccessPoliciesStatement {
@@ -125,10 +122,10 @@ impl Parser<'_> {
 
     pub(super) fn parse_alter_all_row_access_policies(&mut self, start: Span) -> Result<Statement> {
         self.bump();
-        self.expect_unreserved(kw!("row"))?;
-        self.expect_unreserved(kw!("access"))?;
-        self.expect_unreserved(kw!("policies"))?;
-        self.expect_reserved(kw!("on"))?;
+        self.expect_keyword(kw!("row"))?;
+        self.expect_keyword(kw!("access"))?;
+        self.expect_keyword(kw!("policies"))?;
+        self.expect_keyword(kw!("on"))?;
         let target = self.parse_path_expression()?;
         let action = self.parse_row_access_policy_alter_action()?;
         let span = start.to(action.span());
@@ -141,17 +138,17 @@ impl Parser<'_> {
     }
 
     fn parse_row_access_policy_alter_action(&mut self) -> Result<AlterAction> {
-        if self.at_unreserved(kw!("grant")) {
+        if self.at_keyword(kw!("grant")) {
             return Ok(AlterAction::GrantTo(self.parse_grant_to_clause()?));
         }
-        if self.at_unreserved(kw!("filter")) {
+        if self.at_keyword(kw!("filter")) {
             return Ok(AlterAction::FilterUsing(self.parse_filter_using_clause()?));
         }
-        if self.at_unreserved(kw!("revoke")) {
+        if self.at_keyword(kw!("revoke")) {
             return Ok(AlterAction::RevokeFrom(self.parse_revoke_from_clause()?));
         }
-        if let Some(start) = self.eat_unreserved_span(kw!("rename")) {
-            self.expect_reserved(kw!("to"))?;
+        if let Some(start) = self.eat_keyword_span(kw!("rename")) {
+            self.expect_keyword(kw!("to"))?;
             let name = path_of(self.parse_identifier()?);
             return Ok(AlterAction::RenameTo {
                 span: start.to(name.span),
@@ -163,7 +160,7 @@ impl Parser<'_> {
 
     fn parse_grant_to_clause(&mut self) -> Result<GrantToClause> {
         let start = self.bump();
-        self.expect_reserved(kw!("to"))?;
+        self.expect_keyword(kw!("to"))?;
         self.expect_token(&TokenKind::LParen)?;
         let grantees = self.parse_grantee_list()?;
         let end = self.expect_token(&TokenKind::RParen)?;
@@ -176,8 +173,8 @@ impl Parser<'_> {
 
     fn parse_revoke_from_clause(&mut self) -> Result<RevokeFromClause> {
         let start = self.bump();
-        self.expect_reserved(kw!("from"))?;
-        if self.at_reserved(kw!("all")) {
+        self.expect_keyword(kw!("from"))?;
+        if self.at_keyword(kw!("all")) {
             return Ok(RevokeFromClause {
                 grantees: None,
                 span: start.to(self.bump()),
@@ -197,19 +194,19 @@ impl Parser<'_> {
     }
 
     fn parse_filter_using_clause(&mut self) -> Result<FilterUsingClause> {
-        let has_filter_keyword = self.at_unreserved(kw!("filter"));
+        let has_filter_keyword = self.at_keyword(kw!("filter"));
         let start = if has_filter_keyword {
             self.bump()
         } else {
             self.span()
         };
-        if !has_filter_keyword && !self.at_reserved(kw!("using")) {
+        if !has_filter_keyword && !self.at_keyword(kw!("using")) {
             return Err(self.expected_one_of(&[
                 Expectation::Keyword("filter"),
                 Expectation::Keyword("using"),
             ]));
         }
-        self.expect_reserved(kw!("using"))?;
+        self.expect_keyword(kw!("using"))?;
         let (predicate, end) = self.parse_expr_in_parens()?;
         Ok(FilterUsingClause {
             predicate,

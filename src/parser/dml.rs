@@ -36,7 +36,7 @@ impl Parser<'_> {
         let start = self.bump();
         let insert_mode = self
             .parse_insert_mode(!in_pipe && self.valid_previous_token_to_sql_statement(insert_at))?;
-        self.eat_reserved(kw!("into"));
+        self.eat_keyword(kw!("into"));
         let target = self.parse_maybe_dashed_generalized_path_expression()?;
         let hint = self.parse_optional_hint()?;
         let version_aware = self.parse_version_aware_clause(if in_pipe {
@@ -61,7 +61,7 @@ impl Parser<'_> {
                 self.at_column_list(plain_table),
                 Self::parse_insert_column_list,
             )?;
-            let table_source = self.at_unreserved(kw!("table")) && columns.is_none();
+            let table_source = self.at_keyword(kw!("table")) && columns.is_none();
             let paren_source_end = self
                 .at_lparen()
                 .then(|| self.peek_span(self.past_matching_rparen(0) - 1));
@@ -93,7 +93,7 @@ impl Parser<'_> {
     }
 
     fn at_on_conflict(&self) -> bool {
-        self.at_reserved(kw!("on")) && self.peek_unreserved(1, kw!("conflict"))
+        self.at_keyword(kw!("on")) && self.peek_keyword(1, kw!("conflict"))
     }
 
     fn parse_on_conflict_clause(&mut self) -> Result<OnConflictClause> {
@@ -102,11 +102,11 @@ impl Parser<'_> {
 
         let target = if self.at_lparen() {
             Some(ConflictTarget::Columns(self.parse_column_list()?))
-        } else if self.eat_reserved(kw!("on")) {
-            self.expect_unreserved(kw!("unique"))?;
-            self.expect_unreserved(kw!("constraint"))?;
+        } else if self.eat_keyword(kw!("on")) {
+            self.expect_keyword(kw!("unique"))?;
+            self.expect_keyword(kw!("constraint"))?;
             Some(ConflictTarget::Constraint(self.parse_identifier()?))
-        } else if self.at_unreserved(kw!("do")) {
+        } else if self.at_keyword(kw!("do")) {
             None
         } else {
             return Err(self.expected_one_of(&[
@@ -116,9 +116,9 @@ impl Parser<'_> {
             ]));
         };
 
-        self.expect_unreserved(kw!("do"))?;
+        self.expect_keyword(kw!("do"))?;
 
-        if self.eat_unreserved(kw!("nothing")) {
+        if self.eat_keyword(kw!("nothing")) {
             return Ok(OnConflictClause {
                 target,
                 action: ConflictAction::Nothing,
@@ -127,13 +127,13 @@ impl Parser<'_> {
                 span: start.to(self.prev_span()),
             });
         }
-        if !self.eat_unreserved(kw!("update")) {
+        if !self.eat_keyword(kw!("update")) {
             return Err(self.expected_one_of(&[
                 Expectation::Keyword("nothing"),
                 Expectation::Keyword("update"),
             ]));
         }
-        self.expect_reserved(kw!("set"))?;
+        self.expect_keyword(kw!("set"))?;
         let update_items = self.parse_update_item_list()?;
         let where_expr = self.parse_where_expression()?;
 
@@ -147,8 +147,8 @@ impl Parser<'_> {
     }
 
     fn parse_insert_mode(&mut self, bare_word: bool) -> Result<InsertMode> {
-        let or = self.eat_reserved(kw!("or"));
-        if self.eat_reserved(kw!("ignore")) {
+        let or = self.eat_keyword(kw!("or"));
+        if self.eat_keyword(kw!("ignore")) {
             return Ok(InsertMode::Ignore);
         }
         let starts_path = matches!(
@@ -156,10 +156,10 @@ impl Parser<'_> {
             Some(TokenKind::Dot | TokenKind::LBracket)
         );
         if or || (bare_word && !starts_path) {
-            if self.eat_unreserved(kw!("replace")) {
+            if self.eat_keyword(kw!("replace")) {
                 return Ok(InsertMode::Replace);
             }
-            if self.eat_unreserved(kw!("update")) {
+            if self.eat_keyword(kw!("update")) {
                 return Ok(InsertMode::Update);
             }
         }
@@ -189,7 +189,7 @@ impl Parser<'_> {
         if !self.at_lparen() {
             return false;
         }
-        if self.peek_unreserved(1, kw!("table")) {
+        if self.peek_keyword(1, kw!("table")) {
             return plain_table == Some(1);
         }
         !self.at_query_start(1)
@@ -227,10 +227,10 @@ impl Parser<'_> {
     }
 
     fn parse_insert_source(&mut self) -> Result<InsertSource> {
-        if self.at_unreserved(kw!("values")) {
+        if self.at_keyword(kw!("values")) {
             return Ok(InsertSource::Values(self.parse_insert_values_row_list()?));
         }
-        if self.at_unreserved(kw!("table")) {
+        if self.at_keyword(kw!("table")) {
             let clause = self.parse_table_clause()?;
             let span = clause.span;
             let query = Query::bare(QueryBody::Table(clause), span);
@@ -255,7 +255,7 @@ impl Parser<'_> {
     }
 
     fn parse_expression_or_default(&mut self) -> Result<Expr> {
-        if self.at_reserved(kw!("default")) {
+        if self.at_keyword(kw!("default")) {
             return Ok(Expr::DefaultLiteral { span: self.bump() });
         }
         self.parse_expr(0)
@@ -263,7 +263,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_delete_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        self.eat_reserved(kw!("from"));
+        self.eat_keyword(kw!("from"));
         let DmlTarget {
             target,
             hint,
@@ -271,7 +271,7 @@ impl Parser<'_> {
             version_aware,
             with_offset,
         } = self.parse_dml_target()?;
-        let using = self.parse_at_reserved(kw!("using"), Self::parse_delete_using_clause)?;
+        let using = self.parse_at_keyword(kw!("using"), Self::parse_delete_using_clause)?;
         let where_expr = self.parse_where_expression()?;
         let assert_rows_modified = self.parse_assert_rows_modified()?;
         let returning = self.parse_returning_clause()?;
@@ -293,7 +293,7 @@ impl Parser<'_> {
     }
 
     fn parse_delete_using_clause(&mut self) -> Result<DeleteUsingClause> {
-        let start = self.expect_reserved(kw!("using"))?;
+        let start = self.expect_keyword(kw!("using"))?;
         let table = self.parse_from_contents()?;
         let span = start.to(table.span());
         Ok(DeleteUsingClause { table, span })
@@ -309,12 +309,12 @@ impl Parser<'_> {
             with_offset,
         } = self.parse_dml_target()?;
 
-        if !self.eat_reserved(kw!("set")) {
+        if !self.eat_keyword(kw!("set")) {
             return Err(self.unexpected());
         }
         let items = self.parse_update_item_list()?;
 
-        let from = self.parse_at_reserved(kw!("from"), Self::parse_from_clause)?;
+        let from = self.parse_at_keyword(kw!("from"), Self::parse_from_clause)?;
         let where_expr = self.parse_where_expression()?;
         let assert_rows_modified = self.parse_assert_rows_modified()?;
         let returning = self.parse_returning_clause()?;
@@ -338,7 +338,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_truncate_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        self.expect_unreserved(kw!("table"))?;
+        self.expect_keyword(kw!("table"))?;
         let target = self.parse_maybe_dashed_path_expression()?;
         let where_expr = self.parse_where_expression()?;
         let span = start.to(self.prev_span());
@@ -392,11 +392,11 @@ impl Parser<'_> {
 
     fn parse_nested_dml_statement(&mut self) -> Result<Statement> {
         self.recurse(|p| {
-            if p.at_unreserved(kw!("insert")) {
+            if p.at_keyword(kw!("insert")) {
                 p.parse_insert_statement()
-            } else if p.at_unreserved(kw!("delete")) {
+            } else if p.at_keyword(kw!("delete")) {
                 p.parse_delete_statement()
-            } else if p.at_unreserved(kw!("update")) {
+            } else if p.at_keyword(kw!("update")) {
                 p.parse_update_statement()
             } else {
                 Err(p.expected_one_of(&[
@@ -429,7 +429,7 @@ impl Parser<'_> {
         &mut self,
         site: WithOffsetSite,
     ) -> Result<Option<WithOffset>> {
-        let Some(start) = self.eat_reserved_span(kw!("with")) else {
+        let Some(start) = self.eat_keyword_span(kw!("with")) else {
             return Ok(None);
         };
         if matches!(
@@ -437,14 +437,14 @@ impl Parser<'_> {
             WithOffsetSite::DmlTarget {
                 version_aware_taken: false
             }
-        ) && !self.at_unreserved(kw!("offset"))
+        ) && !self.at_keyword(kw!("offset"))
         {
             return Err(self.expected_one_of(&[
                 Expectation::Keyword("offset"),
                 Expectation::Keyword("timestamp"),
             ]));
         }
-        let offset = self.expect_unreserved(kw!("offset"))?;
+        let offset = self.expect_keyword(kw!("offset"))?;
         let alias = if matches!(site, WithOffsetSite::GraphFor) {
             self.parse_optional_alias_with_required_as()?
         } else if matches!(site, WithOffsetSite::TablePath) && self.at_pivot_or_unpivot() {
@@ -460,28 +460,28 @@ impl Parser<'_> {
     }
 
     fn parse_where_expression(&mut self) -> Result<Option<Expr>> {
-        self.parse_after_reserved(kw!("where"), |p| p.parse_expr(0))
+        self.parse_after_keyword(kw!("where"), |p| p.parse_expr(0))
     }
 
     fn parse_version_aware_clause(
         &mut self,
         site: VersionAwareSite,
     ) -> Result<Option<VersionAwareClause>> {
-        if let Some(start) = self.eat_reserved_span(kw!("at")) {
+        if let Some(start) = self.eat_keyword_span(kw!("at")) {
             let (expr, rparen) = self.parse_expr_in_parens()?;
             return Ok(Some(VersionAwareClause::TemporalAt(TemporalAt {
                 expr,
                 span: start.to(rparen),
             })));
         }
-        if !self.at_reserved(kw!("with")) {
+        if !self.at_keyword(kw!("with")) {
             return Ok(None);
         }
-        let timestamp = self.peek_unreserved(1, kw!("timestamp"));
-        let takes_alias = timestamp && self.peek_reserved(2, kw!("as")) && self.peek_identifier(3);
+        let timestamp = self.peek_keyword(1, kw!("timestamp"));
+        let takes_alias = timestamp && self.peek_keyword(2, kw!("as")) && self.peek_identifier(3);
         let is_clause = timestamp
             && !(matches!(site, VersionAwareSite::Insert)
-                && self.peek_reserved(2, kw!("as"))
+                && self.peek_keyword(2, kw!("as"))
                 && !takes_alias);
         if !is_clause {
             if matches!(site, VersionAwareSite::PipeInsert) {
@@ -505,7 +505,7 @@ impl Parser<'_> {
     }
 
     fn parse_assert_rows_modified(&mut self) -> Result<Option<AssertRowsModified>> {
-        let Some(start) = self.eat_reserved_span(kw!("assert_rows_modified")) else {
+        let Some(start) = self.eat_keyword_span(kw!("assert_rows_modified")) else {
             return Ok(None);
         };
         let value = self.parse_possibly_cast_int_literal_or_parameter()?;
@@ -516,14 +516,14 @@ impl Parser<'_> {
     }
 
     fn parse_returning_clause(&mut self) -> Result<Option<ReturningClause>> {
-        let Some(start) = self.eat_reserved_span(kw!("then")) else {
+        let Some(start) = self.eat_keyword_span(kw!("then")) else {
             return Ok(None);
         };
-        self.expect_unreserved(kw!("return"))?;
+        self.expect_keyword(kw!("return"))?;
 
-        let action_name = if self.eat_reserved(kw!("with")) {
-            let action = self.expect_unreserved(kw!("action"))?;
-            if self.eat_reserved(kw!("as")) {
+        let action_name = if self.eat_keyword(kw!("with")) {
+            let action = self.expect_keyword(kw!("action"))?;
+            if self.eat_keyword(kw!("as")) {
                 Some(self.parse_identifier()?)
             } else {
                 Some(Identifier {

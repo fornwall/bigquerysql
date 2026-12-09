@@ -20,18 +20,18 @@ impl Parser<'_> {
     pub(super) fn parse_create_statement(&mut self) -> Result<Statement> {
         let (start, is_or_replace, scope, scope_span) = self.parse_create_head()?;
 
-        if self.at_unreserved(kw!("external")) {
-            if self.peek_unreserved(1, kw!("table")) && self.peek_unreserved(2, kw!("function")) {
+        if self.at_keyword(kw!("external")) {
+            if self.peek_keyword(1, kw!("table")) && self.peek_keyword(2, kw!("function")) {
                 return Err(self.error(
                     self.span(),
                     "CREATE EXTERNAL TABLE FUNCTION is not supported",
                 ));
             }
             self.bump();
-            if self.eat_unreserved(kw!("table")) {
+            if self.eat_keyword(kw!("table")) {
                 return self.parse_create_external_table_tail(start, scope, is_or_replace);
             }
-            if self.eat_unreserved(kw!("schema")) {
+            if self.eat_keyword(kw!("schema")) {
                 return self.parse_create_external_schema_tail(start, scope, is_or_replace);
             }
             return Err(self.expected_one_of(&[
@@ -40,12 +40,12 @@ impl Parser<'_> {
             ]));
         }
 
-        if self.at_reserved(kw!("recursive")) || self.at_unreserved(kw!("view")) {
+        if self.at_keyword(kw!("recursive")) || self.at_keyword(kw!("view")) {
             return self.parse_create_view_tail(start, ViewKind::View, scope, is_or_replace);
         }
-        if self.at_unreserved(kw!("materialized")) || self.at_unreserved(kw!("approx")) {
+        if self.at_keyword(kw!("materialized")) || self.at_keyword(kw!("approx")) {
             self.reject_create_scope(scope)?;
-            let kind = if self.at_unreserved(kw!("materialized")) {
+            let kind = if self.at_keyword(kw!("materialized")) {
                 ViewKind::Materialized
             } else {
                 ViewKind::Approx
@@ -54,32 +54,32 @@ impl Parser<'_> {
             return self.parse_create_view_tail(start, kind, scope, is_or_replace);
         }
 
-        if self.eat_unreserved(kw!("function")) {
+        if self.eat_keyword(kw!("function")) {
             return self.parse_create_function_tail(start, scope, is_or_replace, false);
         }
-        if self.eat_unreserved(kw!("aggregate")) {
-            self.expect_unreserved(kw!("function"))?;
+        if self.eat_keyword(kw!("aggregate")) {
+            self.expect_keyword(kw!("function"))?;
             return self.parse_create_function_tail(start, scope, is_or_replace, true);
         }
 
-        if self.eat_unreserved(kw!("procedure")) {
+        if self.eat_keyword(kw!("procedure")) {
             return self.parse_create_procedure_tail(start, scope, is_or_replace);
         }
 
-        if self.eat_unreserved(kw!("model")) {
+        if self.eat_keyword(kw!("model")) {
             return self.parse_create_model_tail(start, scope, is_or_replace);
         }
 
-        if self.eat_unreserved(kw!("live")) {
-            self.expect_unreserved(kw!("table"))?;
+        if self.eat_keyword(kw!("live")) {
+            self.expect_keyword(kw!("table"))?;
             return self.parse_create_live_table_tail(start, scope_span, is_or_replace);
         }
 
-        if self.eat_unreserved(kw!("constant")) {
+        if self.eat_keyword(kw!("constant")) {
             return self.parse_create_constant_tail(start, scope, is_or_replace);
         }
 
-        if self.at_unreserved(kw!("row")) {
+        if self.at_keyword(kw!("row")) {
             self.reject_create_scope(scope)?;
             return self.parse_create_row_access_policy_tail(start, is_or_replace);
         }
@@ -89,9 +89,9 @@ impl Parser<'_> {
             return self.parse_create_index_tail(start, is_or_replace);
         }
 
-        if self.at_unreserved(kw!("schema")) || self.at_unreserved(kw!("sequence")) {
+        if self.at_keyword(kw!("schema")) || self.at_keyword(kw!("sequence")) {
             self.reject_create_scope(scope)?;
-            let is_schema = self.at_unreserved(kw!("schema"));
+            let is_schema = self.at_keyword(kw!("schema"));
             self.bump();
             return if is_schema {
                 self.parse_create_schema_tail(start, is_or_replace)
@@ -99,7 +99,7 @@ impl Parser<'_> {
                 self.parse_create_sequence_tail(start, is_or_replace)
             };
         }
-        if self.at_unreserved(kw!("database")) {
+        if self.at_keyword(kw!("database")) {
             self.reject_create_scope(scope)?;
             if is_or_replace {
                 return Err(self.unexpected());
@@ -107,29 +107,29 @@ impl Parser<'_> {
             self.bump();
             return self.parse_create_database_tail(start);
         }
-        if self.at_unreserved(kw!("connection")) {
+        if self.at_keyword(kw!("connection")) {
             self.reject_create_scope(scope)?;
             self.bump();
             return self.parse_create_connection_tail(start, is_or_replace);
         }
 
-        if self.at_unreserved(kw!("locality")) {
+        if self.at_keyword(kw!("locality")) {
             return self.parse_create_locality_group(scope, is_or_replace);
         }
-        if self.at_unreserved(kw!("privilege")) {
+        if self.at_keyword(kw!("privilege")) {
             self.reject_create_scope(scope)?;
             return self.parse_create_privilege_restriction_tail(start, is_or_replace);
         }
-        if self.at_unreserved(kw!("property")) {
+        if self.at_keyword(kw!("property")) {
             return self.parse_create_property_graph_tail(start, scope, is_or_replace);
         }
-        if self.at_unreserved(kw!("snapshot")) {
+        if self.at_keyword(kw!("snapshot")) {
             self.reject_create_scope(scope)?;
             self.bump();
             return self.parse_create_snapshot_tail(start, is_or_replace);
         }
 
-        if !self.at_unreserved(kw!("table")) {
+        if !self.at_keyword(kw!("table")) {
             if self.at_generic_entity_type() {
                 if scope != CreateScope::Default
                     && Entity::of(self.text(self.span()))
@@ -143,7 +143,7 @@ impl Parser<'_> {
         }
         self.bump();
 
-        if self.eat_unreserved(kw!("function")) {
+        if self.eat_keyword(kw!("function")) {
             return self.parse_create_table_function_tail(start, scope, is_or_replace);
         }
 
@@ -151,19 +151,19 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_create_head(&mut self) -> Result<(Span, bool, CreateScope, Option<Span>)> {
-        let start = self.expect_reserved(kw!("create"))?;
-        let is_or_replace = if self.eat_reserved(kw!("or")) {
-            self.expect_unreserved(kw!("replace"))?;
+        let start = self.expect_keyword(kw!("create"))?;
+        let is_or_replace = if self.eat_keyword(kw!("or")) {
+            self.expect_keyword(kw!("replace"))?;
             true
         } else {
             false
         };
         let (scope, scope_span) =
-            if self.at_unreserved(kw!("temp")) || self.at_unreserved(kw!("temporary")) {
+            if self.at_keyword(kw!("temp")) || self.at_keyword(kw!("temporary")) {
                 (CreateScope::Temporary, Some(self.bump()))
-            } else if self.at_unreserved(kw!("public")) {
+            } else if self.at_keyword(kw!("public")) {
                 (CreateScope::Public, Some(self.bump()))
-            } else if self.at_unreserved(kw!("private")) {
+            } else if self.at_keyword(kw!("private")) {
                 (CreateScope::Private, Some(self.bump()))
             } else {
                 (CreateScope::Default, None)
@@ -181,7 +181,7 @@ impl Parser<'_> {
             return Err(self.unexpected());
         }
         let locality = self.bump();
-        self.expect_reserved(kw!("group"))?;
+        self.expect_keyword(kw!("group"))?;
         self.parse_path_expression()?;
         self.parse_optional_options_list()?;
         Err(self.error_unprefixed(locality, "CREATE LOCALITY GROUP is not supported"))
@@ -301,14 +301,14 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_security_clause(&mut self, prefix: KeywordId) -> Result<SqlSecurity> {
-        if !self.eat_unreserved(prefix) {
+        if !self.eat_keyword(prefix) {
             return Ok(SqlSecurity::Unspecified);
         }
-        self.expect_unreserved(kw!("security"))?;
-        if self.eat_unreserved(kw!("invoker")) {
+        self.expect_keyword(kw!("security"))?;
+        if self.eat_keyword(kw!("invoker")) {
             return Ok(SqlSecurity::Invoker);
         }
-        if self.eat_unreserved(kw!("definer")) {
+        if self.eat_keyword(kw!("definer")) {
             return Ok(SqlSecurity::Definer);
         }
         Err(self.expected_one_of(&[
@@ -318,19 +318,19 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_if_exists(&mut self) -> Result<bool> {
-        if !self.eat_reserved(kw!("if")) {
+        if !self.eat_keyword(kw!("if")) {
             return Ok(false);
         }
-        self.expect_reserved(kw!("exists"))?;
+        self.expect_keyword(kw!("exists"))?;
         Ok(true)
     }
 
     pub(super) fn parse_if_not_exists(&mut self) -> Result<bool> {
-        if !self.eat_reserved(kw!("if")) {
+        if !self.eat_keyword(kw!("if")) {
             return Ok(false);
         }
-        self.expect_reserved(kw!("not"))?;
-        self.expect_reserved(kw!("exists"))?;
+        self.expect_keyword(kw!("not"))?;
+        self.expect_keyword(kw!("exists"))?;
         Ok(true)
     }
 }

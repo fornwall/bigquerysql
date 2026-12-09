@@ -40,7 +40,7 @@ impl Parser<'_> {
         word: KeywordId,
         build: fn(Expr, Span) -> T,
     ) -> Result<T> {
-        let start = self.expect_reserved(word)?;
+        let start = self.expect_keyword(word)?;
         let expr = self.parse_expr(0)?;
         let span = start.to(expr.span());
         Ok(build(expr, span))
@@ -52,20 +52,20 @@ impl Parser<'_> {
 
     pub(super) fn parse_select(&mut self) -> Result<Box<Select>> {
         let mut select = self.parse_select_clause()?;
-        select.from = self.parse_at_reserved(kw!("from"), Self::parse_from_clause)?;
+        select.from = self.parse_at_keyword(kw!("from"), Self::parse_from_clause)?;
         self.parse_select_tail(&mut select)?;
         Ok(select)
     }
 
     fn parse_select_tail(&mut self, select: &mut Select) -> Result<()> {
-        select.where_clause = self.parse_at_reserved(kw!("where"), Self::parse_where_clause)?;
-        select.group_by = self.parse_at_reserved(kw!("group"), |p| {
+        select.where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
+        select.group_by = self.parse_at_keyword(kw!("group"), |p| {
             p.parse_group_by_clause(GroupByAllSupport::Allowed)
         })?;
-        select.having = self.parse_at_reserved(kw!("having"), Self::parse_having_clause)?;
-        select.qualify = self.parse_at_reserved(kw!("qualify"), Self::parse_qualify_clause)?;
+        select.having = self.parse_at_keyword(kw!("having"), Self::parse_having_clause)?;
+        select.qualify = self.parse_at_keyword(kw!("qualify"), Self::parse_qualify_clause)?;
         select.window_clause =
-            self.parse_at_reserved(kw!("window"), |p| p.parse_window_clause_of(false))?;
+            self.parse_at_keyword(kw!("window"), |p| p.parse_window_clause_of(false))?;
 
         select.span = select.span.to(self.prev_span());
         Ok(())
@@ -73,7 +73,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_select_clause(&mut self) -> Result<Box<Select>> {
         let start = self.span();
-        if !self.eat_reserved(kw!("select")) {
+        if !self.eat_keyword(kw!("select")) {
             return Err(self.unexpected());
         }
 
@@ -83,16 +83,16 @@ impl Parser<'_> {
         select.with_modifier =
             self.parse_if(self.at_with_outside_expression(), Self::parse_with_modifier)?;
 
-        select.distinct = if self.eat_reserved(kw!("distinct")) {
+        select.distinct = if self.eat_keyword(kw!("distinct")) {
             true
         } else {
-            self.eat_reserved(kw!("all"));
+            self.eat_keyword(kw!("all"));
             false
         };
 
-        select.select_as = self.parse_at_reserved(kw!("as"), Self::parse_select_as)?;
+        select.select_as = self.parse_at_keyword(kw!("as"), Self::parse_select_as)?;
 
-        if self.at_reserved(kw!("from")) {
+        if self.at_keyword(kw!("from")) {
             return Err(self.error(self.span(), "SELECT list must not be empty"));
         }
         (select.select_list, select.select_list_span) = self.parse_select_list()?;
@@ -101,15 +101,14 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_with_modifier(&mut self) -> Result<WithModifier> {
-        let start = self.expect_reserved(kw!("with"))?;
+        let start = self.expect_keyword(kw!("with"))?;
         let kind = self.parse_identifier()?;
-        let options =
-            if self.at_unreserved(kw!("options")) && self.peek_token(1, &TokenKind::LParen) {
-                self.bump();
-                Some(self.parse_options_list()?)
-            } else {
-                None
-            };
+        let options = if self.at_keyword(kw!("options")) && self.peek_token(1, &TokenKind::LParen) {
+            self.bump();
+            Some(self.parse_options_list()?)
+        } else {
+            None
+        };
         let span = start.to(kind.span).to_end_of(&options);
         Ok(WithModifier {
             kind,
@@ -119,9 +118,9 @@ impl Parser<'_> {
     }
 
     fn parse_select_as(&mut self) -> Result<SelectAs> {
-        let start = self.expect_reserved(kw!("as"))?;
+        let start = self.expect_keyword(kw!("as"))?;
 
-        if let Some(end) = self.eat_reserved_span(kw!("struct")) {
+        if let Some(end) = self.eat_keyword_span(kw!("struct")) {
             return Ok(SelectAs {
                 mode: SelectAsMode::Struct,
                 span: start.to(end),
@@ -228,15 +227,15 @@ impl Parser<'_> {
     }
 
     fn at_star_modifier(&self) -> bool {
-        (self.at_reserved(kw!("except")) && self.peek_token(1, &TokenKind::LParen))
-            || self.at_unreserved(kw!("replace"))
+        (self.at_keyword(kw!("except")) && self.peek_token(1, &TokenKind::LParen))
+            || self.at_keyword(kw!("replace"))
     }
 
     fn parse_star_modifiers(&mut self) -> Result<StarModifiers> {
         let start = self.span();
-        let except = self.parse_at_reserved(kw!("except"), Self::parse_star_except_list)?;
+        let except = self.parse_at_keyword(kw!("except"), Self::parse_star_except_list)?;
 
-        let replace_items = if self.eat_unreserved(kw!("replace")) {
+        let replace_items = if self.eat_keyword(kw!("replace")) {
             self.comma_list_in_parens(Self::parse_star_replace_item)?.0
         } else {
             Vec::new()
@@ -251,7 +250,7 @@ impl Parser<'_> {
     }
 
     fn parse_star_except_list(&mut self) -> Result<StarExceptList> {
-        let start = self.expect_reserved(kw!("except"))?;
+        let start = self.expect_keyword(kw!("except"))?;
         let lparen = self.expect_token(&TokenKind::LParen)?;
         let columns = self.comma_separated(Self::parse_identifier_or_unpack)?;
         let close = self.expect_token(&TokenKind::RParen)?;
@@ -264,7 +263,7 @@ impl Parser<'_> {
 
     fn parse_star_replace_item(&mut self) -> Result<StarReplaceItem> {
         let expr = self.parse_expr(0)?;
-        self.expect_reserved(kw!("as"))?;
+        self.expect_keyword(kw!("as"))?;
         let name = self.parse_identifier()?;
         Ok(StarReplaceItem {
             span: expr.span().to(name.span),

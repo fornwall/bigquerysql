@@ -143,13 +143,13 @@ impl Parser<'_> {
             kw!("lookup"),
         ]
         .iter()
-        .any(|&kw| self.peek_reserved(offset, kw))
+        .any(|&kw| self.peek_keyword(offset, kw))
         {
             return true;
         }
         if [kw!("inner"), kw!("left"), kw!("full")]
             .iter()
-            .any(|&kw| self.peek_reserved(offset, kw))
+            .any(|&kw| self.peek_keyword(offset, kw))
         {
             return !self.set_op_keyword_at(self.past_optional_outer(offset));
         }
@@ -157,7 +157,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_join_rest(&mut self, chain: &mut JoinChain) -> Result<()> {
-        let type_start = if self.at_reserved(kw!("natural")) {
+        let type_start = if self.at_keyword(kw!("natural")) {
             self.peek_span(1)
         } else {
             self.span()
@@ -172,17 +172,17 @@ impl Parser<'_> {
 
     fn parse_join_operator(&mut self) -> Result<JoinOp> {
         let op_start = self.span();
-        let natural = self.eat_reserved(kw!("natural"));
+        let natural = self.eat_keyword(kw!("natural"));
         let join_type = self.parse_join_type_base();
 
-        let join_hint = if self.eat_reserved(kw!("hash")) {
+        let join_hint = if self.eat_keyword(kw!("hash")) {
             Some(JoinHint::Hash)
-        } else if self.eat_reserved(kw!("lookup")) {
+        } else if self.eat_keyword(kw!("lookup")) {
             Some(JoinHint::Lookup)
         } else {
             None
         };
-        let join_kw = self.expect_reserved(kw!("join"))?;
+        let join_kw = self.expect_keyword(kw!("join"))?;
         let op_loc = op_start.to(join_kw);
 
         let hint = self.parse_optional_hint()?;
@@ -221,18 +221,18 @@ impl Parser<'_> {
     }
 
     fn parse_join_type_base(&mut self) -> JoinType {
-        if self.eat_reserved(kw!("cross")) {
+        if self.eat_keyword(kw!("cross")) {
             JoinType::Cross
-        } else if self.eat_reserved(kw!("inner")) {
+        } else if self.eat_keyword(kw!("inner")) {
             JoinType::Inner
-        } else if self.eat_reserved(kw!("left")) {
-            self.eat_reserved(kw!("outer"));
+        } else if self.eat_keyword(kw!("left")) {
+            self.eat_keyword(kw!("outer"));
             JoinType::Left
-        } else if self.eat_reserved(kw!("right")) {
-            self.eat_reserved(kw!("outer"));
+        } else if self.eat_keyword(kw!("right")) {
+            self.eat_keyword(kw!("outer"));
             JoinType::Right
-        } else if self.eat_reserved(kw!("full")) {
-            self.eat_reserved(kw!("outer"));
+        } else if self.eat_keyword(kw!("full")) {
+            self.eat_keyword(kw!("outer"));
             JoinType::Full
         } else {
             JoinType::Default
@@ -248,14 +248,14 @@ impl Parser<'_> {
     }
 
     fn parse_one_join_condition(&mut self) -> Result<Option<JoinCondition>> {
-        if let Some(start) = self.eat_reserved_span(kw!("on")) {
+        if let Some(start) = self.eat_keyword_span(kw!("on")) {
             let expr = self.parse_expr(0)?;
             return Ok(Some(JoinCondition::On {
                 span: start.to(expr.span()),
                 expr,
             }));
         }
-        if let Some(start) = self.eat_reserved_span(kw!("using")) {
+        if let Some(start) = self.eat_keyword_span(kw!("using")) {
             let (columns, parens) = self.comma_list_in_parens(Self::parse_identifier)?;
             return Ok(Some(JoinCondition::Using {
                 columns,

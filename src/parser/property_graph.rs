@@ -15,7 +15,7 @@ impl Parser<'_> {
         is_or_replace: bool,
     ) -> Result<Statement> {
         self.bump();
-        self.expect_unreserved(kw!("graph"))?;
+        self.expect_keyword(kw!("graph"))?;
         if self.at_graph_type_keyword() {
             self.bump();
             return self.parse_create_property_graph_type_tail(start, scope, is_or_replace);
@@ -24,8 +24,8 @@ impl Parser<'_> {
         let name = self.parse_path_expression()?;
         self.expect_graph_body_keyword(kw!("tables"))?;
         let node_tables = self.parse_graph_element_table_list()?;
-        let edge_tables = self.parse_after_unreserved(kw!("edge"), |p| {
-            p.expect_unreserved(kw!("tables"))?;
+        let edge_tables = self.parse_after_keyword(kw!("edge"), |p| {
+            p.expect_keyword(kw!("tables"))?;
             p.parse_graph_element_table_list()
         })?;
         let options = self.parse_optional_options_list()?;
@@ -45,7 +45,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_graph_type_keyword(&self) -> bool {
-        if !self.at_unreserved(kw!("type")) {
+        if !self.at_keyword(kw!("type")) {
             return false;
         }
         let ends_the_statement = |offset: usize| {
@@ -60,21 +60,19 @@ impl Parser<'_> {
             }
             Some(TokenKind::Keyword(k)) => *k == kw!("on"),
             _ => {
-                ((self.peek_unreserved(1, kw!("cascade"))
-                    || self.peek_unreserved(1, kw!("restrict")))
+                ((self.peek_keyword(1, kw!("cascade")) || self.peek_keyword(1, kw!("restrict")))
                     && ends_the_statement(2))
-                    || (self.peek_unreserved(1, kw!("node"))
-                        && self.peek_unreserved(2, kw!("tables")))
+                    || (self.peek_keyword(1, kw!("node")) && self.peek_keyword(2, kw!("tables")))
             }
         };
         !names_the_graph
     }
 
     fn expect_graph_body_keyword(&mut self, list: KeywordId) -> Result<()> {
-        if !self.eat_unreserved(kw!("node")) {
+        if !self.eat_keyword(kw!("node")) {
             return Err(self.expected_dot_or(Expectation::Keyword("node")));
         }
-        self.expect_unreserved(list)?;
+        self.expect_keyword(list)?;
         Ok(())
     }
 
@@ -88,8 +86,8 @@ impl Parser<'_> {
         let name = self.parse_path_expression()?;
         self.expect_graph_body_keyword(kw!("types"))?;
         let node_types = self.parse_graph_element_type_list()?;
-        let edge_types = self.parse_after_unreserved(kw!("edge"), |p| {
-            p.expect_unreserved(kw!("types"))?;
+        let edge_types = self.parse_after_keyword(kw!("edge"), |p| {
+            p.expect_keyword(kw!("types"))?;
             p.parse_graph_element_type_list()
         })?;
         let options = self.parse_optional_options_list()?;
@@ -132,7 +130,7 @@ impl Parser<'_> {
         let destination =
             self.parse_graph_node_type_reference(kw!("to"), GraphNodeReferenceKind::Destination)?;
         let options = self.parse_optional_options_list()?;
-        let properties = self.parse_at_unreserved(
+        let properties = self.parse_at_keyword(
             kw!("properties"),
             Self::parse_graph_property_declaration_list,
         )?;
@@ -151,7 +149,7 @@ impl Parser<'_> {
         head: KeywordId,
         kind: GraphNodeReferenceKind,
     ) -> Result<Option<GraphNodeTypeReference>> {
-        let Some(start) = self.eat_reserved_span(head) else {
+        let Some(start) = self.eat_keyword_span(head) else {
             return Ok(None);
         };
         let name = self.parse_identifier()?;
@@ -203,7 +201,7 @@ impl Parser<'_> {
     fn parse_graph_element_table(&mut self) -> Result<GraphElementTable> {
         let name = self.parse_path_expression()?;
         let alias = self.parse_optional_alias_with_required_as()?;
-        let key = self.parse_after_unreserved(kw!("key"), Self::parse_column_list)?;
+        let key = self.parse_after_keyword(kw!("key"), Self::parse_column_list)?;
         let source =
             self.parse_graph_node_table_reference(kw!("source"), GraphNodeReferenceKind::Source)?;
         let destination = self.parse_graph_node_table_reference(
@@ -217,7 +215,7 @@ impl Parser<'_> {
             })?;
         let (dynamic_label, dynamic_properties) = self.parse_graph_dynamic_clauses()?;
         let mut inlined_edges = Vec::new();
-        while self.at_unreserved(kw!("edge")) {
+        while self.at_keyword(kw!("edge")) {
             inlined_edges.push(self.parse_graph_inlined_edge_definition()?);
         }
 
@@ -241,12 +239,12 @@ impl Parser<'_> {
         head: KeywordId,
         kind: GraphNodeReferenceKind,
     ) -> Result<Option<GraphNodeTableReference>> {
-        let Some(start) = self.eat_unreserved_span(head) else {
+        let Some(start) = self.eat_keyword_span(head) else {
             return Ok(None);
         };
-        self.expect_unreserved(kw!("key"))?;
+        self.expect_keyword(kw!("key"))?;
         let edge_columns = self.parse_column_list()?;
-        self.expect_unreserved(kw!("references"))?;
+        self.expect_keyword(kw!("references"))?;
         let table = self.parse_identifier()?;
         let node_columns = self.parse_if(self.at_lparen(), Self::parse_column_list)?;
         Ok(Some(GraphNodeTableReference {
@@ -259,7 +257,7 @@ impl Parser<'_> {
     }
 
     fn at_graph_properties_clause(&self) -> bool {
-        self.at_reserved(kw!("no")) || self.at_unreserved(kw!("properties"))
+        self.at_keyword(kw!("no")) || self.at_keyword(kw!("properties"))
     }
 
     fn parse_graph_label_and_properties_clause(
@@ -279,9 +277,9 @@ impl Parser<'_> {
                 span,
             });
         }
-        if self.at_reserved(kw!("default")) || self.at_unreserved(kw!("label")) {
+        if self.at_keyword(kw!("default")) || self.at_keyword(kw!("label")) {
             let mut items = vec![self.parse_graph_label_and_properties()?];
-            while self.at_reserved(kw!("default")) || self.at_unreserved(kw!("label")) {
+            while self.at_keyword(kw!("default")) || self.at_keyword(kw!("label")) {
                 items.push(self.parse_graph_label_and_properties()?);
             }
             let span = list_span(&items, |item| item.span);
@@ -304,8 +302,8 @@ impl Parser<'_> {
 
     fn parse_graph_label_and_properties(&mut self) -> Result<GraphElementLabelAndProperties> {
         let start = self.span();
-        let (label, options) = if self.eat_reserved(kw!("default")) {
-            self.expect_unreserved(kw!("label"))?;
+        let (label, options) = if self.eat_keyword(kw!("default")) {
+            self.expect_keyword(kw!("label"))?;
             (None, self.parse_optional_options_list()?)
         } else {
             self.bump();
@@ -328,8 +326,8 @@ impl Parser<'_> {
     }
 
     fn parse_graph_properties_clause(&mut self) -> Result<GraphProperties> {
-        if let Some(start) = self.eat_reserved_span(kw!("no")) {
-            let end = self.expect_unreserved(kw!("properties"))?;
+        if let Some(start) = self.eat_keyword_span(kw!("no")) {
+            let end = self.expect_keyword(kw!("properties"))?;
             return Ok(GraphProperties {
                 kind: GraphPropertiesKind::NoProperties,
                 span: start.to(end),
@@ -349,17 +347,17 @@ impl Parser<'_> {
                 span: start.to(rparen),
             });
         }
-        if self.eat_unreserved(kw!("are")) {
-            self.expect_reserved(kw!("all"))?;
-        } else if !self.eat_reserved(kw!("all")) {
+        if self.eat_keyword(kw!("are")) {
+            self.expect_keyword(kw!("all"))?;
+        } else if !self.eat_keyword(kw!("all")) {
             return Err(self.expected_one_of(&[
                 Expectation::Token("("),
                 Expectation::Keyword("all"),
                 Expectation::Keyword("are"),
             ]));
         }
-        self.expect_unreserved(kw!("columns"))?;
-        let except = self.parse_after_reserved(kw!("except"), Self::parse_column_list)?;
+        self.expect_keyword(kw!("columns"))?;
+        let except = self.parse_after_keyword(kw!("except"), Self::parse_column_list)?;
         Ok(GraphProperties {
             kind: GraphPropertiesKind::AllColumns { except },
             span: start.to(self.prev_span()),
@@ -383,11 +381,11 @@ impl Parser<'_> {
     ) -> Result<(Option<GraphDynamicLabel>, Option<GraphDynamicProperties>)> {
         let mut dynamic_label: Option<GraphDynamicLabel> = None;
         let mut dynamic_properties: Option<GraphDynamicProperties> = None;
-        while self.at_unreserved(kw!("dynamic")) {
+        while self.at_keyword(kw!("dynamic")) {
             let dynamic = self.bump();
-            let is_label = if self.eat_unreserved(kw!("label")) {
+            let is_label = if self.eat_keyword(kw!("label")) {
                 true
-            } else if self.eat_unreserved(kw!("properties")) {
+            } else if self.eat_keyword(kw!("properties")) {
                 false
             } else {
                 return Err(self.expected_one_of(&[
@@ -420,17 +418,17 @@ impl Parser<'_> {
 
     fn parse_graph_inlined_edge_definition(&mut self) -> Result<GraphInlinedEdgeDefinition> {
         let start = self.bump();
-        let as_kw = self.expect_reserved(kw!("as"))?;
+        let as_kw = self.expect_keyword(kw!("as"))?;
         let alias = alias_after_as(as_kw, self.parse_identifier()?);
-        self.expect_reserved(kw!("join"))?;
-        self.expect_unreserved(kw!("key"))?;
+        self.expect_keyword(kw!("join"))?;
+        self.expect_keyword(kw!("key"))?;
         let join_columns = self.parse_column_list()?;
-        self.expect_unreserved(kw!("references"))?;
+        self.expect_keyword(kw!("references"))?;
         let target_table = self.parse_identifier()?;
         let target_columns = self.parse_if(self.at_lparen(), Self::parse_column_list)?;
-        let direction = if self.eat_unreserved(kw!("forwards")) {
+        let direction = if self.eat_keyword(kw!("forwards")) {
             Some(GraphInlinedEdgeDirection::Forwards)
-        } else if self.eat_unreserved(kw!("backwards")) {
+        } else if self.eat_keyword(kw!("backwards")) {
             Some(GraphInlinedEdgeDirection::Backwards)
         } else {
             None

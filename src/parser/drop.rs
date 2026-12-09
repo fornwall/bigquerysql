@@ -37,19 +37,19 @@ impl Parser<'_> {
     pub(super) fn parse_drop_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
 
-        if self.at_unreserved(kw!("privilege")) {
+        if self.at_keyword(kw!("privilege")) {
             return self.parse_drop_privilege_restriction(start);
         }
-        if self.at_unreserved(kw!("row")) {
+        if self.at_keyword(kw!("row")) {
             return self.parse_drop_row_access_policy(start);
         }
-        if self.at_reserved(kw!("all")) {
+        if self.at_keyword(kw!("all")) {
             return self.parse_drop_all_row_access_policies(start);
         }
-        if self.at_unreserved(kw!("snapshot")) {
+        if self.at_keyword(kw!("snapshot")) {
             return self.parse_drop_snapshot_table(start);
         }
-        if self.at_unreserved(kw!("table")) {
+        if self.at_keyword(kw!("table")) {
             return self.parse_drop_table(start);
         }
         self.parse_drop_of_object_kind(start)
@@ -57,7 +57,7 @@ impl Parser<'_> {
 
     fn parse_drop_snapshot_table(&mut self, start: Span) -> Result<Statement> {
         self.bump();
-        self.expect_unreserved(kw!("table"))?;
+        self.expect_keyword(kw!("table"))?;
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
         let span = start.to(name.span);
@@ -74,7 +74,7 @@ impl Parser<'_> {
 
     fn parse_drop_table(&mut self, start: Span) -> Result<Statement> {
         self.bump();
-        let is_table_function = self.eat_unreserved(kw!("function"));
+        let is_table_function = self.eat_keyword(kw!("function"));
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
 
@@ -157,9 +157,9 @@ impl Parser<'_> {
             end = target.span;
         }
 
-        let written_drop_mode = if self.at_unreserved(kw!("restrict")) {
+        let written_drop_mode = if self.at_keyword(kw!("restrict")) {
             Some((DropMode::Restrict, self.bump()))
-        } else if self.at_unreserved(kw!("cascade")) {
+        } else if self.at_keyword(kw!("cascade")) {
             Some((DropMode::Cascade, self.bump()))
         } else {
             None

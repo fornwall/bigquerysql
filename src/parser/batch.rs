@@ -19,13 +19,13 @@ impl Parser<'_> {
 
     pub(super) fn parse_abort_batch_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        let span = start.to(self.expect_unreserved(kw!("batch"))?);
+        let span = start.to(self.expect_keyword(kw!("batch"))?);
         Ok(AbortBatchStatement { span }.into())
     }
 
     pub(super) fn parse_run_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        if self.at_unreserved(kw!("batch")) {
+        if self.at_keyword(kw!("batch")) {
             let span = start.to(self.bump());
             return Ok(RunBatchStatement { span }.into());
         }

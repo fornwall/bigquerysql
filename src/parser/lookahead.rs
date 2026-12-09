@@ -21,7 +21,7 @@ pub(super) enum ParenLookback {
 
 impl Parser<'_> {
     pub(super) fn past_optional_outer(&self, offset: usize) -> usize {
-        if self.peek_reserved(offset + 1, kw!("outer")) {
+        if self.peek_keyword(offset + 1, kw!("outer")) {
             offset + 2
         } else {
             offset + 1
@@ -104,20 +104,20 @@ impl Parser<'_> {
         matches!(
             self.peek_kind(offset),
             Some(TokenKind::RParen | TokenKind::PipeOperator)
-        ) || self.peek_reserved(offset, kw!("as"))
-            || self.peek_reserved(offset, kw!("order"))
-            || self.peek_reserved(offset, kw!("limit"))
-            || self.peek_reserved(offset, kw!("for"))
+        ) || self.peek_keyword(offset, kw!("as"))
+            || self.peek_keyword(offset, kw!("order"))
+            || self.peek_keyword(offset, kw!("limit"))
+            || self.peek_keyword(offset, kw!("for"))
     }
 
     pub(super) fn peek_query_head(&self, offset: usize) -> bool {
-        self.peek_reserved(offset, kw!("select"))
-            || self.peek_reserved(offset, kw!("with"))
-            || self.peek_reserved(offset, kw!("from"))
+        self.peek_keyword(offset, kw!("select"))
+            || self.peek_keyword(offset, kw!("with"))
+            || self.peek_keyword(offset, kw!("from"))
     }
 
     pub(super) fn at_table_clause_open(&self, offset: usize) -> bool {
-        if !self.peek_unreserved(offset, kw!("table")) {
+        if !self.peek_keyword(offset, kw!("table")) {
             return false;
         }
         if !self.peek_identifier(offset + 1) {
@@ -127,8 +127,8 @@ impl Parser<'_> {
             Some(TokenKind::Keyword(k)) if TABLE_CLAUSE_CONTINUES.contains(k) => true,
             Some(TokenKind::Dot | TokenKind::RParen) => true,
             Some(TokenKind::LParen) => {
-                !(self.peek_unreserved(offset + 1, kw!("pivot"))
-                    || self.peek_unreserved(offset + 1, kw!("unpivot")))
+                !(self.peek_keyword(offset + 1, kw!("pivot"))
+                    || self.peek_keyword(offset + 1, kw!("unpivot")))
             }
             _ => false,
         }
@@ -155,7 +155,7 @@ impl Parser<'_> {
 
     pub(super) fn plain_table_behind_parens(&self, lookback: ParenLookback) -> Option<usize> {
         let parens = self.leading_lparens_at(0);
-        if parens == 0 || !self.peek_unreserved(parens, kw!("table")) {
+        if parens == 0 || !self.peek_keyword(parens, kw!("table")) {
             return None;
         }
         let retagged = match lookback {

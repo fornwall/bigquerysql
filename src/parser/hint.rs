@@ -9,7 +9,7 @@ use crate::parser::list::ListCloser;
 impl Parser<'_> {
     pub(super) fn parse_optional_hint_before_by(&mut self) -> Result<Option<Hint>> {
         let hint = self.parse_optional_hint()?;
-        if hint.is_none() && !self.at_reserved(kw!("by")) {
+        if hint.is_none() && !self.at_keyword(kw!("by")) {
             return Err(self.expected_one_of(&[Expectation::Hint, Expectation::Keyword("by")]));
         }
         Ok(hint)

@@ -88,10 +88,10 @@ impl Parser<'_> {
 
     pub(super) fn parse_graph_delete_operator(&mut self) -> Result<GqlDelete> {
         let start = self.span();
-        let is_detach_mode = self.at_word(kw!("detach"));
-        if is_detach_mode || self.at_word(kw!("nodetach")) {
+        let is_detach_mode = self.at_keyword(kw!("detach"));
+        if is_detach_mode || self.at_keyword(kw!("nodetach")) {
             self.bump();
-            if !self.at_word(kw!("delete")) {
+            if !self.at_keyword(kw!("delete")) {
                 return Err(self.expected_kw("delete"));
             }
         }
@@ -114,7 +114,7 @@ impl Parser<'_> {
     /// `element IS label` or `element:label`, which only a label item of `SET` or `REMOVE` starts.
     fn at_graph_label_item(&self) -> bool {
         self.at_identifier()
-            && (self.peek_word(1, kw!("is")) || self.peek_token(1, &TokenKind::Colon))
+            && (self.peek_keyword(1, kw!("is")) || self.peek_token(1, &TokenKind::Colon))
     }
 
     fn parse_graph_label_item(&mut self) -> Result<(Identifier, Identifier)> {

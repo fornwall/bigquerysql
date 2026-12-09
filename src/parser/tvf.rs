@@ -32,7 +32,7 @@ impl Parser<'_> {
     }
 
     fn parse_required_tvf(&mut self, tail_kind: TvfTail) -> Result<Tvf> {
-        let (name, named_by_path) = if let Some(kw) = self.eat_reserved_span(kw!("if")) {
+        let (name, named_by_path) = if let Some(kw) = self.eat_keyword_span(kw!("if")) {
             (self.path_from(kw), false)
         } else {
             let first = self.parse_identifier()?;
@@ -102,7 +102,7 @@ impl Parser<'_> {
 
     fn parse_tvf_argument_value(&mut self) -> Result<TvfArgumentValue> {
         for (kw, name) in [(kw!("select"), "SELECT"), (kw!("with"), "WITH")] {
-            if self.at_reserved(kw) {
+            if self.at_keyword(kw) {
                 return Err(self.error(
                     self.span(),
                     format!(
@@ -116,7 +116,7 @@ impl Parser<'_> {
         if self.at_lparen() {
             self.reject_parenthesized_tvf_argument()?;
         }
-        if self.at_unreserved(kw!("descriptor")) && self.peek_token(1, &TokenKind::LParen) {
+        if self.at_keyword(kw!("descriptor")) && self.peek_token(1, &TokenKind::LParen) {
             return Ok(TvfArgumentValue::Descriptor(self.parse_descriptor()?));
         }
         if self.at_keyword_path(kw!("table")) {
@@ -152,9 +152,7 @@ impl Parser<'_> {
         if self.at_input_table_argument() {
             return Ok(TvfArgumentValue::Expr(self.parse_input_table_argument()));
         }
-        if self.at_named_argument()
-            && self.peek_unreserved(2, kw!("table"))
-            && self.peek_identifier(3)
+        if self.at_named_argument() && self.peek_keyword(2, kw!("table")) && self.peek_identifier(3)
         {
             return Ok(TvfArgumentValue::Expr(self.parse_named_table_argument()?));
         }
@@ -183,7 +181,7 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn at_input_table_argument(&self) -> bool {
-        self.at_unreserved(kw!("input")) && self.peek_unreserved(1, kw!("table"))
+        self.at_keyword(kw!("input")) && self.peek_keyword(1, kw!("table"))
     }
 
     pub(in crate::parser) fn parse_input_table_argument(&mut self) -> Expr {
@@ -200,7 +198,7 @@ impl Parser<'_> {
             Connection,
             Named,
         }
-        let wrapped = if self.peek_unreserved(1, kw!("model")) && self.peek_identifier(2) {
+        let wrapped = if self.peek_keyword(1, kw!("model")) && self.peek_identifier(2) {
             Wrapped::Model
         } else if self.connection_clause_at(1) {
             Wrapped::Connection
@@ -247,7 +245,7 @@ impl Parser<'_> {
             TableClauseSource::Path(name)
         };
         let where_clause =
-            self.parse_at_reserved(kw!("where"), |p| p.parse_where_clause().map(Box::new))?;
+            self.parse_at_keyword(kw!("where"), |p| p.parse_where_clause().map(Box::new))?;
         Ok(TableClause {
             span: start.to(source.span()).to_end_of(&where_clause),
             source,
@@ -256,9 +254,9 @@ impl Parser<'_> {
     }
 
     fn connection_clause_at(&self, offset: usize) -> bool {
-        self.peek_unreserved(offset, kw!("connection"))
+        self.peek_keyword(offset, kw!("connection"))
             && (self.peek_identifier(offset + 1)
-                || self.peek_reserved(offset + 1, kw!("default"))
+                || self.peek_keyword(offset + 1, kw!("default"))
                 || self.peek_token(offset + 1, &TokenKind::LParen))
     }
 

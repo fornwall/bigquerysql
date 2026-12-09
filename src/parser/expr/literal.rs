@@ -40,7 +40,7 @@ impl Parser<'_> {
     pub(in crate::parser) fn parse_possibly_cast_int_literal_or_parameter(
         &mut self,
     ) -> Result<Expr> {
-        let Some(start) = self.eat_reserved_span(kw!("cast")) else {
+        let Some(start) = self.eat_keyword_span(kw!("cast")) else {
             return self.parse_int_literal_or_parameter(IntLiteralContext::Plain);
         };
         self.expect_token(&TokenKind::LParen)?;

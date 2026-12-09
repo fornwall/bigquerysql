@@ -216,7 +216,7 @@ impl Parser<'_> {
                 let deferred = self.nonassoc_left_error(predicate_state.left, predicate.name())?;
                 if predicate == InfixPredicate::In
                     && entry == ExprEntry::SuppressTopLevelIn
-                    && self.at_reserved(kw!("in"))
+                    && self.at_keyword(kw!("in"))
                     && self.peek_token(1, &TokenKind::LParen)
                 {
                     break;
@@ -270,9 +270,9 @@ impl Parser<'_> {
     fn peek_associative_infix(&self) -> Option<(InfixOperator, u8)> {
         let (chain, bp) = if self.at_token(&TokenKind::ConcatOp) {
             (OpenChain::Concat, CONCAT_BINDING_POWER)
-        } else if self.at_reserved(kw!("and")) {
+        } else if self.at_keyword(kw!("and")) {
             (OpenChain::And, AND_BINDING_POWER)
-        } else if self.at_reserved(kw!("or")) {
+        } else if self.at_keyword(kw!("or")) {
             (OpenChain::Or, OR_BINDING_POWER)
         } else {
             return self
@@ -301,7 +301,7 @@ impl Parser<'_> {
 
     fn nonassoc_lookahead_preempts(&self, min_bp: u8) -> bool {
         COMPARISON_BINDING_POWER >= min_bp
-            && (self.at_reserved(kw!("is"))
+            && (self.at_keyword(kw!("is"))
                 || self.at_predicate_start(kw!("between"))
                 || self.at_predicate_start(kw!("in"))
                 || self.at_predicate_start(kw!("like"))
@@ -318,7 +318,7 @@ impl Parser<'_> {
             NonassocLeft::None | NonassocLeft::Reduced => Ok(None),
             NonassocLeft::Open => Err(self.unexpected()),
             NonassocLeft::Closed => {
-                let at = if self.at_reserved(kw!("not")) {
+                let at = if self.at_keyword(kw!("not")) {
                     self.peek_span(1)
                 } else {
                     self.span()

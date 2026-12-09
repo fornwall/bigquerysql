@@ -50,7 +50,7 @@ impl Parser<'_> {
             ));
         }
         let per =
-            self.parse_after_unreserved(kw!("per"), Self::parse_parenthesized_identifier_list)?;
+            self.parse_after_keyword(kw!("per"), Self::parse_parenthesized_identifier_list)?;
         if self.at_token(&TokenKind::LBrace) {
             let subquery = self.parse_braced_graph_subquery()?;
             let partitioning = per.is_some();
@@ -63,8 +63,10 @@ impl Parser<'_> {
             ));
         }
         let tvf = self.parse_graph_call_tvf()?;
-        let yield_items =
-            self.parse_if(self.at_word(kw!("yield")), Self::parse_graph_yield_clause)?;
+        let yield_items = self.parse_if(
+            self.at_keyword(kw!("yield")),
+            Self::parse_graph_yield_clause,
+        )?;
         let end = yield_items.as_ref().map_or(tvf.span, |y| y.span);
         Ok(GqlOperator::NamedCall(Box::new(GqlNamedCall {
             tvf,
@@ -124,7 +126,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_graph_filter_operator(&mut self) -> Result<GqlFilter> {
         let start = self.bump();
-        let where_clause = if self.at_reserved(kw!("where")) {
+        let where_clause = if self.at_keyword(kw!("where")) {
             self.parse_where_clause()?
         } else {
             let expr = self.parse_expr(0)?;
@@ -167,7 +169,7 @@ impl Parser<'_> {
     pub(super) fn parse_graph_for_operator(&mut self) -> Result<GqlFor> {
         let start = self.bump();
         let name = self.parse_identifier()?;
-        self.expect_reserved(kw!("in"))?;
+        self.expect_keyword(kw!("in"))?;
         let expr = self.parse_expr(0)?;
         let with_offset = self.parse_with_offset_of(WithOffsetSite::GraphFor)?;
         let span = start.to(expr.span()).to_end_of(&with_offset);
@@ -180,9 +182,9 @@ impl Parser<'_> {
     }
 
     fn parse_graph_all_or_distinct(&mut self) -> (bool, Option<Span>) {
-        if self.at_reserved(kw!("all")) {
+        if self.at_keyword(kw!("all")) {
             (false, Some(self.bump()))
-        } else if self.at_reserved(kw!("distinct")) {
+        } else if self.at_keyword(kw!("distinct")) {
             (true, Some(self.bump()))
         } else {
             (false, None)
@@ -198,7 +200,7 @@ impl Parser<'_> {
     ) -> Result<Span> {
         let select_list = self.comma_separated(Self::parse_graph_return_item)?;
         let list_span = list_span(&select_list, SelectColumn::span);
-        let group_by = self.parse_at_reserved(kw!("group"), |p| {
+        let group_by = self.parse_at_keyword(kw!("group"), |p| {
             p.parse_group_by_clause(GroupByAllSupport::Allowed)
         })?;
         let end = group_by.as_ref().map_or(list_span, |g| g.span);
@@ -238,7 +240,7 @@ impl Parser<'_> {
 
     fn parse_graph_order_and_page(&mut self) -> Result<Option<GqlOrderByAndPage>> {
         let empty_here = self.empty_span_after_prev();
-        let order_by = self.parse_if(self.at_word(kw!("order")), |p| {
+        let order_by = self.parse_if(self.at_keyword(kw!("order")), |p| {
             p.parse_order_by_clause_of(false, OrderingItemKind::Graph)
         })?;
         let page = self.parse_graph_page()?;
@@ -257,10 +259,13 @@ impl Parser<'_> {
     #[inline(never)]
     pub(super) fn parse_graph_page(&mut self) -> Result<Option<GqlPage>> {
         let offset = self.parse_if(
-            self.at_word(kw!("offset")) || self.at_word(kw!("skip")),
+            self.at_keyword(kw!("offset")) || self.at_keyword(kw!("skip")),
             Self::parse_graph_offset_clause,
         )?;
-        let limit = self.parse_if(self.at_word(kw!("limit")), Self::parse_graph_limit_clause)?;
+        let limit = self.parse_if(
+            self.at_keyword(kw!("limit")),
+            Self::parse_graph_limit_clause,
+        )?;
         let span = match (&offset, &limit) {
             (Some(o), Some(l)) => o.span.to(l.span),
             (Some(o), None) => o.span,

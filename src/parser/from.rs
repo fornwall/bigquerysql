@@ -18,7 +18,7 @@ enum TableNameBase {
 
 impl Parser<'_> {
     pub(super) fn parse_from_clause(&mut self) -> Result<FromClause> {
-        let start = self.expect_reserved(kw!("from"))?;
+        let start = self.expect_keyword(kw!("from"))?;
         let table = self.parse_from_contents()?;
         let span = start.to(table.span());
         Ok(FromClause { table, span })
@@ -79,7 +79,7 @@ impl Parser<'_> {
                 self.parse_match_recognize_clause()?,
             ))));
         }
-        if self.at_reserved(kw!("tablesample")) {
+        if self.at_keyword(kw!("tablesample")) {
             return Ok(Some(PostfixTableOperator::Sample(Box::new(
                 self.parse_sample_clause()?,
             ))));
@@ -95,20 +95,20 @@ impl Parser<'_> {
                 Ok(TableExpr::Subquery(Box::new(self.parse_table_subquery()?)))
             };
         }
-        if self.at_reserved(kw!("unnest")) {
+        if self.at_keyword(kw!("unnest")) {
             return self.parse_unnest_table_path_expression();
         }
-        if self.at_reserved(kw!("lateral")) {
+        if self.at_keyword(kw!("lateral")) {
             return self.parse_lateral_operand();
         }
-        if self.at_reserved(kw!("graph_table")) {
+        if self.at_keyword(kw!("graph_table")) {
             return self.parse_graph_table_query();
         }
-        if self.at_reserved(kw!("group")) {
+        if self.at_keyword(kw!("group")) {
             return self.parse_group_rows_operand();
         }
 
-        if self.at_reserved(kw!("if")) {
+        if self.at_keyword(kw!("if")) {
             return self.parse_if_tvf_operand();
         }
 
@@ -208,15 +208,15 @@ impl Parser<'_> {
         if self.peek_identifier(offset) {
             return true;
         }
-        if self.peek_reserved(offset, kw!("as")) {
+        if self.peek_keyword(offset, kw!("as")) {
             if !self.peek_identifier(offset + 1) {
                 return false;
             }
             return !self.query_continues_past_alias_at(offset + 2);
         }
         self.join_starts_at(offset)
-            || self.peek_reserved(offset, kw!("tablesample"))
-            || self.peek_reserved(offset, kw!("match_recognize"))
+            || self.peek_keyword(offset, kw!("tablesample"))
+            || self.peek_keyword(offset, kw!("match_recognize"))
     }
 
     fn query_continues_past_alias_at(&self, offset: usize) -> bool {
@@ -303,8 +303,8 @@ impl Parser<'_> {
 
     #[inline(never)]
     fn parse_group_rows_operand(&mut self) -> Result<TableExpr> {
-        let start = self.expect_reserved(kw!("group"))?;
-        let end = self.expect_reserved(kw!("rows"))?;
+        let start = self.expect_keyword(kw!("group"))?;
+        let end = self.expect_keyword(kw!("rows"))?;
         let tail = self.parse_operand_alias_and_pivot(WithOffsetSupport::Forbidden)?;
         Ok(TableExpr::GroupRows(Box::new(GroupRows {
             alias: tail.alias,

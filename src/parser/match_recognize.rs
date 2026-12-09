@@ -23,28 +23,28 @@ impl PatternPart {
 
 impl Parser<'_> {
     pub(super) fn at_match_recognize(&self) -> bool {
-        self.at_reserved(kw!("match_recognize"))
+        self.at_keyword(kw!("match_recognize"))
     }
 
     pub(super) fn parse_match_recognize_clause(&mut self) -> Result<MatchRecognizeClause> {
-        let start = self.expect_reserved(kw!("match_recognize"))?;
+        let start = self.expect_keyword(kw!("match_recognize"))?;
         self.expect_token(&TokenKind::LParen)?;
 
         let partition_by = self.parse_optional_partition_by()?;
         let order_by = self.parse_order_by_clause()?;
 
-        self.expect_unreserved(kw!("measures"))?;
+        self.expect_keyword(kw!("measures"))?;
         let measures = self.comma_separated(Self::parse_measure)?;
         let measures_span = list_span(&measures, SelectColumn::span);
 
         let after_match_skip = self.parse_optional_after_match_skip()?;
 
-        self.expect_unreserved(kw!("pattern"))?;
+        self.expect_keyword(kw!("pattern"))?;
         self.expect_token(&TokenKind::LParen)?;
         let pattern = self.recurse(Self::parse_row_pattern_expr)?.pattern;
         self.expect_row_pattern_close()?;
 
-        self.expect_reserved(kw!("define"))?;
+        self.expect_keyword(kw!("define"))?;
         let definitions = self.comma_separated(Self::parse_pattern_variable_definition)?;
         let definitions_span = list_span(&definitions, SelectColumn::span);
 
@@ -69,35 +69,35 @@ impl Parser<'_> {
 
     fn parse_measure(&mut self) -> Result<SelectColumn> {
         let expr = self.parse_expr(0)?;
-        let as_span = self.expect_reserved(kw!("as"))?;
+        let as_span = self.expect_keyword(kw!("as"))?;
         let name = self.parse_identifier()?;
         Ok(aliased_select_column(expr, as_span, name))
     }
 
     fn parse_pattern_variable_definition(&mut self) -> Result<SelectColumn> {
         let name = self.parse_identifier()?;
-        let as_span = self.expect_reserved(kw!("as"))?;
+        let as_span = self.expect_keyword(kw!("as"))?;
         let expr = self.parse_expr(0)?;
         Ok(aliased_select_column(expr, as_span, name))
     }
 
     fn parse_optional_after_match_skip(&mut self) -> Result<Option<AfterMatchSkipClause>> {
-        if !self.eat_unreserved(kw!("after")) {
+        if !self.eat_keyword(kw!("after")) {
             return Ok(None);
         }
-        self.expect_unreserved(kw!("match"))?;
-        self.expect_unreserved(kw!("skip"))?;
-        let (target, start, which_row) = if self.at_unreserved(kw!("past")) {
+        self.expect_keyword(kw!("match"))?;
+        self.expect_keyword(kw!("skip"))?;
+        let (target, start, which_row) = if self.at_keyword(kw!("past")) {
             (AfterMatchSkipTarget::PastLastRow, self.bump(), kw!("last"))
-        } else if self.at_reserved(kw!("to")) {
+        } else if self.at_keyword(kw!("to")) {
             (AfterMatchSkipTarget::ToNextRow, self.bump(), kw!("next"))
         } else {
             return Err(
                 self.expected_one_of(&[Expectation::Keyword("past"), Expectation::Keyword("to")])
             );
         };
-        self.expect_unreserved(which_row)?;
-        let end = self.expect_unreserved(kw!("row"))?;
+        self.expect_keyword(which_row)?;
+        let end = self.expect_keyword(kw!("row"))?;
         Ok(Some(AfterMatchSkipClause {
             target,
             span: start.to(end),

@@ -9,7 +9,7 @@ impl Parser<'_> {
         let start = self.bump();
         let kind = self.parse_identifier()?;
         let from = self.parse_path_expression()?;
-        if !self.eat_reserved(kw!("to")) {
+        if !self.eat_keyword(kw!("to")) {
             return Err(self.expected_dot_or(Expectation::Keyword("to")));
         }
         let to = self.parse_path_expression()?;

@@ -19,7 +19,7 @@ impl Parser<'_> {
             kw!("index"),
         ]
         .iter()
-        .any(|&word| self.at_unreserved(word))
+        .any(|&word| self.at_keyword(word))
     }
 
     pub(super) fn parse_create_index_tail(
@@ -27,23 +27,23 @@ impl Parser<'_> {
         start: Span,
         is_or_replace: bool,
     ) -> Result<Statement> {
-        let is_unique = self.eat_unreserved(kw!("unique"));
-        let null_filtered = self.eat_unreserved_span(kw!("null_filtered"));
+        let is_unique = self.eat_keyword(kw!("unique"));
+        let null_filtered = self.eat_keyword_span(kw!("null_filtered"));
 
-        let index_type = if self.eat_unreserved(kw!("search")) {
+        let index_type = if self.eat_keyword(kw!("search")) {
             IndexType::Search
-        } else if self.eat_unreserved(kw!("vector")) {
+        } else if self.eat_keyword(kw!("vector")) {
             IndexType::Vector
-        } else if self.eat_unreserved(kw!("ai")) {
+        } else if self.eat_keyword(kw!("ai")) {
             IndexType::Ai
         } else {
             IndexType::Default
         };
-        self.expect_unreserved(kw!("index"))?;
+        self.expect_keyword(kw!("index"))?;
 
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_path_expression()?;
-        if !self.eat_reserved(kw!("on")) {
+        if !self.eat_keyword(kw!("on")) {
             return Err(self.expected_dot_or(Expectation::Keyword("on")));
         }
         let target = self.parse_path_expression()?;
@@ -58,8 +58,8 @@ impl Parser<'_> {
 
         if self.at_comma() && partition_by.is_none() && with_connection.is_none() {
             let comma = self.bump();
-            self.expect_unreserved(kw!("interleave"))?;
-            self.expect_reserved(kw!("in"))?;
+            self.expect_keyword(kw!("interleave"))?;
+            self.expect_keyword(kw!("in"))?;
             self.parse_path_expression()?;
             return Err(self.error(comma, "Expected end of input but got \",\""));
         }
@@ -92,11 +92,11 @@ impl Parser<'_> {
     }
 
     fn parse_index_unnest_expression_list(&mut self) -> Result<Option<IndexUnnestExpressionList>> {
-        if !self.at_reserved(kw!("unnest")) {
+        if !self.at_keyword(kw!("unnest")) {
             return Ok(None);
         }
         let mut items = Vec::new();
-        while self.at_reserved(kw!("unnest")) {
+        while self.at_keyword(kw!("unnest")) {
             let unnest = self.parse_unnest_expression()?;
             let alias = self.parse_optional_alias()?;
             let with_offset = self.parse_with_offset_of(WithOffsetSite::IndexUnnest)?;
@@ -114,9 +114,9 @@ impl Parser<'_> {
     fn parse_index_order_by_and_options(&mut self) -> Result<IndexItemList> {
         let lparen = self.expect_token(&TokenKind::LParen)?;
 
-        if self.eat_reserved(kw!("all")) {
-            self.expect_unreserved(kw!("columns"))?;
-            let column_options = if self.at_reserved(kw!("with")) {
+        if self.eat_keyword(kw!("all")) {
+            self.expect_keyword(kw!("columns"))?;
+            let column_options = if self.at_keyword(kw!("with")) {
                 Some(Box::new(self.parse_with_column_options()?))
             } else if !self.at_rparen() {
                 return Err(
@@ -132,7 +132,7 @@ impl Parser<'_> {
             });
         }
 
-        if self.at_unreserved(kw!("auto")) && self.peek_unreserved(1, kw!("columns")) {
+        if self.at_keyword(kw!("auto")) && self.peek_keyword(1, kw!("columns")) {
             self.bump();
             self.bump();
             let rparen = self.expect_token(&TokenKind::RParen)?;
@@ -151,8 +151,8 @@ impl Parser<'_> {
 
     fn parse_with_column_options(&mut self) -> Result<IndexItemList> {
         self.bump();
-        self.expect_unreserved(kw!("column"))?;
-        self.expect_unreserved(kw!("options"))?;
+        self.expect_keyword(kw!("column"))?;
+        self.expect_keyword(kw!("options"))?;
         let lparen = self.expect_token(&TokenKind::LParen)?;
         let (items, _) = self.parse_index_item_list_body()?;
         let span = lparen.to(list_span(&items, |i| i.span));
@@ -169,7 +169,7 @@ impl Parser<'_> {
     }
 
     fn parse_index_storing_list(&mut self) -> Result<Option<IndexStoringExpressionList>> {
-        if !self.eat_unreserved(kw!("storing")) {
+        if !self.eat_keyword(kw!("storing")) {
             return Ok(None);
         }
         let (exprs, span) = self.comma_list_in_parens(|p| p.parse_expr(0))?;

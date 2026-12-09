@@ -130,7 +130,7 @@ impl Parser<'_> {
     fn parse_procedure_body(
         &mut self,
     ) -> Result<(Option<Script>, Option<Identifier>, Option<Expr>)> {
-        if let Some(begin) = self.eat_unreserved_span(kw!("begin")) {
+        if let Some(begin) = self.eat_keyword_span(kw!("begin")) {
             let block = self.parse_begin_end_block(begin, None, HeadLookback::Absent)?;
             let span = block.span;
             let statements = StatementList {
@@ -139,10 +139,10 @@ impl Parser<'_> {
             };
             return Ok((Some(Script { statements, span }), None, None));
         }
-        if let Some(language) = self.eat_unreserved_span(kw!("language")) {
+        if let Some(language) = self.eat_keyword_span(kw!("language")) {
             let mut name = self.parse_identifier()?;
             name.span = language.to(name.span);
-            let code = self.parse_after_reserved(kw!("as"), Self::expect_string_literal)?;
+            let code = self.parse_after_keyword(kw!("as"), Self::expect_string_literal)?;
             return Ok((None, Some(name), code));
         }
         Err(self.unexpected())
@@ -169,11 +169,11 @@ impl Parser<'_> {
 
     fn parse_procedure_parameter(&mut self) -> Result<FunctionParameter> {
         let start = self.span();
-        let mode = if self.eat_reserved(kw!("in")) {
+        let mode = if self.eat_keyword(kw!("in")) {
             ProcedureParameterMode::In
-        } else if self.eat_unreserved(kw!("out")) {
+        } else if self.eat_keyword(kw!("out")) {
             ProcedureParameterMode::Out
-        } else if self.eat_unreserved(kw!("inout")) {
+        } else if self.eat_keyword(kw!("inout")) {
             ProcedureParameterMode::InOut
         } else {
             ProcedureParameterMode::NotSet
@@ -200,10 +200,10 @@ impl Parser<'_> {
     }
 
     fn parse_returns_type(&mut self) -> Result<(Option<Type>, Option<Span>)> {
-        if !self.eat_unreserved(kw!("returns")) {
+        if !self.eat_keyword(kw!("returns")) {
             return Ok((None, None));
         }
-        if self.at_reserved(kw!("any")) {
+        if self.at_keyword(kw!("any")) {
             let templated = self.parse_templated_parameter_type()?;
             return Ok((None, Some(templated.span)));
         }
@@ -211,7 +211,7 @@ impl Parser<'_> {
     }
 
     fn parse_determinism_level(&mut self) -> DeterminismLevel {
-        if self.at_reserved(kw!("not")) && self.peek_unreserved(1, kw!("deterministic")) {
+        if self.at_keyword(kw!("not")) && self.peek_keyword(1, kw!("deterministic")) {
             self.bump();
             self.bump();
             return DeterminismLevel::NotDeterministic;
@@ -223,7 +223,7 @@ impl Parser<'_> {
             (kw!("volatile"), DeterminismLevel::Volatile),
         ];
         for (word, level) in levels {
-            if self.eat_unreserved(word) {
+            if self.eat_keyword(word) {
                 return level;
             }
         }
@@ -233,7 +233,7 @@ impl Parser<'_> {
     fn parse_language_or_remote_with_connection(
         &mut self,
     ) -> Result<(Option<Identifier>, bool, Option<WithConnectionClause>)> {
-        if self.at_unreserved(kw!("language")) {
+        if self.at_keyword(kw!("language")) {
             let language = self.parse_language()?;
             let (is_remote, connection) = self.parse_remote_with_connection()?;
             return Ok((Some(language), is_remote, connection));
@@ -242,14 +242,14 @@ impl Parser<'_> {
         if !is_remote && connection.is_none() {
             return Ok((None, false, None));
         }
-        let language = self.parse_at_unreserved(kw!("language"), Self::parse_language)?;
+        let language = self.parse_at_keyword(kw!("language"), Self::parse_language)?;
         Ok((language, is_remote, connection))
     }
 
     pub(super) fn parse_remote_with_connection(
         &mut self,
     ) -> Result<(bool, Option<WithConnectionClause>)> {
-        let remote = self.eat_unreserved_span(kw!("remote"));
+        let remote = self.eat_keyword_span(kw!("remote"));
         let connection = self.parse_optional_with_connection_clause()?;
         Ok((remote.is_some(), connection))
     }
@@ -257,7 +257,7 @@ impl Parser<'_> {
     fn parse_unordered_options_body(
         &mut self,
     ) -> Result<(Option<OptionsList>, Option<FunctionBody>)> {
-        if self.at_unreserved(kw!("options")) {
+        if self.at_keyword(kw!("options")) {
             let options = self.parse_optional_options_list()?;
             return Ok((options, self.parse_optional_sql_function_body()?));
         }
@@ -269,7 +269,7 @@ impl Parser<'_> {
     }
 
     fn parse_optional_sql_function_body(&mut self) -> Result<Option<FunctionBody>> {
-        if !self.eat_reserved(kw!("as")) {
+        if !self.eat_keyword(kw!("as")) {
             return Ok(None);
         }
         if self.at_string_literal() {
@@ -280,7 +280,7 @@ impl Parser<'_> {
                 .expected_one_of(&[Expectation::Token("("), Expectation::Text("string literal")]));
         }
         let lparen = self.bump();
-        if self.at_reserved(kw!("select")) {
+        if self.at_keyword(kw!("select")) {
             return Err(self.error_unprefixed(
                 self.span(),
                 "The body of each CREATE FUNCTION statement is an expression, not a query; \
@@ -324,12 +324,12 @@ impl Parser<'_> {
 
         let default_start = self.span();
         let default_value =
-            self.parse_at_reserved(kw!("default"), Self::parse_default_expression)?;
+            self.parse_at_keyword(kw!("default"), Self::parse_default_expression)?;
 
-        let is_not_aggregate = self.at_reserved(kw!("not"));
+        let is_not_aggregate = self.at_keyword(kw!("not"));
         if is_not_aggregate {
             self.bump();
-            self.expect_unreserved(kw!("aggregate"))?;
+            self.expect_keyword(kw!("aggregate"))?;
         }
 
         if let Some(default) = &default_value
@@ -365,11 +365,11 @@ impl Parser<'_> {
     }
 
     fn at_type_or_tvf_schema_start(&self, offset: usize) -> bool {
-        self.at_type_start(offset) || self.peek_reserved(offset, kw!("any"))
+        self.at_type_start(offset) || self.peek_keyword(offset, kw!("any"))
     }
 
     fn parse_type_or_tvf_schema(&mut self) -> Result<FunctionParameterType> {
-        if self.at_reserved(kw!("any")) {
+        if self.at_keyword(kw!("any")) {
             return Ok(FunctionParameterType::Templated(
                 self.parse_templated_parameter_type()?,
             ));
@@ -388,7 +388,7 @@ impl Parser<'_> {
             (kw!("struct"), TemplatedTypeKind::AnyStruct),
             (kw!("array"), TemplatedTypeKind::AnyArray),
         ] {
-            if self.at_reserved(word) {
+            if self.at_keyword(word) {
                 let end = self.bump();
                 return Ok(TemplatedParameterType {
                     kind,
@@ -413,7 +413,7 @@ impl Parser<'_> {
     }
 
     fn parse_returns_tvf_schema(&mut self) -> Result<Option<TvfSchema>> {
-        let Some(returns) = self.eat_unreserved_span(kw!("returns")) else {
+        let Some(returns) = self.eat_keyword_span(kw!("returns")) else {
             return Ok(None);
         };
         if self.at_tvf_schema() {
@@ -424,7 +424,7 @@ impl Parser<'_> {
     }
 
     fn at_tvf_schema(&self) -> bool {
-        self.at_unreserved(kw!("table")) && self.peek_token(1, &TokenKind::Lt)
+        self.at_keyword(kw!("table")) && self.peek_token(1, &TokenKind::Lt)
     }
 
     fn parse_tvf_schema(&mut self) -> Result<TvfSchema> {
@@ -452,18 +452,18 @@ impl Parser<'_> {
         let mut declared = TvfDeclarationOptions::default();
         let mut duplicate = None;
         loop {
-            let (clause, at) = if self.at_unreserved(kw!("language")) {
+            let (clause, at) = if self.at_keyword(kw!("language")) {
                 let language = self.parse_language()?;
                 let at = language.span;
                 ("LANGUAGE", declared.language.replace(language).map(|_| at))
-            } else if self.at_reserved(kw!("with")) && self.peek_unreserved(1, kw!("connection")) {
+            } else if self.at_keyword(kw!("with")) && self.peek_keyword(1, kw!("connection")) {
                 let clause = self.parse_with_connection_clause()?;
                 let at = clause.span;
                 (
                     "WITH CONNECTION",
                     declared.with_connection.replace(clause).map(|_| at),
                 )
-            } else if self.eat_unreserved(kw!("options")) {
+            } else if self.eat_keyword(kw!("options")) {
                 let options = self.parse_options_list()?;
                 let at = options.span;
                 ("OPTIONS", declared.options.replace(options).map(|_| at))
@@ -486,7 +486,7 @@ impl Parser<'_> {
     }
 
     fn parse_optional_function_body(&mut self) -> Result<Option<FunctionBody>> {
-        if !self.eat_reserved(kw!("as")) {
+        if !self.eat_keyword(kw!("as")) {
             return Ok(None);
         }
         if self.at_string_literal() {

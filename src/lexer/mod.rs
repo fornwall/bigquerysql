@@ -41,16 +41,7 @@ const LABELLABLE_HEADS: &[KeywordId] = &[
 ];
 
 fn opens_a_labellable_statement(kind: Option<&TokenKind>) -> bool {
-    let word = match kind {
-        Some(TokenKind::Keyword(k)) => k,
-        Some(TokenKind::Identifier {
-            keyword: Some(k),
-            quoted: false,
-            ..
-        }) => k,
-        _ => return false,
-    };
-    LABELLABLE_HEADS.contains(word)
+    kind.is_some_and(|kind| LABELLABLE_HEADS.iter().any(|&head| kind.is_keyword(head)))
 }
 
 fn closes_a_script_statement(kind: &TokenKind) -> bool {

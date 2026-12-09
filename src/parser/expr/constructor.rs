@@ -103,7 +103,7 @@ impl Parser<'_> {
         let ty = if self.peek_token(1, &TokenKind::Lt) {
             Some(Box::new(self.parse_struct_type()?))
         } else {
-            self.expect_reserved(kw!("struct"))?;
+            self.expect_keyword(kw!("struct"))?;
             None
         };
         if self.at_token(&TokenKind::LBrace) {

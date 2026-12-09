@@ -7,13 +7,13 @@ use crate::parser::expected::Expectation;
 impl Parser<'_> {
     pub(super) fn parse_export_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        if self.at_unreserved(kw!("data")) {
+        if self.at_keyword(kw!("data")) {
             return self.parse_export_data_statement(start);
         }
-        if self.at_unreserved(kw!("model")) {
+        if self.at_keyword(kw!("model")) {
             return self.parse_export_model_statement(start);
         }
-        if self.at_unreserved(kw!("table")) {
+        if self.at_keyword(kw!("table")) {
             return self.parse_export_metadata_statement(start);
         }
         Err(self.expected_one_of(&[
@@ -43,7 +43,7 @@ impl Parser<'_> {
     fn parse_export_data_statement(&mut self, start: Span) -> Result<Statement> {
         let mut export = self.parse_export_data_no_query(start)?;
 
-        self.expect_reserved(kw!("as"))?;
+        self.expect_keyword(kw!("as"))?;
         let query = self.parse_query_after_as()?;
 
         export.query = Some(query);
@@ -70,10 +70,10 @@ impl Parser<'_> {
     fn parse_export_metadata_statement(&mut self, start: Span) -> Result<Statement> {
         let table_kw = self.bump();
 
-        let has_function = self.eat_unreserved(kw!("function"));
-        self.expect_unreserved(kw!("metadata"))?;
+        let has_function = self.eat_keyword(kw!("function"));
+        self.expect_keyword(kw!("metadata"))?;
 
-        self.expect_reserved(kw!("from"))?;
+        self.expect_keyword(kw!("from"))?;
 
         let name = self.parse_maybe_dashed_path_expression()?;
         let with_connection = self.parse_optional_with_connection_clause()?;

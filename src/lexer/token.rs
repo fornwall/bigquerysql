@@ -12,10 +12,15 @@ macro_rules! punctuation_tokens {
     ($($variant:ident => $symbol:literal,)+) => {
         #[derive(Debug, Clone, PartialEq)]
         pub(crate) enum TokenKind {
+            /// A keyword BigQuery reserves.
             Keyword(KeywordId),
             Identifier {
+                /// The unescaped name of a quoted identifier; `None` when the source
+                /// text is the name.
                 text: Option<String>,
                 quoted: bool,
+                /// The non-reserved keyword an unquoted identifier spells, unless it
+                /// follows a path's `.`.
                 keyword: Option<KeywordId>,
             },
             IntLiteral,
@@ -29,11 +34,18 @@ macro_rules! punctuation_tokens {
             BytesLiteral {
                 value: Vec<u8>,
             },
+            /// `$name`, `$$name` or `$123`.
             MacroToken,
+            /// `EXCEPT` followed by `ALL`, `DISTINCT` or a hint: a set operation.
             ExceptInSetOp,
+            /// `EXCEPT` followed by anything but `(`, `ALL`, `DISTINCT` or a hint.
             ExceptInUnexpectedContext,
+            /// A word followed by `:` and a loop or block keyword at the start of a script
+            /// statement; holds the name as [`TokenKind::Identifier`]'s `text` does.
             ScriptLabel(Option<String>),
+            /// A reserved keyword where a script label would be.
             ScriptLabelIsReservedKeyword,
+            /// A word directly after a number with no space between, as in `1d`.
             AttachedAlias,
             Eof,
             $($variant,)+
@@ -102,6 +114,18 @@ punctuation_tokens! {
 }
 
 impl TokenKind {
+    /// Whether this token is the keyword `kw` written as a bare word. A keyword BigQuery
+    /// reserves lexes as [`TokenKind::Keyword`], any other as an unquoted identifier.
+    pub(crate) fn is_keyword(&self, kw: KeywordId) -> bool {
+        match self {
+            TokenKind::Keyword(k)
+            | TokenKind::Identifier {
+                keyword: Some(k), ..
+            } => *k == kw,
+            _ => false,
+        }
+    }
+
     pub(crate) fn describe_bytes(&self, source: &str) -> Cow<'static, [u8]> {
         match self {
             TokenKind::BytesLiteral { .. } => self.literal_description(source).into(),

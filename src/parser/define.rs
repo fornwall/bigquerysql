@@ -8,7 +8,7 @@ impl Parser<'_> {
     pub(super) fn parse_define_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
         self.reject_define_macro(start)?;
-        if !self.eat_unreserved(kw!("table")) {
+        if !self.eat_keyword(kw!("table")) {
             return Err(self
                 .expected_one_of(&[Expectation::Keyword("macro"), Expectation::Keyword("table")]));
         }
@@ -27,9 +27,8 @@ impl Parser<'_> {
     }
 
     fn reject_define_macro(&mut self, start: Span) -> Result<()> {
-        let has_visibility =
-            self.eat_unreserved(kw!("public")) || self.eat_unreserved(kw!("private"));
-        if !self.at_unreserved(kw!("macro")) {
+        let has_visibility = self.eat_keyword(kw!("public")) || self.eat_keyword(kw!("private"));
+        if !self.at_keyword(kw!("macro")) {
             if has_visibility {
                 return Err(self.expected_kw("macro"));
             }

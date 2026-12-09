@@ -30,9 +30,9 @@ impl Parser<'_> {
         self.expect_token(&TokenKind::LParen)?;
         let graph = self.parse_path_expression()?;
         self.require_graph_operation_block()?;
-        let body = if self.at_word(kw!("match")) {
+        let body = if self.at_keyword(kw!("match")) {
             let match_op = self.parse_graph_match_operator()?;
-            if self.at_word(kw!("columns")) {
+            if self.at_keyword(kw!("columns")) {
                 let shape = self.parse_graph_shape_clause()?;
                 GraphTableBody::Match {
                     match_op: Box::new(match_op),

@@ -30,7 +30,7 @@ impl Parser<'_> {
     }
 
     fn parse_optional_alias_impl(&mut self, requires_as: bool) -> Result<Option<Alias>> {
-        let as_span = self.eat_reserved_span(kw!("as"));
+        let as_span = self.eat_keyword_span(kw!("as"));
         if requires_as && as_span.is_none() {
             return Ok(None);
         }

@@ -6,11 +6,11 @@ use crate::lexer::keyword::kw;
 
 impl Parser<'_> {
     pub(super) fn parse_optional_partition_by(&mut self) -> Result<Option<PartitionBy>> {
-        self.parse_after_reserved(kw!("partition"), |p| p.parse_partition_by_after(true))
+        self.parse_after_keyword(kw!("partition"), |p| p.parse_partition_by_after(true))
     }
 
     pub(super) fn parse_optional_partition_by_no_hint(&mut self) -> Result<Option<PartitionBy>> {
-        self.parse_after_reserved(kw!("partition"), |p| p.parse_partition_by_after(false))
+        self.parse_after_keyword(kw!("partition"), |p| p.parse_partition_by_after(false))
     }
 
     fn parse_partition_by_after(&mut self, hinted: bool) -> Result<PartitionBy> {
@@ -25,13 +25,13 @@ impl Parser<'_> {
     }
 
     fn parse_cluster_by(&mut self) -> Result<ClusterBy> {
-        let start = self.expect_unreserved(kw!("cluster"))?;
+        let start = self.expect_keyword(kw!("cluster"))?;
         let (exprs, span) = self.parse_by_expression_list(start)?;
         Ok(ClusterBy { exprs, span })
     }
 
     pub(super) fn parse_optional_cluster_by(&mut self) -> Result<Option<ClusterBy>> {
-        self.parse_at_unreserved(kw!("cluster"), Self::parse_cluster_by)
+        self.parse_at_keyword(kw!("cluster"), Self::parse_cluster_by)
     }
 
     pub(super) fn parse_optional_partition_and_cluster_by(
@@ -43,7 +43,7 @@ impl Parser<'_> {
     }
 
     fn parse_by_expression_list(&mut self, start: Span) -> Result<(Vec<Expr>, Span)> {
-        self.expect_reserved(kw!("by"))?;
+        self.expect_keyword(kw!("by"))?;
         let exprs = self.comma_separated(|p| p.parse_expr(0))?;
         let span = start.to(list_span(&exprs, Expr::span));
         Ok((exprs, span))

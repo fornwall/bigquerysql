@@ -36,20 +36,20 @@ impl Parser<'_> {
     }
 
     fn parse_raw_type(&mut self) -> Result<TypeKind> {
-        if self.at_reserved(kw!("array")) {
+        if self.at_keyword(kw!("array")) {
             return self.parse_array_type_kind();
         }
-        if self.at_reserved(kw!("range")) {
+        if self.at_keyword(kw!("range")) {
             return self.parse_range_type_kind();
         }
-        if self.at_reserved(kw!("struct")) {
+        if self.at_keyword(kw!("struct")) {
             return self.parse_struct_type_kind();
         }
         if self.peek_token(1, &TokenKind::Lt) {
-            if self.at_unreserved(kw!("map")) {
+            if self.at_keyword(kw!("map")) {
                 return self.parse_map_type_kind();
             }
-            if self.at_unreserved(kw!("function")) {
+            if self.at_keyword(kw!("function")) {
                 return self.parse_function_type();
             }
         }
@@ -57,7 +57,7 @@ impl Parser<'_> {
     }
 
     fn parse_type_name_kind(&mut self) -> Result<TypeKind> {
-        if let Some(span) = self.eat_reserved_span(kw!("interval")) {
+        if let Some(span) = self.eat_keyword_span(kw!("interval")) {
             return Ok(TypeKind::Simple(self.path_from(span)));
         }
         Ok(TypeKind::Simple(self.parse_path_expression()?))
@@ -212,7 +212,7 @@ impl Parser<'_> {
     }
 
     fn parse_type_parameter(&mut self) -> Result<TypeParameter> {
-        if self.at_unreserved(kw!("max")) {
+        if self.at_keyword(kw!("max")) {
             return Ok(TypeParameter::Max(self.bump()));
         }
         match self.kind() {
@@ -228,7 +228,7 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn parse_default_collate_clause(&mut self) -> Result<Option<Collate>> {
-        if !self.eat_reserved(kw!("default")) {
+        if !self.eat_keyword(kw!("default")) {
             return Ok(None);
         }
         match self.parse_collate_clause()? {
@@ -238,7 +238,7 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn parse_collate_clause(&mut self) -> Result<Option<Collate>> {
-        let Some(start) = self.eat_reserved_span(kw!("collate")) else {
+        let Some(start) = self.eat_keyword_span(kw!("collate")) else {
             return Ok(None);
         };
         let value = self.parse_string_literal_or_parameter()?;

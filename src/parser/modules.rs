@@ -9,9 +9,9 @@ impl Parser<'_> {
     pub(super) fn parse_import_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
 
-        let kind = if self.eat_unreserved(kw!("module")) {
+        let kind = if self.eat_keyword(kw!("module")) {
             ImportKind::Module
-        } else if self.eat_reserved(kw!("proto")) {
+        } else if self.eat_keyword(kw!("proto")) {
             ImportKind::Proto
         } else {
             return Err(self.expected_one_of(&[
@@ -22,10 +22,10 @@ impl Parser<'_> {
 
         let name = self.parse_path_expression_or_string()?;
 
-        let alias = if let Some(kw) = self.eat_reserved_span(kw!("as")) {
+        let alias = if let Some(kw) = self.eat_keyword_span(kw!("as")) {
             let name = self.parse_identifier()?;
             Some(AsOrIntoAlias::As(alias_after_as(kw, name)))
-        } else if let Some(kw) = self.eat_reserved_span(kw!("into")) {
+        } else if let Some(kw) = self.eat_keyword_span(kw!("into")) {
             let name = self.parse_identifier()?;
             Some(AsOrIntoAlias::Into(IntoAlias {
                 span: kw.to(name.span),

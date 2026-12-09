@@ -151,7 +151,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_new_constructor(&mut self, start: Span) -> Result<Expr> {
         self.bump();
-        if self.at_unreserved(kw!("map")) && self.peek_token(1, &TokenKind::Lt) {
+        if self.at_keyword(kw!("map")) && self.peek_token(1, &TokenKind::Lt) {
             let ty = Box::new(self.parse_map_type()?);
             let ctor = self.parse_braced_constructor()?;
             let span = start.to(ctor.span);
@@ -181,7 +181,7 @@ impl Parser<'_> {
 
     fn parse_new_constructor_arg(&mut self) -> Result<NewConstructorArg> {
         let expr = self.parse_expr(0)?;
-        if !self.eat_reserved(kw!("as")) {
+        if !self.eat_keyword(kw!("as")) {
             let span = expr.span();
             return Ok(NewConstructorArg {
                 expr,

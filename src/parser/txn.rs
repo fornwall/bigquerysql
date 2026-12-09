@@ -8,19 +8,19 @@ use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_begin_statement(&mut self) -> Result<Statement> {
-        let is_start = self.at_unreserved(kw!("start"));
+        let is_start = self.at_keyword(kw!("start"));
         let start_span = self.span();
         let mut end = self.bump();
 
         if is_start {
-            if !self.at_unreserved(kw!("transaction")) {
+            if !self.at_keyword(kw!("transaction")) {
                 return Err(self.expected_one_of(&[
                     Expectation::Keyword("batch"),
                     Expectation::Keyword("transaction"),
                 ]));
             }
             end = self.bump();
-        } else if self.at_unreserved(kw!("transaction")) {
+        } else if self.at_keyword(kw!("transaction")) {
             end = self.bump();
         }
 
@@ -54,20 +54,20 @@ impl Parser<'_> {
 
     fn parse_head_with_opt_transaction(&mut self) -> Span {
         let mut span = self.bump();
-        if self.at_unreserved(kw!("transaction")) {
+        if self.at_keyword(kw!("transaction")) {
             span = span.to(self.bump());
         }
         span
     }
 
     fn at_transaction_mode_start(&self) -> bool {
-        self.at_unreserved(kw!("read")) || self.at_unreserved(kw!("isolation"))
+        self.at_keyword(kw!("read")) || self.at_keyword(kw!("isolation"))
     }
 
     pub(super) fn begin_opens_block(&self) -> bool {
-        !self.peek_unreserved(1, kw!("transaction"))
-            && !self.peek_unreserved(1, kw!("read"))
-            && !self.peek_unreserved(1, kw!("isolation"))
+        !self.peek_keyword(1, kw!("transaction"))
+            && !self.peek_keyword(1, kw!("read"))
+            && !self.peek_keyword(1, kw!("isolation"))
             && !matches!(
                 self.peek_kind(1),
                 Some(TokenKind::Semicolon | TokenKind::Eof)
@@ -84,10 +84,10 @@ impl Parser<'_> {
     }
 
     fn parse_transaction_mode(&mut self) -> Result<TransactionMode> {
-        if let Some(start) = self.eat_unreserved_span(kw!("read")) {
-            let (mode, end) = if self.at_unreserved(kw!("only")) {
+        if let Some(start) = self.eat_keyword_span(kw!("read")) {
+            let (mode, end) = if self.at_keyword(kw!("only")) {
                 (ReadWriteMode::ReadOnly, self.bump())
-            } else if self.at_unreserved(kw!("write")) {
+            } else if self.at_keyword(kw!("write")) {
                 (ReadWriteMode::ReadWrite, self.bump())
             } else {
                 return Err(self.expected_one_of(&[
@@ -99,8 +99,8 @@ impl Parser<'_> {
                 mode,
                 span: start.to(end),
             })
-        } else if let Some(start) = self.eat_unreserved_span(kw!("isolation")) {
-            self.expect_unreserved(kw!("level"))?;
+        } else if let Some(start) = self.eat_keyword_span(kw!("isolation")) {
+            self.expect_keyword(kw!("level"))?;
             let id1 = self.parse_identifier()?;
             let mut span = start.to(id1.span);
             let mut levels = vec![id1];

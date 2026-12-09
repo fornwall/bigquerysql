@@ -14,7 +14,7 @@ pub(super) enum GroupByAllSupport {
 impl Parser<'_> {
     pub(super) fn parse_group_by_clause(&mut self, all: GroupByAllSupport) -> Result<GroupBy> {
         let (start, hint, _) = self.parse_group_by_preamble(false)?;
-        if matches!(all, GroupByAllSupport::Allowed) && self.at_reserved(kw!("all")) {
+        if matches!(all, GroupByAllSupport::Allowed) && self.at_keyword(kw!("all")) {
             let all_span = self.bump();
             return Ok(GroupBy {
                 hint,
@@ -51,15 +51,15 @@ impl Parser<'_> {
     }
 
     fn parse_group_by_preamble(&mut self, in_pipe: bool) -> Result<(Span, Option<Hint>, bool)> {
-        let start = self.expect_reserved(kw!("group"))?;
+        let start = self.expect_keyword(kw!("group"))?;
         let hint = self.parse_optional_hint()?;
 
-        let and_order = in_pipe && self.eat_reserved(kw!("and"));
+        let and_order = in_pipe && self.eat_keyword(kw!("and"));
         if and_order {
-            self.expect_reserved(kw!("order"))?;
+            self.expect_keyword(kw!("order"))?;
         }
 
-        if !self.eat_reserved(kw!("by")) {
+        if !self.eat_keyword(kw!("by")) {
             return Err(self.expected_group_by_continuation(in_pipe, hint.is_some(), and_order));
         }
         Ok((start, hint, and_order))
@@ -115,7 +115,7 @@ impl Parser<'_> {
             let span = node.span;
             return Ok(Some((GroupingItemKind::RollupOrCube(node), span)));
         }
-        if self.at_reserved(kw!("grouping")) && self.peek_unreserved(1, kw!("sets")) {
+        if self.at_keyword(kw!("grouping")) && self.peek_keyword(1, kw!("sets")) {
             let start = self.bump();
             self.bump();
             let (sets, parens) = self.comma_list_in_parens(Self::parse_grouping_set)?;
@@ -158,9 +158,9 @@ impl Parser<'_> {
     }
 
     fn parse_rollup_or_cube(&mut self) -> Result<Option<RollupOrCube>> {
-        let kind = if self.at_reserved(kw!("rollup")) {
+        let kind = if self.at_keyword(kw!("rollup")) {
             RollupOrCubeKind::Rollup
-        } else if self.at_reserved(kw!("cube")) {
+        } else if self.at_keyword(kw!("cube")) {
             RollupOrCubeKind::Cube
         } else {
             return Ok(None);
@@ -178,12 +178,12 @@ impl Parser<'_> {
         &mut self,
         bare_null_order: bool,
     ) -> Result<Option<GroupingItemOrder>> {
-        let direction = if self.at_reserved(kw!("asc")) {
+        let direction = if self.at_keyword(kw!("asc")) {
             OrderingDirection::Asc
-        } else if self.at_reserved(kw!("desc")) {
+        } else if self.at_keyword(kw!("desc")) {
             OrderingDirection::Desc
         } else {
-            if !(bare_null_order && self.at_reserved(kw!("nulls"))) {
+            if !(bare_null_order && self.at_keyword(kw!("nulls"))) {
                 return Ok(None);
             }
             let null_order = self.parse_null_order()?;
@@ -194,7 +194,7 @@ impl Parser<'_> {
             }));
         };
         let start = self.bump();
-        let null_order = self.parse_at_reserved(kw!("nulls"), Self::parse_null_order)?;
+        let null_order = self.parse_at_keyword(kw!("nulls"), Self::parse_null_order)?;
         Ok(Some(GroupingItemOrder {
             direction,
             span: start.to_end_of(&null_order),
@@ -203,8 +203,6 @@ impl Parser<'_> {
     }
 
     fn at_grouping_item_start(&self) -> bool {
-        self.at_expression_start()
-            || self.at_reserved(kw!("rollup"))
-            || self.at_reserved(kw!("cube"))
+        self.at_expression_start() || self.at_keyword(kw!("rollup")) || self.at_keyword(kw!("cube"))
     }
 }

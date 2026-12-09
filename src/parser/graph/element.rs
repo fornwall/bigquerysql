@@ -143,9 +143,9 @@ impl Parser<'_> {
         hint: Option<Hint>,
     ) -> Result<GraphElementPatternFiller> {
         let (name, label, properties) = self.parse_graph_element_filler_prefix()?;
-        let where_clause = self.parse_at_reserved(kw!("where"), Self::parse_where_clause)?;
+        let where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
         let cost_start = self.span();
-        let cost = self.parse_after_unreserved(kw!("cost"), |p| p.parse_expr(0))?;
+        let cost = self.parse_after_keyword(kw!("cost"), |p| p.parse_expr(0))?;
         if let Some(w) = where_clause.as_ref()
             && properties.is_some()
         {
@@ -183,7 +183,7 @@ impl Parser<'_> {
     )> {
         let name = self.parse_if(self.at_graph_identifier(), Self::parse_identifier)?;
         let label = self.parse_if(
-            self.at_reserved(kw!("is")) || self.at_token(&TokenKind::Colon),
+            self.at_keyword(kw!("is")) || self.at_token(&TokenKind::Colon),
             Self::parse_graph_label_filter,
         )?;
         let properties = self.parse_if(
@@ -204,7 +204,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_graph_identifier(&self) -> bool {
-        self.at_identifier() && !PATH_RESERVED.iter().any(|&word| self.at_unreserved(word))
+        self.at_identifier() && !PATH_RESERVED.iter().any(|&word| self.at_keyword(word))
     }
 
     pub(super) fn parse_graph_property_specification(

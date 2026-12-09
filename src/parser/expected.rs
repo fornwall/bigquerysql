@@ -73,7 +73,7 @@ impl Parser<'_> {
     }
 
     fn special_case_error(&self) -> Option<Error> {
-        if self.at_reserved(kw!("over")) {
+        if self.at_keyword(kw!("over")) {
             return Some(self.error(self.span(), "OVER keyword must follow a function call"));
         }
         if self.at_token(&TokenKind::ExceptInUnexpectedContext) {

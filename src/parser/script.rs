@@ -58,7 +58,7 @@ impl Parser<'_> {
             let mut statements = Vec::new();
             let mut end = empty_at;
             loop {
-                if ends.iter().any(|&kw| p.at_word(kw)) {
+                if ends.iter().any(|&kw| p.at_keyword(kw)) {
                     break;
                 }
                 if !statements.is_empty() && p.at_block_end() {
@@ -82,33 +82,33 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_script_statement(&mut self) -> Result<Statement> {
-        if self.at_word(kw!("begin")) {
+        if self.at_keyword(kw!("begin")) {
             self.override_lookback_at_cursor();
         }
         let label_span = self.span();
         if let Some(name) = self.take_script_label() {
             return self.parse_labelled_statement(name, label_span);
         }
-        if self.at_word(kw!("if")) {
+        if self.at_keyword(kw!("if")) {
             return self.parse_if_statement();
         }
-        if self.at_word(kw!("case")) {
+        if self.at_keyword(kw!("case")) {
             return self.parse_case_statement();
         }
-        if self.at_word(kw!("loop")) || self.at_word(kw!("while")) {
+        if self.at_keyword(kw!("loop")) || self.at_keyword(kw!("while")) {
             return self.parse_while_statement(None);
         }
-        if self.at_word(kw!("repeat")) {
+        if self.at_keyword(kw!("repeat")) {
             return self.parse_repeat_statement(None);
         }
-        if self.at_word(kw!("for")) {
+        if self.at_keyword(kw!("for")) {
             return self.parse_for_in_statement(None);
         }
-        if self.at_word(kw!("declare")) {
+        if self.at_keyword(kw!("declare")) {
             return self.parse_variable_declaration();
         }
-        if self.at_word(kw!("break")) || self.at_word(kw!("leave")) {
-            let keyword = if self.at_word(kw!("break")) {
+        if self.at_keyword(kw!("break")) || self.at_keyword(kw!("leave")) {
+            let keyword = if self.at_keyword(kw!("break")) {
                 BreakKeyword::Break
             } else {
                 BreakKeyword::Leave
@@ -121,8 +121,8 @@ impl Parser<'_> {
                 }))
             });
         }
-        if self.at_word(kw!("continue")) || self.at_word(kw!("iterate")) {
-            let keyword = if self.at_word(kw!("continue")) {
+        if self.at_keyword(kw!("continue")) || self.at_keyword(kw!("iterate")) {
+            let keyword = if self.at_keyword(kw!("continue")) {
                 ContinueKeyword::Continue
             } else {
                 ContinueKeyword::Iterate
@@ -135,13 +135,13 @@ impl Parser<'_> {
                 }))
             });
         }
-        if self.at_word(kw!("return")) {
+        if self.at_keyword(kw!("return")) {
             return self.parse_return_statement();
         }
-        if self.at_word(kw!("raise")) {
+        if self.at_keyword(kw!("raise")) {
             return self.parse_raise_statement();
         }
-        if self.at_word(kw!("begin")) && self.begin_opens_block() {
+        if self.at_keyword(kw!("begin")) && self.begin_opens_block() {
             let start = self.bump();
             return self.parse_begin_end_block(start, None, HeadLookback::Installed);
         }
@@ -158,15 +158,15 @@ impl Parser<'_> {
             name: Identifier { name, span: start },
         };
         self.expect_token(&TokenKind::Colon)?;
-        if self.at_word(kw!("begin")) {
+        if self.at_keyword(kw!("begin")) {
             self.override_lookback_at_cursor();
         }
 
-        let mut statement = if self.at_word(kw!("loop")) || self.at_word(kw!("while")) {
+        let mut statement = if self.at_keyword(kw!("loop")) || self.at_keyword(kw!("while")) {
             self.parse_while_statement(Some(label))?
-        } else if self.at_word(kw!("repeat")) {
+        } else if self.at_keyword(kw!("repeat")) {
             self.parse_repeat_statement(Some(label))?
-        } else if self.at_word(kw!("for")) {
+        } else if self.at_keyword(kw!("for")) {
             self.parse_for_in_statement(Some(label))?
         } else {
             self.parse_labelled_begin_end_block(label)?
@@ -198,12 +198,12 @@ impl Parser<'_> {
         let first = self.parse_identifier()?;
         let names = self.continue_identifier_list(first)?;
 
-        let ty = if self.at_reserved(kw!("default")) {
+        let ty = if self.at_keyword(kw!("default")) {
             None
         } else {
             Some(self.parse_type()?)
         };
-        let default = if self.eat_reserved(kw!("default")) {
+        let default = if self.eat_keyword(kw!("default")) {
             Some(if ty.is_some() && self.at_column_list_spec() {
                 self.parse_column_list_spec()?
             } else {
@@ -256,14 +256,14 @@ impl Parser<'_> {
 
     fn parse_raise_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        if !self.eat_reserved(kw!("using")) {
+        if !self.eat_keyword(kw!("using")) {
             return Ok(RaiseStatement {
                 message: None,
                 span: start,
             }
             .into());
         }
-        self.expect_word(kw!("message"))?;
+        self.expect_keyword(kw!("message"))?;
         self.expect_token(&TokenKind::Eq)?;
         let message = self.parse_expr(0)?;
         let span = start.to(message.span());

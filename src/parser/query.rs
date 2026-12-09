@@ -67,7 +67,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_query_after_as(&mut self) -> Result<Query> {
-        if self.at_unreserved(kw!("graph")) {
+        if self.at_keyword(kw!("graph")) {
             return self.parse_gql_query();
         }
         self.parse_query()
@@ -81,7 +81,7 @@ impl Parser<'_> {
     }
 
     fn parse_query_at<Q: ParsedQuery>(&mut self) -> Result<Q> {
-        let with_clause = if self.at_reserved(kw!("with")) {
+        let with_clause = if self.at_keyword(kw!("with")) {
             let clause = self.parse_with_clause_before_query()?;
             if let Some(parens) = self.plain_table_after_depth_modifier() {
                 return Err(self.unexpected_table_after_parens(parens));
@@ -105,7 +105,7 @@ impl Parser<'_> {
             ));
         }
 
-        if self.at_reserved(kw!("from")) {
+        if self.at_keyword(kw!("from")) {
             return self.parse_from_query(with_clause);
         }
 
@@ -118,9 +118,9 @@ impl Parser<'_> {
         with_clause: Option<WithClause>,
         body: QueryBody,
     ) -> Result<Q> {
-        let order_by = self.parse_at_reserved(kw!("order"), Self::parse_order_by_clause)?;
+        let order_by = self.parse_at_keyword(kw!("order"), Self::parse_order_by_clause)?;
 
-        let limit_offset = self.parse_at_reserved(kw!("limit"), Self::parse_limit_offset)?;
+        let limit_offset = self.parse_at_keyword(kw!("limit"), Self::parse_limit_offset)?;
 
         self.reject_lock_mode_clause()?;
 
@@ -200,7 +200,7 @@ impl Parser<'_> {
 
         let &(_, name, operator, allows_parens) = KEYWORDS
             .iter()
-            .find(|&&(kw, ..)| self.at_reserved(kw))
+            .find(|&&(kw, ..)| self.at_keyword(kw))
             .or_else(|| self.at_token(&TokenKind::ExceptInSetOp).then_some(&EXCEPT))?;
         let tail = if allows_parens {
             " or parentheses around the FROM query"
@@ -224,8 +224,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_with_clause(&mut self) -> Result<WithClause> {
-        let start = self.expect_reserved(kw!("with"))?;
-        let recursive = self.eat_reserved(kw!("recursive"));
+        let start = self.expect_keyword(kw!("with"))?;
+        let recursive = self.eat_keyword(kw!("recursive"));
         let mut entries = vec![self.parse_with_clause_entry()?];
         while self.at_comma() && self.peek_identifier(1) {
             self.bump();
@@ -241,16 +241,16 @@ impl Parser<'_> {
 
     fn parse_with_clause_entry(&mut self) -> Result<WithClauseEntry> {
         let heads_with_function = self.at_identifier()
-            && !(self.at_unreserved(kw!("timestamp")) || self.at_unreserved(kw!("version")));
-        if !heads_with_function || self.peek_reserved(1, kw!("as")) {
+            && !(self.at_keyword(kw!("timestamp")) || self.at_keyword(kw!("version")));
+        if !heads_with_function || self.peek_keyword(1, kw!("as")) {
             return self.parse_aliased_query().map(WithClauseEntry::Query);
         }
         let name = self.parse_identifier()?;
         self.expect_token(&TokenKind::LParen)?;
         self.expect_token(&TokenKind::RParen)?;
-        self.expect_reserved(kw!("as"))?;
-        self.expect_reserved(kw!("group"))?;
-        let rows = self.expect_reserved(kw!("rows"))?;
+        self.expect_keyword(kw!("as"))?;
+        self.expect_keyword(kw!("group"))?;
+        let rows = self.expect_keyword(kw!("rows"))?;
         Ok(WithClauseEntry::GroupRows(AliasedGroupRows {
             span: name.span.to(rows),
             name,
@@ -261,7 +261,7 @@ impl Parser<'_> {
         let with_clause = self.parse_with_clause()?;
         if self.at_comma() {
             self.bump();
-            if self.at_reserved(kw!("select")) || self.at_reserved(kw!("from")) {
+            if self.at_keyword(kw!("select")) || self.at_keyword(kw!("from")) {
                 return Err(self.error(
                     self.span(),
                     "Trailing comma after the WITH clause before the main query is not allowed",
@@ -274,7 +274,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_aliased_query(&mut self) -> Result<AliasedQuery> {
         let name = self.parse_identifier()?;
-        self.expect_reserved(kw!("as"))?;
+        self.expect_keyword(kw!("as"))?;
         self.reject_plain_table_behind_parens(ParenLookback::Lookahead)?;
         let lparen = self.expect_token(&TokenKind::LParen)?;
         let mut query: Box<Query> = self.parse_query()?;
@@ -310,7 +310,7 @@ impl Parser<'_> {
             }
         };
         let start = self.bump();
-        let depth = self.expect_unreserved(kw!("depth"))?;
+        let depth = self.expect_keyword(kw!("depth"))?;
         chain(self, marked);
         let alias = self.parse_optional_alias_with_required_as()?;
         if alias.is_some() {
@@ -329,17 +329,17 @@ impl Parser<'_> {
                 Some(Expr::NamedParameter { .. } | Expr::SystemVariable { .. })
             )
         };
-        let (lower_bound, upper_bound, forces_plain_table) = if self.eat_reserved(kw!("between")) {
+        let (lower_bound, upper_bound, forces_plain_table) = if self.eat_keyword(kw!("between")) {
             chain(self, marked);
             let lower = self.parse_marked_bound(&mut marked)?;
             chain(self, marked);
-            self.expect_reserved(kw!("and"))?;
+            self.expect_keyword(kw!("and"))?;
             chain(self, marked);
             let upper = self.parse_marked_bound(&mut marked)?;
             chain(self, marked);
             let forces = ends_in_written_bound(&upper);
             (lower, upper, forces)
-        } else if self.eat_unreserved(kw!("max")) {
+        } else if self.eat_keyword(kw!("max")) {
             chain(self, marked);
             let upper = self.parse_marked_bound(&mut marked)?;
             chain(self, marked);
@@ -369,7 +369,7 @@ impl Parser<'_> {
             .unmarked_depth_modifier
             .filter(|d| d.at == self.mark())?;
         let parens = self.leading_lparens_at(0);
-        if !self.peek_unreserved(parens, kw!("table")) {
+        if !self.peek_keyword(parens, kw!("table")) {
             return None;
         }
         let retagged = match parens {
@@ -398,7 +398,7 @@ impl Parser<'_> {
     }
 
     fn parse_possibly_unbounded_int(&mut self) -> Result<IntOrUnbounded> {
-        if self.at_reserved(kw!("unbounded")) {
+        if self.at_keyword(kw!("unbounded")) {
             return Ok(IntOrUnbounded {
                 value: None,
                 span: self.bump(),
@@ -412,8 +412,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_limit_offset(&mut self) -> Result<LimitOffset> {
-        let start = self.expect_reserved(kw!("limit"))?;
-        let limit = if self.at_reserved(kw!("all")) {
+        let start = self.expect_keyword(kw!("limit"))?;
+        let limit = if self.at_keyword(kw!("all")) {
             let all = LimitAll { span: self.bump() };
             Limit {
                 expr: None,
@@ -429,7 +429,7 @@ impl Parser<'_> {
             }
         };
 
-        let offset = self.parse_after_unreserved(kw!("offset"), |p| p.parse_expr(0))?;
+        let offset = self.parse_after_keyword(kw!("offset"), |p| p.parse_expr(0))?;
 
         let span = start.to(limit.span).to_opt(offset.as_ref().map(Expr::span));
         Ok(LimitOffset {
@@ -448,9 +448,9 @@ impl Parser<'_> {
         trailing_comma: bool,
         kind: OrderingItemKind,
     ) -> Result<OrderBy> {
-        let start = self.expect_reserved(kw!("order"))?;
+        let start = self.expect_keyword(kw!("order"))?;
         let hint = self.parse_optional_hint_before_by()?;
-        self.expect_reserved(kw!("by"))?;
+        self.expect_keyword(kw!("by"))?;
         let (items, comma) = if trailing_comma {
             self.comma_separated_with_trailing_comma(
                 |p| p.parse_ordering_expression(kind),
@@ -483,20 +483,19 @@ impl Parser<'_> {
         }
 
         let graph = matches!(kind, OrderingItemKind::Graph);
-        let direction = if self.at_reserved(kw!("asc"))
-            || (graph && self.at_unreserved(kw!("ascending")))
+        let direction = if self.at_keyword(kw!("asc"))
+            || (graph && self.at_keyword(kw!("ascending")))
         {
             end = self.bump();
             OrderingDirection::Asc
-        } else if self.at_reserved(kw!("desc")) || (graph && self.at_unreserved(kw!("descending")))
-        {
+        } else if self.at_keyword(kw!("desc")) || (graph && self.at_keyword(kw!("descending"))) {
             end = self.bump();
             OrderingDirection::Desc
         } else {
             OrderingDirection::Unspecified
         };
 
-        let null_order = self.parse_at_reserved(kw!("nulls"), Self::parse_null_order)?;
+        let null_order = self.parse_at_keyword(kw!("nulls"), Self::parse_null_order)?;
         end = end.to_end_of(&null_order);
 
         let options = match kind {
@@ -516,10 +515,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_null_order(&mut self) -> Result<NullOrder> {
-        let start = self.expect_reserved(kw!("nulls"))?;
-        let (nulls_first, end) = if self.at_unreserved(kw!("first")) {
+        let start = self.expect_keyword(kw!("nulls"))?;
+        let (nulls_first, end) = if self.at_keyword(kw!("first")) {
             (true, self.bump())
-        } else if self.at_unreserved(kw!("last")) {
+        } else if self.at_keyword(kw!("last")) {
             (false, self.bump())
         } else {
             return Err(self

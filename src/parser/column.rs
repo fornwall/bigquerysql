@@ -52,7 +52,7 @@ impl Parser<'_> {
     }
 
     fn parse_table_element(&mut self) -> Result<TableElement> {
-        if self.at_unreserved(kw!("primary")) && self.peek_unreserved(1, kw!("key")) {
+        if self.at_keyword(kw!("primary")) && self.peek_keyword(1, kw!("key")) {
             return Ok(TableElement::Constraint(Box::new(
                 TableConstraint::PrimaryKey(self.parse_primary_key_spec(None)?),
             )));
@@ -65,7 +65,7 @@ impl Parser<'_> {
         if self.at_identifier() && self.peek_identifier(1) && self.at_table_constraint_spec_head(2)
         {
             let keyword = self.span();
-            let is_constraint = self.at_unreserved(kw!("constraint"));
+            let is_constraint = self.at_keyword(kw!("constraint"));
             self.bump();
             let name = self.parse_identifier()?;
             let constraint = self.parse_table_constraint_spec(Some((keyword, name)))?;
@@ -84,9 +84,9 @@ impl Parser<'_> {
             }
             return Ok(TableElement::Constraint(Box::new(constraint)));
         }
-        let type_omission = if self.at_unreserved(kw!("primary"))
-            || self.at_unreserved(kw!("foreign"))
-            || self.at_unreserved(kw!("check"))
+        let type_omission = if self.at_keyword(kw!("primary"))
+            || self.at_keyword(kw!("foreign"))
+            || self.at_keyword(kw!("check"))
         {
             ColumnTypeOmission::Forbidden
         } else {
@@ -101,7 +101,7 @@ impl Parser<'_> {
         &mut self,
         type_omission: ColumnTypeOmission,
     ) -> Result<ColumnDefinition> {
-        let name_is_constraint_keyword = self.at_unreserved(kw!("constraint"));
+        let name_is_constraint_keyword = self.at_keyword(kw!("constraint"));
         let name = self.parse_identifier()?;
 
         let omitted = matches!(type_omission, ColumnTypeOmission::Allowed)
@@ -128,24 +128,24 @@ impl Parser<'_> {
         if !self.at_table_column_schema_follow(0) {
             return false;
         }
-        if self.at_unreserved(kw!("fill")) {
-            return self.peek_reserved(1, kw!("using"));
+        if self.at_keyword(kw!("fill")) {
+            return self.peek_keyword(1, kw!("using"));
         }
-        if self.at_unreserved(kw!("primary")) {
-            return self.peek_unreserved(1, kw!("key"));
+        if self.at_keyword(kw!("primary")) {
+            return self.peek_keyword(1, kw!("key"));
         }
-        if self.at_unreserved(kw!("references")) {
+        if self.at_keyword(kw!("references")) {
             return self.peek_identifier(1)
                 && matches!(self.peek_kind(2), Some(TokenKind::Dot | TokenKind::LParen));
         }
-        if self.at_unreserved(kw!("options")) {
+        if self.at_keyword(kw!("options")) {
             return self.peek_token(1, &TokenKind::LParen);
         }
-        if self.at_unreserved(kw!("hidden")) {
+        if self.at_keyword(kw!("hidden")) {
             return self.at_table_column_schema_follow(1);
         }
-        if self.at_unreserved(kw!("constraint")) {
-            return self.peek_identifier(1) && self.peek_unreserved(2, kw!("references"));
+        if self.at_keyword(kw!("constraint")) {
+            return self.peek_identifier(1) && self.peek_keyword(2, kw!("references"));
         }
         true
     }
@@ -169,7 +169,7 @@ impl Parser<'_> {
             kw!("constraint"),
         ]
         .iter()
-        .any(|&word| self.peek_unreserved(offset, word))
+        .any(|&word| self.peek_keyword(offset, word))
     }
 
     fn parse_table_column_schema(&mut self) -> Result<ColumnSchema> {
@@ -206,22 +206,22 @@ impl Parser<'_> {
     }
 
     fn parse_raw_column_schema_inner(&mut self) -> Result<ColumnSchemaKind> {
-        if self.at_reserved(kw!("array")) {
+        if self.at_keyword(kw!("array")) {
             return self.parse_element_column_schema(ColumnSchemaKind::Array);
         }
-        if self.at_reserved(kw!("range")) {
+        if self.at_keyword(kw!("range")) {
             return self.parse_element_column_schema(ColumnSchemaKind::Range);
         }
-        if self.eat_reserved(kw!("struct")) {
+        if self.eat_keyword(kw!("struct")) {
             self.expect_token(&TokenKind::Lt)?;
             let fields = self.parse_template_field_list(Parser::parse_struct_column_field)?;
             self.expect_template_close()?;
             return Ok(ColumnSchemaKind::Struct(fields));
         }
-        if self.at_unreserved(kw!("map")) && self.peek_token(1, &TokenKind::Lt) {
+        if self.at_keyword(kw!("map")) && self.peek_token(1, &TokenKind::Lt) {
             return self.parse_map_column_schema();
         }
-        if let Some(span) = self.eat_reserved_span(kw!("interval")) {
+        if let Some(span) = self.eat_keyword_span(kw!("interval")) {
             return Ok(ColumnSchemaKind::Simple(self.path_from(span)));
         }
         Ok(ColumnSchemaKind::Simple(self.parse_path_expression()?))
@@ -286,10 +286,10 @@ impl Parser<'_> {
     }
 
     fn parse_field_attributes(&mut self) -> Result<Option<ColumnAttributeList>> {
-        if !self.at_reserved(kw!("not")) {
+        if !self.at_keyword(kw!("not")) {
             return Ok(None);
         }
-        let span = self.bump().to(self.expect_reserved(kw!("null"))?);
+        let span = self.bump().to(self.expect_keyword(kw!("null"))?);
         Ok(Some(ColumnAttributeList {
             attributes: vec![ColumnAttribute::NotNull(span)],
             span,
@@ -300,10 +300,10 @@ impl Parser<'_> {
         let mut attributes: Vec<ColumnAttribute> = Vec::new();
         let start = self.span();
         loop {
-            if let Some(not) = self.eat_reserved_span(kw!("not")) {
-                if self.at_reserved(kw!("null")) {
+            if let Some(not) = self.eat_keyword_span(kw!("not")) {
+                if self.at_keyword(kw!("null")) {
                     attributes.push(ColumnAttribute::NotNull(not.to(self.bump())));
-                } else if !attributes.is_empty() && self.at_unreserved(kw!("enforced")) {
+                } else if !attributes.is_empty() && self.at_keyword(kw!("enforced")) {
                     let clause = not.to(self.bump());
                     self.apply_constraint_enforcement(&mut attributes, false, clause)?;
                 } else if attributes.is_empty() {
@@ -314,27 +314,27 @@ impl Parser<'_> {
                         Expectation::Keyword("null"),
                     ]));
                 }
-            } else if self.at_unreserved(kw!("hidden")) {
+            } else if self.at_keyword(kw!("hidden")) {
                 attributes.push(ColumnAttribute::Hidden(self.bump()));
-            } else if let Some(primary) = self.eat_unreserved_span(kw!("primary")) {
-                let key = self.expect_unreserved(kw!("key"))?;
+            } else if let Some(primary) = self.eat_keyword_span(kw!("primary")) {
+                let key = self.expect_keyword(kw!("key"))?;
                 attributes.push(ColumnAttribute::PrimaryKey {
                     enforced: true,
                     span: primary.to(key),
                 });
-            } else if self.at_unreserved(kw!("references"))
-                || (self.at_unreserved(kw!("constraint")) && self.peek_identifier(1))
+            } else if self.at_keyword(kw!("references"))
+                || (self.at_keyword(kw!("constraint")) && self.peek_identifier(1))
             {
                 let start = self.span();
                 let constraint_name =
-                    self.parse_after_unreserved(kw!("constraint"), Self::parse_identifier)?;
+                    self.parse_after_keyword(kw!("constraint"), Self::parse_identifier)?;
                 let reference = self.parse_foreign_key_reference()?;
                 attributes.push(ColumnAttribute::ForeignKey {
                     span: start.to(reference.span),
                     constraint_name,
                     reference,
                 });
-            } else if !attributes.is_empty() && self.at_unreserved(kw!("enforced")) {
+            } else if !attributes.is_empty() && self.at_keyword(kw!("enforced")) {
                 let clause = self.bump();
                 self.apply_constraint_enforcement(&mut attributes, true, clause)?;
             } else {
@@ -381,26 +381,26 @@ impl Parser<'_> {
     }
 
     fn at_generated_column_info(&self) -> bool {
-        self.at_reserved(kw!("as"))
-            || (self.at_unreserved(kw!("generated"))
-                && (self.peek_reserved(1, kw!("as"))
-                    || self.peek_unreserved(1, kw!("always"))
-                    || self.peek_reserved(1, kw!("by"))))
+        self.at_keyword(kw!("as"))
+            || (self.at_keyword(kw!("generated"))
+                && (self.peek_keyword(1, kw!("as"))
+                    || self.peek_keyword(1, kw!("always"))
+                    || self.peek_keyword(1, kw!("by"))))
     }
 
     fn at_generated_column_info_after_type(&self) -> bool {
-        self.at_reserved(kw!("as")) || self.at_unreserved(kw!("generated"))
+        self.at_keyword(kw!("as")) || self.at_keyword(kw!("generated"))
     }
 
     fn parse_column_info(&mut self) -> Result<Option<ColumnInfo>> {
         if self.at_generated_column_info_after_type() {
             let generated = self.parse_generated_column_info()?;
-            if let Some(default) = self.eat_reserved_span(kw!("default")) {
+            if let Some(default) = self.eat_keyword_span(kw!("default")) {
                 return Err(self.both_default_and_generated(default));
             }
             return Ok(Some(ColumnInfo::Generated(generated)));
         }
-        if self.at_reserved(kw!("default")) {
+        if self.at_keyword(kw!("default")) {
             let value = self.parse_default_column_info()?;
             if self.at_generated_column_info_after_type() {
                 let generated = self.span();
@@ -427,14 +427,14 @@ impl Parser<'_> {
 
     fn parse_generated_column_info(&mut self) -> Result<GeneratedColumnInfo> {
         let start = self.span();
-        let generated_mode = if self.eat_reserved(kw!("as")) {
+        let generated_mode = if self.eat_keyword(kw!("as")) {
             GeneratedMode::Always
         } else {
             self.bump();
             self.parse_generated_mode_after_keyword()?
         };
 
-        if self.at_unreserved(kw!("identity")) {
+        if self.at_keyword(kw!("identity")) {
             return self.identity_generated(start, generated_mode);
         }
 
@@ -445,8 +445,8 @@ impl Parser<'_> {
         }
         let value = self.parse_expr(0)?;
         self.expect_token(&TokenKind::RParen)?;
-        let stored_mode = if self.eat_unreserved(kw!("stored")) {
-            if self.eat_unreserved(kw!("volatile")) {
+        let stored_mode = if self.eat_keyword(kw!("stored")) {
+            if self.eat_keyword(kw!("volatile")) {
                 StoredMode::StoredVolatile
             } else {
                 StoredMode::Stored
@@ -463,16 +463,16 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_generated_mode_after_keyword(&mut self) -> Result<GeneratedMode> {
-        if self.eat_reserved(kw!("by")) {
-            self.expect_reserved(kw!("default"))?;
-            self.expect_reserved(kw!("as"))?;
+        if self.eat_keyword(kw!("by")) {
+            self.expect_keyword(kw!("default"))?;
+            self.expect_keyword(kw!("as"))?;
             return Ok(GeneratedMode::ByDefault);
         }
-        if self.eat_unreserved(kw!("always")) {
-            self.expect_reserved(kw!("as"))?;
+        if self.eat_keyword(kw!("always")) {
+            self.expect_keyword(kw!("as"))?;
             return Ok(GeneratedMode::Always);
         }
-        if self.eat_reserved(kw!("as")) {
+        if self.eat_keyword(kw!("as")) {
             return Ok(GeneratedMode::Always);
         }
         Err(self.expected_one_of(&[
@@ -497,7 +497,7 @@ impl Parser<'_> {
     }
 
     fn parse_identity_column_info(&mut self) -> Result<IdentityColumnInfo> {
-        let start = self.expect_unreserved(kw!("identity"))?;
+        let start = self.expect_keyword(kw!("identity"))?;
         self.expect_token(&TokenKind::LParen)?;
         let start_with = self.parse_identity_bound(&[kw!("start"), kw!("with")])?;
         let increment_by = self.parse_identity_bound(&[kw!("increment"), kw!("by")])?;
@@ -515,21 +515,21 @@ impl Parser<'_> {
     }
 
     fn eat_identity_cycling_clause(&mut self) {
-        if self.eat_unreserved(kw!("cycle")) {
+        if self.eat_keyword(kw!("cycle")) {
             return;
         }
-        if self.at_reserved(kw!("no")) && self.peek_unreserved(1, kw!("cycle")) {
+        if self.at_keyword(kw!("no")) && self.peek_keyword(1, kw!("cycle")) {
             self.bump();
             self.bump();
         }
     }
 
     fn parse_identity_bound(&mut self, words: &[KeywordId]) -> Result<Option<IdentityColumnBound>> {
-        let Some(start) = self.eat_unreserved_span(words[0]) else {
+        let Some(start) = self.eat_keyword_span(words[0]) else {
             return Ok(None);
         };
         if let Some(&second) = words.get(1) {
-            self.expect_reserved(second)?;
+            self.expect_keyword(second)?;
         }
         let value = self.parse_signed_numerical_literal()?;
         Ok(Some(IdentityColumnBound {

@@ -22,7 +22,7 @@ impl Parser<'_> {
         let mut metadata = Vec::new();
         loop {
             let entry = self.parse_set_operation_metadata()?;
-            if self.at_reserved(kw!("from")) {
+            if self.at_keyword(kw!("from")) {
                 return Err(self.error(
                     self.span(),
                     "Unexpected FROM; FROM queries following a set operation must be parenthesized",
@@ -56,8 +56,8 @@ impl Parser<'_> {
 
     fn at_query_primary_start(&self, table_ok: bool) -> bool {
         self.at_lparen()
-            || self.at_reserved(kw!("select"))
-            || (table_ok && self.at_unreserved(kw!("table")))
+            || self.at_keyword(kw!("select"))
+            || (table_ok && self.at_keyword(kw!("table")))
     }
 
     pub(super) fn metadata_paren_lookback(metadata: &SetOperationMetadata) -> ParenLookback {
@@ -83,7 +83,7 @@ impl Parser<'_> {
     }
 
     fn parse_query_primary(&mut self) -> Result<QueryPrimary> {
-        if self.at_unreserved(kw!("table")) {
+        if self.at_keyword(kw!("table")) {
             return Ok(QueryPrimary::Table(self.parse_table_clause()?));
         }
         if self.at_lparen() {
@@ -113,7 +113,7 @@ impl Parser<'_> {
 
         let (all_or_distinct, quantifier_span) = self.parse_all_or_distinct()?;
 
-        let strict_span = self.eat_unreserved_span(kw!("strict"));
+        let strict_span = self.eat_keyword_span(kw!("strict"));
 
         let column_match = self.parse_set_operation_column_match();
 
@@ -186,9 +186,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_all_or_distinct(&mut self) -> Result<(AllOrDistinct, Span)> {
-        if self.at_reserved(kw!("all")) {
+        if self.at_keyword(kw!("all")) {
             Ok((AllOrDistinct::All, self.bump()))
-        } else if self.at_reserved(kw!("distinct")) {
+        } else if self.at_keyword(kw!("distinct")) {
             Ok((AllOrDistinct::Distinct, self.bump()))
         } else {
             Err(self.expected_one_of(&[
@@ -202,25 +202,24 @@ impl Parser<'_> {
         if self.set_operator_at(0).is_some() || !self.set_operation_starts_at(0) {
             return None;
         }
-        let (mode, takes_outer) = if self.at_reserved(kw!("full")) {
+        let (mode, takes_outer) = if self.at_keyword(kw!("full")) {
             (ColumnPropagationMode::Full, true)
-        } else if self.at_reserved(kw!("outer")) {
+        } else if self.at_keyword(kw!("outer")) {
             (ColumnPropagationMode::Full, false)
-        } else if self.at_reserved(kw!("left")) {
+        } else if self.at_keyword(kw!("left")) {
             (ColumnPropagationMode::Left, true)
         } else {
             (ColumnPropagationMode::Inner, false)
         };
         let mut span = self.bump();
-        if takes_outer && self.at_reserved(kw!("outer")) {
+        if takes_outer && self.at_keyword(kw!("outer")) {
             span = span.to(self.bump());
         }
         Some(ColumnPropagation { mode, span })
     }
 
     fn parse_set_operation_column_match(&mut self) -> Option<ColumnMatch> {
-        let (mut span, mut mode, longer, extends_with) = if self.at_unreserved(kw!("corresponding"))
-        {
+        let (mut span, mut mode, longer, extends_with) = if self.at_keyword(kw!("corresponding")) {
             let corresponding = self.bump();
             (
                 corresponding,
@@ -228,7 +227,7 @@ impl Parser<'_> {
                 ColumnMatchMode::CorrespondingBy,
                 kw!("by"),
             )
-        } else if self.at_reserved(kw!("by")) && self.peek_unreserved(1, kw!("name")) {
+        } else if self.at_keyword(kw!("by")) && self.peek_keyword(1, kw!("name")) {
             let by = self.bump();
             let name = self.bump();
             (
@@ -240,7 +239,7 @@ impl Parser<'_> {
         } else {
             return None;
         };
-        if self.at_reserved(extends_with) {
+        if self.at_keyword(extends_with) {
             mode = longer;
             span = span.to(self.bump());
         }
@@ -259,12 +258,12 @@ impl Parser<'_> {
     }
 
     pub(super) fn set_operation_starts_at(&self, offset: usize) -> bool {
-        if self.peek_reserved(offset, kw!("outer")) {
+        if self.peek_keyword(offset, kw!("outer")) {
             return true;
         }
-        if self.peek_reserved(offset, kw!("full"))
-            || self.peek_reserved(offset, kw!("left"))
-            || self.peek_reserved(offset, kw!("inner"))
+        if self.peek_keyword(offset, kw!("full"))
+            || self.peek_keyword(offset, kw!("left"))
+            || self.peek_keyword(offset, kw!("inner"))
         {
             return self.set_op_keyword_at(self.past_optional_outer(offset));
         }

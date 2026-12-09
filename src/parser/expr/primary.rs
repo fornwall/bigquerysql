@@ -78,8 +78,7 @@ impl Parser<'_> {
     }
 
     fn column_list_spec_starts_at(&self, offset: usize) -> bool {
-        self.peek_unreserved(offset, kw!("columns"))
-            && self.peek_token(offset + 1, &TokenKind::LParen)
+        self.peek_keyword(offset, kw!("columns")) && self.peek_token(offset + 1, &TokenKind::LParen)
     }
 
     pub(in crate::parser) fn parse_column_list_spec(&mut self) -> Result<Expr> {
@@ -246,14 +245,14 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn at_with_outside_expression(&self) -> bool {
-        self.at_reserved(kw!("with")) && !self.at_with_expression()
+        self.at_keyword(kw!("with")) && !self.at_with_expression()
     }
 
     fn at_with_expression(&self) -> bool {
-        self.at_reserved(kw!("with"))
+        self.at_keyword(kw!("with"))
             && self.peek_token(1, &TokenKind::LParen)
             && self.peek_identifier(2)
-            && self.peek_reserved(3, kw!("as"))
+            && self.peek_keyword(3, kw!("as"))
     }
 
     fn parse_with_expression(&mut self) -> Result<Expr> {
@@ -262,7 +261,7 @@ impl Parser<'_> {
         let mut select_list = Vec::new();
         loop {
             let name = self.parse_identifier()?;
-            let as_kw = self.expect_reserved(kw!("as"))?;
+            let as_kw = self.expect_keyword(kw!("as"))?;
             let value = self.parse_expr(0)?;
             select_list.push(aliased_select_column(value, as_kw, name));
             self.expect_token(&TokenKind::Comma)?;
@@ -282,7 +281,7 @@ impl Parser<'_> {
     }
 
     fn at_with_expression_variable(&self) -> bool {
-        self.at_identifier() && self.peek_reserved(1, kw!("as"))
+        self.at_identifier() && self.peek_keyword(1, kw!("as"))
     }
 
     pub(in crate::parser) fn typed_literal_at_cursor(&self) -> Option<TypedLiteralKind> {
@@ -333,7 +332,7 @@ impl Parser<'_> {
             }
             TokenKind::LBrace => Ok(Expr::BracedConstructor(self.parse_braced_constructor()?)),
             TokenKind::Identifier { quoted: false, .. }
-                if self.at_unreserved(kw!("value"))
+                if self.at_keyword(kw!("value"))
                     && self.value_opens_graph_subquery(braced_field_start) =>
             {
                 self.parse_value_graph_subquery()
@@ -355,13 +354,12 @@ impl Parser<'_> {
             TokenKind::Keyword(id::STRUCT) => self.parse_struct_keyword(start),
             TokenKind::Keyword(id::NEW) => self.parse_new_constructor(start),
             TokenKind::Identifier { quoted: false, .. }
-                if self.at_unreserved(kw!("safe_cast"))
-                    && self.peek_token(1, &TokenKind::LParen) =>
+                if self.at_keyword(kw!("safe_cast")) && self.peek_token(1, &TokenKind::LParen) =>
             {
                 self.parse_cast(true)
             }
             TokenKind::Identifier { quoted: false, .. }
-                if self.at_unreserved(kw!("replace_fields"))
+                if self.at_keyword(kw!("replace_fields"))
                     && self.peek_token(1, &TokenKind::LParen) =>
             {
                 self.parse_replace_fields()
@@ -462,9 +460,9 @@ impl Parser<'_> {
     }
 
     fn parse_case(&mut self) -> Result<Expr> {
-        let start = self.expect_reserved(kw!("case"))?;
+        let start = self.expect_keyword(kw!("case"))?;
 
-        let operand = if self.at_reserved(kw!("when")) {
+        let operand = if self.at_keyword(kw!("when")) {
             None
         } else {
             Some(Box::new(self.parse_expr(0)?))
@@ -472,20 +470,20 @@ impl Parser<'_> {
 
         let mut when_thens = Vec::new();
         loop {
-            self.expect_reserved(kw!("when"))?;
+            self.expect_keyword(kw!("when"))?;
             let cond = self.parse_expr(0)?;
-            self.expect_reserved(kw!("then"))?;
+            self.expect_keyword(kw!("then"))?;
             let result = self.parse_expr(0)?;
             when_thens.push((cond, result));
-            if !self.at_reserved(kw!("when")) {
+            if !self.at_keyword(kw!("when")) {
                 break;
             }
         }
 
-        let (else_result, end) = if self.eat_reserved(kw!("else")) {
+        let (else_result, end) = if self.eat_keyword(kw!("else")) {
             let value = Box::new(self.parse_expr(0)?);
-            (Some(value), self.expect_reserved(kw!("end"))?)
-        } else if self.at_reserved(kw!("end")) {
+            (Some(value), self.expect_keyword(kw!("end"))?)
+        } else if self.at_keyword(kw!("end")) {
             (None, self.bump())
         } else {
             return Err(
@@ -503,7 +501,7 @@ impl Parser<'_> {
     fn parse_cast(&mut self, is_safe: bool) -> Result<Expr> {
         let start = self.bump();
         self.expect_token(&TokenKind::LParen)?;
-        if self.at_reserved(kw!("select")) {
+        if self.at_keyword(kw!("select")) {
             let name = if is_safe { "SAFE_CAST" } else { "CAST" };
             return Err(self.error_unprefixed(
                 self.span(),
@@ -524,10 +522,10 @@ impl Parser<'_> {
         operand: Expr,
         rule: CastRule,
     ) -> Result<Expr> {
-        self.expect_reserved(kw!("as"))?;
+        self.expect_keyword(kw!("as"))?;
         let type_name = self.parse_type()?;
         let format = self
-            .parse_at_unreserved(kw!("format"), Self::parse_format_clause)?
+            .parse_at_keyword(kw!("format"), Self::parse_format_clause)?
             .map(Box::new);
         let rparen = self.expect_rparen_or(
             format.is_some() || rule == CastRule::RestrictedInt,
@@ -545,11 +543,11 @@ impl Parser<'_> {
     }
 
     fn parse_optional_at_time_zone(&mut self) -> Result<Option<Expr>> {
-        if !self.eat_reserved(kw!("at")) {
+        if !self.eat_keyword(kw!("at")) {
             return Ok(None);
         }
-        self.expect_unreserved(kw!("time"))?;
-        self.expect_unreserved(kw!("zone"))?;
+        self.expect_keyword(kw!("time"))?;
+        self.expect_keyword(kw!("zone"))?;
         Ok(Some(self.parse_expr(0)?))
     }
 
@@ -579,7 +577,7 @@ impl Parser<'_> {
         let start = self.bump();
         self.expect_token(&TokenKind::LParen)?;
         let part = self.parse_expr(0)?;
-        self.expect_reserved(kw!("from"))?;
+        self.expect_keyword(kw!("from"))?;
         let source = self.parse_expr(0)?;
 
         let time_zone = self.parse_optional_at_time_zone()?.map(Box::new);
@@ -597,7 +595,7 @@ impl Parser<'_> {
         let start = self.bump();
         let value = self.parse_expr(0)?;
         let part = self.parse_identifier()?;
-        let part_to = self.parse_after_reserved(kw!("to"), Self::parse_identifier)?;
+        let part_to = self.parse_after_keyword(kw!("to"), Self::parse_identifier)?;
         Ok(Expr::IntervalExpr {
             span: start.to(part.span).to_end_of(&part_to),
             value: Box::new(value),

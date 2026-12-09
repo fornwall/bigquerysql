@@ -8,16 +8,16 @@ impl Parser<'_> {
     pub(super) fn parse_schema_object_kind(
         &mut self,
     ) -> Result<Option<(SchemaObjectKind, crate::Span)>> {
-        if let Some(start) = self.eat_unreserved_span(kw!("external")) {
-            if let Some(end) = self.eat_unreserved_span(kw!("table")) {
-                if self.at_unreserved(kw!("function")) {
+        if let Some(start) = self.eat_keyword_span(kw!("external")) {
+            if let Some(end) = self.eat_keyword_span(kw!("table")) {
+                if self.at_keyword(kw!("function")) {
                     return Err(
                         self.error_unprefixed(start, "EXTERNAL TABLE FUNCTION is not supported")
                     );
                 }
                 return Ok(Some((SchemaObjectKind::ExternalTable, start.to(end))));
             }
-            if let Some(end) = self.eat_unreserved_span(kw!("schema")) {
+            if let Some(end) = self.eat_keyword_span(kw!("schema")) {
                 return Ok(Some((SchemaObjectKind::ExternalSchema, start.to(end))));
             }
             return Err(self.expected_one_of(&[
@@ -26,8 +26,8 @@ impl Parser<'_> {
             ]));
         }
 
-        if let Some(start) = self.eat_unreserved_span(kw!("property")) {
-            let end = self.expect_unreserved(kw!("graph"))?;
+        if let Some(start) = self.eat_keyword_span(kw!("property")) {
+            let end = self.expect_keyword(kw!("graph"))?;
             if self.at_graph_type_keyword() {
                 let end = self.bump();
                 return Ok(Some((SchemaObjectKind::PropertyGraphType, start.to(end))));
@@ -53,9 +53,9 @@ impl Parser<'_> {
             (kw!("ai"), kw!("index"), SchemaObjectKind::AiIndex),
         ];
         for &(first, second, kind) in PAIRS {
-            if self.at_unreserved(first) {
+            if self.at_keyword(first) {
                 let start = self.bump();
-                let end = self.expect_unreserved(second)?;
+                let end = self.expect_keyword(second)?;
                 return Ok(Some((kind, start.to(end))));
             }
         }
@@ -73,7 +73,7 @@ impl Parser<'_> {
             (kw!("view"), SchemaObjectKind::View),
         ];
         for &(word, kind) in SINGLE {
-            if self.at_unreserved(word) {
+            if self.at_keyword(word) {
                 return Ok(Some((kind, self.bump())));
             }
         }
@@ -82,7 +82,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_optional_on_target(&mut self) -> Result<Option<(Span, PathExpression)>> {
-        let Some(on) = self.eat_reserved_span(kw!("on")) else {
+        let Some(on) = self.eat_keyword_span(kw!("on")) else {
             return Ok(None);
         };
         let target = self.parse_path_expression()?;

@@ -103,7 +103,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_keyword_path(&self, kw: KeywordId) -> bool {
-        self.at_unreserved(kw) && self.peek_identifier(1)
+        self.at_keyword(kw) && self.peek_identifier(1)
     }
 
     fn parse_maybe_dashed<T>(
