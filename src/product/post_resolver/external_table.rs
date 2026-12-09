@@ -1,0 +1,170 @@
+//! The `CREATE EXTERNAL TABLE` rules beyond the checks every option list and created column
+//! gets: its collation, the `format` and `uris` it needs, and the schema its format allows.
+//!
+//! BigQuery validates the source URIs between the column checks and the schema rules here;
+//! that validation is not modeled, so a statement with a bad URI and a rejected schema reports
+//! the schema.
+
+use super::option_constant_expression::OptionValueChecker;
+use super::*;
+use crate::product::option_setting::{OptionList, invalid_option_value};
+
+/// The `format` values BigQuery accepts, matched without case.
+const FORMATS: [&str; 11] = [
+    "AVRO",
+    "CLOUD_BIGTABLE",
+    "CSV",
+    "DATASTORE_BACKUP",
+    "DELTA_LAKE",
+    "GOOGLE_SHEETS",
+    "ICEBERG",
+    "JSON",
+    "NEWLINE_DELIMITED_JSON",
+    "ORC",
+    "PARQUET",
+];
+
+/// The formats whose files carry their own schema, so a table in them declares no columns.
+const SELF_DESCRIBING_FORMATS: [&str; 3] = ["DATASTORE_BACKUP", "DELTA_LAKE", "ICEBERG"];
+
+/// An external table takes no `DEFAULT COLLATE`; BigQuery reports it before any option value.
+pub(super) fn default_collation(stmt: &r::Statement) -> Result<()> {
+    let r::Statement::CreateExternalTable(create) = stmt else {
+        return Ok(());
+    };
+    if create.base.collation_name.is_written() {
+        return reject("DEFAULT COLLATE is unsupported on external tables.");
+    }
+    Ok(())
+}
+
+/// The options whose value [`option_value`] checks.
+pub(super) fn checks_the_value_of(option: &str) -> bool {
+    ["format", "null_markers", "projection_fields", "uris"]
+        .into_iter()
+        .any(|name| name.eq_ignore_case(option))
+}
+
+/// A `format` value that names no format, or a `NULL` element in a list of strings, checked
+/// as BigQuery sets each option in order. `decimal_target_types`, the other list of
+/// strings, takes a `NULL` element.
+pub(super) fn option_value(written_name: &str, value: &r::Value) -> Result<()> {
+    if written_name.eq_ignore_case("format")
+        && let r::Value::String(written) = value
+        && canonical_format(written).is_none()
+    {
+        return reject(invalid_option_value(
+            written,
+            written_name,
+            OptionList::ExternalTable,
+        ));
+    }
+    if let r::Value::Array(elements) = value
+        && elements
+            .iter()
+            .any(|element| matches!(element, r::Value::Null))
+    {
+        return reject(format!(
+            "NULL elements are not allowed; failed to set '{written_name}' in external table \
+             OPTIONS"
+        ));
+    }
+    Ok(())
+}
+
+fn canonical_format(written: &str) -> Option<&'static str> {
+    FORMATS
+        .into_iter()
+        .find(|format| format.eq_ignore_case(written))
+}
+
+/// `uris`, then `format`, unset after every option value checked: missing, `NULL` or, for
+/// `uris`, empty. An object table, which sets `object_metadata`, needs no format.
+pub(super) fn required_options(
+    stmt: &r::Statement,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    let r::Statement::CreateExternalTable(create) = stmt else {
+        return Ok(());
+    };
+    let options = &create.base.option_list;
+    if is_unset(options, "uris", values)? {
+        return reject("required option uris missing");
+    }
+    if is_unset(options, "object_metadata", values)? && is_unset(options, "format", values)? {
+        return reject("required option format missing");
+    }
+    Ok(())
+}
+
+fn is_unset(
+    options: &[r::ResolvedOption],
+    name: &str,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<bool> {
+    let Some(option) = named_option(options, name) else {
+        return Ok(true);
+    };
+    let value = values.value(option, &ListSite::ExternalTable)?;
+    Ok(value.as_deref().is_some_and(|value| {
+        matches!(value, r::Value::Null)
+            || matches!(value, r::Value::Array(elements) if elements.is_empty())
+    }))
+}
+
+/// Declared columns where the format reads its own schema, then the first collated field,
+/// in column and field order.
+pub(super) fn declared_schema(
+    stmt: &r::Statement,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    let r::Statement::CreateExternalTable(create) = stmt else {
+        return Ok(());
+    };
+    let columns = &create.base.column_definition_list;
+    if !columns.is_empty()
+        && let Some(option) = named_option(&create.base.option_list, "format")
+        && let Some(value) = values.value(option, &ListSite::ExternalTable)?
+        && let r::Value::String(written) = &*value
+        && let Some(format) = canonical_format(written)
+        && SELF_DESCRIBING_FORMATS.contains(&format)
+    {
+        return reject(format!(
+            "Specifying a schema is disallowed for STORAGE_FORMAT_{format}"
+        ));
+    }
+    for column in columns {
+        if let Some(annotations) = &column.annotations
+            && let Some(field) = first_collated_field(&column.name, &column.ty, annotations)
+        {
+            return reject(format!(
+                "Field {field} has collation, but it is not allowed to be specified."
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The name of the first field, depth first, that writes a collation; an array element
+/// reports its array's name.
+fn first_collated_field<'a>(
+    name: &'a str,
+    ty: &'a Type,
+    annotations: &'a r::ColumnAnnotations,
+) -> Option<&'a str> {
+    if annotations.collation_name.is_written() {
+        return Some(name);
+    }
+    annotations
+        .child_list
+        .iter()
+        .enumerate()
+        .find_map(|(index, child)| match ty {
+            Type::Struct(fields) => {
+                let field = fields.get(index)?;
+                first_collated_field(field.name.as_deref().unwrap_or_default(), &field.ty, child)
+            }
+            Type::Array(element) => first_collated_field(name, element, child),
+            _ => None,
+        })
+}

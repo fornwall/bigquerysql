@@ -3274,7 +3274,7 @@ sql security invoker language testlang options(a=b) as select 1 as x"),
     ("analyze::create_table::create_external_table_resolves_its_columns_partition_columns_and_connection", Render::ResolvedTree, "CREATE OR REPLACE EXTERNAL TABLE a.b.et (x INT64 NOT NULL, y STRING) \
              WITH PARTITION COLUMNS (p INT64) WITH CONNECTION sq_scratch.conn \
              OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])"),
-    ("analyze::create_table::create_external_table_resolves_its_columns_partition_columns_and_connection", Render::ResolvedTree, "CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS()"),
+    ("analyze::create_table::create_external_table_resolves_its_columns_partition_columns_and_connection", Render::ResolvedTree, "CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS(format='CSV', uris=['gs://b/y'])"),
     ("analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know", Render::PositionedRejection, "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], labels=b'x')"),
     ("analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know", Render::PositionedRejection, "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], json_options=b'x')"),
     ("analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know", Render::PositionedRejection, "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], kms_key_name=b'x')"),

@@ -232,10 +232,21 @@ pub(super) fn view_option_values(stmt: &r::Statement) -> Result<()> {
     option_values_of(&view.base.option_list, &ListSite::View)
 }
 
-pub(super) fn option_values(stmt: &r::Statement) -> Result<()> {
+pub(super) fn option_values(
+    stmt: &r::Statement,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
     match stmt {
         r::Statement::CreateExternalTable(create) => {
-            option_values_of(&create.base.option_list, &ListSite::ExternalTable)?;
+            let site = ListSite::ExternalTable;
+            ordered_option_values(&create.base.option_list, &site, |option| {
+                if super::external_table::checks_the_value_of(&option.name)
+                    && let Some(value) = values.value(option, &site)?
+                {
+                    super::external_table::option_value(&option.name, &value)?;
+                }
+                Ok(())
+            })?;
         }
         r::Statement::CreateSchema(schema) => {
             ordered_option_values(

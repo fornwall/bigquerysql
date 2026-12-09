@@ -41,6 +41,8 @@ pub(crate) fn names_a_storage_billing_model(written: &str) -> bool {
 pub enum OptionList<'a> {
     /// A table's `OPTIONS`.
     Table,
+    /// An external table's `OPTIONS`.
+    ExternalTable,
     /// A schema's `OPTIONS`.
     Schema,
     /// A procedure's `OPTIONS`.
@@ -53,6 +55,7 @@ impl OptionList<'_> {
     fn describe(self) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             OptionList::Table => "table OPTIONS",
+            OptionList::ExternalTable => "external table OPTIONS",
             OptionList::Schema => "schema OPTIONS",
             OptionList::Procedure => "procedure OPTIONS",
             OptionList::Field(path) => return Cow::Owned(options_for_field(path)),

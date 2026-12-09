@@ -14,6 +14,7 @@ mod dml;
 mod dml_subquery;
 mod encryption;
 mod entity;
+mod external_table;
 mod fields;
 mod graph_measure;
 mod grouping_sets;
@@ -166,7 +167,9 @@ fn rules_from_table_option_values(
     routine_language::language_rejected_before_option_values(stmt)?;
     table_function::duplicate_output_column(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
-        option_constant_expression::option_values(stmt)?;
+        external_table::default_collation(stmt)?;
+        option_constant_expression::option_values(stmt, values)?;
+        external_table::required_options(stmt, values)?;
     }
     schema_option_values::schema_expirations_are_positive(stmt, values)?;
     routine_language::language_rejected_after_option_values(stmt)?;
@@ -177,6 +180,7 @@ fn rules_from_table_option_values(
     option_constant_expression::snapshot_table_option_values(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         column_walk::first_rejected_column(stmt, values)?;
+        external_table::declared_schema(stmt, values)?;
     }
     let request_catalog = values.request_catalog();
     option_constant_expression::view_option_values(stmt)?;

@@ -18809,10 +18809,13 @@ CreateExternalTableStmt
   with_partition_columns:
     ColumnDefinition p [INT64] := a.b.et.p#3
 
-== analyze::create_table::create_external_table_resolves_its_columns_partition_columns_and_connection :: CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS()
+== analyze::create_table::create_external_table_resolves_its_columns_partition_columns_and_connection :: CREATE EXTERNAL TABLE IF NOT EXISTS et OPTIONS(format='CSV', uris=['gs://b/y'])
 CreateExternalTableStmt
   name_path: et
   create_mode: CREATE_IF_NOT_EXISTS
+  option_list:
+    format := Literal(String("CSV")) [STRING]
+    uris := Literal(Array([String("gs://b/y")])) [ARRAY<STRING>]
 
 == analyze::create_table::an_external_table_refuses_an_option_name_bigquery_does_not_know :: CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], labels=b'x')
 ERROR: Unknown option: labels [at 1:87]

@@ -226,21 +226,24 @@ fn a_column_carries_the_type_parameters_of_itself_and_its_subfields() {
 fn an_external_table_accepts_the_default_connection() {
     // A table-valued function's connection argument refuses `DEFAULT`.
     assert!(
-        resolved("CREATE EXTERNAL TABLE et WITH CONNECTION DEFAULT OPTIONS(uris=['gs://b/y'])")
-            .contains("connection: $connection_default")
+        resolved(
+            "CREATE EXTERNAL TABLE et WITH CONNECTION DEFAULT \
+             OPTIONS(format='CSV', uris=['gs://b/y'])"
+        )
+        .contains("connection: $connection_default")
     );
 }
 
 #[test]
 fn an_external_table_keeps_its_options_for_execution() {
     for option in ["skip_leading_rows", "SKIP_LEADING_ROWS"] {
-        let Statement::CreateExternalTable(create) =
-            analyzed(&format!("CREATE EXTERNAL TABLE et OPTIONS({option}=5)"))
-        else {
+        let Statement::CreateExternalTable(create) = analyzed(&format!(
+            "CREATE EXTERNAL TABLE et OPTIONS(format='CSV', uris=['gs://b/y'], {option}=5)"
+        )) else {
             panic!("expected an external table statement");
         };
-        assert_eq!(create.base.option_list.len(), 1);
-        assert_eq!(create.base.option_list[0].name, option);
+        assert_eq!(create.base.option_list.len(), 3);
+        assert_eq!(create.base.option_list[2].name, option);
     }
 }
 
@@ -393,6 +396,191 @@ fn an_external_table_column_takes_only_a_description_from_its_tables_options() {
             .each_ref()
             .map(|(sql, outcome)| (sql.as_str(), *outcome)),
     );
+}
+
+#[test]
+fn an_external_table_checks_its_collation_options_and_schema_in_bigquerys_order() {
+    // BigQuery dry runs on 2026-12-09. BigQuery checks the source URIs after the columns;
+    // these all name a valid one.
+    assert_outcomes(&[
+        // DEFAULT COLLATE comes before every option value.
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE 'und:ci' OPTIONS (uris = ['gs://sq-probe-bucket/b.csv'])",
+            "DEFAULT COLLATE is unsupported on external tables.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE 'und:ci' OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'], description = (SELECT 'x'))",
+            "DEFAULT COLLATE is unsupported on external tables.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE '' OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "DEFAULT COLLATE is unsupported on external tables.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) DEFAULT COLLATE 'und:ci' OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'], nope = 1)",
+            "Unknown option: nope at [1:141]",
+        ),
+        // `format` and the lists of strings are checked as each option is set, in order.
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'csv', uris = ['gs://sq-probe-bucket/b.csv'])",
+            ACCEPTED,
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'Parquet', uris = ['gs://sq-probe-bucket/b.csv'])",
+            ACCEPTED,
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'BIGTABLE', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "'BIGTABLE' is not a valid value; failed to set 'format' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = ' CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "' CSV' is not a valid value; failed to set 'format' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (FORMAT = 'nope', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "'nope' is not a valid value; failed to set 'FORMAT' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (skip_leading_rows = (SELECT 1), format = 'nope', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Expected constant expression but found unsupported statement or clause; failed to evaluate 'skip_leading_rows' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'nope', uris = ['gs://sq-probe-bucket/b.csv'], skip_leading_rows = (SELECT 1))",
+            "'nope' is not a valid value; failed to set 'format' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'nope', format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "'nope' is not a valid value; failed to set 'format' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', format = 'nope', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "'format' is specified more than once in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(description = (SELECT 'x'))) OPTIONS (format = 'nope', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "'nope' is not a valid value; failed to set 'format' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', URIS = ['gs://sq-probe-bucket/b.csv', NULL])",
+            "NULL elements are not allowed; failed to set 'URIS' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'], null_markers = ['x', NULL])",
+            "NULL elements are not allowed; failed to set 'null_markers' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'], decimal_target_types = ['NUMERIC', NULL])",
+            ACCEPTED,
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (uris = ['gs://sq-probe-bucket/b.csv', NULL], format = 'nope')",
+            "NULL elements are not allowed; failed to set 'uris' in external table OPTIONS",
+        ),
+        // Then `uris` and `format` must be set, before any column is checked.
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (description = 'd')",
+            "required option uris missing",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', uris = [])",
+            "required option uris missing",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'CSV', uris = NULL)",
+            "required option uris missing",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (uris = ['gs://sq-probe-bucket/b.csv'])",
+            "required option format missing",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = NULL, uris = ['gs://sq-probe-bucket/b.csv'])",
+            "required option format missing",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')])) OPTIONS (uris = ['gs://sq-probe-bucket/b.csv'])",
+            "required option format missing",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = NULL, description = (SELECT 'x'), uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in external table OPTIONS",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', uris = ['gs://sq-probe-bucket/b.csv'])",
+            ACCEPTED,
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = 'SIMPLE', format = NULL, uris = ['gs://sq-probe-bucket/b.csv'])",
+            ACCEPTED,
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (object_metadata = NULL, uris = ['gs://sq-probe-bucket/b.csv'])",
+            "required option format missing",
+        ),
+        // After the columns, a format that carries its own schema refuses declared ones.
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t OPTIONS (format = 'ICEBERG', uris = ['gs://sq-probe-bucket/b.csv'])",
+            ACCEPTED,
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'ICEBERG', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Specifying a schema is disallowed for STORAGE_FORMAT_ICEBERG",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'Delta_Lake', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Specifying a schema is disallowed for STORAGE_FORMAT_DELTA_LAKE",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64) OPTIONS (format = 'DATASTORE_BACKUP', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Specifying a schema is disallowed for STORAGE_FORMAT_DATASTORE_BACKUP",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a INT64 OPTIONS(tags = [('a', 'b')])) OPTIONS (format = 'DELTA_LAKE', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Unsupported option 'tags' in OPTIONS for field a",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci') OPTIONS (format = 'DELTA_LAKE', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Specifying a schema is disallowed for STORAGE_FORMAT_DELTA_LAKE",
+        ),
+        // Last, the first collated field, in column and field order.
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE '') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Field a has collation, but it is not allowed to be specified.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a ARRAY<STRING COLLATE 'und:ci'>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Field a has collation, but it is not allowed to be specified.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRUCT<x STRUCT<z STRING COLLATE 'und:ci'>>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Field z has collation, but it is not allowed to be specified.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRUCT<x STRING COLLATE 'und:ci', y STRING COLLATE 'und:ci'>) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Field x has collation, but it is not allowed to be specified.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRUCT<x INT64, y STRING COLLATE 'und:ci'>, b STRING COLLATE 'und:ci') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Field y has collation, but it is not allowed to be specified.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (`A b` STRING COLLATE 'und:ci') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Field A b has collation, but it is not allowed to be specified.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', b INT64 OPTIONS(tags = [('a', 'b')])) OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Unsupported option 'tags' in OPTIONS for field b",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci', b STRING COLLATE 'binary') OPTIONS (format = 'CSV', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "Collation 'binary' is unsupported.",
+        ),
+        (
+            "CREATE EXTERNAL TABLE sq_scratch.probe_t (a STRING COLLATE 'und:ci') OPTIONS (format = 'nope', uris = ['gs://sq-probe-bucket/b.csv'])",
+            "'nope' is not a valid value; failed to set 'format' in external table OPTIONS",
+        ),
+    ]);
 }
 
 #[test]
