@@ -34,8 +34,8 @@ by `cargo run --example upstream_diff -- --print-request`:
 `product::GENERIC_{SUB_,}ENTITY_TYPES`, without which `CREATE RESERVATION` is
 `RESERVATION is not a supported object type`.
 
-The configuration is recorded in a `# googlesql-frontend request:` header and
-checked by `tests/status.rs::the_tree_ledger_is_evidence`.
+The configuration is recorded in a `# googlesql-frontend request:` header,
+which every compliance run checks.
 
 `macro_expansion_mode` is not a field of `LanguageOptionsProto` at all, so
 googlesql-frontend always parses under the default `MacroExpansionMode::kNone`,
@@ -80,9 +80,9 @@ HEADER = """\
 #
 # Written by `compliance/scripts/ask_googlesql_frontend.py`;
 # nothing in the build writes it and nothing in the build may. Do not hand-edit:
-# `tests/status.rs::the_tree_ledger_is_evidence` checks that every row still
-# names a corpus case googlesql-frontend can speak about, under the root it
-# records, in the rendering the tool produces, and that something reads it.
+# every compliance run checks that each row still names a corpus case
+# googlesql-frontend can answer for, under the root it records, in the
+# rendering the tool produces, and that an override uses it.
 #
 # The sibling of `bigquery_verified.txt`: that file answers "does the service
 # take this input, and with what message"; this one answers "what shape does
@@ -229,10 +229,10 @@ def refuse_stale_merge(committed, committed_shape, derived):
 
     The header certifies every row and is written from the shape derived *now*,
     so merging rows recorded under an older shape would stamp the current
-    question onto answers to a different one -- which
-    `the_tree_ledger_is_evidence` cannot see, comparing only header against
-    derivation. Rows with no header line are the same defect by a shorter
-    route; only having no rows to carry is a reason to skip the check.
+    question onto answers to a different one -- which the compliance run
+    cannot see, comparing only header against derivation. Rows with no header
+    line are the same defect by a shorter route; only having no rows to carry
+    is a reason to skip the check.
     """
     if not committed or committed_shape == derived:
         return
@@ -259,7 +259,7 @@ def unsettled_committed_rows(committed, rows, refused_by_key):
     Two shapes: a row the input does not mention, which a replace drops, and a
     row whose case googlesql-frontend now refuses, which a replace drops and
     `--merge` keeps as an answer the tool has stopped giving. Missing is not a
-    recorded absence -- `the_tree_ledger_is_evidence` reads it as
+    recorded absence -- the compliance run reads it as
     `RecordedTree::Unasked`.
     """
     unsettled = []

@@ -26,7 +26,7 @@ names. Fetch it once with `scripts/fetch-googlesql.sh`, or point
 ```sh
 cargo run -p bigquerysql-compliance              # score both tiers
 cargo run -p bigquerysql-compliance -- --update  # rewrite the status files
-cargo test -p bigquerysql-compliance             # check the evidence files and fixtures
+cargo test -p bigquerysql-compliance             # unit tests, and the fixtures against the corpus
 ```
 
 The run exits non-zero when any case's status or reason differs from the
@@ -82,8 +82,11 @@ by hand:
 - `parser/bigquery_overrides.txt`: every parser override without such
   evidence, with the output it expects; `--update` writes it.
 
-The run and `tests/status.rs` check that each evidence row still names a
-corpus case and is still used. [AGENTS.md](AGENTS.md) has the rules for adding evidence.
+The run checks that each evidence row still names a corpus case and is still
+used, and fails otherwise. `PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo run -p
+bigquerysql-compliance` removes the rows of `parser/bigquery_verified.txt` that
+are no longer used, and prints each one. [AGENTS.md](AGENTS.md) has the rules
+for adding evidence.
 
 ## Investigating failures
 

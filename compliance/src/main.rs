@@ -45,6 +45,9 @@ fn run() -> Result<ExitCode, String> {
     if let Ok(path) = std::env::var("PARSER_GOLDEN_TREE_SQL") {
         parser::expectations::write_tree_sql(&parser_run, &path);
     }
+    if std::env::var_os("PARSER_GOLDEN_PRUNE_VERIFIED").is_some() {
+        println!("{}", parser::evidence::prune_unused_verified(&parser_run));
+    }
     println!("{}", parser::report::summary(&parser_run, &parser_dir));
 
     if let Ok(path) = std::env::var("ANALYZER_GOLDEN_VERIFY_SQL") {
@@ -87,6 +90,7 @@ fn run() -> Result<ExitCode, String> {
             .or_else(|| status::unwritten(parser::TIER, &parser_committed.text, &parser_view)),
         parser::report::drift(&parser_run)
             .or_else(|| parser::expectations::overrides_unwritten(&parser_run.overrides)),
+        parser::evidence::failure(&parser_run),
         analyzer_diff.failure(analyzer::TIER).or_else(|| {
             status::unwritten(analyzer::TIER, &analyzer_committed.text, &analyzer_view)
         }),

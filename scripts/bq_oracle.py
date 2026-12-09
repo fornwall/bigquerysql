@@ -795,8 +795,9 @@ def parser_verdict(dry_run, sql, reply):
     `rejected_at_end_of_input`, whose `"unconfirmed"` is a refusal to answer
     rather than a fall-through back to the probe that cannot read it.
 
-    `compliance/tests/status.rs` re-derives each `bigquery_verified.txt`
-    verdict from its evidence column; keep the two rules in step.
+    The compliance run re-derives each `bigquery_verified.txt` verdict from
+    its evidence column (`verdict_supported_by` in
+    `compliance/src/parser/expectations.rs`); keep the two rules in step.
     """
     truncated = rejected_at_end_of_input(sql, reply)
     if truncated != "no":

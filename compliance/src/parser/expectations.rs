@@ -1,5 +1,5 @@
 use bigquerysql::dialect::ErrorExt as _;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::corpus::format::{split_bigquery_position, unescape_one_line};
@@ -508,33 +508,6 @@ pub const NON_LANGUAGE_REPLIES: &[&str] = &[
     "has not been used in project",
     "Service temporarily unavailable",
 ];
-
-pub fn prune_verified(keep: &BTreeSet<String>, why: &BTreeMap<String, String>) {
-    let contents = read_committed(VERIFIED_PATH);
-    let mut out = String::new();
-    let mut removed: Vec<String> = Vec::new();
-    for line in contents.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            out.push_str(line);
-            out.push('\n');
-            continue;
-        }
-        let key = line.split('\t').next().unwrap_or_default();
-        if keep.contains(key) {
-            out.push_str(line);
-            out.push('\n');
-        } else {
-            let reason = why.get(key).map_or("unexplained", String::as_str);
-            removed.push(format!("  - {key}\n      {reason}"));
-        }
-    }
-    crate::harness::atomic_write::write(VERIFIED_PATH, out).expect("write verified ledger");
-    eprintln!(
-        "PARSER_GOLDEN_PRUNE_VERIFIED: removed {} row(s) from {VERIFIED_PATH}:\n{}",
-        removed.len(),
-        removed.join("\n"),
-    );
-}
 
 fn read_committed(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| {

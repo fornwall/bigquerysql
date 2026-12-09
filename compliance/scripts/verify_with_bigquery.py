@@ -11,8 +11,8 @@ observation date.
 `bq_oracle.parser_verdict` decides each verdict. Expression/type roots cannot be
 verified by a query dry run.
 
-The ledger merges observations atomically. compliance/tests/status.rs audits
-each row's scope, evidence and use.
+The ledger merges observations atomically. Every compliance run checks each
+row's scope, evidence and use.
 """
 
 import argparse
@@ -183,12 +183,11 @@ HEADER = """\
 # one shape the `@@@@` reply says nothing about; see `rejected_at_end_of_input`
 # in `scripts/bq_oracle.py`.
 #
-# The evidence column is not commentary: `tests/status.rs`'s
-# `bigquery_verified_ledger_is_evidence` re-derives every verdict from it, and
-# fails on a row whose verdict does not follow, on a row belonging to a case a
-# dry run cannot be asked about, and on a row no override reads any more. A row
-# goes stale by being SPENT, not by being wrong: it is dropped
-# (`PARSER_GOLDEN_PRUNE_VERIFIED=1`) and re-asked if the case comes back.
+# The evidence column is not commentary: every compliance run re-derives each
+# verdict from it, and fails on a row whose verdict does not follow, on a row
+# for a case a dry run cannot test, and on a row no override uses. A row that
+# is no longer needed is removed with `PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo run
+# -p bigquerysql-compliance`, and asked again if its case comes back.
 """
 
 if __name__ == "__main__":

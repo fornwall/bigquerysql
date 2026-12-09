@@ -5,6 +5,7 @@ use crate::harness::status;
 
 pub mod applicability;
 pub mod corpus;
+pub mod evidence;
 pub mod expectations;
 pub mod outcome;
 pub mod report;

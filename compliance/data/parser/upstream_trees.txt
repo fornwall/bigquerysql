@@ -3,9 +3,9 @@
 #
 # Written by `compliance/scripts/ask_googlesql_frontend.py`;
 # nothing in the build writes it and nothing in the build may. Do not hand-edit:
-# `tests/status.rs::the_tree_ledger_is_evidence` checks that every row still
-# names a corpus case googlesql-frontend can speak about, under the root it
-# records, in the rendering the tool produces, and that something reads it.
+# every compliance run checks that each row still names a corpus case
+# googlesql-frontend can answer for, under the root it records, in the
+# rendering the tool produces, and that an override uses it.
 #
 # The sibling of `bigquery_verified.txt`: that file answers "does the service
 # take this input, and with what message"; this one answers "what shape does

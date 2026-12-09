@@ -23,12 +23,11 @@
 # one shape the `@@@@` reply says nothing about; see `rejected_at_end_of_input`
 # in `scripts/bq_oracle.py`.
 #
-# The evidence column is not commentary: `tests/status.rs`'s
-# `bigquery_verified_ledger_is_evidence` re-derives every verdict from it, and
-# fails on a row whose verdict does not follow, on a row belonging to a case a
-# dry run cannot be asked about, and on a row no override reads any more. A row
-# goes stale by being SPENT, not by being wrong: it is dropped
-# (`PARSER_GOLDEN_PRUNE_VERIFIED=1`) and re-asked if the case comes back.
+# The evidence column is not commentary: every compliance run re-derives each
+# verdict from it, and fails on a row whose verdict does not follow, on a row
+# for a case a dry run cannot test, and on a row no override uses. A row that
+# is no longer needed is removed with `PARSER_GOLDEN_PRUNE_VERIFIED=1 cargo run
+# -p bigquerysql-compliance`, and asked again if its case comes back.
 align_operator.test :: # basic test\nSELECT * FROM ts_table ALIGN (\n  TIMESTAMP ts AS timestamp\n  PERIOD INTERVAL 1 MINUTE\n  ORIGIN TIMESTAMP('2000-01-01 00:00:00+00')\n  OUTPUT WITHIN 50 PERIOD\n  PARTITION BY k as kv\n  METRICS SUM(value) WITHIN (INTERVAL 5 MINUTE) AS sm\n)\n	ERROR: Syntax error: Expected end of input but got "(" [at 2:30]	Syntax error: Expected end of input but got "(" at [2:30]; with `@@@@` appended: Syntax error: Expected end of input but got "(" at [2:30]
 align_operator.test :: SELECT * FROM ts_table ALIGN (\n  PERIOD INTERVAL 1 MINUTE\n  ORIGIN\n  OUTPUT WITHIN 50 PERIOD\n)\n	ERROR: Syntax error: Expected end of input but got "(" [at 1:30]	Syntax error: Expected end of input but got "(" at [1:30]; with `@@@@` appended: Syntax error: Expected end of input but got "(" at [1:30]
 align_operator.test :: SELECT * FROM ts_table ALIGN (\n  PERIOD INTERVAL 1 MINUTE\n  OUTPUT WITHIN ? FOLLOWING\n)\n	ERROR: Syntax error: Expected end of input but got "(" [at 1:30]	Syntax error: Expected end of input but got "(" at [1:30]; with `@@@@` appended: Syntax error: Expected end of input but got "(" at [1:30]
