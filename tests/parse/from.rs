@@ -18,6 +18,10 @@ fn every_from_clause_the_parser_refuses() {
             "select 1 from a JOIN b USING id",
             "Syntax error: Expected \"(\" but got identifier \"id\" at [1:30]",
         ),
+        (
+            "select * from ((a join b))",
+            "Syntax error: Expected keyword JOIN but got \")\" at [1:26]",
+        ),
     ]);
 }
 
@@ -117,10 +121,6 @@ fn every_from_clause_the_parser_accepts() {
         "SELECT ARRAY(SELECT col FROM (SELECT * FROM GROUP ROWS)) FROM T GROUP BY State",
         "SELECT * FROM GROUP ROWS WHERE x",
     ]);
-    assert_parse_errors(&[(
-        "select * from ((a join b))",
-        "Syntax error: Expected keyword JOIN but got \")\" at [1:26]",
-    )]);
 }
 
 #[test]

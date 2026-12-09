@@ -100,6 +100,32 @@ fn every_primary_expression_the_parser_refuses() {
             "Syntax error: Expected end of input but got identifier \"a\" at [1:10]",
         ),
         ("SELECT a.**b", "Syntax error: Unexpected \"**\" at [1:10]"),
+        (
+            "select \"abc\".from",
+            "Syntax error: Unexpected keyword FROM at [1:14]",
+        ),
+        (
+            "select safe_cast(1)",
+            "Syntax error: Expected keyword AS but got \")\" at [1:19]",
+        ),
+        (
+            "select cast(1 as)",
+            "Syntax error: Unexpected \")\" at [1:17]",
+        ),
+        (
+            "select cast(1 int64)",
+            "Syntax error: Expected keyword AS but got identifier \"int64\" at [1:15]",
+        ),
+        (
+            "select cast(select 1 as int64)",
+            "The argument to CAST is an expression, not a query; to use a query as an expression, \
+             the query must be wrapped with additional parentheses to make it a scalar subquery \
+             expression at [1:13]",
+        ),
+        (
+            "select cast(x as array<int64>>2)",
+            "Syntax error: Expected \")\" or keyword FORMAT but got \">\" at [1:30]",
+        ),
     ]);
 }
 
@@ -169,33 +195,5 @@ fn every_primary_expression_the_parser_accepts() {
         "SELECT WITH(y AS 5, y).x()",
         "SELECT WITH(a AS [1], a)[OFFSET(0)]",
         "SELECT WITH(a AS 1, a).b",
-    ]);
-    assert_parse_errors(&[
-        (
-            "select \"abc\".from",
-            "Syntax error: Unexpected keyword FROM at [1:14]",
-        ),
-        (
-            "select safe_cast(1)",
-            "Syntax error: Expected keyword AS but got \")\" at [1:19]",
-        ),
-        (
-            "select cast(1 as)",
-            "Syntax error: Unexpected \")\" at [1:17]",
-        ),
-        (
-            "select cast(1 int64)",
-            "Syntax error: Expected keyword AS but got identifier \"int64\" at [1:15]",
-        ),
-        (
-            "select cast(select 1 as int64)",
-            "The argument to CAST is an expression, not a query; to use a query as an expression, \
-             the query must be wrapped with additional parentheses to make it a scalar subquery \
-             expression at [1:13]",
-        ),
-        (
-            "select cast(x as array<int64>>2)",
-            "Syntax error: Expected \")\" or keyword FORMAT but got \">\" at [1:30]",
-        ),
     ]);
 }

@@ -63,6 +63,9 @@ fn every_token_the_parser_accepts() {
         "SELECT a.struct <> 1",
         "SELECT **a",
         "SELECT COUNT(**COLUMNS(['a']))",
+        "SELECT * replace (1 AS a) FROM t",
+        "CREATE table x (a INT64)",
+        "drop TABLE x",
     ]);
 }
 
@@ -102,11 +105,6 @@ fn every_token_the_parser_refuses() {
             "select f1 from T group by f1 having f1 < 5 `qualify` x",
             "Syntax error: Expected end of input but got identifier `qualify` at [1:44]",
         ),
-    ]);
-    assert_parses(&[
-        "SELECT * replace (1 AS a) FROM t",
-        "CREATE table x (a INT64)",
-        "drop TABLE x",
     ]);
 }
 

@@ -80,16 +80,7 @@ fn every_function_call_the_parser_accepts() {
         "SELECT f(MODEL m) + 1",
         "SELECT f(MODEL)",
         "SELECT f(SEQUENCE)",
-    ]);
-    assert_parse_errors(&[
-        (
-            "select f(with(1))",
-            "Syntax error: Expected keyword REPORT but got \"(\" at [1:14]",
-        ),
-        (
-            "select f(with x)",
-            "Syntax error: Expected keyword REPORT but got identifier \"x\" at [1:15]",
-        ),
+        "select `replace_fields`(1)",
     ]);
 }
 
@@ -130,8 +121,15 @@ fn every_function_call_the_parser_refuses() {
             "select sum(x group by all) from T",
             "Syntax error: Unexpected keyword ALL at [1:23]",
         ),
+        (
+            "select f(with(1))",
+            "Syntax error: Expected keyword REPORT but got \"(\" at [1:14]",
+        ),
+        (
+            "select f(with x)",
+            "Syntax error: Expected keyword REPORT but got identifier \"x\" at [1:15]",
+        ),
     ]);
-    assert_parses(&["select `replace_fields`(1)"]);
 }
 
 #[test]

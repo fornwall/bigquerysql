@@ -46,28 +46,6 @@ fn every_column_schema_the_parser_accepts() {
         "CREATE MODEL m INPUT (a INT64,, b INT64) OUTPUT (c INT64,, d INT64) OPTIONS(x=1)",
         "CREATE EXTERNAL TABLE t (a INT64) WITH PARTITION COLUMNS (a INT64,, b INT64) OPTIONS(x=1)",
     ]);
-    assert_parse_errors(&[
-        (
-            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH a))",
-            "Syntax error: Unexpected identifier \"a\" at [1:58]",
-        ),
-        (
-            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH 1 + 1))",
-            "Syntax error: Expected \")\" but got \"+\" at [1:60]",
-        ),
-        (
-            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(MAXVALUE 2 START WITH 1))",
-            "Syntax error: Expected \")\" but got keyword START at [1:58]",
-        ),
-        (
-            "CREATE TABLE t (, a BOOL)",
-            "Syntax error: Unexpected \",\" at [1:17]",
-        ),
-        (
-            "CREATE TABLE t (,,)",
-            "Syntax error: Unexpected \",\" at [1:17]",
-        ),
-    ]);
 }
 
 #[test]
@@ -96,6 +74,26 @@ fn every_column_schema_the_parser_refuses() {
         (
             "CREATE TABLE t (a STRUCT<INT64 OPTIONS(x=1)>)",
             "Syntax error: Unexpected identifier \"x\" at [1:40]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH a))",
+            "Syntax error: Unexpected identifier \"a\" at [1:58]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(START WITH 1 + 1))",
+            "Syntax error: Expected \")\" but got \"+\" at [1:60]",
+        ),
+        (
+            "CREATE TABLE t (a INT64 GENERATED AS IDENTITY(MAXVALUE 2 START WITH 1))",
+            "Syntax error: Expected \")\" but got keyword START at [1:58]",
+        ),
+        (
+            "CREATE TABLE t (, a BOOL)",
+            "Syntax error: Unexpected \",\" at [1:17]",
+        ),
+        (
+            "CREATE TABLE t (,,)",
+            "Syntax error: Unexpected \",\" at [1:17]",
         ),
     ]);
 }

@@ -29,7 +29,19 @@ fn every_table_operator_the_parser_accepts() {
         "SELECT * FROM t UNPIVOT(a FOR `update` IN (b))",
         "SELECT * FROM t UNPIVOT((a, **cols) FOR q IN (b))",
     ]);
+}
+
+#[test]
+fn every_table_operator_the_parser_refuses() {
     assert_parse_errors(&[
+        (
+            "SELECT * FROM t PIVOT(SUM(x) FOR y IN (1, 2) IN (TRUE, FALSE))",
+            "Syntax error: Expected \")\" but got keyword IN at [1:46]",
+        ),
+        (
+            "SELECT * FROM t UNPIVOT(**cols FOR q IN (a))",
+            "Syntax error: Unexpected \"**\" at [1:25]",
+        ),
         (
             "select uId from Users RESERVOIR TABLESAMPLE (100 ROWS)",
             "Syntax error: Unexpected \"(\" at [1:45]",
@@ -72,20 +84,6 @@ fn every_table_operator_the_parser_accepts() {
         (
             "SELECT * FROM t PIVOT(SUM(x) FOR y IS NULL IN (1) IN (2))",
             "Syntax error: Expected \")\" but got keyword IN at [1:51]",
-        ),
-    ]);
-}
-
-#[test]
-fn every_table_operator_the_parser_refuses() {
-    assert_parse_errors(&[
-        (
-            "SELECT * FROM t PIVOT(SUM(x) FOR y IN (1, 2) IN (TRUE, FALSE))",
-            "Syntax error: Expected \")\" but got keyword IN at [1:46]",
-        ),
-        (
-            "SELECT * FROM t UNPIVOT(**cols FOR q IN (a))",
-            "Syntax error: Unexpected \"**\" at [1:25]",
         ),
     ]);
 }

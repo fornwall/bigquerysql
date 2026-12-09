@@ -97,16 +97,6 @@ fn every_expression_the_parser_refuses() {
             "Syntax error: Unexpected keyword NOT at [1:9]",
         ),
     ]);
-    assert_parses(&[
-        "select a = (not b)",
-        "select 1 + (not x)",
-        "select -(not a)",
-        "select not not a",
-        "select a AND not b",
-        "select a OR not b",
-        "select col BETWEEN (NOT a) AND b",
-        "select a IS DISTINCT FROM not b",
-    ]);
 }
 
 #[test]
@@ -118,5 +108,13 @@ fn every_expression_the_parser_accepts() {
         "select 1 << 2",
         "select 1 >> 2",
         "SELECT MOD(1, 2)",
+        "select a = (not b)",
+        "select 1 + (not x)",
+        "select -(not a)",
+        "select not not a",
+        "select a AND not b",
+        "select a OR not b",
+        "select col BETWEEN (NOT a) AND b",
+        "select a IS DISTINCT FROM not b",
     ]);
 }

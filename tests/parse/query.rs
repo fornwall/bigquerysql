@@ -24,8 +24,16 @@ fn every_query_suffix_the_parser_refuses() {
             "SELECT 1 LIMIT 1, 2",
             "Syntax error: Expected end of input but got \",\" at [1:17]",
         ),
+        (
+            "SELECT x FROM t ORDER BY x ASC DESC",
+            "Syntax error: Expected end of input but got keyword DESC at [1:32]",
+        ),
+        (
+            "SELECT x FROM t ORDER BY x NULLS",
+            "Syntax error: Expected keyword FIRST or keyword LAST but got end of statement at \
+             [1:33]",
+        ),
     ]);
-    assert_parses(&["WITH q AS (from t) select * from q"]);
 }
 
 #[test]
@@ -53,17 +61,7 @@ fn every_query_suffix_the_parser_accepts() {
         "WITH q AS ((TABLE t)) SELECT 1",
         "CREATE VIEW v AS (TABLE pivot(1))",
         "CREATE VIEW v AS ((TABLE pivot(1)))",
-    ]);
-    assert_parse_errors(&[
-        (
-            "SELECT x FROM t ORDER BY x ASC DESC",
-            "Syntax error: Expected end of input but got keyword DESC at [1:32]",
-        ),
-        (
-            "SELECT x FROM t ORDER BY x NULLS",
-            "Syntax error: Expected keyword FIRST or keyword LAST but got end of statement at \
-             [1:33]",
-        ),
+        "WITH q AS (from t) select * from q",
     ]);
 }
 

@@ -108,6 +108,10 @@ fn every_statement_head_the_parser_refuses() {
         ),
         ("l1: BEGIN END", "Syntax error: Unexpected \"l1\" at [1:1]"),
     ]);
+}
+
+#[test]
+fn every_statement_head_the_parser_accepts() {
     assert_parses(&[
         "SELECT 1",
         "(SELECT 1)",

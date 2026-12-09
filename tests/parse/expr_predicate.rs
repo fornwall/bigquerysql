@@ -87,24 +87,6 @@ fn every_predicate_the_parser_refuses() {
             "Syntax error: Unexpected \"=\" at [1:14]",
         ),
     ]);
-    assert_parses(&[
-        "select (col BETWEEN a AND b) IS NULL",
-        "select (a IN (x)) = b",
-        "select val = any ((select 1) UNION ALL (select 2))",
-        "select NOT a LIKE b",
-        "select a LIKE b AND c LIKE d",
-        "select (a LIKE b) IS NULL",
-        "select a LIKE (NOT b)",
-        "select (a = b) = c",
-        "select (a = b) LIKE c",
-        "select (a < b) < c",
-        "select (a IS NULL) = b",
-        "select a = (b = c)",
-        "select a + b = c",
-        "select a + b = c + d",
-        "select a = b AND c = d",
-        "select a = b OR c = d",
-    ]);
 }
 
 #[test]
@@ -220,6 +202,22 @@ fn every_predicate_the_parser_accepts() {
         "select 1 IN @1 (TABLE t)",
         "select val = any (TABLE t)",
         "select 'a' LIKE ANY (TABLE t)",
+        "select (col BETWEEN a AND b) IS NULL",
+        "select (a IN (x)) = b",
+        "select val = any ((select 1) UNION ALL (select 2))",
+        "select NOT a LIKE b",
+        "select a LIKE b AND c LIKE d",
+        "select (a LIKE b) IS NULL",
+        "select a LIKE (NOT b)",
+        "select (a = b) = c",
+        "select (a = b) LIKE c",
+        "select (a < b) < c",
+        "select (a IS NULL) = b",
+        "select a = (b = c)",
+        "select a + b = c",
+        "select a + b = c + d",
+        "select a = b AND c = d",
+        "select a = b OR c = d",
     ]);
 }
 

@@ -61,24 +61,6 @@ fn every_dml_statement_the_parser_accepts() {
         "insert into t with timestamp as x (table, x) values (1,2)",
         "from t |> insert into u (table, x)",
     ]);
-    assert_parse_errors(&[
-        (
-            "MERGE T AT (5) USING S ON true WHEN MATCHED THEN DELETE",
-            "Syntax error: Unexpected keyword AT at [1:9]",
-        ),
-        (
-            "insert into t (table, x) values (1,2)",
-            "Syntax error: Unexpected \",\" at [1:21]",
-        ),
-        (
-            "insert into t @{k=1} (TABLE pivot(1))",
-            "Syntax error: Expected \")\" but got keyword PIVOT at [1:29]",
-        ),
-        (
-            "insert into t @{k=1} ((TABLE pivot(1)))",
-            "Syntax error: Unexpected keyword TABLE at [1:24]",
-        ),
-    ]);
 }
 
 #[test]
@@ -156,6 +138,22 @@ fn every_dml_statement_the_parser_refuses() {
         (
             "update T\nset x=default+1",
             "Syntax error: Expected end of input but got \"+\" at [2:14]",
+        ),
+        (
+            "MERGE T AT (5) USING S ON true WHEN MATCHED THEN DELETE",
+            "Syntax error: Unexpected keyword AT at [1:9]",
+        ),
+        (
+            "insert into t (table, x) values (1,2)",
+            "Syntax error: Unexpected \",\" at [1:21]",
+        ),
+        (
+            "insert into t @{k=1} (TABLE pivot(1))",
+            "Syntax error: Expected \")\" but got keyword PIVOT at [1:29]",
+        ),
+        (
+            "insert into t @{k=1} ((TABLE pivot(1)))",
+            "Syntax error: Unexpected keyword TABLE at [1:24]",
         ),
     ]);
 }

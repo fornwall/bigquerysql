@@ -68,7 +68,19 @@ fn every_constructor_the_parser_accepts() {
         "SELECT EXISTS((TABLE t))",
         "SELECT EXISTS @{a=1} (TABLE t)",
     ]);
+}
+
+#[test]
+fn every_constructor_the_parser_refuses() {
     assert_parse_errors(&[
+        (
+            "select EXISTS(1)",
+            "Syntax error: Unexpected integer literal \"1\" at [1:15]",
+        ),
+        (
+            "select ARRAY(1+2)",
+            "Syntax error: Unexpected integer literal \"1\" at [1:14]",
+        ),
         ("select [][]", "Syntax error: Unexpected \"]\" at [1:11]"),
         ("select [1, 2,]", "Syntax error: Unexpected \"]\" at [1:14]"),
         (
@@ -85,20 +97,6 @@ fn every_constructor_the_parser_accepts() {
         (
             "select ((select 1) offset 1)",
             "Syntax error: Expected \",\" but got keyword OFFSET at [1:20]",
-        ),
-    ]);
-}
-
-#[test]
-fn every_constructor_the_parser_refuses() {
-    assert_parse_errors(&[
-        (
-            "select EXISTS(1)",
-            "Syntax error: Unexpected integer literal \"1\" at [1:15]",
-        ),
-        (
-            "select ARRAY(1+2)",
-            "Syntax error: Unexpected integer literal \"1\" at [1:14]",
         ),
     ]);
 }

@@ -22,6 +22,10 @@ fn every_path_the_parser_accepts() {
         "select a.(b.c).d",
         "update t set a.(b) = 1",
     ]);
+}
+
+#[test]
+fn every_path_the_parser_refuses() {
     assert_parse_errors(&[(
         "select * from a-b(1)",
         "Syntax error: Expected end of input but got \"(\" at [1:18]",
