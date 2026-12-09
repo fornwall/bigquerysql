@@ -20194,6 +20194,17 @@ QueryStmt
       group_by: k2#5 := $add(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(2)) [INT64]) [INT64]
       TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
 
+== analyze::group_by::a_key_repeated_in_one_grouping_set_groups_once :: SELECT u FROM UNNEST([1, 2]) AS u GROUP BY ROLLUP(u, (u, u))
+QueryStmt
+  output_columns:
+    u := $groupby.u#2 [INT64]
+  ProjectScan [$groupby.u#2]
+    AggregateScan [$groupby.u#2]
+      group_by: u#2 := ColumnRef($array.u#1) [INT64]
+      grouping sets: ROLLUP (($groupby.u#2), ($groupby.u#2))
+      ArrayScan [$array.u#1]
+        element: u#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+
 == analyze::group_by::having_resolves_into_a_filter_over_the_aggregate_scan :: SELECT Key, COUNT(*) AS n FROM KeyValue GROUP BY Key HAVING COUNT(*) > 1
 QueryStmt
   output_columns:

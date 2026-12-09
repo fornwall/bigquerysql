@@ -232,19 +232,21 @@ impl Analyzer<'_> {
             } else {
                 vec![expr]
             };
-        expressions
-            .into_iter()
-            .map(|expr| {
-                if let ast::Expr::Unpack { span, .. } = expr.unparenthesized() {
-                    return Err(Error::feature_not_enabled(
-                        Some(*span),
-                        "Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE",
-                    ));
-                }
-                self.resolve_grouping_item(expr, scope, names, true, None)
-                    .map(r::Expr::local_column_ref)
-            })
-            .collect()
+        // A key written twice in one set groups once, as upstream lists it.
+        let mut columns: Vec<r::ResolvedColumn> = Vec::with_capacity(expressions.len());
+        for expr in expressions {
+            if let ast::Expr::Unpack { span, .. } = expr.unparenthesized() {
+                return Err(Error::feature_not_enabled(
+                    Some(*span),
+                    "Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE",
+                ));
+            }
+            let column = self.resolve_grouping_item(expr, scope, names, true, None)?;
+            if !columns.iter().any(|seen| seen.id == column.id) {
+                columns.push(column);
+            }
+        }
+        Ok(columns.into_iter().map(r::Expr::local_column_ref).collect())
     }
 
     fn resolve_group_by_all(&mut self, select_columns: &[SelectItem<'_>]) -> Result<()> {
