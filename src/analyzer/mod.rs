@@ -621,10 +621,22 @@ impl Analyzer<'_> {
         context: ExprContext,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let saved = std::mem::replace(&mut self.expr_context, context);
+        let saved = self.enter_context(context);
         let out = f(self);
-        self.expr_context = saved;
+        self.leave_context(saved);
         out
+    }
+
+    // Out of line, as is leave_context: in_context is compiled at each of its callers, and
+    // inlined there, moving the contexts and dropping the replaced one took about 140 bytes.
+    #[inline(never)]
+    fn enter_context(&mut self, context: ExprContext) -> ExprContext {
+        std::mem::replace(&mut self.expr_context, context)
+    }
+
+    #[inline(never)]
+    fn leave_context(&mut self, saved: ExprContext) {
+        self.expr_context = saved;
     }
 
     /// Runs `f` with the enclosure `enter` sets, restoring the current one afterwards.
