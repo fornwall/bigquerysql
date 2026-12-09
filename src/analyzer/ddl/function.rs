@@ -23,20 +23,9 @@ use crate::types::Type;
 #[derive(Clone)]
 pub(in crate::analyzer) struct FunctionArgument {
     pub(in crate::analyzer) name: String,
-    pub(in crate::analyzer) kind: FunctionArgumentKind,
+    pub(in crate::analyzer) kind: r::ProcedureArgumentKind,
     pub(in crate::analyzer) mode: r::ProcedureArgumentMode,
     pub(in crate::analyzer) argument_kind: r::ArgumentKind,
-}
-
-#[derive(Clone)]
-pub(in crate::analyzer) enum FunctionArgumentKind {
-    Scalar(Type),
-    AnyType,
-    AnyTable,
-    Relation {
-        columns: Vec<Column>,
-        is_value_table: bool,
-    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -152,12 +141,12 @@ struct TableFunctionBody {
 
 fn table_signature_argument(argument: &FunctionArgument) -> TableValuedFunctionArgument {
     let signature_argument = match &argument.kind {
-        FunctionArgumentKind::Scalar(ty) => TableValuedFunctionArgument::positional(ty.clone()),
-        FunctionArgumentKind::Relation { columns, .. } => {
+        r::ProcedureArgumentKind::Scalar(ty) => TableValuedFunctionArgument::positional(ty.clone()),
+        r::ProcedureArgumentKind::Relation(columns) => {
             TableValuedFunctionArgument::relation_with_schema(columns.clone(), true)
         }
-        FunctionArgumentKind::AnyType => TableValuedFunctionArgument::any_scalar(),
-        FunctionArgumentKind::AnyTable => TableValuedFunctionArgument::any_relation(),
+        r::ProcedureArgumentKind::AnyType => TableValuedFunctionArgument::any_scalar(),
+        r::ProcedureArgumentKind::AnyTable => TableValuedFunctionArgument::any_relation(),
     };
     signature_argument.with_name(argument.name.clone())
 }
@@ -167,11 +156,11 @@ fn scalar_signature_argument(argument: &FunctionArgument) -> r::ScalarFunctionSi
         name: argument.name.clone(),
         is_not_aggregate: argument.argument_kind == r::ArgumentKind::NotAggregate,
         ty: match &argument.kind {
-            FunctionArgumentKind::Scalar(ty) => {
+            r::ProcedureArgumentKind::Scalar(ty) => {
                 r::ScalarFunctionSignatureType::Concrete(ty.clone())
             }
-            FunctionArgumentKind::AnyType => r::ScalarFunctionSignatureType::AnyType,
-            FunctionArgumentKind::AnyTable | FunctionArgumentKind::Relation { .. } => {
+            r::ProcedureArgumentKind::AnyType => r::ScalarFunctionSignatureType::AnyType,
+            r::ProcedureArgumentKind::AnyTable | r::ProcedureArgumentKind::Relation(_) => {
                 unreachable!("a relation argument is refused before a scalar signature is built")
             }
         },
@@ -628,16 +617,7 @@ impl Analyzer<'_> {
                     .map(|a| r::ProcedureSignatureArgument {
                         name: a.name.clone(),
                         mode: a.mode,
-                        kind: match &a.kind {
-                            FunctionArgumentKind::Scalar(ty) => {
-                                r::ProcedureArgumentKind::Scalar(ty.clone())
-                            }
-                            FunctionArgumentKind::AnyType => r::ProcedureArgumentKind::AnyType,
-                            FunctionArgumentKind::AnyTable => r::ProcedureArgumentKind::AnyTable,
-                            FunctionArgumentKind::Relation { columns, .. } => {
-                                r::ProcedureArgumentKind::Relation(columns.clone())
-                            }
-                        },
+                        kind: a.kind.clone(),
                     })
                     .collect(),
             },
@@ -737,7 +717,7 @@ impl Analyzer<'_> {
                 ));
             }
             let argument_kind = match &parameter.ty {
-                ast::FunctionParameterType::Simple(ty) => FunctionArgumentKind::Scalar(
+                ast::FunctionParameterType::Simple(ty) => r::ProcedureArgumentKind::Scalar(
                     self.resolve_signature_type(ty, kind.type_context(), kind.type_names())?,
                 ),
                 ast::FunctionParameterType::Table(schema) => {
@@ -746,15 +726,11 @@ impl Analyzer<'_> {
                         TvfSchemaSite::TableArgument,
                         kind.type_names(),
                     )?;
-                    let is_value_table = is_value_table_schema(&columns);
-                    FunctionArgumentKind::Relation {
-                        columns,
-                        is_value_table,
-                    }
+                    r::ProcedureArgumentKind::Relation(columns)
                 }
                 ast::FunctionParameterType::Templated(templated) => match templated.kind {
-                    ast::TemplatedTypeKind::AnyTable => FunctionArgumentKind::AnyTable,
-                    _ => FunctionArgumentKind::AnyType,
+                    ast::TemplatedTypeKind::AnyTable => r::ProcedureArgumentKind::AnyTable,
+                    _ => r::ProcedureArgumentKind::AnyType,
                 },
             };
             arguments.push(FunctionArgument {
@@ -1187,7 +1163,7 @@ fn is_templated(arguments: &[FunctionArgument]) -> bool {
     arguments.iter().any(|argument| {
         matches!(
             argument.kind,
-            FunctionArgumentKind::AnyType | FunctionArgumentKind::AnyTable
+            r::ProcedureArgumentKind::AnyType | r::ProcedureArgumentKind::AnyTable
         )
     })
 }
@@ -1234,7 +1210,7 @@ fn reject_query_parameter_in_body(
     Ok(())
 }
 
-fn is_value_table_schema(columns: &[Column]) -> bool {
+pub(in crate::analyzer) fn is_value_table_schema(columns: &[Column]) -> bool {
     matches!(columns, [only] if only.name().is_empty())
 }
 
@@ -1301,7 +1277,7 @@ pub(in crate::analyzer) fn relation_argument<'a>(
 ) -> Option<&'a FunctionArgument> {
     arguments.iter().find(|argument| {
         argument.name.eq_ignore_ascii_case(name)
-            && matches!(argument.kind, FunctionArgumentKind::Relation { .. })
+            && matches!(argument.kind, r::ProcedureArgumentKind::Relation(_))
     })
 }
 
@@ -1310,7 +1286,7 @@ pub(in crate::analyzer) fn scalar_argument<'a>(
     name: &str,
 ) -> Option<(&'a str, &'a Type, r::ArgumentKind)> {
     arguments.iter().find_map(|argument| match &argument.kind {
-        FunctionArgumentKind::Scalar(ty) if argument.name.eq_ignore_ascii_case(name) => {
+        r::ProcedureArgumentKind::Scalar(ty) if argument.name.eq_ignore_ascii_case(name) => {
             Some((argument.name.as_str(), ty, argument.argument_kind))
         }
         _ => None,

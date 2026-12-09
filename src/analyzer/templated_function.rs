@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::ddl::function::{FunctionArgument, FunctionArgumentKind};
+use super::ddl::function::FunctionArgument;
 use super::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use super::{Analyzer, functions};
 use crate::error::{AnalysisKind, Error, Result, Span};
@@ -129,7 +129,7 @@ impl Analyzer<'_> {
             };
             body_arguments.push(FunctionArgument {
                 name: parameter.name.clone(),
-                kind: FunctionArgumentKind::Scalar(argument.ty().clone()),
+                kind: r::ProcedureArgumentKind::Scalar(argument.ty().clone()),
                 mode: r::ProcedureArgumentMode::In,
                 argument_kind: r::ArgumentKind::Scalar,
             });

@@ -164,14 +164,10 @@ impl Analyzer<'_> {
         &mut self,
         argument: &ddl::function::FunctionArgument,
     ) -> (r::Scan, TableNames) {
-        let ddl::function::FunctionArgumentKind::Relation {
-            columns,
-            is_value_table,
-        } = &argument.kind
-        else {
+        let r::ProcedureArgumentKind::Relation(columns) = &argument.kind else {
             unreachable!("relation_argument returns only a relation-typed argument")
         };
-        let is_value_table = *is_value_table;
+        let is_value_table = ddl::function::is_value_table_schema(columns);
         let producer: Arc<str> = argument.name.as_str().into();
         let mut resolved = Vec::with_capacity(columns.len());
         let mut names = TableNames::default();
