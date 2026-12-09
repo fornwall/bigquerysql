@@ -316,12 +316,7 @@ impl Parser<'_> {
 
     fn nonassoc_lookahead_preempts(&self, min_bp: u8) -> bool {
         binding_power::COMPARISON >= min_bp
-            && (self.at_keyword(kw!("is"))
-                || self.at_predicate_start(kw!("between"))
-                || self.at_predicate_start(kw!("in"))
-                || self.at_predicate_start(kw!("like"))
-                || self.at_not_special(kw!("distinct"))
-                || matches!(self.peek_infix(), Some((_, binding_power::COMPARISON))))
+            && (self.peek_infix_predicate().is_some() || self.at_not_special(kw!("distinct")))
     }
 
     fn nonassoc_left_error(
