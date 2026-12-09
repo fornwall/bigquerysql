@@ -114,7 +114,7 @@ fn duplicate_synthetic_option(case: &Case, evaluation: &Evaluation) -> Option<St
             "the driver's disallow_duplicate_option_names gate rejects the repeated {duplicate} \
              name (run_analyzer_test.cc:700-704), while BigQuery rejects synthetic option \
              {unknown} first with Unknown option (bigquerytest-503519, dry runs, 2026-11-04); \
-             this is not the service's check for duplicate supported options"
+             this is not BigQuery's check for duplicate supported options"
         )
     })
 }
@@ -185,7 +185,7 @@ fn statement_kind_filter(case: &Case, evaluation: &Evaluation) -> Option<String>
 
 /// BigQuery refuses a statement kind it leaves out at the statement, before it reads
 /// any option, so a duplicate-option gate recorded on such a statement cannot change
-/// the service's answer.
+/// BigQuery's answer.
 pub(super) fn statement_kind_error_precedes_duplicate_option_context(
     case: &Case,
     evaluation: &Evaluation,

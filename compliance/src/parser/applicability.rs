@@ -13,9 +13,9 @@ pub enum OverrideReason {
         corpus_reserves: bool,
     },
     CorpusOnlyConfig(&'static str),
-    RecordingContradictedByTheService(&'static str),
+    RecordingContradictedByBigQuery(&'static str),
     ConstructBigQueryLacks(&'static str),
-    GrammarNewerThanTheService(&'static str),
+    GrammarNewerThanBigQuery(&'static str),
     ServiceDiagnosticDiffers(&'static str),
 }
 
@@ -25,9 +25,9 @@ impl OverrideReason {
             OverrideReason::KeywordReservation { keyword, .. } => *keyword != "qualify",
             OverrideReason::GateErrorForFeatureBigQueryHas(_)
             | OverrideReason::NarrowedExpectationSetForFeatureBigQueryHas(_)
-            | OverrideReason::RecordingContradictedByTheService(_)
+            | OverrideReason::RecordingContradictedByBigQuery(_)
             | OverrideReason::ConstructBigQueryLacks(_)
-            | OverrideReason::GrammarNewerThanTheService(_) => true,
+            | OverrideReason::GrammarNewerThanBigQuery(_) => true,
             OverrideReason::ServiceDiagnosticDiffers(_) => true,
             OverrideReason::FeatureBigQueryLacks(_) | OverrideReason::CorpusOnlyConfig(_) => false,
         }
@@ -38,9 +38,9 @@ impl OverrideReason {
             OverrideReason::FeatureBigQueryLacks(_)
             | OverrideReason::GateErrorForFeatureBigQueryHas(_)
             | OverrideReason::NarrowedExpectationSetForFeatureBigQueryHas(_)
-            | OverrideReason::RecordingContradictedByTheService(_)
+            | OverrideReason::RecordingContradictedByBigQuery(_)
             | OverrideReason::ConstructBigQueryLacks(_)
-            | OverrideReason::GrammarNewerThanTheService(_)
+            | OverrideReason::GrammarNewerThanBigQuery(_)
             | OverrideReason::KeywordReservation { .. } => true,
             OverrideReason::ServiceDiagnosticDiffers(_) => true,
             OverrideReason::CorpusOnlyConfig(what) => *what != MACRO_EXPANSION,
@@ -96,19 +96,19 @@ impl OverrideReason {
                     ""
                 },
             ),
-            OverrideReason::RecordingContradictedByTheService(what) => format!(
+            OverrideReason::RecordingContradictedByBigQuery(what) => format!(
                 "build drift, not configuration: the vendored recording of {what} is \
-                 contradicted by both the live service and \
+                 contradicted by both BigQuery and \
                  googlesql-frontend"
             ),
             OverrideReason::ConstructBigQueryLacks(what) => format!(
                 "not configuration and not drift: {what} is in the grammar at both GoogleSQL \
-                 vintages and the service is the lone dissenter, so there is no feature to \
+                 vintages and BigQuery is the lone dissenter, so there is no feature to \
                  name and no build to catch up"
             ),
-            OverrideReason::GrammarNewerThanTheService(what) => format!(
+            OverrideReason::GrammarNewerThanBigQuery(what) => format!(
                 "not configuration: {what} arrived in GoogleSQL's grammar with the pinned \
-                 vintage, and a dry run finds the service's parser without it, so the recording \
+                 vintage, and a dry run finds BigQuery's parser without it, so the recording \
                  answers a question about a newer language than the one BigQuery runs"
             ),
             OverrideReason::ServiceDiagnosticDiffers(what) => format!(
@@ -136,14 +136,14 @@ impl OverrideReason {
                 format!("{} reserved differently", keyword.to_uppercase())
             }
             OverrideReason::CorpusOnlyConfig(what) => (*what).to_string(),
-            OverrideReason::RecordingContradictedByTheService(what) => {
+            OverrideReason::RecordingContradictedByBigQuery(what) => {
                 format!("{what} (vendored build drift, not configuration)")
             }
             OverrideReason::ConstructBigQueryLacks(what) => {
                 format!("{what} (GoogleSQL has it, BigQuery does not)")
             }
-            OverrideReason::GrammarNewerThanTheService(what) => {
-                format!("{what} (newer than the service's parser)")
+            OverrideReason::GrammarNewerThanBigQuery(what) => {
+                format!("{what} (newer than BigQuery's parser)")
             }
             OverrideReason::ServiceDiagnosticDiffers(what) => {
                 format!("{what} (measured BigQuery diagnostic)")
@@ -156,7 +156,7 @@ pub const GENERIC_ENTITY_TYPES: &str = "supported_generic_entity_types";
 pub const GENERIC_SUB_ENTITY_TYPES: &str = "supported_generic_sub_entity_types";
 const MACRO_EXPANSION: &str = "macro expansion";
 
-/// A recorded syntax error the live service words differently, keyed on the
+/// A recorded syntax error BigQuery words differently, keyed on the
 /// corpus file, the recording's opening and the measured reply's opening.
 struct ServiceDiagnostic {
     file_prefix: &'static str,
@@ -465,7 +465,7 @@ pub fn needs_override(case: &Case) -> Option<OverrideReason> {
     if let Some(Expected::Tree(tree)) = &case.expected
         && records_table_argument_partition(tree)
     {
-        return Some(OverrideReason::GrammarNewerThanTheService(
+        return Some(OverrideReason::GrammarNewerThanBigQuery(
             "PARTITION BY inside a TABLE argument",
         ));
     }

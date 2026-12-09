@@ -116,7 +116,7 @@ pub(super) fn recorded_gate_error_answered_with_a_date_part_error(
     (expected.is(&error) && error.is_measured()).then(|| {
         format!(
             "the case left FEATURE_{} off, which BigQuery has on, so the recorded gate error is \
-             never the service's; it refuses the date part written at the call that contains \
+             never BigQuery's; it refuses the date part written at the call that contains \
              the gate, in the sentence we answered: dry runs against bigquerytest-503519 on \
              2026-11-07 answered every such civiltime.test input byte for byte, for example \
              `select extract(YEAR from time '12:34:56');` with `EXTRACT from TIME does not \

@@ -3118,7 +3118,7 @@ const LAZY_COLUMN_LIST_MODE: &str = "a `LazySimpleTable` whose \
      `SELECT CAST(NULL AS ROW)` dry-runs to `Type not \
      found: `ROW` at [1:21]` and `SELECT ROW(1, 2)` to `Function not found: ROW; Did you mean \
      pow?`, while a BigQuery range variable is a STRUCT — `SELECT TYPEOF(t) FROM (SELECT 1 AS x, \
-     'a' AS y) AS t` returns `STRUCT<x INT64, y STRING>`, and the service's own refusals say \
+     'a' AS y) AS t` returns `STRUCT<x INT64, y STRING>`, and BigQuery's own refusals say \
      STRUCT too (`Grouping by expressions of type STRUCT containing JSON is not allowed at \
      [1:59]` over a piped `GROUP BY t`). BigQuery accepts `SELECT t FROM \
      sq_scratch.sweep AS t` and `FROM sq_scratch.sweep AS t |> SELECT t`, both outright, so \
@@ -3207,7 +3207,7 @@ macro_rules! constant_path {
          an expression path that starts with this name resolves to one of them. A BigQuery \
          expression reaches a value by name only through a column, a range variable, a \
          function or lambda parameter or a script variable, each named by one identifier, so \
-         no catalog path leads to a value and the service reports the path's first name \
+         no catalog path leads to a value and BigQuery reports the path's first name \
          unrecognized"
     };
     ($also:literal) => {
@@ -3500,9 +3500,9 @@ fn every_omission_out_of_bigquerys_reach_is_counted() {
         ],
         "each of these rows takes its cases out of the denominator entirely, so the counts are \
          pinned rather than left to drift: moving one is a claim about what BigQuery has, and \
-         belongs in a commit that says which object moved and what the service answered for it. \
+         belongs in a commit that says which object moved and what BigQuery answered for it. \
          The two columns are the two arguments and are counted apart so that neither can absorb \
-         the other silently — a type the service has no name for (a proto, an enum, a MAP, a \
+         the other silently — a type BigQuery has no name for (a proto, an enum, a MAP, a \
          VARIANT), and a catalog capability it has no counterpart for at all. The property graphs' \
          capability column is the three graphs with DYNAMIC LABEL and DYNAMIC PROPERTIES, which \
          BigQuery's CREATE PROPERTY GRAPH refuses (see `GRAPH_DYNAMIC`); `aml_dml` stays one this \
@@ -3552,7 +3552,7 @@ fn the_deprecation_warning_tvfs_are_registered_with_the_shape_upstream_gives_the
          `{{\"state\": \"DONE\"}}` with no `errors` list, so the warning is absent from the one \
          place a dry run has no field for. Growing `TableValuedFunctionSignature` a \
          deprecation-warning field would therefore be building to match upstream's dump text \
-         rather than the service. What that costs is visible and bounded: this name's case fails \
+         rather than BigQuery. What that costs is visible and bounded: this name's case fails \
          on upstream's ` (1 deprecation warning)` trailer on the `+-tvf=` line and on the \
          `DEPRECATION WARNING:` block under the tree, a known dump-text divergence carried in \
          `data/analyzer/cases.txt` rather than excused, and the trailer is the one thing \

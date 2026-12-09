@@ -195,7 +195,7 @@ fn verdict_supported_by(evidence: &str, sql: Option<&str>) -> Result<String, Str
     Ok("UNCONFIRMED".to_string())
 }
 
-/// Replies about the account or the service, which say nothing about the SQL.
+/// Replies about the account, billing, quota or availability, which say nothing about the SQL.
 const NON_LANGUAGE_REPLIES: &[&str] = &[
     "Billing has not been enabled for this project",
     "DML queries are not allowed in the free tier",

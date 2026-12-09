@@ -46,7 +46,7 @@ pub const OVERRIDE_CENSUS: &[Excuse] = &[
     Excuse { cases: 2, why: "gate error for CREATE_FUNCTION_LANGUAGE_WITH_CONNECTION (BigQuery has it)" },
     Excuse { cases: 2, why: "gate error for IS_DISTINCT (BigQuery has it)" },
     Excuse { cases: 3, why: "GRAPH_TABLE reserved differently" },
-    Excuse { cases: 3, why: "PARTITION BY inside a TABLE argument (newer than the service's parser)" },
+    Excuse { cases: 3, why: "PARTITION BY inside a TABLE argument (newer than BigQuery's parser)" },
     Excuse { cases: 3, why: "an UPDATE without its SET clause (measured BigQuery diagnostic)" },
     Excuse { cases: 3, why: "gate error for ALLOW_CONSECUTIVE_ON (BigQuery has it)" },
     Excuse { cases: 3, why: "gate error for QUALIFY (BigQuery has it)" },

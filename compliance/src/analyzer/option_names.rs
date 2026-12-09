@@ -159,7 +159,7 @@ pub(super) fn unknown_option_bigquery_raises_first(
         return None;
     }
     Some(format!(
-        "we answered with the service's own refusal of the statement's first option name — \
+        "we answered with BigQuery's own refusal of the statement's first option name — \
          Unknown option: {name} — BigQuery checks option names before it resolves a \
          query body, column type or option value, measured by dry runs of fixture-qualified \
          forms against bigquerytest-503519 on 2026-11-08 (its own catalog lookups of the \
@@ -187,7 +187,7 @@ pub(super) fn missing_export_uri_bigquery_raises_first(
         .flat_map(|options| &options.entries)
         .any(|entry| entry.name.as_str().eq_ignore_ascii_case("uri"));
     (export.with_connection.is_none() && !writes_a_uri).then(|| {
-        "we answered with the service's own refusal — Option 'uri' is missing or empty. — \
+        "we answered with BigQuery's own refusal — Option 'uri' is missing or empty. — \
          which BigQuery raises for an EXPORT DATA without WITH CONNECTION before it reads \
          any other option or the query, missing tables, columns, functions and types included, \
          measured by dry runs against bigquerytest-503519 on 2026-11-08; upstream requires no \
@@ -231,7 +231,7 @@ pub(super) fn missing_training_options_bigquery_raises_first(
         && !repeats_an_aliased_query_name(create)
         && a_catalog_bigquery_can_hold(&create.name, Target::Object))
     .then(|| {
-        "we answered with the service's own refusal — training options cannot be empty — \
+        "we answered with BigQuery's own refusal — training options cannot be empty — \
          which BigQuery raises for a CREATE MODEL without OPTIONS or with an empty list \
          ahead of INPUT/OUTPUT, TRANSFORM, WITH CONNECTION, REMOTE and aliased-query clause \
          refusals and of the query's own names, measured by dry runs against \
@@ -286,7 +286,7 @@ fn repeats_an_aliased_query_name(create: &CreateModelStatement) -> bool {
 }
 
 /// A duplicate-option gate recorded on a statement whose first option name BigQuery
-/// refuses cannot change the service's answer, which names that option before any
+/// refuses cannot change BigQuery's answer, which names that option before any
 /// repetition: `alter table sq_scratch.sweep set options (x = NULL, x = 2)` answers
 /// `Unknown option: x`.
 pub(super) fn unknown_option_precedes_duplicate_option_context(

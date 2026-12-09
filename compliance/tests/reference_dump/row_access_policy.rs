@@ -104,7 +104,7 @@ CreateRowAccessPolicyStmt
         upstream("DROP ALL ROW ACCESS POLICIES ON namespace.`all table`"),
         "DropRowAccessPolicyStmt(is_drop_all=TRUE, target_name_path=namespace.`all table`)\n",
         "neither DROP form resolves the target table, so a name the catalog lacks is a tree \
-         rather than an error — which is upstream's shape and not the service's, whose reply to \
+         rather than an error — which is upstream's shape and not BigQuery's, whose reply to \
          `DROP ROW ACCESS POLICY p1 ON sq_scratch.no_such_table` is `Not found: Table \
          bigquerytest-503519:sq_scratch.no_such_table` (2026-08-02)",
     );

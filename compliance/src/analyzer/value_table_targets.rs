@@ -121,7 +121,7 @@ mod tests {
             (
                 "ALTER TABLE TestStructValueTable ALTER COLUMN Value SET DATA TYPE \
                  STRUCT<a INT64 NOT NULL, b STRING>",
-                "ALTER TABLE, whose SET DATA TYPE refusals the service gives over any table",
+                "ALTER TABLE, whose SET DATA TYPE refusals BigQuery gives over any table",
             ),
             (
                 "CLONE DATA INTO Int64ValueTable FROM KeyValue",

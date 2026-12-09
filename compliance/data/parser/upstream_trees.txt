@@ -7,7 +7,7 @@
 # googlesql-frontend can answer for, under the root it records, in the
 # rendering the tool produces, and that an override uses it.
 #
-# The sibling of `bigquery_verified.txt`: that file answers "does the service
+# The sibling of `bigquery_verified.txt`: that file answers "does BigQuery
 # take this input, and with what message"; this one answers "what shape does
 # GoogleSQL build". A row in the wrong file answers a question nobody asked.
 #

@@ -232,7 +232,7 @@ impl Verdict {
             Verdict::SpuriousAccept => "SPURIOUS ACCEPT (upstream rejects it)",
             Verdict::SpuriousReject => "SPURIOUS REJECT (upstream resolves it)",
             Verdict::ProductRestriction => {
-                "PRODUCT RESTRICTION (upstream resolves it, the service refuses it)"
+                "PRODUCT RESTRICTION (upstream resolves it, BigQuery refuses it)"
             }
         }
     }

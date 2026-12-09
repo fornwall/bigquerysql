@@ -360,7 +360,7 @@ const MEASURED_ERRORS: &[MeasuredError] = &[
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24, with a successful base-table SYSTEM PERCENT control; upstream \
-                   resolves these sampling methods and clause combinations before the service \
+                   resolves these sampling methods and clause combinations before BigQuery \
                    refuses them",
     },
     MeasuredError {
@@ -377,7 +377,7 @@ const MEASURED_ERRORS: &[MeasuredError] = &[
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24, with successful top-level recursion and main-query WITH \
                    controls; upstream resolves these nested WITH and recursive UNION DISTINCT \
-                   shapes before the service refuses them",
+                   shapes before BigQuery refuses them",
     },
     MeasuredError {
         patterns: &[
@@ -392,7 +392,7 @@ const MEASURED_ERRORS: &[MeasuredError] = &[
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 and \
                    smallquery-billing on 2026-10-24, with successful und:ci and empty-name \
-                   controls; upstream resolves these collation names before the service \
+                   controls; upstream resolves these collation names before BigQuery \
                    refuses them",
     },
     MeasuredError {
@@ -401,7 +401,7 @@ const MEASURED_ERRORS: &[MeasuredError] = &[
         recorded: Recorded::Tree,
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24; upstream resolves these typed-operand CAST and SAFE_CAST forms, \
-                   while untyped NULL and empty-array controls remain accepted by the service \
+                   while untyped NULL and empty-array controls remain accepted by BigQuery \
                    and our analyzer",
     },
     MeasuredError {
@@ -413,7 +413,7 @@ const MEASURED_ERRORS: &[MeasuredError] = &[
         evidence: "verified by dry runs and execution against bigquerytest-503519 on \
                    2026-10-24; upstream resolves constructors in ordinary, ROLLUP, and \
                    multi-level grouping keys, while struct-column and scalar-column controls \
-                   remain accepted by the service and our analyzer",
+                   remain accepted by BigQuery and our analyzer",
     },
     MeasuredError {
         patterns: &[
@@ -482,7 +482,7 @@ const MEASURED_ERRORS: &[MeasuredError] = &[
         recorded: Recorded::Tree,
         evidence: "raised for a differential privacy clause's epsilon, delta or \
                    max_groups_contributed, or for an epsilon or delta left unset over data \
-                   without a privacy policy, before the service builds the clause; upstream \
+                   without a privacy policy, before BigQuery builds the clause; upstream \
                    records the tree its resolver builds ahead of that check",
     },
     MeasuredError {
@@ -701,7 +701,7 @@ const MEASURED_ERRORS: &[MeasuredError] = &[
                    only a temporary function's body runs one. `SELECT 1 |> WITH RECURSIVE t AS \
                    (SELECT 5)` and every pipe_with.test query this excuses, dry-run verbatim \
                    with their tables present, answer `WITH RECURSIVE is not supported in pipe \
-                   syntax.` (bigquerytest-503519, 2026-11-07). A table the service cannot look \
+                   syntax.` (bigquerytest-503519, 2026-11-07). A table BigQuery cannot look \
                    up answers first, which bigquerysql's analysis does not model, so only a \
                    resolved QueryStmt, upstream's own gate on that pipe WITH, its RECURSIVE or \
                    its depth modifier, or the dependency cycle upstream finds in its entries is \
@@ -813,7 +813,7 @@ pub fn measured_error(evaluation: &Evaluation) -> Option<String> {
                 .any(|parts| matches_pattern(parts, ours))
     })?;
     Some(format!(
-        "we answered with the service's own refusal — {ours} — {}",
+        "we answered with BigQuery's own refusal — {ours} — {}",
         error.evidence
     ))
 }
@@ -825,7 +825,7 @@ pub fn connection_name_bigquery_cannot_place(evaluation: &Evaluation) -> Option<
         .strip_suffix("\" cannot be resolved: cannot determine project name or location.")?;
     (!name.is_empty() && !name.contains('"')).then(|| {
         format!(
-            "we answered with the service's own refusal -- {ours} -- measured as a dry run \
+            "we answered with BigQuery's own refusal -- {ours} -- measured as a dry run \
              against bigquerytest-503519 on 2026-09-17, where upstream places a one-part \
              connection name and resolves the tree the recording holds",
         )
@@ -870,7 +870,7 @@ pub fn unpivot_correlation_wording_bigquery_keeps(evaluation: &Evaluation) -> Op
              shapes (`IN (Key, x)` and `IN (Key, input.x)`, inline rows standing in for \
              KeyValue) answer `Correlated column references in UNPIVOT IN clause is not \
              allowed at [2:84]`; upstream reworded its recording to `are not allowed` at \
-             GoogleSQL d48c569. The service's sentence is pinned in \
+             GoogleSQL d48c569. BigQuery's sentence is pinned in \
              query/unpivot-correlated-in-list.yml"
                 .to_string()
         })
@@ -919,7 +919,7 @@ pub fn materialized_view_base_table_bigquery_adds(evaluation: &Evaluation) -> Op
         .any(|section| section.trim() == MATERIALIZED_VIEW_BIGQUERY_ADDS)
         .then(|| {
             format!(
-                "we answered with the service's own refusal — {} — which upstream has no rule \
+                "we answered with BigQuery's own refusal — {} — which upstream has no rule \
                  for at any configuration",
                 MATERIALIZED_VIEW_BIGQUERY_ADDS.trim_start_matches("ERROR: "),
             )
@@ -1010,7 +1010,7 @@ pub fn recorded_module_context_error(case: &Case, evaluation: &Evaluation) -> Op
         })?;
     Some(format!(
         "the recording was taken under CONTEXT_MODULE and holds a refusal upstream guards on \
-         exactly that context ({}), so the service — which has only CONTEXT_DEFAULT — never \
+         exactly that context ({}), so BigQuery — which has only CONTEXT_DEFAULT — never \
          answers this case with an error at all, and what bigquerysql gave is that acceptance",
         error.upstream,
     ))
@@ -1042,7 +1042,7 @@ pub fn generic_object_type_bigquery_lacks(evaluation: &Evaluation) -> Option<Str
         return None;
     }
     Some(format!(
-        "we answered with the service's own refusal — `{name}` is not a {noun} BigQuery's fixed \
+        "we answered with BigQuery's own refusal — `{name}` is not a {noun} BigQuery's fixed \
          set carries — where the recording was taken with the corpus's own set named on the case",
     ))
 }
@@ -1214,7 +1214,7 @@ pub fn recorded_error_of_a_feature_bigquery_lacks(
         .find(|f| f.info().analyzer_errors_it_raises.contains(&recorded))?;
     Some(format!(
         "the case turned FEATURE_{} on, which BigQuery lacks, and the recording is the error \
-         upstream raises only with it — so the service never answers this case with that error, \
+         upstream raises only with it — so BigQuery never answers this case with that error, \
          and what bigquerysql gave is the acceptance it gives instead",
         feature.upstream_name(),
     ))
@@ -1477,7 +1477,7 @@ pub fn statement_kind_bigquery_does_not_analyze(evaluation: &Evaluation) -> Opti
     let kind = ours.strip_prefix(STATEMENT_NOT_SUPPORTED)?;
     (!bigquerysql::dialect::analyzes_statement_kind(kind)).then(|| {
         format!(
-            "we answered with the service's own `Statement not supported: {kind}`, the sentence \
+            "we answered with BigQuery's own `Statement not supported: {kind}`, the sentence \
              upstream raises for a kind left out of SupportsStatementKind — a set BigQuery \
              narrows and every corpus configuration widens",
         )
@@ -1505,7 +1505,7 @@ pub fn aggregate_shape_bigquery_refuses(evaluation: &Evaluation) -> Option<Strin
     };
     supported_error.then(|| {
         format!(
-            "we answered with the service's own aggregate-shape refusal — {ours} — measured \
+            "we answered with BigQuery's own aggregate-shape refusal — {ours} — measured \
              by dry runs and execution against bigquerytest-503519 on 2026-10-24 and pinned \
              in functions/aggregate/where-modifier.yml and multi-level-aggregation.yml; \
              upstream resolves these shapes, but BigQuery refuses them after resolution",
@@ -1539,7 +1539,7 @@ pub fn multilevel_rewrite_bigquery_refuses(evaluation: &Evaluation) -> Option<St
     };
     measured.then(|| {
         format!(
-            "we answered with the service's own multi-level aggregate rewrite refusal — {ours} — \
+            "we answered with BigQuery's own multi-level aggregate rewrite refusal — {ours} — \
              verified by dry runs and execution against bigquerytest-503519 on 2026-10-24; \
              the measured aggregate probes pin these restrictions, which upstream's \
              successful resolved tree does not enforce",
@@ -1565,7 +1565,7 @@ pub fn braced_constructor_bigquery_refuses(case: &Case, evaluation: &Evaluation)
         .filter_map(Node::as_expr)
     {
         match expr {
-            // The service rejects MAP at its type and arbitrary expression suffixes at the
+            // BigQuery rejects MAP at its type and arbitrary expression suffixes at the
             // opening brace. Our broader constructor error must not excuse either gap.
             Expr::TypedBracedConstructor { .. } | Expr::BracedConstructorExtendedExpr { .. } => {
                 return None;
@@ -1580,7 +1580,7 @@ pub fn braced_constructor_bigquery_refuses(case: &Case, evaluation: &Evaluation)
         }
     }
     measured_constructor_at_position.then(|| {
-        "we answered with the service's own braced-constructor refusal at the constructor's \
+        "we answered with BigQuery's own braced-constructor refusal at the constructor's \
          start, measured by dry runs against bigquerytest-503519 on 2026-10-24 for untyped, \
          STRUCT, typed STRUCT, NEW-proto, and UPDATE constructors; MAP constructors and \
          arbitrary expression suffixes are excluded because their service errors differ"
@@ -1624,7 +1624,7 @@ pub fn map_expression_type_bigquery_refuses(
         })
         .any(|ty| case.is_at(ty.span.start, position))
         .then(|| {
-            "we answered with the service's MAP type refusal at the first MAP type reached \
+            "we answered with BigQuery's MAP type refusal at the first MAP type reached \
              after resolving child types in CAST or a typed braced expression, measured by \
              dry runs against bigquerytest-503519 on 2026-10-24; child-type failures and \
              earlier query errors remain visible, as do originally-error recordings"
@@ -1646,7 +1646,7 @@ pub fn plain_create_index_bigquery_refuses(case: &Case, evaluation: &Evaluation)
         return None;
     }
     case.is_at(index.span.start, position).then(|| {
-        "we answered with the service's plain CREATE INDEX refusal at the statement's start, \
+        "we answered with BigQuery's plain CREATE INDEX refusal at the statement's start, \
          measured by dry runs against bigquerytest-503519 on 2026-10-24 before catalog, \
          expression, and conflicting-modifier checks, including exact corpus inputs whose \
          upstream recordings reject those later checks; SEARCH, VECTOR, AI, and hinted \
@@ -1791,7 +1791,7 @@ pub fn quantified_comparison_bigquery_refuses(
     (ours == format!("ERROR: Quantified comparisons ({operator} {quantifier}) are not supported")
         && case.is_at(op_loc.start, position))
     .then(|| {
-        "we answered with the service's quantified-comparison refusal for a single outer \
+        "we answered with BigQuery's quantified-comparison refusal for a single outer \
          expression in a bare SELECT, with its exact operator, quantifier, and position; \
          parse probes and exact corpus dry runs against bigquerytest-503519 on 2026-10-24 \
          establish that this analysis gate precedes both operands, including nested \
@@ -1842,7 +1842,7 @@ pub fn like_subquery_bigquery_refuses(case: &Case, evaluation: &Evaluation) -> O
         return None;
     };
     like_subquery_error_matches(case, evaluation, *quantifier, query).then(|| {
-        "we answered with the service's LIKE subquery refusal for a single outer expression \
+        "we answered with BigQuery's LIKE subquery refusal for a single outer expression \
          in a bare SELECT, with its exact quantifier and subquery position; parse probes \
          and exact corpus dry runs against bigquerytest-503519 on 2026-10-24 establish \
          that this analysis gate precedes both operands, including nested quantifiers \
@@ -1993,7 +1993,7 @@ pub fn like_fixture_subquery_bigquery_refuses(
         && is_measured_like_fixture_query(query, *quantifier)
         && like_subquery_error_matches(case, evaluation, *quantifier, query))
     .then(|| {
-        "we answered with the service's exact LIKE subquery refusal for a measured known-fixture \
+        "we answered with BigQuery's exact LIKE subquery refusal for a measured known-fixture \
          query shape; exact corpus dry runs with a run-owned default dataset against \
          bigquerytest-503519 on 2026-10-24 used CollatedTable's source-matched string_ci \
          column/collation or table-existence controls for the pipe queries; missing-column \
@@ -2031,7 +2031,7 @@ pub fn report_format_bigquery_refuses(evaluation: &Evaluation) -> Option<String>
         return None;
     }
     Some(
-        "we answered with the service's own refusal of the report_format argument, measured \
+        "we answered with BigQuery's own refusal of the report_format argument, measured \
          as dry runs against bigquerytest-503519 on 2026-10-21: no differential privacy \
          aggregate of BigQuery's has a signature taking it, so a recorded tree resolved a \
          report signature BigQuery lacks, and a recorded error refuses the same call at the \
@@ -2051,7 +2051,7 @@ pub fn differential_privacy_function_bigquery_lacks(evaluation: &Evaluation) -> 
         && bigquerysql::dialect::is_unregistered_differential_privacy_function(ours))
     .then(|| {
         format!(
-            "we answered with the service's own refusal — {ours} — measured as dry runs against \
+            "we answered with BigQuery's own refusal — {ours} — measured as dry runs against \
              bigquerytest-503519 on 2026-10-21: BigQuery registers no differential privacy form \
              of this aggregate, so the call fails its lookup before its arguments are read, \
              where upstream resolves the form and records a tree or a refusal no earlier in the \
@@ -2077,7 +2077,7 @@ pub fn procedure_option_bigquery_refuses(case: &Case, evaluation: &Evaluation) -
     let ours = our_error(evaluation, ErrorPosition::Positioned)?;
     (ours.starts_with("Unknown option: ") || ours == "Parameters are not supported").then(|| {
         format!(
-            "we answered with the service's own refusal of a procedure option — {ours} — \
+            "we answered with BigQuery's own refusal of a procedure option — {ours} — \
              BigQuery admits only its own procedure options and resolves their values without \
              query parameters, rules upstream has at no configuration, so the recorded tree is \
              one BigQuery never builds",
@@ -2195,7 +2195,7 @@ pub fn recorded_gate_error_for_a_feature_bigquery_has(
         })?;
     Some(format!(
         "the case left FEATURE_{} off, which BigQuery has on, and the recording is the error \
-         upstream raises only without it — so the service never answers this case with an error \
+         upstream raises only without it — so BigQuery never answers this case with an error \
          at all, and what bigquerysql gave is that acceptance",
         feature.upstream_name(),
     ))
@@ -2219,7 +2219,7 @@ pub fn recorded_body_clause_under_a_feature_bigquery_has(
     (rewritten != evaluation.expected && rewritten == evaluation.actual).then(|| {
         "the case left FEATURE_CREATE_AGGREGATE_FUNCTION off, which BigQuery has on, and the \
          recording names the function body's clause in the spelling upstream uses only without \
-         it — the service answers this sentence with `for non-AGGREGATE function` appended, \
+         it — BigQuery answers this sentence with `for non-AGGREGATE function` appended, \
          which is what bigquerysql gave"
             .to_string()
     })
@@ -2246,7 +2246,7 @@ pub fn recorded_concat_listing_without_graph_paths(
     (only_the_mismatch && (listing, at) == split_position(&evaluation.expected)).then(|| {
         "the case left FEATURE_SQL_GRAPH_PATH_TYPE off, which BigQuery has on, and the recording \
          lists `||`'s signatures without the GRAPH_PATH one upstream registers only with it — \
-         the service lists it last, which is what bigquerysql gave"
+         BigQuery lists it last, which is what bigquerysql gave"
             .to_string()
     })
 }
@@ -2297,7 +2297,7 @@ fn the_reserved_keyword_rule_fires_on_the_operator_and_not_on_a_lookalike() {
     assert_eq!(
         RESERVED_BY_THE_DRIVER_ONLY,
         ["align"],
-        "one word, and adding a second is a claim about the live service: that BigQuery does \
+        "one word, and adding a second is a claim about BigQuery: that BigQuery does \
          not reserve it. The parser tier asks a different question of the same corpus axis — \
          `parser::applicability` compares each case's own `reserved_keyword` directive with \
          `bigquerysql::dialect::reserves_keyword` — which this tier cannot do, the analyzer \
@@ -3301,7 +3301,7 @@ fn the_generic_object_type_rule_asks_the_front_ends_own_two_sets() {
     );
     assert!(
         fires("ERROR: SEMANTIC_MODEL is not a supported object type").is_none(),
-        "the service positions it — it is the parser's own answer — so an unpositioned spelling \
+        "BigQuery positions it — it is the parser's own answer — so an unpositioned spelling \
          is a different layer",
     );
 
@@ -4676,7 +4676,7 @@ fn the_function_body_clause_rule_needs_the_feature_off_and_the_rest_of_the_sente
             &evaluation_of(&recorded(off), on),
         )
         .is_none(),
-        "a case that switched the feature on records the sentence the service answers, so \
+        "a case that switched the feature on records the sentence BigQuery answers, so \
          nothing is substituted for it",
     );
     assert!(
@@ -4723,7 +4723,7 @@ fn the_graph_path_listing_rule_needs_the_feature_off_and_only_that_signature_add
     assert!(fires(&[], &on));
     assert!(
         !fires(&[LanguageFeature::SqlGraphPathType], &on),
-        "a case that switched the feature on records the listing the service answers",
+        "a case that switched the feature on records the listing BigQuery answers",
     );
     assert!(
         !fires(&[], &on.replace("1:8]", "1:9]")),

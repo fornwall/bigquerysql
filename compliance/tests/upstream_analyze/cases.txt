@@ -712,7 +712,7 @@ SELECT COUNT(*) OVER (ORDER BY s.a), SUM(Key) OVER (PARTITION BY s.a) FROM (SELE
 SELECT Key FROM KeyValue QUALIFY ROW_NUMBER() OVER (PARTITION BY Value ORDER BY Key) = 1
 SELECT Key, RANK() OVER (ORDER BY Key) AS r FROM KeyValue QUALIFY r <= 3
 # RemoveWrappingCasts treats an argument as literal through retained casts.
-# These compare upstream trees; the live service's internal errors provide no
+# These compare upstream trees; BigQuery's internal errors provide no
 # semantic evidence for these cases.
 SELECT NTILE(CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue
 SELECT LEAD(Key, CAST('abc' AS INT64)) OVER (ORDER BY Key) FROM KeyValue

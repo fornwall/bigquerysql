@@ -154,7 +154,7 @@ language_features! {
                support ALTER COLUMN SET OPTIONS at [1:57]`, word for word the refusal \
                resolver_alter_stmt.cc:427-432 raises through IsAlterColumnOptionsAllowed at \
                :95-98 with the feature off. IF EXISTS is what makes the question askable: \
-               without it the service answers `Not found: Table …` from a layer above the \
+               without it BigQuery answers `Not found: Table …` from a layer above the \
                analyzer and never reaches the gate. options.proto:583-584 marks it \
                in_development, so MAXIMUM leaves it out too",
         analyzer_gate_errors: &[
@@ -166,7 +166,7 @@ language_features! {
         in_maximum: true,
         note: "BigQuery-verified: `ALTER TABLE <real table> RENAME COLUMN c_int64 TO \
                c_int64_renamed` dry-runs clean, so the gate at resolver_alter_stmt.cc:388-400 is \
-               open. A missing table cannot answer this one: the service reports `Not found: \
+               open. A missing table cannot answer this one: BigQuery reports `Not found: \
                Table …` from a layer above the analyzer and never reaches the gate, so the probe \
                names a real table. The feature-off refusal is assembled at :396-398 from \
                `alter_statement_kind` and ASTRenameColumnAction::GetSQLForAlterAction \
@@ -284,7 +284,7 @@ language_features! {
                (SELECT COLLATE('b','en:ci'))` as `Collation conflict: \"und:ci\" vs. \"en:ci\". \
                Collation for IN operator is different on input expr (\"und:ci\") and subquery \
                column (\"en:ci\") at [1:34]` (2026-08-03). Those three sentences exist nowhere \
-               but the annotation merge, so the service runs it. Each collation name is one \
+               but the annotation merge, so BigQuery runs it. Each collation name is one \
                `COLLATE` alone rejects — `SELECT COLLATE('a', 'en:ci')` answers `Collation \
                'en:ci' in collate function is not supported.` — so the conflict outranks the \
                name check, which is the resolver speaking before the post-resolver validator. \
@@ -544,7 +544,7 @@ language_features! {
                `CHECK constraints are not supported at [1:31]` against project \
                bigquerytest-503519 — resolver_stmt.cc:2718 verbatim, so the statement parsed and \
                the gate is shut. options.proto:406 is a bare declaration with no in_development \
-               or ideally_enabled=false, so the annotations are silent and the service is the \
+               or ideally_enabled=false, so the annotations are silent and BigQuery is the \
                whole of the evidence",
         analyzer_gate_errors: &[
             "CHECK constraints are not supported",
@@ -722,7 +722,7 @@ language_features! {
                FUNCTION statements must be followed by an actual query.` and measures nothing), \
                so the gate at resolver_stmt.cc:5123 (`Aggregate functions are not supported`) \
                is open. The same feature is what makes NOT AGGREGATE legal: on a plain CREATE \
-               FUNCTION the service answers `Parameters can only be marked NOT AGGREGATE in \
+               FUNCTION BigQuery answers `Parameters can only be marked NOT AGGREGATE in \
                functions created with CREATE AGGREGATE FUNCTION`. options.proto:197 is a bare \
                declaration, so MAXIMUM includes it (dry runs 2026-08-01)",
         analyzer_gate_errors: &["Aggregate functions are not supported"],
@@ -749,7 +749,7 @@ language_features! {
                partition columns are resolved rather than skipped, since `(y INT64 NOT NULL)` \
                answers the resolver's `column attributes are unsupported for columns in WITH \
                PARTITION COLUMNS clause at [1:82]`. options.proto:541-542 marks it \
-               in_development, so MAXIMUM excludes it even though the service ships it \
+               in_development, so MAXIMUM excludes it even though BigQuery ships it \
                (dry runs 2026-08-02)",
         analyzer_gate_errors: &[
             "WITH PARTITION COLUMNS clause is unsupported for CREATE EXTERNAL TABLE",
@@ -804,7 +804,7 @@ language_features! {
                bigquerytest-503519:sq_scratch.no_such_table_xyz was not found in location US`, so \
                the replica source is resolved as a table scan and the gate at \
                resolver_stmt.cc:531 (`CREATE MATERIALIZED VIEW AS REPLICA OF is not supported`) \
-               is open. Over an existing table the service answers an internal error \
+               is open. Over an existing table BigQuery answers an internal error \
                (`Error: 4915661`), which is evidence of nothing (dry runs 2026-08-02)",
         analyzer_gate_errors: &["CREATE MATERIALIZED VIEW AS REPLICA OF is not supported"],
     },
@@ -813,7 +813,7 @@ language_features! {
         in_maximum: true,
         note: "BigQuery-verified: `CREATE MATERIALIZED VIEW sq_scratch.mv CLUSTER BY c_int64 AS \
                SELECT c_date, c_int64 FROM sq_scratch.sweep` dry-runs clean, and clustering \
-               shapes the service refuses answer its own sentences (`CLUSTER BY columns may only \
+               shapes BigQuery refuses answer its own sentences (`CLUSTER BY columns may only \
                have simple types, but column c_arr_int64 has type ARRAY<INT64>`) rather than the \
                gate at resolver_stmt.cc:4861 (`CREATE MATERIALIZED VIEW with CLUSTER BY is \
                unsupported`), so the gate is open (dry runs 2026-08-02)",
@@ -823,7 +823,7 @@ language_features! {
         enabled: true,
         in_maximum: true,
         note: "BigQuery-verified: `CREATE MATERIALIZED VIEW sq_scratch.mv PARTITION BY c_date AS \
-               SELECT c_date, c_int64 FROM sq_scratch.sweep` reaches the service's own \
+               SELECT c_date, c_int64 FROM sq_scratch.sweep` reaches BigQuery's own \
                `Partitioned incremental materialized view must be created on top of partitioned \
                managed storage base table.`, and `PARTITION BY c_float64` answers the resolver's \
                positioned `PARTITION BY expression may not be a floating point type at [1:53]`, \
@@ -871,7 +871,7 @@ language_features! {
                together with PARTITION BY at [1:57]`. Run for real it copies the source's rows \
                and its whole schema, and `INFORMATION_SCHEMA.TABLES.table_type` reads `CLONE` \
                rather than `BASE TABLE`. options.proto:589-590 still marks it in_development, so \
-               MAXIMUM excludes it even though the service has it (dry runs and real runs \
+               MAXIMUM excludes it even though BigQuery has it (dry runs and real runs \
                2026-08-10)",
         analyzer_gate_errors: &["CREATE TABLE CLONE is not supported"],
     },
@@ -916,7 +916,7 @@ language_features! {
                BigQuery's post-resolver layer rather than this gate, and `(m ANY MODEL)` / \
                `(c ANY CONNECTION)` / `(g ANY GRAPH)` are refused in the grammar with `Syntax \
                error: unexpected ANY template type at [1:55]`. options.proto:201 is a bare \
-               declaration, so the annotations do not settle it and the service does \
+               declaration, so the annotations do not settle it and BigQuery does \
                (dry runs 2026-07-31)",
         analyzer_gate_errors: &[
             "Creating table-valued functions is not supported",
@@ -950,7 +950,7 @@ language_features! {
         in_maximum: true,
         note: "BigQuery-verified: `CREATE OR REPLACE TABLE sq_scratch.ct_conn (x INT64) WITH \
                CONNECTION sq_scratch.c OPTIONS(description='d')` dry-runs past the resolver to \
-               the service's own `BigLake config must have storage_uri specified when specifying \
+               BigQuery's own `BigLake config must have storage_uri specified when specifying \
                managed_table_type='BIGLAKE' or WITH CONNECTION clause.`, so the gate at \
                resolver_stmt.cc:3944 (`WITH CONNECTION clause is unsupported for CREATE TABLE`) \
                is open. options.proto:724 is a bare declaration (dry run 2026-08-02)",
@@ -964,7 +964,7 @@ language_features! {
                RESERVATION <region path>` dry-run as `CREATE TEMP RESERVATION is not supported \
                at [1:1]`, the refusal resolver_stmt.cc:8548-8553 raises with the feature off, \
                and CAPACITY, ASSIGNMENT and RESERVATION_GROUP answer the same sentence with \
-               their own type. On 2026-07-27 the service still refused the scope as a syntax \
+               their own type. On 2026-07-27 BigQuery still refused the scope as a syntax \
                error at the type word. Offline cases live in smallquery's spectests \
                statements/data-definition-language/administrative-ddl.yml. \
                options.proto:961-963 marks it in_development, so MAXIMUM leaves it out too",
@@ -1204,7 +1204,7 @@ language_features! {
                two tokens are in the expected set only when the feature is on \
                (parser_internal.cc:311-316). Annotated in_development and \
                ideally_enabled=false (options.proto:748) all the same, which is why the \
-               annotation is a prior and the service is the evidence",
+               annotation is a prior and BigQuery is the evidence",
     },
     EnableEditDistanceBytes => "ENABLE_EDIT_DISTANCE_BYTES" {
         enabled: true,
@@ -1235,7 +1235,7 @@ language_features! {
                against it: `SELECT AGG(sweep_total) FROM GRAPH_EXPAND(\"sq_scratch.mg\")` is \
                accepted outright, as are `AGG(sweep_cnt)`, `AGG(sweep_total) + 1`, `SELECT \
                sweep_c_int64, AGG(sweep_total) … GROUP BY sweep_c_int64` and `FROM \
-               GRAPH_EXPAND(…) |> AGGREGATE AGG(sweep_total) AS t`. The service names the type on \
+               GRAPH_EXPAND(…) |> AGGREGATE AGG(sweep_total) AS t`. BigQuery names the type on \
                the way past: `CAST(sweep_total AS INT64)` answers `Invalid cast from \
                MEASURE<INT64> to INT64 at [1:13]`, `SELECT sweep_total` and `SELECT *` answer \
                `Returning expressions of type MEASURE is not allowed at [1:1]`, `TYPEOF`, `SUM`, \
@@ -1324,7 +1324,7 @@ language_features! {
                PROCEDURE, VIEW), and the module statements themselves are not analyzed at all: \
                `MODULE mymodule` and `IMPORT MODULE mymodule` answer `Statement not supported: \
                ModuleStatement` / `ImportStatement at [1:1]`. options.proto:2204-2212 is a bare \
-               declaration, so MAXIMUM has it and the service does not (2026-08-10)",
+               declaration, so MAXIMUM has it and BigQuery does not (2026-08-10)",
         analyzer_gate_errors: &["only supported inside modules"],
     },
     ExtendedDateTimeSignatures => "EXTENDED_DATE_TIME_SIGNATURES" {
@@ -1387,7 +1387,7 @@ language_features! {
         in_maximum: true,
         note: "BigQuery documents no locking reads or lock modes on SELECT; FOR UPDATE is a \
                transactional-store construct (Spanner), absent from BigQuery's query syntax. \
-               The service says so itself: `select a, b from Table1 for update` dry-runs to \
+               BigQuery says so itself: `select a, b from Table1 for update` dry-runs to \
                `FOR UPDATE is not supported at [1:25]`, which is this gate's own sentence \
                (`googlesql.tm:8889`) and not a catalog complaint about `Table1`",
         gate_errors: &["FOR UPDATE is not supported"],
@@ -1411,7 +1411,7 @@ language_features! {
                `CAST(TIMESTAMP '2020-01-01 00:00:00' AS STRING FORMAT 'YYYY' AT TIME ZONE \
                'UTC')` -> `2020`, `CAST('2020' AS TIMESTAMP FORMAT 'YYYY' AT TIME ZONE 'UTC')` \
                -> `1.59624E9` and `SAFE_CAST('a' AS BYTES FORMAT 'hex')` -> `Cg==`. \
-               The service also raises the \
+               BigQuery also raises the \
                three sentences the feature-on path owns, word for word and at upstream's own \
                positions: `SELECT CAST('a' AS BOOL FORMAT 'hex')` -> `FORMAT is not allowed \
                for cast from STRING to BOOL at [1:25]`, `SELECT CAST('a' AS BYTES FORMAT 123)` \
@@ -1487,7 +1487,7 @@ language_features! {
                ResolveGeneratedColumnInfo ran and resolver_stmt.cc:2304-2306 (`Generated \
                columns are not supported`) is open. What sits on top of the open gate is \
                BigQuery\'s own unpositioned `Unsupported generated column expression.`, which \
-               answers `AS (x)`, `AS (x + 1) STORED` and `AS (UPPER(x))` alike; the service\'s \
+               answers `AS (x)`, `AS (x + 1) STORED` and `AS (UPPER(x))` alike; BigQuery\'s \
                generated columns are narrower than the language\'s, and the reply to `y STRING \
                GENERATED ALWAYS AS (CAST(x AS STRING))` says what they are for — `Generated \
                embedding column must be of type STRUCT<result ARRAY<FLOAT64>, status STRING>. \
@@ -1794,7 +1794,7 @@ language_features! {
                (builtin_function_internal_1.cc:1194-1207). builtin_function_comparison.cc:257, \
                :268, :313, :324, :385 and onwards add the comparison signatures that reach JSON \
                only with this feature on, so with it off no signature accepts a JSON argument \
-               and this is exactly what the service says. options.proto:888 is a bare \
+               and this is exactly what BigQuery says. options.proto:888 is a bare \
                declaration (2026-08-10)",
     },
     JsonValueExtractionFunctions => "JSON_VALUE_EXTRACTION_FUNCTIONS" {
@@ -1902,7 +1902,7 @@ language_features! {
         enabled: false,
         in_maximum: true,
         note: "not referenced under googlesql/parser/ — the grammar takes a general expression \
-               and resolver_query.cc:11791 narrows it. The service rejects the general form: \
+               and resolver_query.cc:11791 narrows it. BigQuery rejects the general form: \
                `SELECT 1 LIMIT 1+1` dry-runs as `LIMIT expects an integer literal or parameter \
                at [1:16]`, which is ValidateParameterOrLiteralAndCoerceToInt64IfNeeded, i.e. the \
                feature-off branch",
@@ -2257,7 +2257,7 @@ language_features! {
                dry-runs as `No matching signature for function PARSE_TIMESTAMP … Signature: \
                PARSE_TIMESTAMP(STRING, STRING, [STRING])`, and that printed list is \
                HideInSupportedSignatureList (function_signature.cc:1983-1988) suppressing the two \
-               precision/timezone signatures for want of this feature — so the service is \
+               precision/timezone signatures for want of this feature — so BigQuery is \
                reporting the gate and not a mistyped argument. Registered at \
                builtin_function_internal_2.cc:1244-1266. options.proto:166-167 is a plain \
                VERSION_1_4 feature with no annotation, so it is `in_maximum` and the annotations \
@@ -2539,13 +2539,13 @@ language_features! {
                you mean pow?`, so neither the type name nor the constructor exists. What upstream \
                makes a ROW *out of* is a range variable, and BigQuery makes a STRUCT of it \
                instead — `SELECT TYPEOF(t) FROM (SELECT 1 AS x, 'a' AS y) AS t` really returns \
-               `STRUCT<x INT64, y STRING>`, and the service's own refusals spell it STRUCT too \
+               `STRUCT<x INT64, y STRING>`, and BigQuery's own refusals spell it STRUCT too \
                (`FROM sq_scratch.sweep AS t |> AGGREGATE COUNT(*) GROUP BY t` answers `Grouping \
                by expressions of type STRUCT containing JSON is not allowed at [1:59]`). The \
                direction that matters for bigquerysql: `SELECT t FROM sq_scratch.sweep AS t` and \
                `FROM sq_scratch.sweep AS t |> SELECT t` are both accepted outright, where \
                upstream with the feature on refuses `Returning expressions of type ROW is not \
-               allowed`, so porting that refusal would reject SQL the service runs. \
+               allowed`, so porting that refusal would reject SQL BigQuery runs. \
                options.proto:2099-2101 marks FEATURE_ROW_TYPE in_development, so MAXIMUM excludes \
                it and the corpus reaches it only through explicit `+ROW_TYPE` directives. This \
                row is a verdict and not a lever: the 119 cases over it die at `Table not found: \
@@ -2717,7 +2717,7 @@ language_features! {
                too, `PROPERTIES (id, name AS nm OPTIONS (description = 'the name'))` validating in \
                turn. The accepted option set is `{description, synonyms}` at both sites, singly and \
                combined. **BigQuery's own DDL reference has a one-character typo**: it prints \
-               `descriptions`, which the service answers `Unknown option: descriptions at [4:28]` — \
+               `descriptions`, which BigQuery answers `Unknown option: descriptions at [4:28]` — \
                the same generic name-lookup miss a deliberately bogus `zzz_not_an_option` gets, at \
                the same position shape, so the plural is simply not in the option table. \
                options.proto:1553 is a plain VERSION_1_4 feature with no annotation. Pre-GA surface: \
@@ -2781,7 +2781,7 @@ language_features! {
                feature. Pre-GA surface: BigQuery banners its graph documentation Preview, so \
                this verdict can be withdrawn in a way a GA one cannot (2026-08-10). Three of \
                four is the whole story and the fourth is a separate verdict: SIMPLE is refused \
-               with the unpositioned `SIMPLE path mode not supported`, which is the service's \
+               with the unpositioned `SIMPLE path mode not supported`, which is BigQuery's \
                own validator sitting *after* this gate rather than the gate itself — measured \
                2026-08-14, pinned in `smallquery-spectests`' graph/match.yml, and scored here by \
                `analyzer::applicability::MEASURED_REFUSALS`",
@@ -2912,7 +2912,7 @@ language_features! {
                resolver_query.cc:16044 ('Table-valued functions are not supported') is open. \
                The gate precedes the catalog lookup, which is how it is known to be open and \
                not a lookup succeeding: an unknown name answers `Table-valued function not \
-               found: no_such_tvf_xyz at [1:15]` rather than the gate sentence. The service \
+               found: no_such_tvf_xyz at [1:15]` rather than the gate sentence. BigQuery \
                also shows which argument kinds the fork carries: relation \
                (`APPENDS(sq_scratch.sweep, …)` answers `… argument 1 must be a relation (i.e. \
                table subquery); if you meant to refer to table sq_scratch.sweep then add the \
@@ -2925,7 +2925,7 @@ language_features! {
                got identifier \"g\" at [1:37]` and `APPENDS(TABLE …, GRAPH, NULL)` answers \
                `Unrecognized name: GRAPH`, i.e. the fork has no graph_clause and reads GRAPH \
                as an ordinary identifier. options.proto:194 is a bare declaration, so the \
-               annotations do not settle it and the service does (dry runs 2026-07-31)",
+               annotations do not settle it and BigQuery does (dry runs 2026-07-31)",
         analyzer_gate_errors: &["Table-valued functions are not supported"],
     },
     Tablesample => "TABLESAMPLE" {
@@ -2946,7 +2946,7 @@ language_features! {
                while the same TABLESAMPLE over a plain table is accepted (the TABLESAMPLE row \
                above) and the same TVF call without it is accepted. So it is this feature that \
                is off and neither TABLESAMPLE nor the TVF. options.proto:287 is a bare \
-               declaration, so the annotations do not settle it and the service does (dry run \
+               declaration, so the annotations do not settle it and BigQuery does (dry run \
                2026-07-31)",
         analyzer_gate_errors: &["TABLESAMPLE from table-valued function calls is not supported"],
     },
@@ -2961,7 +2961,7 @@ language_features! {
                identifier \"CONDITION\" at [1:43]`. BigQuery's grammar has no condition clause \
                to gate, where upstream has one and gates it, so the `gate_errors` below are \
                upstream's words for reading the corpus and never bigquerysql's answer, which \
-               already matches the service on both probes. The DDL either side of the \
+               already matches BigQuery on both probes. The DDL either side of the \
                condition is BigQuery surface (`CREATE DATA_POLICY sq_scratch.dp_probe` and \
                `ALTER DATA_POLICY sq_scratch.dp_probe SET OPTIONS(description = 'x')` both \
                parse). Also in_development (options.proto:2202), so MAXIMUM excludes it; it \
@@ -3193,7 +3193,7 @@ language_features! {
         enabled: true,
         in_maximum: true,
         note: "BigQuery-verified by functions/vector-search-signatures.yml (2026-09-16): \
-               batch and single-query forms resolve. The service signature includes \
+               batch and single-query forms resolve. BigQuery signature includes \
                lexical_search_columns and lexical_search_query_value, uses STRING options, \
                and accepts nonpositive top_k during analysis. These differ from upstream \
                signatures with max_distance or proto options and their top_k constraint. \

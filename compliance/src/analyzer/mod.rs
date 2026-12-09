@@ -31,7 +31,7 @@ pub const TIER: status::Tier = status::Tier {
 pub const TESTDATA: &str = "googlesql/analyzer/testdata";
 
 const SYNTAX_LEDGER_BUCKET: &str =
-    "the live service's own syntax error (data/analyzer/bigquery_syntax_verified.txt)";
+    "BigQuery's own syntax error (data/analyzer/bigquery_syntax_verified.txt)";
 
 pub fn testdata_dir() -> PathBuf {
     crate::corpus::testdata_dir(TESTDATA).unwrap_or_else(|why| panic!("{why}"))

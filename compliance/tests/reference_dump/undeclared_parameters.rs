@@ -107,7 +107,7 @@ fn a_slot_that_already_holds_the_placeholder_type_leaves_the_parameter_untyped()
             tree(sql, &options).contains(&format!(
                 "Parameter(parse_location={at}, type=INT64, name=\"p\", is_untyped=TRUE)"
             )),
-            "the service answers `Cannot access field x on parameter p whose type is \
+            "BigQuery answers `Cannot access field x on parameter p whose type is \
              unknown` for `{sql}, @p.x` (dry run 2026-08-04), so the INT64 slot assigned \
              nothing: {}",
             tree(sql, &options),

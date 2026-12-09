@@ -18,7 +18,7 @@ requires the committed request header to match the current configuration.
 Writes are atomic and reject empty exports, incomplete or malformed answers,
 duplicate or unknown answered cases, and unsettled committed rows. Reference-tool
 rejections are logged and omitted; rejection of an existing ledger row stops
-the write. These inputs were accepted by the live service, so rejections need
+the write. These inputs were accepted by BigQuery, so rejections need
 investigation rather than replacement expectations.
 
 `cargo run --example upstream_diff -- --answer=<export>` asks the questions
@@ -84,7 +84,7 @@ HEADER = """\
 # googlesql-frontend can answer for, under the root it records, in the
 # rendering the tool produces, and that an override uses it.
 #
-# The sibling of `bigquery_verified.txt`: that file answers "does the service
+# The sibling of `bigquery_verified.txt`: that file answers "does BigQuery
 # take this input, and with what message"; this one answers "what shape does
 # GoogleSQL build". A row in the wrong file answers a question nobody asked.
 #
