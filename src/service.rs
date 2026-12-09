@@ -374,7 +374,7 @@ pub mod resource {
         validate_constraint_name, validate_kms_key_name, validate_labels,
     };
     pub use crate::product::table_schema::{
-        ConstraintError, ConstraintSurface, ForeignKeyTarget, QueryClusteringError, SchemaColumn,
+        ConstraintError, ConstraintOrigin, ForeignKeyTarget, QueryClusteringError, SchemaColumn,
         allocate_derived_names, repeated_clustering_field, too_many_clustering_fields,
         validate_clustering, validate_constraints, validate_foreign_key_target,
         validate_query_clustering,

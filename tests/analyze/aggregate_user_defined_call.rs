@@ -8,14 +8,14 @@ use bigquerysql::{
     AnalyzeOptions, Column, NamedParameters, QueryParameters, SimpleCatalog, SimpleTable, Type,
     analyze,
     catalog::{
-        CatalogFunctionOptions, UserDefinedArgumentInfo, UserDefinedArgumentType,
+        CatalogFunctionOptions, UserDefinedArgument, UserDefinedArgumentType,
         UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
     },
     resolved::ArgumentCardinality,
 };
 
-fn argument(name: &str, ty: Type, is_not_aggregate: bool) -> UserDefinedArgumentInfo {
-    UserDefinedArgumentInfo {
+fn argument(name: &str, ty: Type, is_not_aggregate: bool) -> UserDefinedArgument {
+    UserDefinedArgument {
         name: Some(name.to_string()),
         ty: UserDefinedArgumentType::Concrete(ty),
         cardinality: ArgumentCardinality::Required,
@@ -291,7 +291,7 @@ const WINDOWED: CatalogFunctionOptions = CatalogFunctionOptions {
 };
 
 fn two_any1_arguments() -> Vec<UserDefinedFunctionSignature> {
-    let any1 = || UserDefinedArgumentInfo {
+    let any1 = || UserDefinedArgument {
         name: None,
         ty: UserDefinedArgumentType::Any1,
         cardinality: ArgumentCardinality::Required,

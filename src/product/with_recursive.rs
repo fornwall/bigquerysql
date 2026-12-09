@@ -71,7 +71,7 @@ impl<'a> Placement<'a> {
             K::Query(query) => (Nesting::AtTheTopOf(&query.query), true),
             K::CreateTable(create)
                 if create.scope == ast::CreateScope::Temporary
-                    && temporary_tables == crate::TemporaryTableHolder::NoneForALoneStatement =>
+                    && temporary_tables == crate::TemporaryTableHolder::None =>
             {
                 (Nesting::Unchecked, false)
             }

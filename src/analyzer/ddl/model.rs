@@ -150,7 +150,7 @@ impl Analyzer<'_> {
         }
         match self.analyze_options.temporary_table_holder() {
             TemporaryTableHolder::ScriptOrSession => Ok(()),
-            TemporaryTableHolder::NoneForALoneStatement => Err(Error::product_restriction(
+            TemporaryTableHolder::None => Err(Error::product_restriction(
                 None,
                 CREATE_TEMPORARY_MODEL_NEEDS_A_SCRIPT_OR_SESSION,
             )),

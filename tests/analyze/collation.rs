@@ -5,7 +5,7 @@ use super::{
 use bigquerysql::analyze;
 use bigquerysql::{
     Analysis, Column, SimpleCatalog, SimpleTable, Span, Type,
-    catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    catalog::{UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunctionSignature},
     resolved as r,
     resolved::ArgumentCardinality,
     resolved::visit::{Node, Visitable},
@@ -17,7 +17,7 @@ fn a_user_defined_function_accepts_a_collated_argument() {
     let catalog = SimpleCatalog::new().with_function(StubFunction::new(
         ["jsf"],
         vec![UserDefinedFunctionSignature {
-            arguments: vec![UserDefinedArgumentInfo {
+            arguments: vec![UserDefinedArgument {
                 name: Some("x".to_string()),
                 ty: UserDefinedArgumentType::Concrete(Type::String),
                 cardinality: ArgumentCardinality::Required,

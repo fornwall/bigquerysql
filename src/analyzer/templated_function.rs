@@ -8,7 +8,7 @@ use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{Function, UserDefinedFunction};
 use crate::resolved as r;
 use crate::{
-    catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    catalog::{UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunctionSignature},
     function::ArgumentCardinality,
 };
 
@@ -125,7 +125,7 @@ impl Analyzer<'_> {
                 mode: r::ProcedureArgumentMode::In,
                 argument_kind: r::ArgumentKind::Scalar,
             });
-            signature_arguments.push(UserDefinedArgumentInfo {
+            signature_arguments.push(UserDefinedArgument {
                 name: Some(parameter.name.clone()),
                 ty: UserDefinedArgumentType::Concrete(argument.ty().clone()),
                 cardinality: ArgumentCardinality::Required,
@@ -204,7 +204,7 @@ impl Analyzer<'_> {
         name: &str,
         span: Span,
         body_arguments: &[FunctionArgument],
-        arguments: Vec<UserDefinedArgumentInfo>,
+        arguments: Vec<UserDefinedArgument>,
     ) -> Result<TemplatedSpecialization> {
         let template = function
             .templated_body()

@@ -8,7 +8,7 @@ use bigquerysql::{
         GraphNodeTable, GraphNodeTableReference, GraphPropertyDeclaration, GraphPropertyDefinition,
         SimpleConnection, SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table,
         TableKind, TableValuedFunctionArgument, TableValuedFunctionOutput,
-        TableValuedFunctionResult, TableValuedFunctionSignature, UserDefinedArgumentInfo,
+        TableValuedFunctionResult, TableValuedFunctionSignature, UserDefinedArgument,
         UserDefinedArgumentType, UserDefinedFunction, UserDefinedFunctionSignature, WindowOrdering,
         WindowSupport,
     },
@@ -1856,12 +1856,12 @@ impl UserDefinedFunction for SampleFunction {
     }
 }
 
-fn required(ty: Type) -> UserDefinedArgumentInfo {
+fn required(ty: Type) -> UserDefinedArgument {
     declared(UserDefinedArgumentType::Concrete(ty))
 }
 
-fn declared(ty: UserDefinedArgumentType) -> UserDefinedArgumentInfo {
-    UserDefinedArgumentInfo {
+fn declared(ty: UserDefinedArgumentType) -> UserDefinedArgument {
+    UserDefinedArgument {
         name: None,
         ty,
         cardinality: ArgumentCardinality::Required,
@@ -1869,15 +1869,15 @@ fn declared(ty: UserDefinedArgumentType) -> UserDefinedArgumentInfo {
     }
 }
 
-fn named(name: &str, ty: Type) -> UserDefinedArgumentInfo {
-    UserDefinedArgumentInfo {
+fn named(name: &str, ty: Type) -> UserDefinedArgument {
+    UserDefinedArgument {
         name: Some(name.to_string()),
         ..required(ty)
     }
 }
 
 fn signature(
-    arguments: impl IntoIterator<Item = UserDefinedArgumentInfo>,
+    arguments: impl IntoIterator<Item = UserDefinedArgument>,
     result_type: Type,
 ) -> UserDefinedFunctionSignature {
     UserDefinedFunctionSignature {
@@ -2051,7 +2051,7 @@ const LAZY_RESOLUTION_FUNCTION_GROUP: &str = "Lazy_resolution_function";
 
 fn concrete_sql_functions() -> Vec<SampleFunction> {
     let group = LAZY_RESOLUTION_FUNCTION_GROUP;
-    let scalar = |name, arguments: Vec<UserDefinedArgumentInfo>, result| {
+    let scalar = |name, arguments: Vec<UserDefinedArgument>, result| {
         sample_function(
             name,
             group,
@@ -2223,7 +2223,7 @@ fn concrete_sql_functions() -> Vec<SampleFunction> {
 }
 
 fn concrete_aggregate_functions() -> Vec<SampleFunction> {
-    let aggregate = |name, arguments: Vec<UserDefinedArgumentInfo>, result, parameter_names| {
+    let aggregate = |name, arguments: Vec<UserDefinedArgument>, result, parameter_names| {
         let mut function = sample_function(
             name,
             LAZY_RESOLUTION_FUNCTION_GROUP,

@@ -204,7 +204,7 @@ pub fn validate_query_clustering(
 
 /// Where table constraints are being declared, which changes what BigQuery checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstraintSurface {
+pub enum ConstraintOrigin {
     /// A DDL statement, which also rejects a column named twice in a key and a foreign
     /// key whose column count differs from the referenced primary key's.
     Ddl,
@@ -244,7 +244,7 @@ pub fn validate_constraints<'k, C: SchemaColumn>(
     columns: &[C],
     primary_key: Option<&[String]>,
     foreign_keys: impl ExactSizeIterator<Item = (&'k [String], &'k [String])>,
-    surface: ConstraintSurface,
+    origin: ConstraintOrigin,
 ) -> Result<ResolvedKeyColumns, ConstraintError> {
     let primary_key = match primary_key {
         None => None,
@@ -260,7 +260,7 @@ pub fn validate_constraints<'k, C: SchemaColumn>(
                     key.len()
                 )));
             }
-            Some(key_columns(columns, key, Key::Primary, surface)?)
+            Some(key_columns(columns, key, Key::Primary, origin)?)
         }
     };
 
@@ -284,7 +284,7 @@ pub fn validate_constraints<'k, C: SchemaColumn>(
                 referencing.len()
             )));
         }
-        resolved_keys.push(key_columns(columns, referencing, Key::Foreign, surface)?);
+        resolved_keys.push(key_columns(columns, referencing, Key::Foreign, origin)?);
     }
     Ok((primary_key, resolved_keys))
 }
@@ -355,12 +355,12 @@ fn key_columns<C: SchemaColumn>(
     columns: &[C],
     names: &[String],
     key: Key,
-    surface: ConstraintSurface,
+    origin: ConstraintOrigin,
 ) -> Result<Vec<String>, ConstraintError> {
     let mut resolved: Vec<String> = Vec::with_capacity(names.len());
     for name in names {
         let column = key_column(columns, name, key)?;
-        if surface == ConstraintSurface::Ddl
+        if origin == ConstraintOrigin::Ddl
             && resolved
                 .iter()
                 .any(|f| f.eq_ignore_case(column.column_name()))
@@ -392,7 +392,7 @@ pub fn validate_foreign_key_target(
     declared_name: Option<&str>,
     referenced_columns: &[String],
     target: Option<ForeignKeyTarget<'_>>,
-    surface: ConstraintSurface,
+    origin: ConstraintOrigin,
 ) -> Result<Vec<String>, String> {
     let Some(target) = target else {
         return Ok(referenced_columns.to_vec());
@@ -403,7 +403,7 @@ pub fn validate_foreign_key_target(
             target.name
         ));
     };
-    if surface == ConstraintSurface::Ddl && referenced_columns.len() != primary_key.len() {
+    if origin == ConstraintOrigin::Ddl && referenced_columns.len() != primary_key.len() {
         return Err(foreign_key_column_count_mismatch(
             declared_name,
             referenced_columns.len(),

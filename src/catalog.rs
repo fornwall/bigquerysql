@@ -124,7 +124,7 @@ pub use tvf::{
 
 pub use crate::function::{
     CatalogFunctionOptions, FunctionNameInErrors, ResolvedFunctionBody, TemplatedFunctionBody,
-    UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunction,
+    UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunction,
     UserDefinedFunctionSignature, WindowOrdering, WindowSupport,
 };
 pub use crate::product::temporary_table::written_path_segments;
@@ -1380,7 +1380,7 @@ impl Constant for SimpleConstant {
 /// see here; to provide the body, implement [`UserDefinedFunction`] instead.
 ///
 /// ```
-/// use bigquerysql::catalog::{SimpleFunction, UserDefinedArgumentInfo, UserDefinedFunctionSignature};
+/// use bigquerysql::catalog::{SimpleFunction, UserDefinedArgument, UserDefinedFunctionSignature};
 /// use bigquerysql::resolved::FunctionKind;
 /// use bigquerysql::{SimpleCatalog, Type, analyze};
 ///
@@ -1388,7 +1388,7 @@ impl Constant for SimpleConstant {
 ///     ["shop", "add_tax"],
 ///     FunctionKind::Scalar,
 ///     vec![UserDefinedFunctionSignature {
-///         arguments: vec![UserDefinedArgumentInfo::new("amount", Type::Numeric)],
+///         arguments: vec![UserDefinedArgument::new("amount", Type::Numeric)],
 ///         result_type: Type::Numeric,
 ///     }],
 /// );

@@ -9,7 +9,7 @@ use bigquerysql::{
         GraphPropertyDeclaration, Model, PropertyGraph, SimpleConnection, SimpleConstant,
         SimpleModel, SimplePropertyGraph, SimpleTableValuedFunction, Table, TableValuedFunction,
         TableValuedFunctionArgument, TableValuedFunctionOutput, TableValuedFunctionResult,
-        TableValuedFunctionSignature, UserDefinedArgumentInfo, UserDefinedArgumentType,
+        TableValuedFunctionSignature, UserDefinedArgument, UserDefinedArgumentType,
         UserDefinedFunction, UserDefinedFunctionSignature,
     },
     resolved as r,
@@ -247,7 +247,7 @@ impl HostCatalog {
             user_defined_function: Arc::new(HostUserDefinedFunction {
                 name_path: vec!["ledger_ns".to_owned(), "ledger_double".to_owned()],
                 signatures: vec![UserDefinedFunctionSignature {
-                    arguments: vec![UserDefinedArgumentInfo {
+                    arguments: vec![UserDefinedArgument {
                         name: Some("x".to_owned()),
                         ty: UserDefinedArgumentType::Concrete(Type::Int64),
                         cardinality: ArgumentCardinality::Required,

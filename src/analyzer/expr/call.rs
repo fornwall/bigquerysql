@@ -153,7 +153,7 @@ fn unbindable_user_defined_call(
 fn user_defined_slots(
     function: &dyn UserDefinedFunction,
     written: &[Option<functions::WrittenName<'_>>],
-    parameters: &[crate::catalog::UserDefinedArgumentInfo],
+    parameters: &[crate::catalog::UserDefinedArgument],
     slot_names: &[Option<&str>],
 ) -> std::result::Result<Vec<usize>, String> {
     if written.iter().any(Option::is_some)

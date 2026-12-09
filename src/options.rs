@@ -56,8 +56,9 @@ pub enum TemporaryTableHolder {
     /// The statement runs in a multi-statement script or a session, so
     /// `CREATE TEMP TABLE` is allowed.
     ScriptOrSession,
-    /// The statement runs alone, so `CREATE TEMP TABLE` is rejected. This is the default.
-    NoneForALoneStatement,
+    /// The statement runs alone, outside a script or a session, so `CREATE TEMP TABLE` is
+    /// rejected. This is the default.
+    None,
 }
 
 impl Default for AnalyzeOptions {
@@ -67,7 +68,7 @@ impl Default for AnalyzeOptions {
             parameter_values: None,
             default_time_zone: TimeZone::utc(),
             time_zone_offsets: None,
-            temporary_table_holder: TemporaryTableHolder::NoneForALoneStatement,
+            temporary_table_holder: TemporaryTableHolder::None,
             stored_bodies: StoredBodies::AsCreated,
             reads_a_stored_property_graph: false,
             deferred_procedure_options: false,

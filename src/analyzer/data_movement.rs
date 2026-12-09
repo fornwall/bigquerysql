@@ -114,8 +114,7 @@ impl Analyzer<'_> {
             .collect::<Result<Vec<_>>>()?;
         reject_load_data_iceberg_option(written_options(stmt.options.as_ref()))?;
         if stmt.is_temp_table
-            && self.analyze_options.temporary_table_holder()
-                == crate::TemporaryTableHolder::NoneForALoneStatement
+            && self.analyze_options.temporary_table_holder() == crate::TemporaryTableHolder::None
         {
             return Err(Error::product_restriction(
                 None,

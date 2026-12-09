@@ -79,7 +79,7 @@ impl UserDefinedArgumentType {
 
 /// One argument of a [`UserDefinedFunctionSignature`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct UserDefinedArgumentInfo {
+pub struct UserDefinedArgument {
     /// The argument's declared name; `None` if it has none.
     pub name: Option<String>,
     /// The argument's declared type.
@@ -91,10 +91,10 @@ pub struct UserDefinedArgumentInfo {
     pub is_not_aggregate: bool,
 }
 
-impl UserDefinedArgumentInfo {
+impl UserDefinedArgument {
     /// A required argument named `name` of type `ty`, as `CREATE FUNCTION` declares one.
     pub fn new(name: impl Into<String>, ty: Type) -> Self {
-        UserDefinedArgumentInfo {
+        UserDefinedArgument {
             name: Some(name.into()),
             ty: UserDefinedArgumentType::Concrete(ty),
             cardinality: ArgumentCardinality::Required,
@@ -107,7 +107,7 @@ impl UserDefinedArgumentInfo {
 #[derive(Debug, Clone, PartialEq)]
 pub struct UserDefinedFunctionSignature {
     /// The arguments in declaration order.
-    pub arguments: Vec<UserDefinedArgumentInfo>,
+    pub arguments: Vec<UserDefinedArgument>,
     /// The type a call returns.
     pub result_type: Type,
 }

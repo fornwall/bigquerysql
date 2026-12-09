@@ -7,7 +7,7 @@ use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
     AnalysisKind, AnalyzeOptions, Catalog, Column, QueryParameters, SimpleCatalog, SimpleTable,
     Type,
-    catalog::{UserDefinedArgumentInfo, UserDefinedArgumentType, UserDefinedFunctionSignature},
+    catalog::{UserDefinedArgument, UserDefinedArgumentType, UserDefinedFunctionSignature},
     resolved as r,
     resolved::ArgumentCardinality,
 };
@@ -144,7 +144,7 @@ fn the_predicate_breaks_a_long_line_after_a_name_ending_in_by() {
         .with_function(StubFunction::new(
             ["CREATED_BY", "f"],
             vec![UserDefinedFunctionSignature {
-                arguments: vec![UserDefinedArgumentInfo {
+                arguments: vec![UserDefinedArgument {
                     name: None,
                     ty: UserDefinedArgumentType::Concrete(Type::Int64),
                     cardinality: ArgumentCardinality::Required,

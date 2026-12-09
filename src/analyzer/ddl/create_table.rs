@@ -492,7 +492,7 @@ impl Analyzer<'_> {
         }
         match self.analyze_options.temporary_table_holder() {
             crate::TemporaryTableHolder::ScriptOrSession => Ok(()),
-            crate::TemporaryTableHolder::NoneForALoneStatement => Err(Error::product_restriction(
+            crate::TemporaryTableHolder::None => Err(Error::product_restriction(
                 None,
                 CREATE_TEMPORARY_TABLE_NEEDS_A_SCRIPT_OR_SESSION,
             )),

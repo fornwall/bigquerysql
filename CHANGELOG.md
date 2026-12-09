@@ -16,7 +16,7 @@ experimental: any release may change its API.
 - `catalog::SimpleFunction` is a user-defined function known by its name, kind
   and signatures, such as a JavaScript UDF, for `SimpleCatalog::with_function`
   without implementing `UserDefinedFunction`.
-- `catalog::UserDefinedArgumentInfo::new(name, ty)` builds a required argument
+- `catalog::UserDefinedArgument::new(name, ty)` builds a required argument
   of a concrete type, as `CREATE FUNCTION` declares one.
 - `TableValuedFunction::uses_upper_case_sql_name` and
   `unsupported_call_reason` have defaults, `false` and `None`, so an
@@ -134,6 +134,13 @@ experimental: any release may change its API.
 - `catalog::dotted_pieces` is removed. It split each name at its dots, which
   `names.flat_map(|name| name.split('.'))` does;
   `catalog::written_path_segments` remains.
+- `catalog::UserDefinedArgumentInfo` is `catalog::UserDefinedArgument`.
+- `catalog::GraphPropertyValue::ExpressionOverInputColumnOffsets` is
+  `GraphPropertyValue::Expression`, as `GraphPropertyDefinition::from_expression`
+  builds it.
+- `TemporaryTableHolder::NoneForALoneStatement` is `TemporaryTableHolder::None`.
+- `service::resource::ConstraintSurface` is `ConstraintOrigin`; its variants
+  `Ddl` and `TablesInsert` are unchanged.
 - `resolved::BuiltinFunction::refuses_distinct_by_name` is replaced by
   `allows_distinct`, which answers whether a call may write `DISTINCT` at all:
   `false` for every function that is not an aggregate and for aggregates such

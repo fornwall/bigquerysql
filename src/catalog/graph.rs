@@ -161,7 +161,7 @@ pub enum GraphPropertyValue {
     /// The input table's column at this index.
     InputColumn(usize),
     /// An expression whose column references use input table column indexes as their ids.
-    ExpressionOverInputColumnOffsets(Expr),
+    Expression(Expr),
 }
 
 /// A property declaration bound to its value on one element table.
@@ -187,7 +187,7 @@ impl GraphPropertyDefinition {
     pub fn from_expression(declaration: Arc<GraphPropertyDeclaration>, expr: Expr) -> Self {
         GraphPropertyDefinition {
             declaration,
-            value: GraphPropertyValue::ExpressionOverInputColumnOffsets(expr),
+            value: GraphPropertyValue::Expression(expr),
         }
     }
 
@@ -276,7 +276,7 @@ impl GraphElementTable {
                         column.ty(),
                     );
                 }
-                GraphPropertyValue::ExpressionOverInputColumnOffsets(expr) => {
+                GraphPropertyValue::Expression(expr) => {
                     let mut referenced = Vec::new();
                     for node in expr.descendants() {
                         node.referenced_columns(&mut referenced);

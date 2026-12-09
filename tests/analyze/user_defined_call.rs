@@ -2,7 +2,7 @@ use super::udf_stub::StubFunction;
 use super::{ACCEPTED, analyzed_against, assert_outcomes_against};
 use bigquerysql::ErrorKind;
 use bigquerysql::catalog::{
-    FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgumentInfo, UserDefinedArgumentType,
+    FunctionNameInErrors, ResolvedFunctionBody, UserDefinedArgument, UserDefinedArgumentType,
     UserDefinedFunction, UserDefinedFunctionSignature,
 };
 use bigquerysql::dialect::ErrorExt as _;
@@ -15,8 +15,8 @@ use bigquerysql::types::StructField;
 use bigquerysql::{Catalog, Column, SimpleCatalog, SimpleTable, Type, analyze};
 use std::sync::Arc;
 
-fn argument(name: &str, ty: Type, cardinality: Cardinality) -> UserDefinedArgumentInfo {
-    UserDefinedArgumentInfo {
+fn argument(name: &str, ty: Type, cardinality: Cardinality) -> UserDefinedArgument {
+    UserDefinedArgument {
         name: Some(name.to_owned()),
         ty: UserDefinedArgumentType::Concrete(ty),
         cardinality,
@@ -24,11 +24,7 @@ fn argument(name: &str, ty: Type, cardinality: Cardinality) -> UserDefinedArgume
     }
 }
 
-fn udf(
-    name_path: &[&str],
-    arguments: Vec<UserDefinedArgumentInfo>,
-    result_type: Type,
-) -> StubFunction {
+fn udf(name_path: &[&str], arguments: Vec<UserDefinedArgument>, result_type: Type) -> StubFunction {
     StubFunction::new(
         name_path.iter().copied(),
         vec![UserDefinedFunctionSignature {
