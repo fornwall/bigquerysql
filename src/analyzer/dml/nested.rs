@@ -9,7 +9,8 @@ pub(super) enum UpdateValue {
     Nested(NestedKind),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// A nested DML statement's kind, ordered as the nested statements on one field must be written.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum NestedKind {
     Delete,
     Update,
@@ -248,12 +249,7 @@ pub(super) fn verify_update_item_overlap(
                 ),
                 (Some(nested), UpdateValue::Nested(prior)) => {
                     let kind = nested.kind();
-                    let invalid_order = matches!(
-                        (kind, prior),
-                        (NestedKind::Delete, NestedKind::Update | NestedKind::Insert)
-                            | (NestedKind::Update, NestedKind::Insert)
-                    );
-                    if !invalid_order {
+                    if kind >= *prior {
                         continue;
                     }
                     return Err(Error::invalid_clause(
