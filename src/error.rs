@@ -483,59 +483,6 @@ impl Error {
         error
     }
 
-    /// This error as a read of the view it came from, as `written` names it. Its position
-    /// stays in that view's query, and an error that already names a stored body keeps it.
-    #[must_use]
-    pub(crate) fn failing_to_parse_view(mut self, written: &str) -> Self {
-        self.names_a_stored_body(&format!("failed to parse view '{written}'"));
-        self
-    }
-
-    /// This error as a call of the persistent function it came from, which has no position.
-    /// An error that already names a stored body keeps it and its position.
-    #[must_use]
-    pub(crate) fn failing_to_parse_function(mut self) -> Self {
-        if self.names_a_stored_body("failed to parse CREATE [TEMP] FUNCTION statement") {
-            self.0.span = None;
-            self.0.position = None;
-        }
-        self
-    }
-
-    /// This error as a call of the table function it came from, at its position in the
-    /// function's statement. An error that already names a stored body keeps it.
-    #[must_use]
-    pub(crate) fn failing_to_parse_table_function(mut self) -> Self {
-        if self.names_a_stored_body("failed to parse CREATE TABLE FUNCTION statement") {
-            self.details_mut().names_a_table_function = true;
-        }
-        self
-    }
-
-    /// Whether a script step reading the stored body this error names reports it without a
-    /// position: a table function's always, and a view's past the first line of its body.
-    pub(crate) fn unpositioned_in_script(&self) -> bool {
-        let (Some(position), Some(details)) = (self.0.position, &self.0.details) else {
-            return false;
-        };
-        details.names_its_stored_body && (details.names_a_table_function || position.line > 1)
-    }
-
-    /// A position in a stored body's text as a script reports it: counted on from the start of
-    /// the statement at `start`.
-    #[must_use]
-    pub(crate) fn positioned_in_script_statement_at(mut self, start: Position) -> Self {
-        if self.names_its_stored_body()
-            && let Some(position) = &mut self.0.position
-        {
-            if position.line == 1 {
-                position.column += start.column - 1;
-            }
-            position.line += start.line - 1;
-        }
-        self
-    }
-
     /// This error of a body a script step reads, at `at` when it has no position of its own.
     #[must_use]
     pub(crate) fn in_a_script_step_at(mut self, at: Span) -> Self {
@@ -550,27 +497,8 @@ impl Error {
         self
     }
 
-    /// The error for a cycle of stored bodies, or a chain of them nested deeper than BigQuery
-    /// allows, which a statement reports ahead of its own name resolution.
-    pub(crate) fn too_many_nested_stored_bodies() -> Self {
-        let mut error = Error::bigquery_restriction(
-            None,
-            crate::service::message::TOO_MANY_NESTED_STORED_BODIES,
-        );
-        error.details_mut().names_its_stored_body = true;
-        error
-    }
-
-    /// Whether this error's message already names the stored body it arose in.
-    pub(crate) fn names_its_stored_body(&self) -> bool {
-        self.0
-            .details
-            .as_ref()
-            .is_some_and(|details| details.names_its_stored_body)
-    }
-
-    fn names_a_stored_body(&mut self, clause: &str) -> bool {
-        if !matches!(self.0.kind, ErrorKind::Analysis(_)) || self.names_its_stored_body() {
+    fn name_stored_body(&mut self, clause: &str) -> bool {
+        if !matches!(self.0.kind, ErrorKind::Analysis(_)) || stored_body::names_the_body(self) {
             return false;
         }
         self.details_mut().names_its_stored_body = true;
@@ -644,6 +572,92 @@ impl Error {
             self.0.position = Some(Position::in_source(src, span.start));
         }
         self
+    }
+}
+
+/// The errors a statement reports for a stored body it reads, re-exported by
+/// [`service::stored_body`](crate::service::stored_body).
+pub(crate) mod stored_body {
+    use super::{Error, Position};
+
+    /// The error a statement reports when the query of a view it reads, named `written` in the
+    /// statement, fails with `error`: the message names the view, and the position stays in
+    /// the view's query. An error that already names a stored body is returned unchanged.
+    #[must_use]
+    pub fn view_error(mut error: Error, written: &str) -> Error {
+        error.name_stored_body(&format!("failed to parse view '{written}'"));
+        error
+    }
+
+    /// The error a call reports when the statement of the persistent function it calls fails
+    /// with `error`: the message names the function's statement, and the error has no
+    /// position. An error that already names a stored body is returned unchanged.
+    #[must_use]
+    pub fn function_error(mut error: Error) -> Error {
+        if error.name_stored_body("failed to parse CREATE [TEMP] FUNCTION statement") {
+            error.0.span = None;
+            error.0.position = None;
+        }
+        error
+    }
+
+    /// The error a call reports when the statement of the table function it calls fails with
+    /// `error`: the message names the function's statement, and the position stays in it. An
+    /// error that already names a stored body is returned unchanged.
+    #[must_use]
+    pub fn table_function_error(mut error: Error) -> Error {
+        if error.name_stored_body("failed to parse CREATE TABLE FUNCTION statement") {
+            error.details_mut().names_a_table_function = true;
+        }
+        error
+    }
+
+    /// The error for a cycle of stored bodies, or for bodies nested deeper than
+    /// [`MAX_NESTING_DEPTH`](crate::service::stored_body::MAX_NESTING_DEPTH), which a statement
+    /// reports ahead of its own name resolution.
+    #[must_use]
+    pub fn too_deeply_nested() -> Error {
+        let mut error = Error::bigquery_restriction(
+            None,
+            crate::service::message::TOO_MANY_NESTED_STORED_BODIES,
+        );
+        error.details_mut().names_its_stored_body = true;
+        error
+    }
+
+    /// Whether the error's message already names the stored body it arose in.
+    #[must_use]
+    pub fn names_the_body(error: &Error) -> bool {
+        error
+            .0
+            .details
+            .as_ref()
+            .is_some_and(|details| details.names_its_stored_body)
+    }
+
+    /// Whether a script statement reading the stored body the error names reports it without a
+    /// position: always for a table function's body, and for a view's past its first line.
+    #[must_use]
+    pub fn unpositioned_in_script(error: &Error) -> bool {
+        let (Some(position), Some(details)) = (error.0.position, &error.0.details) else {
+            return false;
+        };
+        details.names_its_stored_body && (details.names_a_table_function || position.line > 1)
+    }
+
+    /// The error with a position in the stored body it names placed as a script reports it:
+    /// counted on from `statement_start`, the start of the script statement that read it.
+    #[must_use]
+    pub fn positioned_in_script(mut error: Error, statement_start: Position) -> Error {
+        if names_the_body(&error)
+            && let Some(position) = &mut error.0.position
+        {
+            if position.line == 1 {
+                position.column += statement_start.column - 1;
+            }
+            position.line += statement_start.line - 1;
+        }
+        error
     }
 }
 

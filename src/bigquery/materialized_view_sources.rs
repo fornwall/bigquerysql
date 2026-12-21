@@ -73,7 +73,7 @@ fn read_view(
     }
     let Some(body) = catalog.resolved_view_body(table).map_err(|error| {
         if error.position().is_some() {
-            error.failing_to_parse_view(written)
+            crate::error::stored_body::view_error(error, written)
         } else {
             error
         }

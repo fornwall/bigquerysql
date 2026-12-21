@@ -166,10 +166,14 @@ pub mod prefetch {
 /// reading statement reports for them.
 pub mod stored_body {
     use crate::analyzer::{self, Request};
-    use crate::{Analysis, AnalyzeOptions, Catalog, Error, Position, Result, ast};
+    use crate::{Analysis, AnalyzeOptions, Catalog, Result, ast};
 
     pub use crate::analyzer::stored_body_reads::{NamedObjects, named_objects};
     pub use crate::bigquery::materialized_view_sources::MAX_NESTING_DEPTH;
+    pub use crate::error::stored_body::{
+        function_error, names_the_body, positioned_in_script, table_function_error,
+        too_deeply_nested, unpositioned_in_script, view_error,
+    };
 
     /// Analyzes a stored view's query as a statement reading the view does: the tables it names
     /// and the views among them first, then the query.
@@ -213,57 +217,6 @@ pub mod stored_body {
         }
         .look_up_routine_reads()?;
         analyzer::analyze(statement, sql, catalog, options)
-    }
-
-    /// The error a statement reports when the query of a view it reads, named `written` in the
-    /// statement, fails with `error`: the message names the view, and the position stays in
-    /// the view's query. An error that already names a stored body is returned unchanged.
-    #[must_use]
-    pub fn view_error(error: Error, written: &str) -> Error {
-        error.failing_to_parse_view(written)
-    }
-
-    /// The error a call reports when the statement of the persistent function it calls fails
-    /// with `error`: the message names the function's statement, and the error has no
-    /// position. An error that already names a stored body is returned unchanged.
-    #[must_use]
-    pub fn function_error(error: Error) -> Error {
-        error.failing_to_parse_function()
-    }
-
-    /// The error a call reports when the statement of the table function it calls fails with
-    /// `error`: the message names the function's statement, and the position stays in it. An
-    /// error that already names a stored body is returned unchanged.
-    #[must_use]
-    pub fn table_function_error(error: Error) -> Error {
-        error.failing_to_parse_table_function()
-    }
-
-    /// The error for a cycle of stored bodies, or for bodies nested deeper than
-    /// [`MAX_NESTING_DEPTH`], which a statement reports ahead of its own name resolution.
-    #[must_use]
-    pub fn too_deeply_nested() -> Error {
-        Error::too_many_nested_stored_bodies()
-    }
-
-    /// Whether the error's message already names the stored body it arose in.
-    #[must_use]
-    pub fn names_the_body(error: &Error) -> bool {
-        error.names_its_stored_body()
-    }
-
-    /// Whether a script statement reading the stored body the error names reports it without a
-    /// position: always for a table function's body, and for a view's past its first line.
-    #[must_use]
-    pub fn unpositioned_in_script(error: &Error) -> bool {
-        error.unpositioned_in_script()
-    }
-
-    /// The error with a position in the stored body it names placed as a script reports it:
-    /// counted on from `statement_start`, the start of the script statement that read it.
-    #[must_use]
-    pub fn positioned_in_script(error: Error, statement_start: Position) -> Error {
-        error.positioned_in_script_statement_at(statement_start)
     }
 }
 
