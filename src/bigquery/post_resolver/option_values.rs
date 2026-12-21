@@ -163,7 +163,16 @@ pub(super) fn view_option_values(stmt: &r::Statement) -> Result<()> {
     let r::Statement::CreateView(view) = stmt else {
         return Ok(());
     };
-    constant_options(&view.base.option_list, OptionTarget::View)
+    let options = &view.base.option_list;
+    // `unsupported_view_options` reports these
+    if has_option(options, "use_longest_match") {
+        return Ok(());
+    }
+    let is_repeated = |index: &usize| has_option(&options[..*index], &options[*index].name);
+    let checked = (0..options.len())
+        .find(is_repeated)
+        .unwrap_or(options.len());
+    constant_options(&options[..checked], OptionTarget::View)
 }
 
 /// The option values of the statements no other rule here covers.
@@ -341,7 +350,7 @@ impl OptionsClause<'_> {
     }
 
     /// Whether BigQuery declares the option `name`, in lower case, and then rejects it by name.
-    fn rejects_name(&self, name: &str) -> bool {
+    fn is_unsupported(&self, name: &str) -> bool {
         match self.target {
             OptionTarget::Table | OptionTarget::AlterTableSetOptions => {
                 UNSUPPORTED_TABLE_OPTIONS.contains(&name)
@@ -427,26 +436,17 @@ pub(super) fn check_options(
     list: &OptionsClause<'_>,
     mut check_value: impl FnMut(&r::ResolvedOption) -> Result<()>,
 ) -> Result<()> {
-    let is_view = list.target == OptionTarget::View;
-    if is_view && has_option(options, "use_longest_match") {
-        return Ok(());
-    }
     let mut seen = crate::ascii::NameSet::default();
     for option in options {
         if lookup(list.target, &option.name).is_none() {
             continue;
         }
         let name = crate::ascii::lower(&option.name);
-        if list.rejects_name(name.as_str()) {
+        if list.is_unsupported(name.as_str()) {
             return reject(unsupported_option(&option.name, &list.name));
         }
         if !seen.insert(&option.name) && list.target != OptionTarget::UndropSchema {
-            // `unsupported_view_options` reports a view's
-            return if is_view {
-                Ok(())
-            } else {
-                reject(specified_more_than_once(name.as_str(), &list.name))
-            };
+            return reject(specified_more_than_once(name.as_str(), &list.name));
         }
         list.constant_value(option)?;
         check_value(option)?;

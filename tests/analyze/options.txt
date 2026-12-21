@@ -140,6 +140,22 @@ ALTER TABLE t DROP CONSTRAINT IF EXISTS c
 # Alter table constraint changes do not support if exists
 ALTER TABLE IF EXISTS t SET OPTIONS(description = 'x')
 
+# Alter view checks its options in one left to right scan
+ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(use_longest_match=true)
+  Unsupported option 'use_longest_match' in table OPTIONS
+ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(description='a', Description='b')
+  'description' is specified more than once in table OPTIONS
+ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(description='a', description='b', use_longest_match=true)
+  'description' is specified more than once in table OPTIONS
+ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(use_longest_match=true, description='a', description='b')
+  Unsupported option 'use_longest_match' in table OPTIONS
+ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(description=(SELECT 'a'), use_longest_match=true)
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'description' in table OPTIONS
+ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(use_longest_match=true, description=(SELECT 'a'))
+  Unsupported option 'use_longest_match' in table OPTIONS
+ALTER VIEW sq_scratch.opt_probe_vzz SET OPTIONS(description='a', description=(SELECT 'a'))
+  'description' is specified more than once in table OPTIONS
+
 # Table options are checked in one left to right scan
 CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', description='y', use_longest_match=true)
   'description' is specified more than once in table OPTIONS

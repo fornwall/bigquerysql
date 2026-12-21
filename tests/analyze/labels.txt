@@ -32,6 +32,8 @@ ALTER VIEW t SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 ALTER VIEW IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
+ALTER VIEW t SET OPTIONS(labels=[('A','b')], use_longest_match=true)
+  Unsupported option 'use_longest_match' in table OPTIONS
 ALTER MATERIALIZED VIEW IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
   InvalidOptionValue: Label key "A" has invalid characters.
 ALTER MODEL IF EXISTS zz_no_such SET OPTIONS(labels=[('A','b')])
@@ -155,9 +157,6 @@ CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')], privacy_policy='x') AS SELECT 1 A
 ALTER TABLE t SET OPTIONS(labels=[('A','b')], default_rounding_mode='x')
   InvalidOptionValue: Label key "A" has invalid characters.
   BigQuery: 'x' is not a valid value; failed to set 'default_rounding_mode' in table OPTIONS
-ALTER VIEW t SET OPTIONS(labels=[('A','b')], use_longest_match=true)
-  InvalidOptionValue: Label key "A" has invalid characters.
-  BigQuery: Unsupported option 'use_longest_match' in table OPTIONS
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], storage_uri='gs://x/y')
   InvalidOptionValue: Label key "A" has invalid characters.
   BigQuery: BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.
