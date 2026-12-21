@@ -112,8 +112,8 @@ command-line wrapper around GoogleSQL's parser and analyzer, on `PATH`:
 cargo test -p bigquerysql-compliance -- --ignored
 ```
 
-`scripts/gate.sh --commit` runs these tests whenever `googlesql-frontend` is on
-`PATH`, and says so when it is not.
+`scripts/gate.sh --commit` runs these tests when the `googlesql-frontend` on
+`PATH` is built from the commit in `googlesql.pin`, and says so when it is not.
 
 ## Examples
 

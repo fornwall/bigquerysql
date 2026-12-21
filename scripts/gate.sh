@@ -2,8 +2,8 @@
 # Run the local checks: clippy, rustfmt and the Python script tests. `--commit`
 # adds what CI also checks: shellcheck, actionlint, cargo-deny, rustdoc,
 # nextest, doctests, the stack checks and the compliance run, plus the
-# comparison with GoogleSQL's own resolved trees where `googlesql-frontend` is
-# on PATH.
+# comparison with GoogleSQL's own resolved trees where the `googlesql-frontend`
+# on PATH is built from the commit googlesql.pin names.
 #
 # Stages run concurrently. Each cargo profile builds in its own directory under
 # target/gate, because cargo locks a target directory. Output goes to
@@ -40,6 +40,8 @@ if [ "$tier" = commit ]; then
     # bigquerysql-compliance's tests read the corpus where its corpus module
     # looks for it.
     pin=$(awk '$1 == "commit" { print $2; exit }' googlesql.pin)
+    # Another commit's analyzer builds other trees, so its answers are no reference.
+    reference=$(googlesql-frontend --version 2>/dev/null || echo 'googlesql-frontend is not on PATH')
     corpus=${GOOGLESQL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/googlesql-src/googlesql-$pin}
     if [ ! -d "$corpus/googlesql/parser/testdata" ]; then
         echo "gate: the pinned GoogleSQL corpus is required: run scripts/fetch-googlesql.sh, or set GOOGLESQL_DIR" >&2
@@ -92,17 +94,18 @@ if [ "$tier" = commit ]; then
         stage nextest cargo nextest run --workspace --no-fail-fast
         stage doctest cargo test --doc --workspace
         stage compliance cargo run -p bigquerysql-compliance
-        # The ignored compliance tests need GoogleSQL's own analyzer.
-        if command -v googlesql-frontend >/dev/null 2>&1; then
-            stage reference-trees cargo test -p bigquerysql-compliance -- --ignored
-        fi
+        case $reference in
+            # The ignored compliance tests need GoogleSQL's own analyzer.
+            *"$pin"*) stage reference-trees cargo test -p bigquerysql-compliance -- --ignored ;;
+        esac
     } &
-    stages=14
-    if command -v googlesql-frontend >/dev/null 2>&1; then
-        stages=15
-    else
-        echo 'gate: googlesql-frontend is not on PATH: reference trees NOT compared' >&2
-    fi
+    case $reference in
+        *"$pin"*) stages=15 ;;
+        *)
+            stages=14
+            printf 'gate: reference trees NOT compared: need googlesql %s, have: %s\n' "$pin" "$reference" >&2
+            ;;
+    esac
 fi
 wait
 

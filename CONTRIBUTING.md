@@ -47,8 +47,9 @@ where BigQuery differs.
 
 A dry run does not show the resolved tree. Compare trees with those of
 GoogleSQL's own analyzer, through
-[googlesql-frontend](https://github.com/fornwall/googlesql-frontend). When it is
-on `PATH`, `scripts/gate.sh --commit` runs the recorded comparisons too.
+[googlesql-frontend](https://github.com/fornwall/googlesql-frontend). When one
+built from the commit in `googlesql.pin` is on `PATH`, `scripts/gate.sh --commit`
+runs the recorded comparisons too.
 
 Maintainers query BigQuery through `scripts/bq_oracle.py`, which caches every
 reply; its docstring explains its use. Either way, record each finding as an
