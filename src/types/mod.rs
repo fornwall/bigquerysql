@@ -20,7 +20,7 @@
 
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
-use crate::bigquery::type_name::ProductMode;
+use crate::lexer::keyword::to_identifier_literal;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
@@ -511,7 +511,7 @@ impl Eq for Type {}
 
 impl Hash for Type {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        structural::hash(self, structural::Comparison::Exact, state);
+        structural::hash(self, state);
     }
 }
 
@@ -1043,18 +1043,6 @@ impl Type {
         structural::equal(self, other, structural::Comparison::ArgumentKey)
     }
 
-    pub(crate) fn hash_argument_key(&self, state: &mut impl Hasher) {
-        structural::hash(self, structural::Comparison::ArgumentKey, state);
-    }
-
-    pub(crate) fn find_composite_leaf(
-        &self,
-        arrays: bool,
-        predicate: impl FnMut(&Type) -> bool,
-    ) -> Option<&Type> {
-        structural::find_composite_leaf(self, arrays, predicate)
-    }
-
     /// The element type of an `ARRAY`.
     pub fn array_element(&self) -> Option<&Type> {
         match self {
@@ -1071,70 +1059,69 @@ impl Type {
         }
     }
 
-    pub(crate) fn kind(&self) -> u8 {
+    /// The number and the internal name of the type's kind in GoogleSQL's `TypeKind`.
+    fn kind_and_name(&self) -> (u8, &'static str) {
         match self {
-            Type::Int32 => 1,
-            Type::Int64 => 2,
-            Type::Uint32 => 3,
-            Type::Uint64 => 4,
-            Type::Bool => 5,
-            Type::Float32 => 6,
-            Type::Float64 => 7,
-            Type::String => 8,
-            Type::Bytes => 9,
-            Type::Date => 10,
-            Type::DatePart | Type::NormalizeMode | Type::Enum(_) => 15,
-            Type::Array(_) => 16,
-            Type::Struct(_) => 17,
-            Type::Proto(_) => 18,
-            Type::Timestamp => 19,
-            Type::Time => 20,
-            Type::Datetime => 21,
-            Type::Geography => 22,
-            Type::Numeric => 23,
-            Type::BigNumeric => 24,
-            Type::Json => 26,
-            Type::Interval => 27,
-            Type::Range(_) => 29,
-            Type::GraphElement(_) => 30,
-            Type::Uuid => 32,
-            Type::GraphPath(_) => 33,
-            Type::Measure(_) => 34,
+            Type::Int32 => (1, "INT32"),
+            Type::Int64 => (2, "INT64"),
+            Type::Uint32 => (3, "UINT32"),
+            Type::Uint64 => (4, "UINT64"),
+            Type::Bool => (5, "BOOL"),
+            Type::Float32 => (6, "FLOAT"),
+            Type::Float64 => (7, "DOUBLE"),
+            Type::String => (8, "STRING"),
+            Type::Bytes => (9, "BYTES"),
+            Type::Date => (10, "DATE"),
+            Type::DatePart | Type::NormalizeMode | Type::Enum(_) => (15, "ENUM"),
+            Type::Array(_) => (16, "ARRAY"),
+            Type::Struct(_) => (17, "STRUCT"),
+            Type::Proto(_) => (18, "PROTO"),
+            Type::Timestamp => (19, "TIMESTAMP"),
+            Type::Time => (20, "TIME"),
+            Type::Datetime => (21, "DATETIME"),
+            Type::Geography => (22, "GEOGRAPHY"),
+            Type::Numeric => (23, "NUMERIC"),
+            Type::BigNumeric => (24, "BIGNUMERIC"),
+            Type::Json => (26, "JSON"),
+            Type::Interval => (27, "INTERVAL"),
+            Type::Range(_) => (29, "RANGE"),
+            Type::GraphElement(_) => (30, "GRAPH_ELEMENT"),
+            Type::Uuid => (32, "UUID"),
+            Type::GraphPath(_) => (33, "GRAPH_PATH"),
+            Type::Measure(_) => (34, "MEASURE"),
+        }
+    }
+
+    pub(crate) fn kind(&self) -> u8 {
+        self.kind_and_name().0
+    }
+
+    pub(crate) fn internal_name(&self) -> &'static str {
+        self.kind_and_name().1
+    }
+
+    pub(crate) fn external_name(&self) -> &'static str {
+        match self {
+            Type::Float32 => "FLOAT32",
+            Type::Float64 => "FLOAT64",
+            other => other.internal_name(),
         }
     }
 
     pub(crate) fn is_simple_type(&self) -> bool {
-        match self {
-            Type::Int32
-            | Type::Int64
-            | Type::Uint32
-            | Type::Uint64
-            | Type::Bool
-            | Type::Float32
-            | Type::Float64
-            | Type::String
-            | Type::Bytes
-            | Type::Date
-            | Type::Timestamp
-            | Type::Time
-            | Type::Datetime
-            | Type::Geography
-            | Type::Numeric
-            | Type::BigNumeric
-            | Type::Json
-            | Type::Interval
-            | Type::Uuid => true,
+        !matches!(
+            self,
             Type::DatePart
-            | Type::NormalizeMode
-            | Type::Enum(_)
-            | Type::Array(_)
-            | Type::Struct(_)
-            | Type::Proto(_)
-            | Type::Range(_)
-            | Type::GraphElement(_)
-            | Type::GraphPath(_)
-            | Type::Measure(_) => false,
-        }
+                | Type::NormalizeMode
+                | Type::Enum(_)
+                | Type::Array(_)
+                | Type::Struct(_)
+                | Type::Proto(_)
+                | Type::Range(_)
+                | Type::GraphElement(_)
+                | Type::GraphPath(_)
+                | Type::Measure(_)
+        )
     }
 
     pub(crate) fn is_numeric(&self) -> bool {
@@ -1168,191 +1155,130 @@ impl Type {
         }
     }
 
-    pub(crate) fn internal_name(&self) -> &'static str {
-        match self {
-            Type::Float32 => "FLOAT",
-            Type::Float64 => "DOUBLE",
-            Type::Int32 => "INT32",
-            Type::Int64 => "INT64",
-            Type::Uint32 => "UINT32",
-            Type::Uint64 => "UINT64",
-            Type::Bool => "BOOL",
-            Type::String => "STRING",
-            Type::Bytes => "BYTES",
-            Type::Date => "DATE",
-            Type::DatePart | Type::NormalizeMode | Type::Enum(_) => "ENUM",
-            Type::Array(_) => "ARRAY",
-            Type::Struct(_) => "STRUCT",
-            Type::Proto(_) => "PROTO",
-            Type::Timestamp => "TIMESTAMP",
-            Type::Time => "TIME",
-            Type::Datetime => "DATETIME",
-            Type::Geography => "GEOGRAPHY",
-            Type::Numeric => "NUMERIC",
-            Type::BigNumeric => "BIGNUMERIC",
-            Type::Json => "JSON",
-            Type::Interval => "INTERVAL",
-            Type::Range(_) => "RANGE",
-            Type::GraphElement(_) => "GRAPH_ELEMENT",
-            Type::Uuid => "UUID",
-            Type::GraphPath(_) => "GRAPH_PATH",
-            Type::Measure(_) => "MEASURE",
-        }
-    }
-
-    pub(crate) fn external_name(&self) -> &'static str {
-        match self {
-            Type::Float32 => "FLOAT32",
-            Type::Float64 => "FLOAT64",
-            other => other.internal_name(),
-        }
-    }
-
     /// The type name BigQuery error messages use, abbreviating `STRUCT`s after three fields.
     // Messages call this from a hundred sites; inlined, each copied the string allocation.
     #[cold]
     pub fn short_type_name(&self) -> String {
-        self.spelled(ProductMode::External, TypeSpelling::AbbreviatedForAMessage)
-            .into_owned()
+        self.name_in(NameStyle::Message).into_owned()
     }
 
     pub(crate) fn internal_short_type_name(&self) -> String {
-        self.spelled(ProductMode::Internal, TypeSpelling::AbbreviatedForAMessage)
-            .into_owned()
+        self.name_in(NameStyle::InternalMessage).into_owned()
     }
 
     /// The full BigQuery type name, such as `ARRAY<STRUCT<a INT64>>`; also [`Display`](fmt::Display).
     pub fn type_name(&self) -> String {
-        self.spelled(ProductMode::External, TypeSpelling::Whole)
-            .into_owned()
+        self.name_in(NameStyle::Sql).into_owned()
     }
 
     /// The full type name in GoogleSQL's internal spelling, which writes `FLOAT64` as `DOUBLE`
     /// and `FLOAT32` as `FLOAT`.
     pub fn internal_type_name(&self) -> String {
-        self.spelled(ProductMode::Internal, TypeSpelling::Whole)
-            .into_owned()
-    }
-
-    fn spelled(&self, mode: ProductMode, spelling: TypeSpelling) -> Cow<'static, str> {
-        match self {
-            Type::Array(inner) => Cow::Owned(format!("ARRAY<{}>", inner.spelled(mode, spelling))),
-            Type::Range(inner) => Cow::Owned(format!("RANGE<{}>", inner.spelled(mode, spelling))),
-            Type::Measure(measure) => Cow::Owned(format!(
-                "MEASURE<{}>",
-                measure.result_type().spelled(mode, spelling)
-            )),
-            Type::Struct(fields) => {
-                Cow::Owned(compose_struct(fields, spelling.field_limit(), |ty| {
-                    ty.spelled(mode, spelling).into_owned()
-                }))
-            }
-            Type::GraphElement(element) => {
-                Cow::Owned(element.type_name(mode, spelling.field_limit()))
-            }
-            Type::GraphPath(path) => Cow::Owned(path.type_name(mode, spelling.field_limit())),
-            Type::DatePart => Cow::Borrowed("DATE_TIME_PART"),
-            Type::NormalizeMode => Cow::Borrowed("NORMALIZE_MODE"),
-            Type::Enum(enum_type) => {
-                Cow::Owned(descriptor_spelling(&enum_type.descriptor_name, spelling))
-            }
-            Type::Proto(proto_type) => {
-                Cow::Owned(descriptor_spelling(&proto_type.descriptor_name, spelling))
-            }
-            scalar => Cow::Borrowed(match mode {
-                ProductMode::External => scalar.external_name(),
-                ProductMode::Internal => scalar.internal_name(),
-            }),
-        }
+        self.name_in(NameStyle::Internal).into_owned()
     }
 
     /// The type as resolved-tree dumps print it, in GoogleSQL's internal spelling.
     pub fn debug_string(&self) -> String {
-        match self {
-            Type::Array(inner) => format!("ARRAY<{}>", inner.debug_string()),
-            Type::Range(inner) => format!("RANGE<{}>", inner.debug_string()),
-            Type::Measure(measure) => format!("MEASURE<{}>", measure.result_type().debug_string()),
-            Type::Struct(fields) => compose_struct(fields, usize::MAX, Type::debug_string),
-            Type::GraphElement(element) => element.debug_string(),
-            Type::GraphPath(path) => path.debug_string(),
-            Type::DatePart => "ENUM<googlesql.functions.DateTimestampPart>".to_string(),
-            Type::NormalizeMode => "ENUM<googlesql.functions.NormalizeMode>".to_string(),
-            Type::Enum(enum_type) => format!("ENUM<{}>", enum_type.descriptor_name()),
-            Type::Proto(proto_type) => format!("PROTO<{}>", proto_type.descriptor_name()),
-            scalar => scalar.internal_name().to_string(),
-        }
+        self.name_in(NameStyle::Debug).into_owned()
+    }
+
+    fn name_in(&self, style: NameStyle) -> Cow<'static, str> {
+        let descriptor_name = |name: &str| match style {
+            NameStyle::Sql | NameStyle::Internal => to_identifier_literal(name),
+            NameStyle::Message | NameStyle::InternalMessage => name.to_string(),
+            NameStyle::Debug => format!("{}<{name}>", self.internal_name()),
+        };
+        Cow::Owned(match self {
+            Type::Array(element) => format!("ARRAY<{}>", element.name_in(style)),
+            Type::Range(element) => format!("RANGE<{}>", element.name_in(style)),
+            Type::Measure(measure) => {
+                format!("MEASURE<{}>", measure.result_type().name_in(style))
+            }
+            Type::Struct(fields) => name_with_fields(
+                "STRUCT<".to_string(),
+                fields
+                    .iter()
+                    .map(|field| (field.name.as_deref(), &field.ty)),
+                style.field_limit(),
+                |ty| ty.name_in(style),
+            ),
+            Type::GraphElement(element) => element.name_in(style),
+            Type::GraphPath(path) => path.name_in(style),
+            Type::DatePart if style != NameStyle::Debug => return "DATE_TIME_PART".into(),
+            Type::NormalizeMode if style != NameStyle::Debug => return "NORMALIZE_MODE".into(),
+            Type::DatePart => descriptor_name("googlesql.functions.DateTimestampPart"),
+            Type::NormalizeMode => descriptor_name("googlesql.functions.NormalizeMode"),
+            Type::Enum(enum_type) => descriptor_name(&enum_type.descriptor_name),
+            Type::Proto(proto) => descriptor_name(&proto.descriptor_name),
+            scalar => {
+                return Cow::Borrowed(match style {
+                    NameStyle::Sql | NameStyle::Message => scalar.external_name(),
+                    _ => scalar.internal_name(),
+                });
+            }
+        })
     }
 }
 
-#[derive(Clone, Copy)]
-enum TypeSpelling {
-    Whole,
-    AbbreviatedForAMessage,
+/// How to write the name of a type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NameStyle {
+    /// In full, as BigQuery SQL names it.
+    Sql,
+    /// As BigQuery's messages do: with at most three fields and descriptor names unquoted.
+    Message,
+    /// As `Sql`, but with GoogleSQL's internal names of the floating point types.
+    Internal,
+    /// As `Message`, with those internal names.
+    InternalMessage,
+    /// In full, as resolved-tree dumps do.
+    Debug,
 }
 
-impl TypeSpelling {
+impl NameStyle {
     fn field_limit(self) -> usize {
         match self {
-            TypeSpelling::Whole => usize::MAX,
-            TypeSpelling::AbbreviatedForAMessage => 3,
+            NameStyle::Message | NameStyle::InternalMessage => 3,
+            NameStyle::Sql | NameStyle::Internal | NameStyle::Debug => usize::MAX,
         }
-    }
-}
-
-fn descriptor_spelling(descriptor_name: &str, spelling: TypeSpelling) -> String {
-    match spelling {
-        TypeSpelling::Whole => crate::lexer::keyword::to_identifier_literal(descriptor_name),
-        TypeSpelling::AbbreviatedForAMessage => descriptor_name.to_string(),
     }
 }
 
 /// Spells a `STRUCT` type from field names and already spelled field types, quoting names
 /// that need it.
 pub fn struct_type_name<'a>(fields: impl IntoIterator<Item = (Option<&'a str>, String)>) -> String {
-    compose_fields(String::from("STRUCT<"), fields, false)
+    name_with_fields("STRUCT<".to_string(), fields, usize::MAX, |ty| ty)
 }
 
-fn compose_fields<'a>(
+/// `out`, which ends in `<`, completed with the names and types of `fields`, or of the first
+/// `limit` of them.
+fn name_with_fields<'a, T, N: AsRef<str>>(
     mut out: String,
-    fields: impl IntoIterator<Item = (Option<&'a str>, String)>,
-    truncated: bool,
+    fields: impl IntoIterator<Item = (Option<&'a str>, T)>,
+    limit: usize,
+    type_name: impl Fn(T) -> N,
 ) -> String {
-    let mut composed_any = false;
-    for (name, ty) in fields {
-        if composed_any {
+    for (index, (name, ty)) in fields.into_iter().enumerate() {
+        if index > 0 {
             out.push_str(", ");
         }
-        composed_any = true;
+        if index == limit {
+            out.push_str("...");
+            break;
+        }
         if let Some(name) = name {
-            out.push_str(&crate::lexer::keyword::to_identifier_literal(name));
+            out.push_str(&to_identifier_literal(name));
             out.push(' ');
         }
-        out.push_str(&ty);
-    }
-    if truncated {
-        if composed_any {
-            out.push_str(", ");
-        }
-        out.push_str("...");
+        out.push_str(type_name(ty).as_ref());
     }
     out.push('>');
     out
 }
 
-fn compose_struct(fields: &[StructField], limit: usize, elem: impl Fn(&Type) -> String) -> String {
-    compose_fields(
-        String::from("STRUCT<"),
-        fields
-            .iter()
-            .take(limit)
-            .map(|field| (field.name.as_deref(), elem(&field.ty))),
-        fields.len() > limit,
-    )
-}
-
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.spelled(ProductMode::External, TypeSpelling::Whole))
+        f.write_str(&self.name_in(NameStyle::Sql))
     }
 }
 

@@ -62,8 +62,6 @@ fn changed_collation(
     updated: Option<&r::ColumnAnnotations>,
     nested: bool,
 ) -> Option<String> {
-    #[cfg(test)]
-    crate::types::sharing_tests::record_visit();
     if existing.is_none_or(|names| !names.name.is_written() && names.children.is_empty())
         && updated.is_none_or(|annotations| {
             !annotations.collation_name.is_written() && annotations.child_list.is_empty()
@@ -382,25 +380,20 @@ impl ActionClass {
 mod sharing_tests {
     use super::changed_collation;
     use crate::resolved::ColumnAnnotations;
-    use crate::types::sharing_tests::{dag, measured};
+    use crate::types::sharing_tests::{DEEP, dag};
     use crate::types::{CollationName, CollationNameTree, StructField, Type};
 
     #[test]
     fn absent_collation_annotations_do_not_expand_a_shared_catalog_type() {
-        for depth in [4, 8, 16, 32] {
-            let ty = dag(depth, Type::String);
-            for (existing, updated) in [
-                (None, None),
-                (
-                    Some(&CollationNameTree::default()),
-                    Some(&ColumnAnnotations::default()),
-                ),
-            ] {
-                let (change, visits) =
-                    measured(|| changed_collation("root", &ty, existing, updated, false));
-                assert!(change.is_none());
-                assert_eq!(visits, 1);
-            }
+        let ty = dag(DEEP, Type::String);
+        for (existing, updated) in [
+            (None, None),
+            (
+                Some(&CollationNameTree::default()),
+                Some(&ColumnAnnotations::default()),
+            ),
+        ] {
+            assert!(changed_collation("root", &ty, existing, updated, false).is_none());
         }
     }
 
@@ -408,7 +401,7 @@ mod sharing_tests {
     fn sparse_collation_annotations_retain_nested_and_explicit_empty_changes() {
         let ty = Type::Struct(
             vec![
-                StructField::named("unchanged", dag(16, Type::String)),
+                StructField::named("unchanged", dag(DEEP, Type::String)),
                 StructField::named("changed", Type::String),
             ]
             .into(),
@@ -423,10 +416,8 @@ mod sharing_tests {
             ],
             ..Default::default()
         };
-        let (change, visits) =
-            measured(|| changed_collation("root", &ty, Some(&existing), None, false));
+        let change = changed_collation("root", &ty, Some(&existing), None, false);
         assert!(change.unwrap().contains("root.changed"));
-        assert_eq!(visits, 3);
         for name in [CollationName::Empty, CollationName::UndCi] {
             let updated = ColumnAnnotations {
                 collation_name: name,

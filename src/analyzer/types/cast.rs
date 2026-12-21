@@ -66,8 +66,6 @@ fn explicit_cast_allowed_impl<'a>(
     if !seen.first_visit(from, to) {
         return true;
     }
-    #[cfg(test)]
-    crate::types::sharing_tests::record_visit();
     match (from, to) {
         (Type::Struct(a), Type::Struct(b)) => {
             a.len() == b.len()

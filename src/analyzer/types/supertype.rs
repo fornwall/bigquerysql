@@ -379,8 +379,6 @@ fn common_struct_supertype_impl(set: &ArgSet<'_>, memo: &mut Unification) -> Opt
     if let Some(ty) = memo.structures.get(&key) {
         return ty.clone();
     }
-    #[cfg(test)]
-    crate::types::sharing_tests::record_visit();
     let ty = struct_supertype(set, memo);
     memo.structures.insert(key, ty.clone());
     ty
@@ -497,8 +495,6 @@ fn strip_field_aliases(ty: &Type, memo: &mut Unification) -> Type {
     if let Some(ty) = memo.without_aliases.get(&key) {
         return ty.clone();
     }
-    #[cfg(test)]
-    crate::types::sharing_tests::record_visit();
     let stripped = Type::Struct(
         fields
             .iter()

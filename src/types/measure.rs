@@ -44,7 +44,7 @@ impl Hash for MeasureType {
 
 impl Type {
     pub(crate) fn contains_measure(&self) -> bool {
-        self.find_composite_leaf(true, |ty| matches!(ty, Self::Measure(_)))
+        self.find_leaf(true, |ty| matches!(ty, Self::Measure(_)))
             .is_some()
     }
 }

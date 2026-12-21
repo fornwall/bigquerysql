@@ -2,12 +2,6 @@ use crate::ascii::lower;
 use crate::types::Type;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ProductMode {
-    Internal,
-    External,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TypeNames {
     WithInt64Aliases,
     BuiltinOnly,

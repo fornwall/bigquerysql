@@ -4,10 +4,10 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use crate::ascii::{CaseInsensitiveName, same_names};
-use crate::bigquery::type_name::ProductMode;
 use crate::lexer::keyword::to_identifier_literal;
 
-use super::{Type, TypeSpelling, compose_fields};
+use super::structural::{Comparison, TypeComparisons};
+use super::{NameStyle, Type, name_with_fields};
 
 /// Whether a graph element is a node or an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -201,43 +201,36 @@ impl GraphElementType {
             })
     }
 
-    fn compose(&self, limit: usize, elem: impl Fn(&Type) -> String) -> String {
-        compose_fields(
-            format!(
-                "{}({})<",
-                self.element_kind.type_name(),
-                self.graph_reference
-                    .iter()
-                    .map(|part| to_identifier_literal(part))
-                    .collect::<Vec<_>>()
-                    .join(".")
-            ),
+    pub(crate) fn debug_string(&self) -> String {
+        self.name_in(NameStyle::Debug)
+    }
+
+    pub(super) fn name_in(&self, style: NameStyle) -> String {
+        let graph = self
+            .graph_reference
+            .iter()
+            .map(|part| to_identifier_literal(part))
+            .collect::<Vec<_>>()
+            .join(".");
+        let property_style = match style {
+            NameStyle::Sql => NameStyle::Message,
+            NameStyle::Internal => NameStyle::InternalMessage,
+            other => other,
+        };
+        name_with_fields(
+            format!("{}({graph})<", self.element_kind.type_name()),
             self.property_types
                 .iter()
-                .take(limit)
-                .map(|property| (Some(property.name()), elem(property.ty()))),
-            self.property_types.len() > limit,
+                .map(|property| (Some(property.name()), property.ty())),
+            style.field_limit(),
+            |ty| ty.name_in(property_style),
         )
-    }
-
-    pub(crate) fn type_name(&self, mode: ProductMode, property_limit: usize) -> String {
-        self.compose(property_limit, |ty| {
-            ty.spelled(mode, TypeSpelling::AbbreviatedForAMessage)
-                .into_owned()
-        })
-    }
-
-    pub(crate) fn debug_string(&self) -> String {
-        self.compose(usize::MAX, Type::debug_string)
     }
 }
 
 impl PartialEq for GraphElementType {
     fn eq(&self, other: &Self) -> bool {
-        same_names(&self.graph_reference, &other.graph_reference)
-            && self.element_kind == other.element_kind
-            && same_names(&self.element_table_names, &other.element_table_names)
-            && self.property_types == other.property_types
+        TypeComparisons::default().graph_elements(self, other, Comparison::Exact)
     }
 }
 
@@ -245,14 +238,13 @@ impl Eq for GraphElementType {}
 
 impl Hash for GraphElementType {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        for part in &self.graph_reference {
-            CaseInsensitiveName(part).hash(state);
-        }
         self.element_kind.hash(state);
-        for name in &self.element_table_names {
+        for name in self.graph_reference.iter().chain(&self.element_table_names) {
             CaseInsensitiveName(name).hash(state);
         }
-        self.property_types.hash(state);
+        for property in &self.property_types {
+            CaseInsensitiveName(&property.name).hash(state);
+        }
     }
 }
 
@@ -297,20 +289,12 @@ impl GraphPathType {
         &self.edge_type
     }
 
-    pub(crate) fn type_name(&self, mode: ProductMode, property_limit: usize) -> String {
-        format!(
-            "PATH<{}, {}>",
-            self.node_type.type_name(mode, property_limit),
-            self.edge_type.type_name(mode, property_limit)
-        )
-    }
-
-    pub(crate) fn debug_string(&self) -> String {
-        format!(
-            "PATH<node: {}, edge: {}>",
-            self.node_type.debug_string(),
-            self.edge_type.debug_string()
-        )
+    pub(super) fn name_in(&self, style: NameStyle) -> String {
+        let (node, edge) = (self.node_type.name_in(style), self.edge_type.name_in(style));
+        match style {
+            NameStyle::Debug => format!("PATH<node: {node}, edge: {edge}>"),
+            _ => format!("PATH<{node}, {edge}>"),
+        }
     }
 }
 
@@ -401,7 +385,7 @@ mod tests {
         assert_eq!(left.property_types()[0].name(), "a");
         assert_eq!(left.property_types()[1].name(), "B");
         assert_eq!(
-            left.type_name(ProductMode::External, usize::MAX),
+            left.name_in(NameStyle::Sql),
             "GRAPH_NODE(catalog.g)<a INT64, B STRING>"
         );
         assert_eq!(
@@ -489,11 +473,11 @@ mod tests {
         ));
         let path = GraphPathType::new(Arc::clone(&node), Arc::clone(&edge));
         assert_eq!(
-            node.type_name(ProductMode::External, 3),
+            node.name_in(NameStyle::Message),
             "GRAPH_NODE(catalog.g)<a INT64, b STRING, c FLOAT32, ...>"
         );
         assert_eq!(
-            path.debug_string(),
+            path.name_in(NameStyle::Debug),
             "PATH<node: GRAPH_NODE(catalog.g)<a INT64, b STRING, c FLOAT, d BOOL>, \
              edge: GRAPH_EDGE(CATALOG.G)<weight DOUBLE>>"
         );

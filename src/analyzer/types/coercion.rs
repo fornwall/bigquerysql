@@ -161,8 +161,6 @@ fn operand_implicitly_coerces_to<'a>(
     {
         return Ok(true);
     }
-    #[cfg(test)]
-    crate::types::sharing_tests::record_visit();
     if comparisons.equals(from, target) {
         return Ok(true);
     }

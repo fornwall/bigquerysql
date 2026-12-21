@@ -66,7 +66,7 @@ pub(in crate::analyzer) fn reject_unorderable_order_by(ty: &Type, at: Span) -> R
 }
 
 pub(in crate::analyzer) fn supports_equality(ty: &Type) -> bool {
-    ty.find_composite_leaf(false, |ty| !type_properties(ty).equality)
+    ty.find_leaf(false, |ty| !type_properties(ty).equality)
         .is_none()
 }
 
@@ -77,7 +77,7 @@ pub(super) enum KeyUse {
 }
 
 pub(super) fn no_key_type(ty: &Type, use_: KeyUse) -> Option<&Type> {
-    ty.find_composite_leaf(true, |ty| {
+    ty.find_leaf(true, |ty| {
         (use_ == KeyUse::Partitioning && matches!(ty, Type::Float32 | Type::Float64))
             || !type_properties(ty).grouping_key
     })

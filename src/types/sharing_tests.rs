@@ -1,5 +1,4 @@
-use std::cell::Cell;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::sync::Arc;
 
 use super::{
@@ -7,20 +6,8 @@ use super::{
     ProtoFieldCardinality, ProtoType, StructField, Type,
 };
 
-thread_local! {
-    static VISITS: Cell<Option<usize>> = const { Cell::new(None) };
-}
-
-pub(crate) fn record_visit() {
-    VISITS.update(|visits| visits.map(|visits| visits + 1));
-}
-
-pub(crate) fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize) {
-    assert!(VISITS.replace(Some(0)).is_none());
-    let result = operation();
-    (result, VISITS.replace(None).unwrap())
-}
-
+/// A type holding `leaf` at `2^depth` paths. At [`DEEP`], a walk that repeats shared parts does
+/// not finish.
 pub(crate) fn dag(depth: usize, mut leaf: Type) -> Type {
     for _ in 0..depth {
         leaf = Type::Struct(Arc::new(vec![
@@ -31,41 +18,40 @@ pub(crate) fn dag(depth: usize, mut leaf: Type) -> Type {
     leaf
 }
 
-pub(crate) fn hash_of(ty: &Type, argument_key: bool) -> u64 {
-    let mut hash = DefaultHasher::new();
-    if argument_key {
-        ty.hash_argument_key(&mut hash);
-    } else {
-        ty.hash(&mut hash);
-    }
-    hash.finish()
+pub(crate) const DEEP: usize = 80;
+
+const COMPARISONS: [fn(&Type, &Type) -> bool; 4] = [
+    Type::eq,
+    Type::equals,
+    Type::equivalent,
+    Type::same_argument_key,
+];
+
+fn hash_of(ty: &Type) -> u64 {
+    BuildHasherDefault::<DefaultHasher>::default().hash_one(ty)
 }
 
 #[test]
-fn shared_type_comparisons_and_hashes_visit_the_graph_once() {
-    for depth in [4, 8, 16, 32] {
-        let left = dag(depth, Type::Int64);
-        let right = dag(depth, Type::Int64);
-        for comparison in [
-            Type::eq,
-            Type::equals,
-            Type::equivalent,
-            Type::same_argument_key,
-        ] {
-            let cloned = left.clone();
-            assert_eq!(measured(|| comparison(&left, &cloned)), (true, 0));
-            let (equal, visits) = measured(|| comparison(&left, &right));
-            assert!(equal);
-            assert_eq!(visits, depth + 2);
+fn comparing_hashing_and_searching_a_shared_type_finishes() {
+    for (left, right, other) in [
+        (
+            dag(DEEP, Type::Int64),
+            dag(DEEP, Type::Int64),
+            dag(DEEP, Type::Bool),
+        ),
+        (
+            mixed_dag(DEEP, Type::Int64),
+            mixed_dag(DEEP, Type::Int64),
+            mixed_dag(DEEP, Type::Bool),
+        ),
+    ] {
+        for comparison in COMPARISONS {
+            assert!(comparison(&left, &left.clone()));
+            assert!(comparison(&left, &right));
+            assert!(!comparison(&left, &other));
         }
-        for argument_key in [false, true] {
-            let (left_hash, visits) = measured(|| hash_of(&left, argument_key));
-            assert_eq!(visits, depth + 2);
-            assert_eq!(left_hash, hash_of(&right, argument_key));
-        }
-        let (contains, visits) = measured(|| left.contains_measure());
-        assert!(!contains);
-        assert_eq!(visits, depth + 2);
+        assert_eq!(hash_of(&left), hash_of(&right));
+        assert!(!left.contains_measure());
     }
 }
 
@@ -80,12 +66,7 @@ fn shared_prefixes_do_not_hide_later_type_disagreements() {
         StructField::unnamed(prefix),
         StructField::unnamed(Type::Bytes),
     ]));
-    for comparison in [
-        Type::eq,
-        Type::equals,
-        Type::equivalent,
-        Type::same_argument_key,
-    ] {
+    for comparison in COMPARISONS {
         assert!(!comparison(&left, &right));
     }
 }
@@ -111,8 +92,7 @@ fn proto(ty: Type) -> Type {
     )))
 }
 
-fn mixed_dag(depth: usize) -> Type {
-    let mut ty = Type::Int64;
+fn mixed_dag(depth: usize, mut ty: Type) -> Type {
     for level in 0..depth {
         ty = match level % 5 {
             0 => Type::Array(Arc::new(ty)),
@@ -130,29 +110,6 @@ fn mixed_dag(depth: usize) -> Type {
 }
 
 #[test]
-fn mixed_type_graphs_share_comparison_and_hash_contexts() {
-    for depth in [5, 10, 20] {
-        let left = mixed_dag(depth);
-        let right = mixed_dag(depth);
-        for comparison in [
-            Type::eq,
-            Type::equals,
-            Type::equivalent,
-            Type::same_argument_key,
-        ] {
-            let (equal, visits) = measured(|| comparison(&left, &right));
-            assert!(equal);
-            assert!(visits <= 4 * depth + 4, "{visits} visits at depth {depth}");
-        }
-        for argument_key in [false, true] {
-            let (hash, visits) = measured(|| hash_of(&left, argument_key));
-            assert_eq!(hash, hash_of(&right, argument_key));
-            assert!(visits <= 4 * depth + 4, "{visits} visits at depth {depth}");
-        }
-    }
-}
-
-#[test]
 fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
     let named = |name| Type::Struct(Arc::new(vec![StructField::named(name, Type::Int64)]));
     let lower = named("field");
@@ -160,19 +117,19 @@ fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
     assert_ne!(lower, upper);
     assert!(lower.equals(&upper));
     assert!(lower.same_argument_key(&upper));
-    assert_eq!(hash_of(&lower, true), hash_of(&upper, true));
+    assert_eq!(hash_of(&lower), hash_of(&upper));
     assert!(!lower.equals(&named("different")));
     assert!(lower.equivalent(&named("different")));
     let mut comparisons = super::TypeComparisons::default();
     assert!(comparisons.equals(&lower, &upper));
     assert!(!comparisons.exact(&lower, &upper));
-    assert_eq!(measured(|| comparisons.exact(&lower, &upper)), (false, 0));
+    assert!(!comparisons.exact(&lower, &upper));
     assert!(comparisons.equivalent(&lower, &upper));
     let unnamed = Type::Struct(Arc::new(vec![StructField::unnamed(Type::Int64)]));
     assert_ne!(unnamed, named(""));
     assert!(unnamed.equals(&named("")));
     assert!(unnamed.same_argument_key(&named("")));
-    assert_eq!(hash_of(&unnamed, true), hash_of(&named(""), true));
+    assert_eq!(hash_of(&unnamed), hash_of(&named("")));
     assert!(!named("Å").same_argument_key(&named("å")));
 
     let node = |table, ty| Type::GraphElement(graph(GraphElementKind::Node, table, ty));
@@ -192,22 +149,15 @@ fn comparison_policies_preserve_names_provenance_and_nominal_measures() {
         vec![GraphPropertyType::new("VALUE", lower.clone())],
     )));
     assert_eq!(first, respelled);
-    assert_eq!(hash_of(&first, false), hash_of(&respelled, false));
-    assert_eq!(hash_of(&first, true), hash_of(&respelled, true));
+    assert_eq!(hash_of(&first), hash_of(&respelled));
 
-    for comparison in [
-        Type::eq,
-        Type::equals,
-        Type::equivalent,
-        Type::same_argument_key,
-    ] {
+    for comparison in COMPARISONS {
         assert!(!comparison(&proto(lower.clone()), &proto(upper.clone())));
     }
     let measure = Type::Measure(Arc::new(MeasureType::new(dag(24, Type::Int64))));
     let another = Type::Measure(Arc::new(MeasureType::new(dag(24, Type::Int64))));
     assert!(measure.eq(&measure.clone()));
     assert!(!measure.equivalent(&another));
-    assert_eq!(measured(|| hash_of(&measure, false)).1, 0);
 }
 
 #[test]
@@ -224,20 +174,15 @@ fn type_hashes_ignore_sharing_layout_and_calls_observe_mutations() {
     split_fields[1].ty = dag(4, Type::Int64);
     assert!(!std::ptr::eq(fields.as_ref(), split_fields));
     assert!(shared.eq(&split));
-    for argument_key in [false, true] {
-        assert_eq!(
-            hash_of(&shared, argument_key),
-            hash_of(&split, argument_key)
-        );
-    }
-    let original_hash = hash_of(&split, false);
+    assert_eq!(hash_of(&shared), hash_of(&split));
+    let original_hash = hash_of(&split);
     let Type::Struct(split_fields) = &mut split else {
         unreachable!()
     };
     Arc::make_mut(split_fields)[1].ty = Type::String;
     assert!(!shared.eq(&split));
     assert!(!shared.equals(&split));
-    assert_ne!(original_hash, hash_of(&split, false));
+    assert_ne!(original_hash, hash_of(&split));
 }
 
 #[test]

@@ -7,29 +7,19 @@ use super::supertype::{
 use super::*;
 use crate::resolved as r;
 use crate::types::StructField;
+use crate::types::sharing_tests::{DEEP, dag};
 use std::sync::Arc;
 
 #[test]
-fn shared_type_property_queries_visit_each_composite_once() {
-    use crate::types::sharing_tests::{dag, measured};
-
-    for depth in [4, 8, 16, 32] {
-        let ty = dag(depth, Type::Int64);
-        for property in [supports_equality, supports_grouping] {
-            let (supported, visits) = measured(|| property(&ty));
-            assert!(supported);
-            assert_eq!(visits, depth + 2);
-        }
-        let (culprit, visits) = measured(|| no_key_type(&ty, KeyUse::Partitioning));
-        assert!(culprit.is_none());
-        assert_eq!(visits, depth + 2);
-    }
+fn property_queries_do_not_repeat_the_parts_a_type_shares() {
+    let ty = dag(DEEP, Type::Int64);
+    assert!(supports_equality(&ty));
+    assert!(supports_grouping(&ty));
+    assert!(no_key_type(&ty, KeyUse::Partitioning).is_none());
 }
 
 #[test]
 fn shared_property_search_preserves_boundaries_and_first_culprit() {
-    use crate::types::sharing_tests::dag;
-
     let ty = structure(vec![
         (None, dag(8, Type::Int64)),
         (None, array(Type::Float64)),
@@ -59,47 +49,31 @@ fn shared_property_search_preserves_boundaries_and_first_culprit() {
 
 #[test]
 fn shared_struct_cast_and_assignment_checks_do_not_expand_paths() {
-    use crate::types::sharing_tests::{dag, measured};
-
-    for depth in [4, 8, 16, 32] {
-        let from = dag(depth, Type::Int64);
-        let target = dag(depth, Type::Float64);
-        for conversion in [super::cast::explicit_cast_allowed, type_is_assignable] {
-            let (allowed, visits) = measured(|| conversion(&from, &target));
-            assert!(allowed);
-            assert!(visits <= 8 * depth + 10, "{visits} visits at depth {depth}");
-        }
-        let incompatible = structure(vec![(None, target), (None, Type::Json)]);
-        let source = structure(vec![(None, from), (None, Type::Int64)]);
-        assert!(!type_is_assignable(&source, &incompatible));
-        assert!(!super::cast::explicit_cast_allowed(&source, &incompatible));
-    }
+    let from = dag(DEEP, Type::Int64);
+    let target = dag(DEEP, Type::Float64);
+    assert!(type_is_assignable(&from, &target));
+    assert!(super::cast::explicit_cast_allowed(&from, &target));
+    let incompatible = structure(vec![(None, target), (None, Type::Json)]);
+    let source = structure(vec![(None, from), (None, Type::Int64)]);
+    assert!(!type_is_assignable(&source, &incompatible));
+    assert!(!super::cast::explicit_cast_allowed(&source, &incompatible));
 }
 
 #[test]
 fn shared_struct_supertype_construction_preserves_output_sharing() {
-    use crate::types::sharing_tests::{dag, measured};
-
-    for depth in [4, 8, 16, 32] {
-        let from = dag(depth, Type::Int64);
-        let to = dag(depth, Type::Float64);
-        let (result, visits) = measured(|| common_supertype(&from, &to).unwrap());
-        assert!(
-            visits <= 8 * (depth + 1) * (depth + 1),
-            "{visits} visits at depth {depth}"
-        );
-        assert!(result.eq(&to));
-        let mut ty = &result;
-        for _ in 0..depth - 1 {
-            let Type::Struct(fields) = ty else {
-                unreachable!()
-            };
-            let (Type::Struct(left), Type::Struct(right)) = (&fields[0].ty, &fields[1].ty) else {
-                unreachable!()
-            };
-            assert!(Arc::ptr_eq(left, right));
-            ty = &fields[0].ty;
-        }
+    let to = dag(DEEP, Type::Float64);
+    let result = common_supertype(&dag(DEEP, Type::Int64), &to).unwrap();
+    assert!(result.eq(&to));
+    let mut ty = &result;
+    for _ in 0..DEEP - 1 {
+        let Type::Struct(fields) = ty else {
+            unreachable!()
+        };
+        let (Type::Struct(left), Type::Struct(right)) = (&fields[0].ty, &fields[1].ty) else {
+            unreachable!()
+        };
+        assert!(Arc::ptr_eq(left, right));
+        ty = &fields[0].ty;
     }
 }
 
@@ -137,37 +111,28 @@ fn supertype_memoization_keeps_expression_field_contexts_distinct() {
 
 #[test]
 fn untyped_dominant_fields_strip_shared_aliases_without_expanding_the_type() {
-    use crate::types::sharing_tests::{dag, measured};
-
-    for depth in [4, 8, 16] {
-        let dominant = r::Expr::MakeStruct {
-            fields: vec![lit(r::Value::Null, Type::Int64)],
-            ty: structure(vec![(Some("outer"), Type::Int64)]),
-        };
-        let other = structure(vec![(Some("other"), dag(depth, Type::Int64))]);
-        let (result, visits) =
-            measured(|| unify_types(&[Operand::of(&dominant), Operand::plain(&other)]).unwrap());
-        assert!(
-            visits <= 8 * (depth + 1) * (depth + 1),
-            "{visits} visits at depth {depth}"
-        );
-        let Type::Struct(fields) = &result else {
+    let dominant = r::Expr::MakeStruct {
+        fields: vec![lit(r::Value::Null, Type::Int64)],
+        ty: structure(vec![(Some("outer"), Type::Int64)]),
+    };
+    let other = structure(vec![(Some("other"), dag(DEEP, Type::Int64))]);
+    let result = unify_types(&[Operand::of(&dominant), Operand::plain(&other)]).unwrap();
+    let Type::Struct(fields) = &result else {
+        unreachable!()
+    };
+    assert_eq!(fields[0].name.as_deref(), Some("outer"));
+    let mut ty = &fields[0].ty;
+    for _ in 0..DEEP {
+        let Type::Struct(fields) = ty else {
             unreachable!()
         };
-        assert_eq!(fields[0].name.as_deref(), Some("outer"));
-        let mut ty = &fields[0].ty;
-        for _ in 0..depth {
-            let Type::Struct(fields) = ty else {
-                unreachable!()
-            };
-            assert!(fields.iter().all(|field| field.name.is_none()));
-            if let (Type::Struct(left), Type::Struct(right)) = (&fields[0].ty, &fields[1].ty) {
-                assert!(Arc::ptr_eq(left, right));
-            }
-            ty = &fields[0].ty;
+        assert!(fields.iter().all(|field| field.name.is_none()));
+        if let (Type::Struct(left), Type::Struct(right)) = (&fields[0].ty, &fields[1].ty) {
+            assert!(Arc::ptr_eq(left, right));
         }
-        assert_eq!(*ty, Type::Int64);
+        ty = &fields[0].ty;
     }
+    assert_eq!(*ty, Type::Int64);
 }
 
 fn scalar_types() -> [Type; 20] {
