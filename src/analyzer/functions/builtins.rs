@@ -77,9 +77,9 @@ pub(crate) struct Builtin {
     pub(in crate::analyzer) where_modifier: bool,
     pub(in crate::analyzer) group_by_modifier: bool,
     /// Checks the arguments before a signature is matched.
-    pub(super) pre: Option<ArgumentCheck>,
+    pub(super) argument_check: Option<ArgumentCheck>,
     /// Checks the coerced arguments before their parameters' constraints.
-    pub(super) post: Option<ArgumentCheck>,
+    pub(super) coerced_argument_check: Option<ArgumentCheck>,
     pub(super) collation: CollationUse,
     pub(super) collation_propagation: CollationPropagation,
     /// Whether the result is an array of the elements whose collation the arguments carry.
@@ -115,8 +115,8 @@ impl Builtin {
             having_modifier: true,
             where_modifier: true,
             group_by_modifier: true,
-            pre: None,
-            post: None,
+            argument_check: None,
+            coerced_argument_check: None,
             collation: Propagates,
             collation_propagation: EveryArgument,
             wraps_array_result: false,
@@ -742,7 +742,7 @@ builtin_functions! {
     AllDifferent => "all_different" = Scalar {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        pre: Some(ArgumentCheck::MinimumArguments(2)),
+        argument_check: Some(ArgumentCheck::MinimumArguments(2)),
         suggestible: false,
         signatures: &[sig!([rep(GraphElement)] -> Bool)],
     },
@@ -800,18 +800,18 @@ builtin_functions! {
     ArrayAgg => "array_agg" = Aggregate {
         window: Some(WindowSupport { null_handling: true, ..AGGREGATE_WINDOW }),
         order_by_arguments: true,
-        pre: Some(ArgumentCheck::ArrayAgg),
+        argument_check: Some(ArgumentCheck::ArrayAgg),
         wraps_array_result: true,
         signatures: &[sig!([Any1] -> ArrayAny1)],
     },
     ArrayConcat => "array_concat" = Scalar {
-        pre: Some(ArgumentCheck::ArrayConcat),
+        argument_check: Some(ArgumentCheck::ArrayConcat),
         signatures: &[sig!([req(ArrayAny1), rep(ArrayAny1)] -> ArrayAny1)],
     },
     ArrayConcatAgg => "array_concat_agg" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
         order_by_arguments: true,
-        pre: Some(ArgumentCheck::ArrayConcat),
+        argument_check: Some(ArgumentCheck::ArrayConcat),
         signatures: &[sig!([ArrayAny1] -> ArrayAny1)],
     },
     ArrayFirst => "array_first" = Scalar {
@@ -828,7 +828,7 @@ builtin_functions! {
         constant_expression: RequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        post: Some(ArgumentCheck::ArrayElementEquality),
+        coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
         array_element_arguments: &[0],
         signatures: &[
@@ -846,7 +846,7 @@ builtin_functions! {
         constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        post: Some(ArgumentCheck::ArrayElementEquality),
+        coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
         array_element_arguments: &[0, 1],
         signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
@@ -855,13 +855,13 @@ builtin_functions! {
         constant_expression: RejectedOrRequestStatementOrClause,
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        post: Some(ArgumentCheck::ArrayElementEquality),
+        coerced_argument_check: Some(ArgumentCheck::ArrayElementEquality),
         collation: Operates,
         array_element_arguments: &[0, 1],
         signatures: ARRAY_SEARCH_PAIR_TO_BOOL,
     },
     ArrayIsDistinct => "array_is_distinct" = Scalar {
-        pre: Some(ArgumentCheck::ArrayIsDistinct),
+        argument_check: Some(ArgumentCheck::ArrayIsDistinct),
         signatures: &[sig!([ArrayAny1] -> Bool)],
     },
     ArrayLast => "array_last" = Scalar {
@@ -949,7 +949,7 @@ builtin_functions! {
     },
     Collate => "collate" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::Collate),
+        argument_check: Some(ArgumentCheck::Collate),
         collation_propagation: NoArgument,
         suggestible: false,
         signatures: &[sig!([String, String] -> String)],
@@ -1033,7 +1033,7 @@ builtin_functions! {
     DateAdd => "date_add" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
@@ -1047,7 +1047,7 @@ builtin_functions! {
     },
     DateDiff => "date_diff" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePart(Difference)),
+        argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Date, Date, DatePart] -> Int64),
@@ -1062,13 +1062,13 @@ builtin_functions! {
     DateSub => "date_sub" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
     DateTrunc => "date_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Date, DatePart] -> Date),
@@ -1094,7 +1094,7 @@ builtin_functions! {
     DatetimeAdd => "datetime_add" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
@@ -1104,7 +1104,7 @@ builtin_functions! {
     },
     DatetimeDiff => "datetime_diff" = Scalar {
         safe: Allowed,
-        post: Some(ArgumentCheck::DatePart(Difference)),
+        coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Datetime, Datetime, DatePart] -> Int64),
@@ -1114,13 +1114,13 @@ builtin_functions! {
     DatetimeSub => "datetime_sub" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
     DatetimeTrunc => "datetime_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Datetime, DatePart] -> Datetime),
@@ -1254,7 +1254,7 @@ builtin_functions! {
     Floor => "floor" = Scalar { safe: Allowed, signatures: DECIMAL_UNARY },
     Format => "format" = Scalar {
         safe: Allowed,
-        post: Some(ArgumentCheck::Format),
+        coerced_argument_check: Some(ArgumentCheck::Format),
         collation_propagation: FirstArgument,
         signatures: &[sig!([req(String), rep(Arbitrary)] -> String)],
     },
@@ -1323,13 +1323,13 @@ builtin_functions! {
     GenerateDateArray => "generate_date_array" = Scalar {
         constant_expression: Rejected,
         sql: &CALL.render(Render::GenerateChronoArray),
-        pre: Some(ArgumentCheck::DatePart(GenerateDates)),
+        argument_check: Some(ArgumentCheck::DatePart(GenerateDates)),
         special_argument: Some((2, SpecialArgument::Interval)),
         signatures: &[sig!([req(Date), req(Date), opt(Int64), opt(DatePart)] -> ArrayDate)],
     },
     GenerateRangeArray => "generate_range_array" = Scalar {
         constant_expression: Rejected,
-        pre: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
         signatures: &[
             sig!([req(RangeTimestamp), req(Interval), opt(Bool)] -> ArrayRangeTimestamp),
             sig!([req(RangeDate), req(Interval), opt(Bool)] -> ArrayRangeDate),
@@ -1339,7 +1339,7 @@ builtin_functions! {
     GenerateTimestampArray => "generate_timestamp_array" = Scalar {
         constant_expression: Rejected,
         sql: &CALL.render(Render::GenerateChronoArray),
-        pre: Some(ArgumentCheck::DatePart(GenerateTimestamps)),
+        argument_check: Some(ArgumentCheck::DatePart(GenerateTimestamps)),
         special_argument: Some((2, SpecialArgument::Interval)),
         signatures: &[sig!([Timestamp, Timestamp, Int64, DatePart] -> ArrayTimestamp)],
     },
@@ -1352,7 +1352,7 @@ builtin_functions! {
     },
     Greatest => "greatest" = Scalar {
         constant_expression: RejectedWhenCollated,
-        pre: Some(ArgumentCheck::GreatestLeast),
+        argument_check: Some(ArgumentCheck::GreatestLeast),
         collation: Operates,
         signatures: &[sig!([rep(Any1)] -> Any1)],
     },
@@ -1362,7 +1362,7 @@ builtin_functions! {
         having_modifier: false,
         where_modifier: false,
         group_by_modifier: false,
-        post: Some(ArgumentCheck::Grouping("Grouping")),
+        coerced_argument_check: Some(ArgumentCheck::Grouping("Grouping")),
         signatures: &[sig!([Any1] -> Int64)],
     },
     IeeeDivide => "ieee_divide" = Scalar { signatures: &[sig!([Float64, Float64] -> Float64)] },
@@ -1549,7 +1549,7 @@ builtin_functions! {
     },
     LastDay => "last_day" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePart(LastDay)),
+        argument_check: Some(ArgumentCheck::DatePart(LastDay)),
         special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([req(Date), opt(DatePart)] -> Date),
@@ -1570,7 +1570,7 @@ builtin_functions! {
     Lead => "lead" = AnalyticOnly { window: Some(ORDERED_WINDOW), signatures: OFFSET_WITH_DEFAULT },
     Least => "least" = Scalar {
         constant_expression: RejectedWhenCollated,
-        pre: Some(ArgumentCheck::GreatestLeast),
+        argument_check: Some(ArgumentCheck::GreatestLeast),
         collation: Operates,
         signatures: &[sig!([rep(Any1)] -> Any1)],
     },
@@ -1611,7 +1611,7 @@ builtin_functions! {
     MatchRowNumber => "match_row_number" = Scalar { script_evaluation: Some(Unsupported) },
     Max => "max" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
-        pre: Some(ArgumentCheck::Ordering("MAX")),
+        argument_check: Some(ArgumentCheck::Ordering("MAX")),
         collation: Operates,
         signatures: &[sig!([Any1] -> Any1)],
     },
@@ -1624,7 +1624,7 @@ builtin_functions! {
     Md5 => "md5" = Scalar { signatures: DIGEST },
     Min => "min" = Aggregate {
         window: Some(AGGREGATE_WINDOW),
-        pre: Some(ArgumentCheck::Ordering("MIN")),
+        argument_check: Some(ArgumentCheck::Ordering("MIN")),
         collation: Operates,
         signatures: &[sig!([Any1] -> Any1)],
     },
@@ -1660,7 +1660,7 @@ builtin_functions! {
     },
     Nullif => "nullif" = Scalar {
         constant_expression: RejectedWhenCollated,
-        post: Some(ArgumentCheck::Equality("NULLIF")),
+        coerced_argument_check: Some(ArgumentCheck::Equality("NULLIF")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Any1)],
     },
@@ -1779,7 +1779,7 @@ builtin_functions! {
     },
     Range => "range" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::RangeConstructor),
+        argument_check: Some(ArgumentCheck::RangeConstructor),
         signatures: &[
             sig!([Date, Date] -> RangeDate),
             sig!([Datetime, Datetime] -> RangeDatetime),
@@ -1789,30 +1789,30 @@ builtin_functions! {
     RangeBucket => "range_bucket" = Scalar {
         constant_expression: RejectedWhenCollated,
         safe: Allowed,
-        pre: Some(ArgumentCheck::RangeBucket),
+        argument_check: Some(ArgumentCheck::RangeBucket),
         collation: Operates,
         array_element_arguments: &[1],
         signatures: &[sig!([Any1, ArrayAny1] -> Int64)],
     },
     RangeContains => "range_contains" = Scalar {
-        pre: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
         signatures: &[sig!([RangeAny1, RangeAny1] -> Bool), sig!([RangeAny1, Any1] -> Bool)],
     },
     RangeEnd => "range_end" = Scalar {
-        pre: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
         signatures: &[sig!([RangeAny1] -> Any1)],
     },
     RangeIntersect => "range_intersect" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
         signatures: &[sig!([RangeAny1, RangeAny1] -> RangeAny1)],
     },
     RangeOverlaps => "range_overlaps" = Scalar {
-        pre: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0, 1])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0, 1])),
         signatures: &[sig!([RangeAny1, RangeAny1] -> Bool)],
     },
     RangeStart => "range_start" = Scalar {
-        pre: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
+        argument_check: Some(ArgumentCheck::RangeArgumentsMustBeTyped(&[0])),
         signatures: &[sig!([RangeAny1] -> Any1)],
     },
     Rank => "rank" = AnalyticOnly {
@@ -1925,7 +1925,7 @@ builtin_functions! {
     Same => "same" = Scalar {
         safe: RejectedByResolver,
         script_evaluation: Some(Unsupported),
-        pre: Some(ArgumentCheck::MinimumArguments(2)),
+        argument_check: Some(ArgumentCheck::MinimumArguments(2)),
         suggestible: false,
         signatures: &[sig!([rep(GraphElement)] -> Bool)],
     },
@@ -2431,26 +2431,26 @@ builtin_functions! {
     TimeAdd => "time_add" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(ShiftTime)),
+        argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
     TimeDiff => "time_diff" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePart(Difference)),
+        argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[sig!([Time, Time, DatePart] -> Int64)],
     },
     TimeSub => "time_sub" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(ShiftTime)),
+        argument_check: Some(ArgumentCheck::DatePart(ShiftTime)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
     TimeTrunc => "time_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[sig!([Time, DatePart] -> Time)],
     },
@@ -2466,7 +2466,7 @@ builtin_functions! {
     TimestampAdd => "timestamp_add" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
@@ -2480,7 +2480,7 @@ builtin_functions! {
     },
     TimestampDiff => "timestamp_diff" = Scalar {
         safe: Allowed,
-        post: Some(ArgumentCheck::DatePart(Difference)),
+        coerced_argument_check: Some(ArgumentCheck::DatePart(Difference)),
         special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Timestamp, Timestamp, DatePart] -> Int64),
@@ -2517,13 +2517,13 @@ builtin_functions! {
     TimestampSub => "timestamp_sub" = Scalar {
         safe: Allowed,
         sql: &CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePart(Shift)),
+        argument_check: Some(ArgumentCheck::DatePart(Shift)),
         special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
     TimestampTrunc => "timestamp_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePart(Truncate)),
+        argument_check: Some(ArgumentCheck::DatePart(Truncate)),
         special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([req(Timestamp), req(DatePart), opt(String)] -> Timestamp),
@@ -2835,7 +2835,7 @@ builtin_functions! {
     KeysAddKeyFromRawBytes => "keys.add_key_from_raw_bytes" = Scalar {
         constant_expression: Rejected,
         safe: Allowed,
-        pre: Some(ArgumentCheck::RawKeyType(1)),
+        argument_check: Some(ArgumentCheck::RawKeyType(1)),
         signatures: &[sig!([Bytes, String, Bytes] -> Bytes)],
     },
     KeysKeysetChain => "keys.keyset_chain" = Scalar {
@@ -2871,13 +2871,13 @@ builtin_functions! {
     KeysNewKeyset => "keys.new_keyset" = Scalar {
         constant_expression: Rejected,
         safe: Allowed,
-        pre: Some(ArgumentCheck::KeysetKeyType(0)),
+        argument_check: Some(ArgumentCheck::KeysetKeyType(0)),
         volatile: true,
         signatures: &[sig!([String] -> Bytes)],
     },
     KeysNewWrappedKeyset => "keys.new_wrapped_keyset" = Scalar {
         constant_expression: Rejected,
-        pre: Some(ArgumentCheck::KeysetKeyType(1)),
+        argument_check: Some(ArgumentCheck::KeysetKeyType(1)),
         volatile: true,
         signatures: &[sig!([String, String] -> Bytes)],
     },
@@ -2889,13 +2889,13 @@ builtin_functions! {
     KeysRotateKeyset => "keys.rotate_keyset" = Scalar {
         constant_expression: Rejected,
         safe: Allowed,
-        pre: Some(ArgumentCheck::KeysetKeyType(1)),
+        argument_check: Some(ArgumentCheck::KeysetKeyType(1)),
         volatile: true,
         signatures: &[sig!([Bytes, String] -> Bytes)],
     },
     KeysRotateWrappedKeyset => "keys.rotate_wrapped_keyset" = Scalar {
         constant_expression: Rejected,
-        pre: Some(ArgumentCheck::KeysetKeyType(2)),
+        argument_check: Some(ArgumentCheck::KeysetKeyType(2)),
         volatile: true,
         signatures: &[sig!([String, Bytes, String] -> Bytes)],
     },
@@ -3248,7 +3248,7 @@ builtin_functions! {
     },
     InternalBetween => "$between" = Operator {
         sql: &OPERATOR.render(Render::Between),
-        post: Some(ArgumentCheck::Ordering("BETWEEN")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering("BETWEEN")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1, Any1] -> Bool)],
     },
@@ -3287,7 +3287,7 @@ builtin_functions! {
     },
     InternalConcatOp => "$concat_op" = Operator {
         sql: &INFIX.named("||"),
-        pre: Some(ArgumentCheck::PathConcatenation),
+        argument_check: Some(ArgumentCheck::PathConcatenation),
         signatures: &[
             sig!([req(String).concat_coercible(), rep(String).concat_coercible()] -> String),
             sig!([req(Bytes), rep(Bytes)] -> Bytes),
@@ -3432,7 +3432,7 @@ builtin_functions! {
     },
     InternalEqual => "$equal" = Operator {
         sql: &INFIX.named("=").no_match(NoMatch::Inline),
-        post: Some(ArgumentCheck::Equality("Equality")),
+        coerced_argument_check: Some(ArgumentCheck::Equality("Equality")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3460,19 +3460,19 @@ builtin_functions! {
     },
     InternalGreater => "$greater" = Operator {
         sql: &INFIX.named(">").no_match(NoMatch::Inline),
-        post: Some(ArgumentCheck::Ordering("Greater than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering("Greater than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalGreaterOrEqual => "$greater_or_equal" = Operator {
         sql: &INFIX.named(">=").no_match(NoMatch::Inline),
-        post: Some(ArgumentCheck::Ordering("Greater than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering("Greater than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalIn => "$in" = Operator {
         sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
-        post: Some(ArgumentCheck::Equality("IN")),
+        coerced_argument_check: Some(ArgumentCheck::Equality("IN")),
         collation: Operates,
         signatures: &[sig!([req(Any1), rep(Any1)] -> Bool)],
     },
@@ -3485,7 +3485,7 @@ builtin_functions! {
     InternalInterval => "$interval" = Scalar { signatures: &[sig!([Int64, DatePart] -> Interval)] },
     InternalIsDistinctFrom => "$is_distinct_from" = Operator {
         sql: &INFIX,
-        post: Some(ArgumentCheck::Grouping("Grouping")),
+        coerced_argument_check: Some(ArgumentCheck::Grouping("Grouping")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3495,7 +3495,7 @@ builtin_functions! {
     },
     InternalIsNotDistinctFrom => "$is_not_distinct_from" = Operator {
         sql: &INFIX,
-        post: Some(ArgumentCheck::Grouping("Grouping")),
+        coerced_argument_check: Some(ArgumentCheck::Grouping("Grouping")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3509,13 +3509,13 @@ builtin_functions! {
     },
     InternalLess => "$less" = Operator {
         sql: &INFIX.named("<").no_match(NoMatch::Inline),
-        post: Some(ArgumentCheck::Ordering("Less than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering("Less than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalLessOrEqual => "$less_or_equal" = Operator {
         sql: &INFIX.named("<=").no_match(NoMatch::Inline),
-        post: Some(ArgumentCheck::Ordering("Less than")),
+        coerced_argument_check: Some(ArgumentCheck::Ordering("Less than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
@@ -3572,7 +3572,7 @@ builtin_functions! {
     },
     InternalNotEqual => "$not_equal" = Operator {
         sql: &INFIX.named("!=").no_match(NoMatch::Inline),
-        post: Some(ArgumentCheck::Equality("Inequality")),
+        coerced_argument_check: Some(ArgumentCheck::Equality("Inequality")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },

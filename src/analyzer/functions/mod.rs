@@ -345,13 +345,13 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     };
     let arg_span: &dyn Fn(usize) -> Option<Span> = &|index| arg_spans.at(index);
     reject_measure_arguments(Some(b), &args, arg_span, span)?;
-    if let Some(check) = b.definition().pre {
+    if let Some(check) = b.definition().argument_check {
         check.check(b, &args, span)?;
     }
     let matched = find_signature(b, &args, input)?
         .map_err(|reasons| no_matching_signature(b, source_name, &args, &reasons, span, input))?;
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
-    if let Some(check) = b.definition().post {
+    if let Some(check) = b.definition().coerced_argument_check {
         check.check(b, &coerced, span)?;
     }
     let sql_name = || b.sql().sql_name(source_name);
@@ -364,7 +364,7 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
             ..
         } = &coerced[1]
         else {
-            unreachable!("COLLATE's pre-resolution constraint requires a string literal");
+            unreachable!("`ArgumentCheck::Collate` requires a string literal");
         };
         r::OperationCollation::new().with_result(Collation::named(spec))
     } else {
