@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 mod aggregate;
 pub(crate) mod alter;
-pub(crate) mod analyses;
 mod analytic;
 mod array;
 mod column_default;

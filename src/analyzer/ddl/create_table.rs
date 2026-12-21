@@ -268,7 +268,7 @@ impl Analyzer<'_> {
                 column_definition_list = self.column_definitions_of(&table, &table_name);
                 Some(r::LikeTable {
                     table,
-                    written_path: path.written_path(),
+                    written_path: path.to_string().into(),
                 })
             }
         };
@@ -479,7 +479,7 @@ pub(in crate::analyzer) fn reject_malformed_created_name(
     scope: ast::CreateScope,
 ) -> Result<()> {
     let message = if names_nothing(name) {
-        format!("Invalid {object} name \"{}\"", name.written_path())
+        format!("Invalid {object} name \"{name}\"")
     } else if scope == ast::CreateScope::Temporary && !names_its_temporary_table(name) {
         format!("Temporary {object}s may not be qualified")
     } else {

@@ -72,7 +72,7 @@ impl Analyzer<'_> {
         expression: &r::Expr,
         checks: SnapshotChecks,
     ) -> Result<()> {
-        let table_name = source.written_path();
+        let table_name = source.to_string();
         crate::bigquery::time_travel::validate_snapshot_expression(&table_name, expression)?;
         let as_timestamp = snapshot_cast_to_timestamp(expression);
         let table_path = super::name_strs(source);

@@ -450,7 +450,7 @@ fn tables_looked_up_before_analysis_are_a_reading_statements_paths() {
         let stmt = parse(sql).expect("parses");
         let mut paths = bigquerysql::service::prefetch::tables_looked_up_before_analysis(&stmt)
             .iter()
-            .map(|path| path.to_sql())
+            .map(ToString::to_string)
             .collect::<Vec<_>>();
         paths.sort();
         paths
@@ -507,8 +507,6 @@ fn analyzes_each_statement_against_the_whole_input() {
         .expect("there is a first statement")
         .expect("the first statement parses");
     assert!(first.statement().debug_string().starts_with("QueryStmt"));
-    assert_eq!(analyses.resume_offset(), 9);
-    assert!(!analyses.at_end_of_input());
 
     let err = analyses
         .next()
@@ -518,7 +516,6 @@ fn analyzes_each_statement_against_the_whole_input() {
         err.upstream_string(),
         "ERROR: Unrecognized name: missing [at 2:8]"
     );
-    assert!(!analyses.at_end_of_input());
     assert!(
         analyses.next().is_none(),
         "an analysis error ends the iterator"

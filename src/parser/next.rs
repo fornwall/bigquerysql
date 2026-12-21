@@ -25,8 +25,6 @@ pub struct Statements<'a> {
     is_script: bool,
     tokens: Vec<Token>,
     next_token: usize,
-    resume: usize,
-    at_end: bool,
     lex_error: Option<Error>,
     done: bool,
 }
@@ -39,44 +37,21 @@ impl<'a> Statements<'a> {
             is_script,
             tokens,
             next_token: 0,
-            resume: 0,
-            at_end: false,
             lex_error,
             done: false,
         }
     }
+}
 
-    /// Parses the next statement; returns `None` after completion or a previous error.
-    pub(crate) fn next_statement(&mut self) -> Result<Option<Statement>> {
+impl Iterator for Statements<'_> {
+    type Item = Result<Statement>;
+
+    fn next(&mut self) -> Option<Self::Item> {
         if self.done {
-            return Ok(None);
+            return None;
         }
-        let outcome = self.parse_one();
-        self.done = outcome.is_err() || self.at_end;
-        if self.done {
-            self.tokens = Vec::new();
-            self.lex_error = None;
-        }
-        outcome.map(Some)
-    }
-
-    /// Returns the byte offset after the last successful statement's terminator, or input end.
-    pub fn resume_offset(&self) -> usize {
-        self.resume
-    }
-
-    /// Reports whether the last successful parse reached the end of the input.
-    pub fn at_end_of_input(&self) -> bool {
-        self.at_end
-    }
-
-    fn parse_one(&mut self) -> Result<Statement> {
-        let mut p = Parser::new(
-            mem::take(&mut self.tokens),
-            self.src,
-            "statement",
-            self.next_token,
-        );
+        let tokens = mem::take(&mut self.tokens);
+        let mut p = Parser::new(tokens, self.src, "statement", self.next_token);
         let mut outcome = if self.is_script {
             p.parse_script_statement()
         } else {
@@ -88,26 +63,11 @@ impl<'a> Statements<'a> {
         if super::lexical_error_wins(&p, &outcome)
             && let Some(error) = self.lex_error.take()
         {
-            return Err(error);
+            outcome = Err(error);
         }
-        if outcome.is_ok() {
-            self.at_end = p.at_eof();
-            self.resume = if self.at_end {
-                self.src.len()
-            } else {
-                p.prev_span().end
-            };
-            (self.tokens, self.next_token) = p.into_tokens_and_position();
-        }
-        outcome
-    }
-}
-
-impl Iterator for Statements<'_> {
-    type Item = Result<Statement>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.next_statement().transpose()
+        self.done = outcome.is_err() || p.at_eof();
+        (self.tokens, self.next_token) = p.into_tokens_and_position();
+        Some(outcome)
     }
 }
 
@@ -117,7 +77,6 @@ impl std::iter::FusedIterator for Statements<'_> {}
 mod tests {
     use super::*;
     use crate::dialect::ErrorExt as _;
-    use crate::error::Span;
 
     fn walk(sql: &str) -> (Vec<String>, Option<String>) {
         walk_with(parse_statements(sql), sql)
@@ -127,17 +86,15 @@ mod tests {
         walk_with(parse_script_statements(sql), sql)
     }
 
-    fn walk_with(mut it: Statements<'_>, sql: &str) -> (Vec<String>, Option<String>) {
+    fn walk_with(statements: Statements<'_>, sql: &str) -> (Vec<String>, Option<String>) {
         let mut texts = Vec::new();
-        loop {
-            match it.next_statement() {
-                Ok(None) => return (texts, None),
-                Ok(Some(statement)) => {
-                    texts.push(sql[statement.span.start..statement.span.end].to_string());
-                }
+        for statement in statements {
+            match statement {
+                Ok(statement) => texts.push(statement.span.text(sql).to_string()),
                 Err(err) => return (texts, Some(err.upstream_string())),
             }
         }
+        (texts, None)
     }
 
     #[rustfmt::skip]
@@ -166,26 +123,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn resume_offset_is_past_the_semicolon() {
-        let sql = "SELECT 1;\nSELECT 2";
-        let mut it = parse_statements(sql);
-        assert_eq!(it.resume_offset(), 0);
-        assert!(!it.at_end_of_input());
-
-        let first = it.next_statement().unwrap().unwrap();
-        assert_eq!(first.span, Span::new(0, 8));
-        assert_eq!(it.resume_offset(), 9);
-        assert!(!it.at_end_of_input());
-
-        let second = it.next_statement().unwrap().unwrap();
-        assert_eq!(second.span, Span::new(10, 18));
-        assert_eq!(it.resume_offset(), sql.len());
-        assert!(it.at_end_of_input());
-
-        assert!(it.next_statement().unwrap().is_none());
-    }
-
     #[rustfmt::skip]
     const TERMINATIONS: &[&str] = &["SELECT 1", "SELECT 1;", "SELECT 1;   ", "SELECT 1; -- trailing\n", "SELECT 1; /* c */ \n\n", "SELECT 1; # trailing"];
 
@@ -195,10 +132,6 @@ mod tests {
             let (texts, err) = walk(sql);
             assert_eq!(texts, ["SELECT 1"], "{sql:?}");
             assert_eq!(err, None, "{sql:?}");
-            let mut it = parse_statements(sql);
-            assert_eq!(it.next_statement().unwrap().unwrap().span, Span::new(0, 8));
-            assert_eq!(it.resume_offset(), sql.len(), "{sql:?}");
-            assert!(it.at_end_of_input(), "{sql:?}");
         }
     }
 
@@ -214,43 +147,17 @@ mod tests {
     #[test]
     fn an_error_ends_the_walk() {
         let mut it = parse_statements("SELECT 1; SELECT ) FROM t; SELECT 3");
-        it.next_statement().unwrap().unwrap();
-        let resume = it.resume_offset();
-        assert_eq!(resume, 9);
-        assert!(it.next_statement().is_err());
-        assert_eq!(it.resume_offset(), resume, "not updated after an error");
-        assert!(it.next_statement().unwrap().is_none());
+        assert!(it.next().unwrap().is_ok());
+        assert!(it.next().unwrap().is_err());
+        assert!(it.next().is_none());
         assert!(it.next().is_none(), "fused");
-    }
-
-    #[test]
-    fn finished_iterators_release_tokens_and_deferred_errors() {
-        for sql in [
-            "SELECT 1",
-            "SELECT 1; SELECT 2",
-            "SELECT )",
-            "SELECT 1; SELECT )",
-            "SELECT 1; SELECT é",
-            "SELECT ) é",
-        ] {
-            let mut it = parse_statements(sql);
-            for result in it.by_ref() {
-                if result.is_err() {
-                    break;
-                }
-            }
-            assert!(it.tokens.is_empty(), "{sql:?}");
-            assert_eq!(it.tokens.capacity(), 0, "{sql:?}");
-            assert!(it.lex_error.is_none(), "{sql:?}");
-            assert!(it.next().is_none(), "{sql:?}");
-        }
     }
 
     #[test]
     fn a_deferred_lexical_error_is_returned_without_cloning() {
         let mut it = parse_statements("SELECT é");
         let original_message = it.lex_error.as_ref().unwrap().message().as_ptr();
-        let error = it.next_statement().unwrap_err();
+        let error = it.next().unwrap().unwrap_err();
         assert_eq!(error.message().as_ptr(), original_message);
     }
 

@@ -13,13 +13,9 @@ impl PathExpression {
     pub fn to_sql(&self) -> String {
         to_path_literal(self.names.iter().map(Identifier::as_str))
     }
-
-    /// The names joined with `.`, unquoted, as messages quote a path.
-    pub fn written_path(&self) -> Box<str> {
-        self.to_string().into_boxed_str()
-    }
 }
 
+/// The names joined with `.`, unquoted, as messages quote a path.
 impl fmt::Display for PathExpression {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (i, name) in self.names.iter().enumerate() {

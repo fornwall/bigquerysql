@@ -78,8 +78,8 @@ impl Analyzer<'_> {
                 ast::GraphTableBody::Block(ops) => {
                     analyzer.resolve_graph_operator_block(graph, ops)
                 }
-                ast::GraphTableBody::Match { match_op, shape } => {
-                    analyzer.resolve_graph_table_match(graph, match_op, shape.as_deref())
+                ast::GraphTableBody::Match { match_op, columns } => {
+                    analyzer.resolve_graph_table_match(graph, match_op, columns.as_deref())
                 }
             })?;
         let resolved = self.resolve_graph_table_postfix(

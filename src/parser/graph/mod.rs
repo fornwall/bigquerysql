@@ -37,10 +37,10 @@ impl Parser<'_> {
         if self.at(kw::MATCH) {
             let match_op = Box::new(self.parse_graph_match_operator()?);
             if self.at(kw::COLUMNS) || self.at(TokenKind::RParen) {
-                let shape = self.parse_at(kw::COLUMNS, Self::parse_graph_table_columns)?;
+                let columns = self.parse_at(kw::COLUMNS, Self::parse_graph_table_columns)?;
                 body = Some(GraphTableBody::Match {
                     match_op,
-                    shape: shape.map(Box::new),
+                    columns: columns.map(Box::new),
                 });
             } else {
                 operators.push(GqlOperator::Match(match_op));

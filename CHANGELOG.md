@@ -59,6 +59,12 @@ experimental: any release may change its API.
   instead.
 - `dialect::is_report_format_error` and
   `dialect::is_unregistered_differential_privacy_function`.
+- `Analyses`; `analyze_statements` returns an unnamed iterator.
+- `Statements::resume_offset()` and `at_end_of_input()`, and
+  `ast::visit::Descendants::depth()`.
+- `ast::visit::Node::as_expr_raw`, `as_identifier` and `as_path`, and
+  `kind_name()` of the syntax tree's enums; match on the variant instead.
+- `ast::PathExpression::written_path()`; use `to_string()`.
 
 ## 0.2.0 - 2026-12-09
 

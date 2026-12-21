@@ -471,10 +471,7 @@ mod tests {
         for expected in &script.statements {
             let parsed = statements.next().unwrap().unwrap();
             assert_eq!(parsed, *expected);
-            assert!(statements.resume_offset() >= expected.span.end);
         }
         assert!(statements.next().is_none());
-        assert_eq!(statements.resume_offset(), sql.len());
-        assert!(statements.at_end_of_input());
     }
 }

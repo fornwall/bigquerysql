@@ -51,7 +51,7 @@ node! {
         collate: Option<Box<Collate>>, info: Option<Box<ColumnInfo>>,
         attributes: Option<ColumnAttributeList>, options: Option<OptionsList>,
     } as format!("{}ColumnSchema", kind.name()),
-    /// The type shape of a [`ColumnSchema`].
+    /// The type of a [`ColumnSchema`].
     kind ColumnSchemaKind {
         /// A named type such as `INT64`.
         Simple(PathExpression),

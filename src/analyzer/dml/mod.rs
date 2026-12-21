@@ -821,7 +821,7 @@ fn listed_columns<'a>(
         let mut matches = columns_named(columns, pseudo_columns, &name.name);
         let Some(named) = matches.next() else {
             let table = match path {
-                Some(path) => format!("table {}", path.written_path()),
+                Some(path) => format!("table {path}"),
                 None => "target table ".to_string(),
             };
             return Err(Error::name_not_found(

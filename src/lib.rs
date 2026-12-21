@@ -67,7 +67,6 @@ pub mod types;
 pub use analysis::{
     Analysis, DeprecationKind, DeprecationWarning, ExpressionAnalysis, UndeclaredParameters,
 };
-pub use analyzer::analyses::Analyses;
 pub use catalog::{Catalog, Column, SimpleCatalog, SimpleTable};
 pub use error::{AnalysisKind, Error, ErrorKind, Position, Result, Span};
 pub use options::{
@@ -78,6 +77,8 @@ pub use parser::next::{Statements, parse_script_statements, parse_statements};
 pub use parser::{parse, parse_expression, parse_script, parse_type};
 pub use stack::REQUIRED_STACK_SIZE;
 pub use types::{AnalyzedType, Type};
+
+use std::iter::FusedIterator;
 
 /// Parses one statement and analyzes it against `catalog` with the default
 /// [`AnalyzeOptions`]: resolves its names, checks its types and applies BigQuery's rules,
@@ -143,8 +144,13 @@ pub fn analyze_statements<'sql, 'catalog>(
     sql: &'sql str,
     catalog: &'catalog dyn Catalog,
     options: &AnalyzeOptions,
-) -> Analyses<'sql, 'catalog> {
-    Analyses::new(sql, catalog, options.clone())
+) -> impl FusedIterator<Item = Result<Analysis>> + use<'sql, 'catalog> {
+    let options = options.clone();
+    let mut failed = false;
+    parse_statements(sql)
+        .map(move |statement| analyze_parsed(&statement?, sql, catalog, &options))
+        .take_while(move |analysis| !std::mem::replace(&mut failed, analysis.is_err()))
+        .fuse()
 }
 
 /// Analyzes a statement [`parse`] returned for `sql`, as [`analyze_with`] does, for a caller

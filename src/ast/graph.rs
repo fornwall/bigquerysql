@@ -23,10 +23,10 @@ node! {
     GqlLinearOpsQuery { graph: Option<PathExpression>, ops: GqlOperatorList },
     /// The body of a [`GraphTableQuery`].
     kind GraphTableBody {
-        /// `MATCH ... [COLUMNS (...)]`; `shape` holds the `COLUMNS` list.
+        /// `MATCH ... [COLUMNS (...)]`.
         Match {
             match_op: Box<GqlMatch>,
-            shape: Option<Box<Select>>,
+            columns: Option<Box<Select>>,
         },
         /// A sequence of graph query operators, ending in `RETURN`.
         Block(GqlOperatorList),

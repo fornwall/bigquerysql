@@ -67,8 +67,8 @@ scripts/fuzz.sh [seconds]
 - Keep `src/column_schema.rs` the data-only stored column schema that smallquery's
   engine and API crates share.
 - Borrow SQL, carry byte spans, and never invent positions for synthesized nodes.
-- Define parse nodes with `node!` and list them in `ast/visit.rs`'s `declared`.
-  Hand-write structs, dumps, and `nodes` entries only when the macro cannot express them.
+- Define parse nodes with `node!`, which derives their children and dump line from their
+  fields, and list them in `ast/visit.rs`'s `nodes!`. Never hand-write a node or its dump.
 - Define resolved tree types with `tree_types!`, marking the columns a node reads `as read`,
   and list them in `resolved/visit.rs` as a node, a part of its holder, or a leaf.
 - Match resolved enums exhaustively; share arm bodies, never variant lists.
@@ -125,8 +125,8 @@ scripts/fuzz.sh [seconds]
 - Guard every recursive production by depth and byte budget. Depth decides
   acceptance; byte budgets only refuse unmeasured overruns.
 - Every parsing or analysis thread needs `REQUIRED_STACK_SIZE`.
-- Hold the child of an unbounded AST or resolved chain in a `Spine`, list it in
-  `spine_child`, and use byte scanning for indexed strings.
+- Hold the child of an unbounded AST or resolved chain in a `Spine`, name it in the node's
+  `SpineNode` implementation, and use byte scanning for indexed strings.
 - Measure at `opt-level = 0`; preserve deterministic nesting tests. The dev
   profile builds this crate at `opt-level = 1`; `scripts/gate.sh --commit` runs
   the unoptimized and release stack checks CI runs.

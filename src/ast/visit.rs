@@ -179,10 +179,9 @@ impl<'a> Node<'a> {
     /// Walks this node and its descendants in depth-first preorder.
     pub fn descendants(self) -> Descendants<'a> {
         Descendants {
-            stack: vec![(self, 0)],
+            stack: vec![self],
             pending: None,
             children: Vec::new(),
-            depth: 0,
         }
     }
 
@@ -190,14 +189,6 @@ impl<'a> Node<'a> {
     pub fn as_expr(self) -> Option<&'a Expr> {
         match self {
             Node::Expr(Expr::Parenthesized { .. }) => None,
-            Node::Expr(expr) => Some(expr),
-            _ => None,
-        }
-    }
-
-    /// Returns an expression node, including parenthesis-only wrappers.
-    pub fn as_expr_raw(self) -> Option<&'a Expr> {
-        match self {
             Node::Expr(expr) => Some(expr),
             _ => None,
         }
@@ -217,31 +208,14 @@ impl<'a> Node<'a> {
             _ => None,
         }
     }
-
-    /// The identifier, if this node is one.
-    pub fn as_identifier(self) -> Option<&'a Identifier> {
-        match self {
-            Node::Identifier(id) => Some(id),
-            _ => None,
-        }
-    }
-
-    /// The path expression, if this node is one.
-    pub fn as_path(self) -> Option<&'a PathExpression> {
-        match self {
-            Node::PathExpression(path) => Some(path),
-            _ => None,
-        }
-    }
 }
 
 /// A depth-first preorder traversal that includes the starting node.
 #[derive(Debug)]
 pub struct Descendants<'a> {
-    stack: Vec<(Node<'a>, usize)>,
-    pending: Option<(Node<'a>, usize)>,
+    stack: Vec<Node<'a>>,
+    pending: Option<Node<'a>>,
     children: Vec<Node<'a>>,
-    depth: usize,
 }
 
 impl Descendants<'_> {
@@ -249,30 +223,18 @@ impl Descendants<'_> {
     pub fn skip_children(&mut self) {
         self.pending = None;
     }
-
-    /// Returns the depth of the most recently yielded node; the starting node has depth zero.
-    pub fn depth(&self) -> usize {
-        self.depth
-    }
 }
 
 impl<'a> Iterator for Descendants<'a> {
     type Item = Node<'a>;
 
     fn next(&mut self) -> Option<Node<'a>> {
-        if let Some((node, depth)) = self.pending.take() {
-            self.children.clear();
+        if let Some(node) = self.pending.take() {
             node.children(&mut self.children);
-            self.stack.extend(
-                self.children
-                    .drain(..)
-                    .rev()
-                    .map(|child| (child, depth + 1)),
-            );
+            self.stack.extend(self.children.drain(..).rev());
         }
-        let (node, depth) = self.stack.pop()?;
-        self.depth = depth;
-        self.pending = Some((node, depth));
+        let node = self.stack.pop()?;
+        self.pending = Some(node);
         Some(node)
     }
 }

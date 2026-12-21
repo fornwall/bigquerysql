@@ -8,7 +8,7 @@ fn parse(sql: &str) -> Statement {
 }
 
 #[test]
-fn a_parenthesized_node_is_seen_only_by_the_raw_accessor() {
+fn as_expr_leaves_out_parentheses() {
     for (sql, wrappers) in [
         ("SELECT CAST(x AS DATE)", 0),
         ("SELECT (CAST(x AS DATE))", 1),
@@ -29,8 +29,7 @@ fn a_parenthesized_node_is_seen_only_by_the_raw_accessor() {
         );
         let raw = stmt
             .descendants()
-            .filter_map(Node::as_expr_raw)
-            .filter(|e| matches!(e, Expr::Parenthesized { .. }))
+            .filter(|node| matches!(node, Node::Expr(Expr::Parenthesized { .. })))
             .count();
         assert_eq!(raw, wrappers, "{sql}");
     }
@@ -39,7 +38,7 @@ fn a_parenthesized_node_is_seen_only_by_the_raw_accessor() {
     let stmt = parse(sql);
     let paren = stmt
         .descendants()
-        .find(|n| matches!(n.as_expr_raw(), Some(Expr::Parenthesized { .. })))
+        .find(|n| matches!(n, Node::Expr(Expr::Parenthesized { .. })))
         .expect("the fixture has a parenthesized expression");
     let Span { start, end } = paren.span();
     assert_eq!(&sql[start..end], "(1 + 2)");
@@ -146,60 +145,11 @@ fn a_node_found_on_a_walk_renders_as_it_does_in_its_statement() {
 }
 
 #[test]
-fn a_walk_reports_the_depth_of_each_node_even_after_it_skips_children() {
-    let statement = parse("SELECT (SELECT 1) AS x FROM t");
-    let mut walk = statement.descendants();
-    assert_eq!(walk.depth(), 0);
-    let mut nodes = Vec::new();
-    while let Some(node) = walk.next() {
-        nodes.push((walk.depth(), node.kind()));
-    }
-    assert_eq!(nodes[..2], [(0, "Statement"), (1, "QueryStatement")]);
-    assert!(nodes.windows(2).all(|pair| pair[1].0 <= pair[0].0 + 1));
-    let depths = |kind| {
-        let of_kind = nodes.iter().filter(move |node| node.1 == kind);
-        of_kind.map(|node| node.0).collect::<Vec<_>>()
-    };
-    assert_eq!(depths("Select").len(), 2);
-    assert!(depths("Select").is_sorted());
-    assert_eq!(Some(&walk.depth()), nodes.last().map(|(depth, _)| depth));
-
-    let mut walk = statement.descendants();
-    let mut kinds = Vec::new();
-    while let Some(node) = walk.next() {
-        kinds.push(node.kind());
-        if node.kind() == "Query" && walk.depth() > 2 {
-            let depth = walk.depth();
-            walk.skip_children();
-            assert_eq!(walk.depth(), depth);
-        }
-    }
-    assert_eq!(kinds.iter().filter(|kind| **kind == "Query").count(), 2);
-    assert_eq!(kinds.iter().filter(|kind| **kind == "Select").count(), 1);
-}
-
-#[test]
-fn the_typed_accessors_return_only_their_own_node_kind() {
+fn as_table_path_finds_only_table_paths() {
     let sql = "SELECT LOWER(a) AS x FROM ds.t \
                UNION ALL SELECT b AS y FROM (SELECT c FROM ds.u) AS s";
     let stmt = parse(sql);
 
-    let names: Vec<&str> = stmt
-        .descendants()
-        .filter_map(Node::as_identifier)
-        .map(bigquerysql::ast::Identifier::as_str)
-        .collect();
-    assert_eq!(
-        names,
-        ["LOWER", "a", "x", "ds", "t", "b", "y", "c", "ds", "u", "s"],
-    );
-
-    let paths: Vec<String> = stmt
-        .descendants()
-        .filter_map(Node::as_path)
-        .map(ToString::to_string)
-        .collect();
-    assert_eq!(paths, ["LOWER", "a", "ds.t", "b", "c", "ds.u"]);
     let tables: Vec<String> = stmt
         .descendants()
         .filter_map(Node::as_table_path)
@@ -213,9 +163,10 @@ fn a_call_reports_its_written_arguments_and_nothing_else() {
     let stmt = parse("SELECT f(x).g(y), SUM(z) OVER (ORDER BY w) FROM t");
     let calls: Vec<(String, usize)> = stmt
         .descendants()
-        .filter_map(Node::as_expr_raw)
-        .filter_map(|expr| match expr {
-            Expr::FunctionCall { name, args, .. } => Some((name.to_string(), args.len())),
+        .filter_map(|node| match node {
+            Node::Expr(Expr::FunctionCall { name, args, .. }) => {
+                Some((name.to_string(), args.len()))
+            }
             _ => None,
         })
         .collect();

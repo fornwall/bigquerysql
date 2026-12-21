@@ -106,17 +106,20 @@ impl Parser<'_> {
         } else {
             self.prev_span().end
         };
-        let tail = self
+        let unread = self
             .src()
             .get(offset..end_of_input)
             .unwrap_or("")
             .trim_start_matches(is_space_char);
-        if !["--", "#", "/*"].iter().any(|open| tail.starts_with(open)) {
+        if !["--", "#", "/*"]
+            .iter()
+            .any(|open| unread.starts_with(open))
+        {
             return Span::new(offset, offset);
         }
-        let stripped = tail.trim_end_matches(is_space_char);
-        let offset = if stripped.ends_with("*/") {
-            end_of_input - (tail.len() - stripped.len())
+        let comments = unread.trim_end_matches(is_space_char);
+        let offset = if comments.ends_with("*/") {
+            end_of_input - (unread.len() - comments.len())
         } else {
             end_of_input
         };

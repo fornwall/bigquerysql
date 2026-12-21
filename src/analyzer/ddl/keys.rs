@@ -193,7 +193,7 @@ impl Analyzer<'_> {
             ));
         }
         let table = self.find_table(&reference.path)?;
-        let table_name = reference.path.written_path();
+        let table_name = reference.path.to_string().into_boxed_str();
 
         let mut key = r::ForeignKey {
             constraint_name: constraint_name.map_or_default(|name| name.name.clone()),
