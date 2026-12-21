@@ -364,20 +364,17 @@ fn finish_resolving_descriptors(
                 .position(|bound| *bound == offset)
                 .map(position)
         };
-        let Some(names) = table.and_then(|table| {
-            let resolution = &resolutions[table];
-            resolution
-                .is_descriptor_name_scope
-                .then(|| resolution.relation_names.clone())
-                .flatten()
-        }) else {
+        let Some(table) = table
+            .map(|table| &resolutions[table])
+            .filter(|table| table.is_descriptor_name_scope)
+        else {
             return Err(Error::invalid_clause_argument(
                 Some(tvf.args[at].span),
                 format!("DESCRIPTOR specifies resolving names from non-table argument {offset}"),
             ));
         };
         let argument_scope = Scope {
-            columns: Rc::new(NameList::new(names)),
+            columns: Rc::new(NameList::new(table.relation_columns.clone())),
             ..Scope::empty()
         }
         .correlated_by(Some(Rc::new(

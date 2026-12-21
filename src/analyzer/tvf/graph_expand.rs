@@ -599,7 +599,7 @@ fn needs_valid_edge(every_edge_was_ambiguous: bool) -> String {
 fn graph_expand_invalid_graph(tvf: &ast::Tvf, reason: &str) -> Error {
     Error::catalog_failure(
         Some(tvf.span),
-        invalid_tvf_sentence_because("GRAPH_EXPAND", reason),
+        invalid_tvf_message_because("GRAPH_EXPAND", reason),
     )
 }
 

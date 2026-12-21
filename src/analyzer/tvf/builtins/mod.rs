@@ -27,7 +27,7 @@ impl<'a> BuiltinCall<'a> {
     fn error(&self, reason: &str) -> Error {
         Error::invalid_clause_argument(
             Some(self.tvf.span),
-            super::invalid_tvf_sentence_because(self.builtin.name(), reason),
+            super::invalid_tvf_message_because(self.builtin.name(), reason),
         )
     }
 

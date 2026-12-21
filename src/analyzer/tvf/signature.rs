@@ -42,9 +42,8 @@ pub(super) fn wrong_argument_kind(
     Error::invalid_clause_argument(Some(expr.span()), message)
 }
 
-fn relation_argument_types(names: Option<&[NamedColumn]>) -> String {
-    let columns: Vec<String> = names
-        .unwrap_or_default()
+fn relation_argument_types(columns: &[NamedColumn]) -> String {
+    let columns: Vec<String> = columns
         .iter()
         .map(|named| {
             if is_internal_alias(&named.name) {
@@ -166,9 +165,7 @@ fn input_user_facing_name(resolution: &TvfArgumentResolution) -> String {
     match &resolution.argument {
         r::TvfArgument::Omitted => "NULL".to_owned(),
         r::TvfArgument::Expr(expr) => argument_user_facing_name(expr),
-        r::TvfArgument::Relation(_) => {
-            relation_argument_types(resolution.relation_names.as_deref())
-        }
+        r::TvfArgument::Relation(_) => relation_argument_types(&resolution.relation_columns),
         r::TvfArgument::Model(_) => "MODEL".to_owned(),
         r::TvfArgument::Connection(_) => "CONNECTION".to_owned(),
         r::TvfArgument::Descriptor(_) => "INT64".to_owned(),

@@ -74,7 +74,8 @@ impl ArgumentSlot {
 #[derive(Clone)]
 struct TvfArgumentResolution {
     argument: r::TvfArgument,
-    relation_names: Option<Vec<NamedColumn>>,
+    /// The columns of a relation argument, none for another kind.
+    relation_columns: Vec<NamedColumn>,
     is_descriptor_name_scope: bool,
     span: Option<Span>,
 }
@@ -242,7 +243,7 @@ impl Analyzer<'_> {
         }
         let result_schema = function
             .resolve(&bound.signature, &bound.concrete)
-            .ok_or_else(|| Error::catalog_failure(Some(tvf.span), invalid_tvf_sentence(&name)))?;
+            .ok_or_else(|| Error::catalog_failure(Some(tvf.span), invalid_tvf_message(&name)))?;
         self.facts.reads_stored_body = true;
         Ok(ResolvedTvfCall {
             identity: r::TableValuedFunctionIdentity::Catalog(function),
@@ -291,7 +292,8 @@ impl Analyzer<'_> {
         {
             let collation = match &resolution.argument {
                 r::TvfArgument::Expr(expr) => Some((expr.value_collation(), String::new())),
-                r::TvfArgument::Relation(_) => provided_relation_columns(&resolution)
+                r::TvfArgument::Relation(_) => resolution
+                    .relation_columns
                     .iter()
                     .find(|named| named.column.collation.is_specified())
                     .map(|named| {
@@ -330,7 +332,7 @@ impl Analyzer<'_> {
                 };
                 self.fit_relation_argument_to_schema(&mut resolution, columns, &matches);
             }
-            let relation_names = resolution.relation_names;
+            let relation_columns = resolution.relation_columns;
             let (concrete, argument) = match resolution.argument {
                 r::TvfArgument::Expr(expr) => {
                     let ty = expected
@@ -354,8 +356,7 @@ impl Analyzer<'_> {
                     )
                 }
                 relation @ r::TvfArgument::Relation(_) => {
-                    let columns = relation_names
-                        .expect("a relation argument carries the name list it was resolved to")
+                    let columns = relation_columns
                         .iter()
                         .map(|named| Column::new(named.name.as_ref(), named.column.ty.clone()))
                         .collect();
@@ -509,7 +510,7 @@ impl Analyzer<'_> {
         required: &[Column],
         matches: &[RelationColumnMatch],
     ) {
-        let provided = provided_relation_columns(resolution);
+        let provided = &resolution.relation_columns[..];
         if !relation_argument_needs_projection(provided, required, matches) {
             return;
         }
@@ -548,16 +549,16 @@ impl Analyzer<'_> {
         let input = std::mem::replace(&mut *relation.scan, r::Scan::SingleRow);
         *relation.scan = super::project_scan(input, exprs, column_list.clone());
         relation.argument_column_list = column_list;
-        resolution.relation_names = Some(names);
+        resolution.relation_columns = names;
     }
 }
 
-fn invalid_tvf_sentence(name: &str) -> String {
+fn invalid_tvf_message(name: &str) -> String {
     format!("Invalid table-valued function {name}")
 }
 
-fn invalid_tvf_sentence_because(name: &str, reason: &str) -> String {
-    format!("{}\n{reason}", invalid_tvf_sentence(name))
+fn invalid_tvf_message_because(name: &str, reason: &str) -> String {
+    format!("{}\n{reason}", invalid_tvf_message(name))
 }
 
 fn pipe_call_without_table_argument(
@@ -640,7 +641,7 @@ fn pipe_input_slot(
 fn plain(argument: r::TvfArgument) -> TvfArgumentResolution {
     TvfArgumentResolution {
         argument,
-        relation_names: None,
+        relation_columns: Vec::new(),
         is_descriptor_name_scope: false,
         span: None,
     }
@@ -656,7 +657,7 @@ fn relation_argument(
             argument_column_list: names.iter().map(|named| named.column.clone()).collect(),
             scan: r::ScanSpine::new(scan),
         })),
-        relation_names: Some(names),
+        relation_columns: names,
         is_descriptor_name_scope,
         span: None,
     }
@@ -667,20 +668,13 @@ struct RelationColumnMatch {
     cast_to: Option<Type>,
 }
 
-fn provided_relation_columns(resolution: &TvfArgumentResolution) -> &[NamedColumn] {
-    resolution
-        .relation_names
-        .as_deref()
-        .expect("a relation argument carries the name list it was resolved to")
-}
-
 fn match_relation_schema(
     resolution: &TvfArgumentResolution,
     required: &[Column],
     extra_input_columns_allowed: bool,
     index: usize,
 ) -> std::result::Result<Vec<RelationColumnMatch>, SignatureMismatch> {
-    let provided = provided_relation_columns(resolution);
+    let provided = &resolution.relation_columns[..];
     let argument = index + 1;
     let mismatch = |message| Err(SignatureMismatch::BadArgument { index, message });
     if required.iter().any(|wanted| {
