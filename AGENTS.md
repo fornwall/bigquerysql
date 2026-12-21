@@ -80,9 +80,10 @@ scripts/fuzz.sh [seconds]
 - Pin analysis behavior here: parse and resolved trees, acceptance, and rejection
   wording. Behavior visible only on execution belongs in smallquery's spectests.
   Name tests after behavior and distinguish measurements from assumptions.
-- Keep trees and rejection wording in `tests/goldens.rs`'s single `CASES` snapshot.
-  Hand-write live BigQuery strings; never update them with `cargo insta accept`.
-  Use focused assertions when custom catalogs or options are needed.
+- Record a statement and its error in the topic's `tests/<suite>/<topic>.txt`, in the
+  format `tests/support/cases.rs` describes, and whole trees in `tests/goldens.rs`'s
+  `CASES` snapshot. Hand-write live BigQuery strings; never update them with
+  `cargo insta accept`. Use Rust tests for custom catalogs, options and tree structure.
 - Record behavior in tests or `compliance/data`, not prose; keep this crate's
   `debug_string` separate from upstream renderer tests.
 - Perturb each new behavior pin to prove it fails. Keep parse modes as distinct

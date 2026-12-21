@@ -1,6 +1,4 @@
-use super::{
-    ACCEPTED, analyzed, assert_bigquery_restrictions, assert_outcomes, assert_well_formed, catalog,
-};
+use super::{ACCEPTED, analyzed, assert_well_formed, catalog};
 use bigquerysql::resolved as r;
 use bigquerysql::service::script::{
     declared_variable, reject_repeated_assignment_targets, statement_kind_rejected_by_dynamic_sql,
@@ -418,11 +416,6 @@ fn a_statement_kind_the_analyzer_lacks_is_refused_by_the_script_pass() {
             ACCEPTED,
         ),
     ]);
-    assert_outcomes(&[(
-        "CREATE PROCEDURE sq_scratch.p_setp() BEGIN SET @p = 1; END",
-        "Query parameter is not allowed in the body of procedure 'sq_scratch.p_setp': @p at \
-         [1:48]",
-    )]);
 }
 
 #[test]
@@ -783,39 +776,6 @@ fn the_message_is_the_displayed_error_without_its_position() {
         assert_eq!(refusal.message(), sentence, "for `{sql}`");
         assert_eq!(refusal.to_string(), positioned, "for `{sql}`");
     }
-}
-
-#[test]
-fn an_assert_expression_must_be_bool() {
-    // `(SELECT NULL)` is INT64: the subquery resolves before ASSERT asks for a BOOL.
-    assert_outcomes(&[
-        (
-            "ASSERT 5",
-            "ASSERT expression should return type BOOL, but returns INT64 at [1:8]",
-        ),
-        (
-            "ASSERT (SELECT NULL)",
-            "ASSERT expression should return type BOOL, but returns INT64 at [1:8]",
-        ),
-        (
-            "ASSERT CAST(NULL AS INT64)",
-            "ASSERT expression should return type BOOL, but returns INT64 at [1:8]",
-        ),
-        (
-            "ASSERT (WITH q AS (SELECT 1 AS n) SELECT COUNT(*) FROM q) = 1",
-            ACCEPTED,
-        ),
-    ]);
-}
-
-#[test]
-fn a_with_recursive_inside_an_assert_is_a_bigquery_restriction() {
-    assert_bigquery_restrictions(&[(
-        "ASSERT (WITH RECURSIVE q AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM q WHERE n < 3) \
-         SELECT COUNT(*) FROM q) = 3",
-        "WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, \
-         CREATE VIEW, INSERT, EXPORT DATA statements.",
-    )]);
 }
 
 #[test]

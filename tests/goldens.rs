@@ -26,8 +26,8 @@ enum Render {
     RejectionMessage,
 }
 
-/// Each label reads `suite::topic::behavior`, and `tests/suite/topic.rs` holds the focused tests
-/// on its topic; a nested topic such as `builtin_signatures::geography` names a nested file.
+/// Each label reads `suite::topic::behavior`, and `tests/suite/topic.rs` or `topic.txt` holds the
+/// focused tests on its topic; a nested topic such as `builtin_signatures::geography` names a nested file.
 #[rustfmt::skip]
 const CASES: &[(&str, Render, &str)] = &[
     ("analyze::analytic::percentile_cont_preserves_the_last_decimal_digit_in_its_bound", Render::PositionedRejection, "SELECT PERCENTILE_CONT(BIGNUMERIC \"1\", BIGNUMERIC \"1.00000000000000000000000000000000000001\") OVER () FROM UNNEST([1])"),
@@ -4062,14 +4062,15 @@ fn every_label_names_the_file_of_its_topic() {
         let (topic, _) = label
             .rsplit_once("::")
             .expect("a label ends in its behavior");
-        let file = format!(
-            "{}/tests/{}.rs",
-            env!("CARGO_MANIFEST_DIR"),
-            topic.replace("::", "/")
-        );
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join(topic.replace("::", "/"));
         assert!(
-            std::path::Path::new(&file).is_file(),
-            "`{label}` names no topic file: {file}"
+            ["rs", "txt"]
+                .iter()
+                .any(|extension| file.with_extension(extension).is_file()),
+            "`{label}` names no topic file: {}",
+            file.display()
         );
     }
 }

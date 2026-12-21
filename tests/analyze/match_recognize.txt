@@ -1,0 +1,224 @@
+# Match recognize resolves pattern definitions and measures
+SELECT m FROM t MATCH_RECOGNIZE(⏎        ORDER BY x⏎        MEASURES max(A.x) AS m⏎        AFTER MATCH SKIP TO NEXT ROW⏎        PATTERN (^ A+? $)⏎        DEFINE A AS x > 0)
+  tree: MatchRecognizeScan
+  tree: pattern: (^ A{
+  tree: define A:
+  tree: after_match_skip: NEXT ROW
+  tree: measure: $agg1#
+FROM t⏎         |> MATCH_RECOGNIZE(⏎              ORDER BY x MEASURES max(A.x) AS m PATTERN (A) DEFINE A AS true)
+  tree: MatchRecognizeScan
+  tree: m := $match_recognize.m#
+
+# A match recognize partition groups its written field path
+SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.f + 1 AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES MAX(y.f) AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m, x FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f, x ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m FROM (SELECT 1 AS x, STRUCT(STRUCT(2 AS g) AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f.g ORDER BY x MEASURES y.f.g AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m FROM (SELECT 1 AS x, 2 AS z) MATCH_RECOGNIZE(PARTITION BY z ORDER BY x MEASURES z AS m PATTERN (a) DEFINE a AS TRUE)
+# a shorter path, a sibling field and a non-path partition stay ungrouped
+SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references column y which is neither grouped nor aggregated at [1:105]
+SELECT m FROM (SELECT 1 AS x, STRUCT(2 AS f, 3 AS g) AS y) MATCH_RECOGNIZE(PARTITION BY y.f ORDER BY x MEASURES y.g AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references y.g which is neither grouped nor aggregated at [1:113]
+SELECT m FROM (SELECT 1 AS x, STRUCT(STRUCT(2 AS g) AS f) AS y) MATCH_RECOGNIZE(PARTITION BY y.f.g ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references y.f which is neither grouped nor aggregated at [1:120]
+SELECT m FROM (SELECT 1 AS x, 2 AS z) MATCH_RECOGNIZE(PARTITION BY z + 1 ORDER BY x MEASURES z + 1 AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references column z which is neither grouped nor aggregated at [1:94]
+
+# Match recognize refuses array scans and bad options
+SELECT m FROM UNNEST([1]) x MATCH_RECOGNIZE(⏎             ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true)
+  MATCH_RECOGNIZE is not allowed with array scans at [1:29]
+SELECT * FROM t MATCH_RECOGNIZE(⏎          ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true⏎          OPTIONS(use_longest_match = true, use_longest_match = false))
+  MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [3:45]
+SELECT * FROM t MATCH_RECOGNIZE(⏎          ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true⏎          OPTIONS(use_longest_match = true IS NOT NULL))
+  MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter at [3:19]
+# BigQuery answered these over a table and column with longer names, 16 columns later
+SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match += true))
+  Operators '+=' and '-=' are not allowed for option use_longest_match at [1:102]
+SELECT * FROM t MATCH_RECOGNIZE(ORDER BY x MEASURES max(x) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = CAST(COUNT(*) AS BOOL)))
+  Aggregate function COUNT(*) not allowed in option at [1:127]
+
+# A match recognize function is an ordinary scalar call
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES MATCH_NUMBER(DISTINCT) AS m PATTERN (a) DEFINE a AS TRUE)
+  Non-aggregate function MATCH_NUMBER cannot be called with DISTINCT at [1:68]
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS PREV(DISTINCT x) IS NULL)
+  Non-aggregate function PREV cannot be called with DISTINCT at [1:106]
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS PREV(x ORDER BY x) IS NULL)
+  ORDER BY in arguments is not supported on scalar functions at [1:113]
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES SAFE.MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)
+  Function MATCH_NUMBER does not support SAFE error mode at [1:68]
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES (1).MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)
+  unsupported: `IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on MATCH_NUMBER, which GoogleSQL resolves as the ordinary scalar function it is
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS (x).PREV() IS NULL)
+  unsupported: `IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on PREV, which GoogleSQL resolves as the ordinary scalar function it is
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS NEXT(x IGNORE NULLS) IS NULL)
+  unsupported: `IGNORE NULLS` / `RESPECT NULLS`, `WITH REPORT`, a hint or a chained base on NEXT, which GoogleSQL resolves as the ordinary scalar function it is
+
+# A match recognize function is refused outside its clause
+# PREV and NEXT need DEFINE, the others MEASURES; only `SAFE.` outranks that gate
+SELECT PREV(1)
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:8]
+SELECT NEXT(1)
+  function NEXT must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:8]
+SELECT PREV(1, 2)
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:8]
+SELECT PREV(DISTINCT 1)
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:8]
+SELECT (1).PREV()
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:12]
+SELECT SAFE.PREV(1)
+  Function PREV does not support SAFE error mode at [1:8]
+SELECT 1 FROM (SELECT 1 AS x) WHERE PREV(x) > 0
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:37]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES PREV(x) AS m PATTERN (a) DEFINE a AS TRUE)
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:67]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY PREV(x) MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE)
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:56]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS (SELECT PREV(1)) > 0)
+  function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery at [1:106]
+SELECT MATCH_NUMBER()
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
+SELECT MATCH_ROW_NUMBER()
+  function MATCH_ROW_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
+SELECT CLASSIFIER()
+  function CLASSIFIER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
+SELECT MATCH_NUMBER(1)
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
+SELECT MATCH_NUMBER(DISTINCT 1)
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:8]
+SELECT (1).MATCH_NUMBER()
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:12]
+SELECT SAFE.MATCH_NUMBER()
+  Function MATCH_NUMBER does not support SAFE error mode at [1:8]
+SELECT 1 FROM (SELECT 1 AS x) GROUP BY x HAVING MATCH_NUMBER() > 0
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:49]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY MATCH_NUMBER() MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE)
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:56]
+SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY MATCH_NUMBER() ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS TRUE)
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:68]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS MATCH_NUMBER() > 0)
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:98]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS CLASSIFIER() = 'a')
+  function CLASSIFIER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:98]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES 1 AS m PATTERN (a) DEFINE a AS (SELECT MATCH_NUMBER()) IS NOT NULL)
+  function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause at [1:106]
+
+# A state function in a measures subquery is refused
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES (SELECT MATCH_NUMBER()) AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_NUMBER must be called directly from the MEASURES clause, not from a subquery at [1:75]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES (SELECT MATCH_ROW_NUMBER()) AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_ROW_NUMBER must be called directly from the MEASURES clause, not from a subquery at [1:75]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES (SELECT CLASSIFIER()) AS m PATTERN (a) DEFINE a AS TRUE)
+  CLASSIFIER must be called directly from the MEASURES clause, not from a subquery at [1:75]
+SELECT m FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES MAX((SELECT MATCH_NUMBER())) AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_NUMBER must be called directly from the MEASURES clause, not from a subquery at [1:79]
+
+# Measures read only partitioning or aggregated columns
+# MEASURES resolves against the scope its partitioning columns group, so a subquery inside
+# it names its own clause and a bare range variable is a `table alias`
+SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references column y which is neither grouped nor aggregated at [1:75]
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x MEASURES x AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references column x which is neither grouped nor aggregated at [1:67]
+SELECT * FROM (SELECT 1 AS x, STRUCT(2 AS f) AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES y.f AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references y.f which is neither grouped nor aggregated at [1:88]
+SELECT * FROM (SELECT 1 AS x, 2 AS y) tt MATCH_RECOGNIZE(ORDER BY x MEASURES tt.y AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references tt.y which is neither grouped nor aggregated at [1:78]
+SELECT * FROM (SELECT 1 AS x, 2 AS y) tt MATCH_RECOGNIZE(ORDER BY x MEASURES tt AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references table alias tt which is neither grouped nor aggregated at [1:78]
+SELECT * FROM (SELECT 1 AS x, 2 AS y) tt MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES tt AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references table alias tt which is neither grouped nor aggregated at [1:93]
+SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES COUNT(*) AS c, y AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references column y which is neither grouped nor aggregated at [1:90]
+SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y+1 ORDER BY x MEASURES y+1 AS m PATTERN (a) DEFINE a AS TRUE)
+  MATCH_RECOGNIZE MEASURES clause expression references column y which is neither grouped nor aggregated at [1:92]
+SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)
+  SELECT without FROM clause expression references column y which is neither grouped nor aggregated at [1:83]
+SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES y AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES y+1 AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES (SELECT y) AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT m FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(PARTITION BY y ORDER BY x MEASURES y + MATCH_NUMBER() AS m PATTERN (a) DEFINE a AS TRUE)
+SELECT * FROM (SELECT 1 AS x, 2 AS y) MATCH_RECOGNIZE(ORDER BY x MEASURES MAX(y) AS m PATTERN (a) DEFINE a AS TRUE)
+
+# Multi level aggregation over a pattern variable is unsupported
+# BigQuery answers these refusals ahead of its internal failure
+SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS s) MATCH_RECOGNIZE(ORDER BY s MEASURES ANY_VALUE(ARRAY_AGG(A.x ORDER BY A.x) GROUP BY A.y) AS m PATTERN (A B) DEFINE A AS x < 10, B AS y >= 10)
+  Multi-level aggregation not supported in ARRAY_AGG without IGNORE NULLS behavior
+SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS s) MATCH_RECOGNIZE(ORDER BY s MEASURES MAX(A.y GROUP BY A.y) AS m PATTERN (A B) DEFINE A AS x < 10, B AS y >= 10)
+  Function max has empty aggregate function list. This is not supported in multi-level aggregation.
+SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS s) MATCH_RECOGNIZE(ORDER BY s MEASURES MAX(SUM(A.x WHERE A.x > 0) GROUP BY A.y) AS m PATTERN (A B) DEFINE A AS x < 10, B AS y >= 10)
+  inner aggregate function sum does not support WHERE clause.
+SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS s) MATCH_RECOGNIZE(ORDER BY s MEASURES MAX(MIN(A.x) GROUP BY A.y, (SELECT 1)) AS m PATTERN (A B) DEFINE A AS x < 10, B AS y >= 10)
+  Subquery in unsupported location: GroupRowsScan.
+SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS s) MATCH_RECOGNIZE(ORDER BY s MEASURES MAX(y + SUM(y + MIN(x) GROUP BY x) GROUP BY y) AS m PATTERN (A B) DEFINE A AS x < 10, B AS y >= 10)
+  In multi-level aggregation, we only support at most two levels of aggregation and the input to the inner aggregate function call should only contain scalar expressions. Aggregate function max violates this requirement.
+
+# A match recognize option value is checked before its own rules
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match += 1))
+  Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:140]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = foo))
+  Option use_longest_match value has type STRING which cannot be coerced to expected type BOOL at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(nosuchopt = 1 + 'a'))
+  Unknown option: nosuchopt at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(nosuchopt += 1))
+  Unknown option: nosuchopt at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(description += ['a']))
+  Unknown option: description at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match += true))
+  Operators '+=' and '-=' are not allowed for option use_longest_match at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, use_longest_match = false))
+  MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [1:145]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, use_longest_match = 1))
+  Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:165]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = 1, use_longest_match = true))
+  Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, nosuchopt = 1))
+  Unknown option: nosuchopt at [1:145]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(nosuchopt = 1, use_longest_match = true))
+  Unknown option: nosuchopt at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, use_longest_match += true))
+  Operators '+=' and '-=' are not allowed for option use_longest_match at [1:145]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = NULL))
+  MATCH_RECOGNIZE option `use_longest_match` cannot be NULL at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = NULL, use_longest_match = false))
+  MATCH_RECOGNIZE option `use_longest_match` cannot be NULL at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = false, use_longest_match = NULL))
+  MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [1:146]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true IS NOT NULL))
+  MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = (SELECT true)))
+  MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = COUNT(*)))
+  Aggregate function COUNT(*) not allowed in option at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = nosuchcolumn.field))
+  Unrecognized name: nosuchcolumn at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = CAST(1 AS BOOL), use_longest_match = true))
+  MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [1:156]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match += nosuchcolumn.field))
+  Unrecognized name: nosuchcolumn at [1:140]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = true, use_longest_match = (SELECT true)))
+  MATCH_RECOGNIZE option `use_longest_match` cannot be specified multiple times at [1:145]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = (SELECT true), use_longest_match = true))
+  MATCH_RECOGNIZE option `use_longest_match` requires a boolean literal or parameter at [1:119]
+
+# Use longest match is the only match recognize option
+# BigQuery declares one MATCH_RECOGNIZE option, typed BOOL, ahead of upstream's checks: an
+# unknown name answers `Unknown option:` and a non-BOOL value the coercion sentence, so
+# upstream's `Unrecognized MATCH_RECOGNIZE option` and `requires a boolean value` never answer.
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(nosuchopt = 1))
+  Unknown option: nosuchopt at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(description = 'a'))
+  Unknown option: description at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(`use longest match` = 1))
+  Unknown option: `use longest match` at [1:119]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(USE_LONGEST_MATCH = 1))
+  Option USE_LONGEST_MATCH value has type INT64 which cannot be coerced to expected type BOOL at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = 1))
+  Option use_longest_match value has type INT64 which cannot be coerced to expected type BOOL at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = 'a'))
+  Option use_longest_match value has type STRING which cannot be coerced to expected type BOOL at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = ['a']))
+  Option use_longest_match value has type ARRAY<STRING> which cannot be coerced to expected type BOOL at [1:139]
+SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = STRUCT(1 AS a)))
+  Option use_longest_match value has type STRUCT<a INT64> which cannot be coerced to expected type BOOL at [1:139]

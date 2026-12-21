@@ -1,0 +1,17 @@
+# A statement kind the analyzer lacks is refused by the script pass
+CREATE PROCEDURE sq_scratch.p_setp() BEGIN SET @p = 1; END
+  Query parameter is not allowed in the body of procedure 'sq_scratch.p_setp': @p at [1:48]
+
+# An assert expression must be bool
+# `(SELECT NULL)` is INT64: the subquery resolves before ASSERT asks for a BOOL.
+ASSERT 5
+  ASSERT expression should return type BOOL, but returns INT64 at [1:8]
+ASSERT (SELECT NULL)
+  ASSERT expression should return type BOOL, but returns INT64 at [1:8]
+ASSERT CAST(NULL AS INT64)
+  ASSERT expression should return type BOOL, but returns INT64 at [1:8]
+ASSERT (WITH q AS (SELECT 1 AS n) SELECT COUNT(*) FROM q) = 1
+
+# A with recursive inside an assert is a bigquery restriction
+ASSERT (WITH RECURSIVE q AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM q WHERE n < 3) SELECT COUNT(*) FROM q) = 3
+  WITH RECURSIVE is only allowed at the top level of the SELECT, CREATE TABLE AS SELECT, CREATE VIEW, INSERT, EXPORT DATA statements.

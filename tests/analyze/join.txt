@@ -1,0 +1,80 @@
+# The join type decides which conditions are legal
+SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2
+  INNER JOIN must have an immediately following ON or USING clause at [1:28]
+SELECT 1 FROM KeyValue kv1 FULL JOIN KeyValue kv2
+  FULL JOIN must have an immediately following ON or USING clause at [1:28]
+SELECT 1 FROM KeyValue kv1 CROSS JOIN KeyValue kv2 ON TRUE
+  ON clause cannot be used with CROSS JOIN at [1:52]
+SELECT 1 FROM KeyValue kv1 CROSS JOIN KeyValue kv2 USING (Key)
+  USING clause cannot be used with CROSS JOIN at [1:52]
+SELECT 1 FROM KeyValue kv1 NATURAL CROSS JOIN KeyValue kv2
+  NATURAL cannot be used with CROSS JOIN at [1:28]
+SELECT 1 FROM KeyValue kv1 NATURAL JOIN KeyValue kv2 USING (Key)
+  Natural join not supported at [1:28]
+SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 ON 5
+  JOIN ON clause should return type BOOL, but returns INT64 at [1:49]
+
+# Join using reports each side and type failure at the identifier
+SELECT 1 FROM KeyValue JOIN t USING (Key)
+  Column Key in USING clause not found on right side of join at [1:38]
+SELECT 1 FROM t JOIN KeyValue USING (Key)
+  Column Key in USING clause not found on left side of join at [1:38]
+SELECT 1 FROM dup a JOIN dup b USING (c)
+  Column c in USING clause is ambiguous on left side of join at [1:39]
+SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 USING (kv1)
+  Name kv1 in USING clause is a table alias, not a column name, on left side of join at [1:53]
+SELECT 1 FROM (SELECT Key AS k FROM KeyValue) a JOIN (SELECT Value AS k FROM KeyValue) b USING (k)
+  Column 'k' in USING has incompatible types that cannot be directly compared using equality on either side of the join: INT64 and STRING at [1:97]
+SELECT 1 FROM KeyValue x JOIN KeyValue x USING (nope)
+  Column nope in USING clause not found on left side of join at [1:49]
+SELECT 1 FROM KeyValue x JOIN KeyValue x USING (Key)
+  Duplicate table alias x in the same FROM clause at [1:42]
+SELECT 1 FROM UNNEST([STRUCT(1 AS b)]) x JOIN UNNEST([STRUCT(2 AS b)]) x USING (b)
+  Duplicate table alias x in the same FROM clause at [1:74]
+
+# Join using quotes the key only in the type sentences
+# Upstream quotes the key with ToIdentifierLiteral only in the two `Column '...' in USING has
+# ... types` sentences; the others print it raw.
+SELECT 1 FROM (SELECT 1 AS x) a JOIN (SELECT 2 AS y) b USING (`a b`)
+  Column a b in USING clause not found on left side of join at [1:63]
+SELECT 1 FROM (SELECT 1 AS `a b`) k JOIN (SELECT * FROM (SELECT 1 AS `a b`) p, (SELECT 2 AS `a b`) q) r USING (`a b`)
+  Column a b in USING clause is ambiguous on right side of join at [1:112]
+SELECT 1 FROM (SELECT 1 AS x) `a b` JOIN (SELECT 2 AS `a b`) t USING (`a b`)
+  Name a b in USING clause is a table alias, not a column name, on left side of join at [1:71]
+SELECT 1 FROM (SELECT [1] AS `a b`) x JOIN (SELECT [2] AS `a b`) y USING (`a b`)
+  Column '`a b`' in USING has types that do not support equality comparison: ARRAY<INT64> at [1:75]
+SELECT 1 FROM (SELECT 1 AS `a b`) x JOIN (SELECT "z" AS `a b`) y USING (`a b`)
+  Column '`a b`' in USING has incompatible types that cannot be directly compared using equality on either side of the join: INT64 and STRING at [1:73]
+
+# Join using words an equality failure alike on both join shapes
+# An array-scan USING words an equality failure as a plain one does. The sentence follows type
+# equivalence: structs differing only in field names do not support equality and print the left
+# spelling; structs differing in field types are incompatible and print both.
+SELECT 1 FROM (SELECT [true] AS k) a JOIN (SELECT [false] AS k) b USING (k)
+  Column 'k' in USING has types that do not support equality comparison: ARRAY<BOOL> at [1:74]
+SELECT 1 FROM (SELECT [true] AS k) a JOIN UNNEST([STRUCT([false] AS k)]) u USING (k)
+  Column 'k' in USING has types that do not support equality comparison: ARRAY<BOOL> at [1:83]
+SELECT 1 FROM (SELECT 'x' AS k) a JOIN UNNEST([STRUCT(2 AS k)]) u USING (k)
+  Column 'k' in USING has incompatible types that cannot be directly compared using equality on either side of the join: STRING and INT64 at [1:74]
+SELECT 1 FROM (SELECT STRUCT([1] AS a) AS k) x JOIN (SELECT STRUCT([2] AS b) AS k) y USING (k)
+  Column 'k' in USING has types that do not support equality comparison: STRUCT<a ARRAY<INT64>> at [1:93]
+SELECT 1 FROM (SELECT STRUCT([1] AS a) AS k) x JOIN UNNEST([STRUCT(STRUCT([2] AS b) AS k)]) y USING (k)
+  Column 'k' in USING has types that do not support equality comparison: STRUCT<a ARRAY<INT64>> at [1:102]
+SELECT 1 FROM (SELECT STRUCT('x' AS a) AS k) x JOIN (SELECT STRUCT(2 AS b) AS k) y USING (k)
+  Column 'k' in USING has incompatible types that cannot be directly compared using equality on either side of the join: STRUCT<a STRING> and STRUCT<b INT64> at [1:91]
+SELECT 1 FROM (SELECT [true] AS `a b`) a JOIN (SELECT [false] AS `a b`) b USING (`a b`)
+  Column '`a b`' in USING has types that do not support equality comparison: ARRAY<BOOL> at [1:82]
+SELECT 1 FROM (SELECT 'x' AS `a b`) a JOIN (SELECT 2 AS `a b`) b USING (`a b`)
+  Column '`a b`' in USING has incompatible types that cannot be directly compared using equality on either side of the join: STRING and INT64 at [1:73]
+SELECT 1 FROM (SELECT [true] AS `a b`) a JOIN UNNEST([STRUCT([false] AS `a b`)]) u USING (`a b`)
+  Column '`a b`' in USING has types that do not support equality comparison: ARRAY<BOOL> at [1:91]
+
+# Stacked on clauses leave a later join its own condition check
+SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 JOIN KeyValue kv3 ON TRUE ON TRUE CROSS JOIN KeyValue kv4 ON TRUE
+  ON clause cannot be used with CROSS JOIN at [1:104]
+SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 JOIN KeyValue kv3 ON TRUE ON TRUE CROSS JOIN KeyValue kv4 USING (Key)
+  USING clause cannot be used with CROSS JOIN at [1:104]
+SELECT 1 FROM KeyValue kv1 NATURAL JOIN KeyValue kv2 ON TRUE
+  Natural join not supported at [1:28]
+SELECT 1 FROM KeyValue kv1 JOIN KeyValue kv2 JOIN KeyValue kv3 ON TRUE ON TRUE NATURAL JOIN KeyValue kv4 ON TRUE
+  Natural join not supported at [1:80]

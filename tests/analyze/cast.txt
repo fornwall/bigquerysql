@@ -1,0 +1,355 @@
+# Cast resolves to a typed cast and rejects illegal targets
+SELECT CAST(1 AS FLOAT64) AS f
+  tree: QueryStmt
+    output_columns:
+      f := $query.f#1 [FLOAT64]
+    ProjectScan [$query.f#1]
+      f#1 := Literal(Float64(1.0), has_explicit_type) [FLOAT64]
+      SingleRowScan
+SELECT CAST(1 AS INT64) AS n
+  tree: n#1 := Literal(Int64(1), has_explicit_type) [INT64]
+SELECT CAST("abc" AS INT64) AS n
+  tree: n#1 := Cast(Literal(String("abc")) [STRING]) [INT64]
+SELECT CAST("\t0x10" AS INT64) AS n
+  tree: n#1 := Cast(Literal(String("\t0x10")) [STRING]) [INT64]
+SELECT CAST("- 0x10" AS INT64) AS n
+  tree: n#1 := Cast(Literal(String("- 0x10")) [STRING]) [INT64]
+SELECT CAST("0x10 " AS INT64) AS n
+  tree: n#1 := Literal(Int64(16), has_explicit_type) [INT64]
+SELECT CAST("12 " AS INT64) AS n
+  tree: n#1 := Literal(Int64(12), has_explicit_type) [INT64]
+SELECT SAFE_CAST("abc" AS INT64) AS n
+  tree: n#1 := Literal(Null, has_explicit_type) [INT64]
+SELECT SAFE_CAST("1" AS INT64) AS n
+  tree: n#1 := Literal(Int64(1), has_explicit_type) [INT64]
+SELECT SAFE_CAST(label AS INT64) AS n FROM t
+  tree: SafeCast(ColumnRef(t.label#2) [STRING]) [INT64]
+SELECT CAST(x AS STRING) AS n FROM t
+  tree: Cast(ColumnRef(t.x#1)
+SELECT CAST(x AS BOOL) AS b FROM t
+  tree: Cast(ColumnRef(t.x#1)
+SELECT CAST(label AS BYTES) AS y FROM t
+  tree: Cast(ColumnRef(t.label#2)
+SELECT CAST(x AS INT64) AS n FROM t
+  tree: QueryStmt
+    output_columns:
+      n := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT CAST(x AS DATE) FROM t
+  Invalid cast from INT64 to DATE at [1:13]
+SELECT CAST(x AS int32) FROM t
+  Type not found: int32 at [1:18]
+SELECT CAST(x AS ARRAY<INT64>) FROM t
+  Invalid cast from INT64 to ARRAY<INT64> at [1:13]
+SELECT CAST(x AS STRUCT<a INT64>) FROM t
+  Invalid cast from INT64 to STRUCT<a INT64> at [1:13]
+SELECT CAST(label AS STRING COLLATE 'und:ci') FROM t
+  Type with collation name is not supported in cast at [1:29]
+SELECT CAST(nosuchname AS STRING COLLATE 'und:ci')
+  Type with collation name is not supported in cast at [1:34]
+SELECT CAST(1.0 AS BOOL)
+  Invalid cast from FLOAT64 to BOOL at [1:13]
+
+# Struct cast decomposes only a written constructor
+# Parentheses and a gratuitous CAST still reach the written constructor.
+SELECT CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c STRING, d STRING>) AS s FROM t
+  tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
+SELECT CAST((1, x) AS STRUCT<c STRING, d STRING>) AS s FROM t
+  tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
+SELECT CAST(((1, x)) AS STRUCT<c STRING, d STRING>) AS s FROM t
+  tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
+SELECT CAST(STRUCT<a INT64, b INT64>(1, x) AS STRUCT<c STRING, d STRING>) AS s FROM t
+  tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
+SELECT CAST(CAST((1, x) AS STRUCT<a INT64, b INT64>) AS STRUCT<c STRING, d STRING>) AS s FROM t
+  tree: MakeStruct(Literal(String("1"), has_explicit_type) [STRING], Cast(ColumnRef(t.x#1) [INT64]) [STRING]) [STRUCT<c STRING, d STRING>]
+
+# Type lookup resolves proto and enum types
+SELECT CAST(NULL AS INT8)
+  Type not found: INT8 at [1:21]
+SELECT CAST(NULL AS VARCHAR)
+  Type not found: VARCHAR at [1:21]
+SELECT CAST(NULL AS CHAR)
+  Type not found: CHAR at [1:21]
+SELECT CAST(NULL AS NOSUCHTYPE)
+  Type not found: NOSUCHTYPE at [1:21]
+CREATE TABLE u (a NOSUCHTYPE)
+  Type not found: NOSUCHTYPE at [1:19]
+SELECT STRUCT<a NOSUCHTYPE>(1)
+  Type not found: NOSUCHTYPE at [1:17]
+SELECT CAST(NULL AS TestEnum)
+  tree: Literal(Null, has_explicit_type) [`googlesql_test.TestEnum`]
+SELECT CAST(NULL AS `googlesql_test.KitchenSinkPB`)
+  tree: Literal(Null, has_explicit_type) [`googlesql_test.KitchenSinkPB`]
+
+# A struct to struct cast is decided field by field
+SELECT CAST(STRUCT(-0.0 AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT('a' AS a) AS STRUCT<b BYTES>)
+SELECT CAST(STRUCT(b'x' AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT('2020-01-01' AS a) AS STRUCT<b DATE>)
+SELECT CAST(STRUCT('2020-01-01' AS a) AS STRUCT<b TIMESTAMP>)
+SELECT CAST(STRUCT(DATE '2020-01-01' AS a) AS STRUCT<b TIMESTAMP>)
+SELECT CAST(STRUCT(TRUE AS a) AS STRUCT<b INT64>)
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BOOL>)
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b NUMERIC>)
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b FLOAT64>)
+SELECT CAST(STRUCT('x' AS a) AS STRUCT<b INT64>)
+SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<INT64>>)
+SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y STRING>>)
+SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y INT64>>)
+SELECT CAST(STRUCT(1 AS a, 'x' AS b) AS STRUCT<c STRING, d INT64>)
+SELECT CAST(STRUCT(1 AS a, 'x' AS b) AS STRUCT<c STRING, d DATE>)
+SELECT CAST(STRUCT(JSON '1' AS a) AS STRUCT<b JSON>)
+SELECT CAST(x AS STRUCT<b STRING>) FROM UNNEST([STRUCT(-0.0 AS a)]) AS x
+SELECT CAST(x AS STRUCT<STRING>) FROM UNNEST([STRUCT(-0.0 AS a)]) AS x
+SELECT CAST(x AS STRUCT<DATE>) FROM UNNEST([STRUCT('2020-01-01' AS a)]) AS x
+# An equal field pair is skipped; any other must be explicitly castable.
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b BYTES>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b DATE>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b DATE> at [1:13]
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b TIMESTAMP>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b TIMESTAMP> at [1:13]
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b GEOGRAPHY>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b INTERVAL>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b INTERVAL> at [1:13]
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b ARRAY<INT64>>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b ARRAY<INT64>> at [1:13]
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRUCT<c INT64>>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b STRUCT<c INT64>> at [1:13]
+SELECT CAST(STRUCT(1 AS a, 2 AS b) AS STRUCT<c STRING>)
+  Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c STRING> at [1:13]
+SELECT CAST(STRUCT([1] AS a) AS STRUCT<b ARRAY<STRING>>)
+  Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]
+SELECT CAST(STRUCT(STRUCT(1 AS x) AS a) AS STRUCT<b STRUCT<y DATE>>)
+  Invalid cast from STRUCT<a STRUCT<x INT64>> to STRUCT<b STRUCT<y DATE>> at [1:13]
+SELECT CAST(x AS STRUCT<b BYTES>) FROM UNNEST([STRUCT(1 AS a)]) AS x
+  Invalid cast from STRUCT<a INT64> to STRUCT<b BYTES> at [1:13]
+SELECT CAST(x AS STRUCT<b ARRAY<STRING>>) FROM UNNEST([STRUCT([1] AS a)]) AS x
+  Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<STRING>> at [1:13]
+
+# An untyped null struct field takes the target field type
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b GEOGRAPHY>)
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b ARRAY<INT64>>)
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b STRUCT<c INT64>>)
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b INTERVAL>)
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(NULL) AS STRUCT<b STRING>)
+SELECT CAST(STRUCT(STRUCT(NULL AS x) AS a) AS STRUCT<b STRUCT<y GEOGRAPHY>>)
+SELECT CAST(STRUCT(NULL AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) FROM UNNEST([1]) x
+SELECT CAST(STRUCT(NULL AS a) AS STRUCT<b GEOGRAPHY>)
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#1 [STRUCT<b GEOGRAPHY>]
+    ProjectScan [$query.$col1#1]
+      $col1#1 := Literal(Struct([Null]), has_explicit_type) [STRUCT<b GEOGRAPHY>]
+      SingleRowScan
+# Only an untyped NULL is shaped: not a typed NULL, a struct column, or `[]`.
+SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a) AS STRUCT<b GEOGRAPHY>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]
+SELECT CAST(STRUCT(NULL AS a, 1 AS b) AS STRUCT<c GEOGRAPHY, d BYTES>)
+  Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d BYTES> at [1:13]
+SELECT CAST(x AS STRUCT<b GEOGRAPHY>) FROM UNNEST([STRUCT(NULL AS a)]) AS x
+  Invalid cast from STRUCT<a INT64> to STRUCT<b GEOGRAPHY> at [1:13]
+SELECT CAST(STRUCT([] AS a) AS STRUCT<b ARRAY<GEOGRAPHY>>)
+  Invalid cast from STRUCT<a ARRAY<INT64>> to STRUCT<b ARRAY<GEOGRAPHY>> at [1:13]
+SELECT CAST(STRUCT(CAST(NULL AS INT64) AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) FROM UNNEST([1]) x
+  Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]
+SELECT CAST(STRUCT(1 AS a, x AS b) AS STRUCT<c GEOGRAPHY, d INT64>) FROM UNNEST([1]) x
+  Invalid cast from STRUCT<a INT64, b INT64> to STRUCT<c GEOGRAPHY, d INT64> at [1:13]
+
+# Casts to json are refused where bigquery accepts them
+# `cast_allowed` has no JSON arm, and the struct rule asks it per field.
+SELECT CAST(1 AS JSON)
+  Invalid cast from INT64 to JSON at [1:13]
+  BigQuery: accepted
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b JSON>)
+  Invalid cast from STRUCT<a INT64> to STRUCT<b JSON> at [1:13]
+  BigQuery: accepted
+
+# A constant struct cast folds one field at a time
+# The fold canonicalizes a signed zero, and a struct field folds the double a literal rounded
+# to rather than its written image.
+SELECT CAST(STRUCT(1 AS a) AS STRUCT<b STRING>) AS s
+  tree: s#1 := Literal(Struct([String("1")]), has_explicit_type) [STRUCT<b STRING>]
+SELECT CAST(STRUCT(-0.0 AS a) AS STRUCT<b STRING>) AS s
+  tree: s#1 := Literal(Struct([String("0")]), has_explicit_type) [STRUCT<b STRING>]
+SELECT CAST(STRUCT(STRUCT(-0.0 AS x) AS a) AS STRUCT<b STRUCT<y STRING>>) AS s
+  tree: s#1 := Literal(Struct([Struct([String("0")])]), has_explicit_type) [STRUCT<b STRUCT<y STRING>>]
+SELECT CAST(STRUCT(-0.0 AS a, [STRUCT(1 AS x)] AS c) AS STRUCT<b STRING, d ARRAY<STRUCT<y INT64>>>) AS s
+  tree: s#1 := Literal(Struct([String("0"), Array([Struct([Int64(1)])])]), has_explicit_type) [STRUCT<b STRING, d ARRAY<STRUCT<y INT64>>>]
+SELECT CAST(STRUCT(CAST('nan' AS FLOAT64) AS a) AS STRUCT<b STRING>) AS s
+  tree: s#1 := Literal(Struct([String("nan")]), has_explicit_type) [STRUCT<b STRING>]
+SELECT CAST(STRUCT(1.5 AS a) AS STRUCT<b INT64>) AS s
+  tree: s#1 := Literal(Struct([Int64(2)]), has_explicit_type) [STRUCT<b INT64>]
+SELECT CAST(STRUCT(1e20 AS a) AS STRUCT<b STRING>) AS s
+  tree: s#1 := Literal(Struct([String("1e+20")]), has_explicit_type) [STRUCT<b STRING>]
+SELECT CAST(STRUCT(9007199254740993.0 AS a) AS STRUCT<b NUMERIC>) AS s
+  tree: s#1 := Literal(Struct([Decimal("9007199254740992")]), has_explicit_type) [STRUCT<b NUMERIC>]
+SELECT CAST(STRUCT(TIMESTAMP '2020-01-01 00:00:00+00' AS a) AS STRUCT<b STRING>) AS s
+  tree: s#1 := Literal(Struct([String("2020-01-01 00:00:00+00")]), has_explicit_type) [STRUCT<b STRING>]
+SELECT CAST(STRUCT(NUMERIC '1.10' AS a) AS STRUCT<b STRING>) AS s
+  tree: s#1 := Literal(Struct([String("1.1")]), has_explicit_type) [STRUCT<b STRING>]
+
+# A failing struct field fold nulls only that field under safe cast
+# The failing field becomes NULL, not the whole STRUCT.
+SELECT SAFE_CAST(STRUCT('x' AS a) AS STRUCT<b INT64>) AS s
+  tree: s#1 := Literal(Struct([Null]), has_explicit_type) [STRUCT<b INT64>]
+SELECT SAFE_CAST(STRUCT(-0.0 AS a, 'x' AS c) AS STRUCT<b STRING, d INT64>) AS s
+  tree: s#1 := Literal(Struct([String("0"), Null]), has_explicit_type) [STRUCT<b STRING, d INT64>]
+# Without SAFE the failing field leaves the cast to fail at execution.
+SELECT CAST(STRUCT('x' AS a) AS STRUCT<b INT64>) AS s
+  tree: s#1 := Cast(Literal(Struct([String("x")])) [STRUCT<a STRING>]) [STRUCT<b INT64>]
+# A struct-valued column is never folded, so it keeps a signed zero.
+SELECT CAST(x AS STRUCT<b STRING>) AS s FROM UNNEST([STRUCT(-0.0 AS a)]) AS x
+  tree: s#2 := Cast(ColumnRef($array.x#1) [STRUCT<a FLOAT64>]) [STRUCT<b STRING>]
+
+# Composite cast targets resolve or reject
+# Measured 2026-12-09 by dry runs.
+SELECT CAST(NULL AS FUNCTION<INT64->INT64>)
+  FUNCTION type not supported at [1:21]
+SELECT CAST(NULL AS STRUCT<f FUNCTION<INT64->INT64>>)
+  FUNCTION type not supported at [1:30]
+SELECT CAST(nosuchname AS ARRAY<ARRAY<INT64>>)
+  Arrays of arrays are not supported at [1:27]
+SELECT CAST(nosuchname AS STRING(10))
+  Unrecognized name: nosuchname at [1:13]
+SELECT CAST(1 AS ARRAY<ARRAY<INT64>>)
+  Arrays of arrays are not supported at [1:18]
+SELECT CAST([1] AS ARRAY<FLOAT64>)
+  Casting between arrays with incompatible element types is not supported: Invalid cast from ARRAY<INT64> to ARRAY<FLOAT64> at [1:13]
+SELECT CAST(1 AS ARRAY<INT64>)
+  Invalid cast from INT64 to ARRAY<INT64> at [1:13]
+SELECT CAST(1 AS STRUCT<a INT64>)
+  Invalid cast from INT64 to STRUCT<a INT64> at [1:13]
+SELECT CAST([1] AS STRUCT<a INT64>)
+  Invalid cast from ARRAY<INT64> to STRUCT<a INT64> at [1:13]
+SELECT CAST(STRUCT(1) AS STRING)
+  Invalid cast from STRUCT<INT64> to STRING at [1:13]
+SELECT CAST(STRUCT(1) AS STRUCT<a INT64, b INT64>)
+  Invalid cast from STRUCT<INT64> to STRUCT<a INT64, b INT64> at [1:13]
+SELECT CAST([] AS STRING)
+  Invalid cast from ARRAY<INT64> to STRING at [1:13]
+SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x FLOAT64>>)
+  Casting between arrays with incompatible element types is not supported: Invalid cast from ARRAY<STRUCT<INT64>> to ARRAY<STRUCT<x FLOAT64>> at [1:13]
+SELECT CAST(['a'] AS ARRAY<STRING COLLATE 'und:ci'>)
+  Type with collation name is not supported in cast at [1:35]
+SELECT CAST(STRUCT(1) AS STRUCT<a INT64> COLLATE 'und:ci')
+  Type with collation name is not supported in cast at [1:42]
+# A valid element type parameter leaves the cast's own error to answer.
+SELECT CAST([1] AS ARRAY<STRING(10)>)
+  Casting between arrays with incompatible element types is not supported: Invalid cast from ARRAY<INT64> to ARRAY<STRING> at [1:13]
+SELECT CAST([1] AS ARRAY<INT64>) AS a
+  tree: a#1 := Literal(Array([Int64(1)]), has_explicit_type) [ARRAY<INT64>]
+SELECT CAST([STRUCT(1)] AS ARRAY<STRUCT<x INT64>>) AS a
+  tree: a#1 := Literal(Array([Struct([Int64(1)])]), has_explicit_type) [ARRAY<STRUCT<x INT64>>]
+SELECT CAST([] AS ARRAY<STRING>) AS a
+  tree: a#1 := Literal(Array([]), has_explicit_type) [ARRAY<STRING>]
+SELECT CAST(NULL AS ARRAY<INT64>) AS a
+  tree: a#1 := Literal(Null, has_explicit_type) [ARRAY<INT64>]
+SELECT CAST(STRUCT(1) AS STRUCT<x INT64>) AS s
+  tree: s#1 := Literal(Struct([Int64(1)]), has_explicit_type) [STRUCT<x INT64>]
+SELECT STRUCT(NULL, 1) AS s
+  tree: s#1 := MakeStruct(
+SELECT CAST(STRUCT(NULL, 1) AS STRUCT<x INT64, y INT64>) AS s
+  tree: s#1 := Literal(Struct([Null, Int64(1)]), has_explicit_type) [STRUCT<x INT64, y INT64>]
+SELECT CAST(st AS STRUCT<c INT64, d STRING>) AS s FROM nested
+  tree: s#3 := Cast(ColumnRef(nested.st#2)
+SELECT CAST(STRUCT(x) AS STRUCT<c INT64>) AS s FROM t
+  tree: QueryStmt
+    output_columns:
+      s := $query.s#3 [STRUCT<c INT64>]
+    ProjectScan [$query.s#3]
+      s#3 := MakeStruct(ColumnRef(t.x#1) [INT64]) [STRUCT<c INT64>]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT CAST(STRUCT(1) AS STRUCT<x FLOAT64>)
+SELECT CAST(STRUCT(1, 'a') AS STRUCT<x BOOL, y DATE>)
+SELECT CAST(st AS STRUCT<c INT64, d BYTES>) FROM nested
+SELECT CAST(STRUCT(1) AS STRUCT<x DATE>)
+  Invalid cast from STRUCT<INT64> to STRUCT<x DATE> at [1:13]
+SELECT CAST(STRUCT(1, 'a') AS STRUCT<x DATE, y BOOL>)
+  Invalid cast from STRUCT<INT64, STRING> to STRUCT<x DATE, y BOOL> at [1:13]
+SELECT CAST(STRUCT(STRUCT(1)) AS STRUCT<x STRUCT<y DATE>>)
+  Invalid cast from STRUCT<STRUCT<INT64>> to STRUCT<x STRUCT<y DATE>> at [1:13]
+
+# Casting a decimal to string is its canonical image
+SELECT CAST(NUMERIC '1.50' AS STRING), CAST(NUMERIC '-0.0' AS STRING), CAST(NUMERIC '1e-9' AS STRING), CAST(BIGNUMERIC '1e-38' AS STRING), CAST(BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819967' AS STRING)
+  tree: Literal(String("1.5"), has_explicit_type) [STRING]
+  tree: Literal(String("0"), has_explicit_type) [STRING]
+  tree: Literal(String("0.000000001"), has_explicit_type) [STRING]
+  tree: Literal(String("0.00000000000000000000000000000000000001"), has_explicit_type) [STRING]
+  tree: Literal(String("578960446186580977117854925043439539266.34992332820282019728792003956564819967"), has_explicit_type) [STRING]
+
+# Casting a double to string is its round trip image
+SELECT CAST(1e14 AS STRING), CAST(1e15 AS STRING), CAST(1e-4 AS STRING), CAST(1e-5 AS STRING), CAST(4.94065645841247e-324 AS STRING), CAST(0.33333333333333331 AS STRING), CAST(1.7976931348623157e308 AS STRING), CAST(-0.0 AS STRING), CAST(1e400 AS STRING), CAST(9007199254740993.0 AS STRING)
+  tree: Literal(String("100000000000000"), has_explicit_type) [STRING]
+  tree: Literal(String("1e+15"), has_explicit_type) [STRING]
+  tree: Literal(String("0.0001"), has_explicit_type) [STRING]
+  tree: Literal(String("1e-05"), has_explicit_type) [STRING]
+  tree: Literal(String("4.94065645841247e-324"), has_explicit_type) [STRING]
+  tree: Literal(String("0.33333333333333331"), has_explicit_type) [STRING]
+  tree: Literal(String("1.7976931348623157e+308"), has_explicit_type) [STRING]
+  tree: Literal(String("0"), has_explicit_type) [STRING]
+  tree: Literal(String("inf"), has_explicit_type) [STRING]
+  tree: Literal(String("9007199254740992"), has_explicit_type) [STRING]
+SELECT SAFE_CAST(1e400 AS STRING)
+  tree: Literal(String("inf"), has_explicit_type) [STRING]
+
+# A double literal cast to a decimal reparses its image
+SELECT CAST(2.0 AS NUMERIC), CAST(-2.0 AS NUMERIC), CAST(1.5e2 AS BIGNUMERIC), CAST(0.00000000049 AS NUMERIC), CAST(0.0000000005 AS NUMERIC), CAST(-0.0 AS NUMERIC), CAST(5e-39 AS BIGNUMERIC), CAST(12345678901234567890.123456789 AS NUMERIC)
+  tree: Literal(Decimal("2"), has_explicit_type) [NUMERIC]
+  tree: Literal(Decimal("-2"), has_explicit_type) [NUMERIC]
+  tree: Literal(Decimal("150"), has_explicit_type) [BIGNUMERIC]
+  tree: Literal(Decimal("0"), has_explicit_type) [NUMERIC]
+  tree: Literal(Decimal("0.000000001"), has_explicit_type) [NUMERIC]
+  tree: Literal(Decimal("0.00000000000000000000000000000000000001"), has_explicit_type) [BIGNUMERIC]
+  tree: Literal(Decimal("12345678901234567890.123456789"), has_explicit_type) [NUMERIC]
+SELECT CAST(1e29 AS NUMERIC)
+  tree: Cast(Literal(Float64(
+SELECT SAFE_CAST(1e29 AS NUMERIC)
+  tree: Cast(Literal(Float64(
+SELECT CAST(1e400 AS NUMERIC)
+  tree: Cast(Literal(Float64(
+SELECT SAFE_CAST(1e400 AS NUMERIC)
+  tree: Cast(Literal(Float64(
+SELECT CAST(1e39 AS BIGNUMERIC)
+  tree: Cast(Literal(Float64(
+# A failed string conversion does fold to NULL under SAFE_CAST.
+SELECT SAFE_CAST('abc' AS NUMERIC)
+  tree: Literal(Null, has_explicit_type)
+
+# Casting string to a decimal uses from string rounding
+SELECT CAST('5e-10' AS NUMERIC), CAST('-0.0000000005' AS NUMERIC), CAST('5e-39' AS BIGNUMERIC), CAST('abc' AS NUMERIC), SAFE_CAST('abc' AS NUMERIC)
+  tree: Literal(Decimal("0.000000001"), has_explicit_type) [NUMERIC]
+  tree: Literal(Decimal("-0.000000001"), has_explicit_type) [NUMERIC]
+  tree: Literal(Decimal("0.00000000000000000000000000000000000001"), has_explicit_type) [BIGNUMERIC]
+  tree: Cast(Literal(String("abc")) [STRING]) [NUMERIC]
+  tree: Literal(Null, has_explicit_type) [NUMERIC]
+
+# A format clause keeps the cast unfolded
+SELECT CAST(1 AS STRING FORMAT '9') AS s
+  tree: s#1 := Cast(Literal(Int64(1)) [INT64], format=Literal(String("9")) [STRING]) [STRING]
+SELECT CAST(TIMESTAMP '2020-01-01 00:00:00' AS STRING FORMAT 'YYYY' AT TIME ZONE 'UTC') AS s
+  tree: format=Literal(String("YYYY")) [STRING], time_zone=Literal(String("UTC")) [STRING]
+SELECT CAST('a' AS BYTES FORMAT NULL) AS b
+  tree: format=Literal(Null) [STRING]
+
+# A format clause is refused for unformattable pairs
+SELECT CAST('a' AS BOOL FORMAT 'hex')
+  FORMAT is not allowed for cast from STRING to BOOL at [1:25]
+SELECT CAST('a' AS STRING FORMAT 'hex')
+  FORMAT is not allowed for cast from STRING to STRING at [1:27]
+SELECT CAST(1 AS INT64 FORMAT '9')
+  FORMAT is not allowed for cast from INT64 to INT64 at [1:24]
+SELECT CAST(TRUE AS STRING FORMAT '9')
+  FORMAT is not allowed for cast from BOOL to STRING at [1:28]
+SELECT CAST('a' AS BYTES FORMAT 123)
+  FORMAT expression should return type STRING, but returns INT64 at [1:33]
+SELECT CAST('a' AS BYTES FORMAT CAST(NULL AS INT64))
+  FORMAT expression should return type STRING, but returns INT64 at [1:33]
+SELECT CAST('a' AS BYTES FORMAT 'hex' AT TIME ZONE 'UTC')
+  AT TIME ZONE is not allowed for cast from STRING to BYTES at [1:52]
+SELECT CAST('a' AS TIMESTAMP FORMAT 'abc' AT TIME ZONE 1)
+  AT TIME ZONE expression should return type STRING, but returns INT64 at [1:56]

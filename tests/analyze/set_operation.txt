@@ -1,0 +1,190 @@
+# A set operation resolves into one scan with an item per branch
+SELECT 1 UNION DISTINCT SELECT 2
+  tree: SetOperationScan(UNION_DISTINCT)
+  tree: $union_distinct.$col1
+SELECT 1 INTERSECT DISTINCT SELECT 2
+  tree: SetOperationScan(INTERSECT_DISTINCT)
+  tree: $intersect_distinct.$col1
+SELECT 1 EXCEPT DISTINCT SELECT 2
+  tree: SetOperationScan(EXCEPT_DISTINCT)
+  tree: $except_distinct.$col1
+
+# Invalid set operations are rejected
+SELECT 1, 2 UNION ALL SELECT 1, 2, 3
+  Queries in UNION ALL have mismatched column count; query 1 has 2 columns, query 2 has 3 columns at [1:23]
+SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 1, 2
+  Queries in UNION ALL have mismatched column count; query 1 has 1 column, query 3 has 2 columns at [1:39]
+SELECT 1 UNION ALL SELECT 'a'
+  Column 1 in UNION ALL has incompatible types: INT64, STRING at [1:20]
+SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 'a'
+  Column 1 in UNION ALL has incompatible types: INT64, INT64, STRING at [1:20]
+SELECT 1 UNION ALL SELECT 2 INTERSECT ALL SELECT 3
+  Syntax error: Different set operations cannot be used in the same query without using parentheses for grouping at [1:29]
+SELECT 1 UNION ALL SELECT 2 UNION DISTINCT SELECT 3
+  Syntax error: Different set operations cannot be used in the same query without using parentheses for grouping at [1:29]
+SELECT 1 UNION @{key=3} ALL SELECT 2 UNION @{key=4} ALL SELECT 3
+  Syntax error: Hints on set operations must appear on the first  operation. at [1:44]
+SELECT 1 LEFT UNION ALL SELECT 2
+  LEFT in set operations cannot be used without CORRESPONDING at [1:10]
+
+# Invalid by name set operations are rejected
+SELECT 1 UNION ALL CORRESPONDING SELECT 2
+  Anonymous columns are not allowed in set operations when CORRESPONDING is used: query 1, column 1 at [1:1]
+SELECT 1 UNION ALL BY NAME SELECT 2
+  Anonymous columns are not allowed in set operations when BY NAME is used: query 1, column 1 at [1:1]
+SELECT 1 AS a, 2 AS a UNION ALL CORRESPONDING SELECT 3 AS a
+  Duplicate columns found when using CORRESPONDING in set operations: a in query 1 at [1:1]
+SELECT 1 AS a UNION ALL CORRESPONDING SELECT 2 AS b
+  Queries of the set operation using CORRESPONDING do not have any columns in common at [1:15]
+SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS b
+  BY NAME requires all input queries to have identical column names, but query 1 has [a] and query 2 has [b] at [1:15]
+SELECT 1 AS a, 2 AS b UNION ALL STRICT CORRESPONDING SELECT 2 AS b, 3 AS c
+  STRICT CORRESPONDING requires all input queries to have identical column names, but query 1 has [a, b] and query 2 has [b, c] at [1:23]
+SELECT 1 AS a LEFT UNION ALL CORRESPONDING SELECT 2 AS b
+  Query 2 of the set operation with LEFT mode does not share any common columns with query 1 at [1:20]
+SELECT 1 AS a UNION ALL CORRESPONDING SELECT 'x' AS a
+  Column a in UNION ALL has incompatible types: INT64, STRING at [1:39]
+SELECT 1 AS a UNION ALL CORRESPONDING BY (a, a) SELECT 2 AS a
+  Duplicate identifiers are not allowed in the CORRESPONDING BY list: a at [1:46]
+SELECT 1 AS a, 2 AS a UNION ALL CORRESPONDING BY (a) SELECT 3 AS a
+  The column name a from the CORRESPONDING BY list appears multiple times in query 1 at [1:1]
+SELECT 1 UNION ALL CORRESPONDING BY (a) SELECT 2 AS a
+  The column name a from the CORRESPONDING BY list does not appear in query 1. All columns in the BY list must appear in each input query unless FULL CORRESPONDING or LEFT CORRESPONDING is specified at [1:38]
+SELECT 1 AS a FULL UNION ALL CORRESPONDING BY (c) SELECT 2 AS b
+  The column name c from the CORRESPONDING BY list does not appear in any input queries. at [1:48]
+SELECT 1 AS a LEFT UNION ALL CORRESPONDING BY (b) SELECT 2 AS b
+  The column name 'b' from the LEFT CORRESPONDING BY list must appear in query 1 at [1:48]
+SELECT 1 AS a UNION ALL BY NAME ON (b) SELECT 2 AS a
+  Query 1 must share the same set of column names as the ON list when using BY NAME ON at [1:1]
+SELECT 1 AS a UNION ALL CORRESPONDING SELECT 2 AS a UNION ALL SELECT 3 AS a
+  Different set operation modifiers cannot be used in the same query without using parentheses for grouping at [1:25]
+SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a UNION ALL CORRESPONDING SELECT 3 AS a
+  Different set operation modifiers cannot be used in the same query without using parentheses for grouping at [1:57]
+SELECT 1 AS a LEFT UNION ALL CORRESPONDING SELECT 2 AS a UNION ALL CORRESPONDING SELECT 3 AS a
+  Different set operation modifiers (LEFT and INNER) cannot be used in the same query without using parentheses for grouping at [1:15]
+SELECT 1 AS a UNION ALL CORRESPONDING BY (a) SELECT 2 AS a UNION ALL CORRESPONDING BY (b) SELECT 3 AS b
+  Different CORRESPONDING BY lists cannot be used in the same query without using parentheses for grouping at [1:87]
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL CORRESPONDING SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
+  Only STRICT CORRESPONDING is supported in recursive queries at [1:36]
+WITH RECURSIVE t AS (SELECT 1 AS a UNION ALL BY NAME ON (a) SELECT a + 1 AS a FROM t WHERE a < 3) SELECT * FROM t
+  Only BY NAME is supported in recursive queries at [1:36]
+
+# Except all and intersect all are refused unpositioned
+SELECT 1 EXCEPT ALL SELECT 2
+  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+SELECT 1 INTERSECT ALL SELECT 2
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT 1 UNION ALL SELECT 2
+SELECT 1 EXCEPT DISTINCT SELECT 2
+SELECT 1 INTERSECT DISTINCT SELECT 2
+SELECT 1 EXCEPT ALL SELECT 2
+  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+SELECT 1 INTERSECT ALL SELECT 2
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+
+# The all quantifier is refused once the statement resolves where the query walk meets it
+# dry runs against bigquerytest-503519, 2026-12-08: every resolver error and the refusals
+# checked before the query walk outrank the quantifier; the walk refuses it on reaching
+# the operation, before its inputs, so an earlier sibling's violation wins and a later or
+# inner one loses, as do the rules checked after the walk
+SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) WHERE nope
+  Unrecognized name: nope at [1:57]
+SELECT 1 INTERSECT ALL SELECT 1 ORDER BY nope
+  Unrecognized name: nope at [1:42]
+SELECT 1 x |> INTERSECT ALL (SELECT 1) |> WHERE nope
+  Unrecognized name: nope at [1:49]
+SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) ORDER BY 1 LIMIT -1
+  LIMIT expects a non-negative integer literal or parameter at [1:68]
+SELECT COUNT(*) FROM (SELECT 1 x INTERSECT ALL SELECT 1) GROUP BY CUBE(x,x,x,x,x,x,x,x,x,x,x,x,x)
+  At most 4096 grouping sets are allowed, but 8192 were provided
+WITH RECURSIVE r AS (SELECT 1 AS x UNION DISTINCT SELECT x + 1 FROM r WHERE x < 3) SELECT x FROM r INTERSECT ALL SELECT 1
+  Only UNION ALL is supported for WITH RECURSIVE.
+SELECT * FROM (SELECT SAFE.MD5('a') AS m), (SELECT 1 INTERSECT ALL SELECT 1)
+  SAFE with function md5 is not supported.
+SELECT SAFE.MD5('a') AS m, (SELECT 1 INTERSECT ALL SELECT 1) AS n
+  SAFE with function md5 is not supported.
+SELECT * FROM (SELECT 1 INTERSECT ALL SELECT 1), (SELECT SAFE.MD5('a') AS m)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT 1 x INTERSECT ALL SELECT 1 FROM (SELECT SAFE.MD5('a') AS m)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT 1 x |> WHERE SAFE.MD5('a') IS NOT NULL |> INTERSECT ALL (SELECT 1)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT 1 x INTERSECT ALL SELECT 1 |> WHERE SAFE.MD5('a') IS NOT NULL
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT 1 x EXCEPT ALL (SELECT 1 INTERSECT ALL SELECT 1)
+  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+SELECT 1 x |> INTERSECT ALL (SELECT 1) |> EXCEPT ALL (SELECT 1)
+  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+SELECT (SELECT 1 EXCEPT ALL SELECT 1) FROM (SELECT 1 INTERSECT ALL SELECT 1)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+WITH w AS (SELECT 1 EXCEPT ALL SELECT 1) SELECT 1 INTERSECT ALL SELECT 1
+  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+WITH w AS (SELECT 1 x INTERSECT ALL SELECT 1) SELECT 1
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL (SELECT n FROM t INTERSECT ALL SELECT 1)) SELECT * FROM t
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT AS VALUE 1 FROM (SELECT 1 x INTERSECT ALL SELECT 1)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT IS_FIRST(-1) OVER (ORDER BY x) FROM (SELECT 1 x INTERSECT ALL SELECT 1)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT ELEMENTWISE_SUM([x]) FROM (SELECT 1 x INTERSECT ALL SELECT 1)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT x FROM (SELECT 1 x INTERSECT ALL SELECT 1) JOIN (SELECT 1 k) ON EXISTS (SELECT 1)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+CREATE TABLE sq_scratch.zz_ia_t AS SELECT 1 x INTERSECT ALL SELECT 1
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+CREATE TABLE sq_scratch.zz_ia_t3 CLUSTER BY a, a AS SELECT 1 a INTERSECT ALL SELECT 1
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+CREATE TABLE sq_scratch.zz_ia_t3 OPTIONS (description = 1) AS SELECT 1 a INTERSECT ALL SELECT 1
+  Option description value has type INT64 which cannot be coerced to expected type STRING at [1:57]
+CREATE VIEW sq_scratch.zz_ia_v2 OPTIONS (description = 'a', description = 'b') AS SELECT 1 a INTERSECT ALL SELECT 1
+  'description' is specified more than once in table OPTIONS
+EXPORT DATA OPTIONS (uri = 'gs://x/*.csv', format = 'CSV') AS SELECT 1 a INTERSECT ALL SELECT 1
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+# a stored body answers it when read or called
+CREATE VIEW sq_scratch.zz_ia_v AS SELECT 1 x INTERSECT ALL SELECT 1
+CREATE TABLE FUNCTION sq_scratch.zz_ia_tvf() AS SELECT 1 x INTERSECT ALL SELECT 1
+CREATE FUNCTION sq_scratch.zz_ia_f() AS ((SELECT 1 x INTERSECT ALL SELECT 1))
+
+# A graph set operation refuses the all quantifier like a query
+# dry runs against bigquerytest-503519, 2026-12-08, over the fixture graph sq_scratch.g2,
+# whose nodes have an id property like these
+GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+GRAPH graph_properties MATCH (a) RETURN a.id EXCEPT ALL MATCH (b) RETURN b.id
+  FeatureNotEnabled: EXCEPT ALL is not supported. Only EXCEPT DISTINCT is supported.
+GRAPH graph_properties MATCH (a) RETURN a.id UNION ALL MATCH (b) RETURN b.id
+GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT DISTINCT MATCH (b) RETURN b.id
+GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id NEXT RETURN SAFE.MD5('a') AS m
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+GRAPH graph_properties MATCH (a) RETURN SAFE.MD5('a') AS id INTERSECT ALL MATCH (b) RETURN SAFE.MD5('b') AS id
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+GRAPH graph_properties MATCH (a) RETURN a.id, SAFE.MD5('a') AS m NEXT MATCH (b) RETURN b.id INTERSECT ALL MATCH (c) RETURN c.id
+  SAFE with function md5 is not supported.
+SELECT SAFE.MD5('a') AS m FROM GRAPH_TABLE(graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id)
+  FeatureNotEnabled: INTERSECT ALL is not supported. Only INTERSECT DISTINCT is supported.
+SELECT * FROM (SELECT SAFE.MD5('a') AS m), GRAPH_TABLE(graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id)
+  SAFE with function md5 is not supported.
+# positioned there at [1:91] and [1:43]
+GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id NEXT RETURN nope AS x
+  Unrecognized name: nope at [1:94]
+GRAPH graph_properties MATCH (a) RETURN a.id INTERSECT ALL MATCH (b) RETURN b.id AS other
+  GQL set operation requires all input queries to have identical column names, but the first query has [id] and query 2 has [other] at [1:46]
+
+# An except all reports its inputs errors first
+SELECT 1 EXCEPT ALL SELECT 'a'
+  Column 1 in EXCEPT ALL has incompatible types: INT64, STRING at [1:21]
+SELECT 1 EXCEPT ALL SELECT 2, 3
+  Queries in EXCEPT ALL have mismatched column count; query 1 has 1 column, query 2 has 2 columns at [1:21]
+SELECT 1 EXCEPT ALL SELECT 2 ORDER BY nonesuch
+  Unrecognized name: nonesuch at [1:39]
+
+# Corresponding unpack lists remain unported
+SELECT 1 AS a UNION ALL CORRESPONDING BY (**a) SELECT 2 AS a
+  unsupported: a `**` unpack in a CORRESPONDING BY / BY NAME ON list (an internal error in both GoogleSQL and BigQuery)
+
+# Select as a type name is refused where the type is not a struct
+SELECT AS MyProto x FROM t
+  Type not found: MyProto at [1:11]
+SELECT AS INT64 x FROM t
+  SELECT AS TypeName can only be used for type STRUCT at [1:11]

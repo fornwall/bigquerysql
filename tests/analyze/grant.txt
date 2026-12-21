@@ -1,0 +1,38 @@
+# A dcl statement keeps its object type as written
+# BigQuery compares the object type case-insensitively but echoes it verbatim.
+GRANT `roles/bigquery.dataViewer` ON table KeyValue TO 'user:a@b.c'
+  tree: GrantStmt ON table KeyValue
+    Privilege roles/bigquery.dataViewer
+    grantee: Literal(String("user:a@b.c")) [STRING]
+# ALL is the empty privilege list, not a privilege named `ALL`.
+REVOKE ALL ON PROJECT p FROM 'user:a@b.c'
+  tree: RevokeStmt ON PROJECT p
+    privilege_list: ALL
+    grantee: Literal(String("user:a@b.c")) [STRING]
+
+# The five object types bigquery accepts resolve
+GRANT SELECT ON VIEW KeyValue TO 'g'
+GRANT SELECT ON MATERIALIZED VIEW KeyValue TO 'g'
+GRANT SELECT ON SCHEMA ds TO 'g'
+GRANT SELECT ON PROJECT p TO 'g'
+REVOKE SELECT ON TABLE KeyValue FROM 'g'
+REVOKE SELECT ON MATERIALIZED VIEW KeyValue FROM 'g'
+
+# Another object type is refused at the statement start
+REVOKE SELECT ON MODEL ds.m FROM 'g'
+  Invalid object type for REVOKE statement: MODEL at [1:1]
+GRANT SELECT ON EXTERNAL TABLE ds.t TO 'g'
+  Invalid object type for GRANT statement: EXTERNAL TABLE at [1:1]
+GRANT SELECT ON `TA``BLE` ds.t TO 'g'
+  Invalid object type for GRANT statement: TA BLE at [1:1]
+REVOKE SELECT ON ds.t FROM 'g'
+  object_type is required, but missing at [1:1]
+
+# A privilege may name columns but not fields inside one
+REVOKE SELECT (a.b) ON TABLE KeyValue FROM 'g'
+  Privileges on nested fields are not supported in REVOKE at [1:16]
+# The object type is checked before the privilege list.
+GRANT SELECT(a.b) ON MODEL ds.m TO 'g'
+  Invalid object type for GRANT statement: MODEL at [1:1]
+# A privilege's columns need not exist.
+GRANT SELECT(no_such_column) ON TABLE KeyValue TO 'g'

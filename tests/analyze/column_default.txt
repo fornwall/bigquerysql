@@ -1,0 +1,59 @@
+# Columns resolve plain then defaulted then generated
+# The written list is walked once for repeated names; each row would answer for another
+# column under another order.
+CREATE TABLE t (a INT64, b UNKNOWNTYPE, a INT64)
+  Type not found: UNKNOWNTYPE at [1:28]
+CREATE TABLE t (a UNKNOWNTYPE, b INT64, b INT64)
+  Type not found: UNKNOWNTYPE at [1:19]
+CREATE TABLE t (a INT64 AS (1), b UNKNOWNTYPE)
+  Type not found: UNKNOWNTYPE at [1:35]
+CREATE TABLE t (a INT64 AS (1), b INT64 DEFAULT 'x')
+  Column default expression has type STRING which cannot be assigned to column type INT64 at [1:49]
+CREATE TABLE t (a INT64 DEFAULT 'x', b INT64 AS (1))
+  Column default expression has type STRING which cannot be assigned to column type INT64 at [1:33]
+
+# An added columns default sees no column dropped earlier
+# A name dropped earlier in the statement stays unknown even where a later ADD COLUMN puts
+# it back.
+ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN foo STRING DEFAULT Key
+  Unrecognized name: Key at [1:69]
+ALTER TABLE KeyValue DROP COLUMN key, ADD COLUMN key STRING, ADD COLUMN z STRING DEFAULT key
+  Unrecognized name: key at [1:90]
+ALTER TABLE KeyValue ADD COLUMN IF NOT EXISTS key STRING DEFAULT key
+  Default value expressions cannot reference columns at [1:66]
+ALTER TABLE KeyValue ADD COLUMN foo INT64, ADD COLUMN bar INT64 DEFAULT foo + 100
+  Default value expressions cannot reference columns at [1:73]
+
+# A default value may only call an allowed function
+CREATE TABLE t (a INT64 DEFAULT 1)
+CREATE TABLE t (a INT64 DEFAULT NULL)
+CREATE TABLE t (a INT64 DEFAULT -1)
+CREATE TABLE t (a INT64 DEFAULT (1))
+CREATE TABLE t (a INT64 DEFAULT CAST('1' AS INT64))
+CREATE TABLE t (a INT64 DEFAULT SAFE_CAST('1' AS INT64))
+CREATE TABLE t (a STRING DEFAULT CAST(RAND() AS STRING))
+CREATE TABLE t (a STRING DEFAULT SAFE_CAST(RAND() AS STRING))
+CREATE TABLE t (a ARRAY<INT64> DEFAULT [1, 2])
+CREATE TABLE t (a ARRAY<INT64> DEFAULT ARRAY<INT64>[1])
+CREATE TABLE t (a ARRAY<FLOAT64> DEFAULT [RAND()])
+CREATE TABLE t (a STRUCT<x INT64> DEFAULT STRUCT(1 AS x))
+CREATE TABLE t (a STRUCT<x FLOAT64> DEFAULT STRUCT(RAND() AS x))
+CREATE TABLE t (a STRUCT<x INT64, y INT64> DEFAULT (1, 2))
+CREATE TABLE t (a INT64 DEFAULT STRUCT(1 AS x).x)
+CREATE TABLE t (a TIMESTAMP DEFAULT CURRENT_TIMESTAMP())
+CREATE TABLE t (a TIMESTAMP DEFAULT CURRENT_TIMESTAMP)
+CREATE TABLE t (a DATE DEFAULT CURRENT_DATE())
+CREATE TABLE t (a DATE DEFAULT CURRENT_DATE('UTC'))
+CREATE TABLE t (a DATETIME DEFAULT CURRENT_DATETIME())
+CREATE TABLE t (a TIME DEFAULT CURRENT_TIME())
+CREATE TABLE t (a STRING DEFAULT SESSION_USER())
+CREATE TABLE t (a STRING DEFAULT GENERATE_UUID())
+CREATE TABLE t (a FLOAT64 DEFAULT RAND())
+CREATE TABLE t (a FLOAT64 DEFAULT SAFE.RAND())
+CREATE TABLE t (a STRING DEFAULT SAFE.GENERATE_UUID())
+CREATE TABLE t (a DATE DEFAULT DATE '2020-01-01')
+CREATE TABLE t (a NUMERIC DEFAULT NUMERIC '1')
+CREATE TABLE t (a INTERVAL DEFAULT INTERVAL '1' DAY)
+CREATE TABLE t (a JSON DEFAULT JSON '{"a":1}')
+CREATE TABLE t (a JSON DEFAULT JSON '{"a":1}'.a)
+CREATE TABLE t (a STRING DEFAULT CAST(CURRENT_DATE() AS STRING))

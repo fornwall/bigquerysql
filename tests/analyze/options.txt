@@ -1,0 +1,250 @@
+# Parentheses make a bare option name an expression
+# Unparenthesized, a one-name path is stored as a string.
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = nosuchname)
+ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = foo)
+ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = (foo))
+  Unrecognized name: foo at [1:57]
+
+# An option value refuses aggregate and analytic calls
+ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(COUNT(*) AS STRING))
+  Aggregate function COUNT(*) not allowed in option at [1:61]
+ALTER TABLE sq_scratch.pk_t SET OPTIONS (description = CAST(ROW_NUMBER() OVER () AS STRING))
+  Analytic function not allowed in option at [1:61]
+
+# Options bigquery refuses outright are bigquery restrictions
+CREATE TABLE t1 (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS(description = 'x'))
+  Primary key options are not supported
+CREATE TABLE t1 (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x'))
+  Options are not supported for FOREIGN KEY
+ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(description = 'x')
+  Primary key options are not supported
+ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x')
+  Options are not supported for FOREIGN KEY
+ALTER TABLE t ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'x')
+  Options are not supported for FOREIGN KEY
+ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(use_longest_match = true)
+  Primary key options are not supported
+ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(description = 'x', description = 'y')
+  Primary key options are not supported
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(use_longest_match = true)
+  Unsupported option 'use_longest_match' in table OPTIONS
+ALTER TABLE t SET OPTIONS(asynchronous = true)
+  Unsupported option 'asynchronous' in table OPTIONS
+CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(use_longest_match = true) AS SELECT 1 AS a
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(use_longest_match = true)
+  Unsupported option 'use_longest_match' in schema OPTIONS
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(failover_reservation = 'x')
+  CREATE SCHEMA does not support the option: failover_reservation
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(primary_replica = 'x')
+  CREATE SCHEMA does not support the option: primary_replica
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(replica_kms_key = 'x')
+  CREATE SCHEMA does not support the option: replica_kms_key
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name = 'x'))
+  Unsupported option 'kms_key_name' in OPTIONS for field a
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(kms_key_name = 'x')>)
+  Unsupported option 'kms_key_name' in OPTIONS for field a.b
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(asynchronous = true))
+  asynchronous option is only supported for generated columns.
+# The table and schema sentences echo the written case; CREATE SCHEMA's lowers it.
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(USE_LONGEST_MATCH = true)
+  Unsupported option 'USE_LONGEST_MATCH' in table OPTIONS
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(USE_LONGEST_MATCH = true)
+  Unsupported option 'USE_LONGEST_MATCH' in schema OPTIONS
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(FAILOVER_RESERVATION = 'x')
+  CREATE SCHEMA does not support the option: failover_reservation
+CREATE TABLE t1 (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS())
+ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS()
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64, PRIMARY KEY(a) NOT ENFORCED OPTIONS(zzz_nope = 1))
+  Unknown option: zzz_nope at [1:84]
+
+# Alter table may not mix set options with a constraint action
+# The sentence names the two kinds in the order the first of each is written.
+ALTER TABLE t SET OPTIONS(description = 'x'), DROP PRIMARY KEY IF EXISTS
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), DROP CONSTRAINT IF EXISTS c
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP CONSTRAINT IF EXISTS c, SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD PRIMARY KEY (x) NOT ENFORCED
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED, SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED, SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t ADD FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED, SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (x) NOT ENFORCED, SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(), DROP PRIMARY KEY IF EXISTS
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS()
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), DROP PRIMARY KEY IF EXISTS, DROP CONSTRAINT IF EXISTS c
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x'), DROP CONSTRAINT IF EXISTS c
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, DROP CONSTRAINT IF EXISTS c, SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), SET OPTIONS(friendly_name = 'y'), DROP PRIMARY KEY IF EXISTS
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x'), SET OPTIONS(friendly_name = 'y')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), DROP PRIMARY KEY IF EXISTS, DROP CONSTRAINT IF EXISTS c, SET OPTIONS(friendly_name = 'y')
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x'), DROP CONSTRAINT IF EXISTS c, SET OPTIONS(friendly_name = 'y')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+# The mix outranks the options' own refusals.
+ALTER TABLE t SET OPTIONS(description = 'x', description = 'y'), DROP PRIMARY KEY IF EXISTS
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(description = 'x', description = 'y')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(use_longest_match = true), DROP PRIMARY KEY IF EXISTS
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(use_longest_match = true)
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(description = 'y')
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED OPTIONS(description = 'y'), SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'y')
+  ALTER TABLE does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (x) REFERENCES t(x) NOT ENFORCED OPTIONS(description = 'y'), SET OPTIONS(description = 'x')
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+# A positioned refusal outranks the mix.
+ALTER TABLE t SET OPTIONS(zzz_nope = 1), DROP PRIMARY KEY IF EXISTS
+  Unknown option: zzz_nope at [1:27]
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, SET OPTIONS(zzz_nope = 1)
+  Unknown option: zzz_nope at [1:55]
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD PRIMARY KEY (x) NOT ENFORCED, ADD PRIMARY KEY (label) NOT ENFORCED
+  ALTER TABLE only supports one ADD PRIMARY KEY action at [1:81]
+ALTER TABLE t SET OPTIONS(description = 'x'), ADD CONSTRAINT c CHECK (x > 0)
+  CHECK CONSTRAINT is not supported at [1:47]
+ALTER TABLE t SET OPTIONS(description = 'x'), ALTER CONSTRAINT IF EXISTS c SET OPTIONS(description = 'y')
+  ALTER TABLE ALTER CONSTRAINT SET OPTIONS is not supported at [1:47]
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, DROP CONSTRAINT IF EXISTS c
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS, ADD PRIMARY KEY (x) NOT ENFORCED
+ALTER TABLE t SET OPTIONS(description = 'x')
+ALTER TABLE t DROP PRIMARY KEY IF EXISTS
+ALTER TABLE t ADD PRIMARY KEY (x) NOT ENFORCED
+ALTER TABLE t DROP CONSTRAINT IF EXISTS c
+
+# Alter table constraint changes do not support if exists
+ALTER TABLE IF EXISTS t SET OPTIONS(description = 'x')
+
+# Table options are checked in one left to right scan
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', description='y', use_longest_match=true)
+  'description' is specified more than once in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description='x', use_longest_match=true, description='y')
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(use_longest_match=true, description='x', description='y')
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE t1 (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED OPTIONS(description='x'), PRIMARY KEY(a) NOT ENFORCED OPTIONS(description='x'))
+  Primary key options are not supported
+CREATE TABLE t1 (a INT64, FOREIGN KEY(a) REFERENCES t(x) NOT ENFORCED OPTIONS(description='x')) OPTIONS(use_longest_match=true)
+  Options are not supported for FOREIGN KEY
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x')) OPTIONS(use_longest_match=true)
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x')) OPTIONS(description='x', description='y')
+  'description' is specified more than once in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x'), b INT64, c INT64 OPTIONS(labels=[('a','b')]))
+  Unsupported option 'labels' in OPTIONS for field c
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(kms_key_name='x'), b INT64 OPTIONS(labels=[('a','b')]), c INT64)
+  Unsupported option 'labels' in OPTIONS for field b
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(labels=[('a','b')], kms_key_name='x'))
+  Unsupported option 'labels' in OPTIONS for field a
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(labels=[('a','b')])> OPTIONS(kms_key_name='x'))
+  Unsupported option 'kms_key_name' in OPTIONS for field a
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(kms_key_name='x'), c INT64 OPTIONS(labels=[('a','b')])>)
+  Unsupported option 'labels' in OPTIONS for field a.c
+CREATE TABLE sq_scratch.opt_probe_zz (a ARRAY<INT64>) CLUSTER BY a OPTIONS(use_longest_match=true)
+  CLUSTER BY columns may only have simple types, but column a has type ARRAY<INT64>
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_nope = 1, zzz_nope = 2)
+  Unknown option: zzz_nope at [1:56]
+
+# Iceberg format options are refused by name
+# `file_format` answers whether it is written first or second.
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET')
+  file_format is not supported
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(table_format = 'ICEBERG')
+  table_format is not supported
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', table_format = 'ICEBERG')
+  file_format is not supported
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(table_format = 'ICEBERG', file_format = 'PARQUET')
+  file_format is not supported
+CREATE TABLE sq_scratch.ff_x OPTIONS(file_format = 'PARQUET') AS SELECT 1 AS a
+  file_format is not supported
+CREATE TABLE sq_scratch.ff_x OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a
+  table_format is not supported
+ALTER TABLE sq_scratch.ff_x SET OPTIONS(file_format = 'PARQUET')
+  file_format is not supported
+ALTER TABLE sq_scratch.ff_x SET OPTIONS(table_format = 'ICEBERG')
+  table_format is not supported
+
+# Other table option errors are reported before the iceberg format refusal
+# Each pair holds in both written orders.
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(use_longest_match = true, file_format = 'PARQUET')
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', use_longest_match = true)
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(require_partition_filter = true, file_format = 'PARQUET')
+  require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', require_partition_filter = true)
+  require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', expiration_timestamp = (SELECT CURRENT_TIMESTAMP()))
+  Expected constant expression but found unsupported statement or clause; failed to evaluate 'expiration_timestamp' in table OPTIONS
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 1)
+  Expected type STRING; found INT64; failed to set 'file_format' in OPTIONS() at [1:62]
+CREATE TABLE sq_scratch.ff_x (a INT64) OPTIONS(file_format = 'PARQUET', nosuchtableoption = 1)
+  Unknown option: nosuchtableoption at [1:73]
+CREATE TABLE sq_scratch.ff_x (a STRING OPTIONS(file_format = 'x')) OPTIONS(table_format = 'ICEBERG')
+  table_format is not supported
+
+# With connection tables admit iceberg format options
+# WITH CONNECTION moves the table onto BigQuery's BigLake path, which refuses neither option.
+CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(file_format = 'PARQUET', table_format = 'ICEBERG', storage_uri = 'gs://b/')
+CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(file_format = 'PARQUET')
+CREATE TABLE sq_scratch.ice (a INT64) WITH CONNECTION sq_scratch.conn OPTIONS(table_format = 'ICEBERG')
+CREATE TABLE sq_scratch.ice WITH CONNECTION sq_scratch.conn OPTIONS(table_format = 'ICEBERG') AS SELECT 1 AS a
+
+# Duplicate option names are refused
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS (description='x', description='y')
+  'description' is specified more than once in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(DeScRiPtIoN='x', DESCRIPTION='y')
+  'description' is specified more than once in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(friendly_name='x', description='p', friendly_name='y', description='q')
+  'friendly_name' is specified more than once in table OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz OPTIONS(description='x', description='y') AS SELECT 1 AS a
+  'description' is specified more than once in table OPTIONS
+ALTER TABLE t SET OPTIONS(description='x', description='y')
+  'description' is specified more than once in table OPTIONS
+CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(description='x', description='y') AS SELECT 1 AS a
+  'description' is specified more than once in table OPTIONS
+CREATE SCHEMA sq_scratch_probe_zz OPTIONS(description='x', description='y')
+  'description' is specified more than once in schema OPTIONS
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64 OPTIONS(description='x', description='y'))
+  'description' is specified more than once in OPTIONS for field a
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64, b INT64 OPTIONS(description='x', description='y'))
+  'description' is specified more than once in OPTIONS for field b
+CREATE TABLE sq_scratch.opt_probe_zz (a STRUCT<b INT64 OPTIONS(description='x', description='y')>)
+  'description' is specified more than once in OPTIONS for field a.b
+
+# An option is checked by name then value then operator
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(zzz_not_an_option = nosuchcolumn)
+  Unknown option: zzz_not_an_option at [1:56]
+ALTER TABLE sq_scratch.sweep SET OPTIONS(zzz_not_an_option += ['a'])
+  Unknown option: zzz_not_an_option at [1:42]
+CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description += ['a'])
+  Option description value has type ARRAY<STRING> which cannot be coerced to expected type STRING at [1:71]
+ALTER TABLE sq_scratch.sweep SET OPTIONS(description += 'a')
+  Operators '+=' and '-=' are not allowed for option description at [1:42]
+ALTER TABLE sq_scratch.nosuchtable_zz SET OPTIONS(zzz_not_an_option = 1)
+  Unknown option: zzz_not_an_option at [1:51]

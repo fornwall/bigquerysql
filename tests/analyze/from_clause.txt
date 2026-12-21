@@ -1,0 +1,234 @@
+# A from query refuses a trailing order by or limit
+# The parser refuses these, so the analyzer's FROM-query path never sees either clause.
+FROM t ORDER BY x
+  Syntax error: ORDER BY not supported after FROM query; Consider using pipe operator `|> ORDER BY` or parentheses around the FROM query at [1:8]
+FROM t LIMIT 1
+  Syntax error: LIMIT not supported after FROM query; Consider using pipe operator `|> LIMIT` or parentheses around the FROM query at [1:8]
+
+# A select alias is readable in having qualify and order by
+SELECT COUNT(*) + 1 AS n FROM (SELECT 1 AS a) GROUP BY a HAVING n > 1
+SELECT MIN(c) + 1 AS m FROM (SELECT 1 AS a, 3 AS c) GROUP BY a HAVING m > 1
+SELECT IF(MIN(c) > 0,1,2) AS m FROM (SELECT 1 AS a, 3 AS c) GROUP BY a HAVING m > 1
+SELECT a FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY x HAVING a > 0
+SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) QUALIFY r > 0
+SELECT ROW_NUMBER() OVER () AS r, y FROM (SELECT 1 AS x, 2 AS y) ORDER BY r
+
+# A select alias is unreadable outside those clauses
+SELECT a + 1 AS z FROM (SELECT 1 AS a, 'x' AS b) WHERE z > 0
+  Unrecognized name: z at [1:56]
+SELECT a + 1 AS z, z + 1 AS w FROM (SELECT 1 AS a, 'x' AS b)
+  Unrecognized name: z at [1:20]
+SELECT a AS z, ROW_NUMBER() OVER (ORDER BY z) AS r FROM (SELECT 1 AS a, 'x' AS b)
+  Unrecognized name: z at [1:44]
+SELECT a AS z, ROW_NUMBER() OVER (PARTITION BY z) AS r FROM (SELECT 1 AS a, 'x' AS b)
+  Unrecognized name: z at [1:48]
+SELECT a AS z, b AS z FROM (SELECT 1 AS a, 'x' AS b) GROUP BY a, b ORDER BY z
+  Column name z is ambiguous at [1:77]
+SELECT a AS z, a AS z FROM (SELECT 1 AS a, 'x' AS b) GROUP BY a HAVING z > 1
+  Column name z is ambiguous at [1:72]
+SELECT a + 1 AS t FROM (SELECT 1 AS a, 'x' AS b) t GROUP BY a ORDER BY t.a
+  Cannot access field a on a value with type INT64 at [1:74]
+SELECT SUM(a) AS b FROM (SELECT 1 AS a, 'x' AS b) GROUP BY b ORDER BY b
+  Column b contains an aggregation function, which is not allowed in GROUP BY at [1:60]
+
+# Value table fields are visible unqualified and collide
+SELECT a FROM UNNEST([STRUCT(1 AS a)]) x, (SELECT 1 AS a) y
+  Column name a is ambiguous at [1:8]
+SELECT a FROM (SELECT 1 AS a) y, UNNEST([STRUCT(1 AS a)]) x
+  Column name a is ambiguous at [1:8]
+SELECT a FROM UNNEST([STRUCT(1 AS a)]) x, UNNEST([STRUCT(2 AS a)]) y
+  Column name a is ambiguous at [1:8]
+SELECT b FROM UNNEST([STRUCT(1 AS a)]) x
+  Unrecognized name: b at [1:8]
+SELECT a FROM UNNEST([1,2,3]) x
+  Unrecognized name: a at [1:8]
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY b
+  SELECT list expression references column a which is neither grouped nor aggregated at [1:8]
+SELECT a.b FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a)]) x
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY x
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS b)]) x GROUP BY x.a
+SELECT (SELECT a) FROM UNNEST([STRUCT(1 AS a)]) x
+SELECT 1 FROM UNNEST([STRUCT(1 AS a)]) x WHERE a = 1
+SELECT SUM(a) FROM UNNEST([STRUCT(1 AS a)]) x
+SELECT a FROM UNNEST([STRUCT(1 AS a)]) x ORDER BY a
+SELECT a FROM UNNEST([STRUCT(1 AS a)]) a
+SELECT 1 AS a FROM UNNEST([STRUCT(2 AS a)]) x ORDER BY a
+
+# A duplicated value table field is ambiguous by scope
+SELECT x FROM (SELECT AS VALUE STRUCT(1 AS x)) t, (SELECT 2 AS x) u
+  Column name x is ambiguous at [1:8]
+SELECT x FROM UNNEST([STRUCT(1 AS x)]) t, (SELECT 2 AS x) u
+  Column name x is ambiguous at [1:8]
+# The namelist sentence answers the first name after a value table's range variable while it
+# is still a range-variable target; after grouping, `x.a` is a plain field access and the
+# struct's sentence answers.
+SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x
+  Name a is ambiguous inside x at [1:10]
+SELECT x.a FROM (SELECT AS VALUE STRUCT(1 AS a, 2 AS a)) x
+  Name a is ambiguous inside x at [1:10]
+SELECT (SELECT x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x
+  Name a is ambiguous inside x at [1:18]
+SELECT x.a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x
+  Name a is ambiguous inside x at [1:10]
+SELECT a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x
+  Column name a is ambiguous at [1:8]
+SELECT x.z FROM UNNEST([STRUCT(1 AS a)]) x
+  Field name z does not exist in STRUCT<a INT64> at [1:10]
+SELECT x.a.b FROM UNNEST([STRUCT(STRUCT(1 AS b, 2 AS b) AS a)]) x
+  Struct field name b is ambiguous at [1:12]
+SELECT x.x FROM UNNEST([1]) x
+  Cannot access field x on a value with type INT64 at [1:10]
+SELECT o.a FROM UNNEST([1]) v WITH OFFSET o
+  Cannot access field a on a value with type INT64 at [1:10]
+SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x HAVING x.a > 0
+  HAVING clause expression references x.a which is neither grouped nor aggregated at [1:64]
+SELECT COUNT(*) AS c FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x ORDER BY x.a
+  ORDER BY clause expression references x.a which is neither grouped nor aggregated at [1:71]
+SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x HAVING x.a.b > 0
+  HAVING clause expression references x.a.b which is neither grouped nor aggregated at [1:90]
+SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x HAVING x.a > 0
+  Struct field name a is ambiguous at [1:77]
+SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x ORDER BY x.a
+  Struct field name a is ambiguous at [1:79]
+SELECT COUNT(*) FROM UNNEST([STRUCT(STRUCT(1 AS b) AS a, STRUCT(2 AS b) AS a)]) x GROUP BY x HAVING x.a.b > 0
+  Struct field name a is ambiguous at [1:103]
+SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x QUALIFY SUM(x.a) OVER () > 0
+  Struct field name a is ambiguous at [1:82]
+SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x WHERE x.a > 0
+  Name a is ambiguous inside x at [1:65]
+SELECT COUNT(*) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x.a
+  Name a is ambiguous inside x at [1:68]
+SELECT COUNT(x.a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x GROUP BY x
+  Name a is ambiguous inside x at [1:16]
+SELECT ANY_VALUE(x).a FROM UNNEST([STRUCT(1 AS a, 2 AS a)]) x
+  Struct field name a is ambiguous at [1:21]
+SELECT x.a FROM UNNEST([STRUCT(1 AS a)]) x
+SELECT x.x FROM UNNEST([STRUCT(1 AS x)]) x
+
+# Select star over a value table expands to its fields
+SELECT * EXCEPT (a) FROM UNNEST([STRUCT(1 AS a, 2 AS b)])
+SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a, 2 AS b)])
+CREATE TABLE u AS SELECT * FROM UNNEST([STRUCT(1 AS a)])
+SELECT * FROM UNNEST([STRUCT(1 AS a)]) x, KeyValue
+SELECT * FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY a
+SELECT * EXCEPT (c) FROM UNNEST([STRUCT(1 AS a, 2 AS b)])
+  Column c in SELECT * EXCEPT list does not exist at [1:18]
+SELECT * REPLACE (5 AS a) FROM UNNEST([STRUCT(1 AS a, 2 AS a)])
+  Column a in SELECT * REPLACE list is ambiguous at [1:24]
+SELECT a FROM (SELECT * FROM UNNEST([STRUCT(1 AS a)]) x), UNNEST([STRUCT(2 AS a)]) y
+  Column name a is ambiguous at [1:8]
+SELECT a FROM (SELECT * FROM UNNEST([STRUCT(1 AS a)]) x) t, UNNEST([STRUCT(2 AS a)]) y
+  Column name a is ambiguous at [1:8]
+SELECT a FROM (SELECT * FROM UNNEST([STRUCT(1 AS a)])) t, UNNEST([STRUCT(2 AS a)]) y
+  Column name a is ambiguous at [1:8]
+WITH t AS (SELECT * FROM UNNEST([STRUCT(1 AS a)])) SELECT a FROM t, UNNEST([STRUCT(2 AS a)]) y
+  Column name a is ambiguous at [1:59]
+SELECT * FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY x
+  Star expansion expression references column a which is neither grouped nor aggregated at [1:8]
+SELECT * FROM UNNEST([STRUCT(1 AS a)]) x GROUP BY x.a
+  Star expansion expression references column a which is neither grouped nor aggregated at [1:8]
+
+# Unnest takes exactly one unaliased argument
+SELECT 1 FROM UNNEST([1],[2])
+  The UNNEST operator supports exactly one argument at [1:26]
+SELECT 1 FROM UNNEST([1] AS a)
+  Argument alias is not supported in the UNNEST operator at [1:26]
+SELECT 1 FROM UNNEST([1], mode => 'PAD')
+  Argument `mode` is not supported at [1:27]
+
+# Invalid array scans are rejected
+SELECT 1 FROM UNNEST(5)
+  Values referenced in UNNEST must be arrays. UNNEST contains expression of type INT64 at [1:22]
+SELECT 1 FROM t WITH OFFSET pos
+  WITH OFFSET can only be used with array scans at [1:15]
+SELECT 1 FROM UNNEST([1]) a RIGHT JOIN UNNEST([2]) b ON TRUE
+  Array scan is not allowed with RIGHT JOIN: UNNEST expression at [1:40]
+SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b ON 5
+  JOIN ON clause should return type BOOL, but returns INT64 at [1:51]
+SELECT 1 FROM UNNEST([1]) a CROSS JOIN UNNEST([2]) b ON TRUE
+SELECT 1 FROM UNNEST([1]) a JOIN UNNEST([2]) b
+
+# A duplicate array scan alias is located at the alias
+# A duplicate alias is reported at the whole alias, so a written `AS` moves the position.
+SELECT 1 FROM UNNEST([1]) a, UNNEST([2]) a
+  Duplicate alias a found at [1:42]
+SELECT 1 FROM UNNEST([1]) AS a, UNNEST([2]) AS a
+  Duplicate alias a found at [1:45]
+SELECT 1 FROM UNNEST([1]) AS a WITH OFFSET AS a
+  Duplicate alias a found at [1:44]
+
+# A path into a preceding scan is an array scan
+SELECT e FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
+  tree: QueryStmt
+    output_columns:
+      e := $array.e#2 [INT64]
+    ProjectScan [$array.e#2]
+      ArrayScan [tt.arr#1, $array.e#2]
+        element: e#2 := ColumnRef(tt.arr#1) [ARRAY<INT64>]
+        ProjectScan [tt.arr#1]
+          arr#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+          SingleRowScan
+# Without an alias the element column takes the path's last name.
+SELECT * FROM (SELECT [1,2] AS arr) AS tt, tt.arr
+  tree: QueryStmt
+    output_columns:
+      arr := tt.arr#1 [ARRAY<INT64>]
+      arr := $array.arr#2 [INT64]
+    ProjectScan [tt.arr#1, $array.arr#2]
+      ArrayScan [tt.arr#1, $array.arr#2]
+        element: arr#2 := ColumnRef(tt.arr#1) [ARRAY<INT64>]
+        ProjectScan [tt.arr#1]
+          arr#1 := Literal(Array([Int64(1), Int64(2)])) [ARRAY<INT64>]
+          SingleRowScan
+# In the last row the head `s` is a column of an unaliased subquery, not a range variable.
+SELECT e FROM (SELECT [1,2] AS arr) AS tt LEFT JOIN tt.arr AS e ON true
+SELECT e, o FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e WITH OFFSET AS o
+SELECT (SELECT SUM(e) FROM tt.arr AS e) FROM (SELECT [1,2] AS arr) AS tt
+SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s) AS tt, tt.s.a AS e
+SELECT e FROM (SELECT STRUCT([1,2] AS a) AS s), s.a AS e
+
+# A path into a preceding scan is refused as a query error
+SELECT e, no_such_col FROM (SELECT [1,2] AS arr) AS tt, tt.arr AS e
+  NameNotFound: Unrecognized name: no_such_col at [1:11]
+
+# An implicit column or field cannot head an array path
+SELECT 1 FROM (SELECT s.sq_scratch FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), sq_scratch.sweep
+SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt, vt.sq_scratch.sweep
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) AS t, t.sq_scratch.sweep
+
+# Implicitness survives rename set operations and with
+# A pipe SET writes a column the query names, set operations and WITH carry their first
+# input's explicitness, and UNNEST resolves an expression rather than a path.
+FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)) |> SET sq_scratch = STRUCT([3,4] AS sweep) |> JOIN sq_scratch.sweep ON TRUE
+SELECT 1 FROM (SELECT STRUCT([1,2] AS sweep) AS sq_scratch UNION ALL SELECT STRUCT([3] AS sweep)), sq_scratch.sweep
+WITH q AS (SELECT STRUCT([1,2] AS sweep) AS sq_scratch) SELECT 1 FROM q, sq_scratch.sweep
+SELECT 1 FROM (SELECT s.* FROM (SELECT STRUCT(STRUCT([1,2] AS sweep) AS sq_scratch) AS s)), UNNEST(sq_scratch.sweep)
+SELECT 1 FROM (SELECT AS STRUCT STRUCT([1,2] AS sweep) AS sq_scratch) AS vt, UNNEST(sq_scratch.sweep)
+
+# A lateral operand is refused
+SELECT * FROM KeyValue AS t, LATERAL (SELECT t.Key AS x)
+  LATERAL join is not supported at [1:30]
+SELECT * FROM KeyValue AS t JOIN LATERAL (SELECT 1 AS x) ON TRUE
+  LATERAL join is not supported at [1:34]
+SELECT * FROM KeyValue AS t, LATERAL nosuchtvf(t.Key)
+  LATERAL join is not supported at [1:30]
+SELECT * FROM LATERAL (SELECT 1 AS x) CROSS JOIN KeyValue
+  LATERAL join is not supported at [1:15]
+SELECT * FROM LATERAL (SELECT 1 AS x)
+  LATERAL join is not supported at [1:15]
+
+# Group rows is refused
+SELECT * FROM GROUP ROWS
+  GROUP ROWS is not supported in this (sub)query. at [1:15]
+SELECT ARRAY(SELECT Key FROM GROUP ROWS) FROM KeyValue
+  GROUP ROWS is not supported at [1:30]
+SELECT ARRAY(SELECT Key FROM (SELECT * FROM GROUP ROWS)) FROM KeyValue
+  GROUP ROWS is not supported in this (sub)query. at [1:45]
+SELECT ARRAY(SELECT Key FROM KeyValue t, GROUP ROWS) FROM KeyValue
+  GROUP ROWS must be the left-most thing in the FROM clause. at [1:42]
+SELECT ARRAY(SELECT 1 FROM GROUP ROWS)
+  GROUP ROWS is not supported at [1:28]
+SELECT ARRAY(SELECT Key FROM GROUP ROWS JOIN KeyValue ON TRUE) FROM KeyValue
+  GROUP ROWS is not supported at [1:30]
+SELECT ARRAY(SELECT Key FROM (GROUP ROWS JOIN KeyValue ON TRUE)) FROM KeyValue
+  GROUP ROWS is not supported at [1:31]

@@ -44,13 +44,6 @@ fn a_deep_field_access_path_is_an_analysis_error() {
         }
     }
     assert_outcomes(&cases);
-    assert!(
-        resolved(&format!(
-            "SELECT json_col{} FROM JSONTable",
-            ".a".repeat(148)
-        ))
-        .contains("GetJsonField")
-    );
 }
 
 #[test]

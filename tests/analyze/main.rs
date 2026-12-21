@@ -1,4 +1,3 @@
-mod aggregate;
 mod aggregate_and_analytic_modifiers;
 mod aggregate_user_defined_call;
 mod alter_table;
@@ -6,6 +5,8 @@ mod analytic;
 mod analyze_entry_points;
 mod builtin_identity;
 mod builtin_signatures;
+#[path = "../support/cases.rs"]
+mod cases;
 mod cast;
 mod catalog_downcast;
 mod catalog_failures;
@@ -16,18 +17,13 @@ mod collation;
 mod column_default;
 mod column_definitions;
 mod comparable_and_groupable_types;
-mod create_model;
 mod create_table;
-mod create_table_like_clone_copy;
-mod create_view;
 mod data_movement;
 mod dml;
 mod dml_nested;
 mod dml_writability;
 mod dot_star_proto_enum;
 mod drop_function;
-mod drop_target_kind;
-mod entity_ddl;
 mod expr_subquery_and_constructor;
 mod external_query_catalog;
 mod extract_and_quantified;
@@ -37,7 +33,6 @@ mod function_declaration;
 mod grant;
 mod group_by;
 mod hint;
-mod index_ddl;
 mod interval_and_datetime;
 mod join;
 mod keys_and_constraints;
@@ -56,8 +51,6 @@ mod partition_by;
 mod pipe;
 mod pivot;
 mod privacy;
-mod property_graph;
-mod query_block_order;
 mod query_parameter;
 mod range;
 mod request_options;
@@ -79,12 +72,9 @@ mod table_valued_function;
 mod tablesample;
 mod temporal_literal;
 mod time_travel;
-mod type_parameters;
 mod type_spelling;
 mod user_defined_call;
-mod value_table;
 mod vector_search_metadata;
-mod with_clause;
 mod with_expression;
 
 use bigquerysql::ErrorKind;
@@ -130,15 +120,6 @@ fn request(sql: &str, catalog: &dyn Catalog) -> bigquerysql::Result<Analysis> {
     bigquerysql::service::analyze_request(&parsed, sql, catalog, &AnalyzeOptions::default())
 }
 
-/// Checks that the tree each `(sql, fragment)` row resolves to contains `fragment`.
-#[track_caller]
-fn assert_trees_contain(cases: &[(&str, &str)]) {
-    for (sql, fragment) in cases {
-        let tree = resolved(sql);
-        assert!(tree.contains(fragment), "for `{sql}`:\n{tree}");
-    }
-}
-
 /// Checks that each statement analyzes into a well-formed tree.
 #[track_caller]
 fn assert_resolves<S: AsRef<str>>(sqls: &[S]) {
@@ -177,11 +158,11 @@ fn assert_bigquery_restrictions<S: AsRef<str>, M: AsRef<str>>(cases: &[(S, M)]) 
     }
 }
 
-/// Checks that each statement is valid GoogleSQL this crate does not support yet.
-#[track_caller]
-fn assert_unsupported(sqls: &[&str]) {
-    for sql in sqls {
-        let error = rejected(sql);
-        assert_eq!(error.kind(), ErrorKind::Unsupported, "`{sql}`: {error:?}");
-    }
+#[test]
+fn case_files_have_their_recorded_outcomes() {
+    cases::assert_case_files("tests/analyze", |sql| {
+        let statement = bigquerysql::analyze(sql, &catalog())?.into_statement();
+        assert_well_formed(sql, &statement);
+        Ok(statement.debug_string())
+    });
 }

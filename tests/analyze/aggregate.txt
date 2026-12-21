@@ -1,0 +1,134 @@
+# Aggregate arguments resolve before the clause is checked
+SELECT MAX(nosuch)
+  Unrecognized name: nosuch at [1:12]
+SELECT 1 FROM (SELECT 1 AS x) t WHERE SUM(nosuch) > 0
+  Unrecognized name: nosuch at [1:43]
+SELECT MIN([1])
+  MIN is not defined for arguments of type ARRAY<INT64> at [1:8]
+SELECT SUM()
+  No matching signature for aggregate function SUM with no arguments
+    Signature: SUM(INT64)
+      Signature requires at least 1 argument, found 0 arguments
+    Signature: SUM(FLOAT64)
+      Signature requires at least 1 argument, found 0 arguments
+    Signature: SUM(NUMERIC)
+      Signature requires at least 1 argument, found 0 arguments
+    Signature: SUM(BIGNUMERIC)
+      Signature requires at least 1 argument, found 0 arguments
+    Signature: SUM(INTERVAL)
+      Signature requires at least 1 argument, found 0 arguments at [1:8]
+SELECT COUNT()
+  No matching signature for aggregate function COUNT with no arguments
+    Signature: COUNT(T1)
+      Signature requires at least 1 argument, found 0 arguments at [1:8]
+SELECT MIN(1,1)
+  No matching signature for aggregate function MIN
+    Argument types: INT64, INT64
+    Signature: MIN(T1)
+      Signature accepts at most 1 argument, found 2 arguments at [1:8]
+SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(x, x) = 1
+  No matching signature for aggregate function SUM
+    Argument types: INT64, INT64
+    Signature: SUM(INT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(FLOAT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(NUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(BIGNUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(INTERVAL)
+      Signature accepts at most 1 argument, found 2 arguments at [1:38]
+SELECT 1 FROM UNNEST([1]) AS x GROUP BY SUM(x, x)
+  No matching signature for aggregate function SUM
+    Argument types: INT64, INT64
+    Signature: SUM(INT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(FLOAT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(NUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(BIGNUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(INTERVAL)
+      Signature accepts at most 1 argument, found 2 arguments at [1:41]
+
+# Safe is refused on an aggregate after the call resolves
+SELECT SAFE.SUM(nosuch) FROM (SELECT 1 AS x)
+  Unrecognized name: nosuch at [1:17]
+SELECT SAFE.SUM(x, x) FROM (SELECT 1 AS x)
+  No matching signature for aggregate function SUM
+    Argument types: INT64, INT64
+    Signature: SUM(INT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(FLOAT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(NUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(BIGNUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(INTERVAL)
+      Signature accepts at most 1 argument, found 2 arguments at [1:8]
+SELECT 1 FROM (SELECT 1 AS x) WHERE SAFE.SUM(x) = 1
+  Aggregate function SUM not allowed in WHERE clause at [1:37]
+SELECT SAFE.SUM(x IGNORE NULLS) FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function sum at [1:8]
+SELECT SAFE.MIN(x IGNORE NULLS) FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function min at [1:8]
+SELECT SAFE.STDDEV(x IGNORE NULLS) FROM (SELECT 1.0 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function stddev at [1:8]
+SELECT SAFE.COUNT(* IGNORE NULLS) FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function $count_star at [1:8]
+SELECT SAFE.SUM(1)
+  Aggregate function SUM not allowed in SELECT without FROM clause at [1:8]
+SELECT SAFE.COUNT(*)
+  Aggregate function COUNT(*) not allowed in SELECT without FROM clause at [1:8]
+SELECT SAFE.SUM(x) FROM (SELECT 1 AS x)
+  SAFE is unsupported with aggregate function sum
+SELECT SAFE.COUNT(DISTINCT CAST(NULL AS ARRAY<INT64>)) FROM UNNEST([1, 2]) AS u
+  SAFE is unsupported with aggregate function count
+SELECT SAFE.COUNT(DISTINCT CAST(NULL AS JSON)) FROM UNNEST([1, 2]) AS u
+  Aggregate functions with DISTINCT cannot be used with arguments of type JSON at [1:8]
+SELECT SAFE.COUNT(DISTINCT CAST(NULL AS ARRAY<JSON>)) FROM UNNEST([1, 2]) AS u
+  Aggregate functions with DISTINCT cannot be used with arguments of type ARRAY containing JSON at [1:8]
+
+# A nested aggregate is reported at the inner call
+SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(SUM(x)) = 1
+  Aggregate function SUM not allowed in WHERE clause at [1:42]
+SELECT 1 FROM UNNEST([1]) AS x GROUP BY SUM(SUM(x))
+  Aggregate function SUM not allowed in GROUP BY at [1:45]
+SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(x, SUM(x)) = 1
+  Aggregate function SUM not allowed in WHERE clause at [1:45]
+SELECT SUM(x, SUM(x)) FROM UNNEST([1]) AS x
+  No matching signature for aggregate function SUM
+    Argument types: INT64, INT64
+    Signature: SUM(INT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(FLOAT64)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(NUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(BIGNUMERIC)
+      Signature accepts at most 1 argument, found 2 arguments
+    Signature: SUM(INTERVAL)
+      Signature accepts at most 1 argument, found 2 arguments at [1:8]
+
+# Aggregates are refused in clauses that forbid them
+SELECT SUM(1)
+  Aggregate function SUM not allowed in SELECT without FROM clause at [1:8]
+SELECT COUNT(*)
+  Aggregate function COUNT(*) not allowed in SELECT without FROM clause at [1:8]
+SELECT ANY_VALUE([1])
+  Aggregate function ANY_VALUE not allowed in SELECT without FROM clause at [1:8]
+SELECT COUNT(DISTINCT [1])
+  Aggregate function COUNT not allowed in SELECT without FROM clause at [1:8]
+SELECT 1 FROM UNNEST([1]) AS x WHERE SUM(x) = 1
+  Aggregate function SUM not allowed in WHERE clause at [1:38]
+SELECT 1 FROM UNNEST([1]) AS x GROUP BY SUM(x)
+  Aggregate function SUM not allowed in GROUP BY at [1:41]
+SELECT 1 FROM UNNEST([1]) AS x WHERE MIN([x]) = 1
+  MIN is not defined for arguments of type ARRAY<INT64> at [1:38]
+SELECT 1 FROM UNNEST([1]) AS x WHERE COUNT(DISTINCT [x]) = 1
+  Aggregate function COUNT not allowed in WHERE clause at [1:38]
+SELECT 1 FROM UNNEST([1]) AS x WHERE COUNT(*) = 1
+  Aggregate function COUNT(*) not allowed in WHERE clause at [1:38]

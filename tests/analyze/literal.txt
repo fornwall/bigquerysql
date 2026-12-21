@@ -1,0 +1,327 @@
+# Integer literals fold their sign and refuse overflow
+SELECT -1.5 AS n
+  tree: Literal(Float64(-1.5)) [FLOAT64]
+SELECT -0x1F AS n
+  tree: Literal(Int64(-31)) [INT64]
+SELECT -9223372036854775808 AS n
+  tree: Literal(Int64(-9223372036854775808)) [INT64]
+SELECT -x FROM t
+  tree: $unary_minus(ColumnRef(t.x#1) [INT64]) [INT64]
+SELECT -9223372036854775809
+  Invalid integer literal: -9223372036854775809 at [1:8]
+SELECT 9223372036854775808
+  Invalid integer literal: 9223372036854775808 at [1:8]
+SELECT 0xFFFFFFFFFFFFFFFF
+  Invalid hex integer literal: 0xFFFFFFFFFFFFFFFF at [1:8]
+SELECT -0xFFFFFFFFFFFFFFFF
+  Invalid hex integer literal: -0xFFFFFFFFFFFFFFFF at [1:8]
+
+# Decimal operands keep the widest decimal type
+SELECT CAST(1 AS NUMERIC) + CAST(2 AS NUMERIC) AS n
+  tree: n := $query.n#1 [NUMERIC]
+SELECT CAST(1 AS NUMERIC) - 2 AS n
+  tree: n := $query.n#1 [NUMERIC]
+SELECT 1 * CAST(2 AS BIGNUMERIC) AS n
+  tree: n := $query.n#1 [BIGNUMERIC]
+SELECT CAST(1 AS BIGNUMERIC) + CAST(2 AS NUMERIC) AS n
+  tree: n := $query.n#1 [BIGNUMERIC]
+SELECT CAST(1 AS NUMERIC) / CAST(2 AS NUMERIC) AS n
+  tree: n := $query.n#1 [NUMERIC]
+SELECT CAST(1 AS BIGNUMERIC) / 2 AS n
+  tree: n := $query.n#1 [BIGNUMERIC]
+SELECT 1 / 2 AS n
+  tree: n := $query.n#1 [FLOAT64]
+SELECT IFNULL(CAST(1 AS NUMERIC), 2) AS n
+  tree: n := $query.n#1 [NUMERIC]
+SELECT COALESCE(CAST(1 AS BIGNUMERIC), CAST(2 AS NUMERIC)) AS n
+  tree: n := $query.n#1 [BIGNUMERIC]
+SELECT CASE WHEN true THEN CAST(1 AS NUMERIC) ELSE 2 END AS n
+  tree: n := $query.n#1 [NUMERIC]
+
+# A float literal reaching a decimal reparses its written image
+SELECT CAST(1 AS NUMERIC) + 1.5 AS n
+  tree: Decimal("1.5")
+SELECT CASE WHEN true THEN CAST(1 AS NUMERIC) ELSE 1.5 END AS n
+  tree: Decimal("1.5")
+SELECT [CAST(1 AS BIGNUMERIC), 1.1]
+  tree: Decimal("1.1")
+SELECT [CAST(1 AS NUMERIC), 99999999999999999999999999999.999999999]
+  tree: Decimal("99999999999999999999999999999.999999999")
+SELECT [CAST(1 AS BIGNUMERIC), -1.1]
+  tree: Decimal("-1.1")
+SELECT [CAST(1 AS BIGNUMERIC), - 1.1]
+  tree: Decimal("-1.1")
+SELECT [CAST(1 AS BIGNUMERIC), (1.1)]
+  tree: Decimal("1.1")
+SELECT [CAST(1 AS BIGNUMERIC), .11e1]
+  tree: Decimal("1.1")
+# Spellings of one double keep their own images, whichever resolves first.
+SELECT CAST(1 AS NUMERIC) + 1.0000000005 AS a, 1.00000000049999999 AS b
+  tree: Literal(Decimal("1.000000001")) [NUMERIC]
+SELECT 1.00000000049999999 AS b, CAST(1 AS NUMERIC) + 1.0000000005 AS a
+  tree: Literal(Decimal("1.000000001")) [NUMERIC]
+SELECT CAST(0 AS NUMERIC) + 99999999999999999999999999999.999999999 AS a, 1e29 AS b
+  tree: Literal(Decimal("99999999999999999999999999999.999999999")) [NUMERIC]
+SELECT 1e29 AS b, CAST(0 AS NUMERIC) + 99999999999999999999999999999.999999999 AS a
+  tree: Literal(Decimal("99999999999999999999999999999.999999999")) [NUMERIC]
+
+# A float literal without a decimal value is unsupported
+SELECT x FROM UNNEST([CAST(1 AS NUMERIC), 1e40]) x
+  unsupported: the literal 1e40 has no NUMERIC value (BigQuery rejects it as `Invalid NUMERIC value: 1e40` without a position, an error bigquerysql cannot raise from inside a literal coercion)
+  BigQuery: Invalid NUMERIC value: 1e40
+SELECT [CAST(NULL AS BIGNUMERIC), 1e300]
+  unsupported: the literal 1e300 has no BIGNUMERIC value (BigQuery rejects it as `Invalid BIGNUMERIC value: 1e300` without a position, an error bigquerysql cannot raise from inside a literal coercion)
+  BigQuery: Invalid BIGNUMERIC value: 1e300
+
+# Operands coerce to the type their signature unifies on
+SELECT x = 1.5 AS v FROM t
+  tree: $equal(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(1.5)) [FLOAT64]) [BOOL]
+SELECT x + 1.5 AS v FROM t
+  tree: $add(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(1.5)) [FLOAT64]) [FLOAT64]
+SELECT 1 / 2 AS v
+  tree: $divide(Literal(Float64(1.0)) [FLOAT64], Literal(Float64(2.0)) [FLOAT64]) [FLOAT64]
+SELECT 1 BETWEEN x AND 2.5 AS v FROM t
+  tree: $between(Literal(Float64(1.0)) [FLOAT64], Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [BOOL]
+SELECT x IN (1, 2.5) AS v FROM t
+  tree: $in(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(1.0)) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [BOOL]
+SELECT x IS DISTINCT FROM 2.5 AS v FROM t
+  tree: $is_distinct_from(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [BOOL]
+SELECT CASE WHEN true THEN x ELSE 2.5 END AS v FROM t
+  tree: $case_no_value(Literal(Bool(true)) [BOOL], Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [FLOAT64]
+SELECT CASE x WHEN 2.5 THEN 1 END AS v FROM t
+  tree: $case_with_value(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64], Literal(Int64(1)) [INT64], Literal(Null) [INT64]) [INT64]
+
+# A string literal folds into a temporal slot
+SELECT d = '2020-01-01' FROM dated
+  tree: $equal(ColumnRef(dated.d#1) [DATE], Literal(Date(18262)) [DATE]) [BOOL]
+SELECT '2020-01-01' + 1
+  tree: $add(Literal(Date(18262)) [DATE], Literal(Int64(1)) [INT64]) [DATE]
+SELECT 1 + '2020-01-01'
+  tree: $add(Literal(Int64(1)) [INT64], Literal(Date(18262)) [DATE]) [DATE]
+SELECT '2020-01-02' - '2020-01-01'
+  tree: $subtract(Literal(Date(18263)) [DATE], Literal(Date(18262)) [DATE]) [INTERVAL]
+SELECT '2020-01-01 00:00:00+00' = TIMESTAMP '2020-01-01 00:00:00+00'
+  tree: $equal(Literal(Timestamp(1577836800000000000000)) [TIMESTAMP], Literal(Timestamp(1577836800000000000000), has_explicit_type) [TIMESTAMP]) [BOOL]
+SELECT '2020-01-01 10:00:00' = DATETIME '2020-01-01 10:00:00'
+  tree: $equal(Literal(Datetime { days: 18262, nanos: 36000000000000 }) [DATETIME], Literal(Datetime { days: 18262, nanos: 36000000000000 }, has_explicit_type) [DATETIME]) [BOOL]
+SELECT '10:00:00' = TIME '10:00:00'
+  tree: $equal(Literal(Time(36000000000000)) [TIME], Literal(Time(36000000000000), has_explicit_type) [TIME]) [BOOL]
+SELECT ARRAY<DATE>['2020-01-01']
+  tree: Literal(Array([Date(18262)]), has_explicit_type) [ARRAY<DATE>]
+SELECT STRUCT<DATE>('2020-01-01')
+  tree: Literal(Struct([Date(18262)]), has_explicit_type) [STRUCT<DATE>]
+INSERT INTO dated (d) VALUES ('2020-01-01')
+  tree: value: Literal(Date(18262)) [DATE]
+UPDATE dated SET d = '2020-01-01' WHERE true
+  tree: set_value: Literal(Date(18262)) [DATE]
+SELECT '2020-1-1' = DATE '2020-01-01'
+  tree: Literal(Date(18262)) [DATE]
+SELECT d IN ('2020-01-01') FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT d BETWEEN '2020-01-01' AND '2020-12-31' FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT CASE WHEN true THEN d ELSE '2020-01-01' END FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT [d, '2020-01-01'] FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT IFNULL(d, '2020-01-01') FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT COALESCE(d, '2020-01-01') FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT CASE d WHEN '2020-01-01' THEN 1 END FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT GREATEST(d, '2020-01-01') FROM dated
+  tree: Literal(Date(18262)) [DATE]
+SELECT d = s FROM dated
+  No matching signature for operator = for argument types: DATE, STRING
+    Signature: T1 = T1
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRING, DATE} at [1:8]
+SELECT 1 - '2020-01-01'
+  No matching signature for operator -
+    Argument types: INT64, STRING
+    Signature: INT64 - INT64
+      Argument 2: Unable to coerce type STRING to expected type INT64
+    Signature: NUMERIC - NUMERIC
+      Argument 2: Unable to coerce type STRING to expected type NUMERIC
+    Signature: BIGNUMERIC - BIGNUMERIC
+      Argument 2: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: FLOAT64 - FLOAT64
+      Argument 2: Unable to coerce type STRING to expected type FLOAT64
+    Signature: DATE - INT64
+      Argument 1: Unable to coerce type INT64 to expected type DATE
+    Signature: DATE - DATE
+      Argument 1: Unable to coerce type INT64 to expected type DATE
+    Signature: TIMESTAMP - TIMESTAMP
+      Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP
+    Signature: DATETIME - DATETIME
+      Argument 1: Unable to coerce type INT64 to expected type DATETIME
+    Signature: TIME - TIME
+      Argument 1: Unable to coerce type INT64 to expected type TIME
+    Signature: TIMESTAMP - INTERVAL
+      Argument 1: Unable to coerce type INT64 to expected type TIMESTAMP
+    Signature: DATE - INTERVAL
+      Argument 1: Unable to coerce type INT64 to expected type DATE
+    Signature: DATETIME - INTERVAL
+      Argument 1: Unable to coerce type INT64 to expected type DATETIME
+    Signature: INTERVAL - INTERVAL
+      Argument 1: Unable to coerce type INT64 to expected type INTERVAL at [1:8]
+SELECT '2020-01-01' + '2020-01-02'
+  No matching signature for operator +
+    Argument types: STRING, STRING
+    Signature: INT64 + INT64
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: FLOAT64 + FLOAT64
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: NUMERIC + NUMERIC
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: BIGNUMERIC + BIGNUMERIC
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: DATE + INT64
+      Argument 2: Unable to coerce type STRING to expected type INT64
+    Signature: INT64 + DATE
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: TIMESTAMP + INTERVAL
+      Argument 2: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + TIMESTAMP
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATE + INTERVAL
+      Argument 2: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + DATE
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATETIME + INTERVAL
+      Argument 2: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + DATETIME
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+SELECT '2020-01-01' + 1.5
+  No matching signature for operator +
+    Argument types: STRING, FLOAT64
+    Signature: INT64 + INT64
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: FLOAT64 + FLOAT64
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: NUMERIC + NUMERIC
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: BIGNUMERIC + BIGNUMERIC
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: DATE + INT64
+      Argument 2: Unable to coerce type FLOAT64 to expected type INT64
+    Signature: INT64 + DATE
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: TIMESTAMP + INTERVAL
+      Argument 2: Unable to coerce type FLOAT64 to expected type INTERVAL
+    Signature: INTERVAL + TIMESTAMP
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATE + INTERVAL
+      Argument 2: Unable to coerce type FLOAT64 to expected type INTERVAL
+    Signature: INTERVAL + DATE
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATETIME + INTERVAL
+      Argument 2: Unable to coerce type FLOAT64 to expected type INTERVAL
+    Signature: INTERVAL + DATETIME
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+SELECT '2020-01-01' * 1
+  No matching signature for operator *
+    Argument types: STRING, INT64
+    Signature: INT64 * INT64
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: FLOAT64 * FLOAT64
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: NUMERIC * NUMERIC
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: BIGNUMERIC * BIGNUMERIC
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: INTERVAL * INT64
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INT64 * INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type INT64 at [1:8]
+SELECT '2020-01-01' / 1
+  No matching signature for operator /
+    Argument types: STRING, INT64
+    Signature: FLOAT64 / FLOAT64
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: NUMERIC / NUMERIC
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: BIGNUMERIC / BIGNUMERIC
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: INTERVAL / INT64
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+SELECT s + 1 FROM dated
+  No matching signature for operator +
+    Argument types: STRING, INT64
+    Signature: INT64 + INT64
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: FLOAT64 + FLOAT64
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: NUMERIC + NUMERIC
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: BIGNUMERIC + BIGNUMERIC
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: DATE + INT64
+      Argument 1: Unable to coerce type STRING to expected type DATE
+    Signature: INT64 + DATE
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: TIMESTAMP + INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type TIMESTAMP
+    Signature: INTERVAL + TIMESTAMP
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATE + INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type DATE
+    Signature: INTERVAL + DATE
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: DATETIME + INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type DATETIME
+    Signature: INTERVAL + DATETIME
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL
+    Signature: INTERVAL + INTERVAL
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+SELECT CASE WHEN true THEN d ELSE s END FROM dated
+  No matching signature for operator CASE; all THEN/ELSE arguments must be coercible to a common type but found: DATE, STRING; actual argument types (WHEN THEN) ELSE: (BOOL DATE) STRING at [1:8]
+SELECT [d, s] FROM dated
+  Array elements of types {STRING, DATE} do not have a common supertype at [1:8]
+SELECT IFNULL(d, s) FROM dated
+  No matching signature for function IFNULL
+    Argument types: DATE, STRING
+    Signature: IFNULL(T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {STRING, DATE} at [1:8]
+SELECT CASE d WHEN s THEN 1 END FROM dated
+  No matching signature for operator CASE
+    Argument types: DATE, STRING, INT64, NULL at [1:8]
+
+# An unparseable literal is refused at the literal
+# A parenthesized operand reports the literal inside it.
+SELECT 'abc' + 1
+  Could not cast literal "abc" to type DATE at [1:8]
+SELECT '2020-01-01 00:00:00' + 1
+  Could not cast literal "2020-01-01 00:00:00" to type DATE at [1:8]
+SELECT 'abc' = DATE '2020-01-01'
+  Could not cast literal "abc" to type DATE at [1:8]
+SELECT ' 2020-01-01 ' = DATE '2020-01-01'
+  Could not cast literal " 2020-01-01 " to type DATE at [1:8]
+SELECT '10000-01-01' = DATE '2020-01-01'
+  Could not cast literal "10000-01-01" to type DATE at [1:8]
+SELECT 'abc' = TIME '10:00:00'
+  Could not cast literal "abc" to type TIME at [1:8]
+SELECT '10:00:00.123456789' = TIME '10:00:00'
+  Could not cast literal "10:00:00.123456789" to type TIME at [1:8]
+SELECT ARRAY<DATE>['abc']
+  Could not cast literal "abc" to type DATE at [1:20]
+SELECT STRUCT<DATE>('abc')
+  Could not cast literal "abc" to type DATE at [1:21]
+SELECT ('abc') + 1
+  Could not cast literal "abc" to type DATE at [1:9]
+SELECT COALESCE(DATE '2020-01-01', 'abc')
+  Could not cast literal "abc" to type DATE at [1:36]
+SELECT TIME('10:00:00')
+  Could not cast literal "10:00:00" to type TIMESTAMP at [1:13]
+SELECT STRUCT(DATE '2020-01-01') = STRUCT('abc')
+  Could not cast literal {"abc"} to type STRUCT<DATE> at [1:36]
+
+# Struct supertype is fieldwise and keeps only dominant names
+SELECT IF(TRUE, STRUCT(x AS a), STRUCT(1.5 AS b)) FROM (SELECT 1 AS x)
+  tree: if(Literal(Bool(true)) [BOOL], MakeStruct(Cast(ColumnRef($subquery1.x#1) [INT64]) [FLOAT64]) [STRUCT<a FLOAT64>], Literal(Struct([Float64(1.5)])) [STRUCT<a FLOAT64>]) [STRUCT<a FLOAT64>]

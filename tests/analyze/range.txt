@@ -1,0 +1,386 @@
+# Only date datetime and timestamp are range elements
+SELECT RANGE<INT64> '[1, 2)'
+  Unsupported type: RANGE<INT64> is not supported at [1:14]
+SELECT RANGE<STRING> '[a, b)'
+  Unsupported type: RANGE<STRING> is not supported at [1:14]
+SELECT RANGE<RANGE<DATE>> '[a, b)'
+  Unsupported type: RANGE<RANGE<DATE>> is not supported at [1:14]
+SELECT CAST('x' AS RANGE<INT64>)
+  Unsupported type: RANGE<INT64> is not supported at [1:26]
+SELECT CAST(NULL AS ARRAY<RANGE<INT64>>)
+  Unsupported type: RANGE<INT64> is not supported at [1:33]
+SELECT CAST(NULL AS STRUCT<r RANGE<INT64>>)
+  Unsupported type: RANGE<INT64> is not supported at [1:36]
+SELECT CAST(NULL AS RANGE<date>)
+SELECT CAST(NULL AS ARRAY<RANGE<DATE>>)
+SELECT RANGE<date> '[2020-01-01, 2020-02-01)'
+SELECT RANGE < DATE > '[2020-01-01, 2020-02-01)'
+
+# Range literal dumps its element type and endpoints
+SELECT RANGE<DATE> '[UNBOUNDED, 2020-02-01)' AS r
+  tree: Literal(Range(RANGE<DATE> "[UNBOUNDED, 2020-02-01)"), has_explicit_type)
+SELECT RANGE<DATE> '[unbounded, NULL)' AS r
+  tree: Literal(Range(RANGE<DATE> "[UNBOUNDED, UNBOUNDED)"), has_explicit_type)
+SELECT RANGE<DATETIME> '[2020-01-01 12:34:56.789, UNBOUNDED)' AS r
+  tree: Literal(Range(RANGE<DATETIME> "[2020-01-01 12:34:56.789, UNBOUNDED)"), has_explicit_type)
+SELECT RANGE<DATETIME> '[2020-01-01, 2020-02-01)' AS r
+  tree: Literal(Range(RANGE<DATETIME> "[2020-01-01 00:00:00, 2020-02-01 00:00:00)"), has_explicit_type)
+SELECT RANGE<TIMESTAMP> '[2020-01-01 00:00:00+00, UNBOUNDED)' AS r
+  tree: Literal(Range(RANGE<TIMESTAMP> "[2020-01-01 00:00:00+00, UNBOUNDED)"), has_explicit_type)
+
+# Range literal body is bracketed and split by comma space
+SELECT RANGE<DATE> '[2020-01-01,2020-02-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with two parts, START and END, divided with ", " at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01]'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) (found [2020-01-01, 2020-02-01]) at [1:8]
+SELECT RANGE<DATE> '(2020-01-01, 2020-02-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) (found (2020-01-01, 2020-02-01)) at [1:8]
+SELECT RANGE<DATE> ' [ 2020-01-01 ,  2020-02-01 ) '
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) (found  [ 2020-01-01 ,  2020-02-01 ) ) at [1:8]
+SELECT RANGE<DATE> ''
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) (found ) at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) (found [2020-01-01, 2020-02-01) at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01) '
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) (found [2020-01-01, 2020-02-01) ) at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01, 2020-03-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with two parts, START and END, divided with ", " at [1:8]
+SELECT RANGE<DATE> '[2020-01-01 ,2020-02-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with two parts, START and END, divided with ", " at [1:8]
+SELECT RANGE<DATE> '[ 2020-01-01, 2020-02-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with START having no leading or trailing spaces, but found: " 2020-01-01" at [1:8]
+SELECT RANGE<DATE> '[2020-01-01 , 2020-02-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with START having no leading or trailing spaces, but found: "2020-01-01 " at [1:8]
+SELECT RANGE<DATE> '[UNBOUNDED , 2020-02-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with START having no leading or trailing spaces, but found: "UNBOUNDED " at [1:8]
+SELECT RANGE<DATE> '[2020-01-01,  2020-02-01)'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with END having no leading or trailing spaces, but found: "  2020-02-01" at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01 )'
+  Invalid RANGE literal value: Failed to parse range: range must be formatted exactly as [START, END) with END having no leading or trailing spaces, but found: " 2020-02-01 " at [1:8]
+
+# Range literal endpoints use the element type decoder
+SELECT RANGE<DATE> '[bogus, 2020-01-01)'
+  Invalid RANGE literal value: Invalid date: 'bogus' at [1:8]
+SELECT RANGE<DATE> '[2020-13-01, 2020-02-01)'
+  Invalid RANGE literal value: Invalid date: '2020-13-01' at [1:8]
+SELECT RANGE<DATE> '[10000-01-01, UNBOUNDED)'
+  Invalid RANGE literal value: Invalid date: '10000-01-01' at [1:8]
+SELECT RANGE<DATE> '[2020-01-01 00:00:00, 2020-02-01)'
+  Invalid RANGE literal value: Invalid date: '2020-01-01 00:00:00' at [1:8]
+SELECT RANGE<DATE> '[, 2020-02-01)'
+  Invalid RANGE literal value: Invalid date: '' at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, )'
+  Invalid RANGE literal value: Invalid date: '' at [1:8]
+SELECT RANGE<DATETIME> '[bogus, 2020-02-01)'
+  Invalid RANGE literal value: Invalid datetime string "bogus" at [1:8]
+SELECT RANGE<TIMESTAMP> '[bogus, 2020-02-01)'
+  Invalid RANGE literal value: Invalid timestamp: 'bogus' at [1:8]
+SELECT RANGE<DATE> '[9999-12-31, UNBOUNDED)'
+SELECT RANGE<DATE> '[Null, 2020-02-01)'
+SELECT RANGE<TIMESTAMP> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)'
+SELECT RANGE<TIMESTAMP> '[2020-01-01 00:00:00+05, 2020-01-01 00:00:00+00)'
+
+# Range literal start must precede its end
+SELECT RANGE<DATE> '[2020-02-01, 2020-01-01)'
+  Invalid RANGE literal value: Range start element must be smaller than range end element at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, 2020-01-01)'
+  Invalid RANGE literal value: Range start element must be smaller than range end element at [1:8]
+SELECT RANGE<DATETIME> '[2020-01-01 00:00:00.000001, 2020-01-01 00:00:00.000001)'
+  Invalid RANGE literal value: Range start element must be smaller than range end element at [1:8]
+SELECT RANGE<DATE> '[UNBOUNDED, UNBOUNDED)'
+
+# Range casts only to itself and to string
+SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATETIME>)
+  Invalid cast from RANGE<DATE> to RANGE<DATETIME> at [1:13]
+SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS RANGE<DATE>)
+SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING)
+SELECT CAST(CAST(NULL AS STRING) AS RANGE<DATE>)
+SELECT CAST(RANGE<DATE> '[2020-01-01, 2020-02-01)' AS STRING) AS s
+  tree: Literal(String("[2020-01-01, 2020-02-01)"), has_explicit_type) [STRING]
+SELECT CAST('[2020-01-01, 2020-02-01)' AS RANGE<DATE>) AS r
+  tree: Literal(Range(RANGE<DATE> "[2020-01-01, 2020-02-01)"), has_explicit_type) [RANGE<DATE>]
+SELECT CAST('bogus' AS RANGE<DATE>) AS r
+  tree: Cast(Literal(String("bogus")) [STRING]) [RANGE<DATE>]
+
+# Range supertype requires matching elements
+SELECT IF(TRUE, RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01, 2020-02-01)')
+  No matching signature for function IF
+    Argument types: BOOL, RANGE<DATE>, RANGE<DATETIME>
+    Signature: IF(BOOL, T1, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {RANGE<DATE>, RANGE<DATETIME>} at [1:8]
+SELECT [RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01, 2020-02-01)']
+  Array elements of types {RANGE<DATE>, RANGE<DATETIME>} do not have a common supertype at [1:8]
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' UNION ALL SELECT RANGE<DATETIME> '[2020-01-01, 2020-02-01)'
+  Column 1 in UNION ALL has incompatible types: RANGE<DATE>, RANGE<DATETIME> at [1:57]
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' UNION ALL SELECT RANGE<DATE> '[2021-01-01, 2021-02-01)'
+SELECT [RANGE<DATE> '[2020-01-01, 2020-02-01)']
+SELECT IF(TRUE, RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' = RANGE<DATE> '[2020-01-01, 2020-03-01)'
+
+# Range never coerces to a string argument
+SELECT LOWER(RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  No matching signature for function LOWER
+    Argument types: RANGE<DATE>
+    Signature: LOWER(STRING)
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type STRING
+    Signature: LOWER(BYTES)
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type BYTES at [1:8]
+SELECT CONCAT(RANGE<DATE> '[2020-01-01, 2020-02-01)', 'x')
+  No matching signature for function CONCAT
+    Argument types: RANGE<DATE>, STRING
+    Signature: CONCAT(STRING, [STRING, ...])
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type STRING
+    Signature: CONCAT(BYTES, [BYTES, ...])
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type BYTES at [1:8]
+
+# Range column types resolve in table schemas
+# A column reports its `RANGE` token; an expression or CAST reports the element type.
+CREATE TABLE sq_scratch.rng_probe (r RANGE<INT64>)
+  Unsupported type: RANGE<INT64> is not supported at [1:38]
+CREATE TABLE sq_scratch.rng_probe (r RANGE<DATE> NOT NULL, a ARRAY<RANGE<DATE>>, s STRUCT<r RANGE<DATE>>, d RANGE<DATE> DEFAULT RANGE<DATE> '[2020-01-01, 2020-02-01)')
+CREATE TABLE sq_scratch.t (r RANGE<DATE>)
+  tree: ColumnDefinition r [RANGE<DATE>] := sq_scratch.t.r#1
+
+# Range compares groups and orders
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' < RANGE<DATE> '[2020-01-01, 2020-02-01)'
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' IN (RANGE<DATE> '[2020-01-01, 2020-02-01)')
+SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' IS DISTINCT FROM NULL
+SELECT GREATEST(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-01, 2020-02-01)')
+SELECT COALESCE(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
+SELECT r FROM (SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r) GROUP BY r
+SELECT r FROM (SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r) ORDER BY r
+SELECT DISTINCT r FROM (SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r)
+SELECT COUNT(DISTINCT r) FROM (SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r)
+SELECT MIN(r), MAX(r), ANY_VALUE(r), ARRAY_AGG(r) FROM (SELECT RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r)
+
+# Range pivot value has no implicit alias
+SELECT * FROM (SELECT 1 AS v, RANGE<DATE> '[2020-01-01, 2020-02-01)' AS r) PIVOT (SUM(v) FOR r IN (RANGE<DATE> '[2020-01-01, 2020-02-01)'))
+  PIVOT values of type RANGE<DATE> must specify an alias at [1:100]
+
+# Range constructor checks arity typedness sameness domain
+# RANGE() is not signature-resolved; `RANGE(NULL, NULL)` places typedness before sameness.
+SELECT RANGE()
+  RANGE() must take exactly two arguments at [1:8]
+SELECT RANGE(DATE '2020-01-01')
+  RANGE() must take exactly two arguments at [1:8]
+SELECT RANGE(DATE '2020-01-01', DATE '2020-02-01', DATE '2020-03-01')
+  RANGE() must take exactly two arguments at [1:8]
+SELECT RANGE(NULL, NULL, NULL)
+  RANGE() must take exactly two arguments at [1:8]
+SELECT RANGE(NULL, NULL)
+  at least one of RANGE() arguments must be typed at [1:8]
+SELECT RANGE(DATE '2020-01-01', DATETIME '2020-02-01 00:00:00')
+  RANGE() arguments must be of the same type at [1:8]
+SELECT RANGE(DATE '2020-01-01', 1)
+  RANGE() arguments must be of the same type at [1:8]
+SELECT RANGE(1, 'a')
+  RANGE() arguments must be of the same type at [1:8]
+SELECT RANGE('2020-01-01', '2020-02-01')
+  STRING is not supported by RANGE() at [1:8]
+SELECT RANGE(1, 2)
+  INT64 is not supported by RANGE() at [1:8]
+SELECT RANGE(TIME '12:00:00', TIME '13:00:00')
+  TIME is not supported by RANGE() at [1:8]
+SELECT RANGE([], [])
+  [] is not supported by RANGE() at [1:8]
+SELECT RANGE(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  RANGE<DATE> is not supported by RANGE() at [1:8]
+
+# Range constructor takes null and unordered endpoints
+SELECT RANGE(NULL, DATE '2020-02-01')
+SELECT RANGE(DATE '2020-01-01', NULL)
+SELECT RANGE(CAST(NULL AS DATE), CAST(NULL AS DATE))
+SELECT RANGE(DATE '2020-02-01', DATE '2020-01-01')
+SELECT RANGE(DATE '2020-01-01', DATE '2020-01-01')
+
+# Range start and end return the element type
+SELECT RANGE_START()
+  No matching signature for function RANGE_START with no arguments
+    Signature: RANGE_START(RANGE)
+      Signature requires at least 1 argument, found 0 arguments at [1:8]
+SELECT RANGE_START(RANGE<DATE> '[2020-01-01, 2020-02-01)', 1)
+  No matching signature for function RANGE_START
+    Argument types: RANGE<DATE>, INT64
+    Signature: RANGE_START(RANGE)
+      Signature accepts at most 1 argument, found 2 arguments at [1:8]
+SELECT RANGE_START(DATE '2020-01-01')
+  No matching signature for function RANGE_START
+    Argument types: DATE
+    Signature: RANGE_START(RANGE)
+      Argument 1: expected range type but found DATE at [1:8]
+SELECT RANGE_START(1)
+  No matching signature for function RANGE_START
+    Argument types: INT64
+    Signature: RANGE_START(RANGE)
+      Argument 1: expected range type but found INT64 at [1:8]
+SELECT RANGE_START([])
+  No matching signature for function RANGE_START
+    Argument types: []
+    Signature: RANGE_START(RANGE)
+      Unexpected untyped empty array for argument type <range<T>> at [1:8]
+SELECT RANGE_END(DATE '2020-01-01')
+  No matching signature for function RANGE_END
+    Argument types: DATE
+    Signature: RANGE_END(RANGE)
+      Argument 1: expected range type but found DATE at [1:8]
+
+# Range contains lists range before element signature
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', DATE '2020-01-15')
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)')
+SELECT RANGE_CONTAINS(RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)', DATE '2020-01-15')
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  No matching signature for function RANGE_CONTAINS
+    Argument types: RANGE<DATE>
+    Signature: RANGE_CONTAINS(RANGE, RANGE)
+      Signature requires at least 2 arguments, found 1 argument
+    Signature: RANGE_CONTAINS(RANGE, T1)
+      Signature requires at least 2 arguments, found 1 argument at [1:8]
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', 5)
+  No matching signature for function RANGE_CONTAINS
+    Argument types: RANGE<DATE>, INT64
+    Signature: RANGE_CONTAINS(RANGE, RANGE)
+      Argument 2: expected range type but found INT64
+    Signature: RANGE_CONTAINS(RANGE, T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {INT64, DATE} at [1:8]
+SELECT RANGE_CONTAINS(DATE '2020-01-01', DATE '2020-01-01')
+  No matching signature for function RANGE_CONTAINS
+    Argument types: DATE, DATE
+    Signature: RANGE_CONTAINS(RANGE, RANGE)
+      Argument 1: expected range type but found DATE
+    Signature: RANGE_CONTAINS(RANGE, T1)
+      Argument 1: expected range type but found DATE at [1:8]
+
+# Range overlaps and intersect take two like ranges
+SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)')
+SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)')
+SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', DATE '2020-01-15')
+  No matching signature for function RANGE_OVERLAPS
+    Argument types: RANGE<DATE>, DATE
+    Signature: RANGE_OVERLAPS(RANGE, RANGE)
+      Argument 2: expected range type but found DATE at [1:8]
+SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  No matching signature for function RANGE_INTERSECT
+    Argument types: RANGE<DATE>
+    Signature: RANGE_INTERSECT(RANGE, RANGE)
+      Signature requires at least 2 arguments, found 1 argument at [1:8]
+
+# Range element mismatch is reported at the first argument
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', DATETIME '2020-01-15 00:00:00')
+  Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:23]
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)')
+  Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:23]
+SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)')
+  Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:23]
+SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATETIME> '[2020-01-01 00:00:00, 2020-02-01 00:00:00)')
+  Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:24]
+SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', CAST(NULL AS RANGE<DATETIME>))
+  Expected type RANGE<DATETIME>; found RANGE<DATE> at [1:24]
+
+# Generate range array lists its three signatures
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY)
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY, FALSE)
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 HOUR)
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', 5)
+  No matching signature for function GENERATE_RANGE_ARRAY
+    Argument types: RANGE<DATE>, INT64
+    Signature: GENERATE_RANGE_ARRAY(RANGE<TIMESTAMP>, INTERVAL, [BOOL])
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type RANGE<TIMESTAMP>
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATE>, INTERVAL, [BOOL])
+      Argument 2: Unable to coerce type INT64 to expected type INTERVAL
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATETIME>, INTERVAL, [BOOL])
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type RANGE<DATETIME> at [1:8]
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY, 1)
+  No matching signature for function GENERATE_RANGE_ARRAY
+    Argument types: RANGE<DATE>, INTERVAL, INT64
+    Signature: GENERATE_RANGE_ARRAY(RANGE<TIMESTAMP>, INTERVAL, [BOOL])
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type RANGE<TIMESTAMP>
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATE>, INTERVAL, [BOOL])
+      Argument 3: Unable to coerce type INT64 to expected type BOOL
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATETIME>, INTERVAL, [BOOL])
+      Argument 1: Unable to coerce type RANGE<DATE> to expected type RANGE<DATETIME> at [1:8]
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY, TRUE, TRUE)
+  No matching signature for function GENERATE_RANGE_ARRAY
+    Argument types: RANGE<DATE>, INTERVAL, BOOL, BOOL
+    Signature: GENERATE_RANGE_ARRAY(RANGE<TIMESTAMP>, INTERVAL, [BOOL])
+      Signature accepts at most 3 arguments, found 4 arguments
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATE>, INTERVAL, [BOOL])
+      Signature accepts at most 3 arguments, found 4 arguments
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATETIME>, INTERVAL, [BOOL])
+      Signature accepts at most 3 arguments, found 4 arguments at [1:8]
+
+# Generate range arrays third parameter is positional only
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY, include_last_partial_range => FALSE)
+  No matching signature for function GENERATE_RANGE_ARRAY
+    Argument types: RANGE<DATE>, INTERVAL, include_last_partial_range => BOOL
+    Signature: GENERATE_RANGE_ARRAY(RANGE<TIMESTAMP>, INTERVAL, [BOOL])
+      Named argument `include_last_partial_range` does not exist in signature
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATE>, INTERVAL, [BOOL])
+      Named argument `include_last_partial_range` does not exist in signature
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATETIME>, INTERVAL, [BOOL])
+      Named argument `include_last_partial_range` does not exist in signature at [1:8]
+SELECT GENERATE_RANGE_ARRAY(range_to_split => RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY)
+  No matching signature for function GENERATE_RANGE_ARRAY
+    Argument types: range_to_split => RANGE<DATE>, INTERVAL
+    Signature: GENERATE_RANGE_ARRAY(RANGE<TIMESTAMP>, INTERVAL, [BOOL])
+      Named argument `range_to_split` does not exist in signature
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATE>, INTERVAL, [BOOL])
+      Named argument `range_to_split` does not exist in signature
+    Signature: GENERATE_RANGE_ARRAY(RANGE<DATETIME>, INTERVAL, [BOOL])
+      Named argument `range_to_split` does not exist in signature at [1:8]
+
+# Literal null is refused in range slots
+SELECT RANGE_START(NULL)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_END(NULL)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_CONTAINS(NULL, DATE '2020-01-01')
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_CONTAINS(NULL, NULL)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_OVERLAPS(NULL, NULL)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_INTERSECT(NULL, RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT GENERATE_RANGE_ARRAY(NULL, INTERVAL 1 DAY)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT GENERATE_RANGE_ARRAY(NULL, NULL)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT GENERATE_RANGE_ARRAY(NULL, INTERVAL 1 DAY, TRUE)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_START(CAST(NULL AS RANGE<DATE>))
+SELECT RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', CAST(NULL AS RANGE<DATE>))
+
+# A literal null is reported before arity and slots vary by function
+SELECT RANGE_START(NULL, NULL)
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_START(NULL, DATE '2020-01-01')
+  A literal NULL argument cannot be accepted in place of RANGE. Add a CAST to specify the type like CAST(NULL AS RANGE<DATE>). Range supports DATE, DATETIME, and TIMESTAMP at [1:8]
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL, NULL)
+  No matching signature for function RANGE_CONTAINS
+    Argument types: RANGE<DATE>, NULL, NULL
+    Signature: RANGE_CONTAINS(RANGE, RANGE)
+      Signature accepts at most 2 arguments, found 3 arguments
+    Signature: RANGE_CONTAINS(RANGE, T1)
+      Signature accepts at most 2 arguments, found 3 arguments at [1:8]
+SELECT RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
+SELECT RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', NULL)
+SELECT GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY, NULL)
+
+# Safe prefix applies only to range and range intersect
+SELECT SAFE.RANGE(DATE '2020-01-01', DATE '2020-02-01')
+SELECT SAFE.RANGE_INTERSECT(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)')
+SELECT SAFE.RANGE_START(RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  SAFE with function range_start is not supported.
+SELECT SAFE.RANGE_END(RANGE<DATE> '[2020-01-01, 2020-02-01)')
+  SAFE with function range_end is not supported.
+SELECT SAFE.RANGE_CONTAINS(RANGE<DATE> '[2020-01-01, 2020-02-01)', DATE '2020-01-15')
+  SAFE with function range_contains is not supported.
+SELECT SAFE.RANGE_OVERLAPS(RANGE<DATE> '[2020-01-01, 2020-02-01)', RANGE<DATE> '[2020-01-15, 2020-03-01)')
+  SAFE with function range_overlaps is not supported.
+SELECT SAFE.GENERATE_RANGE_ARRAY(RANGE<DATE> '[2020-01-01, 2020-02-01)', INTERVAL 1 DAY)
+  SAFE with function generate_range_array is not supported.

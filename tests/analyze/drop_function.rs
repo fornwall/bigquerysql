@@ -1,71 +1,5 @@
-use super::{assert_outcomes, rejected, resolved};
+use super::rejected;
 use bigquerysql::ErrorKind;
-
-#[test]
-fn drop_function_resolves_its_name_and_argument_types() {
-    // An empty parameter list is a written signature, distinct from writing none.
-    assert_eq!(
-        resolved("DROP FUNCTION ds.f()"),
-        "DropFunctionStmt ds.f()\n"
-    );
-    // Argument names, NOT AGGREGATE and DEFAULT are read and dropped; a repeated name is no error.
-    assert_eq!(
-        resolved("DROP FUNCTION ds.f(x INT64, INT64 NOT AGGREGATE, a INT64 DEFAULT 1, x INT64)"),
-        "DropFunctionStmt ds.f(INT64, INT64, INT64, INT64)\n",
-    );
-}
-
-#[test]
-fn drop_function_argument_refusals_point_at_the_type() {
-    // The `abcdefgh` rows tell the type's start from the parameter's.
-    assert_outcomes(&[
-        (
-            "DROP FUNCTION sq_scratch.f(abcdefgh STRING(10))",
-            "Parameterized types are not supported in function arguments at [1:43]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(abcdefgh STRING COLLATE 'und:ci')",
-            "Type with collation name is not supported in function arguments at [1:44]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(abcdefgh INT64 AS type_alias)",
-            "Non-templated arguments in DROP FUNCTION do not support type aliases at [1:43]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(abcdefgh ANY TYPE)",
-            "Templated arguments in DROP FUNCTION are not supported yet at [1:37]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(INT64, abcdefgh ANY TYPE)",
-            "Templated arguments in DROP FUNCTION are not supported yet at [1:44]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(abcdefgh ANY STRING)",
-            "Templated arguments with ANY STRING are not supported at [1:37]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(abcdefgh ANY PROTO)",
-            "Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are \
-             not supported yet at [1:37]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(a ANY TYPE)",
-            "Templated arguments in DROP FUNCTION are not supported yet at [1:30]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(a ANY TYPE AS type_alias)",
-            "Templated arguments with type aliases are not supported yet at [1:39]",
-        ),
-        (
-            "DROP FUNCTION sq_scratch.f(ANY STRING)",
-            "Templated arguments with ANY STRING are not supported at [1:28]",
-        ),
-        (
-            "DROP FUNCTION ds.f(INT32)",
-            "Type not found: INT32 at [1:20]",
-        ),
-    ]);
-}
 
 #[test]
 fn a_drop_function_table_argument_is_unsupported() {
@@ -80,13 +14,4 @@ fn a_drop_function_table_argument_is_unsupported() {
             "for `{sql}`: {error:?}"
         );
     }
-}
-
-#[test]
-fn drop_table_function_refuses_a_signature() {
-    assert_outcomes(&[(
-        "DROP TABLE FUNCTION ds.f()",
-        "Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table \
-         functions don't support overloading at [1:25]",
-    )]);
 }

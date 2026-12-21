@@ -1,0 +1,48 @@
+# A value table is refused unpositioned
+# The sentences are pinned in smallquery's spectests (testdata/query/value_table.yml).
+SELECT AS VALUE 5
+  Only value tables of type struct are supported but result type is INT64
+SELECT AS VALUE [STRUCT(1 AS a, 2)]
+  Only value tables of type struct are supported but result type is ARRAY<STRUCT<a INT64, INT64>>
+SELECT AS VALUE [STRUCT(1 AS a, 2 AS b, 3 AS c, 4 AS d)]
+  Only value tables of type struct are supported but result type is ARRAY<STRUCT<a INT64, b INT64, c INT64, ...>>
+SELECT AS VALUE 5 UNION ALL SELECT 6
+  Only value tables of type struct are supported but result type is INT64
+SELECT AS STRUCT 1
+  Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+SELECT AS VALUE STRUCT(1)
+  Invalid field name "". Fields must contain the allowed characters, and be at most 300 characters long. For allowed characters, please refer to https://cloud.google.com/bigquery/docs/schemas#column_names
+CREATE TABLE tt AS SELECT AS STRUCT 1 AS a
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE TABLE tt AS SELECT AS VALUE STRUCT(1 AS a)
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE OR REPLACE VIEW vv AS SELECT AS VALUE STRUCT(1 AS a)
+  CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported
+
+# A named struct row is accepted
+# Nesting and duplicate or reserved field names are outside the value-table rules.
+SELECT AS STRUCT 1 AS a, 2 AS b
+SELECT AS VALUE STRUCT(1 AS a)
+SELECT AS STRUCT 1 AS a, 2 AS a
+SELECT AS STRUCT 1 AS `a b`
+SELECT AS STRUCT 1 AS _partition_date
+SELECT AS VALUE STRUCT(STRUCT(1) AS a)
+SELECT AS VALUE STRUCT([STRUCT(1)] AS a)
+
+# A column definition list over a value table is refused
+CREATE TABLE tt (a INT64) AS SELECT AS STRUCT 1 AS a
+  Column definition list cannot be specified when creating a value table at [1:17]
+
+# A value table is checked after call rules and before ddl rules
+SELECT AS VALUE SAFE.SUM(x) FROM t
+  SAFE is unsupported with aggregate function sum
+SELECT AS VALUE COUNT(DISTINCT STRUCT(x AS a)) FROM t
+  Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
+SELECT AS VALUE BIT_AND(DISTINCT x) OVER () FROM t
+  Analytic function bit_and does not support DISTINCT.
+CREATE TABLE tt AS SELECT AS STRUCT 1
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE TABLE tt AS SELECT AS STRUCT SAFE.SUM(x) AS a FROM t
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE TABLE tt OPTIONS(description='a', description='b') AS SELECT AS STRUCT 1 AS a
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported

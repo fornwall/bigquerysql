@@ -984,7 +984,7 @@ CREATE TABLE IF NOT EXISTS sq_scratch.sweep (
 -- table's key, so its shape is what the sentences turn on and one table cannot
 -- show them all: `pk_t` reads the plural count and a single offender, `pk_one`
 -- the singular (`has 1 primary key`), and `pk_two` which of several offenders
--- is named. Most of the probes in `tests/analyze/keys_and_constraints.rs`
+-- is named. Most of the probes in `tests/analyze/keys_and_constraints.txt`
 -- rest on these.
 CREATE TABLE IF NOT EXISTS sq_scratch.pk_t (
   id INT64, sub STRING, other INT64,

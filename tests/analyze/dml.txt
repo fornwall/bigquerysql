@@ -1,0 +1,249 @@
+# Update resolves a struct field path into a chain of get struct field nodes
+UPDATE deep SET st.a = 1 WHERE true
+  tree: UpdateStmt
+    column_access_list: READ_WRITE
+    where_expr: Literal(Bool(true)) [BOOL]
+    UpdateItem
+      target: GetStructField(ColumnRef(deep.st#2) [STRUCT<a INT64, b STRUCT<c INT64, d STRING>>], 0) [INT64]
+      set_value: Literal(Int64(1)) [INT64]
+    table_scan:
+      TableScan(deep) [deep.st#2] column_index_list=[1]
+
+# Generalized update fields preserve prior statement errors
+UPDATE deep SET missing.(field) = 1 WHERE unknown_where
+  Unrecognized name: unknown_where at [1:43]
+UPDATE deep SET missing.(field) = 1
+  UPDATE must have a WHERE clause at [1:1]
+UPDATE deep SET missing_first = 1, missing.(field) = 1 WHERE TRUE
+  Unrecognized name: missing_first at [1:17]
+UPDATE deep SET (UPDATE missing.(field)[0] SET x = 1 WHERE TRUE) WHERE TRUE
+  The target of a nested DML statement cannot reference an array element at [1:41]
+UPDATE no_table SET missing.(field) = unknown_rhs WHERE TRUE
+  Table not found: no_table at [1:8]
+
+# Update set refuses a subscripted or json field target
+UPDATE deep SET sarr[0].e = 1 WHERE true
+  UPDATE ... SET does not support array modification with [] at [1:22]
+UPDATE deep SET sarr[OFFSET(0)] = STRUCT(1) WHERE true
+  UPDATE ... SET does not support array modification with [] at [1:22]
+UPDATE nested SET arr[0] = 1 WHERE true
+  UPDATE ... SET does not support array modification with [] at [1:23]
+UPDATE deep SET j.a = 1 WHERE true
+  UPDATE ... SET does not support modifying a JSON field at [1:17]
+UPDATE deep SET j['a'] = 1 WHERE true
+  UPDATE ... SET does not support value modification with [] for type JSON at [1:19]
+UPDATE deep SET n[0] = 1 WHERE true
+  UPDATE ... SET does not support value modification with [] for type INT64 at [1:19]
+UPDATE deep SET cs.a = 1 WHERE true
+  Constant cs cannot be used as a column to update at [1:17]
+UPDATE deep SET sarr[0].e = 1 WHERE true
+  FeatureNotEnabled: UPDATE ... SET does not support array modification with [] at [1:22]
+UPDATE deep SET n[0] = 1 WHERE true
+  InvalidClause: UPDATE ... SET does not support value modification with [] for type INT64 at [1:19]
+
+# Update set on a whole row alias is refused
+UPDATE KeyValue T SET T = STRUCT(1, 'x') WHERE true
+  UPDATE ... SET does not support updating the entire row at [1:23]
+UPDATE KeyValue SET KeyValue = STRUCT(1, 'x') WHERE true
+  UPDATE ... SET does not support updating the entire row at [1:21]
+
+# Overlapping update items are refused within one clause
+UPDATE deep SET st.a = 1, st.b.c = 2 WHERE true
+UPDATE deep SET st.b.c = 1, st.b.d = 'x' WHERE true
+UPDATE deep SET st.a = 1, n = 2 WHERE true
+MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED AND S.Key = 1 THEN UPDATE SET T.st.a = 1 WHEN MATCHED THEN UPDATE SET T.st.a = 2
+MERGE deep T USING KeyValue S ON T.n = S.Key WHEN MATCHED THEN UPDATE SET T.st.a = 1 WHEN NOT MATCHED BY SOURCE THEN UPDATE SET T.st.b.c = 2
+
+# Merge rejects actions in the wrong match clause
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN MATCHED THEN INSERT (Key) VALUES (S.Key)
+  INSERT is only allowed for NOT MATCHED BY TARGET clause at [1:70]
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED THEN UPDATE SET Value = S.Value
+  UPDATE is not allowed for NOT MATCHED BY TARGET clause at [1:74]
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED THEN DELETE
+  DELETE is not allowed for NOT MATCHED BY TARGET clause at [1:74]
+
+# Merge when scopes hide the absent side
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED BY SOURCE AND S.Key > 0 THEN DELETE
+  Unrecognized name: S at [1:83]
+MERGE KeyValue T USING KeyValue S ON T.Key = S.Key WHEN NOT MATCHED AND T.Key > 0 THEN INSERT ROW
+  Unrecognized name: T at [1:73]
+
+# Insert modes and assert rows modified are bigquery restrictions
+INSERT IGNORE INTO KeyValue (Key) VALUES (1)
+  Unsupported INSERT statement mode.
+INSERT OR IGNORE INTO KeyValue (Key) VALUES (1)
+  Unsupported INSERT statement mode.
+INSERT REPLACE INTO KeyValue (Key) VALUES (1)
+  Unsupported INSERT statement mode.
+INSERT OR REPLACE INTO KeyValue (Key) VALUES (1)
+  Unsupported INSERT statement mode.
+INSERT UPDATE INTO KeyValue (Key) VALUES (1)
+  Unsupported INSERT statement mode.
+INSERT OR UPDATE INTO KeyValue (Key) VALUES (1)
+  Unsupported INSERT statement mode.
+INSERT OR REPLACE INTO KeyValue (Key) VALUES (1) ASSERT_ROWS_MODIFIED 1
+  Unsupported INSERT statement mode.
+INSERT INTO KeyValue (Key) VALUES (1) ASSERT_ROWS_MODIFIED 1
+  Unsupported INSERT statement.
+insert into KeyValue (Key, Value) values (1,'a') assert_rows_modified 1
+  Unsupported INSERT statement.
+DELETE FROM KeyValue WHERE true ASSERT_ROWS_MODIFIED 1
+  Unsupported DELETE statement.
+UPDATE KeyValue SET Value = 'a' WHERE true ASSERT_ROWS_MODIFIED 1
+  Unsupported UPDATE statement.
+
+# Dml statement shapes are checked
+INSERT INTO KeyValue (Key, Value) VALUES (1)
+  Inserted row has wrong column count; Has 1, expected 2 at [1:42]
+INSERT INTO KeyValue (Key, Value) SELECT Key FROM KeyValue
+  Inserted row has wrong column count; Has 1, expected 2 at [1:35]
+INSERT INTO KeyValue (Key, key) VALUES (1, 2)
+  INSERT has columns with duplicate name: key at [1:28]
+INSERT INTO KeyValue (Nonesuch) VALUES (1)
+  Column Nonesuch is not present in table KeyValue at [1:23]
+INSERT INTO KeyValue (Key) VALUES ('abc')
+  Value has type STRING which cannot be inserted into column Key, which has type INT64 at [1:36]
+INSERT INTO KeyValue (Key) SELECT 'a'
+  Query column 1 has type STRING which cannot be inserted into column Key, which has type INT64 at [1:28]
+INSERT INTO KeyValue (Key) VALUES (Key)
+  Unrecognized name: Key at [1:36]
+INSERT INTO NoColumns SELECT 1
+  No writable column in target table at [1:1]
+DELETE FROM KeyValue
+  DELETE must have a WHERE clause at [1:1]
+UPDATE KeyValue SET Value = 'a'
+  UPDATE must have a WHERE clause at [1:1]
+DELETE FROM KeyValue WHERE 1
+  WHERE clause should return type BOOL, but returns INT64 at [1:28]
+UPDATE KeyValue SET Nonesuch = 1 WHERE true
+  Unrecognized name: Nonesuch at [1:21]
+UPDATE KeyValue SET Value = 'a', Value = 'b' WHERE true
+  Update item Value assigned more than once at [1:34]
+UPDATE KeyValue SET Value = Key WHERE true
+  Value of type INT64 cannot be assigned to Value, which has type STRING at [1:29]
+UPDATE KeyValue SET Value='a' FROM KeyValue WHERE true
+  Alias KeyValue in the FROM clause was already defined as the UPDATE target at [1:31]
+DELETE FROM KeyValue WITH OFFSET WHERE true
+  Non-nested DELETE statement does not support WITH OFFSET at [1:22]
+UPDATE KeyValue WITH OFFSET SET Value = 'a' WHERE true
+  Non-nested UPDATE statement does not support WITH OFFSET at [1:17]
+INSERT INTO KeyValue.a[0] VALUES (1)
+  Non-nested INSERT statement requires a table name at [1:24]
+DELETE FROM KeyValue.a[0] WHERE true
+  Non-nested DELETE statement requires a table name at [1:24]
+INSERT INTO KeyValue (Key) VALUES (1) ON CONFLICT DO NOTHING
+  ON CONFLICT is not supported at [1:39]
+DELETE FROM KeyValue WHERE true THEN RETURN *
+  THEN RETURN is not supported at [1:33]
+INSERT INTO KeyValue (Key) VALUES (1) THEN RETURN *
+  THEN RETURN is not supported at [1:39]
+UPDATE KeyValue SET Value = 'a' WHERE true THEN RETURN *
+  THEN RETURN is not supported at [1:44]
+DELETE FROM KeyValue WHERE true THEN RETURN WITH ACTION *
+  THEN RETURN is not supported at [1:33]
+
+# An explicitly cast string is not a literal in a dml value
+INSERT INTO dated (d) VALUES (CAST('2020-01-01' AS STRING))
+  Value has type STRING which cannot be inserted into column d, which has type DATE at [1:31]
+UPDATE dated SET d = CAST('2020-01-01' AS STRING) WHERE true
+  Value of type STRING cannot be assigned to d, which has type DATE at [1:22]
+INSERT INTO dated (d) VALUES (CAST(NULL AS STRING))
+  Value has type STRING which cannot be inserted into column d, which has type DATE at [1:31]
+
+# An anonymous struct is inserted into a named column
+INSERT INTO nested (st) VALUES (STRUCT(1, 'a'))
+INSERT INTO nested (st) VALUES (STRUCT(1 AS A, 'a' AS B))
+UPDATE nested SET st = STRUCT(1, 'a') WHERE true
+SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1)]
+SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1, 'a')]
+SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1 AS X)]
+SELECT ARRAY<STRUCT<x INT64, y STRING>>[STRUCT(1 AS y, 'a' AS x)]
+SELECT STRUCT<a ARRAY<STRUCT<x INT64>>>([STRUCT(1)])
+SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[STRUCT(STRUCT(1))]
+SELECT ARRAY<STRUCT<x STRUCT<a INT64>>>[STRUCT(STRUCT(1 AS b))]
+SELECT STRUCT<p STRUCT<q STRUCT<r INT64>>>(STRUCT(STRUCT(1)))
+SELECT ARRAY<STRUCT<x ARRAY<STRUCT<a INT64>>>>[STRUCT([STRUCT(1)])]
+INSERT INTO nested (st) VALUES (STRUCT('a', 1))
+  Value has type STRUCT<STRING, INT64> which cannot be inserted into column st, which has type STRUCT<a INT64, b STRING> at [1:33]
+SELECT ARRAY<STRUCT<x INT64>>[STRUCT('a')]
+  Array element type STRUCT<STRING> does not coerce to STRUCT<x INT64> at [1:31]
+
+# An untyped literal output column escapes the assignment rule
+INSERT INTO KeyValue (Value) SELECT NULL
+CREATE TABLE tt (a INT64) AS SELECT NULL AS a
+CREATE TABLE tt (a ARRAY<INT64>) AS SELECT [] AS a
+CREATE TABLE tt (a STRING) AS SELECT [] AS a
+  unsupported: the literal [] does not fit STRING where the error has no position (GoogleSQL reports `Could not cast literal [] to type STRING` at the literal)
+CREATE TABLE tt (a INT64) AS SELECT [] AS a
+  unsupported: the literal [] does not fit INT64 where the error has no position (GoogleSQL reports `Could not cast literal [] to type INT64` at the literal)
+CREATE TABLE tt (a STRING) AS SELECT 1 AS a
+  Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
+INSERT INTO KeyValue (Value) SELECT 1
+  Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]
+# An untyped literal the assignment rule waves through still reaches the declared type
+# through the cast wrapper; BigQuery accepts all three.
+CREATE TABLE tt (a ARRAY<INT64>) AS SELECT NULL AS a
+  tree: $create_as_cast
+CREATE TABLE tt (a STRUCT<x INT64>) AS SELECT NULL AS a
+  tree: $create_as_cast
+CREATE TABLE tt (a ARRAY<STRING>) AS SELECT [] AS a
+  tree: $create_as_cast
+# Only a literal written as the output column itself escapes the rule.
+CREATE TABLE tt (a STRING) AS SELECT NULL AS a LIMIT 1
+  Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
+CREATE TABLE tt (a STRING) AS SELECT a FROM (SELECT NULL AS a)
+  Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
+CREATE TABLE tt (a STRING) AS WITH q AS (SELECT NULL AS a) SELECT a FROM q
+  Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
+CREATE TABLE tt (a STRING) AS SELECT CAST(NULL AS INT64) AS a
+  Column 'a' has type STRING which cannot be coerced from query output type INT64 at [1:18]
+CREATE TABLE tt (a STRING) AS SELECT ARRAY<INT64>[] AS a
+  Column 'a' has type STRING which cannot be coerced from query output type ARRAY<INT64> at [1:18]
+
+# An assignment mismatch is reported at the column that has one
+CREATE TABLE tt (a FLOAT64, b STRING) AS SELECT 1 AS a, 1 AS b
+  Column 'b' has type STRING which cannot be coerced from query output type INT64 at [1:29]
+CREATE TABLE tt (a STRING, b STRING) AS SELECT NULL AS a, 1 AS b
+  Column 'b' has type STRING which cannot be coerced from query output type INT64 at [1:28]
+INSERT INTO KeyValue (Value, Key) SELECT 1, 'a'
+  Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:35]
+INSERT INTO KeyValue (Value, Key) SELECT NULL, 'a'
+  Query column 2 has type STRING which cannot be inserted into column Key, which has type INT64 at [1:35]
+CREATE TABLE tt (a NUMERIC) AS SELECT BIGNUMERIC '1' AS a
+  Column 'a' has type NUMERIC which cannot be coerced from query output type BIGNUMERIC at [1:18]
+CREATE TABLE tt (a JSON) AS SELECT 1 AS a
+  Column 'a' has type JSON which cannot be coerced from query output type INT64 at [1:18]
+CREATE TABLE tt (a STRUCT<x INT64>) AS SELECT STRUCT(1 AS y, 2 AS z) AS a
+  Column 'a' has type STRUCT<x INT64> which cannot be coerced from query output type STRUCT<y INT64, z INT64> at [1:18]
+CREATE TABLE tt (a FLOAT64, b INT64) AS SELECT 1 AS a, 1 AS b
+CREATE TABLE tt (a BIGNUMERIC) AS SELECT NUMERIC '1' AS a
+CREATE TABLE tt (a FLOAT64) AS SELECT BIGNUMERIC '1' AS a
+CREATE TABLE tt (a JSON) AS SELECT NULL AS a
+CREATE TABLE tt (a INTERVAL) AS SELECT NULL AS a
+CREATE TABLE tt (a GEOGRAPHY) AS SELECT NULL AS a
+CREATE TABLE tt (a ARRAY<STRUCT<x INT64>>) AS SELECT [] AS a
+INSERT INTO KeyValue (Key, Value) SELECT 1, NULL
+
+# Truncate tables where clause is refused before its target is resolved
+TRUNCATE TABLE KeyValue WHERE Key > 3
+  TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
+TRUNCATE TABLE KeyValue WHERE 3
+  TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
+TRUNCATE TABLE KeyValue WHERE nosuchcolumn > 3
+  TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
+TRUNCATE TABLE no_such_table WHERE TRUE
+  TRUNCATE TABLE with WHERE clause is not supported. at [1:1]
+TRUNCATE TABLE no_such_table
+  Table not found: no_such_table at [1:16]
+
+# Insert query assignment does not use values literal coercion
+INSERT INTO dated (d) SELECT '2020-01-01'
+  Query column 1 has type STRING which cannot be inserted into column d, which has type DATE at [1:23]
+INSERT INTO KeyValue (Value) SELECT NULL LIMIT 1
+  Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]
+INSERT INTO KeyValue (Value) SELECT x FROM (SELECT NULL AS x)
+  Query column 1 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:30]
+INSERT INTO KeyValue (Key) SELECT []
+  Could not cast literal [] to type INT64 at [1:35]
+INSERT INTO KeyValue (Key, Value) SELECT [], 1
+  Query column 2 has type INT64 which cannot be inserted into column Value, which has type STRING at [1:35]

@@ -1,0 +1,47 @@
+# A check constraint is a feature bigquery leaves off
+CREATE TABLE t1 (a INT64, CHECK (a > 0))
+  FeatureNotEnabled: CHECK constraints are not supported at [1:27]
+
+# Unported statements and clauses are unsupported
+# BigQuery answers HIDDEN with `HIDDEN columns are not supported`; how that ranks against
+# other rules is unmeasured.
+CREATE TABLE t1 (x INT64, y INT64 AS (x + 1))
+  unsupported: generated columns
+CREATE TABLE sq_scratch.h (a INT64 HIDDEN)
+  unsupported: HIDDEN columns
+ALTER TABLE t REBUILD
+  unsupported: `ALTER TABLE ... REBUILD` (GoogleSQL rejects it as `ALTER TABLE does not support REBUILD`, while BigQuery rejects it with a different message)
+ALTER TABLE t SET AS JSON '{}'
+  unsupported: `ALTER TABLE ... SET AS` (GoogleSQL rejects it as `ALTER TABLE does not support SET AS`, while BigQuery rejects it with a different message)
+ALTER TABLE t ADD REPLICA r
+  unsupported: adding, altering or dropping a nested object in ALTER TABLE (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
+ALTER TABLE t DROP REPLICA r
+  unsupported: adding, altering or dropping a nested object in ALTER TABLE (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
+ALTER TABLE t ALTER REPLICA r SET OPTIONS(a = 1)
+  unsupported: adding, altering or dropping a nested object in ALTER TABLE (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
+ALTER VIEW v ADD REPLICA r
+  unsupported: adding, altering or dropping a nested object in ALTER VIEW (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
+ALTER SCHEMA s DROP REPLICA r
+  unsupported: adding, altering or dropping a nested object in ALTER SCHEMA (BigQuery reports `<type> is not a supported nested object type` for every type tried so far, and which types it supports is not known)
+SET x = 1
+  unsupported: resolving SET
+SET (a, b) = (1, 2)
+  unsupported: resolving SET
+SET @@s = 1
+  unsupported: resolving SET
+EXECUTE IMMEDIATE 'select 1' INTO a USING 1 AS x
+  unsupported: resolving EXECUTE IMMEDIATE
+
+# Create table with connection records the connection
+# BigQuery's resolver accepts the clause, which fails later with `BigLake config must have
+# storage_uri specified`.
+CREATE TABLE t1 (x INT64) WITH CONNECTION sq_scratch.conn
+  tree: connection: sq_scratch.conn
+
+# Create live table is an analysis error
+CREATE LIVE TABLE t AS SELECT 1
+  Statement not supported: CreateLiveTableStatement at [1:1]
+
+# Call reports a missing procedure
+CALL p(1)
+  Procedure is not found: p at [1:6]

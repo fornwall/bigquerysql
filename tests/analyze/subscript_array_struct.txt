@@ -1,0 +1,223 @@
+# Array subscript lowers to its position builtin
+SELECT arr[0] FROM nested
+  tree: $array_at_offset
+SELECT arr[ORDINAL(1)] FROM nested
+  tree: $array_at_ordinal
+SELECT arr[SAFE_OFFSET(0)] FROM nested
+  tree: $safe_array_at_offset
+SELECT arr[safe_ordinal(1)] FROM nested
+  tree: $safe_array_at_ordinal
+SELECT arr[OFFSET('a')] FROM nested
+  Array position in [] must be coercible to INT64 type, but has type STRING at [1:19]
+SELECT arr[KEY(1)] FROM nested
+  Only proto maps can be accessed using KEY or SAFE_KEY; tried to use map accessor on ARRAY<INT64> at [1:12]
+SELECT arr[KEY(nosuch)] FROM nested
+  Unrecognized name: nosuch at [1:16]
+SELECT arr[(1).OFFSET(0)] FROM nested
+  OFFSET is not a function. It can only be used for array element access using array[OFFSET(position)] at [1:16]
+SELECT arr[OFFSET(DISTINCT 0)] FROM nested
+  OFFSET is not a function. It can only be used for array element access using array[OFFSET(position)] at [1:12]
+
+# A struct subscript reads a literal field position
+SELECT st[0] FROM nested
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    ProjectScan [$query.$col1#3]
+      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
+      TableScan(nested) [nested.st#2] column_index_list=[1]
+SELECT st[OFFSET(0)] FROM nested
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    ProjectScan [$query.$col1#3]
+      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
+      TableScan(nested) [nested.st#2] column_index_list=[1]
+SELECT st[ORDINAL(1)] FROM nested
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    ProjectScan [$query.$col1#3]
+      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
+      TableScan(nested) [nested.st#2] column_index_list=[1]
+SELECT st[SAFE_OFFSET(0)] FROM nested
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#3 [INT64]
+    ProjectScan [$query.$col1#3]
+      $col1#3 := GetStructField(ColumnRef(nested.st#2) [STRUCT<a INT64, b STRING>], 0, positional) [INT64]
+      TableScan(nested) [nested.st#2] column_index_list=[1]
+SELECT label[OFFSET(0)] FROM t
+  Subscript access using [OFFSET()] is not supported on values of type STRING at [1:13]
+SELECT label[SAFE_KEY('a')] FROM t
+  Subscript access using [SAFE_KEY()] is not supported on values of type STRING at [1:13]
+SELECT st[5] FROM nested
+  Field offset 5 is out of bounds in STRUCT<a INT64, b STRING> at [1:11]
+SELECT st[ORDINAL(0)] FROM nested
+  Field ordinal 0 is out of bounds in STRUCT<a INT64, b STRING> at [1:11]
+SELECT st[OFFSET(x)] FROM nested, t
+  Field element access is only supported for literal integer positions at [1:11]
+SELECT st[KEY('a')] FROM nested
+  Field access must be OFFSET, SAFE_OFFSET, ORDINAL or SAFE_ORDINAL. at [1:11]
+
+# Struct field access resolves to get struct field
+SELECT st.b FROM nested
+  tree: b := $query.b#3 [STRING]
+SELECT st.A FROM nested
+  tree: GetStructField
+SELECT STRUCT(1 AS a).a
+  tree: a#1 := GetStructField(Literal(Struct([Int64(1)])) [STRUCT<a INT64>], 0) [INT64]
+SELECT st.(a) FROM nested
+  Generalized field access is not supported on expressions of type STRUCT<a INT64, b STRING> at [1:12]
+SELECT x.(a.b) FROM t
+  Generalized field access is not supported on expressions of type INT64 at [1:11]
+SELECT st.nope FROM nested
+  Field name nope does not exist in STRUCT<a INT64, b STRING> at [1:11]
+SELECT x.field FROM t
+  Cannot access field field on a value with type INT64 at [1:10]
+SELECT arr.a FROM nested
+  Cannot access field a on a value with type ARRAY<INT64> at [1:12]
+SELECT STRUCT(1 AS a, 2 AS A).a
+  Struct field name a is ambiguous at [1:31]
+SELECT (1, 2).a
+  Field name a does not exist in STRUCT<INT64, INT64> at [1:15]
+
+# Field access on a json value
+SELECT json_col['x'].a FROM JSONTable
+  tree: GetJsonField
+SELECT json_col.`a b` FROM JSONTable
+  tree: GetJsonField
+SELECT CAST(NULL AS JSON).`é—`
+  tree: GetJsonField
+SELECT CAST(NULL AS JSON).a AS a FROM UNNEST([1]) GROUP BY 1
+  Grouping by expressions of type JSON is not allowed at [1:60]
+SELECT CAST(NULL AS JSON).a AS a FROM UNNEST([1]) ORDER BY 1
+  ORDER BY does not support expressions of type JSON at [1:60]
+
+# All literal array constructor folds into an array literal
+SELECT [] AS a
+  tree: a := $query.a#1 [ARRAY<INT64>]
+SELECT [NULL] AS a
+  tree: a := $query.a#1 [ARRAY<INT64>]
+SELECT [1, NULL, 3] AS a
+  tree: Literal(Array([Int64(1), Null, Int64(3)])) [ARRAY<INT64>]
+
+# Make array result type comes from the dominant coerced argument
+SELECT ARRAY<STRUCT<x INT64>>[STRUCT(1 AS X)]
+  tree: Literal(Array([Struct([Int64(1)])]), has_explicit_type) [ARRAY<STRUCT<x INT64>>]
+SELECT ARRAY<STRUCT<x INT64>>[s] FROM (SELECT STRUCT(x AS X) AS s FROM t)
+  tree: $make_array(ColumnRef($subquery1.s#3) [STRUCT<X INT64>]) [ARRAY<STRUCT<X INT64>>]
+SELECT ARRAY<STRUCT<x INT64>>[s, u] FROM (SELECT STRUCT(x AS X) AS s, STRUCT(x AS xX) AS u FROM t)
+  tree: [ARRAY<STRUCT<X INT64>>]
+SELECT ARRAY<STRUCT<x INT64>>[u, s] FROM (SELECT STRUCT(x AS X) AS s, STRUCT(x AS xX) AS u FROM t)
+  tree: [ARRAY<STRUCT<x INT64>>]
+
+# Array element type is the common supertype of the elements
+SELECT [1, 2.5] AS a
+  tree: Literal(Array([Float64(1.0), Float64(2.5)])) [ARRAY<FLOAT64>]
+SELECT [x, 2.5] AS a FROM t
+  tree: $make_array(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], Literal(Float64(2.5)) [FLOAT64]) [ARRAY<FLOAT64>]
+SELECT ['a', b'b']
+  Array elements of types {STRING, BYTES} do not have a common supertype at [1:8]
+SELECT ['a', 3]
+  Array elements of types {INT64, STRING} do not have a common supertype at [1:8]
+SELECT [1, 'a', NULL]
+  Array elements of types {INT64, NULL, STRING} do not have a common supertype at [1:8]
+SELECT [(1, 2), (1, 2, 3)]
+  Array elements of types {STRUCT<INT64, INT64, INT64>, STRUCT<INT64, INT64>} do not have a common supertype at [1:8]
+SELECT [STRUCT(1), 2]
+  Array elements of types {INT64, STRUCT<INT64>} do not have a common supertype at [1:8]
+SELECT [x, 1, 'a'] FROM t
+  Array elements of types {INT64, INT64, STRING} do not have a common supertype at [1:8]
+SELECT [1, 'a', CAST('b' AS STRING)]
+  Array elements of types {INT64, STRING, STRING} do not have a common supertype at [1:8]
+SELECT [CAST(NULL AS INT64), 1, 'a']
+  Array elements of types {INT64, INT64, STRING} do not have a common supertype at [1:8]
+SELECT [[1]]
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
+SELECT [arr] FROM nested
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
+SELECT [[1], nosuch]
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:9]
+SELECT [CAST(1 AS NUMERIC), 2] AS a
+  tree: Literal(Array([Decimal("1"), Decimal("2")]), has_explicit_type) [ARRAY<NUMERIC>]
+
+# An array of structs supertypes field by field
+SELECT [STRUCT(5.0 AS x, 1.0 AS y), STRUCT(5.0, 2.0)]
+  tree: Literal(Array([Struct([Float64(5.0), Float64(1.0)]), Struct([Float64(5.0), Float64(2.0)])])) [ARRAY<STRUCT<x FLOAT64, y FLOAT64>>]
+SELECT [STRUCT(1 AS a), STRUCT(1.5 AS b)]
+  tree: Literal(Array([Struct([Float64(1.0)]), Struct([Float64(1.5)])])) [ARRAY<STRUCT<a FLOAT64>>]
+SELECT [STRUCT(1 AS a), STRUCT(2 AS b)]
+  tree: Literal(Array([Struct([Int64(1)]), Struct([Int64(2)])])) [ARRAY<STRUCT<a INT64>>]
+SELECT [STRUCT(2 AS b), STRUCT(1 AS a)]
+  tree: Literal(Array([Struct([Int64(2)]), Struct([Int64(1)])])) [ARRAY<STRUCT<b INT64>>]
+SELECT [STRUCT(STRUCT(1 AS i) AS s), STRUCT(STRUCT(2 AS j))]
+  tree: Literal(Array([Struct([Struct([Int64(1)])]), Struct([Struct([Int64(2)])])])) [ARRAY<STRUCT<s STRUCT<i INT64>>>]
+SELECT [STRUCT(NULL AS s, 1 AS k), STRUCT(STRUCT(2 AS j), 2)]
+  tree: $make_array(MakeStruct(Literal(Null) [STRUCT<INT64>], Literal(Int64(1)) [INT64]) [STRUCT<s STRUCT<INT64>, k INT64>], Literal(Struct([Struct([Int64(2)]), Int64(2)])) [STRUCT<s STRUCT<INT64>, k INT64>]) [ARRAY<STRUCT<s STRUCT<INT64>, k INT64>>]
+SELECT [STRUCT(NULL AS q), STRUCT(1 AS b)]
+  tree: $make_array(MakeStruct(Literal(Null) [INT64]) [STRUCT<q INT64>], Literal(Struct([Int64(1)])) [STRUCT<q INT64>]) [ARRAY<STRUCT<q INT64>>]
+SELECT [STRUCT(1 AS k, 10 AS v), STRUCT(1, NULL), STRUCT(2, 20)]
+  tree: $make_array(Literal(Struct([Int64(1), Int64(10)])) [STRUCT<k INT64, v INT64>], MakeStruct(Literal(Int64(1)) [INT64], Literal(Null) [INT64]) [STRUCT<k INT64, v INT64>], Literal(Struct([Int64(2), Int64(20)])) [STRUCT<k INT64, v INT64>]) [ARRAY<STRUCT<k INT64, v INT64>>]
+SELECT [STRUCT(1 AS a, 'x' AS b), STRUCT(NULL, NULL)]
+  tree: $make_array(Literal(Struct([Int64(1), String("x")])) [STRUCT<a INT64, b STRING>], MakeStruct(Literal(Null) [INT64], Literal(Null) [STRING]) [STRUCT<a INT64, b STRING>]) [ARRAY<STRUCT<a INT64, b STRING>>]
+SELECT [STRUCT(NULL, NULL), STRUCT(1 AS a, 'x' AS b)]
+  Array elements of types {STRUCT<INT64, INT64>, STRUCT<a INT64, b STRING>} do not have a common supertype at [1:8]
+SELECT [NULL, STRUCT(NULL, NULL), STRUCT(1 AS a, 'x' AS b)]
+  Array elements of types {NULL, STRUCT<INT64, INT64>, STRUCT<a INT64, b STRING>} do not have a common supertype at [1:8]
+
+# Invalid in unnest expressions are rejected
+SELECT 1 IN UNNEST('x')
+  Second argument of IN UNNEST must be an array but was STRING at [1:10]
+SELECT geo1 IN UNNEST([geo2]) FROM GeographyTable
+  First argument to IN UNNEST of type GEOGRAPHY does not support equality comparison at [1:13]
+SELECT 1 IN UNNEST([geo1]) FROM GeographyTable
+  Second argument to IN UNNEST of type ARRAY<GEOGRAPHY> is not supported because array element type is not equality comparable at [1:10]
+SELECT 1 IN UNNEST(['a'])
+  No matching signature for operator IN UNNEST for argument types: INT64, ARRAY<STRING> at [1:10]
+SELECT 1 IN UNNEST([1],[2])
+  UNNEST expression used with IN operator does not allow multiple arguments at [1:24]
+SELECT 1 IN UNNEST([1] AS a)
+  UNNEST expression used with IN operator does not allow argument aliases inside UNNEST at [1:24]
+
+# An array slot coerces structs modulo field names
+# STRUCT types that differ only in field names coerce implicitly, so the resolver inserts the
+# cast; the condition is the ARRAY<T1> slot, not `IN UNNEST`.
+SELECT struct<a int64>(1) IN UNNEST(x) FROM (SELECT [struct<c int64>(1)] AS x)
+  tree: QueryStmt
+    output_columns:
+      $col1 := $query.$col1#2 [BOOL]
+    ProjectScan [$query.$col1#2]
+      $col1#2 := $in_array(Literal(Struct([Int64(1)]), has_explicit_type) [STRUCT<a INT64>], Cast(ColumnRef($subquery1.x#1) [ARRAY<STRUCT<c INT64>>]) [ARRAY<STRUCT<a INT64>>]) [BOOL]
+      ProjectScan [$subquery1.x#1]
+        x#1 := Literal(Array([Struct([Int64(1)])]), has_explicit_type) [ARRAY<STRUCT<c INT64>>]
+        SingleRowScan
+SELECT struct<a int64>(1) IN UNNEST(x) FROM (SELECT [struct<c int64>(1)] AS x)
+SELECT struct<a int64, b string>(1, 'a') IN UNNEST((SELECT ARRAY_AGG(struct<c int64, d string>(x, y)) FROM UNNEST([STRUCT(1 AS x, 'a' AS y)])))
+SELECT struct<a int64>(1) IN UNNEST([struct<c int64>(1)])
+SELECT struct<a int64>(1) NOT IN UNNEST([struct<c int64>(1)])
+SELECT struct<c int64>(1) IN UNNEST([struct<a int64>(1)])
+SELECT struct<a int64>(1) IN UNNEST([struct<c float64>(1.0)])
+SELECT struct<a struct<b int64>>(struct<b int64>(1)) IN UNNEST([struct<c struct<d int64>>(struct<d int64>(1))])
+SELECT ARRAY_CONCAT([struct<a int64>(1)], [struct<c int64>(2)])
+SELECT [struct<a int64>(1)] || [struct<c int64>(2)]
+# ARRAY<INT64> does not coerce to ARRAY<FLOAT64> in any of these slots.
+SELECT struct<a int64>(1) IN UNNEST([struct<c string>('x')])
+  No matching signature for operator IN UNNEST for argument types: STRUCT<a INT64>, ARRAY<STRUCT<c STRING>> at [1:27]
+SELECT 1.0 IN UNNEST([1])
+  No matching signature for operator IN UNNEST for argument types: FLOAT64, ARRAY<INT64> at [1:12]
+SELECT ARRAY_CONCAT([1], [1.0])
+  No matching signature for function ARRAY_CONCAT
+    Argument types: ARRAY<INT64>, ARRAY<FLOAT64>
+    Signature: ARRAY_CONCAT(ARRAY<T1>, [ARRAY<T1>, ...])
+      Unable to coerce type ARRAY<INT64> to inferred array type ARRAY<FLOAT64> for argument <array<T1>> at [1:8]
+SELECT ARRAY_INCLUDES_ALL([1], [1.0])
+  No matching signature for function ARRAY_INCLUDES_ALL
+    Argument types: ARRAY<INT64>, ARRAY<FLOAT64>
+    Signature: ARRAY_INCLUDES_ALL(ARRAY<T1>, ARRAY<T1>)
+      Unable to coerce type ARRAY<INT64> to inferred array type ARRAY<FLOAT64> for argument <array<T1>> at [1:8]
+SELECT RANGE_BUCKET(1.0, [1, 2])
+  No matching signature for function RANGE_BUCKET
+    Argument types: FLOAT64, ARRAY<INT64>
+    Signature: RANGE_BUCKET(T1, ARRAY<T1>)
+      Unable to coerce type ARRAY<INT64> to inferred array type ARRAY<FLOAT64> for argument <array<T1>> at [1:8]

@@ -1,0 +1,316 @@
+# Each alter table column action renders compactly
+ALTER TABLE KeyValue DROP COLUMN IF EXISTS Key
+  tree: AlterTableStmt KeyValue
+    DropColumnAction Key IF EXISTS
+ALTER TABLE KeyValue RENAME COLUMN Key TO k2
+  tree: AlterTableStmt KeyValue
+    RenameColumnAction Key TO k2
+ALTER TABLE KeyValue RENAME TO foo.bar
+  tree: AlterTableStmt KeyValue
+    RenameToAction foo.bar
+ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci'
+  tree: AlterTableStmt KeyValue
+    SetCollateClause und:ci
+ALTER TABLE KeyValue ALTER COLUMN IF EXISTS z SET OPTIONS(description='d')
+  tree: AlterTableStmt KeyValue
+    AlterColumnOptionsAction z IF EXISTS
+      option_list:
+        description := Literal(String("d")) [STRING]
+ALTER TABLE KeyValue ALTER COLUMN Key DROP NOT NULL
+  tree: AlterTableStmt KeyValue
+    AlterColumnDropNotNullAction Key
+ALTER TABLE KeyValue ALTER COLUMN Key DROP DEFAULT
+  tree: AlterTableStmt KeyValue
+    AlterColumnDropDefaultAction Key
+ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING
+  tree: AlterTableStmt KeyValue
+    AlterColumnSetDataTypeAction Value [STRING]
+
+# Alter table option names and collations
+ALTER TABLE KeyValue ALTER COLUMN Value SET DATA TYPE STRING COLLATE 'zzz'
+  Collation 'zzz' is unsupported.
+ALTER TABLE KeyValue ADD COLUMN c STRING OPTIONS(friendly_name='x')
+  Unsupported option 'friendly_name' in OPTIONS for field c
+# No post-resolver rule raises these refusals yet.
+ALTER TABLE KeyValue ALTER COLUMN Value SET OPTIONS(friendly_name='x')
+  BigQuery: Unsupported option 'friendly_name' in ALTER COLUMN options
+ALTER TABLE KeyValue SET DEFAULT COLLATE 'zzz'
+  BigQuery: Collation 'zzz' is unsupported.
+
+# Invalid alter table column actions are rejected
+ALTER TABLE KeyValue ADD COLUMN Key STRING
+  Column already exists: Key at [1:33]
+ALTER TABLE KeyValue ADD COLUMN bar INT64, ADD COLUMN bar INT64
+  Duplicate column name bar in ALTER TABLE ADD COLUMN at [1:55]
+ALTER TABLE KeyValue ADD COLUMN bar STRING FILL USING Key
+  ALTER TABLE ADD COLUMN with FILL USING is not supported yet at [1:55]
+ALTER TABLE KeyValue ADD COLUMN bar STRING PRIMARY KEY
+  ALTER TABLE ADD COLUMN does not support primary key attribute (column: bar) at [1:33]
+ALTER TABLE KeyValue ADD COLUMN bar STRING REFERENCES t (x)
+  ALTER TABLE ADD COLUMN does not support foreign key attribute (column: bar) at [1:33]
+ALTER TABLE KeyValue ADD COLUMN bar STRING PRECEDING Key
+  ALTER TABLE ADD COLUMN with column position is not supported (column: bar) at [1:44]
+ALTER TABLE KeyValue ADD COLUMN bar STRING NOT NULL
+  Cannot add required fields to an existing schema. (field: bar)
+ALTER TABLE KeyValue ADD COLUMN bar ARRAY<INT64> NOT NULL
+  NOT NULL cannot be applied to ARRAY field 'bar'. NULL arrays are always stored as an empty array.
+ALTER TABLE KeyValue DROP COLUMN nope
+  Column not found: nope at [1:34]
+ALTER TABLE KeyValue DROP COLUMN Key, DROP COLUMN Key
+  ALTER TABLE DROP COLUMN cannot drop column Key multiple times at [1:51]
+ALTER TABLE KeyValue ADD COLUMN a STRING, DROP COLUMN a
+  Column a cannot be added and dropped by the same ALTER TABLE statement at [1:55]
+ALTER TABLE PassthroughTableWithPseudoColumn DROP COLUMN _PSEUDO
+  ALTER TABLE DROP COLUMN cannot drop pseudo-column _PSEUDO at [1:58]
+ALTER TABLE KeyValue RENAME COLUMN nope TO k2
+  ALTER TABLE RENAME COLUMN not found: nope at [1:36]
+ALTER TABLE KeyValue RENAME COLUMN Key TO Value
+  Column already exists: Value at [1:43]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, RENAME COLUMN Key TO b
+  Column Key has been renamed in a previous alter action at [1:60]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, RENAME COLUMN Value TO a
+  Another column was renamed to a in a previous command of the same ALTER TABLE statement at [1:69]
+ALTER TABLE KeyValue RENAME COLUMN Key TO a, ADD COLUMN b INT64
+  ALTER TABLE does not support combining ADD COLUMN with RENAME COLUMN at [1:46]
+ALTER TABLE KeyValue ADD COLUMN b INT64, RENAME COLUMN Key TO a
+  ALTER TABLE does not support combining RENAME COLUMN with other alter actions at [1:42]
+ALTER TABLE KeyValue RENAME TO a, RENAME TO b
+  Multiple RENAME TO actions are not supported at [1:35]
+ALTER TABLE KeyValue ALTER COLUMN nope SET OPTIONS(description='d')
+  Column not found: nope at [1:35]
+ALTER TABLE KeyValue ALTER COLUMN nope SET DATA TYPE NUMERIC
+  Column not found: nope at [1:22]
+ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE STRING
+  ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column type (INT64) is assignable to the new type (STRING) at [1:22]
+ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 NOT NULL
+  For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot contain NOT NULL at [1:53]
+ALTER TABLE KeyValue ALTER COLUMN Key SET DATA TYPE INT64 OPTIONS(description='d')
+  For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type cannot contain OPTIONS at [1:53]
+ALTER TABLE KeyValue ALTER COLUMN nope DROP GENERATED
+  Column not found: nope at [1:35]
+ALTER TABLE KeyValue ALTER COLUMN Key SET GENERATED ALWAYS AS IDENTITY ()
+  ALTER TABLE does not support ALTER COLUMN SET GENERATED at [1:22]
+
+# A computed rounding mode leaves later refusals unsupported
+ALTER TABLE KeyValue ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN')), ADD COLUMN zq_s STRUCT<x INT64, X INT64>
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
+  BigQuery: Field X already exists in schema
+ALTER TABLE KeyValue ADD COLUMN zq_s STRUCT<x INT64, X INT64>, ADD COLUMN zq_r NUMERIC OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN'))
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
+  BigQuery: Field X already exists in schema
+
+# Alter table if exists refuses schema and constraint changes
+ALTER TABLE IF EXISTS KeyValue DROP COLUMN Key
+  ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
+ALTER TABLE IF EXISTS KeyValue ALTER COLUMN Key SET DATA TYPE NUMERIC
+  ALTER TABLE with schema changes does not support IF EXISTS clause at [1:1]
+ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, ADD COLUMN bar STRING
+  ALTER TABLE with constraint changes does not support IF EXISTS clause at [1:1]
+ALTER TABLE IF EXISTS nope ADD PRIMARY KEY (x) NOT ENFORCED
+  ALTER TABLE with constraint changes does not support IF EXISTS clause at [1:1]
+ALTER TABLE IF EXISTS nope ADD FOREIGN KEY (x) REFERENCES KeyValue(nosuch) NOT ENFORCED
+  ALTER TABLE with constraint changes does not support IF EXISTS clause at [1:1]
+ALTER TABLE IF EXISTS KeyValue DROP PRIMARY KEY, SET OPTIONS(description="a")
+  ALTER TABLE with constraint changes does not support IF EXISTS clause at [1:1]
+
+# Alter table mixing names each action class in order
+ALTER TABLE KeyValue ADD COLUMN bar STRING, RENAME TO foo
+  ALTER TABLE does not support mixing {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} and RENAME TO actions
+ALTER TABLE KeyValue SET DEFAULT COLLATE 'und:ci', ADD COLUMN bar STRING
+  ALTER TABLE does not support mixing SET DEFAULT COLLATE and {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions
+ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description='d'), RENAME TO foo
+  ALTER TABLE does not support mixing ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} and RENAME TO actions
+ALTER TABLE KeyValue SET OPTIONS(description='d'), RENAME TO foo, ADD COLUMN bar STRING
+  ALTER TABLE does not support mixing SET OPTIONS and RENAME TO and {{ADD | DROP | RENAME} COLUMN | ALTER COLUMN SET DATA TYPE} actions
+ALTER TABLE KeyValue DROP PRIMARY KEY, SET OPTIONS(description="a")
+  ALTER TABLE does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+
+# A table only action is refused on other objects
+# Measured 2026-12-05: each refusal is positioned at its action.
+ALTER MODEL m DROP CONSTRAINT c
+  ALTER MODEL does not support DROP CONSTRAINT at [1:15]
+ALTER MODEL m DROP PRIMARY KEY
+  ALTER MODEL does not support DROP PRIMARY KEY at [1:15]
+ALTER MODEL m ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED
+  ALTER MODEL does not support ADD CONSTRAINT at [1:15]
+ALTER MODEL m ADD REPLICA r OPTIONS(a = 1)
+  ALTER MODEL does not support ADD REPLICA at [1:15]
+ALTER MODEL m SET OPTIONS(description = 'd'), DROP CONSTRAINT c
+  ALTER MODEL does not support DROP CONSTRAINT at [1:47]
+ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'd')
+  ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS at [1:34]
+ALTER MATERIALIZED VIEW IF EXISTS nope ALTER COLUMN Key SET OPTIONS(description='d')
+  ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS at [1:40]
+
+# Alter view refuses column and rename actions first
+ALTER VIEW v ADD COLUMN c INT64
+  ADD COLUMN not supported in ALTER VIEW at [1:14]
+ALTER VIEW v DROP COLUMN c
+  DROP COLUMN not supported in ALTER VIEW at [1:14]
+ALTER VIEW v RENAME COLUMN c TO d
+  ALTER COLUMN RENAME COLUMN not supported in ALTER VIEW at [1:14]
+ALTER VIEW v ALTER COLUMN c SET DATA TYPE INT64
+  ALTER COLUMN SET DATA TYPE not supported in ALTER VIEW at [1:14]
+ALTER VIEW v ALTER COLUMN c DROP NOT NULL
+  ALTER COLUMN DROP NOT NULL not supported in ALTER VIEW at [1:14]
+ALTER VIEW v ALTER COLUMN c SET DEFAULT 1
+  ALTER COLUMN SET DEFAULT not supported in ALTER VIEW at [1:14]
+ALTER VIEW v ALTER COLUMN c DROP DEFAULT
+  ALTER COLUMN DROP DEFAULT not supported in ALTER VIEW at [1:14]
+ALTER VIEW v SET DEFAULT COLLATE 'unicode:ci'
+  SET DEFAULT COLLATE not supported in ALTER VIEW at [1:14]
+ALTER VIEW v RENAME TO w
+  RENAME TO not supported in ALTER VIEW at [1:14]
+ALTER VIEW v ALTER COLUMN c DROP GENERATED
+  ALTER COLUMN DROP GENERATED not supported in ALTER VIEW at [1:14]
+ALTER VIEW v SET OPTIONS(description = 'a'), RENAME COLUMN c TO d
+  ALTER COLUMN RENAME COLUMN not supported in ALTER VIEW at [1:46]
+ALTER VIEW KeyValue DROP PRIMARY KEY, ADD COLUMN b INT64
+  ADD COLUMN not supported in ALTER VIEW at [1:39]
+ALTER VIEW KeyValue SET OPTIONS(nosuch = 1), ADD COLUMN b INT64
+  ADD COLUMN not supported in ALTER VIEW at [1:46]
+
+# Alter actions with unknown bigquery wording are unsupported
+ALTER VIEW v REBUILD
+  unsupported: `ALTER VIEW ... REBUILD` (GoogleSQL rejects it as `ALTER VIEW does not support REBUILD`, while BigQuery rejects it with a different message)
+ALTER SCHEMA s ADD COLUMN c INT64
+  unsupported: `ALTER SCHEMA ... ADD COLUMN` (GoogleSQL rejects it as `ALTER SCHEMA does not support ADD COLUMN`, while BigQuery rejects it with a different message)
+ALTER SCHEMA s RENAME TO s2
+  unsupported: `ALTER SCHEMA ... RENAME TO` (GoogleSQL rejects it as `ALTER SCHEMA does not support RENAME TO`, while BigQuery rejects it with a different message)
+ALTER SCHEMA s SET AS JSON '{}'
+  unsupported: `ALTER SCHEMA ... SET AS` (GoogleSQL rejects it as `ALTER SCHEMA does not support SET AS`, while BigQuery rejects it with a different message)
+ALTER EXTERNAL SCHEMA es SET DEFAULT COLLATE 'unicode:ci'
+  unsupported: `ALTER EXTERNAL SCHEMA ... SET DEFAULT COLLATE` (GoogleSQL rejects it as `ALTER EXTERNAL SCHEMA does not support SET DEFAULT COLLATE`, while BigQuery rejects it with a different message)
+ALTER EXTERNAL SCHEMA es RENAME TO es2
+  unsupported: `ALTER EXTERNAL SCHEMA ... RENAME TO` (GoogleSQL rejects it as `ALTER EXTERNAL SCHEMA does not support RENAME TO`, while BigQuery rejects it with a different message)
+ALTER CONNECTION c ALTER COLUMN x SET OPTIONS(description = 'd')
+  unsupported: `ALTER CONNECTION ... ALTER COLUMN SET OPTIONS` (GoogleSQL rejects it as `ALTER CONNECTION does not support ALTER COLUMN SET OPTIONS`, while BigQuery rejects it with a different message)
+ALTER MODEL m ADD COLUMN c INT64
+  unsupported: `ALTER MODEL ... ADD COLUMN` (GoogleSQL rejects it as `ALTER MODEL does not support ADD COLUMN`, while BigQuery rejects it with a different message)
+ALTER MODEL m RENAME TO m2
+  unsupported: `ALTER MODEL ... RENAME TO` (GoogleSQL rejects it as `ALTER MODEL does not support RENAME TO`, while BigQuery rejects it with a different message)
+ALTER MODEL m SET DEFAULT COLLATE 'unicode:ci'
+  unsupported: `ALTER MODEL ... SET DEFAULT COLLATE` (GoogleSQL rejects it as `ALTER MODEL does not support SET DEFAULT COLLATE`, while BigQuery rejects it with a different message)
+ALTER VIEW v ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()
+  unsupported: `ALTER VIEW ... ALTER COLUMN SET GENERATED` (GoogleSQL rejects it as `ALTER VIEW does not support ALTER COLUMN SET GENERATED`, while BigQuery rejects it with a different message)
+ALTER MATERIALIZED VIEW KeyValue ALTER COLUMN Key DROP GENERATED
+  unsupported: `ALTER MATERIALIZED VIEW ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER MATERIALIZED VIEW does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+ALTER SCHEMA s ALTER COLUMN c DROP GENERATED
+  unsupported: `ALTER SCHEMA ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER SCHEMA does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+ALTER EXTERNAL SCHEMA es ALTER COLUMN c DROP GENERATED
+  unsupported: `ALTER EXTERNAL SCHEMA ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER EXTERNAL SCHEMA does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+ALTER MODEL m ALTER COLUMN c DROP GENERATED
+  unsupported: `ALTER MODEL ... ALTER COLUMN DROP GENERATED` (GoogleSQL rejects it as `ALTER MODEL does not support ALTER COLUMN DROP GENERATED`, while BigQuery rejects it with a different message)
+ALTER MODEL m SET OPTIONS(description = 'a'), RENAME COLUMN c TO d
+  unsupported: `ALTER MODEL ... RENAME COLUMN` (GoogleSQL rejects it as `ALTER MODEL does not support RENAME COLUMN`, while BigQuery rejects it with a different message)
+ALTER SCHEMA s SET OPTIONS(description = 'a'), RENAME COLUMN c TO d
+  unsupported: `ALTER SCHEMA ... RENAME COLUMN` (GoogleSQL rejects it as `ALTER SCHEMA does not support RENAME COLUMN`, while BigQuery rejects it with a different message)
+
+# A set options before another action is refused
+ALTER MATERIALIZED VIEW KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
+  ALTER MATERIALIZED_VIEW supports only one SET OPTIONS action
+ALTER SCHEMA s SET OPTIONS(description = 'a'), SET DEFAULT COLLATE 'unicode:ci'
+  ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action
+ALTER EXTERNAL SCHEMA es SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
+  ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action
+ALTER MODEL m SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
+  ALTER MODEL supports only one SET OPTIONS action
+ALTER CONNECTION c SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b')
+  ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple option assignments
+ALTER SCHEMA KeyValue SET OPTIONS(description = 'a'), DROP PRIMARY KEY
+  ALTER SCHEMA supports only one SET OPTIONS or SET DEFAULT COLLATE action
+ALTER EXTERNAL SCHEMA KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c
+  ALTER EXTERNAL SCHEMA supports only one SET OPTIONS action
+ALTER CONNECTION KeyValue DROP CONSTRAINT c
+  ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple option assignments
+ALTER CONNECTION KeyValue DROP PRIMARY KEY
+  ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple option assignments
+ALTER CONNECTION KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')
+  ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain multiple option assignments
+ALTER SCHEMA KeyValue DROP PRIMARY KEY
+  BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
+ALTER SCHEMA KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')
+  BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
+ALTER EXTERNAL SCHEMA KeyValue DROP CONSTRAINT c
+  BigQuery: An internal error occurred and the request could not be completed. ... Error: 80038528
+
+# A view mixing two action classes is refused
+# The sentence names the object. A constraint action beside SET OPTIONS is the only
+# two-class list a MATERIALIZED VIEW carries; IF EXISTS keeps the constraint action's table
+# lookup from answering first.
+ALTER VIEW KeyValue SET OPTIONS(description = 'a'), ALTER COLUMN Key SET OPTIONS(description = 'b')
+  ALTER VIEW does not support mixing SET OPTIONS and ALTER COLUMN {OPTIONS | DROP NOT NULL | SET DEFAULT | DROP DEFAULT | DROP GENERATED | SET GENERATED} actions
+ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c
+  ALTER MATERIALIZED VIEW does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER MATERIALIZED VIEW IF EXISTS KeyValue DROP CONSTRAINT c, SET OPTIONS(description = 'a')
+  ALTER MATERIALIZED VIEW does not support mixing {ADD | DROP} {CONSTRAINT | PRIMARY KEY} and SET OPTIONS actions
+ALTER MATERIALIZED VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), SET OPTIONS(description = 'b'), DROP CONSTRAINT c
+  ALTER MATERIALIZED VIEW does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+ALTER VIEW IF EXISTS KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c
+  ALTER VIEW does not support mixing SET OPTIONS and {ADD | DROP} {CONSTRAINT | PRIMARY KEY} actions
+
+# A view constraint action finds no table
+# Whatever the path names, unless an ALTER COLUMN action in the list found the view first.
+ALTER VIEW KeyValue DROP PRIMARY KEY
+  Table not found: KeyValue at [1:12]
+ALTER VIEW KeyValue DROP CONSTRAINT c, SET OPTIONS(nosuch = 1)
+  Table not found: KeyValue at [1:12]
+ALTER VIEW KeyValue SET OPTIONS(description = 'a'), DROP CONSTRAINT c
+  Table not found: KeyValue at [1:12]
+ALTER VIEW KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED OPTIONS(nosuch = 1)
+  Table not found: KeyValue at [1:12]
+ALTER VIEW KeyValue ADD FOREIGN KEY (Key, Value) REFERENCES KeyValue(Key) NOT ENFORCED
+  Table not found: KeyValue at [1:12]
+ALTER VIEW IF EXISTS KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(Key) NOT ENFORCED
+  Table not found: KeyValue at [1:64]
+ALTER VIEW IF EXISTS KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED
+  A path_expression is required for ADD PRIMARY KEY actions at [1:31]
+ALTER VIEW KeyValue SET OPTIONS(nosuch = 1), DROP PRIMARY KEY
+  Unknown option: nosuch at [1:33]
+ALTER VIEW KeyValue DROP PRIMARY KEY, ALTER COLUMN nosuch SET OPTIONS(description = 'a')
+  Column not found: nosuch at [1:52]
+ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ADD PRIMARY KEY (nosuch) NOT ENFORCED
+  Unsupported primary key column nosuch either does not exist or is a pseudocolumn at [1:87]
+ALTER VIEW KeyValue ALTER COLUMN Key SET OPTIONS(description = 'a'), ADD FOREIGN KEY (Key) REFERENCES KeyValue(Key) NOT ENFORCED
+  Table not found: KeyValue at [1:103]
+ALTER VIEW KeyValue DROP PRIMARY KEY, ALTER CONSTRAINT c SET OPTIONS(description = 'a')
+  ALTER VIEW ALTER CONSTRAINT SET OPTIONS is not supported at [1:39]
+ALTER VIEW KeyValue ALTER CONSTRAINT c NOT ENFORCED
+  ALTER VIEW ALTER CONSTRAINT [NOT] ENFORCED is not supported at [1:21]
+# So does a MATERIALIZED VIEW's, and every object but a table finds no referenced table.
+ALTER MATERIALIZED VIEW KeyValue DROP CONSTRAINT c
+  Table not found: KeyValue at [1:25]
+ALTER MATERIALIZED VIEW IF EXISTS KeyValue ADD FOREIGN KEY (a, b) REFERENCES KeyValue(Key) NOT ENFORCED
+  Table not found: KeyValue at [1:78]
+ALTER CONNECTION IF EXISTS c ADD FOREIGN KEY (a) REFERENCES KeyValue(Key) NOT ENFORCED
+  Table not found: KeyValue at [1:61]
+ALTER MATERIALIZED VIEW IF EXISTS KeyValue DROP CONSTRAINT c
+  unsupported: a constraint dropped by ALTER MATERIALIZED VIEW IF EXISTS beside no ALTER COLUMN or SET OPTIONS action (real BigQuery answers internal error 80038528)
+ALTER VIEW IF EXISTS KeyValue DROP PRIMARY KEY
+  unsupported: a constraint dropped by ALTER VIEW IF EXISTS beside no ALTER COLUMN or SET OPTIONS action (real BigQuery answers internal error 80038528)
+ALTER VIEW IF EXISTS KeyValue DROP CONSTRAINT c, DROP PRIMARY KEY
+  unsupported: a constraint dropped by ALTER VIEW IF EXISTS beside no ALTER COLUMN or SET OPTIONS action (real BigQuery answers internal error 80038528)
+
+# Other invalid alter actions are rejected
+CREATE VIEW v AS SELECT 1
+  CREATE VIEW columns must be named, but column 1 has no name at [1:18]
+CREATE VIEW v (a, b) AS SELECT Key FROM KeyValue
+  The number of view column names (2) must be equal to the number of columns from the view query (1) at [1:15]
+CREATE VIEW v AS SELECT Key, Key FROM KeyValue
+  CREATE VIEW has columns with duplicate name Key at [1:18]
+CREATE VIEW v (`$x`) AS SELECT Key FROM KeyValue
+  Illegal column name: $x at [1:16]
+CREATE OR REPLACE VIEW IF NOT EXISTS v AS SELECT 1 AS a
+  CREATE VIEW cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
+ALTER TABLE nosuchtable DROP PRIMARY KEY
+  Table not found: nosuchtable at [1:13]
+ALTER TABLE KeyValue ADD PRIMARY KEY (nosuch) NOT ENFORCED
+  Unsupported primary key column nosuch either does not exist or is a pseudocolumn at [1:39]
+ALTER TABLE KeyValue ADD PRIMARY KEY (Key) NOT ENFORCED, ADD PRIMARY KEY (Value) NOT ENFORCED
+  ALTER TABLE only supports one ADD PRIMARY KEY action at [1:58]
+ALTER TABLE KeyValue ADD FOREIGN KEY (Key) REFERENCES KeyValue(nosuch) NOT ENFORCED
+  Column name nosuch not found in KeyValue at [1:64]
+CREATE TABLE t (a ARRAY<ARRAY<INT64>>)
+  Arrays of arrays are not supported at [1:19]
+CREATE TABLE t (a STRUCT<x ARRAY<ARRAY<INT64>>>)
+  Arrays of arrays are not supported at [1:28]

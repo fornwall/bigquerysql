@@ -1,4 +1,4 @@
-use super::{assert_outcomes, rejected, resolved};
+use super::{rejected, resolved};
 
 #[test]
 fn interval_literals_over_strings_and_integers_resolve() {
@@ -68,127 +68,10 @@ fn interval_literals_over_strings_and_integers_resolve() {
             "for `{sql}`:\n{dump}"
         );
     }
-    assert!(
-        resolved("SELECT INTERVAL CAST(NULL AS STRING) YEAR").contains("Literal(Null) [INTERVAL]")
-    );
-
-    assert_outcomes(&[
-        (
-            "SELECT INTERVAL '1-2' DAY",
-            "Invalid INTERVAL value '1-2' at [1:8]",
-        ),
-        (
-            "SELECT INTERVAL 'Long' YEAR",
-            "Invalid INTERVAL value 'Long' at [1:8]",
-        ),
-        (
-            "SELECT INTERVAL '+00000000000000000000000000000001 1' DAY TO HOUR",
-            "Invalid INTERVAL value '+00000000000000000000000000000001 1' at [1:8]",
-        ),
-        (
-            "SELECT INTERVAL '1' DAY TO DAY",
-            "Invalid interval datetime fields: DAY TO DAY at [1:8]",
-        ),
-        (
-            "SELECT INTERVAL '1:2' SECOND TO MINUTE",
-            "Invalid interval datetime fields: SECOND TO MINUTE at [1:8]",
-        ),
-        (
-            "SELECT INTERVAL '1-2' YEAR TO WEEK",
-            "Invalid interval datetime fields: YEAR TO WEEK at [1:8]",
-        ),
-        (
-            "SELECT INTERVAL '1-2' YEAR TO MOMENT",
-            "A valid date part name is required but found MOMENT at [1:31]",
-        ),
-        (
-            "SELECT INTERVAL '1' WEEK_MONDAY",
-            "A valid date part name is required but found WEEK_MONDAY at [1:21]",
-        ),
-        (
-            "SELECT INTERVAL '9223372036854775807' MICROSECOND",
-            "Interval field microseconds '9223372036854775807' is out of range \
-             -316224000000000000 to 316224000000000000 at [1:8]",
-        ),
-        (
-            "SELECT INTERVAL 1 DAY TO HOUR",
-            "The INTERVAL keyword followed by an integer expression can only specify a single \
-             datetime field, not a field range. Consider using INTERVAL function for specifying \
-             multiple datetime fields. at [1:26]",
-        ),
-        (
-            "SELECT INTERVAL x YEAR FROM (SELECT 'a' AS x)",
-            "Invalid interval literal. Expected INTERVAL keyword to be followed by an INT64 \
-             expression or STRING literal at [1:17]",
-        ),
-    ]);
-
-    assert!(resolved("SELECT INTERVAL x MONTH FROM t").contains(
-        "$interval(ColumnRef(t.x#1) [INT64], Literal(DatePart(Month)) \
-             [DATE_TIME_PART]) [INTERVAL]"
-    ));
-
-    assert!(resolved("SELECT INTERVAL 10000 YEAR * 2").contains(
-        "$multiply($interval(Literal(Int64(10000)) [INT64], \
-         Literal(DatePart(Year)) [DATE_TIME_PART]) [INTERVAL], Literal(Int64(2)) [INT64]) \
-         [INTERVAL]"
-    ));
-    assert!(
-        resolved("SELECT TIMESTAMP '2020-01-01 00:00:00+00' + INTERVAL 1 MONTH").contains(
-            "$interval(Literal(Int64(1)) [INT64], Literal(DatePart(Month)) \
-             [DATE_TIME_PART]) [INTERVAL]) [TIMESTAMP]"
-        )
-    );
-    assert!(
-        resolved("SELECT CAST(DATE '2020-01-31' + INTERVAL 1 MONTH AS STRING)").contains(
-            "$interval(Literal(Int64(1)) [INT64], Literal(DatePart(Month)) \
-             [DATE_TIME_PART]) [INTERVAL]) [DATETIME]) [STRING]"
-        )
-    );
 }
 
 #[test]
 fn date_time_arithmetic_resolves_to_add_and_subtract_overloads() {
-    for (sql, call) in [
-        (
-            "SELECT DATE '2020-01-01' + 1",
-            "$add(Literal(Date(18262), has_explicit_type) [DATE], Literal(Int64(1)) [INT64]) [DATE]",
-        ),
-        (
-            "SELECT 1 + DATE '2020-01-01'",
-            "$add(Literal(Int64(1)) [INT64], Literal(Date(18262), has_explicit_type) [DATE]) [DATE]",
-        ),
-        (
-            "SELECT DATE '2020-01-01' - 1",
-            "$subtract(Literal(Date(18262), has_explicit_type) [DATE], Literal(Int64(1)) [INT64]) [DATE]",
-        ),
-        (
-            "SELECT TIMESTAMP '2020-01-01 00:00:00+00' - TIMESTAMP '2020-01-02 00:00:00+00'",
-            "$subtract(Literal(Timestamp(1577836800000000000000), has_explicit_type) [TIMESTAMP], \
-             Literal(Timestamp(1577923200000000000000), has_explicit_type) [TIMESTAMP]) [INTERVAL]",
-        ),
-        (
-            "SELECT d + 1 FROM dated",
-            "$add(ColumnRef(dated.d#1) [DATE], Literal(Int64(1)) [INT64]) [DATE]",
-        ),
-        (
-            "SELECT d - 1 FROM dated",
-            "$subtract(ColumnRef(dated.d#1) [DATE], Literal(Int64(1)) [INT64]) [DATE]",
-        ),
-        (
-            "SELECT d - d FROM dated",
-            "$subtract(ColumnRef(dated.d#1) [DATE], ColumnRef(dated.d#1) [DATE]) [INTERVAL]",
-        ),
-        (
-            "SELECT d - DATETIME '2020-01-01 00:00:00' FROM dated",
-            "$subtract(Cast(ColumnRef(dated.d#1) [DATE]) [DATETIME], \
-             Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]) [INTERVAL]",
-        ),
-    ] {
-        let dump = resolved(sql);
-        assert!(dump.contains(call), "for `{sql}`:\n{dump}");
-    }
-
     for (sql, head) in [
         (
             "SELECT TIME '10:00:00' + INTERVAL 1 HOUR",
@@ -233,28 +116,5 @@ fn date_time_arithmetic_resolves_to_add_and_subtract_overloads() {
     ] {
         let got = rejected(sql).message().to_string();
         assert!(got.starts_with(head), "for `{sql}`: {got}");
-    }
-}
-
-#[test]
-fn a_date_literal_widened_to_datetime_keeps_its_value() {
-    // Upstream widens to the epoch instead (https://github.com/google/googlesql/issues/170).
-    for (sql, call) in [
-        (
-            "SELECT DATE '2020-01-01' = DATETIME '2020-01-01 00:00:00'",
-            "$equal(Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME], \
-             Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]) [BOOL]",
-        ),
-        (
-            "SELECT COALESCE(DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')",
-            "Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]",
-        ),
-        (
-            "SELECT IF(true, DATE '2020-01-01', DATETIME '2021-01-01 00:00:00')",
-            "Literal(Datetime { days: 18262, nanos: 0 }, has_explicit_type) [DATETIME]",
-        ),
-    ] {
-        let dump = resolved(sql);
-        assert!(dump.contains(call), "for `{sql}`:\n{dump}");
     }
 }

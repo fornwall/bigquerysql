@@ -1,0 +1,418 @@
+# A user defined function accepts a collated argument
+SELECT REGEXP_CONTAINS(COLLATE('a', 'und:ci'), 'a')
+  Collation is not allowed on argument 1 ("und:ci"). Use COLLATE(arg, '') to remove collation at [1:8]
+
+# An order by collate suffix is not supported
+SELECT x, ROW_NUMBER() OVER (ORDER BY x COLLATE 'und:ci') FROM UNNEST(['a']) AS x
+  COLLATE is not supported at [1:41]
+
+# A temp table outside a script is refused before its collation
+CREATE TEMP TABLE zz_tmp (x STRING COLLATE 'binary')
+  Use of CREATE TEMPORARY TABLE requires a script or session
+CREATE TEMP TABLE zz_tmp AS SELECT COLLATE('a','binary') AS x
+  Use of CREATE TEMPORARY TABLE requires a script or session
+
+# Bigquery collation specs are the empty one and und ci
+SELECT COLLATE('a', '')
+SELECT COLLATE('a', 'und:ci')
+CREATE TABLE tt (x STRING COLLATE '')
+CREATE TABLE tt (x STRING COLLATE 'und:ci')
+CREATE TABLE tt (x STRING) DEFAULT COLLATE ''
+CREATE SCHEMA ds DEFAULT COLLATE ''
+CREATE SCHEMA ds DEFAULT COLLATE 'und:ci'
+# The refusal is worded differently in COLLATE() and in a DDL spec.
+SELECT COLLATE('a', 'binary')
+  Collation 'binary' in collate function is not supported.
+CREATE TABLE tt (x STRING COLLATE 'binary')
+  Collation 'binary' is unsupported.
+CREATE TABLE tt (x STRING) DEFAULT COLLATE 'binary'
+  Collation 'binary' is unsupported.
+CREATE SCHEMA ds DEFAULT COLLATE 'binary'
+  Collation 'binary' is unsupported.
+SELECT COLLATE('a', 'en:ci')
+  Collation 'en:ci' in collate function is not supported.
+SELECT COLLATE('a', 'zzz_not_a_collation')
+  Collation 'zzz_not_a_collation' in collate function is not supported.
+CREATE TABLE tt (x STRING COLLATE 'en:ci')
+  Collation 'en:ci' is unsupported.
+# BigQuery answers the referenced table's missing primary key first, which needs a catalog.
+CREATE TABLE tt (x STRING COLLATE 'binary', FOREIGN KEY (x) REFERENCES gt_person(name) NOT ENFORCED)
+CREATE TABLE tt (x STRING, FOREIGN KEY (x) REFERENCES gt_person(name) NOT ENFORCED) AS SELECT COLLATE('a','binary') AS x
+
+# An empty column collation overrides the table default
+CREATE TABLE tt (x STRING COLLATE 'und:ci') CLUSTER BY x
+  Fields specified for clustering cannot have collation. Invalid field: x.
+CREATE TABLE tt (x STRING) DEFAULT COLLATE 'und:ci' CLUSTER BY x
+  Fields specified for clustering cannot have collation. Invalid field: x.
+CREATE TABLE tt (x STRING COLLATE '') DEFAULT COLLATE 'und:ci' CLUSTER BY x
+CREATE TABLE tt (x STRING COLLATE '') CLUSTER BY x
+CREATE TABLE tt (x STRING) DEFAULT COLLATE '' CLUSTER BY x
+CREATE TABLE tt (x STRING COLLATE 'und:ci') DEFAULT COLLATE '' CLUSTER BY x
+  Fields specified for clustering cannot have collation. Invalid field: x.
+
+# Collation conflicts name the argument by name or position
+SELECT ARRAY_INCLUDES([COLLATE('a','en:ci')], COLLATE('b','fr:ci'))
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument search_value ("fr:ci") in function ARRAY_INCLUDES is not compatible with other arguments at [1:8]
+SELECT ARRAY_INCLUDES([COLLATE('a','und:ci')], COLLATE('b','fr:ci'))
+  Collation conflict: "fr:ci" vs. "und:ci". Collation on argument search_value ("fr:ci") in function ARRAY_INCLUDES is not compatible with other arguments at [1:8]
+SELECT ARRAY_INCLUDES([COLLATE('a','fr:ci')], COLLATE('b','und:ci'))
+  Collation conflict: "und:ci" vs. "fr:ci". Collation on argument search_value ("und:ci") in function ARRAY_INCLUDES is not compatible with other arguments at [1:8]
+SELECT ARRAY_INCLUDES_ANY([COLLATE('a','en:ci')], [COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument search_values ("fr:ci") in function ARRAY_INCLUDES_ANY is not compatible with other arguments at [1:8]
+SELECT ARRAY_INCLUDES_ANY([COLLATE('a','und:ci')], [COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "und:ci". Collation on argument search_values ("fr:ci") in function ARRAY_INCLUDES_ANY is not compatible with other arguments at [1:8]
+SELECT ARRAY_INCLUDES_ALL([COLLATE('a','en:ci')], [COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument search_values ("fr:ci") in function ARRAY_INCLUDES_ALL is not compatible with other arguments at [1:8]
+SELECT ARRAY_INCLUDES_ALL([COLLATE('a','und:ci')], [COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "und:ci". Collation on argument search_values ("fr:ci") in function ARRAY_INCLUDES_ALL is not compatible with other arguments at [1:8]
+SELECT ARRAY_TO_STRING([COLLATE('a','und:ci')], COLLATE(',','fr:ci'))
+  Collation conflict: "fr:ci" vs. "und:ci". Collation on argument 2 ("fr:ci") in function ARRAY_TO_STRING is not compatible with other arguments at [1:8]
+SELECT RANGE_BUCKET(COLLATE('a','und:ci'), [COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "und:ci". Collation on argument 2 ("fr:ci") in function RANGE_BUCKET is not compatible with other arguments at [1:8]
+SELECT GREATEST(COLLATE('a','en:ci'), COLLATE('b','fr:ci'))
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function GREATEST is not compatible with other arguments at [1:8]
+SELECT PARSE_TIMESTAMP(COLLATE('%Y','und:ci'), COLLATE('2020','fr:ci'))
+  Collation 'fr:ci' in collate function is not supported.
+
+# Array includes is refused once its statement resolves
+# The unpositioned refusal reads every call of the family, dead code included, and any
+# resolver error wins over it.
+SELECT ARRAY_INCLUDES(['a'], 'b')
+  Function ARRAY_INCLUDES is not yet implemented.
+SELECT array_includes([1], 2)
+  Function ARRAY_INCLUDES is not yet implemented.
+SELECT ARRAY_INCLUDES(['y'], COLLATE('Y', 'und:ci'))
+  Function ARRAY_INCLUDES is not yet implemented.
+SELECT ARRAY_INCLUDES_ANY(['a'], ['b'])
+  Function ARRAY_INCLUDES_ANY is not yet implemented.
+SELECT ARRAY_INCLUDES_ALL(['a'], ['b'])
+  Function ARRAY_INCLUDES_ALL is not yet implemented.
+SELECT 1 FROM UNNEST([1]) AS e WHERE FALSE AND ARRAY_INCLUDES([1], e)
+  Function ARRAY_INCLUDES is not yet implemented.
+SELECT ARRAY_INCLUDES([1], 1), nosuchcolumn
+  Unrecognized name: nosuchcolumn at [1:32]
+SELECT SAFE.ARRAY_INCLUDES([1], 1)
+  Function ARRAY_INCLUDES does not support SAFE error mode at [1:8]
+SELECT ARRAY_INCLUDES([1], 1), ARRAY_IS_DISTINCT([1.0])
+  Function ARRAY_INCLUDES is not yet implemented.
+CREATE VIEW v2 AS SELECT ARRAY_INCLUDES([1], 1) AS a
+
+# A lambda argument is refused before collation rules
+# The collation tables are keyed by function name, where upstream keys them by signature;
+# ARRAY_INCLUDES's lambda overload must stay unmatchable for the two to agree.
+SELECT ARRAY_INCLUDES([COLLATE('a','und:ci')], e -> e = 'x')
+  Lambda is not supported at [1:48]
+
+# The array constructors sql name is the bracketed form
+SELECT [COLLATE('a','en:ci'), COLLATE('b','fr:ci')]
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function ARRAY[...] is not compatible with other arguments at [1:8]
+SELECT ARRAY<STRING>[COLLATE('a','en:ci'), COLLATE('b','fr:ci')]
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function ARRAY[...] is not compatible with other arguments at [1:8]
+
+# Is distinct from is the one comparison und ci is refused on
+# The refusal is unpositioned, so a product rule: it exempts a stored view body, and BigQuery
+# checks it before the COLLATE calls in its arguments (dry runs, 2026-12-06).
+SELECT COLLATE('a','und:ci') IS DISTINCT FROM COLLATE('A','und:ci')
+  Function '$is_distinct_from' with collation 'und:ci' is not supported.
+SELECT COLLATE('a','und:ci') < COLLATE('B','und:ci')
+SELECT COLLATE('a','und:ci') != COLLATE('A','und:ci')
+SELECT COLLATE('a','und:ci') LIKE 'A'
+SELECT COLLATE('a','und:ci') IN (COLLATE('A','und:ci'))
+SELECT COLLATE('a','und:ci') BETWEEN COLLATE('A','und:ci') AND COLLATE('B','und:ci')
+CREATE VIEW v AS SELECT COLLATE('a','und:ci') IS DISTINCT FROM COLLATE('A','und:ci') AS c
+SELECT COLLATE('a','binary') IS DISTINCT FROM COLLATE('A','binary')
+  Function '$is_distinct_from' with collation 'binary' is not supported.
+# Unmeasured: the negated spelling names the operator that was written.
+SELECT COLLATE('a','und:ci') IS NOT DISTINCT FROM COLLATE('A','und:ci')
+  Function '$is_not_distinct_from' with collation 'und:ci' is not supported.
+
+# A column built from the empty bigquery spec conflicts with nothing
+# dry run of 2026-07-31
+SELECT 1 FROM (SELECT COLLATE('a', 'und:ci') AS k) a JOIN (SELECT COLLATE('b', '') AS k) b USING (k)
+
+# A merge conflict names the incoming collation first except under in
+# dry runs against bigquerytest-503519, 2026-07-31. A set operation or a call merges each
+# item into the result, naming the incoming collation first; IN merges the subquery
+# column first. An array argument's sentence shows its merged annotation, and blame on an
+# ARRAY_FIRST or OFFSET result lands on the enclosing call.
+SELECT COLLATE('a','en:ci') AS k UNION ALL SELECT COLLATE('b','fr:ci')
+  Collation conflict: "fr:ci" vs. "en:ci"; in column 1, item 2 of set operation scan at [1:1]
+SELECT COLLATE('a','fr:ci') AS k UNION ALL SELECT COLLATE('b','en:ci')
+  Collation conflict: "en:ci" vs. "fr:ci"; in column 1, item 2 of set operation scan at [1:1]
+SELECT COLLATE('a','en:ci') AS k UNION ALL SELECT COLLATE('b','en:ci') UNION ALL SELECT COLLATE('c','fr:ci')
+  Collation conflict: "fr:ci" vs. "en:ci"; in column 1, item 3 of set operation scan at [1:1]
+SELECT COLLATE('a','en:ci') IN (SELECT COLLATE('b','fr:ci'))
+  Collation conflict: "en:ci" vs. "fr:ci". Collation for IN operator is different on input expr ("en:ci") and subquery column ("fr:ci") at [1:33]
+SELECT COLLATE('a','fr:ci') IN (SELECT COLLATE('b','en:ci'))
+  Collation conflict: "fr:ci" vs. "en:ci". Collation for IN operator is different on input expr ("fr:ci") and subquery column ("en:ci") at [1:33]
+SELECT CONCAT(COLLATE('a','en:ci'), COLLATE('b','fr:ci'))
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function CONCAT is not compatible with other arguments at [1:8]
+SELECT CONCAT(COLLATE('a','fr:ci'), COLLATE('b','en:ci'))
+  Collation conflict: "en:ci" vs. "fr:ci". Collation on argument 2 ("en:ci") in function CONCAT is not compatible with other arguments at [1:8]
+SELECT COLLATE('a','en:ci') IN UNNEST([COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function IN UNNEST is not compatible with other arguments at [1:29]
+SELECT COLLATE('a','en:ci') LIKE ANY UNNEST([COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function LIKE ANY UNNEST is not compatible with other arguments at [1:29]
+SELECT COLLATE('a','en:ci') LIKE ALL UNNEST([COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function LIKE ALL UNNEST is not compatible with other arguments at [1:29]
+SELECT COLLATE('a','en:ci') NOT LIKE ANY UNNEST([COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function NOT LIKE ANY UNNEST is not compatible with other arguments at [1:33]
+SELECT COLLATE('a','en:ci') NOT LIKE ALL UNNEST([COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function NOT LIKE ALL UNNEST is not compatible with other arguments at [1:33]
+SELECT RANGE_BUCKET(COLLATE('a','en:ci'), [COLLATE('b','fr:ci')])
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function RANGE_BUCKET is not compatible with other arguments at [1:8]
+SELECT ARRAY_TO_STRING([COLLATE('a','en:ci')], COLLATE(',','fr:ci'))
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function ARRAY_TO_STRING is not compatible with other arguments at [1:8]
+SELECT ARRAY_FIRST([COLLATE('a','en:ci')]) = COLLATE('b','fr:ci')
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function = is not compatible with other arguments at [1:8]
+SELECT [COLLATE('a','en:ci')][OFFSET(0)] = COLLATE('b','fr:ci')
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function = is not compatible with other arguments at [1:8]
+
+# A recursive scan has its own collation conflict sites
+# dry runs against bigquerytest-503519, 2026-07-31. The seeds' inner set operation and the
+# recursive scan's merge raise `item N` sentences at the set operation's first input; a
+# side with no collation survives the merge and fails the later equality loop instead,
+# which prints raw annotation maps at the recursive term. Every column merges before any
+# compares, so a column-2 merge conflict outranks a column-1 inequality.
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:66]
+WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT COLLATE(x,'und:ci') FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "null" vs. "{Collation:"und:ci"}"; in column 1 of recursive scan at [1:48]
+WITH RECURSIVE r AS (SELECT 1 AS n, COLLATE('a','und:ci') AS x UNION ALL SELECT n+1, 'b' FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 2 of recursive scan at [1:74]
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION DISTINCT SELECT 'b' FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:71]
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL (SELECT 'b' FROM r WHERE false)) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:67]
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT COLLATE('b','und:ci') UNION ALL SELECT 'c' FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:105]
+WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT 'b' UNION ALL SELECT COLLATE(x,'und:ci') FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "null" vs. "{Collation:"und:ci"}"; in column 1 of recursive scan at [1:69]
+WITH RECURSIVE r AS (SELECT [COLLATE('a','und:ci')] AS x UNION ALL SELECT ['b'] FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "<{Collation:"und:ci"}>" vs. "null"; in column 1 of recursive scan at [1:68]
+WITH RECURSIVE r AS (SELECT STRUCT(COLLATE('a','und:ci') AS f, 1 AS g) AS x UNION ALL SELECT STRUCT('b' AS f, 2 AS g) FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "<{Collation:"und:ci"},_>" vs. "null"; in column 1 of recursive scan at [1:87]
+WITH RECURSIVE r AS (SELECT STRUCT(COLLATE('a','und:ci') AS f, 'z' AS g) AS x UNION ALL SELECT STRUCT('b' AS f, 'y' AS g) FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "<{Collation:"und:ci"},_>" vs. "null"; in column 1 of recursive scan at [1:89]
+WITH RECURSIVE r AS (SELECT STRUCT('a' AS f, COLLATE('b','und:ci') AS g) AS x UNION ALL SELECT STRUCT(COLLATE('c','und:ci') AS f, 'd' AS g) FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "<_,{Collation:"und:ci"}>" vs. "<{Collation:"und:ci"},_>"; in column 1 of recursive scan at [1:89]
+CREATE VIEW sq_scratch.v_collrec AS WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:102]
+CREATE TABLE sq_scratch.t_collrec AS WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:103]
+WITH RECURSIVE r AS (SELECT COLLATE('a','en:ci') AS x UNION ALL SELECT COLLATE(x,'fr:ci') FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "fr:ci" vs. "en:ci"; in column 1, item 2 of recursive scan at [1:22]
+WITH RECURSIVE r AS (SELECT STRUCT(COLLATE('a','en:ci') AS f) AS x UNION ALL SELECT STRUCT(COLLATE('b','fr:ci') AS f) FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "fr:ci" vs. "en:ci"; in column 1, item 2 of recursive scan at [1:22]
+WITH RECURSIVE r AS (SELECT [COLLATE('a','en:ci')] AS x UNION ALL SELECT [COLLATE('b','fr:ci')] FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "fr:ci" vs. "en:ci"; in column 1, item 2 of recursive scan at [1:22]
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS p, COLLATE('b','en:ci') AS q UNION ALL SELECT 'c', COLLATE(q,'fr:ci') FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "fr:ci" vs. "en:ci"; in column 2, item 2 of recursive scan at [1:22]
+WITH RECURSIVE r AS (SELECT COLLATE('a','en:ci') AS x UNION ALL SELECT COLLATE('b','fr:ci') UNION ALL SELECT x FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "fr:ci" vs. "en:ci"; in column 1, item 2 of set operation scan at [1:22]
+WITH w AS (SELECT COLLATE('a','en:ci') AS x) SELECT CONCAT(x, COLLATE('b','fr:ci')) FROM w
+  Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function CONCAT is not compatible with other arguments at [1:53]
+WITH w AS (SELECT COLLATE('a','und:ci') AS x) SELECT CONCAT(x, COLLATE('b','binary')) FROM w
+  Collation conflict: "binary" vs. "und:ci". Collation on argument 2 ("binary") in function CONCAT is not compatible with other arguments at [1:54]
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT x FROM r WHERE false) SELECT * FROM r
+WITH w AS (SELECT COLLATE('a','und:ci') AS x) SELECT x FROM w
+
+# An explicit cast ends its operands collation
+# dry runs against bigquerytest-503519, 2026-07-31. A cast is elided only when types and
+# annotations both match, and a kept cast takes no collation from its input; the
+# unpositioned sentences are the post-resolver collation-spec rule, so the resolver
+# accepted those rows.
+SELECT CONCAT(COLLATE('a','und:ci'), COLLATE('b','binary'))
+  Collation conflict: "binary" vs. "und:ci". Collation on argument 2 ("binary") in function CONCAT is not compatible with other arguments at [1:8]
+SELECT CONCAT(CAST(COLLATE('a','und:ci') AS STRING), COLLATE('b','binary'))
+  Collation 'binary' in collate function is not supported.
+SELECT CONCAT(SAFE_CAST(COLLATE('a','und:ci') AS STRING), COLLATE('b','binary'))
+  Collation 'binary' in collate function is not supported.
+SELECT CAST(COLLATE('a','und:ci') AS STRING) = COLLATE('b','binary')
+  Collation 'binary' in collate function is not supported.
+SELECT CONCAT(CAST(COLLATE('a','und:ci') AS STRING), CAST(COLLATE('b','binary') AS STRING))
+  Collation 'binary' in collate function is not supported.
+SELECT CONCAT(CAST(CAST(COLLATE('a','en:ci') AS STRING) AS STRING), COLLATE('b','fr:ci'))
+  Collation 'en:ci' in collate function is not supported.
+SELECT CONCAT(CAST([COLLATE('a','und:ci')][OFFSET(0)] AS STRING), COLLATE('b','binary'))
+  Collation 'binary' in collate function is not supported.
+SELECT CONCAT(COALESCE(CAST(COLLATE('a','und:ci') AS STRING)), COLLATE('b','binary'))
+  Collation 'binary' in collate function is not supported.
+SELECT CONCAT((SELECT CAST(COLLATE('a','und:ci') AS STRING)), COLLATE('b','binary'))
+  Collation 'binary' in collate function is not supported.
+SELECT CAST([COLLATE('a','und:ci')] AS ARRAY<STRING>)[OFFSET(0)] = COLLATE('b','binary')
+  Collation 'binary' in collate function is not supported.
+SELECT CAST(STRUCT(COLLATE('a','und:ci') AS f) AS STRUCT<f STRING>).f = COLLATE('b','binary')
+  Collation 'binary' in collate function is not supported.
+SELECT CONCAT(CAST(COLLATE('a','en:ci') AS STRING COLLATE 'en:ci'), COLLATE('b','fr:ci'))
+  Type with collation name is not supported in cast at [1:51]
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT CAST(x AS STRING) FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:66]
+WITH RECURSIVE r AS (SELECT COLLATE('a','und:ci') AS x UNION ALL SELECT COALESCE(CAST(x AS STRING)) FROM r WHERE false) SELECT * FROM r
+  Collation conflict: "{Collation:"und:ci"}" vs. "null"; in column 1 of recursive scan at [1:66]
+WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT CAST(COLLATE('b','und:ci') AS STRING) FROM r WHERE false) SELECT * FROM r
+WITH RECURSIVE r AS (SELECT 'a' AS x UNION ALL SELECT SAFE_CAST(COLLATE('b','und:ci') AS STRING) FROM r WHERE false)SELECT * FROM r
+WITH RECURSIVE r AS (SELECT CAST(COLLATE('a','und:ci') AS STRING) AS x UNION ALL SELECT 'b' FROM r WHERE false) SELECT * FROM r
+
+# A nested clustering column is refused for its type whatever its collation
+# dry runs of 2026-08-08
+CREATE TABLE t (x STRING COLLATE 'und:ci') CLUSTER BY x
+  Fields specified for clustering cannot have collation. Invalid field: x.
+CREATE TABLE t (x ARRAY<STRING>) CLUSTER BY x
+  CLUSTER BY columns may only have simple types, but column x has type ARRAY<STRING>
+CREATE TABLE t (x ARRAY<STRING COLLATE ''>) CLUSTER BY x
+  CLUSTER BY columns may only have simple types, but column x has type ARRAY<STRING>
+CREATE TABLE t (x STRUCT<a STRING COLLATE ''>) CLUSTER BY x
+  CLUSTER BY columns may only have simple types, but column x has type STRUCT<a STRING>
+CREATE TABLE t (x STRUCT<a STRING COLLATE 'und:ci'>) CLUSTER BY x
+  CLUSTER BY columns may only have simple types, but column x has type STRUCT<a STRING>
+
+# An unsupported ddl collation is reported between shape and naming rules
+CREATE TABLE sq_scratch.zz_w39 AS SELECT AS VALUE COLLATE('a','binary')
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') CLUSTER BY UPPER(x)
+  Entries in the CLUSTER BY clause must be column names
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', PRIMARY KEY (x))
+  Enforcement of primary keys is not supported
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') OPTIONS(use_longest_match = true)
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') OPTIONS(require_partition_filter = true)
+  require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', y ARRAY<INT64> NOT NULL)
+  NOT NULL cannot be applied to ARRAY field 'y'. NULL arrays are always stored as an empty array.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', `bad!name` INT64)
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', _partition_zz INT64)
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') CLUSTER BY x, x
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', y BYTES) CLUSTER BY y
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (a STRING COLLATE 'binary', b STRING, c STRING, d STRING, e STRING) CLUSTER BY a, b, c, d, e
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', PRIMARY KEY () NOT ENFORCED)
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT SAFE.COUNT(*) AS c, COLLATE('a','binary') AS x FROM (SELECT 1 AS y)
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT ARRAY_AGG(DISTINCT y) OVER () AS a, COLLATE('b','binary') AS x FROM (SELECT 1 AS y)
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'und:ci', y STRING COLLATE 'binary') CLUSTER BY x
+  Collation 'binary' is unsupported.
+
+# An unsupported collate call is reported between ddl and naming rules
+SELECT COLLATE(name,'binary') FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+SELECT SAFE.COUNT(*), COLLATE('a','binary') FROM (SELECT 1 AS x)
+  SAFE is unsupported with aggregate function $count_star
+SELECT COUNT(DISTINCT s), COLLATE('a','binary') FROM (SELECT STRUCT(1 AS a) AS s)
+  Aggregate functions with DISTINCT cannot be used with arguments of type STRUCT
+CREATE TABLE sq_scratch.zz_w39 (`bad!name` STRING) AS SELECT 'a' AS `bad!name` FROM (SELECT COLLATE('b','binary') AS c)
+  Illegal field name: bad!name
+SELECT AS VALUE COLLATE('a','binary')
+  Collation 'binary' in collate function is not supported.
+SELECT COLLATE('a','binary') AS `bad!name`
+  Collation 'binary' in collate function is not supported.
+SELECT ARRAY_AGG(DISTINCT y) OVER (), COLLATE('a','binary') FROM (SELECT 1 AS y)
+  Collation 'binary' in collate function is not supported.
+CREATE TABLE sq_scratch.zz_w39 (x BYTES) CLUSTER BY x AS SELECT CAST('a' AS BYTES) AS x FROM (SELECT COLLATE('b','binary') AS c)
+  Collation 'binary' in collate function is not supported.
+CREATE TABLE sq_scratch.zz_w39 (_partition_zz STRING) AS SELECT 'a' AS _partition_zz FROM (SELECT COLLATE('b','binary') AS c)
+  Collation 'binary' in collate function is not supported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING, PRIMARY KEY () NOT ENFORCED) AS SELECT 'a' AS x FROM (SELECT COLLATE('b','binary') AS c)
+  Collation 'binary' in collate function is not supported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa') AS SELECT COLLATE('b','bb') AS x FROM (SELECT COLLATE('c','cc') AS z)
+  Collation 'aa' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING) AS SELECT COLLATE('a','binary') AS x FROM (SELECT 1)
+  Collation 'binary' in collate function is not supported.
+
+# A view body allows collate calls off its output
+SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
+  Collation 'binary' in collate function is not supported.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT LENGTH(COLLATE('a','binary')) AS x
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS x FROM (SELECT 1 AS y) WHERE COLLATE('a','binary') = 'z'
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE('a','binary') AS x
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_x22_t AS SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
+  Collation 'binary' in collate function is not supported.
+CREATE TABLE sq_scratch.zz_x22_t AS SELECT 1 AS x FROM (SELECT 1 AS y) WHERE COLLATE('a','binary') = 'z'
+  Collation 'binary' in collate function is not supported.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(1 AS a) FROM (SELECT COLLATE('a','binary') AS c)
+  CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS), (SELECT COLLATE('a','binary') AS c)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE('a','aa') AS x FROM (SELECT COLLATE('b','bb') AS c)
+  Collation 'aa' is unsupported.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS `bad!name` FROM (SELECT COLLATE('a','binary') AS c)
+  Illegal field name: bad!name
+CREATE VIEW sq_scratch.zz_x22_v (`bad!name`) AS SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
+  Illegal field name: bad!name
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM (SELECT 1 AS uid, COLLATE('a','binary') AS z)
+  SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS _partition_zz FROM (SELECT COLLATE('a','binary') AS c)
+  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+CREATE VIEW sq_scratch.zz_x22_v (_partition_zz) AS SELECT 1 AS x FROM (SELECT COLLATE('a','binary') AS c)
+  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+
+# Resolver collation errors are reported before an unsupported collation name
+SELECT 1 FROM (SELECT COLLATE('a','und:ci') AS k) a JOIN (SELECT COLLATE('b','binary') AS k) b USING (k)
+  Column 'k' in USING has types that do not support equality comparison: STRING at [1:103]
+SELECT 1 FROM (SELECT COLLATE('a','en:ci') AS k) a JOIN (SELECT COLLATE('b','fr:ci') AS k) b USING (k)
+  Column 'k' in USING has types that do not support equality comparison: STRING at [1:101]
+SELECT 1 FROM (SELECT COLLATE('a','binary') AS k) a JOIN (SELECT COLLATE('b','binary') AS k) b USING (k)
+  Collation 'binary' in collate function is not supported.
+SELECT COLLATE('a','binary') = COLLATE('b','und:ci')
+  Collation conflict: "und:ci" vs. "binary". Collation on argument 2 ("und:ci") in function = is not compatible with other arguments at [1:8]
+SELECT SUM(COLLATE('a','binary'))
+  No matching signature for aggregate function SUM
+    Argument types: STRING
+    Signature: SUM(INT64)
+      Argument 1: Unable to coerce type STRING to expected type INT64
+    Signature: SUM(FLOAT64)
+      Argument 1: Unable to coerce type STRING to expected type FLOAT64
+    Signature: SUM(NUMERIC)
+      Argument 1: Unable to coerce type STRING to expected type NUMERIC
+    Signature: SUM(BIGNUMERIC)
+      Argument 1: Unable to coerce type STRING to expected type BIGNUMERIC
+    Signature: SUM(INTERVAL)
+      Argument 1: Unable to coerce type STRING to expected type INTERVAL at [1:8]
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary', x STRING)
+  Duplicate column name x in CREATE TABLE at [1:60]
+CREATE TABLE sq_scratch.zz_w39 (x INT64 COLLATE 'binary')
+  COLLATE can only be applied to columns or expressions of type STRING, but was applied to INT64 at [1:41]
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'binary') OPTIONS(zzz_nope = 1)
+  Unknown option: zzz_nope at [1:68]
+
+# Ddl reports its last unsupported collation
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa', y STRING COLLATE 'bb', z STRING COLLATE 'cc')
+  Collation 'cc' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRING COLLATE 'aa', y STRING COLLATE 'bb') DEFAULT COLLATE 'cc'
+  Collation 'cc' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x STRUCT<a STRING COLLATE 'aa', b STRING COLLATE 'bb'>)
+  Collation 'bb' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x ARRAY<STRING COLLATE 'aa'>)
+  Collation 'aa' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 (x INT64) DEFAULT COLLATE 'binary'
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE('a','aa') AS p, COLLATE('b','bb') AS q
+  Collation 'bb' is unsupported.
+CREATE VIEW sq_scratch.zz_v39 AS SELECT COLLATE('a','aa') AS p, COLLATE('b','bb') AS q
+  Collation 'bb' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT STRUCT(COLLATE('a','binary') AS f) AS s
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT [COLLATE('a','binary')] AS s
+  Collation 'binary' is unsupported.
+SELECT COLLATE('a','aa'), COLLATE('b','bb'), COLLATE('c','cc')
+  Collation 'aa' in collate function is not supported.
+SELECT COLLATE(COLLATE('a','aa'), 'bb')
+  Collation 'bb' in collate function is not supported.
+SELECT COLLATE('b','bb') FROM (SELECT COLLATE('a','aa') AS z)
+  Collation 'aa' in collate function is not supported.
+SELECT x FROM (SELECT COLLATE('a','aa') AS x) WHERE COLLATE('b','bb') = 'z'
+  Collation 'aa' in collate function is not supported.
+SELECT (SELECT COLLATE('a','aa')), COLLATE('b','bb')
+  Collation 'aa' in collate function is not supported.

@@ -1,7 +1,4 @@
-use super::{
-    ACCEPTED, assert_divergences, assert_outcomes, catalog, rejected, resolved,
-    udf_stub::StubFunction,
-};
+use super::{assert_outcomes, catalog, rejected, udf_stub::StubFunction};
 use bigquerysql::ErrorKind;
 use bigquerysql::dialect::ErrorExt as _;
 use bigquerysql::{
@@ -21,95 +18,6 @@ fn predicate_str(sql: &str, catalog: &dyn Catalog, options: &AnalyzeOptions) -> 
         r::Statement::CreateRowAccessPolicy(c) => c.predicate_str,
         other => panic!("expected a row access policy for `{sql}`, got {other:?}"),
     }
-}
-
-#[test]
-fn malformed_row_access_policies_are_rejected() {
-    assert_outcomes(&[
-        (
-            "CREATE ROW POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)",
-            "Expected keyword ACCESS between ROW and POLICY at [1:1]",
-        ),
-        (
-            "DROP ALL ROW POLICIES ON bar",
-            "Expected keyword ACCESS between ROW and POLICY at [1:1]",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue TO 'a' FILTER USING (Key = 1)",
-            "Expected keyword GRANT before TO at [1:41]",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') USING (Key = 1)",
-            "Expected keyword FILTER before USING at [1:56]",
-        ),
-        (
-            "CREATE OR REPLACE ROW ACCESS POLICY IF NOT EXISTS p1 ON KeyValue GRANT TO ('a') \
-             FILTER USING (Key = 1)",
-            "CREATE ROW ACCESS POLICY cannot have both OR REPLACE and IF NOT EXISTS at [1:1]",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY p1 ON no_such_table GRANT TO ('a') FILTER USING (Key = 1)",
-            "Table not found: no_such_table at [1:32]",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (k = 1)",
-            "Unrecognized name: k at [1:70]",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') FILTER USING (Key)",
-            "USING clause should return type BOOL, but returns INT64 at [1:70]",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY p1 ON KeyValue GRANT TO ('a') \
-             FILTER USING (count(*) = 1)",
-            "Aggregate function COUNT(*) not allowed in CREATE ROW ACCESS POLICY \
-             statement at [1:70]",
-        ),
-    ]);
-}
-
-#[test]
-fn an_unnamed_row_access_policy_diverges_from_bigquery() {
-    // BigQuery answers `Missing policy id` to every unnamed policy, before it looks the table
-    // up: an order no pass over a resolved tree can take.
-    assert_divergences(&[
-        (
-            "CREATE ROW ACCESS POLICY ON KeyValue FILTER USING (Key = 1)",
-            "Omitting the GRANT TO clause is not supported for unnamed row access policies \
-             at [1:1]",
-            "Missing policy id",
-        ),
-        (
-            "CREATE OR REPLACE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') \
-             FILTER USING (Key = 1)",
-            "CREATE ROW ACCESS POLICY with CREATE_OR_REPLACE but policy name not specified \
-             at [1:1]",
-            "Missing policy id",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY IF NOT EXISTS ON KeyValue GRANT TO ('a') \
-             FILTER USING (Key = 1)",
-            "CREATE ROW ACCESS POLICY with CREATE_IF_NOT_EXISTS but policy name not specified \
-             at [1:1]",
-            "Missing policy id",
-        ),
-        (
-            "CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)",
-            ACCEPTED,
-            "Missing policy id",
-        ),
-    ]);
-    assert_eq!(
-        resolved("CREATE ROW ACCESS POLICY ON KeyValue GRANT TO ('a') FILTER USING (Key = 1)"),
-        "\
-CreateRowAccessPolicyStmt ON KeyValue
-  grantee: Literal(String(\"a\")) [STRING]
-  table_scan:
-    TableScan(KeyValue) [KeyValue.Key#1] column_index_list=[0]
-  predicate: $equal(ColumnRef(KeyValue.Key#1) [INT64], Literal(Int64(1)) [INT64]) [BOOL]
-  predicate_str: Key = 1
-",
-    );
 }
 
 #[test]

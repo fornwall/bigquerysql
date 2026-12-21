@@ -1,0 +1,109 @@
+//! Checks SQL against its recorded outcome, written as text:
+//!
+//! ```text
+//! # Comments and blank lines are skipped.
+//! SELECT 1
+//! SELECT TRUE IS NULL
+//!   tree: $is_null(Literal(Bool(true)) [BOOL]) [BOOL]
+//! SELECT safe(label) FROM t
+//!   Function not found: safe at [1:8]
+//! ```
+//!
+//! An unindented line is one input, with `⏎` for a line break. The lines indented under it say
+//! what becomes of it; a line indented further continues the one above.
+//!
+//! - An error is its message with its position. Its kind may come first, and must when it is
+//!   `Lex` or when an error without a position is not a `ProductRestriction`.
+//! - Without an error the input must be accepted. `tree: ` is a line fragment its tree
+//!   contains, or its whole tree when that has several lines.
+//! - `BigQuery: ` is how BigQuery is known to answer differently: its error, or `accepted`.
+
+use bigquerysql::{AnalysisKind, Error, ErrorKind};
+
+const ACCEPTED: &str = "accepted";
+
+/// Checks the cases in each `.txt` file of `directory`, a path from the repository root; `run`
+/// renders the tree of an input it accepts.
+#[track_caller]
+pub(crate) fn assert_case_files(directory: &str, run: impl Fn(&str) -> Result<String, Error>) {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(directory).expect("the directory exists") {
+        let path = entry.expect("a directory entry").path();
+        if path.extension().is_some_and(|extension| extension == "txt") {
+            let cases = std::fs::read_to_string(&path).expect("a case file is text");
+            found.extend(mismatches(&path.display().to_string(), &cases, &run));
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// Describes each expectation in `cases` that does not hold, after its place in `file`.
+fn mismatches(file: &str, cases: &str, run: impl Fn(&str) -> Result<String, Error>) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut lines = (1..)
+        .zip(cases.lines())
+        .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
+        .map(|(number, line)| (number, line.replace('⏎', "\n")))
+        .peekable();
+    while let Some((number, sql)) = lines.next() {
+        let mut expectations: Vec<String> = Vec::new();
+        while let Some((_, line)) = lines.next_if(|(_, line)| line.starts_with("  ")) {
+            match expectations.last_mut() {
+                Some(last) if line.starts_with("   ") => *last += &format!("\n{}", &line[2..]),
+                _ => expectations.push(line[2..].to_string()),
+            }
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&sql)))
+            .unwrap_or_else(|_| panic!("{file}:{number}: `{sql}` panicked"));
+        let outcome = outcome(&result);
+        let tree = result.as_deref().unwrap_or_default();
+        let mut mismatch = |what: String| found.push(format!("{file}:{number}: `{sql}`\n{what}"));
+        let mut accepted = true;
+        for expected in &expectations {
+            if let Some(fragment) = expected.strip_prefix("tree: ") {
+                let whole = fragment.contains('\n');
+                if !tree.contains(fragment) || whole && tree.trim_end() != fragment {
+                    mismatch(format!("  lacks: {fragment}\n  tree: {tree}"));
+                }
+            } else if let Some(bigquery) = expected.strip_prefix("BigQuery: ") {
+                if outcome == bigquery {
+                    mismatch("  now agrees with BigQuery".to_string());
+                }
+            } else {
+                accepted = false;
+                if outcome != *expected
+                    && !result.as_ref().is_err_and(|e| with_kind(e) == *expected)
+                {
+                    mismatch(format!("  expected: {expected}\n  got: {outcome}"));
+                }
+            }
+        }
+        if accepted && result.is_err() {
+            mismatch(format!("  expected: {ACCEPTED}\n  got: {outcome}"));
+        }
+    }
+    found
+}
+
+/// [`ACCEPTED`], or the error with its kind where a case must name that.
+fn outcome<T>(result: &Result<T, Error>) -> String {
+    let Err(error) = result else {
+        return ACCEPTED.to_string();
+    };
+    match error.kind() {
+        ErrorKind::Analysis(kind)
+            if kind != AnalysisKind::ProductRestriction && error.span().is_none() =>
+        {
+            with_kind(error)
+        }
+        ErrorKind::Lex => with_kind(error),
+        _ => error.to_string(),
+    }
+}
+
+fn with_kind(error: &Error) -> String {
+    match error.kind() {
+        ErrorKind::Analysis(kind) => format!("{kind:?}: {error}"),
+        kind => format!("{kind:?}: {error}"),
+    }
+}

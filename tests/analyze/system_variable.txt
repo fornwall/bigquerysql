@@ -1,0 +1,104 @@
+# System variables resolve to their types
+SELECT @@dataset_id
+  tree: SystemVariable(dataset_id, type=STRING)
+SELECT @@project_id
+  tree: SystemVariable(project_id, type=STRING)
+SELECT @@time_zone
+  tree: SystemVariable(time_zone, type=STRING)
+SELECT @@location
+  tree: SystemVariable(location, type=STRING)
+SELECT @@query_label
+  tree: SystemVariable(query_label, type=STRING)
+SELECT @@reservation
+  tree: SystemVariable(reservation, type=STRING)
+SELECT @@session_id
+  tree: SystemVariable(session_id, type=STRING)
+SELECT @@last_job_id
+  tree: SystemVariable(last_job_id, type=STRING)
+SELECT @@current_job_id
+  tree: SystemVariable(current_job_id, type=STRING)
+SELECT @@row_count
+  tree: SystemVariable(row_count, type=INT64)
+SELECT @@error.message
+  tree: SystemVariable(error.message, type=STRING)
+SELECT @@error.statement_text
+  tree: SystemVariable(error.statement_text, type=STRING)
+SELECT @@error.formatted_stack_trace
+  tree: SystemVariable(error.formatted_stack_trace, type=STRING)
+SELECT @@error.stack_trace
+  tree: SystemVariable(error.stack_trace, type=ARRAY<STRUCT<line INT64, column INT64, filename STRING, location STRING>>)
+SELECT @@script.job_id
+  tree: SystemVariable(script.job_id, type=STRING)
+SELECT @@script.creation_time
+  tree: SystemVariable(script.creation_time, type=TIMESTAMP)
+SELECT @@script.bytes_processed
+  tree: SystemVariable(script.bytes_processed, type=INT64)
+SELECT @@script.bytes_billed
+  tree: SystemVariable(script.bytes_billed, type=INT64)
+SELECT @@script.slot_ms
+  tree: SystemVariable(script.slot_ms, type=INT64)
+SELECT @@script.num_child_jobs
+  tree: SystemVariable(script.num_child_jobs, type=INT64)
+
+# Unknown system variables are unrecognized by their head
+SELECT @@nosuchvar
+  Unrecognized name: @@nosuchvar at [1:8]
+SELECT @@job_id
+  Unrecognized name: @@job_id at [1:8]
+SELECT @@user
+  Unrecognized name: @@user at [1:8]
+SELECT @@default_dataset
+  Unrecognized name: @@default_dataset at [1:8]
+SELECT @@maximum_bytes_billed
+  Unrecognized name: @@maximum_bytes_billed at [1:8]
+# The whole path must name a variable, but the message names only its head.
+SELECT @@dataset_id.foo
+  Unrecognized name: @@dataset_id at [1:8]
+SELECT @@error
+  Unrecognized name: @@error at [1:8]
+SELECT @@script
+  Unrecognized name: @@script at [1:8]
+SELECT @@script.num_bytes_billed
+  Unrecognized name: @@script at [1:8]
+SELECT @@script.session_id
+  Unrecognized name: @@script at [1:8]
+SELECT @@current_time
+  Unrecognized name: @@`current_time` at [1:8]
+SELECT @@current_date
+  Unrecognized name: @@`current_date` at [1:8]
+SELECT @@current_timestamp
+  Unrecognized name: @@`current_timestamp` at [1:8]
+
+# System variable names are case insensitive
+SELECT @@DATASET_ID
+SELECT @@Dataset_Id
+SELECT @@ dataset_id
+SELECT @@`dataset_id`
+
+# Stack trace element fields have their types
+SELECT @@error.stack_trace[OFFSET(0)].nosuchfield
+  Field name nosuchfield does not exist in STRUCT<line INT64, column INT64, filename STRING, ...> at [1:39]
+
+# Stored bodies cannot read system variables
+CREATE VIEW d.v AS SELECT @@project_id AS p
+  Invalid reference to system variable @@project_id
+CREATE OR REPLACE VIEW d.v AS SELECT (SELECT @@dataset_id) AS p
+  Invalid reference to system variable @@dataset_id
+CREATE FUNCTION d.f() AS (@@dataset_id)
+  Invalid reference to system variable @@dataset_id
+CREATE TEMP FUNCTION f_sv3() AS (@@dataset_id)
+  Invalid reference to system variable @@dataset_id; in function f_sv3
+CREATE TABLE FUNCTION d.tf() AS (SELECT @@dataset_id AS d)
+  Invalid reference to system variable @@dataset_id
+CREATE TABLE d.t AS SELECT @@dataset_id AS d
+CREATE TABLE d.t2 (x STRING) OPTIONS(description=@@dataset_id)
+
+# Setting a system variable is unsupported
+SET @@nosuchvar = 1
+  unsupported: resolving SET
+SET @@dataset_id = 1
+  unsupported: resolving SET
+SET @@time_zone = 'Nowhere/Nothing'
+  unsupported: resolving SET
+SET @@project_id = 'p'
+  unsupported: resolving SET

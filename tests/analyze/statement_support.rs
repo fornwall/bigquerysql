@@ -1,4 +1,4 @@
-use super::{assert_outcomes, assert_unsupported, rejected, resolved};
+use super::{assert_outcomes, rejected};
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalysisKind, dialect::UNANALYZED_STATEMENT_KINDS};
 
@@ -231,58 +231,4 @@ fn every_kind_the_analyzer_lacks_is_reached_by_some_statement() {
             "no statement reaches {kind}"
         );
     }
-}
-
-#[test]
-fn a_check_constraint_is_a_feature_bigquery_leaves_off() {
-    let error = rejected("CREATE TABLE t1 (a INT64, CHECK (a > 0))");
-    assert_eq!(error.message(), "CHECK constraints are not supported");
-    assert_eq!(
-        error.kind(),
-        ErrorKind::Analysis(AnalysisKind::FeatureNotEnabled)
-    );
-}
-
-// BigQuery answers HIDDEN with `HIDDEN columns are not supported`; how that ranks against
-// other rules is unmeasured.
-#[test]
-fn unported_statements_and_clauses_are_unsupported() {
-    assert_unsupported(&[
-        "CREATE TABLE t1 (x INT64, y INT64 AS (x + 1))",
-        "CREATE TABLE sq_scratch.h (a INT64 HIDDEN)",
-        "ALTER TABLE t REBUILD",
-        "ALTER TABLE t SET AS JSON '{}'",
-        "ALTER TABLE t ADD REPLICA r",
-        "ALTER TABLE t DROP REPLICA r",
-        "ALTER TABLE t ALTER REPLICA r SET OPTIONS(a = 1)",
-        "ALTER VIEW v ADD REPLICA r",
-        "ALTER SCHEMA s DROP REPLICA r",
-        "SET x = 1",
-        "SET (a, b) = (1, 2)",
-        "SET @@s = 1",
-        "EXECUTE IMMEDIATE 'select 1' INTO a USING 1 AS x",
-    ]);
-}
-
-// BigQuery's resolver accepts the clause, which fails later with `BigLake config must have
-// storage_uri specified`.
-#[test]
-fn create_table_with_connection_records_the_connection() {
-    assert!(
-        resolved("CREATE TABLE t1 (x INT64) WITH CONNECTION sq_scratch.conn")
-            .contains("connection: sq_scratch.conn")
-    );
-}
-
-#[test]
-fn create_live_table_is_an_analysis_error() {
-    assert_outcomes(&[(
-        "CREATE LIVE TABLE t AS SELECT 1",
-        "Statement not supported: CreateLiveTableStatement at [1:1]",
-    )]);
-}
-
-#[test]
-fn call_reports_a_missing_procedure() {
-    assert_outcomes(&[("CALL p(1)", "Procedure is not found: p at [1:6]")]);
 }

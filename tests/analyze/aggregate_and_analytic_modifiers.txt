@@ -1,0 +1,392 @@
+# An aggregate where modifier is a bool in its own context
+SELECT SUM(x WHERE 1) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:20]
+SELECT SUM(x WHERE "true") FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns STRING at [1:20]
+SELECT SUM(x WHERE missing) FROM UNNEST([1]) AS x
+  Unrecognized name: missing at [1:20]
+SELECT SUM(x WHERE SUM(x) > 0) FROM UNNEST([1]) AS x
+  Aggregate function SUM not allowed in WHERE modifier at [1:20]
+SELECT SUM(x WHERE SUM(x) OVER () > 0) FROM UNNEST([1]) AS x
+  Analytic function not allowed in WHERE modifier at [1:20]
+SELECT SUM(x WHERE SUM(missing) > 0) FROM UNNEST([1]) AS x
+  Unrecognized name: missing at [1:24]
+
+# The where modifier ranks after with report before the rest
+SELECT SUM(x WHERE 1 WITH REPORT) FROM UNNEST([1]) AS x
+  WITH REPORT is not allowed for function SUM at [1:8]
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=2, privacy_unit_column=x) SUM(x WHERE 1 WITH REPORT) FROM UNNEST([1]) AS x
+  WITH REPORT is not allowed for function SUM at [1:79]
+SELECT SUM(x IGNORE NULLS WHERE 1) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:33]
+SELECT SUM(x WHERE 1 ORDER BY x) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:20]
+SELECT SUM(x WHERE 1 LIMIT 1) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:20]
+SELECT SUM(x WHERE 1 GROUP BY x) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:20]
+SELECT SUM(SUM(x) WHERE 1) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:25]
+SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=2, privacy_unit_column=x) SUM(x WHERE 1) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:91]
+
+# An analytic where modifier resolves before the window
+SELECT SUM(x WHERE 1) OVER () FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:20]
+SELECT SUM(x WHERE missing) OVER () FROM UNNEST([1]) AS x
+  Unrecognized name: missing at [1:20]
+SELECT SUM(missing WHERE 1) OVER () FROM UNNEST([1]) AS x
+  Unrecognized name: missing at [1:12]
+SELECT SUM(x WHERE SUM(x) > 0) OVER () FROM UNNEST([1]) AS x
+  Aggregate function SUM not allowed in WHERE modifier at [1:20]
+SELECT SUM(x WHERE SUM(x) OVER () > 0) OVER () FROM UNNEST([1]) AS x
+  Analytic function not allowed in WHERE modifier at [1:20]
+SELECT SUM(x WHERE 1) OVER missing FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:20]
+SELECT SUM(x WHERE 1) OVER (ORDER BY missing) FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:20]
+SELECT COUNT(* WHERE 1) OVER () FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:22]
+SELECT ROW_NUMBER(WHERE 1) OVER () FROM UNNEST([1]) AS x
+  WHERE modifier is not supported for non-aggregate function calls at [1:19]
+SELECT FIRST_VALUE(x WHERE 1) OVER () FROM UNNEST([1]) AS x
+  WHERE modifier is not supported for non-aggregate function calls at [1:22]
+SELECT PERCENTILE_CONT(x, 0.5 WHERE 1) OVER () FROM UNNEST([1]) AS x
+  WHERE modifier should return type BOOL, but returns INT64 at [1:37]
+SELECT PERCENTILE_DISC(x, 0.5 WHERE missing) OVER () FROM UNNEST([1]) AS x
+  Unrecognized name: missing at [1:37]
+
+# An ordered limited aggregate may sort by an unselected column
+SELECT ARRAY_CONCAT_AGG([Key] ORDER BY Value LIMIT 1) FROM KeyValue
+
+# An aggregate refuses an over clause or an analytic having
+SELECT GROUPING(x) OVER () FROM UNNEST([1, 2]) AS x GROUP BY x
+  Aggregate function GROUPING does not support an OVER clause at [1:8]
+SELECT ARRAY_AGG(Key HAVING MAX RANK() OVER (PARTITION BY Value ORDER BY Value)) FROM KeyValue
+  Analytic functions cannot be arguments to aggregate functions at [1:8]
+
+# An analytic refusal spells its function three ways
+SELECT COUNT(* RESPECT NULLS) OVER () FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for analytic function COUNT(*) at [1:8]
+SELECT SUM(x RESPECT NULLS) OVER () FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for analytic function SUM at [1:8]
+SELECT SAFE.COUNT(*) FROM (SELECT 1 AS x)
+  SAFE is unsupported with aggregate function $count_star
+SELECT STDDEV(x IGNORE NULLS) OVER () FROM (SELECT 1.0 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for analytic function STDDEV at [1:8]
+SELECT VARIANCE(x IGNORE NULLS) OVER () FROM (SELECT 1.0 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for analytic function VARIANCE at [1:8]
+SELECT STDDEV_SAMP(x IGNORE NULLS) OVER () FROM (SELECT 1.0 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for analytic function STDDEV_SAMP at [1:8]
+SELECT VAR_SAMP(x IGNORE NULLS) OVER () FROM (SELECT 1.0 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for analytic function VAR_SAMP at [1:8]
+
+# An aggregate over a window refuses null handling after resolution
+SELECT ARRAY_AGG(x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x
+  Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
+SELECT ARRAY_AGG(x RESPECT NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
+  Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
+SELECT Array_Agg(x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x
+  Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
+SELECT (x).ARRAY_AGG(IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x
+  Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
+SELECT APPROX_QUANTILES(x, 2 RESPECT NULLS) OVER () FROM UNNEST([1, 2]) AS x
+  Analytic function approx_quantiles does not support IGNORE NULLS or RESPECT NULLS.
+SELECT ARRAY_AGG(DISTINCT x IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x
+  Analytic function array_agg does not support DISTINCT.
+SELECT 1 AS o FROM (SELECT ARRAY_AGG(x IGNORE NULLS) OVER () AS a FROM UNNEST([1, 2]) AS x)
+  Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
+CREATE TABLE sq_scratch.zz_nh_t AS SELECT ARRAY_AGG(x IGNORE NULLS) OVER () AS a FROM UNNEST([1, 2]) AS x
+  Analytic function array_agg does not support IGNORE NULLS or RESPECT NULLS.
+CREATE VIEW sq_scratch.zz_nh_v AS SELECT ARRAY_AGG(x IGNORE NULLS) OVER () AS a FROM UNNEST([1, 2]) AS x
+SELECT ARRAY_AGG(x IGNORE NULLS) FROM UNNEST([1, 2]) AS x
+SELECT APPROX_QUANTILES(x, 2 IGNORE NULLS) FROM UNNEST([1, 2]) AS x
+SELECT FIRST_VALUE(x IGNORE NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
+SELECT NTH_VALUE(x, 1 RESPECT NULLS) OVER (ORDER BY x) FROM UNNEST([1, 2]) AS x
+SELECT PERCENTILE_DISC(x, 0.5 IGNORE NULLS) OVER () FROM UNNEST([1, 2]) AS x
+SELECT PERCENTILE_CONT(x, 0.5 RESPECT NULLS) OVER () FROM UNNEST([1, 2]) AS x
+
+# A window clause is checked before the null handling modifier
+SELECT SUM(x IGNORE NULLS) OVER (ORDER BY CAST(NULL AS JSON)) FROM (SELECT 1 AS x)
+  Ordering by expressions of type JSON is not allowed at [1:43]
+SELECT SUM(x IGNORE NULLS) OVER (PARTITION BY CAST(NULL AS JSON)) FROM (SELECT 1 AS x)
+  Partitioning by expressions of type JSON is not allowed at [1:47]
+SELECT SUM(x IGNORE NULLS) OVER (ORDER BY y ROWS BETWEEN -1 PRECEDING AND CURRENT ROW) FROM (SELECT 1 AS x, 2 AS y)
+  Window framing expression cannot evaluate to a negative value at [1:58]
+SELECT SUM(x IGNORE NULLS) OVER (RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (SELECT 1 AS x)
+  A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING window frame boundary requires an ORDER BY at [1:34]
+
+# An aggregate null handling refusal is lower case
+SELECT SUM(x IGNORE NULLS) FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function sum at [1:8]
+SELECT SUM(x RESPECT NULLS) FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function sum at [1:8]
+SELECT MIN(x IGNORE NULLS) FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function min at [1:8]
+SELECT COUNT(* IGNORE NULLS) FROM (SELECT 1 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function $count_star at [1:8]
+SELECT STDDEV(x IGNORE NULLS) FROM (SELECT 1.0 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function stddev at [1:8]
+SELECT VARIANCE(x IGNORE NULLS) FROM (SELECT 1.0 AS x)
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function variance at [1:8]
+
+# Aggregate modifiers are checked in a fixed order
+SELECT SUM(x IGNORE NULLS ORDER BY x) FROM (SELECT 1 AS x)
+  Aggregate function SUM does not support ORDER BY in arguments at [1:27]
+SELECT SUM(x IGNORE NULLS LIMIT 1) FROM (SELECT 1 AS x)
+  Aggregate function SUM does not support LIMIT in arguments at [1:27]
+SELECT 1 FROM (SELECT 1 AS x) WHERE SUM(x IGNORE NULLS) = 1
+  Aggregate function SUM not allowed in WHERE clause at [1:37]
+SELECT SUM(nosuch IGNORE NULLS) FROM (SELECT 1 AS x)
+  Unrecognized name: nosuch at [1:12]
+
+# One sentence names each modifier an aggregate refuses
+SELECT GROUPING(DISTINCT x) FROM (SELECT 1 AS x) GROUP BY x
+  Aggregate function GROUPING does not support DISTINCT in arguments at [1:8]
+SELECT GROUPING(x HAVING MAX x) FROM (SELECT 1 AS x) GROUP BY x
+  Aggregate function GROUPING does not support HAVING in arguments at [1:19]
+SELECT SUM(x ORDER BY x) FROM (SELECT 1 AS x)
+  Aggregate function SUM does not support ORDER BY in arguments at [1:14]
+SELECT SUM(x LIMIT 1) FROM (SELECT 1 AS x)
+  Aggregate function SUM does not support LIMIT in arguments at [1:14]
+SELECT ARRAY_AGG(x LIMIT 1 OFFSET 2) FROM (SELECT 1 AS x)
+  Aggregate function ARRAY_AGG does not support OFFSET in arguments at [1:35]
+SELECT COUNT(* LIMIT 1) FROM (SELECT 1 AS x)
+  Aggregate function COUNT(*) does not support LIMIT in arguments at [1:16]
+
+# An aggregate order by takes only default null orders
+# GoogleSQL accepts all four null orders; the rule is BigQuery's alone
+SELECT ARRAY_AGG(x ORDER BY x) FROM UNNEST([3, NULL, 1]) x
+SELECT ARRAY_AGG(x ORDER BY x ASC) FROM UNNEST([3, NULL, 1]) x
+SELECT ARRAY_AGG(x ORDER BY x DESC) FROM UNNEST([3, NULL, 1]) x
+SELECT ARRAY_AGG(x ORDER BY x NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+SELECT ARRAY_AGG(x ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x ASC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x DESC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in aggregate functions.
+SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x ASC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x DESC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+SELECT STRING_AGG(CAST(x AS STRING), ',' ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_CONCAT_AGG(a ORDER BY b ASC NULLS LAST) FROM (SELECT [1] AS a, 1 AS b UNION ALL SELECT [2, 3], 2)
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_CONCAT_AGG(a ORDER BY b DESC NULLS FIRST) FROM (SELECT [1] AS a, 1 AS b UNION ALL SELECT [2, 3], 2)
+  NULLS FIRST not supported with descending sort order in aggregate functions.
+SELECT ARRAY_CONCAT_AGG(a ORDER BY b ASC NULLS FIRST) FROM (SELECT [1] AS a, 1 AS b UNION ALL SELECT [2, 3], 2)
+SELECT ARRAY_CONCAT_AGG(a ORDER BY b DESC NULLS LAST) FROM (SELECT [1] AS a, 1 AS b UNION ALL SELECT [2, 3], 2)
+SELECT ARRAY_AGG(x IGNORE NULLS ORDER BY x ASC NULLS LAST LIMIT 2) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(DISTINCT x ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x GROUP BY x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+
+# The null order rule stops at the in call order by
+SELECT x FROM UNNEST([3, NULL, 1]) x ORDER BY x NULLS LAST
+SELECT x FROM UNNEST([3, NULL, 1]) x ORDER BY x DESC NULLS FIRST
+SELECT ROW_NUMBER() OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+
+# A range frame takes only default null orders
+# the frame decides, not its offsets: the same offsets spelled ROWS are accepted
+SELECT SUM(x) OVER (ORDER BY x) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x ASC) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x DESC) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS LAST RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST RANGE BETWEEN 1 PRECEDING AND 2 FOLLOWING) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST RANGE 2 PRECEDING) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST ROWS 2 PRECEDING) FROM UNNEST([3, NULL, 1]) x
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING) FROM UNNEST([3, NULL, 1]) x
+
+# The range null order rule reaches only framing analytics
+# a framing call defaults to `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`; numbering
+# and navigation functions take no frame
+SELECT AVG(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT AVG(x) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT AVG(x) OVER (ORDER BY x ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+SELECT COUNT(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT COUNT(*) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT MIN(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT MAX(x) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT FIRST_VALUE(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT FIRST_VALUE(x) OVER (ORDER BY x ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM UNNEST([3, NULL, 1]) x
+SELECT LAST_VALUE(x) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT LAST_VALUE(x) OVER (ORDER BY x ASC NULLS LAST RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT NTH_VALUE(x, 1) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT ARRAY_AGG(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT STRING_AGG(CAST(x AS STRING)) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT ANY_VALUE(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT BIT_AND(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT LOGICAL_AND(x > 1) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT STDDEV(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT COUNTIF(x > 1) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT RANK() OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+SELECT DENSE_RANK() OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+SELECT PERCENT_RANK() OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+SELECT CUME_DIST() OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+SELECT NTILE(2) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+SELECT LEAD(x) OVER (ORDER BY x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+
+# A match recognize ordering has no range frame
+# MatchRecognizeScan carries an AnalyticFunctionGroup too, but without a window frame
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x DESC NULLS FIRST MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS TRUE)
+SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE(ORDER BY x ASC NULLS LAST MEASURES SUM(x) AS c PATTERN (a) DEFINE a AS TRUE)
+
+# The range null order error names the first offender
+# the first offending key of the first RANGE-framed window; a ROWS-framed offender is skipped,
+# and neither the key's type nor the input's nullability matters
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS FIRST, x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST, x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST, x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x DESC NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS a, SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS b FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) AS a, SUM(x) OVER (ORDER BY x ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS b FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (PARTITION BY x ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x GROUP BY x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(SUM(x)) OVER (ORDER BY SUM(x) ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x GROUP BY x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY CAST(x AS STRING) ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM UNNEST([3, 1]) x
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+SELECT SUM(x) OVER (ORDER BY x ASC NULLS LAST) FROM (SELECT 1 AS x)
+  NULLS LAST not supported with ascending sort order in RANGE clauses of analytic functions.
+
+# The null order error names the first offender
+SELECT ARRAY_AGG(x ORDER BY x DESC NULLS FIRST, x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST, x DESC NULLS FIRST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x ASC NULLS FIRST, x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a, ARRAY_AGG(x ORDER BY x DESC NULLS FIRST) AS b FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(x ORDER BY x DESC NULLS FIRST) AS a, ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS b FROM UNNEST([3, NULL, 1]) x
+  NULLS FIRST not supported with descending sort order in aggregate functions.
+
+# The null order rule ranks below safe and above having
+# a composite DISTINCT argument never meets this rule: the resolver refuses its ORDER BY first
+SELECT SAFE.ARRAY_AGG(x ORDER BY x NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  SAFE is unsupported with aggregate function array_agg
+SELECT ARRAY_AGG(x HAVING MAX x ORDER BY x ASC NULLS LAST) FROM UNNEST([3, NULL, 1]) x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+SELECT ARRAY_AGG(x HAVING MAX x) FROM UNNEST([3, NULL, 1]) x
+  Unsupported having modifier in the aggregate function array_agg.
+
+# A stored body defers the null order rule
+# a materialized view body is evaluated at creation, a stored view body only when read
+CREATE OR REPLACE VIEW sq_scratch.agg_v AS SELECT ARRAY_AGG(x ORDER BY x NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x
+CREATE OR REPLACE TABLE FUNCTION sq_scratch.zz_tf() AS SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x
+CREATE MATERIALIZED VIEW m AS SELECT x AS k, ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a FROM t GROUP BY x
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+ASSERT (SELECT COUNT(*) FROM (SELECT ARRAY_AGG(x ORDER BY x ASC NULLS LAST) AS a FROM UNNEST([3, NULL, 1]) x)) > 0
+  NULLS LAST not supported with ascending sort order in aggregate functions.
+
+# Max by and min by carry no modifier at all
+SELECT MAX_BY(x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+SELECT MIN_BY(x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+SELECT MAX_BY(DISTINCT x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support DISTINCT in arguments at [1:8]
+SELECT MIN_BY(DISTINCT x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MIN_BY does not support DISTINCT in arguments at [1:8]
+SELECT MAX_BY(x, y IGNORE NULLS) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function max_by at [1:8]
+SELECT MAX_BY(x, y RESPECT NULLS) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function max_by at [1:8]
+SELECT MIN_BY(x, y IGNORE NULLS) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  IGNORE NULLS and RESPECT NULLS are not allowed for aggregate function min_by at [1:8]
+SELECT MAX_BY(x, y ORDER BY y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support ORDER BY in arguments at [1:20]
+SELECT MIN_BY(x, y ORDER BY y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MIN_BY does not support ORDER BY in arguments at [1:20]
+SELECT MAX_BY(x, y LIMIT 1) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support LIMIT in arguments at [1:20]
+SELECT MAX_BY(x, y LIMIT 0) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support LIMIT in arguments at [1:20]
+SELECT MAX_BY(x, y HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support HAVING in arguments at [1:20]
+SELECT MAX_BY(x, y HAVING MIN y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support HAVING in arguments at [1:20]
+SELECT MIN_BY(x, y HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MIN_BY does not support HAVING in arguments at [1:20]
+SELECT MAX_BY(x, y) OVER () FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support an OVER clause at [1:8]
+SELECT MAX_BY(x, y) OVER (PARTITION BY x) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support an OVER clause at [1:8]
+SELECT MIN_BY(x, y) OVER (ORDER BY x) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  Aggregate function BIGQUERYGOOGLESQL:MIN_BY does not support an OVER clause at [1:8]
+SELECT MAX_BY(x, y) OVER w FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) WINDOW w AS ()
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY does not support an OVER clause at [1:8]
+SELECT SAFE.MAX_BY(x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  SAFE is unsupported with aggregate function max_by
+SELECT SAFE.MIN_BY(x, y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])
+  SAFE is unsupported with aggregate function min_by
+SELECT MAX_BY(1, NULL)
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY not allowed in SELECT without FROM clause at [1:8]
+SELECT MIN_BY(1, NULL)
+  Aggregate function BIGQUERYGOOGLESQL:MIN_BY not allowed in SELECT without FROM clause at [1:8]
+SELECT x FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) WHERE MAX_BY(x, y) > 0
+  Aggregate function BIGQUERYGOOGLESQL:MAX_BY not allowed in WHERE clause at [1:54]
+SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS p) PIVOT(MAX_BY(x, y) FOR p IN ('a'))
+  Use of aggregate function BIGQUERYGOOGLESQL:MAX_BY as PIVOT expression is not supported at [1:55]
+SELECT * FROM (SELECT 1 AS x, 2 AS y, 'a' AS p) PIVOT(MIN_BY(x, y) FOR p IN ('a'))
+  Use of aggregate function BIGQUERYGOOGLESQL:MIN_BY as PIVOT expression is not supported at [1:55]
+
+# Count star distinct is refused in aggregate and analytic calls
+SELECT COUNT(DISTINCT *) FROM UNNEST([1])
+  InvalidClause: COUNT(*) cannot be used with DISTINCT at [1:8]
+SELECT COUNT(DISTINCT *) OVER () FROM UNNEST([1])
+  InvalidClause: COUNT(*) cannot be used with DISTINCT at [1:8]

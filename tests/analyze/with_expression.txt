@@ -1,0 +1,16 @@
+# A later variable reads an earlier one
+SELECT WITH(a AS 1, b AS a + 2, b)
+  tree: b#2 := $add(ColumnRef($with_expr.a#1) [INT64], Literal(Int64(2))
+
+# A variable shadows a column and a range variable of the same name
+SELECT WITH(KeyValue AS 1, KeyValue) FROM KeyValue
+  tree: ColumnRef($with_expr.KeyValue#3) [INT64]
+
+# A with expression inside an aggregate argument resolves
+SELECT SUM(WITH(a AS Key, a)) FROM KeyValue
+  tree: WithExpr(a#3 := ColumnRef(KeyValue.Key#1)
+
+# A nested with expression shadows the outer variable of the same name
+SELECT WITH(a AS 'abc', b AS WITH(a AS 'def', b AS 'ghi', CONCAT(a, b)), CONCAT(a, b))
+  tree: concat(ColumnRef($with_expr.a#2) [STRING], ColumnRef($with_expr.b#3) [STRING])
+  tree: concat(ColumnRef($with_expr.a#1) [STRING], ColumnRef($with_expr.b#4) [STRING])

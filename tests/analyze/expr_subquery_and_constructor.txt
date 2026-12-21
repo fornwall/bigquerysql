@@ -1,0 +1,218 @@
+# Expression subqueries resolve into one node per kind
+SELECT (SELECT 1)
+  tree: SubqueryExpr(SCALAR) [INT64]
+SELECT EXISTS(SELECT 2)
+  tree: SubqueryExpr(EXISTS) [BOOL]
+SELECT ARRAY(SELECT 3)
+  tree: SubqueryExpr(ARRAY) [ARRAY<INT64>]
+SELECT 1 IN (SELECT 4)
+  tree: SubqueryExpr(IN) [BOOL]
+SELECT 1 NOT IN (SELECT 4)
+  tree: $not(SubqueryExpr(IN) [BOOL]
+
+# Invalid subqueries are rejected
+SELECT (SELECT Key, Value FROM KeyValue)
+  Scalar subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values at [1:8]
+SELECT ARRAY(SELECT Key, Value FROM KeyValue)
+  ARRAY subquery cannot have more than one column unless using SELECT AS STRUCT to build STRUCT values at [1:8]
+SELECT 1 IN (SELECT Key, Value FROM KeyValue)
+  Subquery of type IN must have only one output column at [1:14]
+SELECT ARRAY(SELECT ARRAY(SELECT Key FROM KeyValue) FROM KeyValue)
+  Cannot use array subquery with column of type ARRAY<INT64> because nested arrays are not supported at [1:8]
+SELECT 1 IN (SELECT Value FROM KeyValue)
+  Cannot execute IN subquery with uncomparable types INT64 and STRING at [1:8]
+SELECT NULL IN (SELECT Value FROM KeyValue)
+  Cannot execute IN subquery with uncomparable types INT64 and STRING at [1:8]
+SELECT EXISTS(SELECT Key, Value FROM KeyValue)
+  tree: Key#1, KeyValue.Value#2
+
+# A subquery reads the post grouping scope
+# A subquery sees the post-grouping scope: an aggregate hoisted into a FROM-less subquery, a
+# column and a field path the GROUP BY left behind, and a range variable, which is never visible
+# after grouping.
+SELECT (SELECT SUM(x)) FROM UNNEST([1,2]) AS x
+  Aggregate function SUM not allowed in SELECT without FROM clause at [1:16]
+SELECT x, (SELECT y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) GROUP BY x
+  SELECT without FROM clause expression references column y which is neither grouped nor aggregated at [1:19]
+SELECT t.x, (SELECT t.y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) AS t GROUP BY t.x
+  SELECT without FROM clause expression references t.y which is neither grouped nor aggregated at [1:21]
+SELECT t.x, (SELECT AS STRUCT t.*) FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) AS t GROUP BY t.x
+  SELECT without FROM clause expression references table alias t which is neither grouped nor aggregated at [1:31]
+
+# An undeclared query parameter is refused by default
+SELECT @p
+  Query parameter 'p' not found at [1:8]
+SELECT ?
+  Positional parameters are not supported at [1:8]
+
+# A nested unpack is refused at the unpack
+# BigQuery appends a dump of the unpack's parse tree to the sentence; this analyzer does not.
+SELECT ABS(**COLUMNS(['a'])) FROM (SELECT 1 AS a)
+  Unhandled expression for node kind UnpackExpression at [1:12]
+SELECT 1 + **COLUMNS(['a']) FROM (SELECT 1 AS a)
+  Unhandled expression for node kind UnpackExpression at [1:12]
+SELECT a FROM (SELECT 1 AS a) WHERE **COLUMNS(['a'])
+  Unhandled expression for node kind UnpackExpression at [1:37]
+SELECT a FROM (SELECT 1 AS a) ORDER BY **COLUMNS(['a'])
+  Unhandled expression for node kind UnpackExpression at [1:40]
+SELECT a FROM (SELECT 1 AS a) GROUP BY ABS(**COLUMNS(['a']))
+  Unhandled expression for node kind UnpackExpression at [1:44]
+SELECT * FROM UNNEST(**COLUMNS(['a']))
+  Unhandled expression for node kind UnpackExpression at [1:22]
+FROM (SELECT 1 AS a) |> SET a = **COLUMNS(['a'])
+  Unhandled expression for node kind UnpackExpression at [1:33]
+SELECT nosuch + **COLUMNS(['a']) FROM (SELECT 1 AS a)
+  Unrecognized name: nosuch at [1:8]
+
+# The typed constructors take their types from the written type
+SELECT ARRAY<FLOAT64>[x] AS a FROM t
+  tree: a#3 := $make_array(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64]) [ARRAY<FLOAT64>]
+SELECT STRUCT<a FLOAT64, b STRING>(x, label) AS s FROM t
+  tree: s#3 := MakeStruct(Cast(ColumnRef(t.x#1) [INT64]) [FLOAT64], ColumnRef(t.label#2) [STRING]) [STRUCT<a FLOAT64, b STRING>]
+
+# Typed constructor rejections
+SELECT ARRAY<INT64>['a']
+  Array element type STRING does not coerce to INT64 at [1:21]
+SELECT ARRAY<STRING>[b'abc']
+  Array element type BYTES does not coerce to STRING at [1:22]
+SELECT STRUCT<INT64>('a')
+  Struct field 1 has type STRING which does not coerce to INT64 at [1:22]
+SELECT STRUCT<INT64,STRING>(1)
+  STRUCT type has 2 fields but constructor call has 1 fields at [1:8]
+SELECT STRUCT<x INT64>(1 AS y)
+  STRUCT constructors cannot specify both an explicit type and field names with AS at [1:29]
+SELECT ARRAY<ARRAY<INT64>>[]
+  Arrays of arrays are not supported at [1:8]
+SELECT ARRAY<INT64>[[1]]
+  Cannot construct array with element type ARRAY<INT64> because nested arrays are not supported at [1:21]
+SELECT ARRAY<STRING(10)>['a']
+  Parameterized types are not supported in literal value construction at [1:20]
+SELECT STRUCT<a STRING COLLATE 'und:ci'>('a')
+  Type with collation name is not supported in literal value construction at [1:24]
+SELECT STRUCT<int64 int32>(1)
+  Type not found: int32; Did you mean to define the STRUCT field as `int32 int64` instead?  at [1:21]
+SELECT STRUCT<a int32>(1)
+  Type not found: int32 at [1:17]
+SELECT ARRAY<STRUCT<a INT64>>[(1,2)]
+  Array element type STRUCT<INT64, INT64> does not coerce to STRUCT<a INT64> at [1:31]
+SELECT ARRAY<INT64>[STRUCT(1 AS b)]
+  Array element type STRUCT<b INT64> does not coerce to INT64 at [1:21]
+SELECT STRUCT<a INT64>(STRUCT(1 AS b))
+  Struct field 1 has type STRUCT<b INT64> which does not coerce to INT64 at [1:24]
+SELECT STRUCT<ARRAY<INT64>>(1)
+  Struct field 1 has type INT64 which does not coerce to ARRAY<INT64> at [1:29]
+SELECT STRUCT<ARRAY<INT64>>([1.5])
+  Struct field 1 has type ARRAY<FLOAT64> which does not coerce to ARRAY<INT64> at [1:29]
+SELECT ARRAY<STRING>[(1+2)]
+  Array element type INT64 does not coerce to STRING at [1:23]
+SELECT STRUCT<a STRUCT<x INT64>>((1))
+  Struct field 1 has type INT64 which does not coerce to STRUCT<x INT64> at [1:35]
+SELECT STRUCT<x ARRAY<STRING>>(ARRAY<INT64>[])
+  Struct field 1 has type ARRAY<INT64> which does not coerce to ARRAY<STRING> at [1:32]
+SELECT ARRAY<DATE>[CAST('2020-01-01' AS STRING)]
+  Array element type STRING does not coerce to DATE at [1:20]
+SELECT ARRAY<NUMERIC>[CAST(1.5 AS FLOAT64)]
+  Array element type FLOAT64 does not coerce to NUMERIC at [1:23]
+
+# A value directed coercion reaches nested struct fields
+SELECT ARRAY<NUMERIC>[1.5]
+  tree: Array([Decimal("1.5")])
+SELECT STRUCT<BIGNUMERIC>(1.5)
+  tree: Struct([Decimal("1.5")])
+SELECT STRUCT<x STRUCT<a NUMERIC>>(STRUCT(1.5 AS b))
+  tree: [STRUCT<x STRUCT<a NUMERIC>>]
+SELECT ARRAY<STRUCT<a DATE>>[STRUCT('2020-01-01' AS b)]
+  tree: [ARRAY<STRUCT<a DATE>>]
+
+# A literal does not vote on the candidate supertype
+# A FLOAT64 literal takes the decimal side's type.
+SELECT COALESCE(CAST(NULL AS NUMERIC), 1.5)
+  tree: [NUMERIC]
+SELECT IF(true, CAST(NULL AS NUMERIC), 1.5)
+  tree: [NUMERIC]
+SELECT GREATEST(CAST(NULL AS NUMERIC), 1.5)
+  tree: [NUMERIC]
+SELECT LEAST(CAST(NULL AS BIGNUMERIC), 1.5)
+  tree: [BIGNUMERIC]
+SELECT [CAST(NULL AS NUMERIC), 1.5]
+  tree: [ARRAY<NUMERIC>]
+SELECT (SELECT CAST(NULL AS NUMERIC)) UNION ALL (SELECT 1.5)
+  tree: [NUMERIC]
+SELECT IF(true, 1, 1.5)
+  tree: [FLOAT64]
+SELECT [1, 1.5]
+  tree: [ARRAY<FLOAT64>]
+SELECT 1 > 1.5
+  tree: [FLOAT64]
+SELECT COALESCE(CAST(1 AS NUMERIC), 2)
+  tree: [NUMERIC]
+SELECT CAST(1 AS NUMERIC) > 1
+  tree: $greater
+SELECT IF(true, CAST(NULL AS NUMERIC), 1e300)
+  unsupported: the literal 1e300 has no NUMERIC value (BigQuery rejects it as `Invalid NUMERIC value: 1e300` without a position, an error bigquerysql cannot raise from inside a literal coercion)
+SELECT [CAST(NULL AS BIGNUMERIC), 1e300]
+  unsupported: the literal 1e300 has no BIGNUMERIC value (BigQuery rejects it as `Invalid BIGNUMERIC value: 1e300` without a position, an error bigquerysql cannot raise from inside a literal coercion)
+
+# A third operand with no supertype is reported before the literal coercion failure
+SELECT ['a', true, DATE '2020-01-01']
+  Array elements of types {BOOL, STRING, DATE} do not have a common supertype at [1:8]
+SELECT CASE WHEN true THEN 'a' WHEN false THEN true ELSE DATE '2020-01-01' END
+  No matching signature for operator CASE; all THEN/ELSE arguments must be coercible to a common type but found: BOOL, DATE, STRING; actual argument types (WHEN THEN) ELSE: (BOOL STRING) (BOOL BOOL) DATE at [1:8]
+SELECT DATE '2020-01-01' IN ('a', true)
+  No matching signature for operator IN for argument types DATE and {BOOL, STRING} at [1:26]
+SELECT COALESCE('a', true, DATE '2020-01-01')
+  No matching signature for function COALESCE
+    Argument types: STRING, BOOL, DATE
+    Signature: COALESCE([T1, ...])
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {BOOL, STRING, DATE} at [1:8]
+SELECT DATE '2020-01-01' BETWEEN 'a' AND true
+  No matching signature for operator BETWEEN
+    Argument types: DATE, STRING, BOOL
+    Signature: (T1) BETWEEN (T1) AND (T1)
+      Unable to find common supertype for templated argument <T1>
+        Input types for <T1>: {BOOL, STRING, DATE} at [1:26]
+# With a supertype to coerce to, the element's own conversion failure answers.
+SELECT ['a', DATE '2020-01-01']
+  Could not cast literal "a" to type DATE at [1:9]
+
+# A templated array slot infers from the non literal member
+SELECT ARRAY_CONCAT([1.5], [CAST(1 AS NUMERIC)])
+  No matching signature for function ARRAY_CONCAT
+    Argument types: ARRAY<FLOAT64>, ARRAY<NUMERIC>
+    Signature: ARRAY_CONCAT(ARRAY<T1>, [ARRAY<T1>, ...])
+      Unable to coerce type ARRAY<FLOAT64> to inferred array type ARRAY<NUMERIC> for argument <array<T1>> at [1:8]
+
+# A written type is what the empty array takes
+SELECT STRUCT<x ARRAY<STRUCT<a INT64>>>([])
+  tree: [STRUCT<x ARRAY<STRUCT<a INT64>>>]
+SELECT STRUCT<INT64>([])
+  Could not cast literal [] to type INT64 at [1:22]
+SELECT STRUCT<x STRING>([])
+  Could not cast literal [] to type STRING at [1:25]
+
+# An untyped empty array does not vote on the common supertype
+SELECT CASE WHEN true THEN [] ELSE [1.0] END AS x
+  tree: x := $query.x#1 [ARRAY<FLOAT64>]
+  tree: Literal(Array([])) [ARRAY<FLOAT64>]
+SELECT COALESCE([], [1.0]) AS x
+  tree: x := $query.x#1 [ARRAY<FLOAT64>]
+  tree: Literal(Array([])) [ARRAY<FLOAT64>]
+SELECT CASE WHEN true THEN [] ELSE NULL END AS x
+  tree: x := $query.x#1 [ARRAY<INT64>]
+SELECT Key FROM AllPseudoColumns UNION ALL SELECT [] FROM AllPseudoColumns
+  Could not cast literal [] to type INT32 at [1:51]
+
+# Struct constructors resolve to a literal or a make struct
+SELECT STRUCT(x, label AS l) AS s FROM t
+  tree: s := $query.s#3 [STRUCT<x INT64, l STRING>]
+SELECT STRUCT(1 AS a, 'x' AS b) AS s
+  tree: Literal(Struct([Int64(1), String("x")])) [STRUCT<a INT64, b STRING>]
+SELECT STRUCT() AS s
+  tree: Literal(Struct([])) [STRUCT<>]
+SELECT (1, NULL) AS s
+  tree: MakeStruct(Literal(Int64(1)) [INT64], Literal(Null) [INT64])
+SELECT (1, CAST(NULL AS STRING)) AS s
+  tree: MakeStruct(Literal(Int64(1)) [INT64], Literal(Null, has_explicit_type) [STRING]) [STRUCT<INT64, STRING>]
+SELECT (CAST(NULL AS INT64), CAST(NULL AS STRING)) AS s
+  tree: Literal(Struct([Null, Null]), has_explicit_type) [STRUCT<INT64, STRING>]

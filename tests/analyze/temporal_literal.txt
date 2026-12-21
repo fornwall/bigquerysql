@@ -1,0 +1,150 @@
+# A date literal resolves to its day number
+SELECT DATE '2020-13-01'
+  Invalid DATE literal at [1:8]
+SELECT DATE 'garbage'
+  Invalid DATE literal at [1:8]
+SELECT DATE '2020-01-01 12:00:00'
+  Invalid DATE literal at [1:8]
+SELECT DATE '2021-02-29'
+  Invalid DATE literal at [1:8]
+SELECT DATE '999-01-01'
+  Invalid DATE literal at [1:8]
+SELECT DATE ' 2020-01-01'
+  Invalid DATE literal at [1:8]
+SELECT DATE '2020-01-01 '
+  Invalid DATE literal at [1:8]
+SELECT DATE '0000-12-31'
+  Invalid DATE literal at [1:8]
+SELECT CAST('garbage' AS DATE) AS d
+  tree: Cast(Literal(String(
+
+# A json literal resolves to its normalized image
+SELECT JSON '{"b":1,"a":2,"nested":{"z":0,"y":1},"a":9}' AS j
+  tree: j#1 := Literal(Json("{\"a\":2,\"b\":1,\"nested\":{\"y\":1,\"z\":0}}"), has_explicit_type) [JSON]
+SELECT JSON 'true' AS j
+  tree: Literal(Json("true"), has_explicit_type)
+SELECT JSON 'null' AS j
+  tree: Literal(Json("null"), has_explicit_type)
+SELECT JSON '﻿1' AS j
+  tree: Literal(Json("1"), has_explicit_type)
+SELECT JSON '[1, 2, 3]' AS j
+  tree: Literal(Json("[1,2,3]"), has_explicit_type)
+SELECT JSON '456.0' AS j
+  tree: Literal(Json("456.0"), has_explicit_type)
+SELECT JSON '1e-6' AS j
+  tree: Literal(Json("1e-06"), has_explicit_type)
+SELECT JSON '1e20' AS j
+  tree: Literal(Json("1e+20"), has_explicit_type)
+SELECT JSON '1e23' AS j
+  tree: Literal(Json("9.999999999999999e+22"), has_explicit_type)
+SELECT JSON '-0' AS j
+  tree: Literal(Json("0"), has_explicit_type)
+SELECT JSON '-0.0' AS j
+  tree: Literal(Json("-0.0"), has_explicit_type)
+SELECT JSON 't'
+  Invalid JSON literal: syntax error while parsing value - invalid literal; last read: 't' at [1:8]
+SELECT JSON '{'
+  Invalid JSON literal: syntax error while parsing object key - unexpected end of input; expected string literal at [1:8]
+SELECT JSON '[tru]'
+  Invalid JSON literal: syntax error while parsing value - invalid literal; last read: '[tru]' at [1:8]
+SELECT JSON '{"a":}'
+  Invalid JSON literal: syntax error while parsing value - unexpected '}'; expected '[', '{', or a literal at [1:8]
+SELECT JSON r'"\q"'
+  Invalid JSON literal: syntax error while parsing value - invalid string: forbidden character after backslash; last read: '"\q' at [1:8]
+SELECT JSON r'"\u12x4"'
+  Invalid JSON literal: syntax error while parsing value - invalid string: '\u' must be followed by 4 hex digits; last read: '"\u12x' at [1:8]
+SELECT JSON ''
+  Invalid JSON literal: attempting to parse an empty input; check that your input string or stream contains the expected JSON at [1:8]
+
+# A timestamp literal resolves against the default time zone
+SELECT TIMESTAMP '2020-01-01 00:00:00.1234567'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '2020-01-01 UTC'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '2020-01-01 00:00:00 +05:30'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '2020-01-01 00:00:00Z '
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '10000-01-01 00:00:00Z'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '0000-12-31 23:59:59Z'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '2020-01-01 00:00:00+15:00'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '2020-01-01 00:00:00+14:01'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP '2020-13-01 00:00:00Z'
+  Invalid TIMESTAMP literal at [1:8]
+SELECT TIMESTAMP 'garbage'
+  Invalid TIMESTAMP literal at [1:8]
+# Without a zone database only UTC and fixed offsets fold.
+SELECT TIMESTAMP '2020-01-01 00:00:00 America/Los_Angeles'
+  unsupported: `TIMESTAMP '…'` in the time zone `America/Los_Angeles` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset resolve)
+SELECT CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)
+  unsupported: a constant `CAST` to TIMESTAMP in the time zone `America/New_York` (a named zone needs time zone offsets from the caller, and none were supplied; `UTC` and every fixed offset fold)
+
+# The civil time literals resolve at microsecond scale
+SELECT TIME '00:00:00.1234567'
+  Invalid TIME literal at [1:8]
+SELECT DATETIME '2020-01-01 00:00:00.1234567'
+  Invalid DATETIME literal at [1:8]
+SELECT DATETIME '2020-01-01 00:00:00 UTC'
+  Invalid DATETIME literal at [1:8]
+SELECT DATETIME '2020-01-01 00:00:00Z'
+  Invalid DATETIME literal at [1:8]
+SELECT DATETIME '02020-01-01 00:00:00'
+  Invalid DATETIME literal at [1:8]
+SELECT DATETIME '9999-12-31 23:59:60'
+  Invalid DATETIME literal at [1:8]
+SELECT TIME '24:00:00'
+  Invalid TIME literal at [1:8]
+SELECT TIME '12:34'
+  Invalid TIME literal at [1:8]
+SELECT TIME '12:34:56 '
+  Invalid TIME literal at [1:8]
+SELECT DATETIME '2020-02-30 00:00:00'
+  Invalid DATETIME literal at [1:8]
+SELECT TIME 'garbage'
+  Invalid TIME literal at [1:8]
+
+# A decimal literal names the word the query wrote
+SELECT NUMERIC 'abc'
+  Invalid NUMERIC literal: "abc" at [1:8]
+SELECT DECIMAL 'abc'
+  Invalid DECIMAL literal: "abc" at [1:8]
+SELECT BIGNUMERIC 'abc'
+  Invalid BIGNUMERIC literal: "abc" at [1:8]
+SELECT BIGDECIMAL 'abc'
+  Invalid BIGDECIMAL literal: "abc" at [1:8]
+SELECT numeric 'abc'
+  Invalid NUMERIC literal: "abc" at [1:8]
+SELECT NUMERIC ''
+  Invalid NUMERIC literal: "" at [1:8]
+SELECT NUMERIC ''
+  Invalid NUMERIC literal: "\x07" at [1:8]
+SELECT NUMERIC '"1'
+  Invalid NUMERIC literal: '"1' at [1:8]
+SELECT NUMERIC '1.5555555555'
+  Invalid NUMERIC literal: "1.5555555555" at [1:8]
+SELECT NUMERIC '100000000000000000000000000000'
+  Invalid NUMERIC literal: "100000000000000000000000000000" at [1:8]
+SELECT NUMERIC '- 100'
+  Invalid NUMERIC literal: "- 100" at [1:8]
+SELECT NUMERIC '.'
+  Invalid NUMERIC literal: "." at [1:8]
+SELECT NUMERIC '0x123abc'
+  Invalid NUMERIC literal: "0x123abc" at [1:8]
+SELECT NUMERIC '1e'
+  Invalid NUMERIC literal: "1e" at [1:8]
+SELECT NUMERIC '1e1e1'
+  Invalid NUMERIC literal: "1e1e1" at [1:8]
+SELECT NUMERIC '1e-10'
+  Invalid NUMERIC literal: "1e-10" at [1:8]
+SELECT BIGNUMERIC '1e-39'
+  Invalid BIGNUMERIC literal: "1e-39" at [1:8]
+SELECT NUMERIC '1e999999999999999999999'
+  Invalid NUMERIC literal: "1e999999999999999999999" at [1:8]
+SELECT BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819968'
+  Invalid BIGNUMERIC literal: "578960446186580977117854925043439539266.34992332820282019728792003956564819968" at [1:8]
+SELECT BIGNUMERIC '-578960446186580977117854925043439539266.34992332820282019728792003956564819969'
+  Invalid BIGNUMERIC literal: "-578960446186580977117854925043439539266.34992332820282019728792003956564819969" at [1:8]

@@ -1,4 +1,4 @@
-use super::{ACCEPTED, analyzed, assert_outcomes, assert_resolves};
+use super::analyzed;
 use bigquerysql::ErrorKind;
 use bigquerysql::Type;
 use bigquerysql::resolved::{
@@ -65,14 +65,6 @@ fn multi_level_aggregate_arguments_see_only_grouped_outputs() {
     assert_mutation_violates(sql, ViolationKind::ColumnNotVisible, |call| {
         call.args[0] = input.clone();
     });
-}
-
-#[test]
-fn a_having_multi_level_aggregate_reads_select_aliases() {
-    assert_resolves(
-        &["SELECT x FROM UNNEST([STRUCT(1 AS x, 2 AS y)]) GROUP BY x \
-         HAVING SUM(y + x + AVG(x) GROUP BY y) > 10"],
-    );
 }
 
 #[test]
@@ -435,44 +427,6 @@ fn a_function_call_reports_the_query_rules_its_creation_deferred() {
         error.message(),
         "elementwise_sum aggregate function is not supported."
     );
-    // and so do the persistent forms, dry run the same day
-    assert_outcomes(&[
-        (
-            "CREATE FUNCTION sq_scratch.zz_nh_f() AS ((SELECT BIT_AND(DISTINCT x) OVER () FROM \
-             UNNEST([1]) x))",
-            ACCEPTED,
-        ),
-        (
-            "CREATE FUNCTION sq_scratch.zz_nh_f() AS ((SELECT SAFE.SUM(x) FROM UNNEST([1]) x))",
-            ACCEPTED,
-        ),
-        (
-            "CREATE FUNCTION sq_scratch.zz_nh_f() AS ([1] IS DISTINCT FROM [2])",
-            ACCEPTED,
-        ),
-        (
-            "CREATE AGGREGATE FUNCTION sq_scratch.zz_nh_agg(y INT64) AS (SAFE.SUM(y))",
-            ACCEPTED,
-        ),
-        (
-            "CREATE AGGREGATE FUNCTION sq_scratch.zz_nh_agg(y INT64) AS (SUM(y HAVING MAX y))",
-            ACCEPTED,
-        ),
-        (
-            "CREATE TABLE FUNCTION sq_scratch.zz_nh_tvf() AS SELECT SUM(x WHERE x > 0) OVER () \
-             AS a FROM UNNEST([1]) x",
-            ACCEPTED,
-        ),
-        (
-            "CREATE TABLE FUNCTION sq_scratch.zz_nh_tvf() AS SELECT [x] AS a FROM UNNEST([1]) x \
-             UNION DISTINCT SELECT [2]",
-            ACCEPTED,
-        ),
-        (
-            "CREATE TABLE FUNCTION sq_scratch.zz_nh_tvf() AS SELECT COLLATE('a', 'binary') AS a",
-            ACCEPTED,
-        ),
-    ]);
     let catalog = catalog_calling(sum);
     for (call, refusal) in [
         (

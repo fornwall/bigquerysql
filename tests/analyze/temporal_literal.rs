@@ -1,6 +1,5 @@
 use super::{
-    ACCEPTED, assert_outcomes, assert_outcomes_with, assert_unsupported, catalog, rejected,
-    rejected_with, resolved, resolved_with,
+    ACCEPTED, assert_outcomes_with, catalog, rejected, rejected_with, resolved, resolved_with,
 };
 use bigquerysql::ErrorKind;
 use bigquerysql::{AnalyzeOptions, Column, SimpleCatalog, SimpleTable, TimeZone, Type, ZoneOffset};
@@ -34,89 +33,10 @@ fn a_date_literal_resolves_to_its_day_number() {
             "for `{sql}`:\n{dump}"
         );
     }
-    let invalid = "Invalid DATE literal at [1:8]";
-    assert_outcomes(&[
-        ("SELECT DATE '2020-13-01'", invalid),
-        ("SELECT DATE 'garbage'", invalid),
-        ("SELECT DATE '2020-01-01 12:00:00'", invalid),
-        ("SELECT DATE '2021-02-29'", invalid),
-        ("SELECT DATE '999-01-01'", invalid),
-        ("SELECT DATE ' 2020-01-01'", invalid),
-        ("SELECT DATE '2020-01-01 '", invalid),
-        ("SELECT DATE '0000-12-31'", invalid),
-    ]);
     assert_eq!(
         resolved("SELECT CAST('2014-01-01' AS DATE) AS d"),
         resolved("SELECT DATE '2014-01-01' AS d")
     );
-    assert!(resolved("SELECT CAST('garbage' AS DATE) AS d").contains("Cast(Literal(String("));
-}
-
-#[test]
-fn a_json_literal_resolves_to_its_normalized_image() {
-    assert!(resolved(
-        r#"SELECT JSON '{"b":1,"a":2,"nested":{"z":0,"y":1},"a":9}' AS j"#
-    )
-    .contains(
-        r#"j#1 := Literal(Json("{\"a\":2,\"b\":1,\"nested\":{\"y\":1,\"z\":0}}"), has_explicit_type) [JSON]"#
-    ));
-    for (sql, normalized) in [
-        ("SELECT JSON 'true' AS j", "true"),
-        ("SELECT JSON 'null' AS j", "null"),
-        ("SELECT JSON '\u{feff}1' AS j", "1"),
-        ("SELECT JSON '[1, 2, 3]' AS j", "[1,2,3]"),
-        ("SELECT JSON '456.0' AS j", "456.0"),
-        ("SELECT JSON '1e-6' AS j", "1e-06"),
-        ("SELECT JSON '1e20' AS j", "1e+20"),
-        ("SELECT JSON '1e23' AS j", "9.999999999999999e+22"),
-        ("SELECT JSON '-0' AS j", "0"),
-        ("SELECT JSON '-0.0' AS j", "-0.0"),
-    ] {
-        let dump = resolved(sql);
-        assert!(
-            dump.contains(&format!(
-                "Literal(Json(\"{normalized}\"), has_explicit_type)"
-            )),
-            "for `{sql}`:\n{dump}"
-        );
-    }
-    assert_outcomes(&[
-        (
-            "SELECT JSON 't'",
-            "Invalid JSON literal: syntax error while parsing value - invalid literal; last read: \
-             't' at [1:8]",
-        ),
-        (
-            "SELECT JSON '{'",
-            "Invalid JSON literal: syntax error while parsing object key - unexpected end of \
-             input; expected string literal at [1:8]",
-        ),
-        (
-            "SELECT JSON '[tru]'",
-            "Invalid JSON literal: syntax error while parsing value - invalid literal; last read: \
-             '[tru]' at [1:8]",
-        ),
-        (
-            r#"SELECT JSON '{"a":}'"#,
-            "Invalid JSON literal: syntax error while parsing value - unexpected '}'; expected \
-             '[', '{', or a literal at [1:8]",
-        ),
-        (
-            r#"SELECT JSON r'"\q"'"#,
-            "Invalid JSON literal: syntax error while parsing value - invalid string: forbidden \
-             character after backslash; last read: '\"\\q' at [1:8]",
-        ),
-        (
-            r#"SELECT JSON r'"\u12x4"'"#,
-            "Invalid JSON literal: syntax error while parsing value - invalid string: '\\u' must \
-             be followed by 4 hex digits; last read: '\"\\u12x' at [1:8]",
-        ),
-        (
-            "SELECT JSON ''",
-            "Invalid JSON literal: attempting to parse an empty input; check that your input \
-             string or stream contains the expected JSON at [1:8]",
-        ),
-    ]);
 }
 
 #[test]
@@ -181,25 +101,6 @@ fn a_timestamp_literal_resolves_against_the_default_time_zone() {
         resolved("SELECT TIMESTAMP '2020-01-01 00:00:00+14:00'")
             .contains(&at(NEW_YEAR_2020 - 14 * 3600 * P))
     );
-    let invalid = "Invalid TIMESTAMP literal at [1:8]";
-    assert_outcomes(&[
-        ("SELECT TIMESTAMP '2020-01-01 00:00:00.1234567'", invalid),
-        ("SELECT TIMESTAMP '2020-01-01 UTC'", invalid),
-        ("SELECT TIMESTAMP '2020-01-01 00:00:00 +05:30'", invalid),
-        ("SELECT TIMESTAMP '2020-01-01 00:00:00Z '", invalid),
-        ("SELECT TIMESTAMP '10000-01-01 00:00:00Z'", invalid),
-        ("SELECT TIMESTAMP '0000-12-31 23:59:59Z'", invalid),
-        ("SELECT TIMESTAMP '2020-01-01 00:00:00+15:00'", invalid),
-        ("SELECT TIMESTAMP '2020-01-01 00:00:00+14:01'", invalid),
-        ("SELECT TIMESTAMP '2020-13-01 00:00:00Z'", invalid),
-        ("SELECT TIMESTAMP 'garbage'", invalid),
-    ]);
-
-    // Without a zone database only UTC and fixed offsets fold.
-    assert_unsupported(&[
-        "SELECT TIMESTAMP '2020-01-01 00:00:00 America/Los_Angeles'",
-        "SELECT CAST('2020-01-01 00:00:00 America/New_York' AS TIMESTAMP)",
-    ]);
     let la = los_angeles();
     let plus_two = offset_zone("+02:00");
     for sql in [
@@ -559,22 +460,6 @@ fn the_civil_time_literals_resolve_at_microsecond_scale() {
             "for `{sql}`:\n{dump}"
         );
     }
-
-    let time = "Invalid TIME literal at [1:8]";
-    let datetime = "Invalid DATETIME literal at [1:8]";
-    assert_outcomes(&[
-        ("SELECT TIME '00:00:00.1234567'", time),
-        ("SELECT DATETIME '2020-01-01 00:00:00.1234567'", datetime),
-        ("SELECT DATETIME '2020-01-01 00:00:00 UTC'", datetime),
-        ("SELECT DATETIME '2020-01-01 00:00:00Z'", datetime),
-        ("SELECT DATETIME '02020-01-01 00:00:00'", datetime),
-        ("SELECT DATETIME '9999-12-31 23:59:60'", datetime),
-        ("SELECT TIME '24:00:00'", time),
-        ("SELECT TIME '12:34'", time),
-        ("SELECT TIME '12:34:56 '", time),
-        ("SELECT DATETIME '2020-02-30 00:00:00'", datetime),
-        ("SELECT TIME 'garbage'", time),
-    ]);
 }
 
 #[test]
@@ -622,90 +507,4 @@ fn a_decimal_literal_resolves_to_its_canonical_image() {
             "for `{sql}`:\n{dump}"
         );
     }
-}
-
-#[test]
-fn a_decimal_literal_names_the_word_the_query_wrote() {
-    assert_outcomes(&[
-        (
-            "SELECT NUMERIC 'abc'",
-            r#"Invalid NUMERIC literal: "abc" at [1:8]"#,
-        ),
-        (
-            "SELECT DECIMAL 'abc'",
-            r#"Invalid DECIMAL literal: "abc" at [1:8]"#,
-        ),
-        (
-            "SELECT BIGNUMERIC 'abc'",
-            r#"Invalid BIGNUMERIC literal: "abc" at [1:8]"#,
-        ),
-        (
-            "SELECT BIGDECIMAL 'abc'",
-            r#"Invalid BIGDECIMAL literal: "abc" at [1:8]"#,
-        ),
-        (
-            "SELECT numeric 'abc'",
-            r#"Invalid NUMERIC literal: "abc" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC ''",
-            r#"Invalid NUMERIC literal: "" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '\x07'",
-            r#"Invalid NUMERIC literal: "\x07" at [1:8]"#,
-        ),
-        (
-            r#"SELECT NUMERIC '"1'"#,
-            r#"Invalid NUMERIC literal: '"1' at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '1.5555555555'",
-            r#"Invalid NUMERIC literal: "1.5555555555" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '100000000000000000000000000000'",
-            r#"Invalid NUMERIC literal: "100000000000000000000000000000" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '- 100'",
-            r#"Invalid NUMERIC literal: "- 100" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '.'",
-            r#"Invalid NUMERIC literal: "." at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '0x123abc'",
-            r#"Invalid NUMERIC literal: "0x123abc" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '1e'",
-            r#"Invalid NUMERIC literal: "1e" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '1e1e1'",
-            r#"Invalid NUMERIC literal: "1e1e1" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '1e-10'",
-            r#"Invalid NUMERIC literal: "1e-10" at [1:8]"#,
-        ),
-        (
-            "SELECT BIGNUMERIC '1e-39'",
-            r#"Invalid BIGNUMERIC literal: "1e-39" at [1:8]"#,
-        ),
-        (
-            "SELECT NUMERIC '1e999999999999999999999'",
-            r#"Invalid NUMERIC literal: "1e999999999999999999999" at [1:8]"#,
-        ),
-        (
-            "SELECT BIGNUMERIC '578960446186580977117854925043439539266.34992332820282019728792003956564819968'",
-            r#"Invalid BIGNUMERIC literal: "578960446186580977117854925043439539266.34992332820282019728792003956564819968" at [1:8]"#,
-        ),
-        (
-            "SELECT BIGNUMERIC '-578960446186580977117854925043439539266.34992332820282019728792003956564819969'",
-            r#"Invalid BIGNUMERIC literal: "-578960446186580977117854925043439539266.34992332820282019728792003956564819969" at [1:8]"#,
-        ),
-    ]);
 }

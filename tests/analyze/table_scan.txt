@@ -1,0 +1,13 @@
+# A bare column reference is passed through unprojected
+SELECT x FROM t
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]
+SELECT (x) FROM t
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    ProjectScan [t.x#1]
+      TableScan(t) [t.x#1] column_index_list=[0]

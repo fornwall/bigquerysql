@@ -1,5 +1,5 @@
 use super::catalog_stub::{CatalogAnswers, StubCatalog};
-use super::{assert_outcomes_against, catalog, rejected, resolved};
+use super::{assert_outcomes_against, catalog, rejected};
 use bigquerysql::ErrorKind;
 use bigquerysql::analyze;
 use bigquerysql::dialect::ErrorExt as _;
@@ -9,22 +9,6 @@ use bigquerysql::{
     catalog::{CatalogError, Constant},
 };
 use std::sync::Arc;
-
-#[test]
-fn a_bare_column_reference_is_passed_through_unprojected() {
-    for sql in ["SELECT x FROM t", "SELECT (x) FROM t"] {
-        assert_eq!(
-            resolved(sql).trim_end(),
-            "\
-QueryStmt
-  output_columns:
-    x := t.x#1 [INT64]
-  ProjectScan [t.x#1]
-    TableScan(t) [t.x#1] column_index_list=[0]",
-            "{sql}"
-        );
-    }
-}
 
 fn table_scans(stmt: &bigquerysql::resolved::Statement) -> Vec<&bigquerysql::resolved::TableScan> {
     use bigquerysql::resolved as r;

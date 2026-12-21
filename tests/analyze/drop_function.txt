@@ -1,0 +1,36 @@
+# Drop function resolves its name and argument types
+# An empty parameter list is a written signature, distinct from writing none.
+DROP FUNCTION ds.f()
+  tree: DropFunctionStmt ds.f()
+# Argument names, NOT AGGREGATE and DEFAULT are read and dropped; a repeated name is no error.
+DROP FUNCTION ds.f(x INT64, INT64 NOT AGGREGATE, a INT64 DEFAULT 1, x INT64)
+  tree: DropFunctionStmt ds.f(INT64, INT64, INT64, INT64)
+
+# Drop function argument refusals point at the type
+# The `abcdefgh` rows tell the type's start from the parameter's.
+DROP FUNCTION sq_scratch.f(abcdefgh STRING(10))
+  Parameterized types are not supported in function arguments at [1:43]
+DROP FUNCTION sq_scratch.f(abcdefgh STRING COLLATE 'und:ci')
+  Type with collation name is not supported in function arguments at [1:44]
+DROP FUNCTION sq_scratch.f(abcdefgh INT64 AS type_alias)
+  Non-templated arguments in DROP FUNCTION do not support type aliases at [1:43]
+DROP FUNCTION sq_scratch.f(abcdefgh ANY TYPE)
+  Templated arguments in DROP FUNCTION are not supported yet at [1:37]
+DROP FUNCTION sq_scratch.f(INT64, abcdefgh ANY TYPE)
+  Templated arguments in DROP FUNCTION are not supported yet at [1:44]
+DROP FUNCTION sq_scratch.f(abcdefgh ANY STRING)
+  Templated arguments with ANY STRING are not supported at [1:37]
+DROP FUNCTION sq_scratch.f(abcdefgh ANY PROTO)
+  Templated arguments other than ANY TYPE or ANY TABLE in DROP FUNCTION are not supported yet at [1:37]
+DROP FUNCTION sq_scratch.f(a ANY TYPE)
+  Templated arguments in DROP FUNCTION are not supported yet at [1:30]
+DROP FUNCTION sq_scratch.f(a ANY TYPE AS type_alias)
+  Templated arguments with type aliases are not supported yet at [1:39]
+DROP FUNCTION sq_scratch.f(ANY STRING)
+  Templated arguments with ANY STRING are not supported at [1:28]
+DROP FUNCTION ds.f(INT32)
+  Type not found: INT32 at [1:20]
+
+# Drop table function refuses a signature
+DROP TABLE FUNCTION ds.f()
+  Syntax error: Parameters are not supported for DROP TABLE FUNCTION because table functions don't support overloading at [1:25]

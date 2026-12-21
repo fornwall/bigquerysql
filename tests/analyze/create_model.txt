@@ -1,0 +1,107 @@
+# Create model refuses invalid clause combinations
+CREATE MODEL m REMOTE OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))
+  The aliased query cannot be used with REMOTE at [1:60]
+CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
+  The AS SELECT clause cannot be used with INPUT and OUTPUT at [1:84]
+CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL) OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))
+  The aliased query cannot be used with INPUT and OUTPUT at [1:85]
+CREATE MODEL m WITH CONNECTION sq_scratch.conn OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
+  WITH CONNECTION clause can be specified only for remote models at [1:16]
+CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg')
+  The TRANSFORM clause cannot be used without AS SELECT clause at [1:16]
+CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a))
+  The TRANSFORM clause cannot be used with aliased query list at [1:16]
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
+  Duplicate alias d for aliased query list at [1:72]
+CREATE OR REPLACE MODEL IF NOT EXISTS m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
+  CREATE MODEL cannot have both OR REPLACE and IF NOT EXISTS at [1:1]
+CREATE PUBLIC MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
+  CREATE MODEL with PUBLIC or PRIVATE modifiers is not supported at [1:1]
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS c, 2 AS c
+  CREATE MODEL has columns with duplicate name c at [1:52]
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1
+  CREATE MODEL columns must be named, but column 1 has no name at [1:52]
+CREATE MODEL m TRANSFORM (a) OPTIONS(model_type='linear_reg') AS SELECT 1 AS a
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE MODEL m TRANSFORM (c) OPTIONS(model_type='linear_reg') AS SELECT 1 AS c
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS SELECT 1 AS x
+  tree: CreateModelStmt
+
+# A model without training options is refused after its lookups
+CREATE MODEL m AS SELECT 1 AS x
+  training options cannot be empty
+CREATE MODEL m
+  training options cannot be empty
+CREATE MODEL m OPTIONS()
+  training options cannot be empty
+CREATE OR REPLACE MODEL m OPTIONS() AS SELECT nosuchcol FROM t
+  training options cannot be empty
+@{a=1} CREATE MODEL m AS SELECT @nosuch_param AS x
+  training options cannot be empty
+CREATE MODEL m AS SELECT 1 AS c, 2 AS c
+  training options cannot be empty
+CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL) AS SELECT 1 AS c
+  training options cannot be empty
+CREATE MODEL m INPUT (a INT64) OUTPUT (b BOOL)
+  training options cannot be empty
+CREATE MODEL m WITH CONNECTION sq_scratch.conn AS SELECT 1 AS c
+  training options cannot be empty
+CREATE MODEL m REMOTE AS SELECT 1 AS c
+  training options cannot be empty
+CREATE MODEL m TRANSFORM (a)
+  training options cannot be empty
+CREATE MODEL m TRANSFORM (a) AS SELECT 1 AS a
+  training options cannot be empty
+CREATE MODEL m AS (training_data AS (SELECT x FROM t))
+  training options cannot be empty
+CREATE MODEL m AS (training_data AS (SELECT 1 AS x) WITH DEPTH)
+  training options cannot be empty
+CREATE MODEL m TRANSFORM (c, 1 AS d) AS SELECT 1 AS c
+  training options cannot be empty
+CREATE OR REPLACE MODEL IF NOT EXISTS m AS SELECT 1 AS x
+  training options cannot be empty
+CREATE PUBLIC MODEL m AS SELECT 1 AS x
+  training options cannot be empty
+CREATE MODEL m AS GRAPH g MATCH (a) RETURN a.nosuch AS x
+  training options cannot be empty
+CREATE MODEL m AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
+  Duplicate alias d for aliased query list at [1:39]
+CREATE OR REPLACE MODEL IF NOT EXISTS m AS (d AS (SELECT 1 a), d AS (SELECT 2 b))
+  Duplicate alias d for aliased query list at [1:64]
+CREATE MODEL m AS SELECT * FROM NoSuchTable
+  Table not found: NoSuchTable at [1:33]
+CREATE MODEL m OPTIONS() AS (a AS (SELECT 1 AS x), b AS (SELECT * FROM NoSuchTable))
+  Table not found: NoSuchTable at [1:72]
+CREATE MODEL m REMOTE WITH CONNECTION nosuch.conn
+  Connection not found: nosuch.conn at [1:39]
+CREATE MODEL m AS GRAPH nosuch MATCH (a) RETURN 1 AS x
+  PropertyGraphNotFound: Not found: Property graph nosuch
+CREATE MODEL m AS SELECT * FROM GRAPH_TABLE(nosuch MATCH (a) COLUMNS (1 AS x))
+  PropertyGraphNotFound: Not found: Property graph nosuch
+
+# A transform with a call or a repeated name is unsupported
+CREATE MODEL m TRANSFORM (SUM(c) AS t) AS SELECT 1 AS c
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE MODEL m TRANSFORM (SUM(c) OVER (ORDER BY c) AS t) AS SELECT 1 AS c
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE MODEL m TRANSFORM (SUM(c) AS t) AS SELECT * FROM NoSuchTable
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE MODEL m TRANSFORM (c a, 2 A) AS SELECT 1 AS c
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE MODEL m TRANSFORM (c, c) AS SELECT 1 AS c
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE OR REPLACE MODEL IF NOT EXISTS m TRANSFORM (SUM(c) AS t) AS SELECT 1 AS c
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+CREATE MODEL sq_scratch.m TRANSFORM(CONCAT(a, 'x') AS t) AS SELECT 'a' AS a
+  unsupported: a `TRANSFORM` clause on CREATE MODEL (its select list is resolved over the model query's output, which is not modelled)
+  BigQuery: training options cannot be empty
+
+# A duplicate aliased query is refused before any query resolves
+# googlesql-frontend answers `Unrecognized name: nosuchcol` instead.
+CREATE OR REPLACE MODEL sq_scratch.m OPTIONS(model_type='linear_reg') AS (a AS (SELECT nosuchcol), a AS (SELECT 1 AS x))
+  Duplicate alias a for aliased query list at [1:100]
+# BigQuery resolves the modifier away; refusing it avoids dropping a clause silently.
+CREATE MODEL m OPTIONS(model_type='linear_reg') AS (a AS (SELECT 1 AS x) WITH DEPTH)
+  unsupported: a modifier such as `WITH DEPTH` on an aliased query of `CREATE MODEL` (GoogleSQL resolves the query without it)
+  BigQuery: Invalid query alias: a.

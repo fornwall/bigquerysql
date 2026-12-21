@@ -1,0 +1,175 @@
+# Tablesample size and partition rules
+SELECT x FROM t TABLESAMPLE SYSTEM (1.5 ROWS)
+  ROWS expects an integer literal or parameter at [1:37]
+SELECT x FROM t TABLESAMPLE SYSTEM (101 PERCENT)
+  PERCENT value must be in the range [0, 100] at [1:37]
+SELECT x FROM t TABLESAMPLE SYSTEM (1 PERCENT PARTITION BY x)
+  The TABLESAMPLE SYSTEM method does not support PARTITION BY. Remove PARTITION BY, or use the TABLESAMPLE RESERVOIR method at [1:47]
+
+# Tablesample restrictions are checked in order
+# The method answers first, then the units, then REPEATABLE, then WITH WEIGHT.
+SELECT x FROM t TABLESAMPLE RESERVOIR (1 ROWS) WITH WEIGHT REPEATABLE(1)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+SELECT Value, w FROM KeyValue TABLESAMPLE RESERVOIR (10 ROWS PARTITION BY Value) WITH WEIGHT AS w REPEATABLE(7)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+SELECT x FROM t TABLESAMPLE SYSTEM (1 ROWS) WITH WEIGHT REPEATABLE(1)
+  Units for SYSTEM sampling must be PERCENT.
+SELECT x FROM t TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT REPEATABLE(1)
+  REPEATABLE clause is unsupported.
+SELECT x FROM t TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
+  WITH WEIGHT is unsupported with TABLESAMPLE.
+SELECT a FROM (SELECT 1 AS a) TABLESAMPLE SYSTEM (1 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+
+# A table subquery resolves before its sample or pivot is refused
+SELECT 1 FROM (SELECT nosuchcol FROM KeyValue) TABLESAMPLE SYSTEM (1 PERCENT)
+  Unrecognized name: nosuchcol at [1:23]
+SELECT 1 FROM (SELECT nosuchcol FROM KeyValue) PIVOT(SUM(Key) FOR Key IN (1))
+  Unrecognized name: nosuchcol at [1:23]
+
+# A view body refuses only the reservoir sampling method
+# A materialized view body is exempt from nothing: BigQuery answers `Materialized view query
+# cannot use TABLESAMPLE operator.` there.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE reservoir (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE ReSeRvOiR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE ZZBOGUS (10 PERCENT)
+  Unsupported sampling method ZZBOGUS for TABLESAMPLE.
+CREATE TABLE sq_scratch.zz_x22_t AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  Unsupported sampling method BERNOULLI for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT x FROM (SELECT name AS x FROM sq_scratch.gt_person) TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE POISSON (10 PERCENT)
+  Unsupported sampling method POISSON for TABLESAMPLE.
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE zz_bogus (10 PERCENT)
+  Unsupported sampling method ZZ_BOGUS for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE ZZBOGUS (10 PERCENT)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE POISSON (10 PERCENT)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE reservoir_zz (1 ROWS)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE zzreservoir (1 ROWS)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT x FROM (SELECT name AS x FROM sq_scratch.gt_person) TABLESAMPLE BERNOULLI (10 PERCENT)
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+CREATE VIEW sq_scratch.zz_x22_v OPTIONS(use_longest_match = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(name AS a) FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  Collation 'binary' is unsupported.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE(name,'aa') AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  Collation 'aa' is unsupported.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS `bad!name` FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  Illegal field name: bad!name
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+CREATE TABLE sq_scratch.zz_x22_t AS SELECT AS VALUE name FROM sq_scratch.gt_person TABLESAMPLE POISSON (10 PERCENT)
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS `bad!name` FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT SAFE.COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+# BigQuery refuses "Unsupported sampling method RESERVOIR for TABLESAMPLE." ahead of the value-table rule and every other method behind
+# it; this analyzer checks the value table first.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(name AS a) FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported
+  BigQuery: Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE TABLE sq_scratch.zz_x22_t AS SELECT AS VALUE name FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+  BigQuery: Unsupported sampling method RESERVOIR for TABLESAMPLE.
+
+# A temporary view is refused after its sampling method and before its sampling shape
+CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT)
+  CREATE TEMP VIEW is unsupported
+CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE BERNOULLI (10 PERCENT)
+  CREATE TEMP VIEW is unsupported
+CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  CREATE TEMP VIEW is unsupported
+CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)
+  CREATE TEMP VIEW is unsupported
+CREATE TEMP VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH WEIGHT
+  CREATE TEMP VIEW is unsupported
+
+# A view body skips tablesample shape rules
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)
+  REPEATABLE clause is unsupported.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) REPEATABLE (1)
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH WEIGHT
+  WITH WEIGHT is unsupported with TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 PERCENT) WITH WEIGHT
+SELECT x FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT x FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (10 PERCENT)
+SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (10 PERCENT) WITH WEIGHT
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+CREATE TABLE sq_scratch.zz_x22_t AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+CREATE TABLE sq_scratch.zz_x22_t AS SELECT x FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (10 PERCENT)
+  TABLESAMPLE SYSTEM can only be applied directly to base tables.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT AS VALUE STRUCT(name AS a) FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  CREATE VIEW AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Collation 'binary' is unsupported.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS `bad!name` FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Illegal field name: bad!name
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT WITH AGGREGATION_THRESHOLD COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  SELECT WITH AGGREGATION_THRESHOLD must query at least one table with privacy policy or specify threshold and privacy_unit_column options.
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Invalid field name "_partition_zz". Field names are not allowed to start with the (case-insensitive) prefixes _PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and __DREMEL_PK_MERGED_STRUCT_
+CREATE VIEW sq_scratch.zz_x22_v AS SELECT 1 AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS), (SELECT COLLATE('a','binary') AS c)
+
+# A sampling method is checked before ddl rules and its shape after
+CREATE TABLE sq_scratch.zz_w39 AS SELECT AS VALUE name FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  CREATE TABLE AS SELECT AS [VALUE|STRUCT] is unsupported
+CREATE TABLE sq_scratch.zz_w39 (x STRING) PARTITION BY x AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  PARTITION BY expression must be DATE(<timestamp_column>), DATE(<datetime_column>), DATETIME_TRUNC(<datetime_column>, DAY/HOUR/MONTH/YEAR), a DATE column, TIMESTAMP_TRUNC(<timestamp_column>, DAY/HOUR/MONTH/YEAR), DATE_TRUNC(<date_column>, MONTH/YEAR), or RANGE_BUCKET(<int64_column>, GENERATE_ARRAY(<int64_value>, <int64_value>[, <int64_value>]))
+CREATE TABLE sq_scratch.zz_w39 CLUSTER BY UPPER(x) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Entries in the CLUSTER BY clause must be column names
+CREATE TABLE sq_scratch.zz_w39 (x STRING, PRIMARY KEY (x)) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Enforcement of primary keys is not supported
+CREATE TABLE sq_scratch.zz_w39 (x STRING) OPTIONS(use_longest_match = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Unsupported option 'use_longest_match' in table OPTIONS
+CREATE TABLE sq_scratch.zz_w39 (x STRING) OPTIONS(require_partition_filter = true) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  require_partition_filter value in table OPTIONS is only supported for a CREATE TABLE statement with a PARTITION BY clause
+CREATE TABLE sq_scratch.zz_w39 (x STRING, y ARRAY<INT64> NOT NULL) AS SELECT name AS x, [1] AS y FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  NOT NULL cannot be applied to ARRAY field 'y'. NULL arrays are always stored as an empty array.
+CREATE TABLE sq_scratch.zz_w39 (`bad!name` STRING) AS SELECT name AS `bad!name` FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Illegal field name: bad!name
+CREATE TABLE sq_scratch.zz_w39 (x STRING, PRIMARY KEY () NOT ENFORCED) AS SELECT name AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+CREATE TABLE sq_scratch.zz_w39 (_partition_zz STRING) AS SELECT name AS _partition_zz FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+CREATE TABLE sq_scratch.zz_w39 (x BYTES) CLUSTER BY x AS SELECT CAST(name AS BYTES) AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT SAFE.COUNT(*) AS c FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (10 ROWS)
+  Units for SYSTEM sampling must be PERCENT.
+CREATE TABLE sq_scratch.zz_w39 (`bad!name` STRING) AS SELECT name AS `bad!name` FROM sq_scratch.gt_person TABLESAMPLE RESERVOIR (1 ROWS)
+  Unsupported sampling method RESERVOIR for TABLESAMPLE.
+SELECT name FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)
+  REPEATABLE clause is unsupported.
+SELECT name FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
+  WITH WEIGHT is unsupported with TABLESAMPLE.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) REPEATABLE(1)
+  Collation 'binary' is unsupported.
+CREATE TABLE sq_scratch.zz_w39 AS SELECT COLLATE(name,'binary') AS x FROM sq_scratch.gt_person TABLESAMPLE SYSTEM (1 PERCENT) WITH WEIGHT
+  Collation 'binary' is unsupported.
