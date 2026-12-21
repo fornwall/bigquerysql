@@ -1,24 +1,10 @@
 use super::{identifier_vector, resolved_enum};
 use crate::analyzer::Analyzer;
 use crate::ast;
-use crate::bigquery::drop::{DropTarget, drop_target, unsupported_target_type};
-use crate::error::{Error, Result, Span};
+use crate::bigquery::statement_type::drop_statement_type;
+use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
-
-fn reject_unsupported_drop_target(kind: ast::SchemaObjectKind, span: Span) -> Result<()> {
-    match drop_target(kind) {
-        DropTarget::Analyzed => Ok(()),
-        DropTarget::UnsupportedTargetType => Err(Error::product_restriction(
-            Some(span),
-            unsupported_target_type(kind),
-        )),
-        DropTarget::OwnStatement | DropTarget::RejectedByTheParser => unreachable!(
-            "`parser::drop` never builds a DropStatement carrying {}",
-            kind.name()
-        ),
-    }
-}
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_undrop_for_system_time(
@@ -42,7 +28,15 @@ impl Analyzer<'_> {
         &mut self,
         stmt: &ast::DropStatement,
     ) -> Result<r::Statement> {
-        reject_unsupported_drop_target(stmt.object_kind, stmt.span)?;
+        if drop_statement_type(stmt.object_kind).is_none() {
+            return Err(Error::product_restriction(
+                Some(stmt.span),
+                format!(
+                    "Unsupported target type {} in DROP statement",
+                    stmt.object_kind.name()
+                ),
+            ));
+        }
         if stmt.object_kind == ast::SchemaObjectKind::ExternalSchema {
             super::namespace::reject_unplaceable_dataset_namespace(&identifier_vector(&stmt.name))?;
         }

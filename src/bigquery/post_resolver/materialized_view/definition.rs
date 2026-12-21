@@ -662,55 +662,34 @@ impl<'a> Definition<'a> {
                         ));
                     }
                 },
-                Node::Expr(expr) => match expr {
-                    r::Expr::SubqueryExpr(subquery) => {
-                        let local = result.blocks.len();
-                        let parent = result.blocks[block].context;
-                        let context = BlockContext {
-                            kind: Some(subquery.subquery_type as usize),
-                            in_array: parent.in_array
-                                || subquery.subquery_type == r::SubqueryType::Array,
-                            in_membership: parent.in_membership
-                                || subquery.subquery_type == r::SubqueryType::In,
-                        };
-                        result.blocks.push(Block {
-                            parent: Some(block),
-                            kind: Some(subquery.subquery_type),
-                            has_table: false,
-                            context,
-                        });
-                        result.nodes.push(node);
-                        pending.push(Visit {
-                            node: Node::Scan(&subquery.subquery),
-                            ancestors: Ancestors::default(),
-                            block: local,
-                            ..visit
-                        });
-                        if let Some(input) = &subquery.in_expr {
-                            pending.push(visit.reaching(Node::Expr(input)));
-                        }
-                        continue;
+                Node::Expr(r::Expr::SubqueryExpr(subquery)) => {
+                    let local = result.blocks.len();
+                    let parent = result.blocks[block].context;
+                    let context = BlockContext {
+                        kind: Some(subquery.subquery_type as usize),
+                        in_array: parent.in_array
+                            || subquery.subquery_type == r::SubqueryType::Array,
+                        in_membership: parent.in_membership
+                            || subquery.subquery_type == r::SubqueryType::In,
+                    };
+                    result.blocks.push(Block {
+                        parent: Some(block),
+                        kind: Some(subquery.subquery_type),
+                        has_table: false,
+                        context,
+                    });
+                    result.nodes.push(node);
+                    pending.push(Visit {
+                        node: Node::Scan(&subquery.subquery),
+                        ancestors: Ancestors::default(),
+                        block: local,
+                        ..visit
+                    });
+                    if let Some(input) = &subquery.in_expr {
+                        pending.push(visit.reaching(Node::Expr(input)));
                     }
-                    r::Expr::FunctionCall { .. }
-                    | r::Expr::Literal { .. }
-                    | r::Expr::ColumnRef { .. }
-                    | r::Expr::CatalogColumnRef { .. }
-                    | r::Expr::ArgumentRef { .. }
-                    | r::Expr::AggregateFunctionCall(_)
-                    | r::Expr::ArrayAggregate(_)
-                    | r::Expr::AnalyticFunctionCall(_)
-                    | r::Expr::Parameter { .. }
-                    | r::Expr::Constant { .. }
-                    | r::Expr::SystemVariable { .. }
-                    | r::Expr::Cast { .. }
-                    | r::Expr::MakeStruct { .. }
-                    | r::Expr::MakeProto { .. }
-                    | r::Expr::GetStructField { .. }
-                    | r::Expr::GetProtoField { .. }
-                    | r::Expr::GetJsonField { .. }
-                    | r::Expr::WithExpr(_)
-                    | r::Expr::GraphGetElementProperty(_) => {}
-                },
+                    continue;
+                }
                 _ => {}
             }
             result.nodes.push(node);

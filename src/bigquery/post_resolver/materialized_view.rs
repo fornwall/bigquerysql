@@ -429,24 +429,7 @@ fn direct_aggregate_output_column(mut expr: &r::Expr) -> Option<&r::ResolvedColu
             } if input.ty() == ty && input.value_collation() == expr.value_collation() => {
                 expr = input;
             }
-            r::Expr::CatalogColumnRef { .. }
-            | r::Expr::Literal { .. }
-            | r::Expr::FunctionCall { .. }
-            | r::Expr::AggregateFunctionCall(_)
-            | r::Expr::ArrayAggregate(_)
-            | r::Expr::AnalyticFunctionCall(_)
-            | r::Expr::Parameter { .. }
-            | r::Expr::Constant { .. }
-            | r::Expr::SystemVariable { .. }
-            | r::Expr::Cast { .. }
-            | r::Expr::MakeStruct { .. }
-            | r::Expr::MakeProto { .. }
-            | r::Expr::GetStructField { .. }
-            | r::Expr::GetProtoField { .. }
-            | r::Expr::GetJsonField { .. }
-            | r::Expr::SubqueryExpr(_)
-            | r::Expr::WithExpr(_)
-            | r::Expr::GraphGetElementProperty(_) => return None,
+            _ => return None,
         }
     }
 }

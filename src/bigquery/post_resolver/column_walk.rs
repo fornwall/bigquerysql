@@ -92,20 +92,7 @@ impl ColumnWalk<'_, '_> {
                         self.annotated_field(&set.column, &set.updated_type, annotations)?;
                     }
                 }
-                r::AlterAction::SetOptions { .. }
-                | r::AlterAction::AddConstraint(_)
-                | r::AlterAction::DropConstraint { .. }
-                | r::AlterAction::DropPrimaryKey { .. }
-                | r::AlterAction::DropColumn { .. }
-                | r::AlterAction::RenameColumn { .. }
-                | r::AlterAction::RenameTo { .. }
-                | r::AlterAction::SetCollate { .. }
-                | r::AlterAction::AlterColumnOptions { .. }
-                | r::AlterAction::AlterColumnDropNotNull { .. }
-                | r::AlterAction::AlterColumnDropGenerated { .. }
-                | r::AlterAction::AlterColumnDropDefault { .. }
-                | r::AlterAction::AlterColumnSetDefault(_)
-                | r::AlterAction::Rebuild => {}
+                _ => {}
             }
         }
         Ok(())

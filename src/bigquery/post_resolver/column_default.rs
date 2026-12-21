@@ -74,25 +74,8 @@ pub(super) fn first_altered_column_default(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     };
     for action in &alter.alter_action_list {
-        match action {
-            r::AlterAction::AlterColumnSetDefault(set) => {
-                unsupported_call(&set.column, &set.default_value)?;
-            }
-            r::AlterAction::AddColumn(_)
-            | r::AlterAction::SetOptions { .. }
-            | r::AlterAction::AddConstraint(_)
-            | r::AlterAction::DropConstraint { .. }
-            | r::AlterAction::DropPrimaryKey { .. }
-            | r::AlterAction::DropColumn { .. }
-            | r::AlterAction::RenameColumn { .. }
-            | r::AlterAction::RenameTo { .. }
-            | r::AlterAction::SetCollate { .. }
-            | r::AlterAction::AlterColumnOptions { .. }
-            | r::AlterAction::AlterColumnDropNotNull { .. }
-            | r::AlterAction::AlterColumnDropGenerated { .. }
-            | r::AlterAction::AlterColumnDropDefault { .. }
-            | r::AlterAction::AlterColumnSetDataType(_)
-            | r::AlterAction::Rebuild => {}
+        if let r::AlterAction::AlterColumnSetDefault(set) = action {
+            unsupported_call(&set.column, &set.default_value)?;
         }
     }
     Ok(())
@@ -204,20 +187,7 @@ fn check_default(expr: &r::Expr) -> DefaultCheck {
             Function::Builtin(builtin) => check_disallowed_builtin(*builtin),
             Function::UserDefined(_) => DefaultCheck::Unchecked,
         },
-        r::Expr::ColumnRef { .. }
-        | r::Expr::CatalogColumnRef { .. }
-        | r::Expr::ArgumentRef { .. }
-        | r::Expr::AggregateFunctionCall(_)
-        | r::Expr::ArrayAggregate(_)
-        | r::Expr::AnalyticFunctionCall(_)
-        | r::Expr::Parameter { .. }
-        | r::Expr::Constant { .. }
-        | r::Expr::SystemVariable { .. }
-        | r::Expr::MakeProto { .. }
-        | r::Expr::SubqueryExpr(_)
-        | r::Expr::GetProtoField { .. }
-        | r::Expr::WithExpr(_)
-        | r::Expr::GraphGetElementProperty(_) => DefaultCheck::Unchecked,
+        _ => DefaultCheck::Unchecked,
     }
 }
 

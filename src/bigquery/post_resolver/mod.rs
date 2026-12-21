@@ -266,6 +266,68 @@ enum Checking {
     ForeignKeyWithoutPrimaryKey,
 }
 
+/// The kind of job BigQuery runs a statement as. A statement that creates a table or a model
+/// from a query runs as that query.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JobKind {
+    Ddl,
+    Dml,
+    Dcl,
+    Other,
+}
+
+impl JobKind {
+    /// The one exhaustive match over statements here, which places every new statement.
+    fn of(stmt: &r::Statement) -> JobKind {
+        match stmt {
+            r::Statement::CreateTable(_)
+            | r::Statement::CreateExternalTable(_)
+            | r::Statement::CreateSnapshotTable(_)
+            | r::Statement::CreateSchema(_)
+            | r::Statement::CreateView(_)
+            | r::Statement::CreateMaterializedView(_)
+            | r::Statement::CreateFunction(_)
+            | r::Statement::CreateTableFunction(_)
+            | r::Statement::CreateProcedure(_)
+            | r::Statement::CreatePropertyGraph(_)
+            | r::Statement::CreateRowAccessPolicy(_)
+            | r::Statement::Drop(_)
+            | r::Statement::DropFunction(_)
+            | r::Statement::DropTableFunction(_)
+            | r::Statement::DropMaterializedView(_)
+            | r::Statement::DropSnapshotTable(_)
+            | r::Statement::DropRowAccessPolicy(_)
+            | r::Statement::CreateEntity(_)
+            | r::Statement::AlterEntity(_)
+            | r::Statement::CreateIndex(_)
+            | r::Statement::AlterIndex(_)
+            | r::Statement::DropIndex(_)
+            | r::Statement::AlterObject(_)
+            | r::Statement::AlterTableSetOptions(_)
+            | r::Statement::CreateConnection(_)
+            | r::Statement::CreateExternalSchema(_)
+            | r::Statement::Undrop(_) => JobKind::Ddl,
+            r::Statement::Insert(_)
+            | r::Statement::Delete(_)
+            | r::Statement::Update(_)
+            | r::Statement::Merge(_)
+            | r::Statement::Truncate(_) => JobKind::Dml,
+            r::Statement::Grant(_) | r::Statement::Revoke(_) => JobKind::Dcl,
+            r::Statement::Query(_)
+            | r::Statement::CreateTableAsSelect(_)
+            | r::Statement::CreateModel(_)
+            | r::Statement::ExportData(_)
+            | r::Statement::ExportModel(_)
+            | r::Statement::LoadData(_)
+            | r::Statement::Assert(_)
+            | r::Statement::Call(_)
+            | r::Statement::Begin(_)
+            | r::Statement::Commit(_)
+            | r::Statement::Rollback(_) => JobKind::Other,
+        }
+    }
+}
+
 impl Checking {
     fn of(stmt: &r::Statement, stored_bodies: crate::StoredBodies) -> Checking {
         if TableCreation::of(stmt)
@@ -281,50 +343,11 @@ impl Checking {
             {
                 Checking::FunctionBodyOnCall
             }
-            r::Statement::Insert(_)
-            | r::Statement::Delete(_)
-            | r::Statement::Update(_)
-            | r::Statement::Merge(_)
-            | r::Statement::Truncate(_) => Checking::Dml,
-            r::Statement::Grant(_) | r::Statement::Revoke(_) => Checking::Dcl,
-            r::Statement::Query(_)
-            | r::Statement::CreateView(_)
-            | r::Statement::CreateFunction(_)
-            | r::Statement::CreateTableFunction(_)
-            | r::Statement::CreateTable(_)
-            | r::Statement::CreateTableAsSelect(_)
-            | r::Statement::LoadData(_)
-            | r::Statement::CreateMaterializedView(_)
-            | r::Statement::CreateExternalTable(_)
-            | r::Statement::CreateModel(_)
-            | r::Statement::CreateSchema(_)
-            | r::Statement::CreateProcedure(_)
-            | r::Statement::CreateRowAccessPolicy(_)
-            | r::Statement::Drop(_)
-            | r::Statement::DropFunction(_)
-            | r::Statement::DropTableFunction(_)
-            | r::Statement::DropMaterializedView(_)
-            | r::Statement::CreateSnapshotTable(_)
-            | r::Statement::DropSnapshotTable(_)
-            | r::Statement::DropRowAccessPolicy(_)
-            | r::Statement::CreateEntity(_)
-            | r::Statement::AlterEntity(_)
-            | r::Statement::CreateIndex(_)
-            | r::Statement::AlterIndex(_)
-            | r::Statement::DropIndex(_)
-            | r::Statement::ExportData(_)
-            | r::Statement::ExportModel(_)
-            | r::Statement::CreateConnection(_)
-            | r::Statement::CreateExternalSchema(_)
-            | r::Statement::Undrop(_)
-            | r::Statement::AlterObject(_)
-            | r::Statement::AlterTableSetOptions(_)
-            | r::Statement::CreatePropertyGraph(_)
-            | r::Statement::Assert(_)
-            | r::Statement::Call(_)
-            | r::Statement::Begin(_)
-            | r::Statement::Commit(_)
-            | r::Statement::Rollback(_) => Checking::Ordinary,
+            _ => match JobKind::of(stmt) {
+                JobKind::Dml => Checking::Dml,
+                JobKind::Dcl => Checking::Dcl,
+                JobKind::Ddl | JobKind::Other => Checking::Ordinary,
+            },
         }
     }
 
@@ -340,49 +363,7 @@ fn view_base(stmt: &r::Statement) -> Option<&r::CreateViewBase> {
     match stmt {
         r::Statement::CreateView(view) => Some(&view.base),
         r::Statement::CreateMaterializedView(view) => Some(&view.base),
-        r::Statement::Query(_)
-        | r::Statement::Insert(_)
-        | r::Statement::Delete(_)
-        | r::Statement::Update(_)
-        | r::Statement::Merge(_)
-        | r::Statement::Truncate(_)
-        | r::Statement::CreateTable(_)
-        | r::Statement::CreateTableAsSelect(_)
-        | r::Statement::CreateExternalTable(_)
-        | r::Statement::CreateModel(_)
-        | r::Statement::CreateSchema(_)
-        | r::Statement::CreateFunction(_)
-        | r::Statement::CreateTableFunction(_)
-        | r::Statement::CreateProcedure(_)
-        | r::Statement::CreateRowAccessPolicy(_)
-        | r::Statement::Drop(_)
-        | r::Statement::DropFunction(_)
-        | r::Statement::DropTableFunction(_)
-        | r::Statement::DropMaterializedView(_)
-        | r::Statement::CreateSnapshotTable(_)
-        | r::Statement::DropSnapshotTable(_)
-        | r::Statement::DropRowAccessPolicy(_)
-        | r::Statement::CreateEntity(_)
-        | r::Statement::AlterEntity(_)
-        | r::Statement::CreateIndex(_)
-        | r::Statement::AlterIndex(_)
-        | r::Statement::DropIndex(_)
-        | r::Statement::ExportData(_)
-        | r::Statement::ExportModel(_)
-        | r::Statement::LoadData(_)
-        | r::Statement::CreateConnection(_)
-        | r::Statement::CreateExternalSchema(_)
-        | r::Statement::Undrop(_)
-        | r::Statement::AlterObject(_)
-        | r::Statement::AlterTableSetOptions(_)
-        | r::Statement::CreatePropertyGraph(_)
-        | r::Statement::Grant(_)
-        | r::Statement::Revoke(_)
-        | r::Statement::Assert(_)
-        | r::Statement::Call(_)
-        | r::Statement::Begin(_)
-        | r::Statement::Commit(_)
-        | r::Statement::Rollback(_) => None,
+        _ => None,
     }
 }
 
@@ -406,48 +387,7 @@ impl<'a> TableCreation<'a> {
             r::Statement::CreateTable(c) => Some(TableCreation::Schema(c)),
             r::Statement::CreateTableAsSelect(c) => Some(TableCreation::Query(c)),
             r::Statement::LoadData(c) => Some(TableCreation::Load(c)),
-            r::Statement::Query(_)
-            | r::Statement::Insert(_)
-            | r::Statement::Delete(_)
-            | r::Statement::Update(_)
-            | r::Statement::Merge(_)
-            | r::Statement::Truncate(_)
-            | r::Statement::ExportData(_)
-            | r::Statement::ExportModel(_)
-            | r::Statement::CreateConnection(_)
-            | r::Statement::CreateExternalSchema(_)
-            | r::Statement::Undrop(_)
-            | r::Statement::CreateExternalTable(_)
-            | r::Statement::CreateModel(_)
-            | r::Statement::CreateView(_)
-            | r::Statement::CreateMaterializedView(_)
-            | r::Statement::CreateSchema(_)
-            | r::Statement::CreateRowAccessPolicy(_)
-            | r::Statement::Drop(_)
-            | r::Statement::DropFunction(_)
-            | r::Statement::DropTableFunction(_)
-            | r::Statement::DropMaterializedView(_)
-            | r::Statement::CreateSnapshotTable(_)
-            | r::Statement::DropSnapshotTable(_)
-            | r::Statement::DropRowAccessPolicy(_)
-            | r::Statement::CreateEntity(_)
-            | r::Statement::AlterEntity(_)
-            | r::Statement::CreateIndex(_)
-            | r::Statement::AlterIndex(_)
-            | r::Statement::DropIndex(_)
-            | r::Statement::AlterObject(_)
-            | r::Statement::AlterTableSetOptions(_)
-            | r::Statement::CreateFunction(_)
-            | r::Statement::CreateTableFunction(_)
-            | r::Statement::CreateProcedure(_)
-            | r::Statement::CreatePropertyGraph(_)
-            | r::Statement::Grant(_)
-            | r::Statement::Revoke(_)
-            | r::Statement::Assert(_)
-            | r::Statement::Call(_)
-            | r::Statement::Begin(_)
-            | r::Statement::Commit(_)
-            | r::Statement::Rollback(_) => None,
+            _ => None,
         }
     }
 
@@ -620,21 +560,7 @@ fn reject_if(message: Option<impl Into<String>>) -> Result<()> {
 fn set_options_list(action: &r::AlterAction) -> Option<&[r::ResolvedOption]> {
     match action {
         r::AlterAction::SetOptions { option_list } => Some(option_list),
-        r::AlterAction::AddConstraint(_)
-        | r::AlterAction::DropConstraint { .. }
-        | r::AlterAction::DropPrimaryKey { .. }
-        | r::AlterAction::AddColumn(_)
-        | r::AlterAction::DropColumn { .. }
-        | r::AlterAction::RenameColumn { .. }
-        | r::AlterAction::RenameTo { .. }
-        | r::AlterAction::SetCollate { .. }
-        | r::AlterAction::AlterColumnOptions { .. }
-        | r::AlterAction::AlterColumnDropNotNull { .. }
-        | r::AlterAction::AlterColumnDropGenerated { .. }
-        | r::AlterAction::AlterColumnDropDefault { .. }
-        | r::AlterAction::AlterColumnSetDefault(_)
-        | r::AlterAction::AlterColumnSetDataType(_)
-        | r::AlterAction::Rebuild => None,
+        _ => None,
     }
 }
 

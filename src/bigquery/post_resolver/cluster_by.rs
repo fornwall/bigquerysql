@@ -169,25 +169,7 @@ fn cluster_by_columns(stmt: &r::Statement) -> impl Iterator<Item = &r::ResolvedC
 pub(super) fn column_entry(entry: &r::Expr) -> Option<&r::ResolvedColumn> {
     match entry {
         r::Expr::ColumnRef { column, .. } => Some(column),
-        r::Expr::FunctionCall { .. }
-        | r::Expr::Cast { .. }
-        | r::Expr::MakeStruct { .. }
-        | r::Expr::MakeProto { .. }
-        | r::Expr::SubqueryExpr(_)
-        | r::Expr::WithExpr(_)
-        | r::Expr::GetStructField { .. }
-        | r::Expr::GetProtoField { .. }
-        | r::Expr::Literal { .. }
-        | r::Expr::CatalogColumnRef { .. }
-        | r::Expr::ArgumentRef { .. }
-        | r::Expr::Parameter { .. }
-        | r::Expr::Constant { .. }
-        | r::Expr::SystemVariable { .. }
-        | r::Expr::AggregateFunctionCall(_)
-        | r::Expr::ArrayAggregate(_)
-        | r::Expr::AnalyticFunctionCall(_)
-        | r::Expr::GetJsonField { .. }
-        | r::Expr::GraphGetElementProperty(_) => None,
+        _ => None,
     }
 }
 
@@ -195,32 +177,6 @@ fn unclusterable(ty: &Type) -> Option<&'static str> {
     match ty {
         Type::Bytes => Some("BYTES"),
         Type::Time => Some("TIME"),
-        Type::Int64
-        | Type::Numeric
-        | Type::BigNumeric
-        | Type::Bool
-        | Type::String
-        | Type::Date
-        | Type::Datetime
-        | Type::Timestamp
-        | Type::Geography
-        | Type::Range(_)
-        | Type::Float32
-        | Type::Float64
-        | Type::Json
-        | Type::Interval
-        | Type::Array(_)
-        | Type::Struct(_)
-        | Type::Proto(_)
-        | Type::GraphElement(_)
-        | Type::GraphPath(_)
-        | Type::Measure(_)
-        | Type::Int32
-        | Type::Uint32
-        | Type::Uint64
-        | Type::Uuid
-        | Type::DatePart
-        | Type::NormalizeMode
-        | Type::Enum(_) => None,
+        _ => None,
     }
 }

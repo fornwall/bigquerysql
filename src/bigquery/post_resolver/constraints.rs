@@ -90,21 +90,7 @@ fn added_constraints(alter: &r::AlterObjectStmt) -> impl Iterator<Item = Key<'_>
                 r::Constraint::PrimaryKey(key) => Key::Primary(key),
                 r::Constraint::ForeignKey(key) => Key::Foreign(key),
             }),
-            r::AlterAction::SetOptions { .. }
-            | r::AlterAction::DropConstraint { .. }
-            | r::AlterAction::DropPrimaryKey { .. }
-            | r::AlterAction::AddColumn(_)
-            | r::AlterAction::DropColumn { .. }
-            | r::AlterAction::RenameColumn { .. }
-            | r::AlterAction::RenameTo { .. }
-            | r::AlterAction::SetCollate { .. }
-            | r::AlterAction::AlterColumnOptions { .. }
-            | r::AlterAction::AlterColumnDropNotNull { .. }
-            | r::AlterAction::AlterColumnDropGenerated { .. }
-            | r::AlterAction::AlterColumnDropDefault { .. }
-            | r::AlterAction::AlterColumnSetDefault(_)
-            | r::AlterAction::AlterColumnSetDataType(_)
-            | r::AlterAction::Rebuild => None,
+            _ => None,
         })
 }
 

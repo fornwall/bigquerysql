@@ -173,15 +173,6 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
                     return true;
                 }
             }
-            r::Scan::SingleRow
-            | r::Scan::RelationArgument(_)
-            | r::Scan::Tvf(_)
-            | r::Scan::RecursiveRef(_)
-            | r::Scan::GraphRef(_)
-            | r::Scan::GraphNode(_)
-            | r::Scan::GraphEdge(_)
-            | r::Scan::DifferentialPrivacyAggregate(_)
-            | r::Scan::AggregationThresholdAggregate(_) => {}
             r::Scan::Array(array) => stack.extend(array.input.as_deref()),
             r::Scan::Filter(filter) => stack.push(&filter.input),
             r::Scan::Project(project) => stack.push(&project.input),
@@ -224,6 +215,7 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
                 stack.push(&call.input_scan);
                 stack.push(&call.subquery);
             }
+            _ => {}
         }
     }
     false

@@ -189,24 +189,7 @@ fn non_constant_part_before_evaluation(
                 return Some(NonConstantPart::Function(name));
             }
             r::Expr::SubqueryExpr(_) => return Some(NonConstantPart::StatementOrClause),
-            r::Expr::Literal { .. }
-            | r::Expr::ColumnRef { .. }
-            | r::Expr::CatalogColumnRef { .. }
-            | r::Expr::ArgumentRef { .. }
-            | r::Expr::Parameter { .. }
-            | r::Expr::Constant { .. }
-            | r::Expr::SystemVariable { .. }
-            | r::Expr::AggregateFunctionCall(_)
-            | r::Expr::ArrayAggregate(_)
-            | r::Expr::AnalyticFunctionCall(_)
-            | r::Expr::Cast { .. }
-            | r::Expr::MakeStruct { .. }
-            | r::Expr::MakeProto { .. }
-            | r::Expr::GetStructField { .. }
-            | r::Expr::GetProtoField { .. }
-            | r::Expr::GetJsonField { .. }
-            | r::Expr::WithExpr(_)
-            | r::Expr::GraphGetElementProperty(_) => {}
+            _ => {}
         }
     }
     None

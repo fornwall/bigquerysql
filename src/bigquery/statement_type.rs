@@ -145,144 +145,94 @@ impl StatementKind {
     /// The type BigQuery reports for a statement of this kind; `None` for script control
     /// statements such as `IF` or `DECLARE`, and for statements BigQuery does not support.
     pub fn statement_type(&self) -> Option<StatementType> {
-        match self {
-            StatementKind::Hinted(s) => s.statement.kind.statement_type(),
-            StatementKind::Query(_) => Some(StatementType::Select),
-            StatementKind::CreateTable(s) => Some(if s.query.is_some() {
+        Some(match self {
+            StatementKind::Hinted(s) => return s.statement.kind.statement_type(),
+            StatementKind::Query(_) => StatementType::Select,
+            StatementKind::CreateTable(s) if s.query.is_some() => {
                 StatementType::CreateTableAsSelect
-            } else {
-                StatementType::CreateTable
-            }),
-            StatementKind::CreateExternalTable(_) => Some(StatementType::CreateExternalTable),
-            StatementKind::CreateSnapshotTable(_) => Some(StatementType::CreateSnapshotTable),
-            StatementKind::CreateFunction(_) => Some(StatementType::CreateFunction),
-            StatementKind::CreateTableFunction(_) => Some(StatementType::CreateTableFunction),
-            StatementKind::CreateProcedure(_) => Some(StatementType::CreateProcedure),
+            }
+            StatementKind::CreateTable(_) => StatementType::CreateTable,
+            StatementKind::CreateExternalTable(_) => StatementType::CreateExternalTable,
+            StatementKind::CreateSnapshotTable(_) => StatementType::CreateSnapshotTable,
+            StatementKind::CreateFunction(_) => StatementType::CreateFunction,
+            StatementKind::CreateTableFunction(_) => StatementType::CreateTableFunction,
+            StatementKind::CreateProcedure(_) => StatementType::CreateProcedure,
             StatementKind::CreateView(s) => match s.kind {
-                ViewKind::View => Some(StatementType::CreateView),
-                ViewKind::Materialized => Some(StatementType::CreateMaterializedView),
-                ViewKind::Approx => None,
+                ViewKind::View => StatementType::CreateView,
+                ViewKind::Materialized => StatementType::CreateMaterializedView,
+                ViewKind::Approx => return None,
             },
             StatementKind::CreateIndex(s) => match s.index_type {
-                IndexType::Search => Some(StatementType::CreateSearchIndex),
-                IndexType::Vector => Some(StatementType::CreateVectorIndex),
-                IndexType::Default | IndexType::Ai => None,
+                IndexType::Search => StatementType::CreateSearchIndex,
+                IndexType::Vector => StatementType::CreateVectorIndex,
+                IndexType::Default | IndexType::Ai => return None,
             },
-            StatementKind::CreateModel(_) => Some(StatementType::CreateModel),
-            StatementKind::CreateSchema(_) => Some(StatementType::CreateSchema),
-            StatementKind::CreatePropertyGraph(_) => Some(StatementType::CreatePropertyGraph),
-            StatementKind::CreateRowAccessPolicy(_) => Some(StatementType::CreateRowAccessPolicy),
-            StatementKind::Drop(s) => drop_statement_type(s.object_kind),
-            StatementKind::DropObject(s) => drop_statement_type(s.kind),
-            StatementKind::DropRowAccessPolicy(_) => Some(StatementType::DropRowAccessPolicy),
+            StatementKind::CreateModel(_) => StatementType::CreateModel,
+            StatementKind::CreateSchema(_) => StatementType::CreateSchema,
+            StatementKind::CreatePropertyGraph(_) => StatementType::CreatePropertyGraph,
+            StatementKind::CreateRowAccessPolicy(_) => StatementType::CreateRowAccessPolicy,
+            StatementKind::Drop(s) => drop_statement_type(s.object_kind)?,
+            StatementKind::DropObject(s) => drop_statement_type(s.kind)?,
+            StatementKind::DropRowAccessPolicy(_) => StatementType::DropRowAccessPolicy,
             StatementKind::Alter(s) => match s.kind {
-                AlterKind::Table => Some(StatementType::AlterTable),
-                AlterKind::View => Some(StatementType::AlterView),
-                AlterKind::MaterializedView => Some(StatementType::AlterMaterializedView),
-                AlterKind::Schema => Some(StatementType::AlterSchema),
-                AlterKind::Model => Some(StatementType::AlterModel),
-                AlterKind::ExternalSchema => Some(StatementType::AlterExternalSchema),
-                AlterKind::Connection => Some(StatementType::AlterConnection),
-                AlterKind::ApproxView | AlterKind::Database | AlterKind::Sequence => None,
+                AlterKind::Table => StatementType::AlterTable,
+                AlterKind::View => StatementType::AlterView,
+                AlterKind::MaterializedView => StatementType::AlterMaterializedView,
+                AlterKind::Schema => StatementType::AlterSchema,
+                AlterKind::Model => StatementType::AlterModel,
+                AlterKind::ExternalSchema => StatementType::AlterExternalSchema,
+                AlterKind::Connection => StatementType::AlterConnection,
+                AlterKind::ApproxView | AlterKind::Database | AlterKind::Sequence => return None,
             },
-            StatementKind::Insert(_) => Some(StatementType::Insert),
-            StatementKind::Delete(_) => Some(StatementType::Delete),
-            StatementKind::Update(_) => Some(StatementType::Update),
-            StatementKind::Truncate(_) => Some(StatementType::TruncateTable),
-            StatementKind::Merge(_) => Some(StatementType::Merge),
-            StatementKind::Begin(_) => Some(StatementType::BeginTransaction),
-            StatementKind::Commit(_) => Some(StatementType::CommitTransaction),
-            StatementKind::Rollback(_) => Some(StatementType::RollbackTransaction),
-            StatementKind::Assert(_) => Some(StatementType::Assert),
-            StatementKind::Call(_) => Some(StatementType::Call),
-            StatementKind::ExportData(_) => Some(StatementType::ExportData),
-            StatementKind::ExportModel(_) => Some(StatementType::ExportModel),
-            StatementKind::LoadData(_) => Some(StatementType::LoadData),
-            StatementKind::Undrop(_) => Some(StatementType::UndropSchema),
-            StatementKind::DropAllRowAccessPolicies(_) => Some(StatementType::DropRowAccessPolicy),
-            StatementKind::Grant(s) => dcl::statement_type(&s.object_type, DclVerb::Grant),
-            StatementKind::Revoke(s) => dcl::statement_type(&s.object_type, DclVerb::Revoke),
+            StatementKind::Insert(_) => StatementType::Insert,
+            StatementKind::Delete(_) => StatementType::Delete,
+            StatementKind::Update(_) => StatementType::Update,
+            StatementKind::Truncate(_) => StatementType::TruncateTable,
+            StatementKind::Merge(_) => StatementType::Merge,
+            StatementKind::Begin(_) => StatementType::BeginTransaction,
+            StatementKind::Commit(_) => StatementType::CommitTransaction,
+            StatementKind::Rollback(_) => StatementType::RollbackTransaction,
+            StatementKind::Assert(_) => StatementType::Assert,
+            StatementKind::Call(_) => StatementType::Call,
+            StatementKind::ExportData(_) => StatementType::ExportData,
+            StatementKind::ExportModel(_) => StatementType::ExportModel,
+            StatementKind::LoadData(_) => StatementType::LoadData,
+            StatementKind::Undrop(_) => StatementType::UndropSchema,
+            StatementKind::DropAllRowAccessPolicies(_) => StatementType::DropRowAccessPolicy,
+            StatementKind::Grant(s) => dcl::statement_type(&s.object_type, DclVerb::Grant)?,
+            StatementKind::Revoke(s) => dcl::statement_type(&s.object_type, DclVerb::Revoke)?,
             StatementKind::CreateEntity(s) => {
-                entity_statement_type(&s.entity_type, DdlVerb::Create)
+                entity_statement_type(&s.entity_type, DdlVerb::Create)?
             }
-            StatementKind::AlterEntity(s) => entity_statement_type(&s.entity_type, DdlVerb::Alter),
-            StatementKind::DropEntity(s) => entity_statement_type(&s.entity_type, DdlVerb::Drop),
-            StatementKind::CreateConnection(_) => Some(StatementType::CreateConnection),
-            StatementKind::CreateExternalSchema(_) => Some(StatementType::CreateExternalSchema),
-            StatementKind::Subpipeline(_)
-            | StatementKind::CreateLiveTable(_)
-            | StatementKind::CreatePropertyGraphType(_)
-            | StatementKind::CreateSnapshot(_)
-            | StatementKind::CreateDatabase(_)
-            | StatementKind::CreateSequence(_)
-            | StatementKind::CreateConstant(_)
-            | StatementKind::CreatePrivilegeRestriction(_)
-            | StatementKind::DropPrivilegeRestriction(_)
-            | StatementKind::AlterIndex(_)
-            | StatementKind::AlterRowAccessPolicy(_)
-            | StatementKind::AlterPrivilegeRestriction(_)
-            | StatementKind::AlterAllRowAccessPolicies(_)
-            | StatementKind::StartBatch(_)
-            | StatementKind::RunBatch(_)
-            | StatementKind::AbortBatch(_)
-            | StatementKind::SetTransaction(_)
-            | StatementKind::SingleAssignment(_)
-            | StatementKind::ParameterAssignment(_)
-            | StatementKind::SystemVariableAssignment(_)
-            | StatementKind::AssignmentFromStruct(_)
-            | StatementKind::ExecuteImmediate(_)
-            | StatementKind::Import(_)
-            | StatementKind::Module(_)
-            | StatementKind::ExportMetadata(_)
-            | StatementKind::Describe(_)
-            | StatementKind::Show(_)
-            | StatementKind::Rename(_)
-            | StatementKind::DefineTable(_)
-            | StatementKind::Analyze(_)
-            | StatementKind::Explain(_)
-            | StatementKind::CloneData(_)
-            | StatementKind::BeginEndBlock(_)
-            | StatementKind::If(_)
-            | StatementKind::Case(_)
-            | StatementKind::While(_)
-            | StatementKind::Repeat(_)
-            | StatementKind::ForIn(_)
-            | StatementKind::VariableDeclaration(_)
-            | StatementKind::Break(_)
-            | StatementKind::Continue(_)
-            | StatementKind::Return(_)
-            | StatementKind::Raise(_) => None,
-        }
+            StatementKind::AlterEntity(s) => entity_statement_type(&s.entity_type, DdlVerb::Alter)?,
+            StatementKind::DropEntity(s) => entity_statement_type(&s.entity_type, DdlVerb::Drop)?,
+            StatementKind::CreateConnection(_) => StatementType::CreateConnection,
+            StatementKind::CreateExternalSchema(_) => StatementType::CreateExternalSchema,
+            _ => return None,
+        })
     }
 }
 
-fn drop_statement_type(kind: SchemaObjectKind) -> Option<StatementType> {
-    match kind {
-        SchemaObjectKind::Table => Some(StatementType::DropTable),
-        SchemaObjectKind::SnapshotTable => Some(StatementType::DropSnapshotTable),
-        SchemaObjectKind::ExternalTable => Some(StatementType::DropExternalTable),
-        SchemaObjectKind::View => Some(StatementType::DropView),
-        SchemaObjectKind::MaterializedView => Some(StatementType::DropMaterializedView),
-        SchemaObjectKind::Schema => Some(StatementType::DropSchema),
-        SchemaObjectKind::ExternalSchema => Some(StatementType::DropExternalSchema),
-        SchemaObjectKind::Model => Some(StatementType::DropModel),
-        SchemaObjectKind::Connection => Some(StatementType::DropConnection),
-        SchemaObjectKind::Procedure => Some(StatementType::DropProcedure),
-        SchemaObjectKind::Function => Some(StatementType::DropFunction),
-        SchemaObjectKind::TableFunction => Some(StatementType::DropTableFunction),
-        SchemaObjectKind::SearchIndex => Some(StatementType::DropSearchIndex),
-        SchemaObjectKind::VectorIndex => Some(StatementType::DropVectorIndex),
-        SchemaObjectKind::PropertyGraph => Some(StatementType::DropPropertyGraph),
-        SchemaObjectKind::Index
-        | SchemaObjectKind::AiIndex
-        | SchemaObjectKind::Constant
-        | SchemaObjectKind::Database
-        | SchemaObjectKind::Sequence
-        | SchemaObjectKind::AggregateFunction
-        | SchemaObjectKind::ApproxView
-        | SchemaObjectKind::LiveTable
-        | SchemaObjectKind::PropertyGraphType => None,
-    }
+/// The type of a `DROP` statement; `None` for an object kind BigQuery does not drop.
+pub(crate) fn drop_statement_type(kind: SchemaObjectKind) -> Option<StatementType> {
+    Some(match kind {
+        SchemaObjectKind::Table => StatementType::DropTable,
+        SchemaObjectKind::SnapshotTable => StatementType::DropSnapshotTable,
+        SchemaObjectKind::ExternalTable => StatementType::DropExternalTable,
+        SchemaObjectKind::View => StatementType::DropView,
+        SchemaObjectKind::MaterializedView => StatementType::DropMaterializedView,
+        SchemaObjectKind::Schema => StatementType::DropSchema,
+        SchemaObjectKind::ExternalSchema => StatementType::DropExternalSchema,
+        SchemaObjectKind::Model => StatementType::DropModel,
+        SchemaObjectKind::Connection => StatementType::DropConnection,
+        SchemaObjectKind::Procedure => StatementType::DropProcedure,
+        SchemaObjectKind::Function => StatementType::DropFunction,
+        SchemaObjectKind::TableFunction => StatementType::DropTableFunction,
+        SchemaObjectKind::SearchIndex => StatementType::DropSearchIndex,
+        SchemaObjectKind::VectorIndex => StatementType::DropVectorIndex,
+        SchemaObjectKind::PropertyGraph => StatementType::DropPropertyGraph,
+        _ => return None,
+    })
 }
 
 fn entity_statement_type(entity_type: &Identifier, verb: DdlVerb) -> Option<StatementType> {

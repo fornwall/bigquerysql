@@ -230,30 +230,6 @@ fn array_is_distinct_element_type_rejection(first_arg: Option<&Type>) -> Option<
             "Type {} is not supported by ARRAY_IS_DISTINCT function.",
             array.debug_string()
         )),
-        Type::Int32
-        | Type::Int64
-        | Type::Uint32
-        | Type::Uint64
-        | Type::Bool
-        | Type::Float32
-        | Type::String
-        | Type::Bytes
-        | Type::Date
-        | Type::DatePart
-        | Type::NormalizeMode
-        | Type::Enum(_)
-        | Type::Array(_)
-        | Type::Proto(_)
-        | Type::Timestamp
-        | Type::Time
-        | Type::Datetime
-        | Type::Geography
-        | Type::Numeric
-        | Type::BigNumeric
-        | Type::Json
-        | Type::GraphElement(_)
-        | Type::Uuid
-        | Type::GraphPath(_)
-        | Type::Measure(_) => None,
+        _ => None,
     }
 }

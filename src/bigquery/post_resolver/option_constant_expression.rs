@@ -85,24 +85,7 @@ pub(super) fn rounding_mode_value(
             Some(_) => Ok(()),
             None => reject(invalid_option_value(written, option, list)),
         },
-        r::Value::Int64(_)
-        | r::Value::Float64(_)
-        | r::Value::Decimal(_)
-        | r::Value::Bool(_)
-        | r::Value::Bytes(_)
-        | r::Value::Array(_)
-        | r::Value::Struct(_)
-        | r::Value::Date(_)
-        | r::Value::Timestamp(_)
-        | r::Value::Time(_)
-        | r::Value::Datetime { .. }
-        | r::Value::Json(_)
-        | r::Value::Interval { .. }
-        | r::Value::Range(_)
-        | r::Value::Geography(_)
-        | r::Value::DatePart(_)
-        | r::Value::NormalizeMode(_)
-        | r::Value::Enum(_) => Err(incompatible_value()),
+        _ => Err(incompatible_value()),
     }
 }
 
@@ -111,24 +94,7 @@ fn positive_partition_expiration(days: &r::Value) -> Result<()> {
         r::Value::Null => Ok(()),
         r::Value::Float64(days) if *days > 0.0 => Ok(()),
         r::Value::Float64(_) => reject(PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE),
-        r::Value::Int64(_)
-        | r::Value::Decimal(_)
-        | r::Value::Bool(_)
-        | r::Value::String(_)
-        | r::Value::Bytes(_)
-        | r::Value::Array(_)
-        | r::Value::Struct(_)
-        | r::Value::Date(_)
-        | r::Value::Timestamp(_)
-        | r::Value::Time(_)
-        | r::Value::Datetime { .. }
-        | r::Value::Json(_)
-        | r::Value::Interval { .. }
-        | r::Value::Range(_)
-        | r::Value::Geography(_)
-        | r::Value::DatePart(_)
-        | r::Value::NormalizeMode(_)
-        | r::Value::Enum(_) => Err(incompatible_value()),
+        _ => Err(incompatible_value()),
     }
 }
 
@@ -229,45 +195,7 @@ pub(super) fn option_values(
             option_values_of(&alter.option_list, &ListSite::AlterTable)?;
         }
         r::Statement::AlterObject(alter) => altered_option_values(alter)?,
-        r::Statement::Query(_)
-        | r::Statement::Insert(_)
-        | r::Statement::Delete(_)
-        | r::Statement::Update(_)
-        | r::Statement::Merge(_)
-        | r::Statement::Truncate(_)
-        | r::Statement::CreateTable(_)
-        | r::Statement::CreateTableAsSelect(_)
-        | r::Statement::CreateView(_)
-        | r::Statement::CreateMaterializedView(_)
-        | r::Statement::CreateSnapshotTable(_)
-        | r::Statement::CreateModel(_)
-        | r::Statement::CreateProcedure(_)
-        | r::Statement::CreateRowAccessPolicy(_)
-        | r::Statement::Drop(_)
-        | r::Statement::DropFunction(_)
-        | r::Statement::DropTableFunction(_)
-        | r::Statement::DropMaterializedView(_)
-        | r::Statement::DropSnapshotTable(_)
-        | r::Statement::DropRowAccessPolicy(_)
-        | r::Statement::CreateEntity(_)
-        | r::Statement::AlterEntity(_)
-        | r::Statement::CreateIndex(_)
-        | r::Statement::AlterIndex(_)
-        | r::Statement::DropIndex(_)
-        | r::Statement::ExportData(_)
-        | r::Statement::ExportModel(_)
-        | r::Statement::LoadData(_)
-        | r::Statement::CreateConnection(_)
-        | r::Statement::CreateExternalSchema(_)
-        | r::Statement::Undrop(_)
-        | r::Statement::CreatePropertyGraph(_)
-        | r::Statement::Grant(_)
-        | r::Statement::Revoke(_)
-        | r::Statement::Assert(_)
-        | r::Statement::Call(_)
-        | r::Statement::Begin(_)
-        | r::Statement::Commit(_)
-        | r::Statement::Rollback(_) => {}
+        _ => {}
     }
     Ok(())
 }
@@ -454,21 +382,7 @@ fn altered_option_values(alter: &r::AlterObjectStmt) -> Result<()> {
                     constant_option_value(option, &ListSite::AlterColumn)?;
                 }
             }
-            r::AlterAction::AddConstraint(_)
-            | r::AlterAction::DropConstraint { .. }
-            | r::AlterAction::DropPrimaryKey { .. }
-            | r::AlterAction::AddColumn(_)
-            | r::AlterAction::DropColumn { .. }
-            | r::AlterAction::RenameColumn { .. }
-            | r::AlterAction::RenameTo { .. }
-            | r::AlterAction::SetCollate { .. }
-            | r::AlterAction::AlterColumnOptions { .. }
-            | r::AlterAction::AlterColumnDropNotNull { .. }
-            | r::AlterAction::AlterColumnDropDefault { .. }
-            | r::AlterAction::AlterColumnDropGenerated { .. }
-            | r::AlterAction::AlterColumnSetDataType(_)
-            | r::AlterAction::AlterColumnSetDefault(_)
-            | r::AlterAction::Rebuild => {}
+            _ => {}
         }
     }
     Ok(())

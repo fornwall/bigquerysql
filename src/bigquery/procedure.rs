@@ -58,73 +58,9 @@ pub fn procedure_statement_analysis(statement: &ast::Statement) -> ProcedureStat
         S::DropObject(drop) => drop_analysis(drop.kind),
         S::Alter(alter) => match alter.kind {
             ast::AlterKind::Table | ast::AlterKind::View => Stop,
-            ast::AlterKind::ApproxView
-            | ast::AlterKind::MaterializedView
-            | ast::AlterKind::Schema
-            | ast::AlterKind::Model
-            | ast::AlterKind::ExternalSchema
-            | ast::AlterKind::Connection
-            | ast::AlterKind::Sequence
-            | ast::AlterKind::Database => Skip,
+            _ => Skip,
         },
-        S::Subpipeline(_)
-        | S::CreateExternalTable(_)
-        | S::CreateLiveTable(_)
-        | S::CreateSnapshotTable(_)
-        | S::CreateSnapshot(_)
-        | S::CreateTableFunction(_)
-        | S::CreateIndex(_)
-        | S::CreateSchema(_)
-        | S::CreateExternalSchema(_)
-        | S::CreateDatabase(_)
-        | S::CreateConnection(_)
-        | S::CreateSequence(_)
-        | S::CreateConstant(_)
-        | S::CreatePropertyGraph(_)
-        | S::CreatePropertyGraphType(_)
-        | S::CreateRowAccessPolicy(_)
-        | S::CreatePrivilegeRestriction(_)
-        | S::CreateEntity(_)
-        | S::DropRowAccessPolicy(_)
-        | S::DropAllRowAccessPolicies(_)
-        | S::Undrop(_)
-        | S::DropPrivilegeRestriction(_)
-        | S::Grant(_)
-        | S::Revoke(_)
-        | S::DropEntity(_)
-        | S::AlterIndex(_)
-        | S::AlterEntity(_)
-        | S::AlterRowAccessPolicy(_)
-        | S::AlterPrivilegeRestriction(_)
-        | S::AlterAllRowAccessPolicies(_)
-        | S::StartBatch(_)
-        | S::RunBatch(_)
-        | S::AbortBatch(_)
-        | S::SetTransaction(_)
-        | S::ParameterAssignment(_)
-        | S::SystemVariableAssignment(_)
-        | S::Assert(_)
-        | S::Import(_)
-        | S::Module(_)
-        | S::ExportData(_)
-        | S::ExportModel(_)
-        | S::ExportMetadata(_)
-        | S::Describe(_)
-        | S::Show(_)
-        | S::Rename(_)
-        | S::DefineTable(_)
-        | S::Analyze(_)
-        | S::Explain(_)
-        | S::CloneData(_)
-        | S::LoadData(_)
-        | S::If(_)
-        | S::Case(_)
-        | S::While(_)
-        | S::Repeat(_)
-        | S::ForIn(_)
-        | S::Break(_)
-        | S::Continue(_)
-        | S::Return(_) => Skip,
+        _ => Skip,
     }
 }
 
@@ -138,22 +74,6 @@ fn drop_analysis(kind: ast::SchemaObjectKind) -> ProcedureStatementAnalysis {
         | K::Model
         | K::Function
         | K::Procedure => ProcedureStatementAnalysis::Stop,
-        K::SnapshotTable
-        | K::ExternalSchema
-        | K::Index
-        | K::SearchIndex
-        | K::VectorIndex
-        | K::AiIndex
-        | K::Constant
-        | K::Database
-        | K::Connection
-        | K::Sequence
-        | K::TableFunction
-        | K::AggregateFunction
-        | K::ApproxView
-        | K::MaterializedView
-        | K::LiveTable
-        | K::PropertyGraph
-        | K::PropertyGraphType => ProcedureStatementAnalysis::Skip,
+        _ => ProcedureStatementAnalysis::Skip,
     }
 }

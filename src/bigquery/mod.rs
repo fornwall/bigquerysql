@@ -1,11 +1,8 @@
-use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 pub(crate) mod data_movement;
 pub(crate) mod dcl;
 pub(crate) mod ddl_option;
 pub(crate) mod ddl_pseudo_column;
 pub(crate) mod deferred_errors;
-pub(crate) mod drop;
 pub(crate) mod entity;
 pub(crate) mod field_name;
 pub(crate) mod index;
@@ -29,7 +26,12 @@ pub(crate) mod type_name;
 pub(crate) mod unicode;
 pub(crate) mod with_recursive;
 
+use crate::ascii::{AsciiCase as _, EqIgnoreCase as _};
+use crate::ast::{AlterKind, Statement, StatementKind};
+use crate::error::Error;
+use crate::function::BuiltinFunction;
 use crate::lexer::keyword::{self, RESERVABLE_KEYWORDS};
+use crate::resolved as r;
 
 /// Whether BigQuery reserves `lower`, a lower-case keyword that GoogleSQL leaves to
 /// each product to reserve: BigQuery reserves `GRAPH_TABLE`, `MATCH_RECOGNIZE` and
@@ -53,10 +55,7 @@ pub(crate) fn name_parts(name_path: &[String]) -> Vec<&str> {
 
 /// The error, without a position, for a call to a builtin function BigQuery names but has not
 /// implemented.
-pub(crate) fn unimplemented_function(
-    builtin: crate::function::BuiltinFunction,
-) -> Option<crate::error::Error> {
-    use crate::function::BuiltinFunction;
+pub(crate) fn unimplemented_function(builtin: BuiltinFunction) -> Option<Error> {
     matches!(
         builtin,
         BuiltinFunction::TimestampFromUnixMicros
@@ -64,7 +63,7 @@ pub(crate) fn unimplemented_function(
             | BuiltinFunction::TimestampFromUnixSeconds
     )
     .then(|| {
-        crate::error::Error::product_restriction(
+        Error::product_restriction(
             None,
             format!(
                 "Function {} is not yet implemented",
@@ -74,7 +73,7 @@ pub(crate) fn unimplemented_function(
     })
 }
 
-pub(crate) fn syntax_error_hint(error: &crate::error::Error) -> &'static str {
+pub(crate) fn syntax_error_hint(error: &Error) -> &'static str {
     if error.kind() == crate::ErrorKind::Parse
         && error.message() == "Syntax error: Unexpected \"[\""
     {
@@ -120,94 +119,61 @@ pub(crate) fn supports_generic_sub_entity_type(name: &str) -> bool {
         .any(|known| name.eq_ignore_case(known))
 }
 
-/// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
-/// rejects with `Statement not supported`, as BigQuery does.
-pub const UNANALYZED_STATEMENT_KINDS: &[&str] = &[
-    "AbortBatchStatement",
-    "AlterAllRowAccessPoliciesStatement",
-    "AlterApproxViewStatement",
-    "AlterDatabaseStatement",
-    "AlterPrivilegeRestrictionStatement",
-    "AlterRowAccessPolicyStatement",
-    "AlterSequenceStatement",
-    "AnalyzeStatement",
-    "CloneDataStatement",
-    "CreateConstantStatement",
-    "CreateDatabaseStatement",
-    "CreateLiveTableStatement",
-    "CreatePrivilegeRestrictionStatement",
-    "CreatePropertyGraphTypeStatement",
-    "CreateSequenceStatement",
-    "CreateSnapshotStatement",
-    "DefineTableStatement",
-    "DescribeStatement",
-    "DropPrivilegeRestrictionStatement",
-    "ExplainStatement",
-    "ImportStatement",
-    "ModuleStatement",
-    "ParameterAssignment",
-    "RenameStatement",
-    "RunBatchStatement",
-    "SetTransactionStatement",
-    "ShowStatement",
-    "StartBatchStatement",
-];
+macro_rules! unanalyzed_statements {
+    ($($name:literal => $kind:pat $(if $condition:expr)?,)+) => {
+        /// The GoogleSQL statement kinds, by parse node name, that parse but that the analyzer
+        /// rejects with `Statement not supported`, as BigQuery does.
+        pub const UNANALYZED_STATEMENT_KINDS: &[&str] = &[$($name),+];
+
+        pub(crate) fn unanalyzed_statement_error(statement: &Statement) -> Option<Error> {
+            let name = match &statement.kind {
+                $($kind $(if $condition)? => $name,)+
+                _ => return None,
+            };
+            Some(Error::product_restriction(
+                Some(statement.span),
+                format!("Statement not supported: {name}"),
+            ))
+        }
+    };
+}
+
+unanalyzed_statements! {
+    "AbortBatchStatement" => StatementKind::AbortBatch(_),
+    "AlterAllRowAccessPoliciesStatement" => StatementKind::AlterAllRowAccessPolicies(_),
+    "AlterApproxViewStatement" => StatementKind::Alter(alter) if alter.kind == AlterKind::ApproxView,
+    "AlterDatabaseStatement" => StatementKind::Alter(alter) if alter.kind == AlterKind::Database,
+    "AlterPrivilegeRestrictionStatement" => StatementKind::AlterPrivilegeRestriction(_),
+    "AlterRowAccessPolicyStatement" => StatementKind::AlterRowAccessPolicy(_),
+    "AlterSequenceStatement" => StatementKind::Alter(alter) if alter.kind == AlterKind::Sequence,
+    "AnalyzeStatement" => StatementKind::Analyze(_),
+    "CloneDataStatement" => StatementKind::CloneData(_),
+    "CreateConstantStatement" => StatementKind::CreateConstant(_),
+    "CreateDatabaseStatement" => StatementKind::CreateDatabase(_),
+    "CreateLiveTableStatement" => StatementKind::CreateLiveTable(_),
+    "CreatePrivilegeRestrictionStatement" => StatementKind::CreatePrivilegeRestriction(_),
+    "CreatePropertyGraphTypeStatement" => StatementKind::CreatePropertyGraphType(_),
+    "CreateSequenceStatement" => StatementKind::CreateSequence(_),
+    "CreateSnapshotStatement" => StatementKind::CreateSnapshot(_),
+    "DefineTableStatement" => StatementKind::DefineTable(_),
+    "DescribeStatement" => StatementKind::Describe(_),
+    "DropPrivilegeRestrictionStatement" => StatementKind::DropPrivilegeRestriction(_),
+    "ExplainStatement" => StatementKind::Explain(_),
+    "ImportStatement" => StatementKind::Import(_),
+    "ModuleStatement" => StatementKind::Module(_),
+    "ParameterAssignment" => StatementKind::ParameterAssignment(_),
+    "RenameStatement" => StatementKind::Rename(_),
+    "RunBatchStatement" => StatementKind::RunBatch(_),
+    "SetTransactionStatement" => StatementKind::SetTransaction(_),
+    "ShowStatement" => StatementKind::Show(_),
+    "StartBatchStatement" => StatementKind::StartBatch(_),
+}
 
 /// Whether the analyzer resolves statements of the GoogleSQL parse node kind
 /// `upstream_node_kind`, such as `QueryStatement`; see
 /// [`UNANALYZED_STATEMENT_KINDS`].
 pub fn analyzes_statement_kind(upstream_node_kind: &str) -> bool {
     !UNANALYZED_STATEMENT_KINDS.contains(&upstream_node_kind)
-}
-
-pub(crate) fn unanalyzed_statement_rejection(
-    kind: &crate::ast::StatementKind,
-    span: crate::error::Span,
-) -> Option<crate::error::Error> {
-    let name = match kind {
-        crate::ast::StatementKind::Alter(a) => a.kind.node_name(),
-        crate::ast::StatementKind::AlterAllRowAccessPolicies(_) => {
-            "AlterAllRowAccessPoliciesStatement"
-        }
-        crate::ast::StatementKind::AlterRowAccessPolicy(_) => "AlterRowAccessPolicyStatement",
-        crate::ast::StatementKind::CreateSnapshot(_) => "CreateSnapshotStatement",
-        crate::ast::StatementKind::CreateLiveTable(_) => "CreateLiveTableStatement",
-        crate::ast::StatementKind::CreatePropertyGraphType(_) => "CreatePropertyGraphTypeStatement",
-        crate::ast::StatementKind::Import(_) => "ImportStatement",
-        crate::ast::StatementKind::Module(_) => "ModuleStatement",
-        crate::ast::StatementKind::ParameterAssignment(_) => "ParameterAssignment",
-        crate::ast::StatementKind::AbortBatch(_) => "AbortBatchStatement",
-        crate::ast::StatementKind::AlterPrivilegeRestriction(_) => {
-            "AlterPrivilegeRestrictionStatement"
-        }
-        crate::ast::StatementKind::Analyze(_) => "AnalyzeStatement",
-        crate::ast::StatementKind::CloneData(_) => "CloneDataStatement",
-        crate::ast::StatementKind::CreateConstant(_) => "CreateConstantStatement",
-        crate::ast::StatementKind::CreateDatabase(_) => "CreateDatabaseStatement",
-        crate::ast::StatementKind::CreatePrivilegeRestriction(_) => {
-            "CreatePrivilegeRestrictionStatement"
-        }
-        crate::ast::StatementKind::CreateSequence(_) => "CreateSequenceStatement",
-        crate::ast::StatementKind::DefineTable(_) => "DefineTableStatement",
-        crate::ast::StatementKind::Describe(_) => "DescribeStatement",
-        crate::ast::StatementKind::DropPrivilegeRestriction(_) => {
-            "DropPrivilegeRestrictionStatement"
-        }
-        crate::ast::StatementKind::Explain(_) => "ExplainStatement",
-        crate::ast::StatementKind::Rename(_) => "RenameStatement",
-        crate::ast::StatementKind::RunBatch(_) => "RunBatchStatement",
-        crate::ast::StatementKind::SetTransaction(_) => "SetTransactionStatement",
-        crate::ast::StatementKind::Show(_) => "ShowStatement",
-        crate::ast::StatementKind::StartBatch(_) => "StartBatchStatement",
-        _ => return None,
-    };
-    if analyzes_statement_kind(name) {
-        return None;
-    }
-    Some(crate::error::Error::product_restriction(
-        Some(span),
-        format!("Statement not supported: {name}"),
-    ))
 }
 
 pub(crate) const INVALID_SELECT_WITH_MODE: &str = "Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, \
@@ -236,13 +202,13 @@ pub(crate) const ANY_TYPE_PROCEDURE_PARAMETER_NEEDS_LOOSE_STRICT_MODE: &str =
 
 /// Whether a procedure's resolved options set `strict_mode` to `FALSE`, in which case
 /// BigQuery does not check the body's statements when the procedure is created.
-pub fn procedure_strict_mode_is_off(options: &[crate::resolved::ResolvedOption]) -> bool {
+pub fn procedure_strict_mode_is_off(options: &[r::ResolvedOption]) -> bool {
     options.iter().any(|option| {
         option.name == "strict_mode"
             && matches!(
                 &option.value,
-                crate::resolved::Expr::Literal {
-                    value: crate::resolved::Value::Bool(false),
+                r::Expr::Literal {
+                    value: r::Value::Bool(false),
                     ..
                 }
             )

@@ -72,35 +72,7 @@ impl<'a> Normalized<'a> {
             let expression = match scan {
                 r::Scan::Filter(filter) => Some(&filter.predicate),
                 r::Scan::Join(join) => join.join_expr.as_ref(),
-                r::Scan::SingleRow
-                | r::Scan::Table(_)
-                | r::Scan::Array(_)
-                | r::Scan::Aggregate(_)
-                | r::Scan::DifferentialPrivacyAggregate(_)
-                | r::Scan::AggregationThresholdAggregate(_)
-                | r::Scan::Project(_)
-                | r::Scan::OrderBy(_)
-                | r::Scan::LimitOffset(_)
-                | r::Scan::SetOperation(_)
-                | r::Scan::With(_)
-                | r::Scan::WithRef(_)
-                | r::Scan::Recursive(_)
-                | r::Scan::RecursiveRef(_)
-                | r::Scan::Analytic(_)
-                | r::Scan::Sample(_)
-                | r::Scan::Pivot(_)
-                | r::Scan::Unpivot(_)
-                | r::Scan::MatchRecognize(_)
-                | r::Scan::Tvf(_)
-                | r::Scan::RelationArgument(_)
-                | r::Scan::GraphRef(_)
-                | r::Scan::GraphPattern(_)
-                | r::Scan::GraphNode(_)
-                | r::Scan::GraphEdge(_)
-                | r::Scan::GraphPath(_)
-                | r::Scan::GraphLinear(_)
-                | r::Scan::GraphTable(_)
-                | r::Scan::GraphCall(_) => None,
+                _ => None,
             };
             if let Some(expression) = expression {
                 let mut parts = vec![expression];
@@ -188,35 +160,7 @@ impl<'a> Normalized<'a> {
                 r::Scan::Aggregate(aggregate) if aggregate.base.group_by_list.is_empty() => {
                     value.empty = false;
                 }
-                r::Scan::SingleRow
-                | r::Scan::Table(_)
-                | r::Scan::Array(_)
-                | r::Scan::Filter(_)
-                | r::Scan::Aggregate(_)
-                | r::Scan::DifferentialPrivacyAggregate(_)
-                | r::Scan::AggregationThresholdAggregate(_)
-                | r::Scan::Project(_)
-                | r::Scan::OrderBy(_)
-                | r::Scan::LimitOffset(_)
-                | r::Scan::With(_)
-                | r::Scan::WithRef(_)
-                | r::Scan::Recursive(_)
-                | r::Scan::RecursiveRef(_)
-                | r::Scan::Analytic(_)
-                | r::Scan::Sample(_)
-                | r::Scan::Pivot(_)
-                | r::Scan::Unpivot(_)
-                | r::Scan::MatchRecognize(_)
-                | r::Scan::Tvf(_)
-                | r::Scan::RelationArgument(_)
-                | r::Scan::GraphRef(_)
-                | r::Scan::GraphPattern(_)
-                | r::Scan::GraphNode(_)
-                | r::Scan::GraphEdge(_)
-                | r::Scan::GraphPath(_)
-                | r::Scan::GraphLinear(_)
-                | r::Scan::GraphTable(_)
-                | r::Scan::GraphCall(_) => {}
+                _ => {}
             }
             sources.insert(scan_key, value);
         }
