@@ -184,7 +184,15 @@ impl<'a> Walk<'a, '_> {
             Node::ColumnDefaultValue(_) => self.in_a_column_default += 1,
             _ => {}
         }
-        self.stack.push(Step::Leave(visit));
+        if matches!(
+            visit.node,
+            Node::Expr(_)
+                | Node::Scan(_)
+                | Node::AnalyticFunctionGroup(_)
+                | Node::ColumnDefaultValue(_)
+        ) {
+            self.stack.push(Step::Leave(visit));
+        }
         if visit.node.as_scan().is_some() {
             self.stack.push(Step::Release(self.deferred.len()));
         }
@@ -197,48 +205,17 @@ impl<'a> Walk<'a, '_> {
         let mut column_check = None;
         match visit.node {
             Node::Expr(r::Expr::AggregateFunctionCall(call)) => {
-                let r::AggregateCall {
-                    hint_list: _,
-                    function: _,
-                    written_alias: _,
-                    args,
-                    collation_list: _,
-                    distinct: _,
-                    null_handling: _,
-                    where_expr: _,
-                    having_modifier,
-                    order_by_item_list: _,
-                    limit,
-                    multi_level: _,
-                    ty: _,
-                    error_mode: _,
-                    signature: _,
-                } = &**call;
-                self.children.extend(args.iter().map(Node::Expr));
+                self.children.extend(call.args.iter().map(Node::Expr));
                 self.children.extend(
-                    having_modifier
+                    call.having_modifier
                         .iter()
                         .map(|having| Node::Expr(&having.expr)),
                 );
-                self.children.extend(limit.as_deref().map(Node::Expr));
+                self.children.extend(call.limit.as_deref().map(Node::Expr));
             }
             Node::Expr(r::Expr::AnalyticFunctionCall(call)) => {
-                let r::AnalyticCall {
-                    hint_list: _,
-                    function: _,
-                    written_alias: _,
-                    args,
-                    collation_list: _,
-                    distinct: _,
-                    null_handling: _,
-                    where_expr: _,
-                    window_frame,
-                    ty: _,
-                    error_mode: _,
-                    signature: _,
-                } = &**call;
-                self.children.extend(args.iter().map(Node::Expr));
-                if let Some(frame) = window_frame {
+                self.children.extend(call.args.iter().map(Node::Expr));
+                if let Some(frame) = &call.window_frame {
                     let offsets = [frame.start.offset(), frame.end.offset()];
                     self.children
                         .extend(offsets.into_iter().flatten().map(Node::Expr));
@@ -262,7 +239,15 @@ impl<'a> Walk<'a, '_> {
             {
                 self.stack.push(Step::SetOperationColumns(scan));
             }
-            self.stack.push(Step::Enter(visit.child(child)));
+            // no rule reads an operand without inputs of its own
+            if !matches!(
+                child,
+                Node::Expr(
+                    r::Expr::Literal { .. } | r::Expr::ColumnRef { .. } | r::Expr::Parameter { .. }
+                )
+            ) {
+                self.stack.push(Step::Enter(visit.child(child)));
+            }
         }
     }
 
