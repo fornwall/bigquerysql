@@ -2,63 +2,6 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
-macro_rules! failed_to_set_at {
-    () => {
-        &[]
-    };
-    (alter_array) => {
-        &[]
-    };
-    ($($site:ident),+) => {
-        &[$(OptionTarget::$site),+]
-    };
-}
-
-macro_rules! allow_alter_array {
-    (alter_array) => {
-        true
-    };
-    ($($site:ident),*) => {
-        false
-    };
-}
-
-macro_rules! ddl_options {
-    (
-        $($scope:ident {
-            $($name:ident: $ty:ident $([$($flag:tt)*])? => $probe:literal -> $reply:literal;)*
-        })*
-    ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub(crate) enum OptionScope {
-            $($scope,)*
-        }
-
-        impl OptionScope {
-            #[cfg(test)]
-            const ALL: &'static [OptionScope] = &[$(OptionScope::$scope,)*];
-        }
-
-        pub(crate) fn options(scope: OptionScope) -> &'static [DdlOption] {
-            match scope {
-                $(OptionScope::$scope => {
-                    const ROWS: &[DdlOption] = &[$(DdlOption {
-                        name: stringify!($name),
-                        ty: OptionType::$ty,
-                        failed_to_set_at: failed_to_set_at!($($($flag)*)?),
-                        allow_alter_array: allow_alter_array!($($($flag)*)?),
-                        #[cfg(test)]
-                        probe: $probe,
-                        #[cfg(test)]
-                        reply: $reply,
-                    },)*];
-                    ROWS
-                })*
-            }
-        }
-    };
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OptionTarget {
     Table,
@@ -93,41 +36,38 @@ pub(crate) enum OptionTarget {
 }
 
 impl OptionTarget {
-    pub(crate) fn scopes(self) -> &'static [OptionScope] {
+    fn options(self) -> [&'static [DdlOption]; 2] {
         match self {
             OptionTarget::Table
             | OptionTarget::Column
             | OptionTarget::TableConstraint
-            | OptionTarget::AlterTableSetOptions => &[OptionScope::TableStatement],
-            OptionTarget::SnapshotTable => &[OptionScope::SnapshotTable],
+            | OptionTarget::AlterTableSetOptions => [&TABLE, &[]],
+            OptionTarget::SnapshotTable => [&SNAPSHOT_TABLE, &[]],
             OptionTarget::ExternalTable | OptionTarget::ExternalTableColumn => {
-                &[OptionScope::ExternalTable]
+                [&EXTERNAL_TABLE, &[]]
             }
-            OptionTarget::View => &[OptionScope::View],
-            OptionTarget::ViewColumn => &[OptionScope::ViewColumn],
-            OptionTarget::MaterializedView => &[
-                OptionScope::MaterializedView,
-                OptionScope::CreateMaterializedView,
-            ],
-            OptionTarget::AlterMaterializedView => &[OptionScope::MaterializedView],
-            OptionTarget::Schema => &[OptionScope::Schema],
-            OptionTarget::Function => &[OptionScope::Function],
-            OptionTarget::TableFunction => &[OptionScope::TableFunction],
-            OptionTarget::Procedure => &[OptionScope::Procedure],
-            OptionTarget::MatchRecognize => &[OptionScope::MatchRecognize],
-            OptionTarget::SearchIndex => &[OptionScope::SearchIndex],
-            OptionTarget::VectorIndex => &[OptionScope::VectorIndex],
-            OptionTarget::ExportData => &[OptionScope::ExportData],
-            OptionTarget::ExportModel => &[OptionScope::ExportModel],
-            OptionTarget::LoadDataFromFiles => &[OptionScope::LoadDataFromFiles],
+            OptionTarget::View => [&VIEW, &[]],
+            OptionTarget::ViewColumn => [&VIEW_COLUMN, &[]],
+            OptionTarget::MaterializedView => [&MATERIALIZED_VIEW, &CREATE_MATERIALIZED_VIEW],
+            OptionTarget::AlterMaterializedView => [&MATERIALIZED_VIEW, &[]],
+            OptionTarget::Schema => [&SCHEMA, &[]],
+            OptionTarget::Function => [&FUNCTION, &[]],
+            OptionTarget::TableFunction => [&TABLE_FUNCTION, &[]],
+            OptionTarget::Procedure => [&PROCEDURE, &[]],
+            OptionTarget::MatchRecognize => [&MATCH_RECOGNIZE, &[]],
+            OptionTarget::SearchIndex => [&SEARCH_INDEX, &[]],
+            OptionTarget::VectorIndex => [&VECTOR_INDEX, &[]],
+            OptionTarget::ExportData => [&EXPORT_DATA, &[]],
+            OptionTarget::ExportModel => [&EXPORT_MODEL, &[]],
+            OptionTarget::LoadDataFromFiles => [&LOAD_DATA_FROM_FILES, &[]],
             OptionTarget::LoadDataTable | OptionTarget::LoadDataColumn => {
-                &[OptionScope::TableStatement, OptionScope::LoadDataFromFiles]
+                [&TABLE, &LOAD_DATA_FROM_FILES]
             }
-            OptionTarget::Connection => &[OptionScope::Connection],
-            OptionTarget::AlterConnection => &[OptionScope::AlterConnection],
-            OptionTarget::ExternalSchema => &[OptionScope::ExternalSchema],
-            OptionTarget::AlterExternalSchema => &[OptionScope::AlterExternalSchema],
-            OptionTarget::UndropSchema => &[OptionScope::UndropSchema],
+            OptionTarget::Connection => [&CONNECTION, &[]],
+            OptionTarget::AlterConnection => [&ALTER_CONNECTION, &[]],
+            OptionTarget::ExternalSchema => [&EXTERNAL_SCHEMA, &[]],
+            OptionTarget::AlterExternalSchema => [&ALTER_EXTERNAL_SCHEMA, &[]],
+            OptionTarget::UndropSchema => [&UNDROP_SCHEMA, &[]],
         }
     }
 
@@ -179,947 +119,331 @@ impl OptionType {
     }
 }
 
+/// An option BigQuery declares for a statement.
 pub(crate) struct DdlOption {
     pub(crate) name: &'static str,
     pub(crate) ty: OptionType,
-    pub(crate) failed_to_set_at: &'static [OptionTarget],
-    pub(crate) allow_alter_array: bool,
-    #[cfg(test)]
-    probe: &'static str,
-    #[cfg(test)]
-    reply: &'static str,
+    failing_to_set_in: &'static [OptionTarget],
+    pub(crate) allows_alter_array: bool,
+}
+
+const fn option(name: &'static str, ty: OptionType) -> DdlOption {
+    DdlOption {
+        name,
+        ty,
+        failing_to_set_in: &[],
+        allows_alter_array: false,
+    }
 }
 
 impl DdlOption {
-    pub(crate) fn fails_to_set_at(&self, target: OptionTarget) -> bool {
-        self.failed_to_set_at.contains(&target)
+    const fn failing_to_set_in(mut self, targets: &'static [OptionTarget]) -> Self {
+        self.failing_to_set_in = targets;
+        self
+    }
+
+    const fn allowing_alter_array(mut self) -> Self {
+        self.allows_alter_array = true;
+        self
+    }
+
+    /// Whether a value of the wrong type is reported as `failed to set '<name>' in OPTIONS()`.
+    pub(crate) fn fails_to_set_in(&self, target: OptionTarget) -> bool {
+        self.failing_to_set_in.contains(&target)
     }
 }
 
 pub(crate) fn lookup(target: OptionTarget, name: &str) -> Option<&'static DdlOption> {
-    target
-        .scopes()
+    let [first, second] = target.options();
+    first
         .iter()
-        .find_map(|&scope| options(scope).iter().find(|o| o.name.eq_ignore_case(name)))
+        .chain(second)
+        .find(|option| option.name.eq_ignore_case(name))
 }
 
-ddl_options! {
-    TableStatement {
-        asynchronous: Bool =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(asynchronous = 1)"
-            -> "Option asynchronous value has type INT64 which cannot be coerced to expected \
-            type BOOL at [1:71]";
-        data_governance_tags: StringPairArray =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(data_governance_tags = 1)"
-            -> "Option data_governance_tags value has type INT64 which cannot be coerced to \
-            expected type ARRAY<STRUCT<STRING, STRING>> at [1:79]";
-        data_policies: StringArray =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(data_policies = 1)"
-            -> "Option data_policies value has type INT64 which cannot be coerced to expected \
-            type ARRAY<STRING> at [1:72]";
-        default_rounding_mode: String =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(default_rounding_mode = 1)"
-            -> "Option default_rounding_mode value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:80]";
-        description: String =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(description = 1)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:70]";
-        enable_change_history: Bool =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(enable_change_history = 1)"
-            -> "Option enable_change_history value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:80]";
-        enable_fine_grained_mutations: Bool =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) \
-            OPTIONS(enable_fine_grained_mutations = 1)"
-            -> "Option enable_fine_grained_mutations value has type INT64 which cannot be \
-            coerced to expected type BOOL at [1:88]";
-        expiration_timestamp: Timestamp [AlterTableSetOptions] =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(expiration_timestamp = 1)"
-            -> "Option expiration_timestamp value has type INT64 which cannot be coerced to \
-            expected type TIMESTAMP at [1:79]";
-        file_format: String [Table, AlterTableSetOptions, LoadDataTable] =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(file_format = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'file_format' in OPTIONS() at \
-            [1:70]";
-        friendly_name: String =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(friendly_name = 1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:72]";
-        kms_key_name: String [Table, AlterTableSetOptions, LoadDataTable] =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(kms_key_name = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at \
-            [1:71]";
-        labels: StringPairArray =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(labels = 1)"
-            -> "Option labels value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:65]";
-        max_staleness: Interval =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(max_staleness = 1)"
-            -> "Option max_staleness value has type INT64 which cannot be coerced to expected \
-            type INTERVAL at [1:72]";
-        partition_expiration_days: Float64 [AlterTableSetOptions] =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(partition_expiration_days = \
-            'x')"
-            -> "Option partition_expiration_days value has type STRING which cannot be coerced \
-            to expected type FLOAT64 at [1:84]";
-        require_partition_filter: Bool =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(require_partition_filter = 1)"
-            -> "Option require_partition_filter value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:83]";
-        rounding_mode: String =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(rounding_mode = 1)"
-            -> "Option rounding_mode value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:72]";
-        storage_uri: String [Table, AlterTableSetOptions, LoadDataTable] =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(storage_uri = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'storage_uri' in OPTIONS() at \
-            [1:70]";
-        table_format: String [Table, AlterTableSetOptions, LoadDataTable] =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(table_format = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'table_format' in OPTIONS() at \
-            [1:71]";
-        tags: StringPairArray [alter_array] =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(tags = 1)"
-            -> "Option tags value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:63]";
-        use_longest_match: Bool =>
-            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:76]";
-    }
-    SnapshotTable {
-        description: String =>
-            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
-            OPTIONS(description = 1)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:91]";
-        expiration_timestamp: Timestamp [SnapshotTable] =>
-            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
-            OPTIONS(expiration_timestamp = 1)"
-            -> "Expected type TIMESTAMP; found INT64; failed to set 'expiration_timestamp' in \
-            OPTIONS() at [1:100]";
-        friendly_name: String =>
-            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
-            OPTIONS(friendly_name = 1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:93]";
-        labels: StringPairArray =>
-            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data OPTIONS(labels \
-            = 1)"
-            -> "Option labels value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:86]";
-        tags: StringPairArray =>
-            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data OPTIONS(tags = \
-            1)"
-            -> "Option tags value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:84]";
-        use_longest_match: Bool =>
-            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data \
-            OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:97]";
-    }
-    View {
-        description: String =>
-            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(description = 1) AS SELECT 1 AS a"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:60]";
-        expiration_timestamp: Timestamp =>
-            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(expiration_timestamp = 1) AS SELECT 1 \
-            AS a"
-            -> "Option expiration_timestamp value has type INT64 which cannot be coerced to \
-            expected type TIMESTAMP at [1:69]";
-        friendly_name: String =>
-            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(friendly_name = 1) AS SELECT 1 AS a"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:62]";
-        labels: StringPairArray =>
-            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(labels = 1) AS SELECT 1 AS a"
-            -> "Option labels value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:55]";
-        privacy_policy: String =>
-            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(privacy_policy = 1) AS SELECT 1 AS a"
-            -> "Option privacy_policy value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:63]";
-        tags: StringPairArray =>
-            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(tags = 1) AS SELECT 1 AS a"
-            -> "Option tags value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:53]";
-        use_longest_match: Bool =>
-            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS(use_longest_match = 1) AS SELECT 1 AS a"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:66]";
-    }
-    ViewColumn {
-        description: String =>
-            "CREATE VIEW sq_scratch.vcol_probe (a OPTIONS(description = 1)) AS SELECT 1 AS x"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:60]";
-    }
-    MaterializedView {
-        description: String =>
-            "CREATE MATERIALIZED VIEW sq_scratch.opt_probe_mvzz OPTIONS(description = 1) AS \
-            SELECT c_int64 FROM sq_scratch.sweep"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:74]";
-        enable_refresh: Bool =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET OPTIONS(enable_refresh \
-            = 'x')"
-            -> "Option enable_refresh value has type STRING which cannot be coerced to expected \
-            type BOOL at [1:86]";
-        expiration_timestamp: Timestamp [AlterMaterializedView] =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET \
-            OPTIONS(expiration_timestamp = 1)"
-            -> "Expected type TIMESTAMP; found INT64; failed to set 'expiration_timestamp' in \
-            OPTIONS() at [1:92]";
-        friendly_name: String =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET OPTIONS(friendly_name = \
-            1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:85]";
-        kms_key_name: String [MaterializedView, AlterMaterializedView] =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET OPTIONS(kms_key_name = \
-            1)"
-            -> "Expected type STRING; found INT64; failed to set 'kms_key_name' in OPTIONS() at \
-            [1:84]";
-        labels: StringPairArray =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET OPTIONS(labels = 1)"
-            -> "Option labels value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:78]";
-        max_staleness: Interval =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET OPTIONS(max_staleness = \
-            'x')"
-            -> "Option max_staleness value has type STRING which cannot be coerced to expected \
-            type INTERVAL at [1:85]";
-        refresh_interval_minutes: Float64 =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET \
-            OPTIONS(refresh_interval_minutes = 'x')"
-            -> "Option refresh_interval_minutes value has type STRING which cannot be coerced to \
-            expected type FLOAT64 at [1:96]";
-        tags: StringPairArray [alter_array] =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET OPTIONS(tags = 1)"
-            -> "Option tags value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:76]";
-        use_longest_match: Bool =>
-            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET \
-            OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:89]";
-    }
-    CreateMaterializedView {
-        allow_non_incremental_definition: Bool =>
-            "CREATE MATERIALIZED VIEW sq_scratch.opt_probe_mvzz \
-            OPTIONS(allow_non_incremental_definition = 1) AS SELECT c_int64 FROM sq_scratch.sweep"
-            -> "Option allow_non_incremental_definition value has type INT64 which cannot be \
-            coerced to expected type BOOL at [1:95]";
-        replication_interval_seconds: Int64 =>
-            "CREATE MATERIALIZED VIEW sq_scratch.opt_probe_mvzz \
-            OPTIONS(replication_interval_seconds = 'x') AS SELECT c_int64 FROM sq_scratch.sweep"
-            -> "Option replication_interval_seconds value has type STRING which cannot be \
-            coerced to expected type INT64 at [1:91]";
-    }
-    Schema {
-        default_kms_key_name: String [Schema] =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(default_kms_key_name = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'default_kms_key_name' in \
-            OPTIONS() at [1:66]";
-        default_partition_expiration_days: Float64 =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(default_partition_expiration_days = 'x')"
-            -> "Option default_partition_expiration_days value has type STRING which cannot be \
-            coerced to expected type FLOAT64 at [1:79]";
-        default_rounding_mode: String =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(default_rounding_mode = 1)"
-            -> "Option default_rounding_mode value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:67]";
-        default_table_expiration_days: Float64 =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(default_table_expiration_days = 'x')"
-            -> "Option default_table_expiration_days value has type STRING which cannot be \
-            coerced to expected type FLOAT64 at [1:75]";
-        description: String =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(description = 1)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:57]";
-        failover_reservation: String =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(failover_reservation = 1)"
-            -> "Option failover_reservation value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:66]";
-        friendly_name: String =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(friendly_name = 1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:59]";
-        is_case_insensitive: Bool =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(is_case_insensitive = 1)"
-            -> "Option is_case_insensitive value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:65]";
-        labels: StringPairArray =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(labels = 1)"
-            -> "Option labels value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:52]";
-        location: String [Schema] =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(location = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'location' in OPTIONS() at \
-            [1:54]";
-        max_time_travel_hours: Int64 =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(max_time_travel_hours = 'x')"
-            -> "Option max_time_travel_hours value has type STRING which cannot be coerced to \
-            expected type INT64 at [1:67]";
-        primary_replica: String =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(primary_replica = 1)"
-            -> "Option primary_replica value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:61]";
-        replica_kms_key: String =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(replica_kms_key = 1)"
-            -> "Option replica_kms_key value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:61]";
-        storage_billing_model: String =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(storage_billing_model = 1)"
-            -> "Option storage_billing_model value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:67]";
-        tags: StringPairArray =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(tags = 1)"
-            -> "Option tags value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:50]";
-        use_longest_match: Bool =>
-            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:63]";
-    }
-    Function {
-        data_governance_type: String =>
-            "CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS(data_governance_type \
-            = 1) AS (x)"
-            -> "Option data_governance_type value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:86]";
-        description: String =>
-            "CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(description = 1) AS ('x')"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:69]";
-        library: StringOrStringArray =>
-            "CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS(library = 1) AS ('x')"
-            -> "Expected STRING or ARRAY<STRING>; got INT64; failed to set 'library' in function \
-            OPTIONS";
-    }
-    TableFunction {
-        description: String =>
-            "CREATE TABLE FUNCTION sq_scratch.f() OPTIONS(description = 1) AS (SELECT 1 AS a)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:60]";
-    }
-    Procedure {
-        archive_uris: StringArray =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(archive_uris=1) BEGIN END"
-            -> "Query error: Option archive_uris value has type INT64 which cannot be coerced to \
-            expected type ARRAY<STRING> at [1:57]";
-        container_image: String =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(container_image=1) BEGIN END"
-            -> "Query error: Option container_image value has type INT64 which cannot be coerced \
-            to expected type STRING at [1:60]";
-        description: String =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(description=1) BEGIN END"
-            -> "Query error: Option description value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:56]";
-        engine: String =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(engine=1) BEGIN END"
-            -> "Query error: Option engine value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:51]";
-        file_uris: StringArray =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(file_uris=1) BEGIN END"
-            -> "Query error: Option file_uris value has type INT64 which cannot be coerced to \
-            expected type ARRAY<STRING> at [1:54]";
-        jar_uris: StringArray =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(jar_uris=1) BEGIN END"
-            -> "Query error: Option jar_uris value has type INT64 which cannot be coerced to \
-            expected type ARRAY<STRING> at [1:53]";
-        main_class: String =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(main_class=1) BEGIN END"
-            -> "Query error: Option main_class value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:55]";
-        main_file_uri: String =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(main_file_uri=1) BEGIN END"
-            -> "Query error: Option main_file_uri value has type INT64 which cannot be coerced to \
-            expected type STRING at [1:58]";
-        properties: StringPairArray =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(properties=1) BEGIN END"
-            -> "Query error: Option properties value has type INT64 which cannot be coerced to \
-            expected type ARRAY<STRUCT<STRING, STRING>> at [1:55]";
-        py_file_uris: StringArray =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(py_file_uris=1) BEGIN END"
-            -> "Query error: Option py_file_uris value has type INT64 which cannot be coerced to \
-            expected type ARRAY<STRING> at [1:57]";
-        runtime_version: String =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(runtime_version=1) BEGIN END"
-            -> "Query error: Option runtime_version value has type INT64 which cannot be coerced \
-            to expected type STRING at [1:60]";
-        strict_mode: Bool [Procedure] =>
-            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS(strict_mode=1) BEGIN END"
-            -> "Expected type BOOL; found INT64; failed to set 'strict_mode' in OPTIONS() at \
-            [1:56]";
-    }
-    MatchRecognize {
-        use_longest_match: Bool =>
-            "SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m \
-            PATTERN (A) DEFINE A AS true OPTIONS(use_longest_match = 1))"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:139]";
-    }
-    SearchIndex {
-        analyzer: String =>
-            "CREATE SEARCH INDEX zz_si ON sq_scratch.sweep(c_string) OPTIONS(analyzer = 1)"
-            -> "Option analyzer value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:76]";
-        analyzer_options: String =>
-            "CREATE SEARCH INDEX zz_si ON sq_scratch.sweep(c_string) OPTIONS(analyzer_options = \
-            1)"
-            -> "Option analyzer_options value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:84]";
-        data_types: StringArray =>
-            "CREATE SEARCH INDEX zz_si ON sq_scratch.sweep(c_string) OPTIONS(data_types = 1)"
-            -> "Option data_types value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRING> at [1:78]";
-    }
-    VectorIndex {
-        distance_type: String [VectorIndex] =>
-            "CREATE VECTOR INDEX zz_vi ON sq_scratch.sweep(c_arr_float64) OPTIONS(index_type = \
-            'IVF', distance_type = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'distance_type' in OPTIONS() at \
-            [1:106]";
-        index_type: String [VectorIndex] =>
-            "CREATE VECTOR INDEX zz_vi ON sq_scratch.sweep(c_arr_float64) OPTIONS(index_type = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'index_type' in OPTIONS() at \
-            [1:83]";
-        ivf_options: String [VectorIndex] =>
-            "CREATE VECTOR INDEX zz_vi ON sq_scratch.sweep(c_arr_float64) OPTIONS(index_type = \
-            'IVF', ivf_options = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'ivf_options' in OPTIONS() at \
-            [1:104]";
-        tree_ah_options: String [VectorIndex] =>
-            "CREATE VECTOR INDEX zz_vi ON sq_scratch.sweep(c_arr_float64) OPTIONS(index_type = \
-            'IVF', tree_ah_options = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'tree_ah_options' in OPTIONS() \
-            at [1:108]";
-    }
-    ExportData {
-        compression: String =>
-            "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV', compression=1) AS \
-            SELECT 1 AS a"
-            -> "Option compression value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:75]";
-        field_delimiter: String =>
-            "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV', field_delimiter=1) AS \
-            SELECT 1 AS a"
-            -> "Option field_delimiter value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:79]";
-        format: String =>
-            "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format=1) AS SELECT 1 AS a"
-            -> "Option format value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:56]";
-        header: Bool =>
-            "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV', header=1) AS SELECT 1 \
-            AS a"
-            -> "Option header value has type INT64 which cannot be coerced to expected type BOOL \
-            at [1:70]";
-        overwrite: Bool =>
-            "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV', overwrite=1) AS \
-            SELECT 1 AS a"
-            -> "Option overwrite value has type INT64 which cannot be coerced to expected type \
-            BOOL at [1:73]";
-        uri: String [ExportData] =>
-            "EXPORT DATA OPTIONS(uri=1, format='CSV') AS SELECT 1 AS a"
-            -> "Expected type STRING; found INT64; failed to set 'uri' in OPTIONS() at [1:25]";
-        use_avro_logical_types: Bool =>
-            "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV', \
-            use_avro_logical_types=1) AS SELECT 1 AS a"
-            -> "Option use_avro_logical_types value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:86]";
-    }
-    ExternalTable {
-        allow_jagged_rows: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], allow_jagged_rows=b'x')"
-            -> "Option allow_jagged_rows value has type BYTES which cannot be coerced to expected \
-            type BOOL at [1:105]";
-        allow_quoted_newlines: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], allow_quoted_newlines=b'x')"
-            -> "Option allow_quoted_newlines value has type BYTES which cannot be coerced to \
-            expected type BOOL at [1:109]";
-        bigtable_options: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], bigtable_options=b'x')"
-            -> "Option bigtable_options value has type BYTES which cannot be coerced to expected \
-            type STRING at [1:104]";
-        column_name_character_map: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], column_name_character_map=b'x')"
-            -> "Option column_name_character_map value has type BYTES which cannot be coerced to \
-            expected type STRING at [1:113]";
-        compression: String =>
-            "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(compression=1)"
-            -> "Option compression value has type INT64 which cannot be coerced to expected type STRING at [1:75]";
-        date_format: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], date_format=b'x')"
-            -> "Option date_format value has type BYTES which cannot be coerced to expected type \
-            STRING at [1:99]";
-        datetime_format: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], datetime_format=b'x')"
-            -> "Option datetime_format value has type BYTES which cannot be coerced to expected \
-            type STRING at [1:103]";
-        decimal_target_types: StringArray =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], decimal_target_types=b'x')"
-            -> "Option decimal_target_types value has type BYTES which cannot be coerced to \
-            expected type ARRAY<STRING> at [1:108]";
-        description: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], description=b'x')"
-            -> "Option description value has type BYTES which cannot be coerced to expected type \
-            STRING at [1:99]";
-        enable_list_inference: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], enable_list_inference=b'x')"
-            -> "Option enable_list_inference value has type BYTES which cannot be coerced to \
-            expected type BOOL at [1:109]";
-        enable_logical_types: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], enable_logical_types=b'x')"
-            -> "Option enable_logical_types value has type BYTES which cannot be coerced to \
-            expected type BOOL at [1:108]";
-        encoding: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], encoding=b'x')"
-            -> "Option encoding value has type BYTES which cannot be coerced to expected type \
-            STRING at [1:96]";
-        enum_as_string: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], enum_as_string=b'x')"
-            -> "Option enum_as_string value has type BYTES which cannot be coerced to expected \
-            type BOOL at [1:102]";
-        expiration_timestamp: Timestamp =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], expiration_timestamp=b'x')"
-            -> "Option expiration_timestamp value has type BYTES which cannot be coerced to \
-            expected type TIMESTAMP at [1:108]";
-        field_delimiter: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], field_delimiter=b'x')"
-            -> "Option field_delimiter value has type BYTES which cannot be coerced to expected \
-            type STRING at [1:103]";
-        file_set_spec_type: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], file_set_spec_type=b'x')"
-            -> "Option file_set_spec_type value has type BYTES which cannot be coerced to \
-            expected type STRING at [1:106]";
-        format: String =>
-            "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(format=1)"
-            -> "Option format value has type INT64 which cannot be coerced to expected type STRING at [1:70]";
-        hive_partition_uri_prefix: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], hive_partition_uri_prefix=b'x')"
-            -> "Option hive_partition_uri_prefix value has type BYTES which cannot be coerced to \
-            expected type STRING at [1:113]";
-        ignore_unknown_values: Bool =>
-            "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(ignore_unknown_values=1)"
-            -> "Option ignore_unknown_values value has type INT64 which cannot be coerced to expected type BOOL at [1:85]";
-        json_extension: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], json_extension=b'x')"
-            -> "Option json_extension value has type BYTES which cannot be coerced to expected \
-            type STRING at [1:102]";
-        max_bad_records: Int64 =>
-            "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(max_bad_records='five')"
-            -> "Option max_bad_records value has type STRING which cannot be coerced to expected type INT64 at [1:79]";
-        max_staleness: Interval =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], max_staleness=b'x')"
-            -> "Option max_staleness value has type BYTES which cannot be coerced to expected \
-            type INTERVAL at [1:101]";
-        metadata_cache_mode: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], metadata_cache_mode=b'x')"
-            -> "Option metadata_cache_mode value has type BYTES which cannot be coerced to \
-            expected type STRING at [1:107]";
-        null_marker: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], null_marker=b'x')"
-            -> "Option null_marker value has type BYTES which cannot be coerced to expected type \
-            STRING at [1:99]";
-        null_markers: StringArray =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], null_markers=b'x')"
-            -> "Option null_markers value has type BYTES which cannot be coerced to expected type \
-            ARRAY<STRING> at [1:100]";
-        object_metadata: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], object_metadata=b'x')"
-            -> "Option object_metadata value has type BYTES which cannot be coerced to expected \
-            type STRING at [1:103]";
-        preserve_ascii_control_characters: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], preserve_ascii_control_characters=b'x')"
-            -> "Option preserve_ascii_control_characters value has type BYTES which cannot be \
-            coerced to expected type BOOL at [1:121]";
-        projection_fields: StringArray =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], projection_fields=b'x')"
-            -> "Option projection_fields value has type BYTES which cannot be coerced to expected \
-            type ARRAY<STRING> at [1:105]";
-        quote: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], quote=b'x')"
-            -> "Option quote value has type BYTES which cannot be coerced to expected type STRING \
-            at [1:93]";
-        reference_file_schema_uri: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], reference_file_schema_uri=b'x')"
-            -> "Option reference_file_schema_uri value has type BYTES which cannot be coerced to \
-            expected type STRING at [1:113]";
-        require_hive_partition_filter: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], require_hive_partition_filter=b'x')"
-            -> "Option require_hive_partition_filter value has type BYTES which cannot be coerced \
-            to expected type BOOL at [1:117]";
-        require_partition_filter: Bool =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], require_partition_filter=b'x')"
-            -> "Option require_partition_filter value has type BYTES which cannot be coerced to \
-            expected type BOOL at [1:112]";
-        sheet_range: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], sheet_range=b'x')"
-            -> "Option sheet_range value has type BYTES which cannot be coerced to expected type \
-            STRING at [1:99]";
-        skip_leading_rows: Int64 =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], skip_leading_rows=b'x')"
-            -> "Option skip_leading_rows value has type BYTES which cannot be coerced to expected \
-            type INT64 at [1:105]";
-        source_column_match: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], source_column_match=b'x')"
-            -> "Option source_column_match value has type BYTES which cannot be coerced to \
-            expected type STRING at [1:107]";
-        tags: StringPairArray =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], tags=b'x')"
-            -> "Option tags value has type BYTES which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:92]";
-        time_format: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], time_format=b'x')"
-            -> "Option time_format value has type BYTES which cannot be coerced to expected type \
-            STRING at [1:99]";
-        time_zone: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], time_zone=b'x')"
-            -> "Option time_zone value has type BYTES which cannot be coerced to expected type \
-            STRING at [1:97]";
-        timestamp_format: String =>
-            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', \
-            uris=['gs://b/x.csv'], timestamp_format=b'x')"
-            -> "Option timestamp_format value has type BYTES which cannot be coerced to expected \
-            type STRING at [1:104]";
-        uris: StringArray =>
-            "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS(uris=1)"
-            -> "Option uris value has type INT64 which cannot be coerced to expected type ARRAY<STRING> at [1:68]";
-    }
-    ExportModel {
-        format: String [ExportModel] =>
-            "EXPORT MODEL sq_scratch.zz_no_such_model OPTIONS(format=1)"
-            -> "Expected type STRING; found INT64; failed to set 'format' in OPTIONS() at [1:57]";
-        trial_id: Int64 [ExportModel] =>
-            "EXPORT MODEL sq_scratch.zz_no_such_model OPTIONS(trial_id='x')"
-            -> "Expected type INT64; found STRING; failed to set 'trial_id' in OPTIONS() at \
-            [1:59]";
-        uri: String [ExportModel] =>
-            "EXPORT MODEL sq_scratch.zz_no_such_model OPTIONS(uri=1)"
-            -> "Expected type STRING; found INT64; failed to set 'uri' in OPTIONS() at [1:54]";
-    }
-    LoadDataFromFiles {
-        allow_jagged_rows: Bool [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', allow_jagged_rows=1)"
-            -> "Expected type BOOL; found INT64; failed to set 'allow_jagged_rows' in OPTIONS() \
-            at [1:152]";
-        allow_quoted_newlines: Bool [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', allow_quoted_newlines=1)"
-            -> "Expected type BOOL; found INT64; failed to set 'allow_quoted_newlines' in \
-            OPTIONS() at [1:156]";
-        column_name_character_map: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', column_name_character_map=1)"
-            -> "Expected type STRING; found INT64; failed to set 'column_name_character_map' in \
-            OPTIONS() at [1:160]";
-        compression: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', compression=1)"
-            -> "Expected type STRING; found INT64; failed to set 'compression' in OPTIONS() at \
-            [1:146]";
-        date_format: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', date_format=1)"
-            -> "Expected type STRING; found INT64; failed to set 'date_format' in OPTIONS() at \
-            [1:146]";
-        datetime_format: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', datetime_format=1)"
-            -> "Expected type STRING; found INT64; failed to set 'datetime_format' in OPTIONS() \
-            at [1:150]";
-        decimal_target_types: StringArray [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', decimal_target_types=1)"
-            -> "Expected type ARRAY<STRING>; found INT64; failed to set 'decimal_target_types' \
-            in OPTIONS() at [1:155]";
-        enable_list_inference: Bool [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', enable_list_inference=1)"
-            -> "Expected type BOOL; found INT64; failed to set 'enable_list_inference' in \
-            OPTIONS() at [1:156]";
-        enable_logical_types: Bool [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', enable_logical_types=1)"
-            -> "Expected type BOOL; found INT64; failed to set 'enable_logical_types' in \
-            OPTIONS() at [1:155]";
-        encoding: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', encoding=1)"
-            -> "Expected type STRING; found INT64; failed to set 'encoding' in OPTIONS() at \
-            [1:143]";
-        enum_as_string: Bool [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', enum_as_string=1)"
-            -> "Expected type BOOL; found INT64; failed to set 'enum_as_string' in OPTIONS() at \
-            [1:149]";
-        field_delimiter: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', field_delimiter=1)"
-            -> "Expected type STRING; found INT64; failed to set 'field_delimiter' in OPTIONS() \
-            at [1:150]";
-        format: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format=1)"
-            -> "Expected type STRING; found INT64; failed to set 'format' in OPTIONS() at [1:127]";
-        hive_partition_uri_prefix: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', hive_partition_uri_prefix=1)"
-            -> "Expected type STRING; found INT64; failed to set 'hive_partition_uri_prefix' in \
-            OPTIONS() at [1:160]";
-        ignore_unknown_values: Bool [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', ignore_unknown_values=1)"
-            -> "Expected type BOOL; found INT64; failed to set 'ignore_unknown_values' in \
-            OPTIONS() at [1:156]";
-        json_extension: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', json_extension=1)"
-            -> "Expected type STRING; found INT64; failed to set 'json_extension' in OPTIONS() \
-            at [1:149]";
-        max_bad_records: Int64 [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', max_bad_records='x')"
-            -> "Expected type INT64; found STRING; failed to set 'max_bad_records' in OPTIONS() \
-            at [1:150]";
-        null_marker: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', null_marker=1)"
-            -> "Expected type STRING; found INT64; failed to set 'null_marker' in OPTIONS() at \
-            [1:146]";
-        null_markers: StringArray [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', null_markers=1)"
-            -> "Expected type ARRAY<STRING>; found INT64; failed to set 'null_markers' in \
-            OPTIONS() at [1:147]";
-        preserve_ascii_control_characters: Bool [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', preserve_ascii_control_characters=1)"
-            -> "Expected type BOOL; found INT64; failed to set \
-            'preserve_ascii_control_characters' in OPTIONS() at [1:168]";
-        projection_fields: StringArray [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', projection_fields=1)"
-            -> "Expected type ARRAY<STRING>; found INT64; failed to set 'projection_fields' in \
-            OPTIONS() at [1:152]";
-        quote: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', quote=1)"
-            -> "Expected type STRING; found INT64; failed to set 'quote' in OPTIONS() at [1:140]";
-        reference_file_schema_uri: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', reference_file_schema_uri=1)"
-            -> "Expected type STRING; found INT64; failed to set 'reference_file_schema_uri' in \
-            OPTIONS() at [1:160]";
-        sheet_range: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', sheet_range=1)"
-            -> "Expected type STRING; found INT64; failed to set 'sheet_range' in OPTIONS() at \
-            [1:146]";
-        skip_leading_rows: Int64 [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', skip_leading_rows='x')"
-            -> "Expected type INT64; found STRING; failed to set 'skip_leading_rows' in \
-            OPTIONS() at [1:152]";
-        source_column_match: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', source_column_match=1)"
-            -> "Expected type STRING; found INT64; failed to set 'source_column_match' in \
-            OPTIONS() at [1:154]";
-        time_format: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', time_format=1)"
-            -> "Expected type STRING; found INT64; failed to set 'time_format' in OPTIONS() at \
-            [1:146]";
-        time_zone: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', time_zone=1)"
-            -> "Expected type STRING; found INT64; failed to set 'time_zone' in OPTIONS() at \
-            [1:144]";
-        timestamp_format: String [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
-            format='CSV', timestamp_format=1)"
-            -> "Expected type STRING; found INT64; failed to set 'timestamp_format' in OPTIONS() \
-            at [1:151]";
-        uris: StringArray [LoadDataFromFiles] =>
-            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
-            FILES(uris='gs://cloud-samples-data/bigquery/us-states/us-states.csv', format='CSV')"
-            -> "Expected type ARRAY<STRING>; found STRING; failed to set 'uris' in OPTIONS() at \
-            [1:58]";
-    }
-    Connection {
-        connection_type: String =>
-            "CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 1)"
-            -> "Option connection_type value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:64]";
-        description: String =>
-            "CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 'CLOUD_RESOURCE', \
-            description = 1)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:96]";
-        friendly_name: String =>
-            "CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 'CLOUD_RESOURCE', \
-            friendly_name = 1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:98]";
-        use_longest_match: Bool =>
-            "CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 'CLOUD_RESOURCE', \
-            use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:102]";
-    }
-    AlterConnection {
-        description: String =>
-            "ALTER CONNECTION IF EXISTS `us.zz_no_such_conn` SET OPTIONS(description = 1)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:75]";
-        friendly_name: String =>
-            "ALTER CONNECTION IF EXISTS `us.zz_no_such_conn` SET OPTIONS(friendly_name = 1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:77]";
-        use_longest_match: Bool =>
-            "ALTER CONNECTION IF EXISTS `us.zz_no_such_conn` SET OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:81]";
-    }
-    ExternalSchema {
-        description: String =>
-            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(description = 1)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:59]";
-        external_source: String =>
-            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(external_source = 1)"
-            -> "Option external_source value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:63]";
-        friendly_name: String =>
-            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(friendly_name = 1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:61]";
-        labels: StringPairArray =>
-            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(labels = 1)"
-            -> "Option labels value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:54]";
-        location: String [ExternalSchema] =>
-            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(location = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'location' in OPTIONS() at \
-            [1:56]";
-        tags: StringPairArray =>
-            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(tags = 1)"
-            -> "Option tags value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:52]";
-        use_longest_match: Bool =>
-            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:65]";
-    }
-    AlterExternalSchema {
-        description: String =>
-            "ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS(description = 1)"
-            -> "Option description value has type INT64 which cannot be coerced to expected type \
-            STRING at [1:74]";
-        friendly_name: String =>
-            "ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS(friendly_name = 1)"
-            -> "Option friendly_name value has type INT64 which cannot be coerced to expected \
-            type STRING at [1:76]";
-        labels: StringPairArray =>
-            "ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS(labels = 1)"
-            -> "Option labels value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:69]";
-        tags: StringPairArray =>
-            "ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS(tags = 1)"
-            -> "Option tags value has type INT64 which cannot be coerced to expected type \
-            ARRAY<STRUCT<STRING, STRING>> at [1:67]";
-        use_longest_match: Bool =>
-            "ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:80]";
-    }
-    UndropSchema {
-        location: String [UndropSchema] =>
-            "UNDROP SCHEMA zz_no_such_ds OPTIONS(location = 1)"
-            -> "Expected type STRING; found INT64; failed to set 'location' in OPTIONS() at \
-            [1:48]";
-        use_longest_match: Bool =>
-            "UNDROP SCHEMA zz_no_such_ds OPTIONS(use_longest_match = 1)"
-            -> "Option use_longest_match value has type INT64 which cannot be coerced to \
-            expected type BOOL at [1:57]";
-    }
-}
+use OptionType as T;
+
+static TABLE: [DdlOption; 20] = [
+    option("asynchronous", T::Bool),
+    option("data_governance_tags", T::StringPairArray),
+    option("data_policies", T::StringArray),
+    option("default_rounding_mode", T::String),
+    option("description", T::String),
+    option("enable_change_history", T::Bool),
+    option("enable_fine_grained_mutations", T::Bool),
+    option("expiration_timestamp", T::Timestamp)
+        .failing_to_set_in(&[OptionTarget::AlterTableSetOptions]),
+    option("file_format", T::String).failing_to_set_in(&[
+        OptionTarget::Table,
+        OptionTarget::AlterTableSetOptions,
+        OptionTarget::LoadDataTable,
+    ]),
+    option("friendly_name", T::String),
+    option("kms_key_name", T::String).failing_to_set_in(&[
+        OptionTarget::Table,
+        OptionTarget::AlterTableSetOptions,
+        OptionTarget::LoadDataTable,
+    ]),
+    option("labels", T::StringPairArray),
+    option("max_staleness", T::Interval),
+    option("partition_expiration_days", T::Float64)
+        .failing_to_set_in(&[OptionTarget::AlterTableSetOptions]),
+    option("require_partition_filter", T::Bool),
+    option("rounding_mode", T::String),
+    option("storage_uri", T::String).failing_to_set_in(&[
+        OptionTarget::Table,
+        OptionTarget::AlterTableSetOptions,
+        OptionTarget::LoadDataTable,
+    ]),
+    option("table_format", T::String).failing_to_set_in(&[
+        OptionTarget::Table,
+        OptionTarget::AlterTableSetOptions,
+        OptionTarget::LoadDataTable,
+    ]),
+    option("tags", T::StringPairArray).allowing_alter_array(),
+    option("use_longest_match", T::Bool),
+];
+
+static SNAPSHOT_TABLE: [DdlOption; 6] = [
+    option("description", T::String),
+    option("expiration_timestamp", T::Timestamp).failing_to_set_in(&[OptionTarget::SnapshotTable]),
+    option("friendly_name", T::String),
+    option("labels", T::StringPairArray),
+    option("tags", T::StringPairArray),
+    option("use_longest_match", T::Bool),
+];
+
+static VIEW: [DdlOption; 7] = [
+    option("description", T::String),
+    option("expiration_timestamp", T::Timestamp),
+    option("friendly_name", T::String),
+    option("labels", T::StringPairArray),
+    option("privacy_policy", T::String),
+    option("tags", T::StringPairArray),
+    option("use_longest_match", T::Bool),
+];
+
+static VIEW_COLUMN: [DdlOption; 1] = [option("description", T::String)];
+
+static MATERIALIZED_VIEW: [DdlOption; 10] = [
+    option("description", T::String),
+    option("enable_refresh", T::Bool),
+    option("expiration_timestamp", T::Timestamp)
+        .failing_to_set_in(&[OptionTarget::AlterMaterializedView]),
+    option("friendly_name", T::String),
+    option("kms_key_name", T::String).failing_to_set_in(&[
+        OptionTarget::MaterializedView,
+        OptionTarget::AlterMaterializedView,
+    ]),
+    option("labels", T::StringPairArray),
+    option("max_staleness", T::Interval),
+    option("refresh_interval_minutes", T::Float64),
+    option("tags", T::StringPairArray).allowing_alter_array(),
+    option("use_longest_match", T::Bool),
+];
+
+static CREATE_MATERIALIZED_VIEW: [DdlOption; 2] = [
+    option("allow_non_incremental_definition", T::Bool),
+    option("replication_interval_seconds", T::Int64),
+];
+
+static SCHEMA: [DdlOption; 16] = [
+    option("default_kms_key_name", T::String).failing_to_set_in(&[OptionTarget::Schema]),
+    option("default_partition_expiration_days", T::Float64),
+    option("default_rounding_mode", T::String),
+    option("default_table_expiration_days", T::Float64),
+    option("description", T::String),
+    option("failover_reservation", T::String),
+    option("friendly_name", T::String),
+    option("is_case_insensitive", T::Bool),
+    option("labels", T::StringPairArray),
+    option("location", T::String).failing_to_set_in(&[OptionTarget::Schema]),
+    option("max_time_travel_hours", T::Int64),
+    option("primary_replica", T::String),
+    option("replica_kms_key", T::String),
+    option("storage_billing_model", T::String),
+    option("tags", T::StringPairArray),
+    option("use_longest_match", T::Bool),
+];
+
+static FUNCTION: [DdlOption; 3] = [
+    option("data_governance_type", T::String),
+    option("description", T::String),
+    option("library", T::StringOrStringArray),
+];
+
+static TABLE_FUNCTION: [DdlOption; 1] = [option("description", T::String)];
+
+static PROCEDURE: [DdlOption; 12] = [
+    option("archive_uris", T::StringArray),
+    option("container_image", T::String),
+    option("description", T::String),
+    option("engine", T::String),
+    option("file_uris", T::StringArray),
+    option("jar_uris", T::StringArray),
+    option("main_class", T::String),
+    option("main_file_uri", T::String),
+    option("properties", T::StringPairArray),
+    option("py_file_uris", T::StringArray),
+    option("runtime_version", T::String),
+    option("strict_mode", T::Bool).failing_to_set_in(&[OptionTarget::Procedure]),
+];
+
+static MATCH_RECOGNIZE: [DdlOption; 1] = [option("use_longest_match", T::Bool)];
+
+static SEARCH_INDEX: [DdlOption; 3] = [
+    option("analyzer", T::String),
+    option("analyzer_options", T::String),
+    option("data_types", T::StringArray),
+];
+
+static VECTOR_INDEX: [DdlOption; 4] = [
+    option("distance_type", T::String).failing_to_set_in(&[OptionTarget::VectorIndex]),
+    option("index_type", T::String).failing_to_set_in(&[OptionTarget::VectorIndex]),
+    option("ivf_options", T::String).failing_to_set_in(&[OptionTarget::VectorIndex]),
+    option("tree_ah_options", T::String).failing_to_set_in(&[OptionTarget::VectorIndex]),
+];
+
+static EXPORT_DATA: [DdlOption; 7] = [
+    option("compression", T::String),
+    option("field_delimiter", T::String),
+    option("format", T::String),
+    option("header", T::Bool),
+    option("overwrite", T::Bool),
+    option("uri", T::String).failing_to_set_in(&[OptionTarget::ExportData]),
+    option("use_avro_logical_types", T::Bool),
+];
+
+static EXTERNAL_TABLE: [DdlOption; 40] = [
+    option("allow_jagged_rows", T::Bool),
+    option("allow_quoted_newlines", T::Bool),
+    option("bigtable_options", T::String),
+    option("column_name_character_map", T::String),
+    option("compression", T::String),
+    option("date_format", T::String),
+    option("datetime_format", T::String),
+    option("decimal_target_types", T::StringArray),
+    option("description", T::String),
+    option("enable_list_inference", T::Bool),
+    option("enable_logical_types", T::Bool),
+    option("encoding", T::String),
+    option("enum_as_string", T::Bool),
+    option("expiration_timestamp", T::Timestamp),
+    option("field_delimiter", T::String),
+    option("file_set_spec_type", T::String),
+    option("format", T::String),
+    option("hive_partition_uri_prefix", T::String),
+    option("ignore_unknown_values", T::Bool),
+    option("json_extension", T::String),
+    option("max_bad_records", T::Int64),
+    option("max_staleness", T::Interval),
+    option("metadata_cache_mode", T::String),
+    option("null_marker", T::String),
+    option("null_markers", T::StringArray),
+    option("object_metadata", T::String),
+    option("preserve_ascii_control_characters", T::Bool),
+    option("projection_fields", T::StringArray),
+    option("quote", T::String),
+    option("reference_file_schema_uri", T::String),
+    option("require_hive_partition_filter", T::Bool),
+    option("require_partition_filter", T::Bool),
+    option("sheet_range", T::String),
+    option("skip_leading_rows", T::Int64),
+    option("source_column_match", T::String),
+    option("tags", T::StringPairArray),
+    option("time_format", T::String),
+    option("time_zone", T::String),
+    option("timestamp_format", T::String),
+    option("uris", T::StringArray),
+];
+
+static EXPORT_MODEL: [DdlOption; 3] = [
+    option("format", T::String).failing_to_set_in(&[OptionTarget::ExportModel]),
+    option("trial_id", T::Int64).failing_to_set_in(&[OptionTarget::ExportModel]),
+    option("uri", T::String).failing_to_set_in(&[OptionTarget::ExportModel]),
+];
+
+static LOAD_DATA_FROM_FILES: [DdlOption; 30] = [
+    option("allow_jagged_rows", T::Bool).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("allow_quoted_newlines", T::Bool).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("column_name_character_map", T::String)
+        .failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("compression", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("date_format", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("datetime_format", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("decimal_target_types", T::StringArray)
+        .failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("enable_list_inference", T::Bool).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("enable_logical_types", T::Bool).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("encoding", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("enum_as_string", T::Bool).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("field_delimiter", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("format", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("hive_partition_uri_prefix", T::String)
+        .failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("ignore_unknown_values", T::Bool).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("json_extension", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("max_bad_records", T::Int64).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("null_marker", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("null_markers", T::StringArray).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("preserve_ascii_control_characters", T::Bool)
+        .failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("projection_fields", T::StringArray)
+        .failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("quote", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("reference_file_schema_uri", T::String)
+        .failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("sheet_range", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("skip_leading_rows", T::Int64).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("source_column_match", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("time_format", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("time_zone", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("timestamp_format", T::String).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+    option("uris", T::StringArray).failing_to_set_in(&[OptionTarget::LoadDataFromFiles]),
+];
+
+static CONNECTION: [DdlOption; 4] = [
+    option("connection_type", T::String),
+    option("description", T::String),
+    option("friendly_name", T::String),
+    option("use_longest_match", T::Bool),
+];
+
+static ALTER_CONNECTION: [DdlOption; 3] = [
+    option("description", T::String),
+    option("friendly_name", T::String),
+    option("use_longest_match", T::Bool),
+];
+
+static EXTERNAL_SCHEMA: [DdlOption; 7] = [
+    option("description", T::String),
+    option("external_source", T::String),
+    option("friendly_name", T::String),
+    option("labels", T::StringPairArray),
+    option("location", T::String).failing_to_set_in(&[OptionTarget::ExternalSchema]),
+    option("tags", T::StringPairArray),
+    option("use_longest_match", T::Bool),
+];
+
+static ALTER_EXTERNAL_SCHEMA: [DdlOption; 5] = [
+    option("description", T::String),
+    option("friendly_name", T::String),
+    option("labels", T::StringPairArray),
+    option("tags", T::StringPairArray),
+    option("use_longest_match", T::Bool),
+];
+
+static UNDROP_SCHEMA: [DdlOption; 2] = [
+    option("location", T::String).failing_to_set_in(&[OptionTarget::UndropSchema]),
+    option("use_longest_match", T::Bool),
+];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::catalog::{Column, SimpleCatalog, SimpleTable};
 
-    fn probe_catalog() -> SimpleCatalog {
+    fn catalog() -> SimpleCatalog {
         SimpleCatalog::new()
             .with_table(SimpleTable::new(
                 "lcc_data",
@@ -1135,124 +459,338 @@ mod tests {
             ))
     }
 
-    fn reply_to(sql: &str) -> String {
-        match crate::analyze(sql, &probe_catalog()) {
+    fn error_of(sql: &str) -> String {
+        match crate::analyze(sql, &catalog()) {
             Ok(_) => "accepted outright".to_string(),
-            Err(error) if a_procedure_step_dresses(sql, &error) => {
+            Err(error) if is_a_procedure_step(sql, &error) => {
                 format!("Query error: {error}")
             }
             Err(error) => error.to_string(),
         }
     }
 
-    fn a_procedure_step_dresses(sql: &str, error: &crate::Error) -> bool {
+    fn is_a_procedure_step(sql: &str, error: &crate::Error) -> bool {
         sql.starts_with("CREATE PROCEDURE")
             && error.analysis_kind() == Some(crate::AnalysisKind::ScriptStepRestriction)
     }
 
+    /// A list of options and, for a value of the wrong type, the statement that was dry run with
+    /// each of them, `{}` standing for the option.
+    const MEASURED: [(&[DdlOption], OptionTarget, &str); 22] = [
+        (
+            &TABLE,
+            OptionTarget::Table,
+            "CREATE TABLE sq_scratch.opt_probe_zz (a INT64) OPTIONS({})",
+        ),
+        (
+            &SNAPSHOT_TABLE,
+            OptionTarget::SnapshotTable,
+            "CREATE SNAPSHOT TABLE sq_scratch.zz_snq_a CLONE sq_scratch.lcc_data OPTIONS({})",
+        ),
+        (
+            &VIEW,
+            OptionTarget::View,
+            "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS({}) AS SELECT 1 AS a",
+        ),
+        (
+            &VIEW_COLUMN,
+            OptionTarget::ViewColumn,
+            "CREATE VIEW sq_scratch.vcol_probe (a OPTIONS({})) AS SELECT 1 AS x",
+        ),
+        (
+            &MATERIALIZED_VIEW,
+            OptionTarget::AlterMaterializedView,
+            "ALTER MATERIALIZED VIEW IF EXISTS sq_scratch.no_such_mv SET OPTIONS({})",
+        ),
+        (
+            &CREATE_MATERIALIZED_VIEW,
+            OptionTarget::MaterializedView,
+            "CREATE MATERIALIZED VIEW sq_scratch.opt_probe_mvzz OPTIONS({}) AS SELECT c_int64 \
+             FROM sq_scratch.sweep",
+        ),
+        (
+            &SCHEMA,
+            OptionTarget::Schema,
+            "CREATE SCHEMA sq_scratch_probe_zz OPTIONS({})",
+        ),
+        (
+            &FUNCTION,
+            OptionTarget::Function,
+            "CREATE FUNCTION sq_scratch.f() RETURNS STRING OPTIONS({}) AS ('x')",
+        ),
+        (
+            &TABLE_FUNCTION,
+            OptionTarget::TableFunction,
+            "CREATE TABLE FUNCTION sq_scratch.f() OPTIONS({}) AS (SELECT 1 AS a)",
+        ),
+        (
+            &PROCEDURE,
+            OptionTarget::Procedure,
+            "CREATE PROCEDURE sq_scratch.zz_p() OPTIONS({}) BEGIN END",
+        ),
+        (
+            &MATCH_RECOGNIZE,
+            OptionTarget::MatchRecognize,
+            "SELECT * FROM (SELECT 1 AS id) MATCH_RECOGNIZE(ORDER BY id MEASURES max(id) AS m \
+             PATTERN (A) DEFINE A AS true OPTIONS({}))",
+        ),
+        (
+            &SEARCH_INDEX,
+            OptionTarget::SearchIndex,
+            "CREATE SEARCH INDEX zz_si ON sq_scratch.sweep(c_string) OPTIONS({})",
+        ),
+        (
+            &VECTOR_INDEX,
+            OptionTarget::VectorIndex,
+            "CREATE VECTOR INDEX zz_vi ON sq_scratch.sweep(c_arr_float64) OPTIONS(index_type = \
+             'IVF', {})",
+        ),
+        (
+            &EXPORT_DATA,
+            OptionTarget::ExportData,
+            "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', format='CSV', {}) AS SELECT 1 AS a",
+        ),
+        (
+            &EXTERNAL_TABLE,
+            OptionTarget::ExternalTable,
+            "CREATE EXTERNAL TABLE ext_new (id INT64) OPTIONS(format='CSV', uris=['gs://b/x.csv'], \
+             {})",
+        ),
+        (
+            &EXPORT_MODEL,
+            OptionTarget::ExportModel,
+            "EXPORT MODEL sq_scratch.zz_no_such_model OPTIONS({})",
+        ),
+        (
+            &LOAD_DATA_FROM_FILES,
+            OptionTarget::LoadDataFromFiles,
+            "LOAD DATA INTO sq_scratch.zz_load_target FROM \
+             FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], \
+             format='CSV', {})",
+        ),
+        (
+            &CONNECTION,
+            OptionTarget::Connection,
+            "CREATE CONNECTION `us.zz_conn_probe` OPTIONS(connection_type = 'CLOUD_RESOURCE', {})",
+        ),
+        (
+            &ALTER_CONNECTION,
+            OptionTarget::AlterConnection,
+            "ALTER CONNECTION IF EXISTS `us.zz_no_such_conn` SET OPTIONS({})",
+        ),
+        (
+            &EXTERNAL_SCHEMA,
+            OptionTarget::ExternalSchema,
+            "CREATE EXTERNAL SCHEMA zz_ext_probe OPTIONS({})",
+        ),
+        (
+            &ALTER_EXTERNAL_SCHEMA,
+            OptionTarget::AlterExternalSchema,
+            "ALTER EXTERNAL SCHEMA IF EXISTS zz_no_such_ext SET OPTIONS({})",
+        ),
+        (
+            &UNDROP_SCHEMA,
+            OptionTarget::UndropSchema,
+            "UNDROP SCHEMA zz_no_such_ds OPTIONS({})",
+        ),
+    ];
+
+    /// The statement an option was dry run with where it is not its list's.
+    fn own_statement(target: OptionTarget, name: &str) -> Option<&'static str> {
+        Some(match (target, name) {
+            (OptionTarget::AlterMaterializedView, "description") => {
+                "CREATE MATERIALIZED VIEW sq_scratch.opt_probe_mvzz OPTIONS({}) AS SELECT c_int64 \
+                 FROM sq_scratch.sweep"
+            }
+            (OptionTarget::Function, "data_governance_type") => {
+                "CREATE FUNCTION sq_scratch.f(x STRING) RETURNS STRING OPTIONS({}) AS (x)"
+            }
+            (OptionTarget::VectorIndex, "index_type") => {
+                "CREATE VECTOR INDEX zz_vi ON sq_scratch.sweep(c_arr_float64) OPTIONS({})"
+            }
+            (OptionTarget::ExportData, "format") => {
+                "EXPORT DATA OPTIONS(uri='gs://sq-nope/x-*.csv', {}) AS SELECT 1 AS a"
+            }
+            (OptionTarget::ExportData, "uri") => {
+                "EXPORT DATA OPTIONS({}, format='CSV') AS SELECT 1 AS a"
+            }
+            (
+                OptionTarget::ExternalTable,
+                "compression" | "format" | "ignore_unknown_values" | "max_bad_records" | "uris",
+            ) => "CREATE EXTERNAL TABLE sq_scratch.ext_types (id INT64) OPTIONS({})",
+            (OptionTarget::LoadDataFromFiles, "format") => {
+                "LOAD DATA INTO sq_scratch.zz_load_target FROM \
+                 FILES(uris=['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], {})"
+            }
+            (OptionTarget::LoadDataFromFiles, "uris") => {
+                "LOAD DATA INTO sq_scratch.zz_load_target FROM FILES({}, format='CSV')"
+            }
+            (OptionTarget::Connection, "connection_type") => {
+                "CREATE CONNECTION `us.zz_conn_probe` OPTIONS({})"
+            }
+            _ => return None,
+        })
+    }
+
+    /// A value of another type than the option's, and its type.
+    fn mistyped_value(
+        option: &DdlOption,
+        target: OptionTarget,
+        has_own_statement: bool,
+    ) -> (&'static str, &'static str) {
+        match (target, option.name, option.ty) {
+            (OptionTarget::ExternalTable, ..) if !has_own_statement => ("b'x'", "BYTES"),
+            (OptionTarget::ExternalTable, _, T::Int64) => ("'five'", "STRING"),
+            (OptionTarget::LoadDataFromFiles, "uris", _) => (
+                "'gs://cloud-samples-data/bigquery/us-states/us-states.csv'",
+                "STRING",
+            ),
+            (OptionTarget::AlterMaterializedView, "enable_refresh" | "max_staleness", _)
+            | (_, _, T::Int64 | T::Float64) => ("'x'", "STRING"),
+            _ => ("1", "INT64"),
+        }
+    }
+
     #[test]
-    fn every_row_matches_the_probe_it_was_measured_with() {
-        for &scope in OptionScope::ALL {
-            for row in options(scope) {
-                let probe = row.probe.to_ascii_lowercase();
-                assert!(
-                    probe
-                        .match_indices(row.name)
-                        .any(|(at, _)| probe[at + row.name.len()..].trim_start().starts_with('=')),
-                    "{scope:?} {}: the probe must set the row's own option",
-                    row.name
-                );
-                assert_eq!(
-                    reply_to(row.probe),
-                    row.reply,
-                    "{scope:?} {}: `{}` against bigquerytest-503519 by dry run",
-                    row.name,
-                    row.probe
-                );
+    fn a_value_of_the_wrong_type_gets_the_error_of_a_dry_run() {
+        for (options, target, statement) in MEASURED {
+            for option in options {
+                let name = option.name;
+                let own = own_statement(target, name);
+                let (value, found) = mistyped_value(option, target, own.is_some());
+                let equals = match target {
+                    OptionTarget::Procedure
+                    | OptionTarget::ExportData
+                    | OptionTarget::ExternalTable
+                    | OptionTarget::ExportModel
+                    | OptionTarget::LoadDataFromFiles => "=",
+                    _ => " = ",
+                };
+                let statement = own.unwrap_or(statement);
+                let at = statement.find("{}").unwrap() + name.len() + equals.len() + 1;
+                let sql = statement.replace("{}", &format!("{name}{equals}{value}"));
+                let error = match option.ty.coercion_target() {
+                    None => format!(
+                        "Expected STRING or ARRAY<STRING>; got {found}; failed to set '{name}' \
+                         in function OPTIONS"
+                    ),
+                    Some(expected) if option.fails_to_set_in(target) => format!(
+                        "Expected type {expected}; found {found}; failed to set '{name}' in \
+                         OPTIONS() at [1:{at}]"
+                    ),
+                    Some(expected) => {
+                        let step = if target == OptionTarget::Procedure {
+                            "Query error: "
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "{step}Option {name} value has type {found} which cannot be coerced \
+                             to expected type {expected} at [1:{at}]"
+                        )
+                    }
+                };
+                assert_eq!(error_of(&sql), error, "{sql}");
             }
         }
     }
 
     #[test]
-    fn the_match_recognize_scope_holds_exactly_the_one_name_bigquery_admits() {
-        assert_eq!(
-            options(OptionScope::MatchRecognize).len(),
-            1,
-            "dry runs 2026-07-31: description, labels, friendly_name, expiration_timestamp, \
-             kms_key_name, require_partition_filter, enable_refresh and max_staleness each \
-             answered `Unknown option: <name> at [1:119]` inside a MATCH_RECOGNIZE OPTIONS list, \
-             four of them table options this catalog declares elsewhere",
-        );
-        assert!(lookup(OptionTarget::MatchRecognize, "USE_LONGEST_MATCH").is_some());
-        assert!(lookup(OptionTarget::MatchRecognize, "description").is_none());
-    }
-
-    #[test]
-    fn rows_are_lower_case_unique_and_sorted() {
-        for &scope in OptionScope::ALL {
-            let rows = options(scope);
-            for (i, row) in rows.iter().enumerate() {
-                assert_eq!(
-                    row.name,
-                    row.name.to_ascii_lowercase(),
-                    "{} is not lower-case",
-                    row.name
-                );
-                assert!(
-                    rows[..i].iter().all(|other| other.name != row.name),
-                    "{} is declared twice",
-                    row.name
-                );
-                assert!(
-                    i == 0 || rows[i - 1].name < row.name,
-                    "{} is out of order",
-                    row.name
-                );
+    fn option_names_are_sorted_lower_case_and_unique() {
+        for (options, target, _) in MEASURED {
+            assert!(
+                options.is_sorted_by(|a, b| a.name < b.name),
+                "{target:?} is out of order or repeats a name"
+            );
+            for option in options {
+                assert_eq!(option.name, option.name.to_ascii_lowercase());
             }
         }
     }
 
     #[test]
-    fn failed_to_set_sites_belong_to_the_row_scope() {
-        for &scope in OptionScope::ALL {
-            for row in options(scope) {
-                for site in row.failed_to_set_at {
-                    assert!(
-                        site.scopes().contains(&scope),
-                        "{}'s failed_to_set_at names {site:?}, which does not read its scope",
-                        row.name
-                    );
+    fn an_option_fails_to_set_only_in_lists_that_declare_it() {
+        for (options, ..) in MEASURED {
+            for option in options {
+                for &target in option.failing_to_set_in {
+                    assert!(std::ptr::eq(lookup(target, option.name).unwrap(), option));
                 }
             }
         }
     }
 
     #[test]
-    fn a_load_data_table_or_column_option_list_reads_the_table_scope_and_every_from_files_row() {
-        for site in [OptionTarget::LoadDataTable, OptionTarget::LoadDataColumn] {
-            for row in options(OptionScope::LoadDataFromFiles) {
-                assert!(lookup(OptionTarget::Table, row.name).is_none());
-                assert!(lookup(OptionTarget::Column, row.name).is_none());
-                assert!(!lookup(site, row.name).unwrap().fails_to_set_at(site));
+    fn an_option_name_is_found_in_any_case() {
+        assert!(lookup(OptionTarget::Table, "DESCRIPTION").is_some());
+        assert!(lookup(OptionTarget::MatchRecognize, "USE_LONGEST_MATCH").is_some());
+    }
+
+    /// Dry runs answered `Unknown option: <name>` to each of these, 2026-07-31 in
+    /// `MATCH_RECOGNIZE` and 2026-09-17 in `CREATE EXTERNAL SCHEMA`.
+    #[test]
+    fn a_list_does_not_declare_the_options_of_another() {
+        for (target, names) in [
+            (OptionTarget::Table, "privacy_policy location"),
+            (OptionTarget::View, "kms_key_name"),
+            (OptionTarget::ViewColumn, "policy_tags"),
+            (
+                OptionTarget::MatchRecognize,
+                "description labels friendly_name expiration_timestamp kms_key_name \
+                 require_partition_filter enable_refresh max_staleness",
+            ),
+            (OptionTarget::ExportData, "uris description"),
+            (OptionTarget::LoadDataFromFiles, "description"),
+            (OptionTarget::Connection, "labels tags"),
+            (OptionTarget::AlterConnection, "connection_type"),
+            (
+                OptionTarget::ExternalSchema,
+                "default_kms_key_name default_partition_expiration_days default_rounding_mode \
+                 default_table_expiration_days failover_reservation is_case_insensitive \
+                 max_time_travel_hours primary_replica replica_kms_key storage_billing_model",
+            ),
+            (
+                OptionTarget::AlterExternalSchema,
+                "external_source location",
+            ),
+            (OptionTarget::UndropSchema, "description external_source"),
+        ] {
+            for name in names.split_whitespace() {
+                assert!(lookup(target, name).is_none(), "{target:?} {name}");
             }
-            assert!(!lookup(site, "description").unwrap().fails_to_set_at(site));
         }
-        assert!(lookup(OptionTarget::LoadDataFromFiles, "description").is_none());
-        assert!(
-            lookup(OptionTarget::LoadDataTable, "kms_key_name")
-                .unwrap()
-                .fails_to_set_at(OptionTarget::LoadDataTable)
-        );
-        assert!(
-            !lookup(OptionTarget::LoadDataColumn, "kms_key_name")
-                .unwrap()
-                .fails_to_set_at(OptionTarget::LoadDataColumn)
-        );
+    }
+
+    #[test]
+    fn a_load_data_table_or_column_list_declares_the_table_and_the_from_files_options() {
+        for target in [OptionTarget::LoadDataTable, OptionTarget::LoadDataColumn] {
+            for option in &LOAD_DATA_FROM_FILES {
+                assert!(lookup(OptionTarget::Table, option.name).is_none());
+                assert!(!lookup(target, option.name).unwrap().fails_to_set_in(target));
+            }
+        }
+        for (name, target, fails_to_set) in [
+            ("description", OptionTarget::LoadDataTable, false),
+            ("description", OptionTarget::LoadDataColumn, false),
+            ("kms_key_name", OptionTarget::LoadDataTable, true),
+            ("kms_key_name", OptionTarget::LoadDataColumn, false),
+            ("kms_key_name", OptionTarget::Column, false),
+            (
+                "expiration_timestamp",
+                OptionTarget::AlterTableSetOptions,
+                true,
+            ),
+        ] {
+            assert_eq!(
+                lookup(target, name).unwrap().fails_to_set_in(target),
+                fails_to_set,
+                "{target:?} {name}"
+            );
+        }
     }
 
     #[test]
     fn a_load_data_table_option_list_types_every_from_files_name_and_then_rejects_it() {
-        const WELL_TYPED: [&str; 30] = [
+        const WELL_TYPED: [&str; LOAD_DATA_FROM_FILES.len()] = [
             "allow_jagged_rows = true",
             "allow_quoted_newlines = true",
             "column_name_character_map = 'STRICT'",
@@ -1285,15 +823,13 @@ mod tests {
             "uris = ['gs://b/x']",
         ];
         let load = |list: &str| {
-            reply_to(&format!(
+            error_of(&format!(
                 "LOAD DATA INTO sq_scratch.zz_load_target OPTIONS ({list}) FROM FILES (uris = \
                  ['gs://cloud-samples-data/bigquery/us-states/us-states.csv'], format = 'CSV')"
             ))
         };
-        let rows = options(OptionScope::LoadDataFromFiles);
-        assert_eq!(rows.len(), WELL_TYPED.len());
-        for (row, well_typed) in rows.iter().zip(WELL_TYPED) {
-            let name = row.name;
+        for (option, well_typed) in LOAD_DATA_FROM_FILES.iter().zip(WELL_TYPED) {
+            let name = option.name;
             assert!(well_typed.starts_with(&format!("{name} = ")));
             assert_eq!(
                 load(well_typed),
@@ -1305,114 +841,12 @@ mod tests {
                 format!(
                     "Option {name} value has type DATE which cannot be coerced to expected type \
                      {} at [1:{}]",
-                    row.ty.coercion_target().unwrap(),
+                    option.ty.coercion_target().unwrap(),
                     54 + name.len()
                 ),
                 "dry run 2026-10-21 against bigquerytest-503519: every FROM FILES name is typed \
                  at the table list with the type its own list gives it",
             );
         }
-    }
-
-    #[test]
-    fn export_data_words_a_uri_mismatch_and_a_format_mismatch_differently() {
-        assert!(
-            lookup(OptionTarget::ExportData, "uri")
-                .unwrap()
-                .fails_to_set_at(OptionTarget::ExportData)
-        );
-        assert!(
-            !lookup(OptionTarget::ExportData, "format")
-                .unwrap()
-                .fails_to_set_at(OptionTarget::ExportData)
-        );
-        assert!(lookup(OptionTarget::ExportData, "uris").is_none());
-        assert!(lookup(OptionTarget::ExportData, "description").is_none());
-    }
-
-    #[test]
-    fn lookup_is_case_insensitive_as_upstream_lower_cases_the_key() {
-        assert!(lookup(OptionTarget::Table, "DESCRIPTION").is_some());
-        assert!(lookup(OptionTarget::Column, "description").is_some());
-        assert!(lookup(OptionTarget::View, "kms_key_name").is_none());
-        assert!(lookup(OptionTarget::ViewColumn, "description").is_some());
-        assert!(lookup(OptionTarget::ViewColumn, "policy_tags").is_none());
-        assert!(lookup(OptionTarget::Table, "privacy_policy").is_none());
-        assert!(lookup(OptionTarget::Schema, "location").is_some());
-        assert!(lookup(OptionTarget::Table, "location").is_none());
-    }
-
-    #[test]
-    fn a_connection_and_an_external_schema_lose_names_when_they_are_altered() {
-        for name in ["description", "friendly_name", "use_longest_match"] {
-            assert!(lookup(OptionTarget::Connection, name).is_some());
-            assert!(lookup(OptionTarget::AlterConnection, name).is_some());
-            assert!(lookup(OptionTarget::ExternalSchema, name).is_some());
-            assert!(lookup(OptionTarget::AlterExternalSchema, name).is_some());
-        }
-        assert!(lookup(OptionTarget::Connection, "connection_type").is_some());
-        assert!(lookup(OptionTarget::AlterConnection, "connection_type").is_none());
-        assert!(lookup(OptionTarget::ExternalSchema, "external_source").is_some());
-        assert!(lookup(OptionTarget::AlterExternalSchema, "external_source").is_none());
-        assert!(lookup(OptionTarget::ExternalSchema, "location").is_some());
-        assert!(lookup(OptionTarget::AlterExternalSchema, "location").is_none());
-        for name in ["labels", "tags"] {
-            assert!(lookup(OptionTarget::ExternalSchema, name).is_some());
-            assert!(lookup(OptionTarget::Connection, name).is_none());
-        }
-    }
-
-    #[test]
-    fn an_external_schema_is_not_a_schema_and_undrop_admits_two_names() {
-        for name in [
-            "default_kms_key_name",
-            "default_partition_expiration_days",
-            "default_rounding_mode",
-            "default_table_expiration_days",
-            "failover_reservation",
-            "is_case_insensitive",
-            "max_time_travel_hours",
-            "primary_replica",
-            "replica_kms_key",
-            "storage_billing_model",
-        ] {
-            assert!(lookup(OptionTarget::Schema, name).is_some());
-            assert!(
-                lookup(OptionTarget::ExternalSchema, name).is_none(),
-                "{name} answered `Unknown option: {name} at [1:45]` under a CREATE EXTERNAL \
-                 SCHEMA (dry runs 2026-09-17)"
-            );
-        }
-        assert_eq!(options(OptionScope::UndropSchema).len(), 2);
-        assert!(lookup(OptionTarget::UndropSchema, "location").is_some());
-        assert!(lookup(OptionTarget::UndropSchema, "description").is_none());
-        assert!(lookup(OptionTarget::UndropSchema, "external_source").is_none());
-    }
-
-    #[test]
-    fn only_location_fails_to_set_in_the_namespace_lists() {
-        for site in [OptionTarget::ExternalSchema, OptionTarget::UndropSchema] {
-            assert!(lookup(site, "location").unwrap().fails_to_set_at(site));
-        }
-        assert!(
-            !lookup(OptionTarget::ExternalSchema, "external_source")
-                .unwrap()
-                .fails_to_set_at(OptionTarget::ExternalSchema)
-        );
-        assert!(
-            !lookup(OptionTarget::Connection, "connection_type")
-                .unwrap()
-                .fails_to_set_at(OptionTarget::Connection)
-        );
-    }
-
-    #[test]
-    fn the_two_sentences_are_measured_per_pair() {
-        let kms = lookup(OptionTarget::Table, "kms_key_name").unwrap();
-        assert!(kms.fails_to_set_at(OptionTarget::Table));
-        assert!(!kms.fails_to_set_at(OptionTarget::Column));
-        let exp = lookup(OptionTarget::Table, "expiration_timestamp").unwrap();
-        assert!(!exp.fails_to_set_at(OptionTarget::Table));
-        assert!(exp.fails_to_set_at(OptionTarget::AlterTableSetOptions));
     }
 }

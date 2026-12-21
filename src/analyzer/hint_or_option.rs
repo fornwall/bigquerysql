@@ -92,7 +92,7 @@ impl Analyzer<'_> {
         {
             value = self.coerce_option_value(value, name, &entry.value, option, target)?;
             if entry.op != ast::AssignmentOp::Assign
-                && !(target.allows_alter_array_operators() && option.allow_alter_array)
+                && !(target.allows_alter_array_operators() && option.allows_alter_array)
             {
                 return Err(Error::invalid_clause_argument(
                     Some(name.span),
@@ -226,7 +226,7 @@ impl Analyzer<'_> {
             Some(ast_value.span()),
             AnalysisKind::TypeMismatch,
             &|expected, found| {
-                if option.fails_to_set_at(target) {
+                if option.fails_to_set_in(target) {
                     expected_type_failed_to_set(expected, found, option.name)
                 } else {
                     format!(

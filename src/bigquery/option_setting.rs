@@ -107,7 +107,7 @@ pub(crate) fn constant_value_set_before_analysis(
 ) -> Result<()> {
     debug_assert!(
         ddl_option::lookup(site, &option.name)
-            .is_some_and(|declared| declared.fails_to_set_at(site)),
+            .is_some_and(|declared| declared.fails_to_set_in(site)),
         "an option read before analysis words a bad value with `failed to set`, which names no \
          list"
     );

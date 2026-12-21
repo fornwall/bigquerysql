@@ -510,7 +510,7 @@ impl ListSite<'_> {
 
     fn suffix(&self, option: &str) -> Option<String> {
         if self.option_target().is_some_and(|site| {
-            ddl_option::lookup(site, option).is_some_and(|declared| declared.fails_to_set_at(site))
+            ddl_option::lookup(site, option).is_some_and(|declared| declared.fails_to_set_in(site))
         }) {
             return Some(failed_to_set(option));
         }
