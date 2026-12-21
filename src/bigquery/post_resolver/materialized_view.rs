@@ -83,14 +83,15 @@ pub(super) fn materialized_view_operations(
     if written.iter().any(|(node, _)| matches!(node.as_scan(), Some(r::Scan::Table(table)) if table.table.kind() == Some(crate::catalog::TableKind::Snapshot))) {
         return reject("Materialized views can only reference native tables or BigLake external tables with cached metadata enabled or Iceberg external tables.");
     }
-    if !definition.blocks[0].has_table
-        && !definition.blocks.iter().any(|block| {
-            matches!(
-                block.kind,
-                Some(r::SubqueryType::Array | r::SubqueryType::In)
-            )
-        })
-    {
+    let subqueries = &definition.blocks[1..];
+    let array_or_in_subquery = subqueries.iter().rev().find_map(|block| match block.kind {
+        Some(r::SubqueryType::Array) => Some(ARRAY_SUBQUERY),
+        Some(r::SubqueryType::In) => Some(
+            "Incremental materialized view query contains an unsupported feature: possibly contains a subquery or references multiple tables. Please check if the query follows the allowed query pattern in the documentation.",
+        ),
+        _ => None,
+    });
+    if !definition.blocks[0].has_table && array_or_in_subquery.is_none() {
         return reject(NO_BASE_TABLE);
     }
     if let Some((tvf, stored)) = written
@@ -140,7 +141,7 @@ pub(super) fn materialized_view_operations(
         )
     });
     let has_aggregation = !definition.aggregates.is_empty()
-        || definition.blocks.len() > 1
+        || !subqueries.is_empty()
         || definition.set_operation
         || reached
             .iter()
@@ -188,20 +189,7 @@ pub(super) fn materialized_view_operations(
             incremental_aggregate_columns(&aggregate.scan.base.aggregate_list)?;
         }
     }
-    let early_subquery = definition.blocks.iter().rev().find(|block| {
-        matches!(
-            block.kind,
-            Some(r::SubqueryType::Array | r::SubqueryType::In)
-        )
-    });
-    if let Some(block) = early_subquery {
-        return match block.kind {
-            Some(r::SubqueryType::Array) => reject(ARRAY_SUBQUERY),
-            _ => reject(
-                "Incremental materialized view query contains an unsupported feature: possibly contains a subquery or references multiple tables. Please check if the query follows the allowed query pattern in the documentation.",
-            ),
-        };
-    }
+    reject_if(array_or_in_subquery)?;
     if structured_json && has_aggregation {
         return reject(STRUCTURED_JSON);
     }
@@ -235,36 +223,26 @@ pub(super) fn materialized_view_operations(
     if sampled {
         return reject(TABLESAMPLE_OPERATOR);
     }
-    for (message, block) in &definition.operations {
-        if *block == 0 {
-            return reject(*message);
-        }
+    let mut operations = definition.operations.iter();
+    if let Some((message, _)) = operations.find(|(_, block)| *block == 0) {
+        return reject(*message);
     }
-    let projected = definition
-        .productions
-        .iter()
-        .any(|(ancestors, block)| *block == 0 && ancestors.projected && !ancestors.aggregated);
-    if definition
-        .productions
-        .iter()
-        .any(|(ancestors, block)| *block == 0 && ancestors.projected_input && !ancestors.aggregated)
-    {
+    let transforms_aggregate = |transforms: fn(&definition::Ancestors) -> bool| {
+        definition
+            .productions
+            .iter()
+            .any(|(ancestors, block)| *block == 0 && !ancestors.aggregated && transforms(ancestors))
+    };
+    if transforms_aggregate(|ancestors| ancestors.projected_input) {
         return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
-    if definition
-        .blocks
-        .iter()
-        .skip(1)
-        .any(|block| block.has_table)
-    {
+    if subqueries.iter().any(|block| block.has_table) {
         return reject(
             "Incremental materialized view query contains an unsupported feature (possibly a subquery). Please check if the query follows the allowed query pattern in the documentation.",
         );
     }
-    if definition
-        .blocks
+    if subqueries
         .iter()
-        .skip(1)
         .any(|block| block.kind == Some(r::SubqueryType::Exists))
     {
         return reject(LIMIT_OPERATION);
@@ -272,12 +250,12 @@ pub(super) fn materialized_view_operations(
     if let Some((message, _)) = definition.operations.first() {
         return reject(*message);
     }
-    if definition.blocks.len() > 1 || definition.constant_relation {
+    if !subqueries.is_empty() || definition.constant_relation {
         return reject(
             "The query contains an feature that is not supported in incremental materialized views (possibly a subquery or UDF).",
         );
     }
-    if projected {
+    if transforms_aggregate(|ancestors| ancestors.projected) {
         return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
     let aggregates = &definition.aggregates;
@@ -325,9 +303,7 @@ pub(super) fn materialized_view_operations(
         ));
     }
     definition.duplicate_source()?;
-    if definition.productions.iter().any(|(ancestors, block)| {
-        *block == 0 && (ancestors.filtered || ancestors.relational) && !ancestors.aggregated
-    }) {
+    if transforms_aggregate(|ancestors| ancestors.filtered || ancestors.relational) {
         return reject(TRANSFORMED_AGGREGATE_OUTPUT);
     }
     if normalized.reads_base && normalized.has_unfiltered_cross_join {
