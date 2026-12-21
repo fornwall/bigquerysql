@@ -694,7 +694,7 @@ impl Analyzer<'_> {
             with_expression_columns_forbidden_below: self.with_expression_columns.len(),
             ..self.expr_context
         };
-        let match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
+        self.match_recognize.enter_aggregate_arguments();
         if let Some(measure) = &mut self.graph_measure {
             measure.aggregate_depth += 1;
         }
@@ -702,8 +702,7 @@ impl Analyzer<'_> {
         if let Some(measure) = &mut self.graph_measure {
             measure.aggregate_depth -= 1;
         }
-        self.match_recognize
-            .leave_aggregate_arguments(match_recognize_depth);
+        self.match_recognize.leave_aggregate_arguments();
         resolved
     }
 

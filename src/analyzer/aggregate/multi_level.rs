@@ -91,8 +91,8 @@ impl Analyzer<'_> {
     /// which starts with the grouping keys it inherits.
     // Inlined, its temporaries would weigh on the frame that resolves the arguments.
     #[inline(never)]
-    pub(super) fn enter_multi_level_aggregation(&mut self, scope: &Scope) -> EnclosingAggregation {
-        let match_recognize_depth = self.match_recognize.enter_aggregate_arguments();
+    pub(super) fn enter_multi_level_aggregation(&mut self, scope: &Scope) -> Option<Aggregation> {
+        self.match_recognize.enter_aggregate_arguments();
         let outer = self.aggregation.as_ref();
         let inherited: Vec<r::Expr> = outer
             .filter(|agg| agg.grouping_set_list.is_empty())
@@ -113,10 +113,7 @@ impl Analyzer<'_> {
             },
             ..Aggregation::default()
         };
-        let enclosing = EnclosingAggregation {
-            aggregation: self.aggregation.replace(local),
-            match_recognize_depth,
-        };
+        let enclosing = self.aggregation.replace(local);
         for expr in inherited {
             if field_path_root(&expr).is_some() && !reads_correlated_column(&expr) {
                 self.add_aggregate_group_key(expr);
@@ -133,7 +130,7 @@ impl Analyzer<'_> {
     #[inline(never)]
     pub(super) fn leave_multi_level_aggregation(
         &mut self,
-        enclosing: EnclosingAggregation,
+        enclosing: Option<Aggregation>,
         call: Result<r::Expr>,
     ) -> Result<r::Expr> {
         let local = self
@@ -160,11 +157,10 @@ impl Analyzer<'_> {
     /// the aggregation in its place.
     pub(super) fn restore_enclosing_aggregation(
         &mut self,
-        enclosing: EnclosingAggregation,
+        enclosing: Option<Aggregation>,
     ) -> Option<Aggregation> {
-        self.match_recognize
-            .leave_aggregate_arguments(enclosing.match_recognize_depth);
-        std::mem::replace(&mut self.aggregation, enclosing.aggregation)
+        self.match_recognize.leave_aggregate_arguments();
+        std::mem::replace(&mut self.aggregation, enclosing)
     }
 
     /// Resolves a multi-level aggregate's GROUP BY modifier into the keys of
@@ -252,7 +248,7 @@ impl Analyzer<'_> {
         if !multi_level {
             return self.in_aggregate_arguments(f);
         }
-        let match_recognize_post_grouping = self.match_recognize.enter_post_grouping();
+        let enclosing_post_grouping = self.match_recognize.enter_post_grouping();
         let resolved = self.in_context(
             ExprContext {
                 clause: "multi-level aggregate",
@@ -265,7 +261,7 @@ impl Analyzer<'_> {
             f,
         );
         self.match_recognize
-            .leave_post_grouping(match_recognize_post_grouping);
+            .leave_post_grouping(enclosing_post_grouping);
         resolved
     }
 
@@ -330,11 +326,4 @@ impl Analyzer<'_> {
             };
         }
     }
-}
-
-/// What a multi-level aggregate's own aggregation replaces while its
-/// arguments and modifiers resolve.
-pub(super) struct EnclosingAggregation {
-    aggregation: Option<Aggregation>,
-    match_recognize_depth: Option<usize>,
 }
