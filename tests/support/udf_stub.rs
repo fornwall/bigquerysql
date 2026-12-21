@@ -53,10 +53,6 @@ impl StubFunction {
 }
 
 impl UserDefinedFunction for StubFunction {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }

@@ -61,9 +61,6 @@ struct InconsistentGeneration {
 }
 
 impl bigquerysql::catalog::Table for InconsistentGeneration {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
     fn name(&self) -> &str {
         "documents"
     }

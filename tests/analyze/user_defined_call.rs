@@ -305,9 +305,6 @@ fn name_in_errors_changes_only_how_errors_write_a_udf_name() {
         fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
             self.options
         }
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
         fn name_path(&self) -> &[String] {
             self.function.name_path()
         }
@@ -443,9 +440,6 @@ fn a_sql_udf_refuses_annotated_arguments_by_body_name() {
         }
         fn sql_parameter_name(&self, _index: usize) -> Option<&str> {
             self.parameter_name
-        }
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
         }
         fn name_path(&self) -> &[String] {
             self.function.name_path()

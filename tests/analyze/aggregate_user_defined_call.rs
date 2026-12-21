@@ -87,9 +87,6 @@ fn a_sql_declaration_refuses_argument_annotations() {
         fn sql_parameter_name(&self, _index: usize) -> Option<&str> {
             self.parameter_name
         }
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
         fn name_path(&self) -> &[String] {
             self.function.name_path()
         }

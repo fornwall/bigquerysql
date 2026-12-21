@@ -19,10 +19,6 @@ const BODY_ERROR: &str = "SAFE with function length is not supported.";
 struct View(Vec<Column>);
 
 impl Table for View {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "v"
     }

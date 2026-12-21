@@ -19,9 +19,6 @@ fn a_primary_key_breaking_the_contract_stands_the_rule_down() {
         key: Vec<usize>,
     }
     impl Table for Odd {
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
         fn name(&self) -> &str {
             "odd"
         }

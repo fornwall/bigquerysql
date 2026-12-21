@@ -1117,10 +1117,6 @@ QueryStmt
 struct WithoutPropertyDeclarations(SimplePropertyGraph);
 
 impl PropertyGraph for WithoutPropertyDeclarations {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         self.0.name_path()
     }

@@ -11,6 +11,7 @@ use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::resolved::{ProcedureSignature, Value};
 use crate::types::{Collation, StructField, Type, TypeParameterTree, TypeParameters};
+use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -55,14 +56,33 @@ macro_rules! catalog_object_identity {
     };
 }
 
+macro_rules! downcast_catalog_objects {
+    ($($object:ident),*) => {$(
+        impl dyn $object {
+            /// This object as the type `T` that the catalog returned, or `None` if it is
+            /// of another type.
+            pub fn downcast_ref<T: $object>(&self) -> Option<&T> {
+                (self as &dyn Any).downcast_ref()
+            }
+        }
+    )*};
+}
+
+downcast_catalog_objects!(
+    Table,
+    Constant,
+    Procedure,
+    Model,
+    Connection,
+    PropertyGraph,
+    TableValuedFunction,
+    UserDefinedFunction
+);
+
 macro_rules! named_catalog_object {
     ($(#[$doc:meta])* $object:ident, $simple:ident, $noun:literal) => {
         $(#[$doc])*
-        pub trait $object: fmt::Debug + Send + Sync {
-            /// The implementation as [`Any`](std::any::Any), for downcasting a handle the
-            /// resolved tree carries back to the caller's type.
-            fn as_any(&self) -> &dyn std::any::Any;
-
+        pub trait $object: Any + fmt::Debug + Send + Sync {
             #[doc = concat!("The ", $noun, "'s full identifier path; never empty.")]
             fn name_path(&self) -> &[String];
 
@@ -91,10 +111,6 @@ macro_rules! named_catalog_object {
         }
 
         impl $object for $simple {
-            fn as_any(&self) -> &dyn std::any::Any {
-                self
-            }
-
             fn name_path(&self) -> &[String] {
                 &self.name_path
             }
@@ -154,10 +170,9 @@ pub use crate::function::{
 /// [`SimpleCatalog`] is an in-memory implementation for tests and small tools. To analyze
 /// against your own metadata, implement this trait and the object traits its lookups return,
 /// such as [`Table`]. The handles a lookup returns appear unchanged in the resolved tree,
-/// where `as_any` downcasts them back to your types:
+/// where `downcast_ref` turns them back into your types:
 ///
 /// ```
-/// use std::any::Any;
 /// use std::collections::HashMap;
 /// use std::sync::Arc;
 ///
@@ -173,9 +188,6 @@ pub use crate::function::{
 /// }
 ///
 /// impl Table for StoredTable {
-///     fn as_any(&self) -> &dyn Any {
-///         self
-///     }
 ///     fn name(&self) -> &str {
 ///         &self.name
 ///     }
@@ -223,7 +235,7 @@ pub use crate::function::{
 ///
 /// let analysis = analyze("SELECT SUM(total) FROM shop.orders", &catalog)?;
 /// let scan = analysis.table_scans().next().unwrap();
-/// let table = scan.table.as_any().downcast_ref::<StoredTable>().unwrap();
+/// let table = scan.table.downcast_ref::<StoredTable>().unwrap();
 /// assert_eq!(table.owner, "sales");
 ///
 /// let missing = analyze("SELECT * FROM shop.customers", &catalog).unwrap_err();
@@ -539,10 +551,7 @@ impl std::error::Error for CatalogError {
 ///
 /// Where a method returns `None` for "unknown", analysis rejects the SQL that depends on the
 /// answer as unsupported instead of guessing.
-pub trait Table: fmt::Debug + Send + Sync {
-    /// Returns `self`, so a caller can downcast to its own type.
-    fn as_any(&self) -> &dyn std::any::Any;
-
+pub trait Table: Any + fmt::Debug + Send + Sync {
     /// The table's name, as the resolved tree and error messages show it.
     fn name(&self) -> &str;
 
@@ -635,10 +644,7 @@ pub struct VectorSearchEmbedding {
 /// A typed named constant or script variable supplied by the catalog.
 ///
 /// Its name path must be nonempty. A value may be unavailable during analysis.
-pub trait Constant: fmt::Debug + Send + Sync {
-    /// Returns `self`, so a caller can downcast to its own type.
-    fn as_any(&self) -> &dyn std::any::Any;
-
+pub trait Constant: Any + fmt::Debug + Send + Sync {
     /// The constant's full identifier path.
     fn name_path(&self) -> &[String];
 
@@ -656,9 +662,7 @@ pub trait Constant: fmt::Debug + Send + Sync {
 }
 
 /// A stored procedure that a `CALL` statement invokes.
-pub trait Procedure: fmt::Debug + Send + Sync {
-    /// Returns `self`, so a caller can downcast to its own type.
-    fn as_any(&self) -> &dyn std::any::Any;
+pub trait Procedure: Any + fmt::Debug + Send + Sync {
     /// The procedure's full identifier path.
     fn name_path(&self) -> &[String];
     /// The parameters a `CALL` must supply, with their modes and types.
@@ -1271,10 +1275,6 @@ impl SimpleTable {
 }
 
 impl Table for SimpleTable {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name(&self) -> &str {
         &self.name
     }
@@ -1354,10 +1354,6 @@ impl SimpleConstant {
 }
 
 impl Constant for SimpleConstant {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }

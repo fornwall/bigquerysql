@@ -36,20 +36,12 @@ fn struct_of(name: &str, ty: Type) -> Type {
 struct NamedObject([String; 1]);
 
 impl catalog::Model for NamedObject {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.0
     }
 }
 
 impl catalog::Connection for NamedObject {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.0
     }

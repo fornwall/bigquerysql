@@ -15,7 +15,6 @@ use bigquerysql::{
     resolved as r,
     resolved::{ArgumentCardinality, Function},
 };
-use std::any::Any;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -24,10 +23,6 @@ struct HostTable {
 }
 
 impl Table for HostTable {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "ledger"
     }
@@ -60,10 +55,6 @@ impl Constant for HostConstant {
         false
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }
@@ -83,10 +74,6 @@ struct HostPropertyGraph {
 }
 
 impl PropertyGraph for HostPropertyGraph {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }
@@ -114,10 +101,6 @@ struct HostModel {
 }
 
 impl Model for HostModel {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }
@@ -129,10 +112,6 @@ struct HostConnection {
 }
 
 impl Connection for HostConnection {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }
@@ -145,10 +124,6 @@ struct HostTableValuedFunction {
 }
 
 impl TableValuedFunction for HostTableValuedFunction {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }
@@ -184,10 +159,6 @@ struct HostUserDefinedFunction {
 }
 
 impl UserDefinedFunction for HostUserDefinedFunction {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }
@@ -299,13 +270,11 @@ impl Catalog for HostCatalog {
     }
 }
 
-/// Asserts that `object`, reached through a resolved node's `Arc<dyn _>` as
-/// `node.field.as_any()`, is the very allocation the host registered.
+/// Asserts that `recovered`, reached through a resolved node's `Arc<dyn _>` as
+/// `node.field.downcast_ref()`, is the very allocation the host registered.
 #[track_caller]
-fn assert_registered<T: Any>(object: &dyn Any, registered: &Arc<T>) {
-    let recovered = object
-        .downcast_ref::<T>()
-        .expect("the resolved tree holds the host's own object");
+fn assert_registered<T>(recovered: Option<&T>, registered: &Arc<T>) {
+    let recovered = recovered.expect("the resolved tree holds the host's own object");
     assert!(std::ptr::eq(recovered, &**registered));
 }
 
@@ -320,7 +289,7 @@ fn a_table_scan_holds_the_hosts_table() {
             _ => None,
         })
         .expect("a table scan");
-    assert_registered(scan.table.as_any(), &catalog.table);
+    assert_registered(scan.table.downcast_ref(), &catalog.table);
 }
 
 #[test]
@@ -334,7 +303,7 @@ fn a_constant_reference_holds_the_hosts_constant() {
             _ => None,
         })
         .expect("a constant reference");
-    assert_registered(constant.as_any(), &catalog.constant);
+    assert_registered(constant.downcast_ref(), &catalog.constant);
 }
 
 #[test]
@@ -351,7 +320,7 @@ fn a_graph_table_scan_holds_the_hosts_property_graph() {
             _ => None,
         })
         .expect("a graph table scan");
-    assert_registered(scan.property_graph.as_any(), &catalog.property_graph);
+    assert_registered(scan.property_graph.downcast_ref(), &catalog.property_graph);
 }
 
 #[test]
@@ -371,7 +340,7 @@ fn a_tvf_scan_holds_the_hosts_function_model_and_connection() {
     let r::TableValuedFunctionIdentity::Catalog(function) = &scan.tvf else {
         panic!("a catalog function identity: {:?}", scan.tvf)
     };
-    assert_registered(function.as_any(), &catalog.table_valued_function);
+    assert_registered(function.downcast_ref(), &catalog.table_valued_function);
     let [
         r::TvfArgument::Model(model),
         r::TvfArgument::Connection(connection),
@@ -379,8 +348,8 @@ fn a_tvf_scan_holds_the_hosts_function_model_and_connection() {
     else {
         panic!("a model and a connection argument")
     };
-    assert_registered(model.as_any(), &catalog.model);
-    assert_registered(connection.as_any(), &catalog.connection);
+    assert_registered(model.downcast_ref(), &catalog.model);
+    assert_registered(connection.downcast_ref(), &catalog.connection);
 }
 
 #[test]
@@ -397,7 +366,7 @@ fn a_function_call_holds_the_hosts_function() {
     let Function::UserDefined(function) = function else {
         panic!("a user-defined function: {function:?}")
     };
-    assert_registered(function.as_any(), &catalog.user_defined_function);
+    assert_registered(function.downcast_ref(), &catalog.user_defined_function);
 }
 
 #[test]
@@ -421,38 +390,19 @@ fn the_simple_catalog_objects_downcast_to_their_own_types() {
         ));
 
     let table = catalog.find_table(&["t"]).unwrap();
-    assert!(table.as_any().is::<SimpleTable>());
+    assert!(table.downcast_ref::<SimpleTable>().is_some());
     let (constant, _) = catalog.find_constant(&["c"]).unwrap();
-    assert!(constant.as_any().is::<SimpleConstant>());
+    assert!(constant.downcast_ref::<SimpleConstant>().is_some());
     let graph = catalog.find_property_graph(&["g"]).unwrap();
-    assert!(graph.as_any().is::<SimplePropertyGraph>());
+    assert!(graph.downcast_ref::<SimplePropertyGraph>().is_some());
     let model = catalog.find_model(&["m"]).unwrap();
-    assert!(model.as_any().is::<SimpleModel>());
+    assert!(model.downcast_ref::<SimpleModel>().is_some());
     let connection = catalog.find_connection(&["conn"]).unwrap();
-    assert!(connection.as_any().is::<SimpleConnection>());
+    assert!(connection.downcast_ref::<SimpleConnection>().is_some());
     let function = catalog.find_table_valued_function(&["tvf"]).unwrap();
-    assert!(function.as_any().is::<SimpleTableValuedFunction>());
-}
-
-// `as_any` is a required method of each catalog trait rather than a blanket
-// `impl<T: Any> AsAny for T`: such a blanket would also cover `Arc<dyn Table>`, and once a glob
-// import brought it into scope, `scan.table.as_any()` would answer the `Arc` instead.
-mod with_a_glob_import {
-    use super::{HostCatalog, analyzed_against, assert_registered};
-    use bigquerysql::resolved::visit::{Node, Visitable};
-    use bigquerysql::*;
-
-    #[test]
-    fn as_any_still_reaches_the_object_inside_the_arc() {
-        let catalog = HostCatalog::new();
-        let statement = analyzed_against(&catalog, "SELECT entry FROM ledger");
-        let scan = statement
-            .descendants()
-            .find_map(|node| match node {
-                Node::Scan(resolved::Scan::Table(scan)) => Some(scan),
-                _ => None,
-            })
-            .expect("a table scan");
-        assert_registered(scan.table.as_any(), &catalog.table);
-    }
+    assert!(
+        function
+            .downcast_ref::<SimpleTableValuedFunction>()
+            .is_some()
+    );
 }

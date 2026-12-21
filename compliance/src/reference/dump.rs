@@ -1667,7 +1667,7 @@ fn qualified_function_name(function: &Function) -> String {
     match function {
         Function::Builtin(_) => format!("GoogleSQL:{function}"),
         Function::UserDefined(definition) => {
-            let sample = definition.as_any().downcast_ref::<SampleFunction>();
+            let sample = definition.downcast_ref::<SampleFunction>();
             let sample = sample.unwrap_or_else(|| {
                 panic!("no upstream function group is recorded for `{function}`")
             });

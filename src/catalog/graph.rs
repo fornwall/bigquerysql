@@ -11,10 +11,7 @@ use std::sync::Arc;
 /// queries read.
 ///
 /// The `find_*` lookups match names ignoring ASCII case.
-pub trait PropertyGraph: fmt::Debug + Send + Sync {
-    /// Returns `self`, so a caller can downcast to its own type.
-    fn as_any(&self) -> &dyn std::any::Any;
-
+pub trait PropertyGraph: std::any::Any + fmt::Debug + Send + Sync {
     /// The graph's full identifier path; never empty.
     fn name_path(&self) -> &[String];
 
@@ -630,10 +627,6 @@ impl SimplePropertyGraph {
 }
 
 impl PropertyGraph for SimplePropertyGraph {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }

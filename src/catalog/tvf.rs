@@ -194,15 +194,13 @@ impl TableValuedFunctionSignature {
 
 /// A table-valued function that a `FROM` clause can call, such as one created with
 /// `CREATE TABLE FUNCTION`.
-pub trait TableValuedFunction: fmt::Debug + Send + Sync {
+pub trait TableValuedFunction: std::any::Any + fmt::Debug + Send + Sync {
     /// The resolved query of a SQL table function, which materialized view checks and
     /// stored-body nesting limits look through; `None` when there is none to inspect.
     fn resolved_body(&self) -> Option<&crate::resolved::Scan> {
         None
     }
 
-    /// Returns `self`, so a caller can downcast to its own type.
-    fn as_any(&self) -> &dyn std::any::Any;
     /// The function's full identifier path.
     fn name_path(&self) -> &[String];
     /// The overloads a call is matched against; never empty.
@@ -336,10 +334,6 @@ impl SimpleTableValuedFunction {
 }
 
 impl TableValuedFunction for SimpleTableValuedFunction {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }

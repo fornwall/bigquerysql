@@ -213,10 +213,6 @@ impl AppendsAnOffsetColumn {
 }
 
 impl TableValuedFunction for AppendsAnOffsetColumn {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }
@@ -1344,10 +1340,6 @@ struct RefusesWithoutAReason {
 }
 
 impl TableValuedFunction for RefusesWithoutAReason {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }

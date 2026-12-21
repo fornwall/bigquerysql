@@ -167,7 +167,7 @@ impl<'a> ResolvedFunctionBody<'a> {
 /// Only the last four methods are required. Analysis checks a call to the function as
 /// BigQuery checks a call to a routine, a function created with `CREATE FUNCTION`, unless
 /// [`catalog_function_options`](Self::catalog_function_options) says otherwise.
-pub trait UserDefinedFunction: fmt::Debug + Send + Sync {
+pub trait UserDefinedFunction: std::any::Any + fmt::Debug + Send + Sync {
     /// How error messages write the function's name; `None`, the default, writes its
     /// [`name_path`](Self::name_path) joined with dots.
     fn name_in_errors(&self) -> Option<FunctionNameInErrors<'_>> {
@@ -232,8 +232,6 @@ pub trait UserDefinedFunction: fmt::Debug + Send + Sync {
         false
     }
 
-    /// Returns `self`, so a caller can downcast to its own function type.
-    fn as_any(&self) -> &dyn std::any::Any;
     /// The function's name, one element per dotted part.
     fn name_path(&self) -> &[String];
     /// Whether the function is scalar, aggregate or analytic.

@@ -482,10 +482,6 @@ impl UserDefinedFunction for SampleFunction {
         argument.name.as_deref().filter(|_| self.is_sql_function())
     }
 
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
     fn name_path(&self) -> &[String] {
         &self.name_path
     }

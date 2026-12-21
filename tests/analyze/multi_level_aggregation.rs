@@ -197,9 +197,6 @@ impl BodyFunction {
 }
 
 impl bigquerysql::catalog::UserDefinedFunction for BodyFunction {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
     fn name_path(&self) -> &[String] {
         &self.names
     }
