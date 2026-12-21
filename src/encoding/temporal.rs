@@ -7,7 +7,7 @@
 //! 12 digits, as many as their nonzero digits need.
 
 use super::civil::{civil_from_days, days_from_civil, days_in_month};
-use super::{take_char, take_digits};
+use super::take_char;
 use std::fmt::Write as _;
 
 /// The epoch day of 0001-01-01, the first `DATE`.
@@ -172,8 +172,17 @@ pub fn parse_zone_offset(text: &str) -> ZoneOffsetForm {
 
 /// Takes `min` to `max` digits, few enough for a `u32`.
 fn take_number(text: &mut &str, min: usize, max: usize) -> Option<u32> {
-    let digits = take_digits(text, max);
-    (digits.len() >= min).then(|| digits.parse().expect("a few digits fit"))
+    let (mut value, mut length) = (0, 0);
+    for byte in text.bytes().take(max) {
+        let digit = byte.wrapping_sub(b'0');
+        if digit > 9 {
+            break;
+        }
+        value = value * 10 + u32::from(digit);
+        length += 1;
+    }
+    *text = &text[length..];
+    (length >= min).then_some(value)
 }
 
 fn scan_date(text: &mut &str, max_year_digits: usize) -> Option<DateParts> {
@@ -274,9 +283,11 @@ pub(crate) fn subsecond_nanos(time: TimeParts) -> i64 {
 /// `None` when it does not parse or falls outside years 1 to 9999.
 pub fn datetime_civil_nanos(text: &str) -> Option<i128> {
     let (date, time) = parse_datetime(text)?;
-    let nanos =
-        i128::from(civil_seconds(date, time)) * 1_000_000_000 + i128::from(subsecond_nanos(time));
-    civil_nanos_epoch_day(nanos).map(|_| nanos)
+    let seconds = civil_seconds(date, time);
+    let day = seconds.div_euclid(SECONDS_PER_DAY);
+    (i64::from(MIN_EPOCH_DAY)..=i64::from(MAX_EPOCH_DAY))
+        .contains(&day)
+        .then(|| i128::from(seconds) * 1_000_000_000 + i128::from(subsecond_nanos(time)))
 }
 
 /// The epoch day a civil nanosecond count falls on; `None` outside years 1 to

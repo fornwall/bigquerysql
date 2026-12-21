@@ -70,8 +70,9 @@ impl Interval {
         let mut whole = (self.upper >> self.fraction_bits) as u32;
         let mut fraction = self.upper & (one - 1);
         let mut length = 0;
-        for power in (0..=whole.ilog10()).rev() {
-            let unit = 10_u32.pow(power);
+        let highest_power = whole.ilog10();
+        let mut unit = 10_u32.pow(highest_power);
+        for power in (0..=highest_power).rev() {
             buffer[length] = b'0' + (whole / unit) as u8;
             length += 1;
             whole %= unit;
@@ -81,6 +82,7 @@ impl Interval {
                 approach(&mut buffer[length - 1], distance, width, rest, unit);
                 return (length, power as i32);
             }
+            unit /= 10;
         }
         for fraction_digits in 1.. {
             fraction *= 10;

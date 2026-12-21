@@ -34,7 +34,18 @@ pub enum NumericFromDoubleError {
 /// big-endian two's complement 256-bit integer.
 pub const BIGNUMERIC_COEFFICIENT_BYTES: usize = 32;
 
-const TEN_POW_19: u64 = 10_u64.pow(19);
+/// The most decimal digits that always fit a `u64`.
+const CHUNK_DIGITS: usize = 19;
+const POWERS_OF_TEN: [u64; CHUNK_DIGITS + 1] = {
+    let mut powers = [1; CHUNK_DIGITS + 1];
+    let mut exponent = 1;
+    while exponent <= CHUNK_DIGITS {
+        powers[exponent] = powers[exponent - 1] * 10;
+        exponent += 1;
+    }
+    powers
+};
+const TEN_POW_19: u64 = POWERS_OF_TEN[CHUNK_DIGITS];
 const NUMERIC_MAX_COEFFICIENT: i128 = 10_i128.pow(38) - 1;
 const NUMERIC_SCALING_FACTOR: u128 = 10_u128.pow(9);
 
@@ -45,22 +56,24 @@ struct U256([u64; BIGNUMERIC_COEFFICIENT_BYTES / 8]);
 impl U256 {
     const ZERO: U256 = U256([0; 4]);
 
-    fn from_digits(digits: impl Iterator<Item = u8>) -> Option<U256> {
-        let mut value = U256::ZERO;
-        let (mut chunk, mut chunk_scale) = (0, 1);
-        for digit in digits {
-            if !digit.is_ascii_digit() {
-                return None;
+    /// Appends ASCII decimal digits; `None` for any other byte or when the result overflows.
+    fn push_digits(&mut self, digits: &[u8]) -> Option<()> {
+        for chunk in digits.chunks(CHUNK_DIGITS) {
+            let mut value = 0;
+            for byte in chunk {
+                let digit = byte.wrapping_sub(b'0');
+                if digit > 9 {
+                    return None;
+                }
+                value = value * 10 + u64::from(digit);
             }
-            if chunk_scale == TEN_POW_19 {
-                value.multiply_add(chunk_scale, chunk)?;
-                (chunk, chunk_scale) = (0, 1);
+            if *self == U256::ZERO {
+                self.0[0] = value;
+            } else {
+                self.multiply_add(POWERS_OF_TEN[chunk.len()], value)?;
             }
-            chunk = chunk * 10 + u64::from(digit - b'0');
-            chunk_scale *= 10;
         }
-        value.multiply_add(chunk_scale, chunk)?;
-        Some(value)
+        Some(())
     }
 
     fn to_i128(self, negative: bool) -> Option<i128> {
@@ -80,10 +93,10 @@ impl U256 {
     }
 
     /// `None` when the result overflows.
-    fn multiply_by_power(&mut self, base: u64, mut exponent: u64) -> Option<()> {
+    fn multiply_by_power_of_ten(&mut self, mut exponent: usize) -> Option<()> {
         while exponent > 0 && *self != U256::ZERO {
-            let step = exponent.min(u64::MAX.ilog(base).into());
-            self.multiply_add(base.pow(step as u32), 0)?;
+            let step = exponent.min(CHUNK_DIGITS);
+            self.multiply_add(POWERS_OF_TEN[step], 0)?;
             exponent -= step;
         }
         Some(())
@@ -91,14 +104,19 @@ impl U256 {
 
     /// Returns the remainder.
     fn divide(&mut self, divisor: u64) -> u64 {
-        let divisor = u128::from(divisor);
         let mut remainder = 0;
         for limb in self.0.iter_mut().rev() {
-            let dividend = (remainder << 64) | u128::from(*limb);
-            *limb = (dividend / divisor) as u64;
-            remainder = dividend % divisor;
+            // Most values leave the upper limbs empty, and a 64-bit division is much cheaper.
+            if remainder == 0 {
+                (*limb, remainder) = (*limb / divisor, *limb % divisor);
+            } else {
+                let dividend = (u128::from(remainder) << 64) | u128::from(*limb);
+                let quotient = (dividend / u128::from(divisor)) as u64;
+                remainder = limb.wrapping_sub(quotient.wrapping_mul(divisor));
+                *limb = quotient;
+            }
         }
-        remainder as u64
+        remainder
     }
 
     /// Rounds half up; `divisor` is even.
@@ -205,28 +223,40 @@ enum ExcessDigits {
 fn parse(text: &str, kind: DecimalKind, excess: ExcessDigits) -> Option<(bool, U256)> {
     let (negative, unsigned) = split_sign(trim_ascii_space(text));
     let scale = kind.scale() as i64;
-    let (digits, exponent) = match unsigned.rsplit_once(['e', 'E']) {
-        Some((digits, exponent)) => (digits, parse_exponent(exponent, scale)?),
-        None => (unsigned, scale),
+    let bytes = unsigned.as_bytes();
+    let (digits, exponent) = match bytes.iter().position(|c| matches!(c, b'e' | b'E')) {
+        Some(at) => (&bytes[..at], parse_exponent(&unsigned[at + 1..], scale)?),
+        None => (bytes, scale),
     };
-    let (int, fract) = digits.split_once('.').unwrap_or((digits, ""));
+    let (int, fract) = match digits.iter().position(|&c| c == b'.') {
+        Some(at) => (&digits[..at], &digits[at + 1..]),
+        None => (digits, &[][..]),
+    };
     if int.is_empty() && (fract.is_empty() || exponent == 0) {
         return None;
     }
     let kept = exponent.saturating_add(int.len() as i64);
-    let mut digits = int.bytes().chain(fract.bytes());
-    let mut magnitude = U256::from_digits(digits.by_ref().take(kept.max(0) as usize))?;
-    let round_up = kept >= 0 && digits.clone().next().is_some_and(|digit| digit >= b'5');
-    let is_allowed = |digit: u8| match excess {
-        ExcessDigits::MustBeZero => digit == b'0',
+    let kept_digits = kept.max(0) as usize;
+    let (int_kept, int_excess) = int.split_at(kept_digits.min(int.len()));
+    let (fract_kept, fract_excess) =
+        fract.split_at((kept_digits - int_kept.len()).min(fract.len()));
+    let mut magnitude = U256::ZERO;
+    magnitude.push_digits(int_kept)?;
+    magnitude.push_digits(fract_kept)?;
+
+    let mut excess_digits = int_excess.iter().chain(fract_excess);
+    let round_up = kept >= 0 && excess_digits.clone().next().is_some_and(|c| *c >= b'5');
+    let is_allowed = |digit: &u8| match excess {
+        ExcessDigits::MustBeZero => *digit == b'0',
         ExcessDigits::Round => digit.is_ascii_digit(),
     };
-    if !digits.all(is_allowed) {
+    if !excess_digits.all(is_allowed) {
         return None;
     }
-    magnitude.multiply_add(1, round_up.into())?;
-    let missing = kept.saturating_sub((int.len() + fract.len()) as i64);
-    magnitude.multiply_by_power(10, missing.max(0) as u64)?;
+    if round_up {
+        magnitude.multiply_add(1, 1)?;
+    }
+    magnitude.multiply_by_power_of_ten(kept_digits.saturating_sub(int.len() + fract.len()))?;
     kind.in_range(negative, magnitude)
 }
 
@@ -247,33 +277,37 @@ fn parse_exponent(text: &str, scale: i64) -> Option<i64> {
 
 /// Reads an optional `-`, digits, and up to the type's scale of digits after an optional `.`.
 fn parse_plain(text: &str, kind: DecimalKind) -> Option<(bool, U256)> {
-    let is_plain = |c| matches!(c, b'0'..=b'9' | b'-' | b'.');
-    let fraction = text.split_once('.').map_or("", |(_, fraction)| fraction);
-    if fraction.len() > kind.scale() || !text.bytes().all(is_plain) {
+    let bytes = text.as_bytes();
+    let point = bytes.iter().position(|&c| c == b'.');
+    let fraction_digits = point.map_or(0, |at| bytes.len() - at - 1);
+    let is_plain = |c: &u8| matches!(c, b'0'..=b'9' | b'-' | b'.');
+    if fraction_digits > kind.scale() || !bytes.iter().all(is_plain) {
         return None;
     }
     parse(text, kind, ExcessDigits::MustBeZero)
 }
 
-fn parse_double(value: f64, kind: DecimalKind) -> Option<(bool, U256)> {
-    if !value.is_finite() {
-        return None;
-    }
+/// The magnitude of the finite `value`'s `BIGNUMERIC` coefficient.
+fn bignumeric_magnitude(value: f64) -> Option<U256> {
     let (mantissa, exponent) = decompose(value);
     let mut magnitude = U256([mantissa, 0, 0, 0]);
-    magnitude.multiply_by_power(10, kind.scale() as u64)?;
+    magnitude.multiply_by_power_of_ten(DecimalKind::BigNumeric.scale())?;
+    let mut shift = exponent.unsigned_abs();
     if exponent >= 0 {
-        magnitude.multiply_by_power(2, exponent as u64)?;
+        while shift > 0 && magnitude != U256::ZERO {
+            let step = shift.min(63);
+            magnitude.multiply_add(1 << step, 0)?;
+            shift -= step;
+        }
     } else {
-        let mut truncated = -1 - exponent;
-        while truncated > 0 {
-            let step = truncated.min(63);
+        while shift > 1 && magnitude != U256::ZERO {
+            let step = (shift - 1).min(63);
             magnitude.divide(1 << step);
-            truncated -= step;
+            shift -= step;
         }
         magnitude.divide_rounding(2);
     }
-    kind.in_range(value.is_sign_negative(), magnitude)
+    Some(magnitude)
 }
 
 /// The text of `CAST(value AS NUMERIC)` or `CAST(value AS BIGNUMERIC)`:
@@ -281,8 +315,17 @@ fn parse_double(value: f64, kind: DecimalKind) -> Option<(bool, U256)> {
 ///
 /// `None` means `value` is NaN, infinite or out of range.
 pub fn from_double(value: f64, kind: DecimalKind) -> Option<String> {
-    let (negative, magnitude) = parse_double(value, kind)?;
-    Some(render(negative, magnitude, kind))
+    match kind {
+        DecimalKind::Numeric => numeric_coefficient_from_double(value)
+            .ok()
+            .map(numeric_coefficient_to_string),
+        DecimalKind::BigNumeric if value.is_finite() => {
+            let magnitude = bignumeric_magnitude(value)?;
+            let (negative, magnitude) = kind.in_range(value.is_sign_negative(), magnitude)?;
+            Some(render(negative, magnitude, kind))
+        }
+        DecimalKind::BigNumeric => None,
+    }
 }
 
 /// The packed coefficient of a `BIGNUMERIC` decimal string: an optional `-`,
@@ -372,22 +415,38 @@ pub fn numeric_coefficient_from_double(value: f64) -> Result<i128, NumericFromDo
     if !value.is_finite() {
         return Err(NumericFromDoubleError::NonFinite);
     }
-    parse_double(value, DecimalKind::Numeric)
-        .and_then(|(negative, magnitude)| numeric_coefficient(negative, magnitude))
-        .ok_or(NumericFromDoubleError::OutOfRange)
+    let (mantissa, exponent) = decompose(value);
+    let scaled = u128::from(mantissa) * NUMERIC_SCALING_FACTOR;
+    // `scaled` is below 2^83, so neither the shift nor the rounding overflows.
+    let magnitude = match exponent {
+        0..=44 => scaled << exponent,
+        45.. => u128::MAX,
+        -127..0 => (scaled + (1 << (-exponent - 1))) >> -exponent,
+        _ => 0,
+    };
+    if magnitude > NUMERIC_MAX_COEFFICIENT as u128 {
+        return Err(NumericFromDoubleError::OutOfRange);
+    }
+    let coefficient = magnitude as i128;
+    Ok(if value < 0.0 {
+        -coefficient
+    } else {
+        coefficient
+    })
 }
 
 /// The `FLOAT64` nearest to a `NUMERIC` coefficient's value.
 pub fn numeric_coefficient_to_double(coefficient: i128) -> f64 {
-    if coefficient == 0 {
-        return 0.0;
-    }
     let magnitude = coefficient.unsigned_abs();
+    if magnitude <= 1 << f64::MANTISSA_DIGITS {
+        // Both operands are exact, so the division rounds once.
+        return coefficient as i64 as f64 / NUMERIC_SCALING_FACTOR as f64;
+    }
     let shift = magnitude.leading_zeros();
     let shifted = magnitude << shift;
     // The quotient has more bits than a double, so its lowest bit only decides ties.
-    let inexact = !shifted.is_multiple_of(NUMERIC_SCALING_FACTOR);
-    let quotient = (shifted / NUMERIC_SCALING_FACTOR) | u128::from(inexact);
+    let quotient = shifted / NUMERIC_SCALING_FACTOR;
+    let quotient = quotient | u128::from(quotient * NUMERIC_SCALING_FACTOR != shifted);
     let result = quotient as f64 / (1_u128 << shift) as f64;
     if coefficient < 0 { -result } else { result }
 }
@@ -426,25 +485,30 @@ pub fn increment_digits(digits: &mut Vec<u8>) {
 }
 
 fn render(negative: bool, mut magnitude: U256, kind: DecimalKind) -> String {
-    let mut buffer = [b'0'; 5 * 19];
+    let mut buffer = [b'0'; 5 * CHUNK_DIGITS];
     let mut start = buffer.len();
+    let mut chunk_end = buffer.len();
     while magnitude != U256::ZERO {
         let mut chunk = magnitude.divide(TEN_POW_19);
-        for digit in buffer[start - 19..start].iter_mut().rev() {
-            *digit += (chunk % 10) as u8;
+        start = chunk_end;
+        while chunk > 0 {
+            start -= 1;
+            buffer[start] = b'0' + (chunk % 10) as u8;
             chunk /= 10;
         }
-        start -= 19;
+        chunk_end -= CHUNK_DIGITS;
     }
-    let digits = std::str::from_utf8(&buffer).expect("digits are ASCII");
-    let (int, fract) = digits.split_at(digits.len() - kind.scale());
-    let int = int[start.min(int.len() - 1)..].trim_start_matches('0');
-    let fract = fract.trim_end_matches('0');
-    let mut out = String::with_capacity(int.len() + fract.len() + 3);
-    if negative && start < digits.len() {
+    let point = buffer.len() - kind.scale();
+    let int_start = start.min(point - 1);
+    let last = buffer[point..].iter().rposition(|&digit| digit != b'0');
+    let end = last.map_or(point, |last| point + last + 1);
+    let digits = std::str::from_utf8(&buffer[int_start..end]).expect("digits are ASCII");
+    let (int, fract) = digits.split_at(point - int_start);
+    let mut out = String::with_capacity(digits.len() + 2);
+    if negative && start < buffer.len() {
         out.push('-');
     }
-    out.push_str(if int.is_empty() { "0" } else { int });
+    out.push_str(int);
     if !fract.is_empty() {
         out.push('.');
         out.push_str(fract);

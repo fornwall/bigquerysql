@@ -133,15 +133,16 @@ pub fn parse(s: &str) -> Option<f64> {
         text.strip_suffix(')')
             .is_some_and(|text| text.bytes().all(|c| c == b'_' || c.is_ascii_alphanumeric()))
     };
-    let magnitude = if let Some(digits) = strip_hex_prefix(unsigned) {
+    let magnitude = if let Ok(decimal) = unsigned.parse() {
+        decimal
+    } else if let Some(digits) = strip_hex_prefix(unsigned) {
         parse_hexadecimal(digits)?
     } else {
-        match unsigned.split_once('(') {
-            Some((nan, payload)) if nan.eq_ignore_ascii_case("nan") && is_nan_payload(payload) => {
-                f64::NAN
-            }
-            _ => unsigned.parse().ok()?,
+        let (nan, payload) = unsigned.split_once('(')?;
+        if !nan.eq_ignore_ascii_case("nan") || !is_nan_payload(payload) {
+            return None;
         }
+        f64::NAN
     };
     Some(if negative { -magnitude } else { magnitude })
 }
