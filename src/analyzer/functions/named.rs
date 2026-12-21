@@ -66,7 +66,6 @@ fn binding_signatures(builtin: BuiltinFunction) -> impl Iterator<Item = &'static
     builtin
         .signatures()
         .iter()
-        .filter(|signature| !signature.disabled())
         .chain(builtin.report_signatures())
 }
 

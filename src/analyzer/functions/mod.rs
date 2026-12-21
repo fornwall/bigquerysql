@@ -476,7 +476,7 @@ pub(crate) fn matches_fixed_signature(
         let slot::SlotKind::Concrete(return_type) = signature.ret.kind() else {
             return None;
         };
-        let mut matches = result.equals(&return_type) && args.len() == signature.params.len();
+        let mut matches = result.equals(return_type) && args.len() == signature.params.len();
         for (index, param) in signature.params.iter().enumerate() {
             if param.cardinality != crate::function::ArgumentCardinality::Required
                 || param.argument_name().is_some()
@@ -486,7 +486,7 @@ pub(crate) fn matches_fixed_signature(
             let slot::SlotKind::Concrete(ty) = param.slot.kind() else {
                 return None;
             };
-            matches &= args.get(index).is_some_and(|arg| arg.ty().equals(&ty));
+            matches &= args.get(index).is_some_and(|arg| arg.ty().equals(ty));
         }
         matched |= matches;
     }

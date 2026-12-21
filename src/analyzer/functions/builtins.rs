@@ -181,18 +181,11 @@ const AI_GENERATE_SCALAR: &[Signature] = &[sig!([
     constrained(named_opt!(String, "endpoint"), &MUST_BE_LITERAL_OR_PARAMETER),
     constrained(named_opt!(Json, "model_params"), &MUST_BE_LITERAL_OR_PARAMETER),
     constrained(named_opt!(String, "request_type"), &MUST_BE_LITERAL_OR_PARAMETER),
-] -> ProductResult)];
+] -> ComputedResult)];
 
 const DOUBLE_TO_DOUBLE: &[Signature] = &[sig!([req!(Float64)] -> Float64)];
 
 const DECIMAL_UNARY: &[Signature] = &[
-    sig!([req!(Float64)] -> Float64),
-    sig!([req!(Numeric)] -> Numeric, Numeric),
-    sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
-];
-
-const CEIL_FLOOR: &[Signature] = &[
-    sig!([req!(Float32)] -> Float32),
     sig!([req!(Float64)] -> Float64),
     sig!([req!(Numeric)] -> Numeric, Numeric),
     sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -217,7 +210,6 @@ const DIGEST: &[Signature] = &[sig!([req!(Bytes)] -> Bytes), sig!([req!(String)]
 
 const DIV_MOD: &[Signature] = &[
     sig!([req!(Int64), req!(Int64)] -> Int64),
-    sig!([req!(Uint64), req!(Uint64)] -> Uint64),
     sig!([req!(Numeric), req!(Numeric)] -> Numeric, Numeric),
     sig!([req!(BigNumeric), req!(BigNumeric)] -> BigNumeric, BigNumeric),
 ];
@@ -276,33 +268,16 @@ const DIFFERENTIAL_PRIVACY_REPORT_FORMAT: Param = Param {
     ..named_opt!(String, "report_format")
 };
 
-const BITWISE_AGGREGATE: &[Signature] = &[
-    sig!([req!(Int32)] -> Int32),
-    sig!([req!(Int64)] -> Int64),
-    sig!([req!(Uint32)] -> Uint32),
-    sig!([req!(Uint64)] -> Uint64),
-];
+const BITWISE_AGGREGATE: &[Signature] = &[sig!([req!(Int64)] -> Int64)];
 
 const BITWISE_BINARY: &[Signature] = &[
-    sig!([req!(Int32), req!(Int32)] -> Int32),
     sig!([req!(Int64), req!(Int64)] -> Int64),
-    sig!([req!(Uint32), req!(Uint32)] -> Uint32),
-    sig!([req!(Uint64), req!(Uint64)] -> Uint64),
     sig!([req!(Bytes), req!(Bytes)] -> Bytes),
 ];
 
 const BITWISE_SHIFT: &[Signature] = &[
-    sig!([req!(Int32), req!(Int64)] -> Int32),
     sig!([req!(Int64), req!(Int64)] -> Int64),
-    sig!([req!(Uint32), req!(Int64)] -> Uint32),
-    sig!([req!(Uint64), req!(Int64)] -> Uint64),
     sig!([req!(Bytes), req!(Int64)] -> Bytes),
-];
-
-const EQUALITY: &[Signature] = &[
-    sig!([req!(Any1), req!(Any1)] -> Bool),
-    sig!([req!(Int64), req!(Uint64)] -> Bool),
-    sig!([req!(Uint64), req!(Int64)] -> Bool),
 ];
 
 const COMPARISON: &[Signature] = &[sig!([req!(Any1), req!(Any1)] -> Bool)];
@@ -433,7 +408,6 @@ const TEXT_TRIPLE_TO_SAME_TYPE: &[Signature] = &[
 
 const ARITHMETIC_BINARY: &[Signature] = &[
     sig!([req!(Int64), req!(Int64)] -> Int64),
-    sig!([req!(Uint64), req!(Uint64)] -> Uint64),
     sig!([req!(Float64), req!(Float64)] -> Float64, FloatingPoint),
     sig!([req!(Numeric), req!(Numeric)] -> Numeric, Numeric),
     sig!([req!(BigNumeric), req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -514,7 +488,7 @@ const ML_ARRAY_ENCODER: &[Signature] = &[sig!([
 ] -> MlSparse)];
 
 const ML_STRUCT_EXPANSION: &[Signature] =
-    &[sig!([req!(StructAny), constrained(opt!(Int64), &ML_EXPANSION_DEGREE)] -> ProductResult)];
+    &[sig!([req!(StructAny), constrained(opt!(Int64), &ML_EXPANSION_DEGREE)] -> ComputedResult)];
 
 const fn extract_sql(explicit: Option<&'static str>) -> Sql {
     Sql {
@@ -911,11 +885,7 @@ builtin_functions! {
         constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
-            sig!([req!(Int32)] -> Int32),
             sig!([req!(Int64)] -> Int64),
-            sig!([req!(Uint32)] -> Uint32),
-            sig!([req!(Uint64)] -> Uint64),
-            sig!([req!(Float32)] -> Float32),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric),
@@ -981,8 +951,6 @@ builtin_functions! {
         collation: Rejects,
         signatures: &[
             sig!([constrained(req!(Any1), &SUPPORTS_GROUPING), req!(Int64),
-                  constrained(req!(Int64), &NOT_AGGREGATE_POSITIVE)] -> TopSumStruct),
-            sig!([constrained(req!(Any1), &SUPPORTS_GROUPING), req!(Uint64),
                   constrained(req!(Int64), &NOT_AGGREGATE_POSITIVE)] -> TopSumStruct),
             sig!([constrained(req!(Any1), &SUPPORTS_GROUPING), req!(Float64),
                   constrained(req!(Int64), &NOT_AGGREGATE_POSITIVE)] -> TopSumStruct),
@@ -1136,7 +1104,6 @@ builtin_functions! {
         window: AGGREGATE_WINDOW,
         signatures: &[
             sig!([req!(Int64)] -> Float64),
-            sig!([req!(Uint64)] -> Float64),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -1160,9 +1127,7 @@ builtin_functions! {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
-            sig!([req!(Int32)] -> Int64),
             sig!([req!(Int64)] -> Int64),
-            sig!([req!(Uint64)] -> Int64),
             sig!([req!(Bytes)] -> Int64),
         ],
     },
@@ -1190,7 +1155,7 @@ builtin_functions! {
         signatures: TEXT_TO_INT64,
     },
     Cbrt => "cbrt" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
-    Ceil => "ceil" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, aliases: &["ceiling"], signatures: CEIL_FLOOR, },
+    Ceil => "ceil" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, aliases: &["ceiling"], signatures: DECIMAL_UNARY, },
     CharLength => "char_length" = Scalar {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
@@ -1579,7 +1544,7 @@ builtin_functions! {
             ] -> Float64),
         ],
     },
-    Floor => "floor" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: CEIL_FLOOR, },
+    Floor => "floor" = Scalar { constant_expression: Evaluated, safe: Allowed, script_evaluation: Fold, signatures: DECIMAL_UNARY, },
     Format => "format" = Scalar {
         constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
@@ -1649,7 +1614,6 @@ builtin_functions! {
         safe: Rejected, script_evaluation: Deferred,
         signatures: &[
             sig!([req!(Int64), req!(Int64), opt!(Int64)] -> ArrayInt64),
-            sig!([req!(Uint64), req!(Uint64), opt!(Uint64)] -> ArrayUint64),
             sig!([req!(Numeric), req!(Numeric), opt!(Numeric)] -> ArrayNumeric, Numeric),
             sig!([req!(BigNumeric), req!(BigNumeric), opt!(BigNumeric)] -> ArrayBigNumeric, BigNumeric),
             sig!([req!(Float64), req!(Float64), opt!(Float64)] -> ArrayFloat64),
@@ -1713,7 +1677,6 @@ builtin_functions! {
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Float64), req!(Float64)] -> Float64),
-            sig!([req!(Float32), req!(Float32)] -> Float32),
         ],
     },
     If => "if" = Scalar {
@@ -2369,11 +2332,9 @@ builtin_functions! {
         constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
-            sig!([req!(Float32)] -> Float32),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
-            sig!([req!(Float32), req!(Int64)] -> Float32),
             sig!([req!(Float64), req!(Int64)] -> Float64),
             sig!([req!(Numeric), req!(Int64)] -> Numeric, Numeric),
             sig!([req!(BigNumeric), req!(Int64)] -> BigNumeric, BigNumeric),
@@ -2428,9 +2389,7 @@ builtin_functions! {
         safe: Rejected, script_evaluation: Fold,
         coercible: false,
         signatures: &[
-            sig!([req!(Int32)] -> Int32),
             sig!([req!(Int64)] -> Int64),
-            sig!([req!(Float32)] -> Float32),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -2441,7 +2400,6 @@ builtin_functions! {
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
             sig!([req!(Int64), req!(Int64)] -> Int64),
-            sig!([req!(Uint64), req!(Uint64)] -> Int64),
             sig!([req!(Numeric), req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric), req!(BigNumeric)] -> BigNumeric, BigNumeric),
             sig!([req!(Float64), req!(Float64)] -> Float64, FloatingPoint),
@@ -2470,11 +2428,7 @@ builtin_functions! {
         constant_expression: Evaluated,
         safe: Rejected, script_evaluation: Fold,
         signatures: &[
-            sig!([req!(Int32)] -> Int32),
             sig!([req!(Int64)] -> Int64),
-            sig!([req!(Uint32)] -> Uint32),
-            sig!([req!(Uint64)] -> Uint64),
-            sig!([req!(Float32)] -> Float32),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -2985,7 +2939,6 @@ builtin_functions! {
         window: AGGREGATE_WINDOW,
         signatures: &[
             sig!([req!(Int64)] -> Int64),
-            sig!([req!(Uint64)] -> Uint64),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -3190,11 +3143,9 @@ builtin_functions! {
         constant_expression: Evaluated,
         safe: Allowed, script_evaluation: Fold,
         signatures: &[
-            sig!([req!(Float32)] -> Float32),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),
-            sig!([req!(Float32), req!(Int64)] -> Float32),
             sig!([req!(Float64), req!(Int64)] -> Float64),
             sig!([req!(Numeric), req!(Int64)] -> Numeric, Numeric),
             sig!([req!(BigNumeric), req!(Int64)] -> BigNumeric, BigNumeric),
@@ -3307,7 +3258,7 @@ builtin_functions! {
                 constrained(named_opt!(String, "connection_id"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "endpoint"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(Float64, "max_error_ratio"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
             sig!([
                 req!(Any1),
                 req!(Any2),
@@ -3315,7 +3266,7 @@ builtin_functions! {
                 constrained(named_opt!(String, "endpoint"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(Float64, "max_error_ratio"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "output_schema"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiClassify => "ai.classify" = Scalar {
@@ -3333,7 +3284,7 @@ builtin_functions! {
                 named_opt!(ArrayAny3, "examples"),
                 constrained(named_opt!(Float64, "max_error_ratio"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "optimization_mode"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
             sig!([
                 Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(Any1, "input") },
                 Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(Any2, "categories") },
@@ -3345,7 +3296,7 @@ builtin_functions! {
                 named_opt!(ArrayAny3, "examples"),
                 constrained(named_opt!(Float64, "max_error_ratio"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "optimization_mode"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiCountTokens => "ai.count_tokens" = Scalar {
@@ -3358,7 +3309,7 @@ builtin_functions! {
                 named_opt!(String, "endpoint"),
                 named_opt!(String, "title"),
                 named_opt!(String, "model"),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiEmbed => "ai.embed" = Scalar {
@@ -3373,18 +3324,18 @@ builtin_functions! {
                 constrained(named_opt!(String, "task_type"), &MUST_BE_LITERAL_OR_PARAMETER),
                 named_opt!(String, "title"),
                 constrained(named_opt!(Json, "model_params"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
             sig!([
                 Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(Any1, "content") },
                 constrained(named_opt!(String, "connection_id"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "endpoint"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(Json, "model_params"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
             sig!([
                 Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(String, "content") },
                 Param { cardinality: ArgumentCardinality::Required, ..named_opt!(String, "model") },
                 constrained(named_opt!(String, "task_type"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiGenerate => "ai.generate" = Scalar {
@@ -3399,7 +3350,7 @@ builtin_functions! {
                 constrained(named_opt!(Json, "model_params"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "output_schema"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "request_type"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiGenerateBool => "ai.generate_bool" = Scalar {
@@ -3434,7 +3385,7 @@ builtin_functions! {
                 named_opt!(ArrayAny3, "examples"),
                 constrained(named_opt!(Float64, "max_error_ratio"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "optimization_mode"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiScore => "ai.score" = Scalar {
@@ -3448,7 +3399,7 @@ builtin_functions! {
                 constrained(named_opt!(String, "endpoint"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(Json, "model_params"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(Float64, "max_error_ratio"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiSimilarity => "ai.similarity" = Scalar {
@@ -3462,12 +3413,12 @@ builtin_functions! {
                 constrained(named_opt!(String, "connection_id"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(String, "endpoint"), &MUST_BE_LITERAL_OR_PARAMETER),
                 constrained(named_opt!(Json, "model_params"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> ProductResult),
+            ] -> ComputedResult),
             sig!([
                 Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(String, "content1") },
                 Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(String, "content2") },
                 Param { cardinality: ArgumentCardinality::Required, ..named_opt!(String, "model") },
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     AiTranslate => "ai.translate" = Scalar {
@@ -3482,7 +3433,7 @@ builtin_functions! {
                 constrained(named_opt!(String, "model"), &ANALYSIS_TIME_CONSTANT),
                 constrained(named_opt!(Bool, "return_details"), &ANALYSIS_TIME_CONSTANT),
                 constrained(named_opt!(Json, "options"), &ANALYSIS_TIME_CONSTANT),
-            ] -> ProductResult),
+            ] -> ComputedResult),
         ],
     },
     HllCountExtract => "hll_count.extract" = Scalar {
@@ -3497,7 +3448,6 @@ builtin_functions! {
         collation: Operates,
         signatures: &[
             sig!([req!(Int64), constrained(opt!(Int64), &HLL_PRECISION)] -> Bytes),
-            sig!([req!(Uint64), constrained(opt!(Int64), &HLL_PRECISION)] -> Bytes),
             sig!([req!(Numeric), constrained(opt!(Int64), &HLL_PRECISION)] -> Bytes, Numeric),
             sig!([req!(BigNumeric), constrained(opt!(Int64), &HLL_PRECISION)] -> Bytes, BigNumeric),
             sig!([req!(String), constrained(opt!(Int64), &HLL_PRECISION)] -> Bytes),
@@ -3778,7 +3728,7 @@ builtin_functions! {
         safe: Rejected, script_evaluation: Deferred,
         sql: Sql { name: Some("BIGQUERYGOOGLESQL:ML.NORMALIZER"), ..CALL },
         signatures: &[
-            sig!([req!(ArrayAny1), constrained(opt!(Float64), &NON_NULL_NON_AGGREGATE)] -> ProductResult),
+            sig!([req!(ArrayAny1), constrained(opt!(Float64), &NON_NULL_NON_AGGREGATE)] -> ComputedResult),
         ],
     },
     MlOneHotEncoder => "ml.one_hot_encoder" = AnalyticOnly {
@@ -3959,7 +3909,6 @@ builtin_functions! {
         sql: Sql { name: Some("+"), operator: true, render: Render::Infix, ..CALL },
         signatures: &[
             sig!([req!(Int64), req!(Int64)] -> Int64),
-            sig!([req!(Uint64), req!(Uint64)] -> Uint64),
             sig!([req!(Float64), req!(Float64)] -> Float64, FloatingPoint),
             sig!([req!(Numeric), req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric), req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -4019,10 +3968,7 @@ builtin_functions! {
         safe: Unreachable, script_evaluation: Fold,
         sql: Sql { name: Some("~"), operator: true, render: Render::PreUnary("~"), ..CALL },
         signatures: &[
-            sig!([req!(Int32)] -> Int32),
             sig!([req!(Int64)] -> Int64),
-            sig!([req!(Uint32)] -> Uint32),
-            sig!([req!(Uint64)] -> Uint64),
             sig!([req!(Bytes)] -> Bytes),
         ],
     },
@@ -4212,10 +4158,6 @@ builtin_functions! {
                 constrained(named_opt!(StructInt64Pair, "contribution_bounds_per_group"), &MUST_BE_LITERAL_OR_PARAMETER),
             ] -> Int64),
             sig!([
-                req!(Uint64),
-                constrained(named_opt!(StructUint64Pair, "contribution_bounds_per_group"), &MUST_BE_LITERAL_OR_PARAMETER),
-            ] -> Uint64),
-            sig!([
                 req!(Float64),
                 constrained(named_opt!(StructFloat64Pair, "contribution_bounds_per_group"), &MUST_BE_LITERAL_OR_PARAMETER),
             ] -> Float64),
@@ -4256,7 +4198,7 @@ builtin_functions! {
         sql: Sql { name: Some("="), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Equality("Equality"),
         collation: Operates,
-        signatures: EQUALITY,
+        signatures: COMPARISON,
     },
     InternalExtract => "$extract" = Operator {
         constant_expression: Evaluated,
@@ -4435,7 +4377,6 @@ builtin_functions! {
         sql: Sql { name: Some("*"), operator: true, render: Render::Infix, ..CALL },
         signatures: &[
             sig!([req!(Int64), req!(Int64)] -> Int64),
-            sig!([req!(Uint64), req!(Uint64)] -> Uint64),
             sig!([req!(Float64), req!(Float64)] -> Float64, FloatingPoint),
             sig!([req!(Numeric), req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric), req!(BigNumeric)] -> BigNumeric, BigNumeric),
@@ -4455,7 +4396,7 @@ builtin_functions! {
         sql: Sql { name: Some("!="), operator: true, render: Render::Infix, no_match: NoMatch::Inline, hide_signatures: false },
         post: ArgumentCheck::Equality("Inequality"),
         collation: Operates,
-        signatures: EQUALITY,
+        signatures: COMPARISON,
     },
     InternalNotLikeAll => "$not_like_all" = Operator {
         constant_expression: StatementOrClause,
@@ -4522,7 +4463,6 @@ builtin_functions! {
         sql: Sql { name: Some("-"), operator: true, render: Render::Infix, ..CALL },
         signatures: &[
             sig!([req!(Int64), req!(Int64)] -> Int64),
-            sig!([req!(Uint64), req!(Uint64)] -> Int64),
             sig!([req!(Numeric), req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric), req!(BigNumeric)] -> BigNumeric, BigNumeric),
             sig!([req!(Float64), req!(Float64)] -> Float64, FloatingPoint),
@@ -4543,9 +4483,7 @@ builtin_functions! {
         sql: Sql { name: Some("-"), operator: true, render: Render::PreUnary("-"), ..CALL },
         coercible: false,
         signatures: &[
-            sig!([req!(Int32)] -> Int32),
             sig!([req!(Int64)] -> Int64),
-            sig!([req!(Float32)] -> Float32),
             sig!([req!(Float64)] -> Float64),
             sig!([req!(Numeric)] -> Numeric, Numeric),
             sig!([req!(BigNumeric)] -> BigNumeric, BigNumeric),

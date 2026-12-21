@@ -13,7 +13,6 @@ use crate::types::{StructField, Type};
 
 use super::constraint::remove_wrapping_casts;
 use super::matcher::input_argument_type;
-use super::slot::SlotKind;
 
 fn invalid(span: Span, message: impl Into<String>) -> Error {
     Error::invalid_clause_argument(Some(span), message)
@@ -38,13 +37,6 @@ fn integer(expr: &r::Expr) -> Option<i64> {
         Some(r::Value::Int64(value)) => Some(*value),
         _ => None,
     }
-}
-
-fn concrete(slot: A) -> Type {
-    let SlotKind::Concrete(ty) = slot.kind() else {
-        unreachable!("BigQuery result uses a concrete registered type")
-    };
-    ty
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,16 +78,13 @@ pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
             let [signature] = builtin.signatures() else {
                 unreachable!("each ML encoder registers one signature");
             };
-            let SlotKind::Concrete(input) = signature.params[0].slot.kind() else {
-                unreachable!("each ML encoder declares a concrete input type");
-            };
-            Some(input)
+            Some(signature.params[0].slot.concrete())
         }
         _ => None,
     };
     if let Some(expected) = expected_input {
         let written = input_argument_type(&args[0]);
-        if written != expected {
+        if written != *expected {
             return Err(invalid(
                 span,
                 format!(
@@ -530,9 +519,9 @@ pub(super) fn result(
                 )
             })?;
             return Ok(match kind {
-                VectorKind::Dense => concrete(A::ArrayFloat64),
-                VectorKind::Int64 => concrete(A::MlSparse),
-                VectorKind::String => concrete(A::ArrayIndexValue),
+                VectorKind::Dense => A::ArrayFloat64.concrete().clone(),
+                VectorKind::Int64 => A::MlSparse.concrete().clone(),
+                VectorKind::String => A::ArrayIndexValue.concrete().clone(),
             });
         }
         _ => {}
@@ -681,9 +670,9 @@ pub(super) fn result(
             Type::String
         }
         B::AiGenerate => match named("output_schema") {
-            None => concrete(A::AiGenerateString),
+            None => A::AiGenerateString.concrete().clone(),
             Some(expr) if matches!(literal(expr), Some(r::Value::Null)) => {
-                concrete(A::AiGenerateString)
+                A::AiGenerateString.concrete().clone()
             }
             Some(expr) => Type::Struct(
                 output_schema(
@@ -697,13 +686,13 @@ pub(super) fn result(
                 .into(),
             ),
         },
-        B::AiGenerateBool => concrete(A::AiGenerateBool),
-        B::AiGenerateDouble => concrete(A::AiGenerateFloat64),
-        B::AiGenerateInt => concrete(A::AiGenerateInt64),
+        B::AiGenerateBool => A::AiGenerateBool.concrete().clone(),
+        B::AiGenerateDouble => A::AiGenerateFloat64.concrete().clone(),
+        B::AiGenerateInt => A::AiGenerateInt64.concrete().clone(),
         B::AiIf => Type::Bool,
         B::AiScore | B::AiSimilarity => Type::Float64,
-        B::AiCountTokens => concrete(A::AiTokenCount),
-        B::AiEmbed => concrete(A::AiEmbedding),
+        B::AiCountTokens => A::AiTokenCount.concrete().clone(),
+        B::AiEmbed => A::AiEmbedding.concrete().clone(),
         B::AiClassify => match named("output_mode") {
             None => Type::String,
             Some(expr) if matches!(literal(expr), Some(r::Value::Null)) => {
@@ -714,7 +703,7 @@ pub(super) fn result(
             }
             Some(expr) => match string(expr) {
                 Some("single") => Type::String,
-                Some("multi") => concrete(A::ArrayString),
+                Some("multi") => A::ArrayString.concrete().clone(),
                 _ => {
                     return Err(invalid(
                         span,
@@ -724,7 +713,7 @@ pub(super) fn result(
             },
         },
         B::AiTranslate => match named("return_details").and_then(literal) {
-            Some(r::Value::Bool(true)) => concrete(A::AiTranslateDetails),
+            Some(r::Value::Bool(true)) => A::AiTranslateDetails.concrete().clone(),
             None if named("return_details").is_some() => {
                 return Err(Error::unsupported(
                     "AI.TRANSLATE return_details value unavailable during analysis",

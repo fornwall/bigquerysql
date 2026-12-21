@@ -15,7 +15,7 @@ use super::message::{Member, argument_user_facing_name, member_type_set};
 use super::signature::{
     Arity, CallInput, ExpandedSlots, Explain, Param, Signature, concat_coerces_from,
 };
-use super::slot::{Lambda, SlotKind, Templated, array_int64};
+use super::slot::{BuiltinArgumentType, SlotKind, Templated};
 use crate::function::BuiltinFunction;
 
 const NULL_LITERAL_COERCION_COST: u32 = 1;
@@ -39,7 +39,7 @@ enum ArgMismatch {
     ExpectedRange { found: Type },
     ExpectedStruct { found: Type },
     ExpectedGraph { expected: String, found: String },
-    ExpectedLambda { lambda: Lambda, found: String },
+    ExpectedLambda { lambda: &'static str, found: String },
 }
 
 impl ArgMismatch {
@@ -62,7 +62,7 @@ impl ArgMismatch {
                 format!("expected range type but found {}", short(found))
             }
             ArgMismatch::ExpectedLambda { lambda, found } => {
-                format!("expected {}, found {found}", lambda.user_facing_name())
+                format!("expected {lambda}, found {found}")
             }
         };
         super::named::at_argument(
@@ -110,11 +110,15 @@ struct Candidate {
     cost: MatchCost,
 }
 
+fn array_int64() -> &'static Type {
+    BuiltinArgumentType::ArrayInt64.concrete()
+}
+
 pub(super) fn input_argument_type(arg: &r::Expr) -> Type {
     if is_untyped_argument(arg) {
         Type::Int64
     } else if is_untyped_empty_array(arg) {
-        array_int64()
+        array_int64().clone()
     } else {
         arg.ty().clone()
     }
@@ -184,8 +188,8 @@ fn best_signature(
     }))
 }
 
-/// Matches `args` against one signature; the error is why it does not match, empty for a
-/// disabled signature or when not explaining.
+/// Matches `args` against one signature; the error is why it does not match, empty when not
+/// explaining.
 fn try_signature(
     b: BuiltinFunction,
     signature: &'static Signature,
@@ -193,9 +197,6 @@ fn try_signature(
     explain: Explain,
     input: CallInput<'_>,
 ) -> Result<std::result::Result<(ExpandedSlots, Candidate), String>> {
-    if signature.disabled() {
-        return Ok(Err(String::new()));
-    }
     if let Some(absent) = input
         .named()
         .and_then(|named| named.absent_from(signature.params))
@@ -247,7 +248,7 @@ fn match_one(
             })));
         }
         let param = match slot.slot.kind() {
-            SlotKind::TopStruct(_) | SlotKind::ProductResult | SlotKind::GraphResult => {
+            SlotKind::TopStruct(_) | SlotKind::ComputedResult | SlotKind::GraphResult => {
                 unreachable!("a computed result type is never a parameter")
             }
             SlotKind::Arbitrary => continue,
@@ -411,7 +412,7 @@ fn match_one(
             SlotKind::Concrete(param) => param,
         };
         if is_untyped_argument(arg) {
-            if param != Type::Int64 {
+            if *param != Type::Int64 {
                 cost.charge(true, NULL_LITERAL_COERCION_COST);
             }
             continue;
@@ -424,31 +425,30 @@ fn match_one(
         }
         let actual = arg.ty();
         let coercible = b.arguments_are_coercible();
-        if actual.equals(&param)
+        if actual.equals(param)
             || (matches!((actual, &param), (Type::Struct(_), Type::Struct(_)))
-                && (actual.equivalent(&param)
-                    || (coercible && implicitly_coerces_to(arg, &param)?)))
+                && (actual.equivalent(param) || (coercible && implicitly_coerces_to(arg, param)?)))
             || (matches!((actual, &param), (Type::Array(_), Type::Array(_)))
-                && array_coerces_implicitly(actual, &param))
+                && array_coerces_implicitly(actual, param))
         {
             continue;
         }
-        if !coercible || !coerces_implicitly(actual, &param) {
-            if coercible && coerces_by_value(Operand::of(arg), &param) {
-                cost.charge(true, coercion_cost(actual, &param));
+        if !coercible || !coerces_implicitly(actual, param) {
+            if coercible && coerces_by_value(Operand::of(arg), param) {
+                cost.charge(true, coercion_cost(actual, param));
                 continue;
             }
             if !coercible || !slot.concat_coercible || !concat_coerces_from(actual) {
                 return Ok(Err(explain.say(|| {
                     ArgMismatch::UnableToCoerce {
                         from: actual.clone(),
-                        to: param,
+                        to: param.clone(),
                     }
                     .at(i, input)
                 })));
             }
         }
-        cost.charge(is_literal(arg), coercion_cost(actual, &param));
+        cost.charge(is_literal(arg), coercion_cost(actual, param));
     }
 
     if let SlotKind::Templated(kind) = signature.ret.kind()
@@ -555,7 +555,7 @@ fn unify_templated(
     let set = templated.get(kind);
     Ok(match set.map_or_default(|s| s.kind) {
         SetKind::UntypedNull => Type::Int64,
-        SetKind::UntypedEmptyArray => array_int64(),
+        SetKind::UntypedEmptyArray => array_int64().clone(),
         SetKind::Typed => {
             let members = &set.expect("a TYPED set exists").typed;
             let operands: Vec<Operand<'_>> = members.iter().filter_map(Member::operand).collect();
@@ -672,9 +672,9 @@ impl Matched {
 
     fn declared_type(&self, param: &Param) -> Result<Option<Type>> {
         match param.slot.kind() {
-            SlotKind::Concrete(ty) => Ok(Some(ty)),
+            SlotKind::Concrete(ty) => Ok(Some(ty.clone())),
             SlotKind::Templated(kind) => Ok(self.templated.bound(kind)),
-            SlotKind::TopStruct(_) | SlotKind::ProductResult | SlotKind::GraphResult => {
+            SlotKind::TopStruct(_) | SlotKind::ComputedResult | SlotKind::GraphResult => {
                 unreachable!("a computed result type is never a parameter")
             }
             SlotKind::Lambda(_) => {
@@ -798,7 +798,7 @@ pub(super) fn result_type(
     span: Span,
 ) -> Result<Type> {
     Ok(match matched.signature.ret.kind() {
-        SlotKind::Concrete(ty) => ty,
+        SlotKind::Concrete(ty) => ty.clone(),
         SlotKind::Templated(kind) => matched.templated.concrete(kind),
         SlotKind::TopStruct(field) => {
             let [value, second, ..] = coerced else {
@@ -815,7 +815,7 @@ pub(super) fn result_type(
         SlotKind::Lambda(_) => {
             unreachable!("no builtin returns a lambda")
         }
-        SlotKind::ProductResult => {
+        SlotKind::ComputedResult => {
             let names = (0..coerced.len())
                 .map(|i| {
                     matched

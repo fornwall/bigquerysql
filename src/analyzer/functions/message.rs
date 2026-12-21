@@ -248,16 +248,10 @@ fn append_signatures(
     b: BuiltinFunction,
     reasons: &[String],
     text: impl Fn(&Signature) -> String,
-) -> usize {
-    let mut listed = 0usize;
+) {
     for (signature, reason) in b.signatures().iter().zip(reasons) {
-        if signature.disabled() {
-            continue;
-        }
-        listed += 1;
         push_signature_listing(message, &text(signature), reason);
     }
-    listed
 }
 
 /// Appends one candidate signature to a `No matching signature` message, with the reason the
@@ -392,12 +386,9 @@ pub(super) fn no_matching_signature(
     };
     if !sql.hide_signatures {
         let signature_name = sql.signature_sql_name(looked_up);
-        let listed = append_signatures(&mut message, b, reasons, |signature| {
+        append_signatures(&mut message, b, reasons, |signature| {
             signature.user_facing_text(&sql, &signature_name, input.name_printing_style())
         });
-        if listed == 0 {
-            message = format!("Function not found: {}", b.name());
-        }
     }
     Error::no_matching_signature(Some(span), message)
 }

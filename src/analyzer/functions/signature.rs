@@ -639,10 +639,6 @@ impl Signature {
         };
         format!("{call} -> {}", self.ret.user_facing_name())
     }
-
-    pub(super) fn disabled(&self) -> bool {
-        !self.ret.is_supported() || self.params.iter().any(|p| !p.slot.is_supported())
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -872,11 +868,9 @@ pub(super) use {named_opt, opt, param, pos_named, pos_or_named, rep, req, sig};
 
 #[cfg(test)]
 mod tests {
-    use super::super::slot::SlotKind;
     use super::*;
     use crate::error::Span;
     use crate::function::BuiltinFunction;
-    use std::sync::Arc;
 
     #[test]
     fn sparse_named_slots_retain_formal_indices_and_canonical_order() {
@@ -1002,68 +996,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn concrete_composite_slots_reuse_their_type_payload() {
-        for slot in [
-            BuiltinArgumentType::ArrayGeography,
-            BuiltinArgumentType::GeographyBoundingBox,
-            BuiltinArgumentType::GeographyRegionStats,
-            BuiltinArgumentType::StructKeysetChain,
-            BuiltinArgumentType::StructDlpKeyChain,
-            BuiltinArgumentType::ArrayTermCount,
-            BuiltinArgumentType::ArrayIndexValue,
-            BuiltinArgumentType::MlImageFloat64,
-            BuiltinArgumentType::MlImageInt64,
-            BuiltinArgumentType::ObjectRef,
-            BuiltinArgumentType::ArrayObjectRef,
-            BuiltinArgumentType::ArrayTfdvThreshold,
-            BuiltinArgumentType::MlSparse,
-            BuiltinArgumentType::AiGenerateString,
-            BuiltinArgumentType::AiGenerateBool,
-            BuiltinArgumentType::AiGenerateFloat64,
-            BuiltinArgumentType::AiGenerateInt64,
-            BuiltinArgumentType::AiTokenCount,
-            BuiltinArgumentType::ObjectReadUrl,
-            BuiltinArgumentType::ArrayObjectReadUrl,
-            BuiltinArgumentType::AiEmbedding,
-            BuiltinArgumentType::AiTranslateDetails,
-            BuiltinArgumentType::ArrayString,
-            BuiltinArgumentType::ArrayBytes,
-            BuiltinArgumentType::ArrayInt64,
-            BuiltinArgumentType::ArrayUint64,
-            BuiltinArgumentType::ArrayFloat64,
-            BuiltinArgumentType::ArrayNumeric,
-            BuiltinArgumentType::ArrayBigNumeric,
-            BuiltinArgumentType::ArrayJson,
-            BuiltinArgumentType::ArrayDate,
-            BuiltinArgumentType::ArrayTimestamp,
-            BuiltinArgumentType::ArrayInterval,
-            BuiltinArgumentType::ArraySparseInt64,
-            BuiltinArgumentType::ArraySparseString,
-            BuiltinArgumentType::StructInt64Pair,
-            BuiltinArgumentType::StructUint64Pair,
-            BuiltinArgumentType::StructFloat64Pair,
-            BuiltinArgumentType::StructNumericPair,
-            BuiltinArgumentType::DifferentialPrivacyCountDistinctContributionBoundingStrategy,
-        ] {
-            let (SlotKind::Concrete(first), SlotKind::Concrete(second)) =
-                (slot.kind(), slot.kind())
-            else {
-                panic!("{slot:?} is a concrete composite slot")
-            };
-            let shared = match (&first, &second) {
-                (Type::Array(first), Type::Array(second)) => Arc::ptr_eq(first, second),
-                (Type::Struct(first), Type::Struct(second)) => Arc::ptr_eq(first, second),
-                (Type::Enum(first), Type::Enum(second)) => Arc::ptr_eq(first, second),
-                _ => false,
-            };
-            assert!(
-                shared,
-                "{slot:?} rebuilt its Arc-backed type payload on every signature match"
-            );
         }
     }
 }
