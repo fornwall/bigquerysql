@@ -397,8 +397,8 @@ pub mod resource {
 pub mod message {
     pub use crate::bigquery::materialized_view_sources::TOO_MANY_NESTED_STORED_BODIES;
     pub use crate::bigquery::option_setting::{
-        OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, invalid_option_value,
-        option_evaluation_failed,
+        PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, invalid_option_value, option_evaluation_failed,
+        options_for_field,
     };
     pub use crate::bigquery::resource::provided_schema_mismatch;
     pub use crate::bigquery::table_schema::{

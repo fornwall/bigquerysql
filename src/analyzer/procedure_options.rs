@@ -7,7 +7,7 @@ use crate::ascii::{AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::bigquery::option_setting::{
-    NOT_A_CONSTANT_EXPRESSION, OptionList, failed_to_evaluate, failed_to_set, invalid_option_value,
+    NOT_A_CONSTANT_EXPRESSION, failed_to_evaluate, failed_to_set, invalid_option_value,
     specified_more_than_once,
 };
 use crate::bigquery::routine_language;
@@ -241,7 +241,7 @@ fn option_value_error(
         r::Value::String(engine)
             if name.eq_ignore_case(ENGINE) && !engine.eq_ignore_case("SPARK") =>
         {
-            Some(invalid_option_value(engine, name, OptionList::Procedure))
+            Some(invalid_option_value(engine, name, PROCEDURE_OPTIONS))
         }
         _ => None,
     })

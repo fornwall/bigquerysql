@@ -149,8 +149,6 @@ pub(crate) fn validate(
     view_kind::unsupported_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
-    option_values::alter_schema_options(stmt)?;
-    alter::alter_object_set_options_order(stmt)?;
     connection_and_schema::connection_name(stmt)?;
     connection_and_schema::required_option(stmt)?;
     cluster_by::cluster_by_unsupported_shapes(stmt)?;
@@ -189,6 +187,7 @@ fn rules_from_table_option_values(
         external_table::required_options(stmt, values)?;
     }
     schema_options::schema_expirations_are_positive(stmt, values)?;
+    alter::action_after_set_options(stmt)?;
     routine_language::scalar_function_language(stmt)?;
     deferred.report(ErrorPriority::RoutineBody)?;
     routine_language::stored_function_determinism(stmt)?;
@@ -481,10 +480,6 @@ fn named_option<'o>(options: &'o [r::ResolvedOption], name: &str) -> Option<&'o 
     options
         .iter()
         .find(|option| option.name.eq_ignore_case(name))
-}
-
-fn any_list_has_option(lists: &[&[r::ResolvedOption]], name: &str) -> bool {
-    lists.iter().any(|list| has_option(list, name))
 }
 
 #[cfg(test)]

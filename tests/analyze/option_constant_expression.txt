@@ -266,7 +266,8 @@ CREATE TABLE opt_alias (c STRING) OPTIONS(description = CAST(CEIL(1.5) AS STRING
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(rounding_mode = IF(LPAD('a', 1) = 'a', 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN'))
   Found unsupported function call 'LPAD'; failed to evaluate 'rounding_mode' in ALTER COLUMN options
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(rounding_mode = CONCAT('ROUND_HALF_', 'EVEN'), description = LPAD('a', 3))
-  Found unsupported function call 'LPAD'; failed to evaluate 'description' in ALTER COLUMN options
+  unsupported: a rejection that depends on an option value computed by an expression the catalog did not evaluate
+  BigQuery: Found unsupported function call 'LPAD'; failed to evaluate 'description' in ALTER COLUMN options
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(description = LPAD('a', 3), rounding_mode = CAST(RAND() AS STRING))
   Found unsupported function call 'LPAD'; failed to evaluate 'description' in ALTER COLUMN options
 ALTER TABLE KeyValue ALTER COLUMN Key SET OPTIONS(rounding_mode = IF(CEILING(1.5) = 2, 'ROUND_HALF_EVEN', 'ROUND_HALF_EVEN'))

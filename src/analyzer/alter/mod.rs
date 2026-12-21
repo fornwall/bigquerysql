@@ -172,16 +172,7 @@ impl Analyzer<'_> {
             }
 
             ast::AlterAction::SetOptions { options, .. } => {
-                let target = match alter.object {
-                    r::AlterObject::View => OptionTarget::View,
-                    r::AlterObject::Schema => OptionTarget::Schema,
-                    r::AlterObject::Connection => OptionTarget::AlterConnection,
-                    r::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
-                    r::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
-                    r::AlterObject::Table | r::AlterObject::Model => {
-                        OptionTarget::AlterTableSetOptions
-                    }
-                };
+                let target = OptionTarget::altered(alter.object);
                 Ok(r::AlterAction::SetOptions {
                     option_list: self.resolve_options_list(Some(options), Some(target))?,
                 })

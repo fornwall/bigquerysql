@@ -1,9 +1,7 @@
 use super::option_values::{OptionValueChecker, literal_of};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::option_setting::{
-    OptionList, invalid_option_value, names_a_storage_billing_model,
-};
+use crate::bigquery::option_setting::{invalid_option_value, names_a_storage_billing_model};
 
 const MILLISECONDS_PER_DAY: f64 = 86_400_000.0;
 const SHORTEST_TABLE_EXPIRATION_MILLISECONDS: f64 = 3_600_000.0;
@@ -30,7 +28,7 @@ pub(super) fn option_value(option: &r::ResolvedOption) -> Result<()> {
         Some(r::Value::String(written)) => reject(invalid_option_value(
             written,
             &option.name,
-            OptionList::Schema,
+            OptionTarget::Schema.list_name(),
         )),
         _ => Err(unevaluated(&option.name)),
     }
@@ -99,7 +97,7 @@ pub(super) fn schema_table_expiration_labels_then_time_travel(
 ) -> Result<()> {
     let options = match stmt {
         r::Statement::CreateSchema(schema) => Some(&schema.option_list[..]),
-        // `alter_object_set_options_order` allows one SET OPTIONS action at most.
+        // `alter::action_after_set_options` allows one SET OPTIONS action at most.
         r::Statement::AlterObject(alter) if alter.object == r::AlterObject::Schema => {
             alter.alter_action_list.iter().find_map(set_options_list)
         }

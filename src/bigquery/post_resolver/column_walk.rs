@@ -6,7 +6,6 @@ use super::fields::declared_field_error;
 use super::option_values::{OptionValueChecker, OptionsClause, check_options, rounding_mode_value};
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::option_setting::OptionList;
 
 pub(super) fn column_annotations(
     stmt: &r::Statement,
@@ -17,6 +16,7 @@ pub(super) fn column_annotations(
         target: match stmt {
             r::Statement::CreateExternalTable(_) => OptionTarget::ExternalTableColumn,
             r::Statement::LoadData(_) => OptionTarget::LoadDataColumn,
+            r::Statement::CreateView(_) => OptionTarget::ViewColumn,
             _ => OptionTarget::Column,
         },
     };
@@ -145,7 +145,7 @@ impl ColumnWalk<'_, '_> {
             if option.name.eq_ignore_case("rounding_mode")
                 && let Some(value) = &value
             {
-                rounding_mode_value(value, "rounding_mode", OptionList::Field(path))?;
+                rounding_mode_value(value, &option.name, &list)?;
             }
             if option.name.eq_ignore_case("asynchronous") {
                 deferred = match value.as_deref() {

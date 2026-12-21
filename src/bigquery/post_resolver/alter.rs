@@ -230,11 +230,20 @@ pub(super) fn alter_object_mixed_actions(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
-    if !matches!(
-        alter.object,
-        r::AlterObject::Table | r::AlterObject::View | r::AlterObject::MaterializedView
-    ) {
-        return Ok(());
+    match alter.object {
+        r::AlterObject::Table | r::AlterObject::View | r::AlterObject::MaterializedView => {}
+        r::AlterObject::Connection
+            if !matches!(
+                alter.alter_action_list[..],
+                [r::AlterAction::SetOptions { .. }]
+            ) =>
+        {
+            return reject(
+                "ALTER CONNECTION supports only one SET OPTIONS() clause, which can contain \
+                 multiple option assignments",
+            );
+        }
+        _ => return Ok(()),
     }
     let mut groups: Vec<&str> = Vec::new();
     for group in alter.alter_action_list.iter().map(action_group) {
@@ -252,31 +261,22 @@ pub(super) fn alter_object_mixed_actions(stmt: &r::Statement) -> Result<()> {
     ))
 }
 
-pub(super) fn alter_object_set_options_order(stmt: &r::Statement) -> Result<()> {
+pub(super) fn action_after_set_options(stmt: &r::Statement) -> Result<()> {
     let r::Statement::AlterObject(alter) = stmt else {
         return Ok(());
     };
-    let is_set_options = |action| matches!(action, &r::AlterAction::SetOptions { .. });
-    let actions = &alter.alter_action_list;
-    let is_valid = match alter.object {
-        r::AlterObject::Connection => actions.len() == 1 && is_set_options(&actions[0]),
-        _ => !actions.iter().rev().skip(1).any(is_set_options),
-    };
-    if is_valid {
+    let mut before_the_last = alter.alter_action_list.iter().rev().skip(1);
+    if !before_the_last.any(|action| matches!(action, r::AlterAction::SetOptions { .. })) {
         return Ok(());
     }
-    let object = match alter.object {
-        r::AlterObject::MaterializedView => "MATERIALIZED_VIEW",
-        object => object.written(),
+    let (object, supported) = match alter.object {
+        r::AlterObject::MaterializedView => ("MATERIALIZED_VIEW", "SET OPTIONS"),
+        r::AlterObject::Schema => ("SCHEMA", "SET OPTIONS or SET DEFAULT COLLATE"),
+        object => (object.written(), "SET OPTIONS"),
     };
-    let supported = match alter.object {
-        r::AlterObject::Connection => {
-            "SET OPTIONS() clause, which can contain multiple option assignments"
-        }
-        r::AlterObject::Schema => "SET OPTIONS or SET DEFAULT COLLATE action",
-        _ => "SET OPTIONS action",
-    };
-    reject(format!("ALTER {object} supports only one {supported}"))
+    reject(format!(
+        "ALTER {object} supports only one {supported} action"
+    ))
 }
 
 /// The actions BigQuery lets one statement combine with `action`, as its error lists them.

@@ -8,7 +8,7 @@
 use super::option_values::OptionValueChecker;
 use super::*;
 use crate::bigquery::ddl_option::OptionTarget;
-use crate::bigquery::option_setting::{OptionList, invalid_option_value};
+use crate::bigquery::option_setting::invalid_option_value;
 
 /// The `format` values BigQuery accepts, matched without case.
 const FORMATS: [&str; 11] = [
@@ -57,7 +57,7 @@ pub(super) fn option_value(written_name: &str, value: &r::Value) -> Result<()> {
         return reject(invalid_option_value(
             written,
             written_name,
-            OptionList::ExternalTable,
+            OptionTarget::ExternalTable.list_name(),
         ));
     }
     if let r::Value::Array(elements) = value

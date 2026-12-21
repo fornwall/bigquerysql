@@ -1,4 +1,5 @@
 use crate::ascii::EqIgnoreCase as _;
+use crate::resolved as r;
 use crate::types::{StructField, Type};
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ pub(crate) enum OptionTarget {
     ViewColumn,
     MaterializedView,
     AlterMaterializedView,
+    AlterModel,
     Schema,
     Function,
     TableFunction,
@@ -36,6 +38,19 @@ pub(crate) enum OptionTarget {
 }
 
 impl OptionTarget {
+    /// The options that `ALTER ... SET OPTIONS` sets on an `object`.
+    pub(crate) fn altered(object: r::AlterObject) -> Self {
+        match object {
+            r::AlterObject::Table => OptionTarget::AlterTableSetOptions,
+            r::AlterObject::View => OptionTarget::View,
+            r::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
+            r::AlterObject::Schema => OptionTarget::Schema,
+            r::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
+            r::AlterObject::Connection => OptionTarget::AlterConnection,
+            r::AlterObject::Model => OptionTarget::AlterModel,
+        }
+    }
+
     fn options(self) -> [&'static [DdlOption]; 2] {
         match self {
             OptionTarget::Table
@@ -46,10 +61,10 @@ impl OptionTarget {
             OptionTarget::ExternalTable | OptionTarget::ExternalTableColumn => {
                 [&EXTERNAL_TABLE, &[]]
             }
-            OptionTarget::View => [&VIEW, &[]],
-            OptionTarget::ViewColumn => [&VIEW_COLUMN, &[]],
+            OptionTarget::View | OptionTarget::ViewColumn => [&VIEW, &[]],
             OptionTarget::MaterializedView => [&MATERIALIZED_VIEW, &CREATE_MATERIALIZED_VIEW],
             OptionTarget::AlterMaterializedView => [&MATERIALIZED_VIEW, &[]],
+            OptionTarget::AlterModel => [&MODEL, &[]],
             OptionTarget::Schema => [&SCHEMA, &[]],
             OptionTarget::Function => [&FUNCTION, &[]],
             OptionTarget::TableFunction => [&TABLE_FUNCTION, &[]],
@@ -84,11 +99,12 @@ impl OptionTarget {
             OptionTarget::MaterializedView | OptionTarget::AlterMaterializedView => {
                 "materialized view OPTIONS"
             }
+            OptionTarget::AlterModel => "model OPTIONS",
             OptionTarget::Function => "function OPTIONS",
             OptionTarget::TableFunction => "table valued function OPTIONS",
             OptionTarget::Procedure => "procedure OPTIONS",
             OptionTarget::ExportData => "EXPORT DATA OPTIONS",
-            OptionTarget::Column => "ALTER COLUMN options",
+            OptionTarget::Column | OptionTarget::ViewColumn => "ALTER COLUMN options",
             _ => "table OPTIONS",
         }
     }
@@ -245,7 +261,15 @@ static VIEW: [DdlOption; 7] = [
     option("use_longest_match", T::Bool),
 ];
 
-static VIEW_COLUMN: [DdlOption; 1] = [option("description", T::String)];
+static MODEL: [DdlOption; 7] = [
+    option("description", T::String),
+    option("expiration_timestamp", T::Timestamp).failing_to_set_in(&[OptionTarget::AlterModel]),
+    option("friendly_name", T::String),
+    option("kms_key_name", T::String).failing_to_set_in(&[OptionTarget::AlterModel]),
+    option("labels", T::StringPairArray),
+    option("use_longest_match", T::Bool),
+    option("vertex_ai_model_id", T::String),
+];
 
 static MATERIALIZED_VIEW: [DdlOption; 10] = [
     option("description", T::String),
@@ -498,7 +522,7 @@ mod tests {
 
     /// A list of options and, for a value of the wrong type, the statement that was dry run with
     /// each of them, `{}` standing for the option.
-    const MEASURED: [(&[DdlOption], OptionTarget, &str); 22] = [
+    const MEASURED: [(&[DdlOption], OptionTarget, &str); 23] = [
         (
             &TABLE,
             OptionTarget::Table,
@@ -515,9 +539,14 @@ mod tests {
             "CREATE VIEW sq_scratch.opt_probe_vzz OPTIONS({}) AS SELECT 1 AS a",
         ),
         (
-            &VIEW_COLUMN,
+            &VIEW,
             OptionTarget::ViewColumn,
             "CREATE VIEW sq_scratch.vcol_probe (a OPTIONS({})) AS SELECT 1 AS x",
+        ),
+        (
+            &MODEL,
+            OptionTarget::AlterModel,
+            "ALTER MODEL IF EXISTS sq_scratch.opt_probe_m SET OPTIONS({})",
         ),
         (
             &MATERIALIZED_VIEW,

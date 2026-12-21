@@ -3,9 +3,8 @@ use std::borrow::Cow;
 use super::*;
 use crate::bigquery::ddl_option::{OptionTarget, lookup};
 use crate::bigquery::option_setting::{
-    OptionEvaluator, OptionList, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate,
-    failed_to_set, first_non_constant_part, invalid_option_value, options_for_field,
-    specified_more_than_once,
+    OptionEvaluator, PARTITION_EXPIRATION_DAYS_MUST_BE_POSITIVE, failed_to_evaluate, failed_to_set,
+    first_non_constant_part, invalid_option_value, options_for_field, specified_more_than_once,
 };
 use crate::catalog::DdlOptionEvaluation;
 use crate::error::{AnalysisKind, ErrorKind};
@@ -68,13 +67,13 @@ impl<'c> OptionValueChecker<'c> {
 pub(super) fn rounding_mode_value(
     value: &r::Value,
     option: &str,
-    list: OptionList<'_>,
+    list: &OptionsClause<'_>,
 ) -> Result<()> {
     match value {
         r::Value::Null => Ok(()),
         r::Value::String(written) => match crate::column_schema::RoundingMode::from_name(written) {
             Some(_) => Ok(()),
-            None => reject(invalid_option_value(written, option, list)),
+            None => reject(invalid_option_value(written, option, &list.name)),
         },
         _ => Err(incompatible_value()),
     }
@@ -127,22 +126,7 @@ pub(super) fn table_option_values(
         r::Statement::LoadData(_) => OptionTarget::LoadDataTable,
         _ => OptionTarget::Table,
     });
-    let mut expiration_days = None;
-    check_options(&table.option_list, &list, |option| {
-        let Some(value) = values.value(option, &list)? else {
-            return Ok(());
-        };
-        match crate::ascii::lower(&option.name).as_str() {
-            folded @ ("rounding_mode" | "default_rounding_mode") => {
-                rounding_mode_value(&value, folded, OptionList::Table)
-            }
-            "partition_expiration_days" => {
-                expiration_days = Some(value.into_owned());
-                Ok(())
-            }
-            _ => Ok(()),
-        }
-    })?;
+    let expiration_days = table_options(&table.option_list, &list, values)?;
     match expiration_days {
         Some(days) if !partition_by_list.is_empty() => {
             if days != r::Value::Null
@@ -157,6 +141,29 @@ pub(super) fn table_option_values(
         }
         Some(_) | None => Ok(()),
     }
+}
+
+/// Checks the options of a table, and returns the value of `partition_expiration_days`.
+fn table_options(
+    options: &[r::ResolvedOption],
+    list: &OptionsClause<'_>,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<Option<r::Value>> {
+    let mut expiration_days = None;
+    check_options(options, list, |option| {
+        let Some(value) = values.value(option, list)? else {
+            return Ok(());
+        };
+        match crate::ascii::lower(&option.name).as_str() {
+            "rounding_mode" | "default_rounding_mode" => {
+                rounding_mode_value(&value, &option.name, list)?;
+            }
+            "partition_expiration_days" => expiration_days = Some(value.into_owned()),
+            _ => {}
+        }
+        Ok(())
+    })?;
+    Ok(expiration_days)
 }
 
 pub(super) fn view_option_values(stmt: &r::Statement) -> Result<()> {
@@ -212,9 +219,13 @@ pub(super) fn other_option_values(
             constant_options(&function.option_list, OptionTarget::TableFunction)?;
         }
         r::Statement::AlterTableSetOptions(alter) => {
-            constant_options(&alter.option_list, OptionTarget::AlterTableSetOptions)?;
+            altered_options(
+                &alter.option_list,
+                OptionTarget::AlterTableSetOptions,
+                values,
+            )?;
         }
-        r::Statement::AlterObject(alter) => altered_option_values(alter)?,
+        r::Statement::AlterObject(alter) => altered_option_values(alter, values)?,
         _ => {}
     }
     Ok(())
@@ -245,19 +256,11 @@ pub(super) fn export_data_option_values(stmt: &r::Statement) -> Result<()> {
 }
 
 pub(super) fn materialized_view_option_values(stmt: &r::Statement) -> Result<()> {
-    match stmt {
-        r::Statement::CreateMaterializedView(view) => {
-            constant_options(&view.base.option_list, OptionTarget::MaterializedView)?;
-            replication_interval_seconds_on_a_created_view(view)
-        }
-        r::Statement::AlterObject(alter) if alter.object == r::AlterObject::MaterializedView => {
-            for option_list in alter.alter_action_list.iter().filter_map(set_options_list) {
-                constant_options(option_list, OptionTarget::AlterMaterializedView)?;
-            }
-            Ok(())
-        }
-        _ => Ok(()),
-    }
+    let r::Statement::CreateMaterializedView(view) = stmt else {
+        return Ok(());
+    };
+    constant_options(&view.base.option_list, OptionTarget::MaterializedView)?;
+    replication_interval_seconds_on_a_created_view(view)
 }
 
 fn replication_interval_seconds_on_a_created_view(
@@ -286,40 +289,6 @@ pub(super) fn snapshot_table_option_values(stmt: &r::Statement) -> Result<()> {
         return Ok(());
     };
     constant_options(&snapshot.option_list, OptionTarget::SnapshotTable)
-}
-
-pub(super) fn alter_schema_options(stmt: &r::Statement) -> Result<()> {
-    let r::Statement::AlterObject(alter) = stmt else {
-        return Ok(());
-    };
-    if alter.object != r::AlterObject::Schema {
-        return Ok(());
-    }
-    let lists: Vec<&[r::ResolvedOption]> = alter
-        .alter_action_list
-        .iter()
-        .filter_map(set_options_list)
-        .collect();
-    if any_list_has_option(&lists, "location") {
-        return reject("Unknown option: location");
-    }
-    for list in &lists {
-        for (index, option) in list.iter().enumerate() {
-            if has_option(&list[..index], &option.name) {
-                return reject(specified_more_than_once(
-                    &option.name,
-                    OptionTarget::Schema.list_name(),
-                ));
-            }
-        }
-    }
-    if any_list_has_option(&lists, "use_longest_match") {
-        return reject("Unsupported option 'use_longest_match' in schema OPTIONS");
-    }
-    if any_list_has_option(&lists, "replica_kms_key") {
-        return reject("Unknown option: replica_kms_key");
-    }
-    Ok(())
 }
 
 /// An `OPTIONS` list as the errors about its options describe it.
@@ -362,9 +331,9 @@ impl OptionsClause<'_> {
             OptionTarget::LoadDataColumn => {
                 UNSUPPORTED_COLUMN_OPTIONS.contains(&name) || is_a_from_files_option(name)
             }
-            // The resolver allows a column the external table's own option names, of which
-            // BigQuery accepts only this one.
-            OptionTarget::ExternalTableColumn => name != "description",
+            // The resolver allows a column the option names of its table or view, of which BigQuery
+            // accepts only this one.
+            OptionTarget::ExternalTableColumn | OptionTarget::ViewColumn => name != "description",
             _ => name == "use_longest_match",
         }
     }
@@ -473,34 +442,68 @@ pub(super) fn unsupported_view_options(stmt: &r::Statement) -> Result<()> {
     Ok(())
 }
 
-fn altered_option_values(alter: &r::AlterObjectStmt) -> Result<()> {
-    let target = match alter.object {
-        r::AlterObject::Table => OptionTarget::AlterTableSetOptions,
-        r::AlterObject::View => OptionTarget::View,
-        r::AlterObject::Schema => OptionTarget::Schema,
-        r::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
-        r::AlterObject::Connection => OptionTarget::AlterConnection,
-        r::AlterObject::MaterializedView | r::AlterObject::Model => return Ok(()),
-    };
+/// The options of each action up to the first `SET OPTIONS`, after which
+/// `alter::action_after_set_options` allows no other.
+fn altered_option_values(
+    alter: &r::AlterObjectStmt,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    if alter.object == r::AlterObject::Schema {
+        let options = alter.alter_action_list.iter().filter_map(set_options_list);
+        let mut locations = options
+            .flatten()
+            .filter(|option| option.name.eq_ignore_case("location"))
+            .peekable();
+        if locations.peek().is_some() {
+            let list = OptionsClause::from(OptionTarget::Schema);
+            locations.try_for_each(|location| list.constant_value(location))?;
+            return reject("Unknown option: location");
+        }
+    }
     for action in &alter.alter_action_list {
         match action {
-            r::AlterAction::SetOptions { option_list } if target == OptionTarget::Schema => {
-                check_options(option_list, &target.into(), schema_options::option_value)?;
+            r::AlterAction::SetOptions { option_list } => {
+                return altered_options(option_list, OptionTarget::altered(alter.object), values);
             }
-            r::AlterAction::SetOptions { option_list } => constant_options(option_list, target)?,
             r::AlterAction::AlterColumnOptions { option_list, .. } => {
-                let list = OptionsClause::from(OptionTarget::Column);
-                for (index, option) in option_list.iter().enumerate() {
-                    if has_option(&option_list[..index], &option.name) {
-                        return reject(specified_more_than_once(&option.name, &list.name));
-                    }
-                    list.constant_value(option)?;
+                let target = match alter.object {
+                    r::AlterObject::View => OptionTarget::ViewColumn,
+                    _ => OptionTarget::Column,
+                };
+                table_options(option_list, &target.into(), values)?;
+                if has_option(option_list, "asynchronous") {
+                    return reject(
+                        "ALTER COLUMN SET OPTIONS does not support the asynchronous option. The \
+                         asynchronous option can only be set when the generated embedding column \
+                         is created.",
+                    );
                 }
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+fn altered_options(
+    options: &[r::ResolvedOption],
+    target: OptionTarget,
+    values: &mut OptionValueChecker<'_>,
+) -> Result<()> {
+    match target {
+        OptionTarget::AlterTableSetOptions => {
+            let expiration_days = table_options(options, &target.into(), values)?;
+            expiration_days.map_or(Ok(()), |days| positive_partition_expiration(&days))
+        }
+        OptionTarget::Schema => {
+            check_options(options, &target.into(), schema_options::option_value)?;
+            if has_option(options, "replica_kms_key") {
+                return reject("Unknown option: replica_kms_key");
+            }
+            Ok(())
+        }
+        _ => constant_options(options, target),
+    }
 }
 
 pub(super) fn literal_of(value: &r::Expr) -> Option<&r::Value> {

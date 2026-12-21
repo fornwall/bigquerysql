@@ -341,28 +341,21 @@ CREATE SCHEMA s OPTIONS(default_table_expiration_days = 1 / 48)
 ALTER SCHEMA s SET OPTIONS(storage_billing_model = CONCAT('x', ''))
   unsupported: a computed `storage_billing_model` in schema OPTIONS, whose value decides a rejection this analysis cannot evaluate
 
-# Alter schema reports option list errors before option values
+# Alter schema reads the values of options it does not support
 ALTER SCHEMA opt_schema SET OPTIONS(location = GENERATE_UUID())
-  Unknown option: location
-  BigQuery: Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
+  Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
 ALTER SCHEMA opt_schema SET OPTIONS(location = (SELECT 'US'))
-  Unknown option: location
-  BigQuery: Expected constant expression but found unsupported statement or clause; failed to set 'location' in OPTIONS()
+  Expected constant expression but found unsupported statement or clause; failed to set 'location' in OPTIONS()
 ALTER SCHEMA opt_schema SET OPTIONS(location = GENERATE_UUID(), location = 'US')
-  Unknown option: location
-  BigQuery: Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
+  Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
 ALTER SCHEMA opt_schema SET OPTIONS(location = 'US', location = GENERATE_UUID())
-  Unknown option: location
-  BigQuery: Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
+  Found unsupported function call 'GENERATE_UUID'; failed to set 'location' in OPTIONS()
 ALTER SCHEMA opt_schema SET OPTIONS(replica_kms_key = GENERATE_UUID())
-  Unknown option: replica_kms_key
-  BigQuery: Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'replica_kms_key' in schema OPTIONS
+  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'replica_kms_key' in schema OPTIONS
 ALTER SCHEMA opt_schema SET OPTIONS(replica_kms_key = 'key', description = GENERATE_UUID())
-  Unknown option: replica_kms_key
-  BigQuery: Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in schema OPTIONS
+  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in schema OPTIONS
 ALTER SCHEMA opt_schema SET OPTIONS(description = GENERATE_UUID(), description = 'literal')
-  'description' is specified more than once in schema OPTIONS
-  BigQuery: Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in schema OPTIONS
+  Found unsupported function call 'GENERATE_UUID'; failed to evaluate 'description' in schema OPTIONS
 
 # A colon without a dotted domain is in the dataset name
 DROP EXTERNAL SCHEMA `FOO:bar.ds`

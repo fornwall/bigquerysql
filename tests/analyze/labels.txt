@@ -114,6 +114,12 @@ CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')]) AS SELECT COLLATE('a', 'binary') 
   Collation 'binary' is unsupported.
 ALTER TABLE t SET OPTIONS(labels=[('A','b')]), SET OPTIONS(description='x')
   ALTER TABLE supports only one SET OPTIONS action
+ALTER TABLE t SET OPTIONS(labels=[('A','b')], default_rounding_mode='x')
+  'x' is not a valid value; failed to set 'default_rounding_mode' in table OPTIONS
+ALTER TABLE t SET OPTIONS(partition_expiration_days=-1, labels=[('A','b')])
+  partition_expiration_days value in table OPTIONS must be positive
+ALTER MODEL IF EXISTS m SET OPTIONS(labels=[('A','b')], use_longest_match=true)
+  Unsupported option 'use_longest_match' in model OPTIONS
 ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')], default_partition_expiration_days=-1)
   default_partition_expiration_days value in OPTIONS must be positive
 ALTER SCHEMA sq_scratch SET OPTIONS(labels=[('A','b')], storage_billing_model='invalid')
@@ -154,9 +160,6 @@ ALTER SCHEMA IF EXISTS zz_no_such_ds SET OPTIONS(labels=[('A','b')], default_tab
 CREATE VIEW zz_lpv OPTIONS(labels=[('A','b')], privacy_policy='x') AS SELECT 1 AS a
   InvalidOptionValue: Label key "A" has invalid characters.
   BigQuery: Privacy Policy JSON is malformed.
-ALTER TABLE t SET OPTIONS(labels=[('A','b')], default_rounding_mode='x')
-  InvalidOptionValue: Label key "A" has invalid characters.
-  BigQuery: 'x' is not a valid value; failed to set 'default_rounding_mode' in table OPTIONS
 CREATE TABLE zz_lp (a INT64) OPTIONS(labels=[('A','b')], storage_uri='gs://x/y')
   InvalidOptionValue: Label key "A" has invalid characters.
   BigQuery: BigQuery tables for Apache Iceberg requires one connection specified by WITH CONNECTION clause.

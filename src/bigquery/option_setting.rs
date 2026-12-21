@@ -1,5 +1,4 @@
 use crate::ascii::EqIgnoreCase as _;
-use std::borrow::Cow;
 
 use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::error::{Error, Result};
@@ -36,46 +35,16 @@ pub(crate) fn names_a_storage_billing_model(written: &str) -> bool {
         .any(|model| model.eq_ignore_case(written))
 }
 
-/// The `OPTIONS` list an option is set in, as option error messages name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OptionList<'a> {
-    /// A table's `OPTIONS`.
-    Table,
-    /// An external table's `OPTIONS`.
-    ExternalTable,
-    /// A schema's `OPTIONS`.
-    Schema,
-    /// A procedure's `OPTIONS`.
-    Procedure,
-    /// The `OPTIONS` of the column or field at this dotted path.
-    Field(&'a str),
+/// The error BigQuery reports when option `option` is set to the invalid `value`. `list` names
+/// the options it is set in, such as `table OPTIONS` or what [`options_for_field`] returns.
+pub fn invalid_option_value(value: &str, option: &str, list: &str) -> String {
+    format!("'{value}' is not a valid value; failed to set '{option}' in {list}")
 }
 
-impl OptionList<'_> {
-    fn describe(self) -> Cow<'static, str> {
-        Cow::Borrowed(match self {
-            OptionList::Table => "table OPTIONS",
-            OptionList::ExternalTable => "external table OPTIONS",
-            OptionList::Schema => "schema OPTIONS",
-            OptionList::Procedure => "procedure OPTIONS",
-            OptionList::Field(path) => return Cow::Owned(options_for_field(path)),
-        })
-    }
-}
-
-/// The error BigQuery reports when option `option` in `list` is set to the
-/// unacceptable value `written`.
-pub fn invalid_option_value(written: &str, option: &str, list: OptionList<'_>) -> String {
-    format!(
-        "'{written}' is not a valid value; failed to set '{option}' in {}",
-        list.describe()
-    )
-}
-
-/// The error BigQuery reports when evaluating the value of option `option` in `list`
-/// fails with `error`.
-pub fn option_evaluation_failed(error: &str, option: &str, list: OptionList<'_>) -> String {
-    format!("{error}; {}", failed_to_evaluate(option, &list.describe()))
+/// The error BigQuery reports when evaluating the value of option `option` fails with `error`;
+/// `list` is as for [`invalid_option_value`].
+pub fn option_evaluation_failed(error: &str, option: &str, list: &str) -> String {
+    format!("{error}; {}", failed_to_evaluate(option, list))
 }
 
 /// The error for a table's `partition_expiration_days` option set to zero or less.
@@ -89,7 +58,8 @@ pub(crate) fn unsupported_function_call(name: &str) -> String {
     format!("Found unsupported function call '{name}'")
 }
 
-pub(crate) fn options_for_field(path: &str) -> String {
+/// How errors name the options of the column or field at the dotted `path`.
+pub fn options_for_field(path: &str) -> String {
     format!("OPTIONS for field {path}")
 }
 

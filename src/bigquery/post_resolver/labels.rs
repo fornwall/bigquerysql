@@ -84,16 +84,12 @@ fn labelled_options(stmt: &r::Statement) -> Option<(OptionTarget, &[r::ResolvedO
             Some((OptionTarget::AlterTableSetOptions, &alter.option_list))
         }
         r::Statement::AlterObject(alter) => {
-            let target = match alter.object {
-                r::AlterObject::Table | r::AlterObject::Model => OptionTarget::AlterTableSetOptions,
-                r::AlterObject::View => OptionTarget::View,
-                r::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
-                r::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
-                r::AlterObject::Schema | r::AlterObject::Connection => return None,
-            };
-            // `alter_object_set_options_order` allows one SET OPTIONS action at most.
+            if alter.object == r::AlterObject::Schema {
+                return None;
+            }
+            // `alter::action_after_set_options` allows one SET OPTIONS action at most.
             let options = alter.alter_action_list.iter().find_map(set_options_list)?;
-            Some((target, options))
+            Some((OptionTarget::altered(alter.object), options))
         }
         _ => None,
     }
