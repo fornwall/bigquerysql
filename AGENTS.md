@@ -134,8 +134,8 @@ scripts/fuzz.sh [seconds]
 
 - Run `scripts/gate.sh` during iteration and `scripts/gate.sh --commit` for the
   full local gates; it lists prerequisites and checks. The commit tier needs the
-  pinned corpus from `scripts/fetch-googlesql.sh`. Report the tier and each
-  stage's exit status, taken from the log.
+  pinned corpus from `scripts/fetch-googlesql.sh`. Report the tier and the table
+  of exit statuses it prints; `target/gate/log/` holds each stage's output.
 - Never run `cargo check`; clippy compiles the code. Do not add `RUSTDOCFLAGS`.
 - Regenerate `compliance/data` with `cargo run -p bigquerysql-compliance -- --update`
   in the dev profile, never `--release`.

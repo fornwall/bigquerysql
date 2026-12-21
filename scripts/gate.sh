@@ -5,6 +5,10 @@
 # comparison with GoogleSQL's own resolved trees where `googlesql-frontend` is
 # on PATH.
 #
+# Stages run concurrently. Each cargo profile builds in its own directory under
+# target/gate, because cargo locks a target directory. Output goes to
+# target/gate/log/<stage>.log; a failing stage's log is printed at the end.
+#
 #   scripts/gate.sh [--commit]
 set -eu
 
@@ -50,52 +54,65 @@ fi
 export TMPDIR
 mkdir -p "$TMPDIR"
 
-run() {
-    printf '\ngate: %s\n' "$*" >&2
-    "$@"
-}
-
-run cargo clippy --workspace --all-targets -- -D warnings
-run cargo fmt --all -- --check
-
-for suite in scripts compliance/scripts; do
-    run python3 -m unittest discover -s "$suite" -p 'test_*.py'
-done
-
-if [ "$tier" = iteration ]; then
-    printf '\ngate: iteration tier passed (clippy, fmt, python) -- doc and cargo tests NOT run\n'
-    exit 0
-fi
-
-run sh -c "git ls-files '*.sh' '*.bash' | xargs --no-run-if-empty shellcheck"
-run actionlint
-run cargo deny check
-
-run cargo doc --workspace --no-deps --document-private-items
-
+gate=${CARGO_TARGET_DIR:-$PWD/target}/gate
+rm -rf "$gate/log"
+mkdir -p "$gate/log"
 INSTA_UPDATE=no
 export INSTA_UPDATE
 
-run cargo nextest run --workspace
-run cargo test --doc --workspace
+# stage <name> <command...>: log the output and record the exit status.
+stage() {
+    name=$1
+    shift
+    started=$(date +%s)
+    status=0
+    "$@" >"$gate/log/$name.log" 2>&1 || status=$?
+    printf '%s\t%s\t%ss\n' "$status" "$name" "$(($(date +%s) - started))" >>"$gate/log/status"
+}
 
-# Stack budgets are measured unoptimized; the dev profile builds at opt-level 1.
-run cargo test --example stack_probe
-run env CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_TEST_DEBUG=2 \
-    cargo test --test stack --config profile.dev.package.bigquerysql.opt-level=0
-run cargo test --test stack --release
+lint_shell() { git ls-files '*.sh' '*.bash' | xargs --no-run-if-empty shellcheck; }
 
-run cargo run -p bigquerysql-compliance
+(CARGO_TARGET_DIR=$gate/clippy stage clippy cargo clippy --workspace --all-targets -- -D warnings) &
+stage fmt cargo fmt --all -- --check &
+stage python python3 -m unittest discover -s scripts -p 'test_*.py' &
+stage python-compliance python3 -m unittest discover -s compliance/scripts -p 'test_*.py' &
+stages=4
 
-# The ignored compliance tests compare resolved trees with GoogleSQL's own
-# analyzer, so they need its binary; nothing else runs them.
-if command -v googlesql-frontend >/dev/null 2>&1; then
-    run cargo test -p bigquerysql-compliance -- --ignored
-    reference=', reference trees'
-else
-    printf '\ngate: googlesql-frontend is not on PATH: reference trees NOT compared\n' >&2
-    reference=''
+if [ "$tier" = commit ]; then
+    stage shellcheck lint_shell &
+    stage actionlint actionlint &
+    stage deny cargo deny check &
+    (CARGO_TARGET_DIR=$gate/doc stage doc cargo doc --workspace --no-deps --document-private-items) &
+    # Stack budgets are measured unoptimized; the dev profile builds at opt-level 1.
+    (CARGO_TARGET_DIR=$gate/stack CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_TEST_DEBUG=2 \
+        stage stack cargo test --test stack --config profile.dev.package.bigquerysql.opt-level=0) &
+    (CARGO_TARGET_DIR=$gate/release stage stack-release cargo test --test stack --release) &
+    # These share the default target directory, so they run in turn.
+    {
+        stage nextest cargo nextest run --workspace --no-fail-fast
+        stage doctest cargo test --doc --workspace
+        stage stack-probe cargo test --example stack_probe
+        stage compliance cargo run -p bigquerysql-compliance
+        # The ignored compliance tests need GoogleSQL's own analyzer.
+        if command -v googlesql-frontend >/dev/null 2>&1; then
+            stage reference-trees cargo test -p bigquerysql-compliance -- --ignored
+        fi
+    } &
+    stages=14
+    if command -v googlesql-frontend >/dev/null 2>&1; then
+        stages=15
+    else
+        echo 'gate: googlesql-frontend is not on PATH: reference trees NOT compared' >&2
+    fi
 fi
+wait
 
-printf '\ngate: commit tier passed (clippy, fmt, python, shellcheck, actionlint,'
-printf ' cargo-deny, doc, nextest, doctests, stack, compliance%s)\n' "$reference"
+failed=$(awk '$1 != 0 { print $2 }' "$gate/log/status")
+for name in $failed; do
+    printf '\ngate: %s failed:\n' "$name" >&2
+    tail -n 60 "$gate/log/$name.log" >&2
+done
+printf '\ngate: %s tier, exit status and time of each stage:\n' "$tier"
+sort -n "$gate/log/status"
+# A stage that was killed records nothing, so count them too.
+[ -z "$failed" ] && [ "$(wc -l <"$gate/log/status")" -eq "$stages" ]
