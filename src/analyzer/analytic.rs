@@ -463,20 +463,15 @@ impl<'a> Analyzer<'a> {
         call_span: Span,
         scope: &Scope,
     ) -> Result<MatchedWindowFunction<'p>> {
+        let Some(builtin) = found.builtin else {
+            return Err(self.function_not_found(found.name, args.chained_base(), call_span, scope));
+        };
         let written_name =
-            self.analytic_builtin_name(found, args.chained_base(), call_span, scope)?;
+            self.analytic_builtin_name(found, builtin, args.chained_base(), call_span, scope)?;
         let (rewritten, lookup, args) =
             super::expr::special_args::count_star_rewrite(written_name, args, distinct, span)?;
         let count_star = rewritten.is_some();
-        let unsupported = || {
-            Error::unsupported(format!(
-                "analytic function call `{}`",
-                written_name.to_upper()
-            ))
-        };
-        let Some(builtin) = rewritten.or(found.builtin) else {
-            return Err(unsupported());
-        };
+        let builtin = rewritten.unwrap_or(builtin);
         if self.privacy_mode() == Some(super::aggregate::PrivacyMode::DifferentialPrivacy) {
             self.reject_differential_privacy_window(builtin, args, span, call_span, scope)?;
         }
@@ -485,10 +480,8 @@ impl<'a> Analyzer<'a> {
             // BigQuery resolves the arguments, though not the window, before the error.
             if builtin == BuiltinFunction::PropertyExists {
                 self.resolve_property_exists(args, call_span, scope)?;
-            } else if builtin.is_scalar_call() || builtin.is_aggregate_call() {
-                self.resolve_analytic_arguments(args, span, scope)?;
             } else {
-                return Err(unsupported());
+                self.resolve_analytic_arguments(args, span, scope)?;
             }
             return Err(super::functions::over_clause_not_supported(
                 builtin, lookup, call_span,
@@ -523,67 +516,28 @@ impl<'a> Analyzer<'a> {
         })
     }
 
-    /// Rejects an OVER call's name that finds no usable builtin, answering the
-    /// name the call is written as.
+    /// The name an OVER call to `builtin` is written as, unless a call cannot use the builtin.
     fn analytic_builtin_name<'p>(
         &mut self,
         found: &AnalyticName<'p>,
+        builtin: BuiltinFunction,
         base: Option<&ast::Expr>,
         call_span: Span,
         scope: &Scope,
     ) -> Result<&'p str> {
         let last = found.written[found.written.len() - 1];
-        match found.single {
-            Some(simple) if !super::functions::is_bigquery_routine(simple) => {
-                let not_found = super::functions::function_not_found(
-                    simple,
-                    &crate::lexer::keyword::to_identifier_literal(simple),
-                    found.safe_qualifier,
-                    call_span,
-                );
-                return Err(self.chained_name_error(base, simple, scope, not_found));
-            }
-            Some(_) => {}
-            None => {
-                if let Some(unported) = found.builtin.filter(|function| !function.is_resolvable()) {
-                    let not_found =
-                        super::functions::unresolvable_builtin_not_found(unported, call_span);
-                    return Err(self.chained_name_error(base, last, scope, not_found));
-                }
-                if found.builtin.is_none() {
-                    let not_found = Error::name_not_found(
-                        Some(call_span),
-                        format!("Function not found: {}", found.path.to_sql()),
-                    );
-                    return Err(if base.is_some() {
-                        self.chained_name_error(base, last, scope, not_found)
-                    } else {
-                        self.suggest_parentheses_on_input_path(&found.written, not_found)
-                    });
-                }
-            }
+        if found.single.is_none() && !builtin.is_resolvable() {
+            let not_found = super::functions::unresolvable_builtin_not_found(builtin, call_span);
+            return Err(self.chained_name_error(base, last, scope, not_found));
         }
-        if let Some(error) = found
-            .builtin
-            .and_then(crate::bigquery::unimplemented_function)
-        {
+        if let Some(error) = crate::bigquery::unimplemented_function(builtin) {
             return Err(error);
         }
         if let Some(simple) = found.single {
             self.reject_chained_grouping(base, simple, scope, call_span)?;
         }
-        let written_name = match found.single {
-            Some(simple) => simple,
-            None => found
-                .builtin
-                .expect("a qualified name holding no builtin was rejected above")
-                .name(),
-        };
-        if found.error_mode == r::ErrorMode::SafeErrorMode
-            && found
-                .builtin
-                .is_some_and(|function| !function.supports_safe_error_mode())
-        {
+        let written_name = found.single.unwrap_or_else(|| builtin.name());
+        if found.error_mode == r::ErrorMode::SafeErrorMode && !builtin.supports_safe_error_mode() {
             return Err(super::functions::safe_error_mode_not_supported(
                 written_name,
                 call_span,
@@ -1170,18 +1124,19 @@ fn invalid_clause(at: Option<Span>, message: impl Into<String>) -> Result<()> {
 
 /// An OVER call's name, stripped of `SAFE.`.
 struct AnalyticName<'p> {
+    /// The name as it stands in the SQL, `SAFE.` included.
+    name: &'p ast::PathExpression,
     path: &'p ast::PathExpression,
     written: Vec<&'p str>,
     /// The name, when written as one part holding no dot.
     single: Option<&'p str>,
     builtin: Option<BuiltinFunction>,
-    safe_qualifier: Option<&'p str>,
     error_mode: r::ErrorMode,
 }
 
 impl<'p> AnalyticName<'p> {
     fn of(
-        unstripped: &'p ast::PathExpression,
+        name: &'p ast::PathExpression,
         path: &'p ast::PathExpression,
         error_mode: r::ErrorMode,
     ) -> Self {
@@ -1189,11 +1144,11 @@ impl<'p> AnalyticName<'p> {
         let single = (written.len() == 1 && !written[0].contains('.')).then_some(written[0]);
         let builtin = BuiltinFunction::lookup(&written);
         AnalyticName {
+            name,
             path,
             written,
             single,
             builtin,
-            safe_qualifier: Analyzer::safe_qualifier(unstripped),
             error_mode,
         }
     }

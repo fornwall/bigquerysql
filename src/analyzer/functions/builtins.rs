@@ -736,6 +736,7 @@ builtin_functions! {
         having_modifier: false,
         where_modifier: false,
         group_by_modifier: false,
+        suggestible: false,
         signatures: &[sig!([MeasureAny1] -> Any1)],
     },
     AllDifferent => "all_different" = Scalar {
@@ -821,6 +822,7 @@ builtin_functions! {
     ArrayFirstN => "array_first_n" = Scalar {
         constant_expression: RequestStatementOrClause,
         wraps_array_result: true,
+        suggestible: false,
         signatures: &[sig!([ArrayAny1, Int64] -> ArrayAny1)],
     },
     ArrayIncludes => "array_includes" = Scalar {
@@ -1416,6 +1418,7 @@ builtin_functions! {
     },
     JsonArrayAppend => "json_array_append" = Scalar {
         safe: Allowed,
+        suggestible: false,
         signatures: &[sig!([
             req(Json),
             req(String).constrained(&CONSTANT_EXPRESSION),
@@ -1427,6 +1430,7 @@ builtin_functions! {
     },
     JsonArrayInsert => "json_array_insert" = Scalar {
         safe: Allowed,
+        suggestible: false,
         signatures: &[sig!([
             req(Json),
             req(String).constrained(&CONSTANT_EXPRESSION),
@@ -1489,6 +1493,7 @@ builtin_functions! {
     },
     JsonRemove => "json_remove" = Scalar {
         safe: Allowed,
+        suggestible: false,
         signatures: &[sig!([
             req(Json),
             req(String).constrained(&CONSTANT_EXPRESSION),
@@ -1497,6 +1502,7 @@ builtin_functions! {
     },
     JsonSet => "json_set" = Scalar {
         safe: Allowed,
+        suggestible: false,
         signatures: &[sig!([
             req(Json),
             req(String).constrained(&CONSTANT_EXPRESSION),
@@ -2581,6 +2587,7 @@ builtin_functions! {
     },
     ZstdCompress => "zstd_compress" = Scalar {
         script_evaluation: Some(Deferred),
+        suggestible: false,
         signatures: &[
             sig!([
                 req(Bytes),
@@ -2594,6 +2601,7 @@ builtin_functions! {
     },
     ZstdDecompressToBytes => "zstd_decompress_to_bytes" = Scalar {
         constant_expression: Rejected,
+        suggestible: false,
         signatures: &[sig!([
             req(Bytes),
             named_opt(Int64, "size_limit").default(DefaultArgument::Int64(1 << 30)),
@@ -2601,6 +2609,7 @@ builtin_functions! {
     },
     ZstdDecompressToString => "zstd_decompress_to_string" = Scalar {
         constant_expression: Rejected,
+        suggestible: false,
         signatures: &[sig!([
             req(Bytes),
             named_opt(Int64, "size_limit").default(DefaultArgument::Int64(1 << 30)),
@@ -2997,6 +3006,7 @@ builtin_functions! {
     MlDecodeImage => "ml.decode_image" = Scalar {
         constant_expression: Unavailable,
         sql: &BIGQUERY_CALL,
+        suggestible: false,
         signatures: &[sig!([Bytes] -> MlImageFloat64)],
     },
     MlDistance => "ml.distance" = Scalar {
@@ -3162,6 +3172,7 @@ builtin_functions! {
     NetIpFromString => "net.ip_from_string" = Scalar { signatures: &[sig!([String] -> Bytes)] },
     NetIpInNet => "net.ip_in_net" = Scalar {
         script_evaluation: Some(Deferred),
+        suggestible: false,
         signatures: &[sig!([String, String] -> Bool)],
     },
     NetIpNetMask => "net.ip_net_mask" = Scalar { signatures: &[sig!([Int64, Int64] -> Bytes)] },

@@ -33,7 +33,7 @@ use signature::CallInput;
 pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
 
 use crate::analyzer::value::FoldEnv;
-use crate::ascii;
+use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, UserDefinedFunction};
 use crate::resolved as r;
@@ -89,35 +89,34 @@ pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Sp
     )
 }
 
-pub(super) fn is_bigquery_routine(name: &str) -> bool {
-    BuiltinFunction::lookup(&[name]).is_some() || is_table_valued_routine(name)
-}
-
-pub(super) fn is_table_valued_routine(name: &str) -> bool {
+pub(super) fn is_builtin_table_function(name: &str) -> bool {
     r::BuiltinTableValuedFunction::lookup(name).is_some() || name.eq_ignore_case("graph_expand")
 }
 
 pub(super) fn function_not_found(
-    name: &str,
-    written_name: &str,
-    suggestion_qualifier: Option<&str>,
+    path: &ast::PathExpression,
+    safe_qualifier: Option<&str>,
     span: Span,
 ) -> Error {
-    let lookup_name = ascii::lower(name);
+    let name = crate::analyzer::name_strs(path)
+        .join(".")
+        .to_ascii_lowercase();
     let suggestion = crate::analyzer::expr::suggestion::closest_function_name(
-        lookup_name.as_str(),
+        &name,
         BuiltinFunction::ALL
             .iter()
             .filter(|function| function.definition().suggestible && !function.is_internal())
-            .map(|function| function.name()),
+            .flat_map(|function| {
+                std::iter::once(function.name())
+                    .chain(function.definition().aliases.iter().copied())
+            }),
     );
-    let mut message = format!("Function not found: {written_name}");
+    let mut message = format!("Function not found: {}", path.to_sql());
     if let Some(suggestion) = suggestion {
-        if let Some(qualifier) = suggestion_qualifier {
-            let _ = write!(message, "; Did you mean {qualifier}.{suggestion}?");
-        } else {
-            let _ = write!(message, "; Did you mean {suggestion}?");
-        }
+        let _ = match safe_qualifier {
+            Some(safe) => write!(message, "; Did you mean {safe}.{suggestion}?"),
+            None => write!(message, "; Did you mean {suggestion}?"),
+        };
     }
     Error::name_not_found(Some(span), message)
 }

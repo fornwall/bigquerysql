@@ -131,6 +131,60 @@ SELECT LENGTH(DISTINCT label) FROM t
 SELECT CONTAINS_SUBSTR(DISTINCT label, 'a') FROM t
   Non-aggregate function DREMELGOOGLESQL:CONTAINS_SUBSTR cannot be called with DISTINCT at [1:8]
 
+# A table-valued function is not called in an expression, nor suggested
+SELECT APPENDS()
+  Table-valued function is not expected here: APPENDS at [1:8]
+SELECT GAP_FILL(DISTINCT nope)
+  Table-valued function is not expected here: GAP_FILL at [1:8]
+SELECT GRAPH_EXPAND('a')
+  Table-valued function is not expected here: GRAPH_EXPAND at [1:8]
+SELECT (1).APPENDS()
+  Table-valued function is not expected here: APPENDS at [1:12]
+SELECT (nope).APPENDS()
+  Unrecognized name: nope at [1:9]
+SELECT SAFE.APPENDS(1)
+  Function not found: APPENDS at [1:8]
+SELECT x.GAP_FILL(1) FROM UNNEST([1]) AS x
+  Function not found: x.GAP_FILL at [1:8]
+SELECT x.APPENDS(1) OVER () FROM UNNEST([1]) AS x
+  Function not found: x.APPENDS at [1:8]
+SELECT GAP_FIL(1)
+  Function not found: GAP_FIL at [1:8]
+
+# A misspelled name suggests a function or an alias, with OVER as without
+SELECT ceilin(x) FROM UNNEST([1.0]) AS x
+  Function not found: ceilin; Did you mean ceiling? at [1:8]
+SELECT SAFE.CEILINGQ()
+  Function not found: CEILINGQ; Did you mean SAFE.ceiling? at [1:8]
+SELECT STDDEVQ(x) OVER () FROM UNNEST([1]) AS x
+  Function not found: STDDEVQ; Did you mean stddev? at [1:8]
+SELECT AGGQ()
+  Function not found: AGGQ at [1:8]
+SELECT JSON_ARRAY_APPENDQ()
+  Function not found: JSON_ARRAY_APPENDQ at [1:8]
+SELECT net.hosst(x) OVER () FROM UNNEST(['a']) AS x
+  Function not found: net.hosst; Did you mean net.host? at [1:8]
+SELECT `net.hosst`(x) OVER () FROM UNNEST(['a']) AS x
+  Function not found: `net.hosst`; Did you mean net.host? at [1:8]
+SELECT (x).(net.hosst)() OVER () FROM UNNEST(['a']) AS x
+  Function not found: net.hosst; Did you mean net.host? at [1:13]
+SELECT x.sum() OVER () FROM UNNEST([1]) AS x
+  Function not found: x.sum; Did you mean sum?; Chained function calls require parentheses on input paths; Did you mean (x).sum(...)? at [1:8]
+SELECT SAFE.x.sum() OVER () FROM UNNEST([1]) AS x
+  Function not found: x.sum; Did you mean SAFE.sum?; Chained function calls require parentheses on input paths; Did you mean (SAFE.x).sum(...)? at [1:8]
+SELECT SAFE.x.y.sum() OVER () FROM UNNEST([1]) AS x
+  Function not found: x.y.sum; Chained function calls require parentheses on input paths; Did you mean (SAFE.x.y).sum(...)? at [1:8]
+SELECT x.net.host() OVER () FROM UNNEST([1]) AS x
+  Function not found: x.net.host; Did you mean net.host?; Calling multi-part function names in chained call syntax requires parentheses; Did you mean x.(net.host)(...)? at [1:8]
+
+# OVER on a function without a window reads the arguments and not the window
+SELECT FLATTEN(nope) OVER () FROM UNNEST([1]) AS x
+  Unrecognized name: nope at [1:16]
+SELECT SAFE.FLATTEN([1]) OVER () FROM UNNEST([1]) AS x
+  Function FLATTEN does not support an OVER clause at [1:8]
+SELECT PREV(x) OVER (ORDER BY nope) FROM UNNEST([1]) AS x
+  Function PREV does not support an OVER clause at [1:8]
+
 # Aggregate call modifiers resolve
 SELECT ARRAY_AGG(x IGNORE NULLS ORDER BY x DESC NULLS LAST LIMIT 5) FROM t
   tree: IGNORE_NULLS ORDER BY

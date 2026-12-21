@@ -206,7 +206,7 @@ impl CallTarget {
     }
 
     fn builtin(
-        function: Option<BuiltinFunction>,
+        function: BuiltinFunction,
         call: &UnresolvedCall<'_>,
         path: &ast::PathExpression,
         dp_aggregate: bool,
@@ -215,9 +215,6 @@ impl CallTarget {
             Error::unsupported(format!(
                 "function call `{path}` (builtin signature resolution not ported)"
             ))
-        };
-        let Some(function) = function else {
-            return Err(not_ported());
         };
         if dp_aggregate {
             return Ok(CallTarget::Aggregate(function));
@@ -262,8 +259,6 @@ fn reject_scalar_call_modifiers(
 struct CalledName<'p> {
     /// The name, when written as one part.
     single: Option<&'p str>,
-    /// The name's parts, when it has several or its one part holds a dot.
-    qualified: Option<Vec<&'p str>>,
     builtin: Option<BuiltinFunction>,
     user_defined: Option<Arc<dyn UserDefinedFunction>>,
 }
@@ -408,7 +403,10 @@ impl Analyzer<'_> {
             modifiers,
             hint_list,
         };
-        self.reject_unusable_name(&found, &call, &path, scope)?;
+        if found.builtin.is_none() && found.user_defined.is_none() {
+            return Err(self.function_not_found(name, base, span, scope));
+        }
+        self.reject_unusable_name(&found, &call, scope)?;
         let dp_aggregate = self.privacy_mode()
             == Some(crate::analyzer::aggregate::PrivacyMode::DifferentialPrivacy)
             && found
@@ -440,15 +438,10 @@ impl Analyzer<'_> {
             let last = &path.names[path.names.len() - 1].name;
             return Err(self.chained_name_error(base, last, scope, not_found));
         }
-        if let Some(path_names) = &found.qualified
-            && found.builtin.is_none()
-            && found.user_defined.is_none()
-        {
-            return Err(self.qualified_name_not_found(&call, &path, path_names, scope));
-        }
-        let target = match found.user_defined {
-            Some(function) => CallTarget::user_defined(function, &call)?,
-            None => CallTarget::builtin(found.builtin, &call, &path, dp_aggregate)?,
+        let target = match (found.user_defined, found.builtin) {
+            (Some(function), _) => CallTarget::user_defined(function, &call)?,
+            (None, Some(builtin)) => CallTarget::builtin(builtin, &call, &path, dp_aggregate)?,
+            (None, None) => unreachable!("a name without a function is an error above"),
         };
         Ok((target, call))
     }
@@ -510,36 +503,18 @@ impl Analyzer<'_> {
         }
         Ok(CalledName {
             single,
-            qualified,
             builtin,
             user_defined,
         })
     }
 
-    /// Rejects a one-part name that finds no function, a builtin rejected by
-    /// name, and a chained `GROUPING`.
+    /// Rejects a builtin rejected by name, and a chained `GROUPING`.
     fn reject_unusable_name(
         &mut self,
         found: &CalledName<'_>,
         call: &UnresolvedCall<'_>,
-        path: &ast::PathExpression,
         scope: &Scope,
     ) -> Result<()> {
-        let base = call.args.chained_base();
-        if let Some(n) = found.single
-            && !n.contains('.')
-            && found.builtin.is_none()
-            && found.user_defined.is_none()
-            && !functions::is_table_valued_routine(n)
-        {
-            let not_found = functions::function_not_found(
-                n,
-                &path.to_sql(),
-                Self::safe_qualifier(call.path),
-                call.span,
-            );
-            return Err(self.chained_name_error(base, n, scope, not_found));
-        }
         if let Some(error) = found
             .builtin
             .and_then(crate::bigquery::unimplemented_function)
@@ -547,40 +522,40 @@ impl Analyzer<'_> {
             self.function_name_errors.report(error)?;
         }
         if let Some(n) = found.single {
-            self.reject_chained_grouping(base, n, scope, call.span)?;
+            self.reject_chained_grouping(call.args.chained_base(), n, scope, call.span)?;
         }
         Ok(())
     }
 
-    fn qualified_name_not_found(
+    /// The error for a call to a name that no function an expression can call has.
+    pub(in crate::analyzer) fn function_not_found(
         &mut self,
-        call: &UnresolvedCall<'_>,
-        path: &ast::PathExpression,
-        path_names: &[&str],
+        name: &ast::PathExpression,
+        base: Option<&ast::Expr>,
+        span: Span,
         scope: &Scope,
     ) -> Error {
-        let base = call.args.chained_base();
-        let unstripped = crate::analyzer::name_strs(call.path);
-        if base.is_none() && self.catalog.find_table_valued_function(&unstripped).is_ok() {
-            return Error::invalid_clause_argument(
-                Some(call.span),
+        let written = crate::analyzer::name_strs(name);
+        let (path, _) = Self::strip_safe_prefix(name);
+        let is_table_valued = match written[..] {
+            [single] if !single.contains('.') => functions::is_builtin_table_function(single),
+            _ => self.catalog.find_table_valued_function(&written).is_ok(),
+        };
+        let not_found = if is_table_valued {
+            Error::invalid_clause_argument(
+                Some(span),
                 format!(
                     "Table-valued function is not expected here: {}",
                     path.to_sql()
                 ),
-            );
-        }
-        let not_found = functions::function_not_found(
-            &path_names.join("."),
-            &path.to_sql(),
-            Self::safe_qualifier(call.path),
-            call.span,
-        );
-        if base.is_some() {
-            let last = &path.names[path.names.len() - 1].name;
-            self.chained_name_error(base, last, scope, not_found)
+            )
         } else {
-            self.suggest_parentheses_on_input_path(&unstripped, not_found)
+            functions::function_not_found(&path, Self::safe_qualifier(name), span)
+        };
+        if base.is_some() {
+            self.chained_name_error(base, written[written.len() - 1], scope, not_found)
+        } else {
+            self.suggest_parentheses_on_input_path(&written, not_found)
         }
     }
 
@@ -941,10 +916,7 @@ impl Analyzer<'_> {
             whole => whole,
         };
         let exists = BuiltinFunction::lookup(looked_up).is_some()
-            || match looked_up {
-                [name] => functions::is_table_valued_routine(name),
-                path => self.catalog.find_function(path).is_ok(),
-            };
+            || looked_up.len() > 1 && self.catalog.find_function(looked_up).is_ok();
         if !exists {
             return None;
         }
