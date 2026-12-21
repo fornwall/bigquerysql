@@ -233,6 +233,8 @@ pub trait TableValuedFunction: fmt::Debug + Send + Sync {
     ) -> Option<Vec<Column>>;
 }
 
+catalog_object_identity!(dyn TableValuedFunction);
+
 /// How a [`SimpleTableValuedFunction`] computes its output columns.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TableValuedFunctionOutput {

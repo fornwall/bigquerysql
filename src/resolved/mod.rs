@@ -55,7 +55,6 @@
 //! ```
 
 mod builtin_tvf;
-mod column_ids;
 mod create_property_graph;
 mod ddl;
 mod dump;
@@ -66,6 +65,7 @@ mod scans;
 mod shared_columns;
 mod spine;
 mod statements;
+mod tree_types;
 mod tvf;
 pub mod validate;
 pub mod visit;
@@ -101,6 +101,7 @@ pub use tvf::{
 
 use crate::types::{Collation, Type};
 use std::sync::Arc;
+use tree_types::tree_types;
 
 /// A column a scan produces or reads, identified by its statement-unique id.
 ///

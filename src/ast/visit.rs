@@ -10,8 +10,6 @@ use crate::error::Span;
 use crate::visit_nodes::visit_nodes;
 
 visit_nodes! {
-    tree { parse }
-
     nodes {
         AlterAction {
             [AddColumn(AddColumnAction), AlterColumn(AlterColumnAction), GrantTo(GrantToClause),

@@ -56,6 +56,11 @@ pub trait PropertyGraph: fmt::Debug + Send + Sync {
     }
 }
 
+catalog_object_identity!(dyn PropertyGraph);
+catalog_object_identity!(GraphElementLabel);
+catalog_object_identity!(GraphNodeTable);
+catalog_object_identity!(GraphEdgeTable);
+
 fn find_named<'a, T>(values: &'a [T], name: &str, key: impl Fn(&T) -> &str) -> Option<&'a T> {
     values.iter().find(|value| key(value).eq_ignore_case(name))
 }

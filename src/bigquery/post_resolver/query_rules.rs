@@ -23,7 +23,7 @@
 use super::pre_order::{Buffers, Followed, Following, Place, Visit, push_children_except_options};
 use super::*;
 use crate::function::Function;
-use crate::resolved::visit::{Children, Node};
+use crate::resolved::visit::Node;
 
 /// Walks `stmt` for the query rules `checking` applies, reporting the first violation in
 /// BigQuery's order, and returns whether an encryption call needs its arguments checked.
@@ -215,7 +215,9 @@ impl<'a> Walk<'a, '_> {
                 } = &**call;
                 self.children.extend(args.iter().map(Node::Expr));
                 if let Some(frame) = window_frame {
-                    Children::push_children(&**frame, &mut self.children);
+                    let offsets = [frame.start.offset(), frame.end.offset()];
+                    self.children
+                        .extend(offsets.into_iter().flatten().map(Node::Expr));
                 }
             }
             node => {

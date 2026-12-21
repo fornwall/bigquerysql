@@ -5,6 +5,206 @@ use crate::labelled_enum::labelled_enum;
 use crate::types::{Collation, DateTimestampPart, Type};
 use std::sync::Arc;
 
+tree_types! {
+    /// A resolved scalar expression; [`ty`](Expr::ty) gives its type.
+    pub enum Expr {
+        /// A constant; `has_explicit_type` marks a type that coercion must keep, as
+        /// for `DATE '2024-01-01'` or a folded cast, unlike a bare literal such as `1`.
+        Literal {
+            value: Value,
+            ty: Type,
+            has_explicit_type: bool,
+            float_literal_id: FloatLiteralId,
+        },
+        /// A column read; `is_correlated` marks a column of an enclosing query.
+        ColumnRef {
+            column: ResolvedColumn as read,
+            is_correlated: bool,
+        },
+        /// A declared graph property read by a measure, without a physical catalog column.
+        CatalogColumnRef {
+            name: Arc<str>,
+            ty: Type,
+        },
+        /// A read of a routine's argument, by name, inside the routine's body.
+        ArgumentRef {
+            name: String,
+            ty: Type,
+            argument_kind: ArgumentKind,
+            parse_location: Option<Span>,
+        },
+        /// A scalar function or operator call.
+        FunctionCall {
+            hint_list: Vec<ResolvedOption>,
+            function: Function,
+            written_alias: WrittenAlias,
+            args: Vec<Expr>,
+            collation_list: OperationCollation,
+            ty: Type,
+            error_mode: ErrorMode,
+            signature: CallSignature,
+        },
+        AggregateFunctionCall(Box<AggregateCall>),
+        ArrayAggregate(Box<ArrayAggregate>),
+        AnalyticFunctionCall(Box<AnalyticCall>),
+        /// A query parameter (`@name` or `?`).
+        Parameter {
+            binding: ParameterBinding,
+            ty: Type,
+            declaration: ParameterDeclaration,
+        },
+        /// A named constant from the catalog.
+        Constant {
+            constant: Arc<dyn crate::catalog::Constant>,
+            ty: Type,
+        },
+        /// A read of a system variable such as `@@time_zone`.
+        SystemVariable {
+            name_path: &'static [&'static str],
+            ty: Type,
+        },
+        /// `CAST`, `SAFE_CAST` (`return_null_on_error`) or a coercion the analyzer inserted.
+        Cast {
+            expr: Box<Expr>,
+            ty: Type,
+            collation: Collation,
+            return_null_on_error: bool,
+            format: Option<Box<CastFormat>>,
+        },
+        /// A struct value built from one expression per field.
+        MakeStruct {
+            fields: Vec<Expr>,
+            ty: Type,
+        },
+        /// A protocol buffer value built from field values.
+        MakeProto {
+            fields: Vec<MakeProtoField>,
+            ty: Type,
+        },
+        SubqueryExpr(Box<SubqueryExpr>),
+        /// A struct field read; `field_expr_is_positional` marks access by position
+        /// rather than by name.
+        GetStructField {
+            expr: Box<Expr>,
+            field_idx: usize,
+            ty: Type,
+            field_expr_is_positional: bool,
+        },
+        /// A protocol buffer field read; `get_has_bit` asks whether the field is set.
+        GetProtoField {
+            expr: Box<Expr>,
+            field: crate::types::ProtoField,
+            get_has_bit: bool,
+            ty: Type,
+        },
+        /// A JSON member read with field access syntax, such as `json_col.name`.
+        GetJsonField {
+            expr: Box<Expr>,
+            field_name: String,
+            ty: Type,
+        },
+        WithExpr(Box<WithExpr>),
+        GraphGetElementProperty(Box<GraphGetElementProperty>),
+    }
+
+    /// The `WITH(name AS value, ..., result)` expression: computed columns visible
+    /// to later assignments and to the result.
+    pub struct WithExpr {
+        pub assignment_list: Vec<ComputedColumn>,
+        pub expr: Expr,
+        pub ty: Type,
+    }
+
+    /// An aggregate function call.
+    pub struct AggregateCall {
+        pub hint_list: Vec<ResolvedOption>,
+        pub function: Function,
+        pub written_alias: WrittenAlias,
+        pub args: Vec<Expr>,
+        pub collation_list: OperationCollation,
+        pub distinct: bool,
+        pub null_handling: NullHandlingModifier,
+        pub where_expr: Option<Box<Expr>>,
+        /// The `HAVING MAX` or `HAVING MIN` modifier.
+        pub having_modifier: Option<Box<AggregateHavingModifier>>,
+        pub order_by_item_list: Box<[OrderByItem]>,
+        pub limit: Option<Box<Expr>>,
+        /// The `GROUP BY` of a multi-level aggregate call.
+        pub multi_level: Option<Box<AggregateGrouping>>,
+        pub ty: Type,
+        pub error_mode: ErrorMode,
+        pub signature: CallSignature,
+    }
+
+    /// The grouping inside a multi-level aggregate call.
+    pub struct AggregateGrouping {
+        pub group_by_list: Vec<ComputedColumn>,
+        pub hint_list: Vec<ResolvedOption>,
+        pub aggregate_list: Vec<ComputedColumn>,
+        pub having_expr: Option<Box<Expr>>,
+    }
+
+    /// A window function call; [`AnalyticScan`] computes it.
+    pub struct AnalyticCall {
+        pub hint_list: Vec<ResolvedOption>,
+        pub function: Function,
+        pub written_alias: WrittenAlias,
+        pub args: Vec<Expr>,
+        pub collation_list: OperationCollation,
+        pub distinct: bool,
+        pub null_handling: NullHandlingModifier,
+        pub where_expr: Option<Box<Expr>>,
+        pub window_frame: Option<Box<WindowFrame>>,
+        pub ty: Type,
+        pub error_mode: ErrorMode,
+        pub signature: CallSignature,
+    }
+
+    /// One field value of a [`Expr::MakeProto`].
+    pub struct MakeProtoField {
+        pub field: crate::types::ProtoField,
+        pub expr: Expr,
+    }
+
+    /// The `FORMAT` clause of a `CAST`, with its optional `AT TIME ZONE`.
+    pub struct CastFormat {
+        pub format: Expr,
+        pub time_zone: Option<Expr>,
+    }
+
+    /// An aggregate's `HAVING MAX expr` or `HAVING MIN expr`: only rows where
+    /// `expr` reaches its maximum or minimum are aggregated.
+    pub struct AggregateHavingModifier {
+        pub kind: AggregateHavingModifierKind,
+        pub expr: Expr,
+    }
+
+    /// An aggregate applied to the elements of one array value, such as a
+    /// horizontal aggregation like `SUM(array_column.field)`.
+    pub struct ArrayAggregate {
+        pub array: Expr,
+        /// The column holding the current element inside `aggregate`.
+        pub element_column: ResolvedColumn,
+        /// Columns computed from each element before aggregation.
+        pub pre_aggregate_computed_column_list: Vec<ComputedColumn>,
+        pub aggregate: Expr,
+    }
+
+    /// A subquery used as an expression.
+    pub struct SubqueryExpr {
+        pub hint_list: Vec<ResolvedOption>,
+        pub subquery_type: SubqueryType,
+        /// The columns of enclosing queries the subquery reads.
+        pub parameter_list: Vec<KeyColumnRef>,
+        /// The left operand of `expr IN (subquery)`.
+        pub in_expr: Option<Box<Expr>>,
+        /// The collation `IN` compares under.
+        pub in_collation: Collation,
+        pub subquery: Box<Scan>,
+        pub ty: Type,
+    }
+}
+
 /// Links a `FLOAT64` literal to its spelling in the analyzed SQL, so a later
 /// coercion to `NUMERIC` can use the written digits.
 ///
@@ -269,170 +469,6 @@ impl OperationCollation {
     }
 }
 
-/// A resolved scalar expression; [`ty`](Expr::ty) gives its type.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum Expr {
-    /// A constant; `has_explicit_type` marks a type that coercion must keep, as
-    /// for `DATE '2024-01-01'` or a folded cast, unlike a bare literal such as `1`.
-    Literal {
-        value: Value,
-        ty: Type,
-        has_explicit_type: bool,
-        float_literal_id: FloatLiteralId,
-    },
-    /// A column read; `is_correlated` marks a column of an enclosing query.
-    ColumnRef {
-        column: ResolvedColumn,
-        is_correlated: bool,
-    },
-    /// A declared graph property read by a measure, without a physical catalog column.
-    CatalogColumnRef {
-        name: Arc<str>,
-        ty: Type,
-    },
-    /// A read of a routine's argument, by name, inside the routine's body.
-    ArgumentRef {
-        name: String,
-        ty: Type,
-        argument_kind: ArgumentKind,
-        parse_location: Option<Span>,
-    },
-    /// A scalar function or operator call.
-    FunctionCall {
-        hint_list: Vec<ResolvedOption>,
-        function: Function,
-        written_alias: WrittenAlias,
-        args: Vec<Expr>,
-        collation_list: OperationCollation,
-        ty: Type,
-        error_mode: ErrorMode,
-        signature: CallSignature,
-    },
-    AggregateFunctionCall(Box<AggregateCall>),
-    ArrayAggregate(Box<ArrayAggregate>),
-    AnalyticFunctionCall(Box<AnalyticCall>),
-    /// A query parameter (`@name` or `?`).
-    Parameter {
-        binding: ParameterBinding,
-        ty: Type,
-        declaration: ParameterDeclaration,
-    },
-    /// A named constant from the catalog.
-    Constant {
-        constant: Arc<dyn crate::catalog::Constant>,
-        ty: Type,
-    },
-    /// A read of a system variable such as `@@time_zone`.
-    SystemVariable {
-        name_path: &'static [&'static str],
-        ty: Type,
-    },
-    /// `CAST`, `SAFE_CAST` (`return_null_on_error`) or a coercion the analyzer inserted.
-    Cast {
-        expr: Box<Expr>,
-        ty: Type,
-        collation: Collation,
-        return_null_on_error: bool,
-        format: Option<Box<CastFormat>>,
-    },
-    /// A struct value built from one expression per field.
-    MakeStruct {
-        fields: Vec<Expr>,
-        ty: Type,
-    },
-    /// A protocol buffer value built from field values.
-    MakeProto {
-        fields: Vec<MakeProtoField>,
-        ty: Type,
-    },
-    SubqueryExpr(Box<SubqueryExpr>),
-    /// A struct field read; `field_expr_is_positional` marks access by position
-    /// rather than by name.
-    GetStructField {
-        expr: Box<Expr>,
-        field_idx: usize,
-        ty: Type,
-        field_expr_is_positional: bool,
-    },
-    /// A protocol buffer field read; `get_has_bit` asks whether the field is set.
-    GetProtoField {
-        expr: Box<Expr>,
-        field: crate::types::ProtoField,
-        get_has_bit: bool,
-        ty: Type,
-    },
-    /// A JSON member read with field access syntax, such as `json_col.name`.
-    GetJsonField {
-        expr: Box<Expr>,
-        field_name: String,
-        ty: Type,
-    },
-    WithExpr(Box<WithExpr>),
-    GraphGetElementProperty(Box<GraphGetElementProperty>),
-}
-
-/// The `WITH(name AS value, ..., result)` expression: computed columns visible
-/// to later assignments and to the result.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct WithExpr {
-    pub assignment_list: Vec<ComputedColumn>,
-    pub expr: Expr,
-    pub ty: Type,
-}
-
-/// An aggregate function call.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct AggregateCall {
-    pub hint_list: Vec<ResolvedOption>,
-    pub function: Function,
-    pub written_alias: WrittenAlias,
-    pub args: Vec<Expr>,
-    pub collation_list: OperationCollation,
-    pub distinct: bool,
-    pub null_handling: NullHandlingModifier,
-    pub where_expr: Option<Box<Expr>>,
-    /// The `HAVING MAX` or `HAVING MIN` modifier.
-    pub having_modifier: Option<Box<AggregateHavingModifier>>,
-    pub order_by_item_list: Box<[OrderByItem]>,
-    pub limit: Option<Box<Expr>>,
-    /// The `GROUP BY` of a multi-level aggregate call.
-    pub multi_level: Option<Box<AggregateGrouping>>,
-    pub ty: Type,
-    pub error_mode: ErrorMode,
-    pub signature: CallSignature,
-}
-
-/// The grouping inside a multi-level aggregate call.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct AggregateGrouping {
-    pub group_by_list: Vec<ComputedColumn>,
-    pub hint_list: Vec<ResolvedOption>,
-    pub aggregate_list: Vec<ComputedColumn>,
-    pub having_expr: Option<Box<Expr>>,
-}
-
-/// A window function call; [`AnalyticScan`] computes it.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct AnalyticCall {
-    pub hint_list: Vec<ResolvedOption>,
-    pub function: Function,
-    pub written_alias: WrittenAlias,
-    pub args: Vec<Expr>,
-    pub collation_list: OperationCollation,
-    pub distinct: bool,
-    pub null_handling: NullHandlingModifier,
-    pub where_expr: Option<Box<Expr>>,
-    pub window_frame: Option<Box<WindowFrame>>,
-    pub ty: Type,
-    pub error_mode: ErrorMode,
-    pub signature: CallSignature,
-}
-
 /// Which of a builtin function's names a call was written with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WrittenAlias {
@@ -454,66 +490,12 @@ impl WrittenAlias {
     }
 }
 
-/// One field value of a [`Expr::MakeProto`].
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct MakeProtoField {
-    pub field: crate::types::ProtoField,
-    pub expr: Expr,
-}
-
-/// The `FORMAT` clause of a `CAST`, with its optional `AT TIME ZONE`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct CastFormat {
-    pub format: Expr,
-    pub time_zone: Option<Expr>,
-}
-
-/// An aggregate's `HAVING MAX expr` or `HAVING MIN expr`: only rows where
-/// `expr` reaches its maximum or minimum are aggregated.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct AggregateHavingModifier {
-    pub kind: AggregateHavingModifierKind,
-    pub expr: Expr,
-}
-
 /// `MAX` or `MIN` of an [`AggregateHavingModifier`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum AggregateHavingModifierKind {
     Max,
     Min,
-}
-
-/// An aggregate applied to the elements of one array value, such as a
-/// horizontal aggregation like `SUM(array_column.field)`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ArrayAggregate {
-    pub array: Expr,
-    /// The column holding the current element inside `aggregate`.
-    pub element_column: ResolvedColumn,
-    /// Columns computed from each element before aggregation.
-    pub pre_aggregate_computed_column_list: Vec<ComputedColumn>,
-    pub aggregate: Expr,
-}
-
-/// A subquery used as an expression.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct SubqueryExpr {
-    pub hint_list: Vec<ResolvedOption>,
-    pub subquery_type: SubqueryType,
-    /// The columns of enclosing queries the subquery reads.
-    pub parameter_list: Vec<KeyColumnRef>,
-    /// The left operand of `expr IN (subquery)`.
-    pub in_expr: Option<Box<Expr>>,
-    /// The collation `IN` compares under.
-    pub in_collation: Collation,
-    pub subquery: Box<Scan>,
-    pub ty: Type,
 }
 
 labelled_enum! {

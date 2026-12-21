@@ -69,6 +69,8 @@ scripts/fuzz.sh [seconds]
 - Borrow SQL, carry byte spans, and never invent positions for synthesized nodes.
 - Define parse nodes with `node!` and list them in `ast/visit.rs`'s `declared`.
   Hand-write structs, dumps, and `nodes` entries only when the macro cannot express them.
+- Define resolved tree types with `tree_types!`, marking the columns a node reads `as read`,
+  and list them in `resolved/visit.rs` as a node, a part of its holder, or a leaf.
 - Match resolved enums exhaustively; share arm bodies, never variant lists.
 - Keep builtin identity, signatures, rendering, dispatch, window support, and
   `SAFE.` policy in one exhaustive registry; resolve operators through it.

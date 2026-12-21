@@ -35,8 +35,8 @@ macro_rules! catalog_object_naming {
 }
 
 macro_rules! catalog_object_identity {
-    ($object:ident) => {
-        impl PartialEq for dyn $object {
+    ($object:ty) => {
+        impl PartialEq for $object {
             fn eq(&self, other: &Self) -> bool {
                 std::ptr::addr_eq(self, other)
             }
@@ -58,7 +58,7 @@ macro_rules! named_catalog_object {
             catalog_object_naming!($noun);
         }
 
-        catalog_object_identity!($object);
+        catalog_object_identity!(dyn $object);
 
         #[doc = concat!("A ", $noun, " known only by its name path.")]
         #[derive(Debug, Clone, PartialEq, Eq)]
@@ -599,7 +599,7 @@ pub trait Table: fmt::Debug + Send + Sync {
     }
 }
 
-catalog_object_identity!(Table);
+catalog_object_identity!(dyn Table);
 
 /// The kind of object a [`Table`] handle stands for, which BigQuery-specific checks consult.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -659,7 +659,7 @@ pub trait Procedure: fmt::Debug + Send + Sync {
     fn signature(&self) -> &ProcedureSignature;
 }
 
-catalog_object_identity!(Constant);
+catalog_object_identity!(dyn Constant);
 
 /// A catalog column with its SQL type, annotations, and write permissions.
 #[derive(Debug, Clone, PartialEq)]

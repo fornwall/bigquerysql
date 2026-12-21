@@ -1,18 +1,64 @@
-use std::sync::Arc;
-
+use super::tree_types::tree_types;
+use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, ScanSpine, Value};
 use crate::catalog::{
     Column, Connection, GraphEdgeTable, GraphElementTable, GraphNodeTable, GraphNodeTableReference,
     GraphPropertyValue, Model, TableValuedFunction, TableValuedFunctionSignature,
 };
-use crate::types::Type;
-
-use super::{Expr, NodeSource, ResolvedColumn, ResolvedOption, ScanSpine, Value};
 use crate::labelled_enum::labelled_enum;
+use crate::types::Type;
+use std::sync::Arc;
+
+tree_types! {
+    /// A table argument of a table-valued function call.
+    pub struct RelationArgument {
+        pub scan: ScanSpine,
+        /// The columns of `scan` passed to the function, in argument order.
+        pub argument_column_list: Vec<ResolvedColumn> as read,
+    }
+
+    /// A `DESCRIPTOR(...)` argument of a table-valued function call.
+    pub struct DescriptorArgument {
+        /// The columns the names resolve to, when the signature resolves them
+        /// against a table argument.
+        pub descriptor_column_list: Vec<ResolvedColumn> as read,
+        pub descriptor_column_name_list: Vec<String>,
+    }
+
+    /// One argument of a table-valued function call.
+    ///
+    /// Equality compares models and connections by identity (`Arc::ptr_eq`).
+    pub enum TvfArgument {
+        /// An optional argument the call left out.
+        Omitted,
+        Expr(Expr),
+        Relation(Box<RelationArgument>),
+        Model(Arc<dyn Model>),
+        Connection(Arc<dyn Connection>),
+        Descriptor(Box<DescriptorArgument>),
+    }
+
+    /// A call of a table-valued function in `FROM`.
+    pub struct TvfScan {
+        pub hint_list: Vec<ResolvedOption>,
+        pub tvf: TableValuedFunctionIdentity,
+        pub signature: ConcreteTvfSignature,
+        /// The declared signature the call matched.
+        pub function_call_signature: TableValuedFunctionSignature,
+        pub argument_list: Vec<TvfArgument>,
+        /// For each entry of `column_list`, its index in `signature.result_schema`.
+        pub column_index_list: Vec<usize>,
+        pub alias: Option<String>,
+        pub node_source: Option<NodeSource>,
+        /// How an `APPENDS` or `CHANGES` call reads change history.
+        pub history_bounds: Option<HistoryBounds>,
+        pub column_list: Vec<ResolvedColumn>,
+    }
+}
 
 /// The table-valued function a [`TvfScan`] calls.
 ///
 /// Equality compares a catalog function by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
 pub enum TableValuedFunctionIdentity {
     Builtin(super::BuiltinTableValuedFunction),
@@ -21,22 +67,11 @@ pub enum TableValuedFunctionIdentity {
     Catalog(Arc<dyn TableValuedFunction>),
 }
 
-impl PartialEq for TableValuedFunctionIdentity {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Builtin(left), Self::Builtin(right)) => left == right,
-            (Self::GraphExpand(left), Self::GraphExpand(right)) => left == right,
-            (Self::Catalog(left), Self::Catalog(right)) => Arc::ptr_eq(left, right),
-            _ => false,
-        }
-    }
-}
-
 /// What a `GRAPH_EXPAND` call expands a property graph to: the rows of one
 /// node table, optionally joined over one edge table to a second node table.
 ///
 /// Equality compares element tables by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GraphExpandCall {
     node_table: Arc<GraphNodeTable>,
     values: Vec<GraphPropertyValue>,
@@ -81,7 +116,7 @@ pub struct GraphExpandJoinKey {
 /// The edge a [`GraphExpandCall`] follows from its node table to a second one.
 ///
 /// Equality compares element tables by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GraphExpandJoin {
     edge_table: Arc<GraphEdgeTable>,
     direction: GraphEdgeDirection,
@@ -230,26 +265,6 @@ fn assert_reads_own_columns(element: &GraphElementTable, values: &[GraphProperty
     }
 }
 
-impl PartialEq for GraphExpandCall {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.node_table, &other.node_table)
-            && self.values == other.values
-            && self.joined == other.joined
-    }
-}
-
-impl PartialEq for GraphExpandJoin {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.edge_table, &other.edge_table)
-            && self.direction == other.direction
-            && self.edge_values == other.edge_values
-            && Arc::ptr_eq(&self.node_table, &other.node_table)
-            && self.values == other.values
-            && self.entered_keys == other.entered_keys
-            && self.left_keys == other.left_keys
-    }
-}
-
 /// One argument of a table-valued function call, as its concrete signature records it.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
@@ -290,40 +305,6 @@ pub struct ConcreteTvfSignature {
     pub result_schema: Vec<Column>,
 }
 
-/// A table argument of a table-valued function call.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct RelationArgument {
-    pub scan: ScanSpine,
-    /// The columns of `scan` passed to the function, in argument order.
-    pub argument_column_list: Vec<ResolvedColumn>,
-}
-
-/// A `DESCRIPTOR(...)` argument of a table-valued function call.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct DescriptorArgument {
-    /// The columns the names resolve to, when the signature resolves them
-    /// against a table argument.
-    pub descriptor_column_list: Vec<ResolvedColumn>,
-    pub descriptor_column_name_list: Vec<String>,
-}
-
-/// One argument of a table-valued function call.
-///
-/// Equality compares models and connections by identity (`Arc::ptr_eq`).
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum TvfArgument {
-    /// An optional argument the call left out.
-    Omitted,
-    Expr(Expr),
-    Relation(Box<RelationArgument>),
-    Model(Arc<dyn Model>),
-    Connection(Arc<dyn Connection>),
-    Descriptor(Box<DescriptorArgument>),
-}
-
 impl TvfArgument {
     /// The scalar argument's expression, if it is one.
     pub fn as_expr(&self) -> Option<&Expr> {
@@ -359,25 +340,6 @@ impl TvfArgument {
             Self::Descriptor(_) => "descriptor",
         }
     }
-}
-
-/// A call of a table-valued function in `FROM`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct TvfScan {
-    pub hint_list: Vec<ResolvedOption>,
-    pub tvf: TableValuedFunctionIdentity,
-    pub signature: ConcreteTvfSignature,
-    /// The declared signature the call matched.
-    pub function_call_signature: TableValuedFunctionSignature,
-    pub argument_list: Vec<TvfArgument>,
-    /// For each entry of `column_list`, its index in `signature.result_schema`.
-    pub column_index_list: Vec<usize>,
-    pub alias: Option<String>,
-    pub node_source: Option<NodeSource>,
-    /// How an `APPENDS` or `CHANGES` call reads change history.
-    pub history_bounds: Option<HistoryBounds>,
-    pub column_list: Vec<ResolvedColumn>,
 }
 
 /// What an `APPENDS` or `CHANGES` call reads change history from, and when

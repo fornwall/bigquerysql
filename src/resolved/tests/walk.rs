@@ -9,15 +9,7 @@ fn descendants_mut_visits_the_same_nodes() {
         let borrowed: Vec<&str> = stmt.descendants().map(Node::kind).collect();
         let mut mutable: Vec<&str> = Vec::new();
         stmt.for_each_node_mut(|node| mutable.push(node.kind()));
-        assert_eq!(
-            borrowed, mutable,
-            "both walkers expand the same table in `visit.rs`; this checks the \
-             four slot expansions that differ by mutability — \
-             `iter`/`iter_mut`, `as_ref`/`as_mut`, `as_deref`/`as_deref_mut` and the \
-             `{{Ty}}` slot's `&*`/`&mut *` — plus the hand-written `Children`/\
-             `ChildrenMut` impls for `GraphLabelExpr`, which are still two sources that \
-             can drift"
-        );
+        assert_eq!(borrowed, mutable);
     }
 }
 

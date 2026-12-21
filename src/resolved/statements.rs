@@ -3,6 +3,240 @@ use crate::labelled_enum::labelled_enum;
 use crate::types::Type;
 use std::sync::Arc;
 
+tree_types! {
+    /// A query statement.
+    pub struct QueryStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        /// The result columns, in order, with their output names.
+        pub output_columns: Vec<OutputColumn>,
+        /// Whether the result is a value table, as `SELECT AS STRUCT` and
+        /// `SELECT AS VALUE` produce: one unnamed column whose values are the rows.
+        pub is_value_table: bool,
+        pub query: Scan,
+    }
+
+    /// A named result column of a statement or query body.
+    pub struct OutputColumn {
+        /// The output name; anonymous columns get an internal name starting with `$`.
+        pub name: Arc<str>,
+        pub column: ResolvedColumn as read,
+    }
+
+    /// The `ASSERT_ROWS_MODIFIED` clause of a DML statement.
+    pub struct AssertRowsModified {
+        pub rows: Expr,
+    }
+
+    /// A value a DML statement writes to a column.
+    pub enum DmlValue {
+        Value(Expr),
+        /// The `DEFAULT` keyword, for a column of this type.
+        Default(Type),
+    }
+
+    /// One row of an `INSERT ... VALUES` list.
+    pub struct InsertRow {
+        pub value_list: Vec<DmlValue>,
+    }
+
+    /// An `INSERT` statement.
+    pub struct InsertStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub table_scan: TableScan,
+        pub insert_mode: InsertMode,
+        pub assert_rows_modified: Option<AssertRowsModified>,
+        /// The target columns, in the order the source supplies their values.
+        pub insert_column_list: Vec<ResolvedColumn> as read,
+        pub source: InsertSource,
+        /// The access to each column of `table_scan.column_list`.
+        pub column_access_list: Vec<ObjectAccess>,
+    }
+
+    /// Where an `INSERT` gets its rows.
+    pub enum InsertSource {
+        /// A query; `output_column_list` lists its columns in `insert_column_list` order.
+        Query {
+            query: Scan,
+            output_column_list: Vec<ResolvedColumn> as read,
+        },
+        /// A `VALUES` list.
+        Rows(Vec<InsertRow>),
+    }
+
+    /// A `DELETE` statement.
+    pub struct DeleteStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub table_scan: TableScan,
+        pub assert_rows_modified: Option<AssertRowsModified>,
+        /// The access to each column of `table_scan.column_list`.
+        pub column_access_list: Vec<ObjectAccess>,
+        pub where_expr: Expr,
+    }
+
+    /// An `UPDATE` statement.
+    pub struct UpdateStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub table_scan: TableScan,
+        /// The access to each column of `table_scan.column_list`.
+        pub column_access_list: Vec<ObjectAccess>,
+        pub assert_rows_modified: Option<AssertRowsModified>,
+        pub where_expr: Expr,
+        pub update_item_list: Vec<UpdateItem>,
+        /// The `FROM` clause joined with the target table.
+        pub from_scan: Option<Scan>,
+    }
+
+    /// A `TRUNCATE TABLE` statement.
+    pub struct TruncateStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub table_scan: TableScan,
+    }
+
+    /// A `MERGE` statement.
+    pub struct MergeStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub table_scan: TableScan,
+        /// The access to each column of `table_scan.column_list`.
+        pub column_access_list: Vec<ObjectAccess>,
+        /// The `USING` source.
+        pub from_scan: Scan,
+        /// The `ON` condition.
+        pub merge_expr: Expr,
+        pub when_clause_list: Vec<MergeWhen>,
+    }
+
+    /// A `WHEN ... THEN` clause of a `MERGE`.
+    pub struct MergeWhen {
+        pub match_type: MergeMatchType,
+        /// The clause's `AND` condition.
+        pub match_expr: Option<Expr>,
+        pub action_type: MergeActionType,
+        pub insert_column_list: Vec<ResolvedColumn> as read,
+        pub insert_row: Option<InsertRow>,
+        pub update_item_list: Vec<UpdateItem>,
+    }
+
+    /// One `SET target = value` of an `UPDATE` or `MERGE`.
+    pub struct UpdateItem {
+        /// The column, or a field path within it, being set.
+        pub target: Expr,
+        pub set_value: DmlValue,
+    }
+
+    /// One entry of an `OPTIONS(...)` list or a hint.
+    pub struct ResolvedOption {
+        /// The hint qualifier, as `q` in `@{q.name = value}`.
+        pub qualifier: Option<String>,
+        pub name: String,
+        /// The value; an evaluated option holds a literal.
+        pub value: Expr,
+        pub assignment_op: AssignmentOp,
+    }
+
+    /// One argument of a `CALL`.
+    pub struct CallArgument {
+        pub expr: Expr,
+        pub mode: ProcedureArgumentMode,
+        /// The script variable the argument names, which an `OUT` or `INOUT`
+        /// argument writes back to.
+        pub variable: Option<String>,
+    }
+
+    /// A `CALL` of a stored or system procedure.
+    pub struct CallStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        /// The system procedure called, such as `BQ.ABORT_SESSION`; `None` for a
+        /// catalog procedure.
+        pub system_procedure: Option<super::SystemProcedure>,
+        pub procedure_name_path: Vec<String>,
+        pub signature: ProcedureSignature,
+        pub argument_list: Vec<CallArgument>,
+    }
+
+    /// A `GRANT` statement.
+    pub struct GrantStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub privilege_list: Vec<Privilege>,
+        /// The object type as written, such as `["TABLE"]`.
+        pub object_type_list: Vec<String>,
+        pub name_path: Vec<String>,
+        /// The principals, as string expressions.
+        pub grantee_expr_list: Vec<Expr>,
+    }
+
+    /// A `REVOKE` statement.
+    pub struct RevokeStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub privilege_list: Vec<Privilege>,
+        /// The object type as written, such as `["TABLE"]`.
+        pub object_type_list: Vec<String>,
+        pub name_path: Vec<String>,
+        /// The principals, as string expressions.
+        pub grantee_expr_list: Vec<Expr>,
+    }
+
+    /// A role or privilege a `GRANT` or `REVOKE` names.
+    pub struct Privilege {
+        pub action_type: String,
+        pub unit_list: Vec<ObjectUnit>,
+    }
+
+    /// A column or field path a privilege is restricted to.
+    pub struct ObjectUnit {
+        pub name_path: Vec<String>,
+    }
+
+    /// An `EXPORT DATA` statement.
+    pub struct ExportDataStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub option_list: Vec<ResolvedOption>,
+        pub output_column_list: Vec<OutputColumn>,
+        pub is_value_table: bool,
+        pub query: Scan,
+    }
+
+    /// An `EXPORT MODEL` statement.
+    pub struct ExportModelStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub model_name_path: Vec<String>,
+        pub option_list: Vec<ResolvedOption>,
+    }
+
+    /// A `LOAD DATA` statement; `base` describes the target table.
+    pub struct LoadDataStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub insertion_mode: LoadInsertionMode,
+        pub base: CreateTableBase,
+        pub partition_by_list: Vec<Expr>,
+        pub cluster_by_list: Vec<Expr>,
+        /// The `FROM FILES(...)` options.
+        pub from_files_option_list: Vec<ResolvedOption>,
+    }
+
+    /// An `ASSERT` statement.
+    pub struct AssertStmt {
+        pub hint_list: Vec<ResolvedOption>,
+        pub expression: Expr,
+        /// The `AS` description; empty when absent.
+        pub description: String,
+    }
+
+    /// A `BEGIN [TRANSACTION]` statement.
+    pub struct BeginStmt {
+        pub hint_list: Vec<ResolvedOption>,
+    }
+
+    /// A `COMMIT [TRANSACTION]` statement.
+    pub struct CommitStmt {
+        pub hint_list: Vec<ResolvedOption>,
+    }
+
+    /// A `ROLLBACK [TRANSACTION]` statement.
+    pub struct RollbackStmt {
+        pub hint_list: Vec<ResolvedOption>,
+    }
+}
+
 macro_rules! statements_carrying_a_hint_list {
     (
         $(#[$meta:meta])*
@@ -10,10 +244,11 @@ macro_rules! statements_carrying_a_hint_list {
             $($variant:ident($stmt:ident),)+
         }
     ) => {
-        $(#[$meta])*
-        #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-        pub enum Statement {
-            $($variant($stmt),)+
+        tree_types! {
+            $(#[$meta])*
+            pub enum Statement {
+                $($variant($stmt),)+
+            }
         }
 
         impl Statement {
@@ -46,7 +281,6 @@ macro_rules! statements_carrying_a_hint_list {
 
 statements_carrying_a_hint_list! {
     /// A resolved statement, the root of a resolved tree.
-    #[derive(Debug, Clone, PartialEq)]
     pub enum Statement {
         Query(QueryStmt),
         Insert(InsertStmt),
@@ -96,28 +330,6 @@ statements_carrying_a_hint_list! {
     }
 }
 
-/// A query statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct QueryStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    /// The result columns, in order, with their output names.
-    pub output_columns: Vec<OutputColumn>,
-    /// Whether the result is a value table, as `SELECT AS STRUCT` and
-    /// `SELECT AS VALUE` produce: one unnamed column whose values are the rows.
-    pub is_value_table: bool,
-    pub query: Scan,
-}
-
-/// A named result column of a statement or query body.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct OutputColumn {
-    /// The output name; anonymous columns get an internal name starting with `$`.
-    pub name: Arc<str>,
-    pub column: ResolvedColumn,
-}
-
 labelled_enum! {
     /// How a DML statement uses one column of its target table.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,29 +360,6 @@ impl ObjectAccess {
     }
 }
 
-/// The `ASSERT_ROWS_MODIFIED` clause of a DML statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct AssertRowsModified {
-    pub rows: Expr,
-}
-
-/// A value a DML statement writes to a column.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum DmlValue {
-    Value(Expr),
-    /// The `DEFAULT` keyword, for a column of this type.
-    Default(Type),
-}
-
-/// One row of an `INSERT ... VALUES` list.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct InsertRow {
-    pub value_list: Vec<DmlValue>,
-}
-
 labelled_enum! {
     /// An `INSERT OR ...` conflict mode.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,34 +371,6 @@ labelled_enum! {
         OrUpdate => "OR UPDATE",
     }
     pub fn label(self) -> &'static str;
-}
-
-/// An `INSERT` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct InsertStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub table_scan: TableScan,
-    pub insert_mode: InsertMode,
-    pub assert_rows_modified: Option<AssertRowsModified>,
-    /// The target columns, in the order the source supplies their values.
-    pub insert_column_list: Vec<ResolvedColumn>,
-    pub source: InsertSource,
-    /// The access to each column of `table_scan.column_list`.
-    pub column_access_list: Vec<ObjectAccess>,
-}
-
-/// Where an `INSERT` gets its rows.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub enum InsertSource {
-    /// A query; `output_column_list` lists its columns in `insert_column_list` order.
-    Query {
-        query: Scan,
-        output_column_list: Vec<ResolvedColumn>,
-    },
-    /// A `VALUES` list.
-    Rows(Vec<InsertRow>),
 }
 
 impl InsertSource {
@@ -240,69 +401,6 @@ impl InsertSource {
     }
 }
 
-/// A `DELETE` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct DeleteStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub table_scan: TableScan,
-    pub assert_rows_modified: Option<AssertRowsModified>,
-    /// The access to each column of `table_scan.column_list`.
-    pub column_access_list: Vec<ObjectAccess>,
-    pub where_expr: Expr,
-}
-
-/// An `UPDATE` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct UpdateStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub table_scan: TableScan,
-    /// The access to each column of `table_scan.column_list`.
-    pub column_access_list: Vec<ObjectAccess>,
-    pub assert_rows_modified: Option<AssertRowsModified>,
-    pub where_expr: Expr,
-    pub update_item_list: Vec<UpdateItem>,
-    /// The `FROM` clause joined with the target table.
-    pub from_scan: Option<Scan>,
-}
-
-/// A `TRUNCATE TABLE` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct TruncateStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub table_scan: TableScan,
-}
-
-/// A `MERGE` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct MergeStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub table_scan: TableScan,
-    /// The access to each column of `table_scan.column_list`.
-    pub column_access_list: Vec<ObjectAccess>,
-    /// The `USING` source.
-    pub from_scan: Scan,
-    /// The `ON` condition.
-    pub merge_expr: Expr,
-    pub when_clause_list: Vec<MergeWhen>,
-}
-
-/// A `WHEN ... THEN` clause of a `MERGE`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct MergeWhen {
-    pub match_type: MergeMatchType,
-    /// The clause's `AND` condition.
-    pub match_expr: Option<Expr>,
-    pub action_type: MergeActionType,
-    pub insert_column_list: Vec<ResolvedColumn>,
-    pub insert_row: Option<InsertRow>,
-    pub update_item_list: Vec<UpdateItem>,
-}
-
 labelled_enum! {
     /// Which rows a `MERGE` `WHEN` clause applies to.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,15 +425,6 @@ labelled_enum! {
     pub fn label(self) -> &'static str;
 }
 
-/// One `SET target = value` of an `UPDATE` or `MERGE`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct UpdateItem {
-    /// The column, or a field path within it, being set.
-    pub target: Expr,
-    pub set_value: DmlValue,
-}
-
 /// How an option is assigned: `=`, `+=` or `-=`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
@@ -356,18 +445,6 @@ impl AssignmentOp {
     }
 }
 
-/// One entry of an `OPTIONS(...)` list or a hint.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ResolvedOption {
-    /// The hint qualifier, as `q` in `@{q.name = value}`.
-    pub qualifier: Option<String>,
-    pub name: String,
-    /// The value; an evaluated option holds a literal.
-    pub value: Expr,
-    pub assignment_op: AssignmentOp,
-}
-
 impl ResolvedOption {
     pub(crate) fn set_evaluated_value(&mut self, value: Value) {
         self.value = Expr::Literal {
@@ -379,102 +456,6 @@ impl ResolvedOption {
     }
 }
 
-/// One argument of a `CALL`.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct CallArgument {
-    pub expr: Expr,
-    pub mode: ProcedureArgumentMode,
-    /// The script variable the argument names, which an `OUT` or `INOUT`
-    /// argument writes back to.
-    pub variable: Option<String>,
-}
-
-/// A `CALL` of a stored or system procedure.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct CallStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    /// The system procedure called, such as `BQ.ABORT_SESSION`; `None` for a
-    /// catalog procedure.
-    pub system_procedure: Option<super::SystemProcedure>,
-    pub procedure_name_path: Vec<String>,
-    pub signature: ProcedureSignature,
-    pub argument_list: Vec<CallArgument>,
-}
-
-macro_rules! dcl_statement_structs {
-    ($($(#[$meta:meta])* $stmt:ident),+ $(,)?) => {$(
-        $(#[$meta])*
-        #[derive(Debug, Clone, PartialEq)]
-        #[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-        pub struct $stmt {
-            pub hint_list: Vec<ResolvedOption>,
-            pub privilege_list: Vec<Privilege>,
-            /// The object type as written, such as `["TABLE"]`.
-            pub object_type_list: Vec<String>,
-            pub name_path: Vec<String>,
-            /// The principals, as string expressions.
-            pub grantee_expr_list: Vec<Expr>,
-        }
-    )+};
-}
-
-dcl_statement_structs!(
-    /// A `GRANT` statement.
-    GrantStmt,
-    /// A `REVOKE` statement.
-    RevokeStmt,
-);
-
-/// A role or privilege a `GRANT` or `REVOKE` names.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct Privilege {
-    pub action_type: String,
-    pub unit_list: Vec<ObjectUnit>,
-}
-
-/// A column or field path a privilege is restricted to.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ObjectUnit {
-    pub name_path: Vec<String>,
-}
-
-/// An `EXPORT DATA` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ExportDataStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub option_list: Vec<ResolvedOption>,
-    pub output_column_list: Vec<OutputColumn>,
-    pub is_value_table: bool,
-    pub query: Scan,
-}
-
-/// An `EXPORT MODEL` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct ExportModelStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub model_name_path: Vec<String>,
-    pub option_list: Vec<ResolvedOption>,
-}
-
-/// A `LOAD DATA` statement; `base` describes the target table.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct LoadDataStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub insertion_mode: LoadInsertionMode,
-    pub base: CreateTableBase,
-    pub partition_by_list: Vec<Expr>,
-    pub cluster_by_list: Vec<Expr>,
-    /// The `FROM FILES(...)` options.
-    pub from_files_option_list: Vec<ResolvedOption>,
-}
-
 labelled_enum! {
     /// `LOAD DATA INTO` (append) or `LOAD DATA OVERWRITE`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -484,35 +465,4 @@ labelled_enum! {
         Overwrite => "OVERWRITE",
     }
     pub fn label(self) -> &'static str;
-}
-
-/// An `ASSERT` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct AssertStmt {
-    pub hint_list: Vec<ResolvedOption>,
-    pub expression: Expr,
-    /// The `AS` description; empty when absent.
-    pub description: String,
-}
-
-/// A `BEGIN [TRANSACTION]` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct BeginStmt {
-    pub hint_list: Vec<ResolvedOption>,
-}
-
-/// A `COMMIT [TRANSACTION]` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct CommitStmt {
-    pub hint_list: Vec<ResolvedOption>,
-}
-
-/// A `ROLLBACK [TRANSACTION]` statement.
-#[derive(Debug, Clone, PartialEq)]
-#[allow(missing_docs, reason = "named after GoogleSQL's resolved AST")]
-pub struct RollbackStmt {
-    pub hint_list: Vec<ResolvedOption>,
 }
