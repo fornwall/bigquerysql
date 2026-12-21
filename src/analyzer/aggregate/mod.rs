@@ -31,9 +31,8 @@ pub(super) use call::{
     counted_aggregate, differential_privacy_form, differential_privacy_function,
 };
 pub(crate) use group_by::reject_struct_group_by_key;
-pub(super) use group_key::same_expression_for_group_by;
-pub(super) use group_key::same_field_path;
-use group_key::{field_path, field_path_root, group_key_hash};
+use group_key::{field_path, field_path_root};
+pub(super) use group_key::{group_key_hash, same_expression_for_group_by, same_field_path};
 pub(super) use horizontal::HorizontalAggregateInput;
 use modifiers::{
     ModifiedAggregate, builtin_modifier_in_arguments, grouping_or_filter_modifier,

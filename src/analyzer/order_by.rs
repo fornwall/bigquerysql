@@ -1,3 +1,4 @@
+use super::index::HashIndex;
 use super::{Analyzer, Scope, SharedNames, aggregate, types, wrap_in_project};
 use crate::ast;
 use crate::error::{Error, Result};
@@ -148,36 +149,36 @@ impl Analyzer<'_> {
             items: Vec::with_capacity(order_by.items.len()),
             computed: Vec::new(),
         };
+        // The computed expressions by hash.
+        let mut index = HashIndex::default();
         for (idx, (item, key)) in order_by.items.iter().zip(keys).enumerate() {
             let column = match key {
                 SortKey::Ordinal(n) => {
-                    let index = usize::try_from(n - 1)
-                        .ok()
-                        .filter(|i| *i < select_columns.len());
-                    let Some(index) = index else {
+                    let at = usize::try_from(n - 1).ok();
+                    let Some(named) = at.and_then(|at| select_columns.get(at)) else {
                         return Err(Error::invalid_clause_argument(
                             Some(item.span),
                             format!("ORDER BY is out of SELECT column number range: {n}"),
                         ));
                     };
-                    select_columns[index].column.clone()
+                    named.column.clone()
                 }
                 SortKey::Expr(expr) => {
-                    match plan
-                        .computed
-                        .iter()
-                        .find(|c| aggregate::same_expression_for_group_by(&c.expr, &expr))
-                    {
-                        Some(computed) => computed.column.clone(),
-                        None => {
-                            let (column, computed) = self.passthrough_or_compute(
-                                expr,
-                                ORDER_BY_PRODUCER,
-                                format!("$orderbycol{}", idx + 1),
-                            );
-                            plan.computed.extend(computed);
-                            column
+                    let hash = aggregate::group_key_hash(&expr);
+                    let equal = |&at: &usize| {
+                        aggregate::same_expression_for_group_by(&plan.computed[at].expr, &expr)
+                    };
+                    if let Some(at) = hash.and_then(|hash| index.positions(hash).find(equal)) {
+                        plan.computed[at].column.clone()
+                    } else {
+                        let name = format!("$orderbycol{}", idx + 1);
+                        let (column, computed) =
+                            self.passthrough_or_compute(expr, ORDER_BY_PRODUCER, name);
+                        if let (Some(hash), Some(_)) = (hash, &computed) {
+                            index.insert(hash, plan.computed.len());
                         }
+                        plan.computed.extend(computed);
+                        column
                     }
                 }
             };

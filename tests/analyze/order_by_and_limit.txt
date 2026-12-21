@@ -13,6 +13,14 @@ SELECT x FROM t ORDER BY (1)
     OrderByScan [t.x#1]
       order_by: ColumnRef(t.x#1) [INT64] ASC
       TableScan(t) [t.x#1] column_index_list=[0]
+SELECT x FROM t ORDER BY x, x
+  tree: QueryStmt
+    output_columns:
+      x := t.x#1 [INT64]
+    OrderByScan [t.x#1]
+      order_by: ColumnRef(t.x#1) [INT64] ASC
+      order_by: ColumnRef(t.x#1) [INT64] ASC
+      TableScan(t) [t.x#1] column_index_list=[0]
 SELECT Key AS k, Key AS k FROM KeyValue ORDER BY k
   Column name k is ambiguous at [1:50]
 SELECT x FROM t ORDER BY nonesuch

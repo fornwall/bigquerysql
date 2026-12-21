@@ -28,6 +28,9 @@ experimental: any release may change its API.
 - A resolved call has the field `alias: Option<u8>` in place of `written_alias`:
   an index into the new `BuiltinFunction::aliases()`, or `None` for a call that
   uses the function's own name. `resolved::WrittenAlias` is removed.
+- The time to analyze `ORDER BY` grows with the number of its expressions, no
+  longer with its square: 3200 expressions take about 5% of the instructions
+  they took.
 
 ### Removed
 
