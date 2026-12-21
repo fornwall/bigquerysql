@@ -327,20 +327,18 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
         input,
     } = call;
     reject_measure_arguments(Some(b), &args, arg_span, span)?;
-    if let Some(constraint) = b.definition().pre {
-        constraint.check(b, &args, span)?;
+    if let Some(check) = b.definition().pre {
+        check.check(b, &args, span)?;
     }
     let matched = find_signature(b, &args, input)?
         .map_err(|reasons| no_matching_signature(b, written_name, &args, &reasons, span, input))?;
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
-    if let Some(constraint) = b.definition().post {
-        constraint.check(b, &coerced, span)?;
+    if let Some(check) = b.definition().post {
+        check.check(b, &coerced, span)?;
     }
     let sql_name = || b.sql().sql_name(written_name);
     check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, input)?;
-    if let Some(constraint) = b.definition().final_check {
-        constraint.check(b, &coerced, span)?;
-    }
+    bigquery_builtins::check(b, &coerced, span)?;
     let ret = matcher::result_type(b, &matched, &coerced, span)?;
     let collation_list = if b == BuiltinFunction::Collate {
         let r::Expr::Literal {

@@ -66,134 +66,116 @@ fn vector_kind(ty: &Type) -> Option<VectorKind> {
     }
 }
 
+/// The rules BigQuery applies to its machine learning functions after matching a signature.
 pub(super) fn check(builtin: B, args: &[r::Expr], span: Span) -> Result<()> {
-    let name = builtin.name().to_upper();
-    let expected_input = match builtin {
-        B::MlLabelEncoder
-        | B::MlOneHotEncoder
-        | B::MlBagOfWords
-        | B::MlMultiHotEncoder
-        | B::MlTfIdf
-        | B::TfIdf => {
-            let [signature] = builtin.signatures() else {
-                unreachable!("each ML encoder registers one signature");
-            };
-            Some(signature.params[0].ty.concrete())
+    let name = || builtin.name().to_upper();
+    let exact_input = || {
+        let expected = builtin.signatures()[0].params[0].ty.concrete();
+        let given = input_argument_type(&args[0]);
+        if given == expected {
+            return Ok(());
         }
-        _ => None,
-    };
-    if let Some(expected) = expected_input {
-        let written = input_argument_type(&args[0]);
-        if written != expected {
-            return Err(invalid(
-                span,
-                format!(
-                    "The 1st argument of {name} should be {}, but is {}",
-                    expected.short_type_name(),
-                    written.short_type_name()
-                ),
-            ));
-        }
-    }
-    let constant_subject = match builtin {
-        B::MlMaxAbsScaler | B::MlMinMaxScaler | B::MlStandardScaler => Some("input"),
-        B::MlQuantileBucketize => Some("first argument"),
-        B::MlBagOfWords
-        | B::MlImputer
-        | B::MlLabelEncoder
-        | B::MlMultiHotEncoder
-        | B::MlOneHotEncoder
-        | B::MlRobustScaler => Some("1st argument"),
-        _ => None,
-    };
-    if let Some(subject) = constant_subject
-        && matches!(
-            args[0],
-            r::Expr::Literal {
-                has_explicit_type: false,
-                ..
-            }
-        )
-    {
-        return Err(invalid(
+        Err(invalid(
             span,
-            format!("The {subject} of {name} cannot be a constant"),
-        ));
-    }
-    match builtin {
-        B::MlBucketize => {
-            if !matches!(args[1].ty(), Type::Array(element) if element.is_numeric()) {
-                return Err(invalid(
-                    span,
-                    "Argument 2 to ML.BUCKETIZE should be numerical array",
-                ));
-            }
-        }
-        B::MlLpNorm => {
-            if vector_kind(input_argument_type(&args[0])).is_none() {
-                return Err(invalid(
-                    span,
-                    "The 1st input of ML.LP_NORM should be ARRAY<NUMERICAL>, ARRAY<STRUCT<INT64, NUMERICAL>> or ARRAY<STRUCT<STRING, NUMERICAL>> type.",
-                ));
-            }
-        }
-        B::MlDistance => {
-            let first = vector_kind(args[0].ty());
-            if first.is_none() || first != vector_kind(args[1].ty()) {
-                return Err(invalid(
-                    span,
-                    "Argument 1 and argument 2 to ML.DISTANCE should be both ARRAY<NUMERICAL> types or both ARRAY<STRUCT<INT64, NUMERICAL>> types or both ARRAY<STRUCT<STRING, NUMERICAL>> types.",
-                ));
-            }
-        }
-        B::MlImputer => {
-            if let Some(strategy) = string(&args[1]) {
-                if !matches!(strategy, "mean" | "median" | "most_frequent") {
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "The strategy of ML.IMPUTER should be among 'mean', 'median' and 'most_frequent', but is {strategy}"
-                        ),
-                    ));
-                }
-                if args[0].ty() == &Type::String && matches!(strategy, "mean" | "median") {
-                    return Err(invalid(
-                        span,
-                        "The 'mean' and 'median' of ML.IMPUTER can only be used with numerical input, but is used with STRING",
-                    ));
-                }
-            }
-        }
-        B::MlBagOfWords | B::MlLabelEncoder | B::MlMultiHotEncoder | B::MlOneHotEncoder => {
-            let count_slot = if builtin == B::MlOneHotEncoder { 2 } else { 1 };
-            if builtin == B::MlOneHotEncoder
-                && let Some(drop) = args.get(1).and_then(string)
-                && !matches!(drop, "none" | "most_frequent")
+            format!(
+                "The 1st argument of {} should be {}, but is {}",
+                name(),
+                expected.short_type_name(),
+                given.short_type_name()
+            ),
+        ))
+    };
+    let not_constant = |subject: &str| match args[0] {
+        r::Expr::Literal {
+            has_explicit_type: false,
+            ..
+        } => Err(invalid(
+            span,
+            format!("The {subject} of {} cannot be a constant", name()),
+        )),
+        _ => Ok(()),
+    };
+    // The argument at `index` sets how often a value must occur, and the next one the number of
+    // values kept.
+    let counts = |index: usize| {
+        for (index, minimum) in [(index, 1), (index + 1, 0)] {
+            if let Some(value) = args.get(index).and_then(integer)
+                && value < minimum
             {
+                let ordinal = ["1st", "2nd", "3rd", "4th"][index];
                 return Err(invalid(
+                    span,
+                    format!(
+                        "{}'s {ordinal} argument should be >= {minimum}, but is {value}",
+                        name()
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    };
+    match builtin {
+        B::MlMaxAbsScaler | B::MlMinMaxScaler | B::MlStandardScaler => not_constant("input"),
+        B::MlQuantileBucketize => not_constant("first argument"),
+        B::MlRobustScaler => not_constant("1st argument"),
+        B::MlTfIdf | B::TfIdf => exact_input(),
+        B::MlBagOfWords | B::MlLabelEncoder | B::MlMultiHotEncoder => {
+            exact_input()?;
+            not_constant("1st argument")?;
+            counts(1)
+        }
+        B::MlOneHotEncoder => {
+            exact_input()?;
+            not_constant("1st argument")?;
+            match args.get(1).and_then(string) {
+                Some(drop) if !matches!(drop, "none" | "most_frequent") => Err(invalid(
                     span,
                     format!(
                         "ML.ONE_HOT_ENCODER's 2nd argument can only be 'none' or 'most_frequent', but is {drop}"
                     ),
-                ));
-            }
-            for (slot, minimum) in [(count_slot, 1), (count_slot + 1, 0)] {
-                if let Some(value) = args.get(slot).and_then(integer)
-                    && value < minimum
-                {
-                    let ordinal = ["1st", "2nd", "3rd", "4th"][slot];
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "{name}'s {ordinal} argument should be >= {minimum}, but is {value}"
-                        ),
-                    ));
-                }
+                )),
+                _ => counts(2),
             }
         }
-        _ => {}
+        B::MlImputer => {
+            not_constant("1st argument")?;
+            let numeric_input = args[0].ty() != &Type::String;
+            match string(&args[1]) {
+                Some("mean" | "median") if !numeric_input => Err(invalid(
+                    span,
+                    "The 'mean' and 'median' of ML.IMPUTER can only be used with numerical input, but is used with STRING",
+                )),
+                None | Some("mean" | "median" | "most_frequent") => Ok(()),
+                Some(strategy) => Err(invalid(
+                    span,
+                    format!(
+                        "The strategy of ML.IMPUTER should be among 'mean', 'median' and 'most_frequent', but is {strategy}"
+                    ),
+                )),
+            }
+        }
+        B::MlBucketize if !matches!(args[1].ty(), Type::Array(element) if element.is_numeric()) => {
+            Err(invalid(
+                span,
+                "Argument 2 to ML.BUCKETIZE should be numerical array",
+            ))
+        }
+        B::MlLpNorm if vector_kind(input_argument_type(&args[0])).is_none() => Err(invalid(
+            span,
+            "The 1st input of ML.LP_NORM should be ARRAY<NUMERICAL>, ARRAY<STRUCT<INT64, NUMERICAL>> or ARRAY<STRUCT<STRING, NUMERICAL>> type.",
+        )),
+        B::MlDistance => {
+            let first = vector_kind(args[0].ty());
+            if first.is_some() && first == vector_kind(args[1].ty()) {
+                return Ok(());
+            }
+            Err(invalid(
+                span,
+                "Argument 1 and argument 2 to ML.DISTANCE should be both ARRAY<NUMERICAL> types or both ARRAY<STRUCT<INT64, NUMERICAL>> types or both ARRAY<STRUCT<STRING, NUMERICAL>> types.",
+            ))
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn expansion(builtin: B, args: &[r::Expr], span: Span) -> Result<Type> {

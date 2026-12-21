@@ -4,7 +4,7 @@ use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
 use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
 use crate::lexer::keyword::str_lt;
 
-use super::argument_check::ArgumentCheck;
+use super::argument_check::{ArgumentCheck, DatePartUse::*};
 use super::argument_type::BuiltinArgumentType;
 use super::collation::{
     CollationPropagation::{self, *},
@@ -80,8 +80,6 @@ pub(crate) struct Builtin {
     pub(super) pre: Option<ArgumentCheck>,
     /// Checks the coerced arguments before their parameters' constraints.
     pub(super) post: Option<ArgumentCheck>,
-    /// Checks the coerced arguments after their parameters' constraints.
-    pub(super) final_check: Option<ArgumentCheck>,
     pub(super) collation: CollationUse,
     pub(super) collation_propagation: CollationPropagation,
     /// Whether the result is an array of the elements whose collation the arguments carry.
@@ -119,7 +117,6 @@ impl Builtin {
             group_by_modifier: true,
             pre: None,
             post: None,
-            final_check: None,
             collation: Propagates,
             collation_propagation: EveryArgument,
             wraps_array_result: false,
@@ -1078,7 +1075,7 @@ builtin_functions! {
     DateAdd => "date_add" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartAddSub),
+        pre: Some(ArgumentCheck::DatePart(Shift)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
@@ -1092,7 +1089,7 @@ builtin_functions! {
     },
     DateDiff => "date_diff" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePartDiff),
+        pre: Some(ArgumentCheck::DatePart(Difference)),
         special_args: Some(SpecialArgumentFamily::DateDiff),
         signatures: &[
             sig!([Date, Date, DatePart] -> Int64),
@@ -1107,13 +1104,13 @@ builtin_functions! {
     DateSub => "date_sub" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartAddSub),
+        pre: Some(ArgumentCheck::DatePart(Shift)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
     DateTrunc => "date_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePartTrunc),
+        pre: Some(ArgumentCheck::DatePart(Truncate)),
         special_args: Some(SpecialArgumentFamily::DateTrunc),
         signatures: &[
             sig!([Date, DatePart] -> Date),
@@ -1139,7 +1136,7 @@ builtin_functions! {
     DatetimeAdd => "datetime_add" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartAddSub),
+        pre: Some(ArgumentCheck::DatePart(Shift)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
@@ -1149,7 +1146,7 @@ builtin_functions! {
     },
     DatetimeDiff => "datetime_diff" = Scalar {
         safe: Allowed,
-        post: Some(ArgumentCheck::DatePartDiff),
+        post: Some(ArgumentCheck::DatePart(Difference)),
         special_args: Some(SpecialArgumentFamily::DateDiff),
         signatures: &[
             sig!([Datetime, Datetime, DatePart] -> Int64),
@@ -1159,13 +1156,13 @@ builtin_functions! {
     DatetimeSub => "datetime_sub" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartAddSub),
+        pre: Some(ArgumentCheck::DatePart(Shift)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
     DatetimeTrunc => "datetime_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePartTrunc),
+        pre: Some(ArgumentCheck::DatePart(Truncate)),
         special_args: Some(SpecialArgumentFamily::DateTrunc),
         signatures: &[
             sig!([Datetime, DatePart] -> Datetime),
@@ -1368,7 +1365,7 @@ builtin_functions! {
     GenerateDateArray => "generate_date_array" = Scalar {
         constant_expression: Rejected,
         sql: CALL.render(Render::GenerateChronoArray),
-        pre: Some(ArgumentCheck::GenerateDateArray),
+        pre: Some(ArgumentCheck::DatePart(GenerateDates)),
         special_args: Some(SpecialArgumentFamily::GenerateChronoArray),
         signatures: &[sig!([req(Date), req(Date), opt(Int64), opt(DatePart)] -> ArrayDate)],
     },
@@ -1384,7 +1381,7 @@ builtin_functions! {
     GenerateTimestampArray => "generate_timestamp_array" = Scalar {
         constant_expression: Rejected,
         sql: CALL.render(Render::GenerateChronoArray),
-        pre: Some(ArgumentCheck::GenerateTimestampArray),
+        pre: Some(ArgumentCheck::DatePart(GenerateTimestamps)),
         special_args: Some(SpecialArgumentFamily::GenerateChronoArray),
         signatures: &[sig!([Timestamp, Timestamp, Int64, DatePart] -> ArrayTimestamp)],
     },
@@ -1594,7 +1591,7 @@ builtin_functions! {
     },
     LastDay => "last_day" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePartLastDay),
+        pre: Some(ArgumentCheck::DatePart(LastDay)),
         special_args: Some(SpecialArgumentFamily::DateTrunc),
         signatures: &[
             sig!([req(Date), opt(DatePart)] -> Date),
@@ -2457,7 +2454,6 @@ builtin_functions! {
     TfIdf => "tf_idf" = AnalyticOnly {
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         wraps_array_result: true,
         signatures: &[sig!([
             req(ArrayString),
@@ -2477,26 +2473,26 @@ builtin_functions! {
     TimeAdd => "time_add" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartTimeAddSub),
+        pre: Some(ArgumentCheck::DatePart(ShiftTime)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
     TimeDiff => "time_diff" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePartDiff),
+        pre: Some(ArgumentCheck::DatePart(Difference)),
         special_args: Some(SpecialArgumentFamily::DateDiff),
         signatures: &[sig!([Time, Time, DatePart] -> Int64)],
     },
     TimeSub => "time_sub" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartTimeAddSub),
+        pre: Some(ArgumentCheck::DatePart(ShiftTime)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
     TimeTrunc => "time_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePartTrunc),
+        pre: Some(ArgumentCheck::DatePart(Truncate)),
         special_args: Some(SpecialArgumentFamily::DateTrunc),
         signatures: &[sig!([Time, DatePart] -> Time)],
     },
@@ -2512,7 +2508,7 @@ builtin_functions! {
     TimestampAdd => "timestamp_add" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartAddSub),
+        pre: Some(ArgumentCheck::DatePart(Shift)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
@@ -2526,7 +2522,7 @@ builtin_functions! {
     },
     TimestampDiff => "timestamp_diff" = Scalar {
         safe: Allowed,
-        post: Some(ArgumentCheck::DatePartDiff),
+        post: Some(ArgumentCheck::DatePart(Difference)),
         special_args: Some(SpecialArgumentFamily::DateDiff),
         signatures: &[
             sig!([Timestamp, Timestamp, DatePart] -> Int64),
@@ -2563,13 +2559,13 @@ builtin_functions! {
     TimestampSub => "timestamp_sub" = Scalar {
         safe: Allowed,
         sql: CALL.render(Render::DateAddOrSub),
-        pre: Some(ArgumentCheck::DatePartAddSub),
+        pre: Some(ArgumentCheck::DatePart(Shift)),
         special_args: Some(SpecialArgumentFamily::DateAdd),
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
     TimestampTrunc => "timestamp_trunc" = Scalar {
         safe: Allowed,
-        pre: Some(ArgumentCheck::DatePartTrunc),
+        pre: Some(ArgumentCheck::DatePart(Truncate)),
         special_args: Some(SpecialArgumentFamily::DateTrunc),
         signatures: &[
             sig!([req(Timestamp), req(DatePart), opt(String)] -> Timestamp),
@@ -3016,13 +3012,11 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: ML_ARRAY_ENCODER,
     },
     MlBucketize => "ml.bucketize" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(Float64),
             req(ArrayAny1),
@@ -3033,7 +3027,6 @@ builtin_functions! {
     MlConvertColorSpace => "ml.convert_color_space" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[
             sig!([MlImageFloat64, String] -> MlImageFloat64),
             sig!([MlImageInt64, String] -> MlImageFloat64),
@@ -3042,19 +3035,16 @@ builtin_functions! {
     MlConvertImageType => "ml.convert_image_type" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([MlImageFloat64] -> MlImageInt64)],
     },
     MlDecodeImage => "ml.decode_image" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([Bytes] -> MlImageFloat64)],
     },
     MlDistance => "ml.distance" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(ArrayAny1),
             req(ArrayAny2),
@@ -3069,7 +3059,6 @@ builtin_functions! {
     MlHashBucketize => "ml.hash_bucketize" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(String),
             req(Int64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3079,7 +3068,6 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[
             sig!([req(String), req(String).constrained(&NON_NULL_NON_AGGREGATE)] -> String),
             sig!([req(Float64), req(String).constrained(&NON_NULL_NON_AGGREGATE)] -> Float64),
@@ -3089,7 +3077,6 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(String),
             opt(Int64).constrained(&ML_VOCABULARY_LIMIT),
@@ -3099,7 +3086,6 @@ builtin_functions! {
     MlLpNorm => "ml.lp_norm" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(ArrayAny1),
             opt(Float64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3109,27 +3095,23 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([Float64] -> Float64)],
     },
     MlMinMaxScaler => "ml.min_max_scaler" = AnalyticOnly {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([Float64] -> Float64)],
     },
     MlMultiHotEncoder => "ml.multi_hot_encoder" = AnalyticOnly {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: ML_ARRAY_ENCODER,
     },
     MlNgrams => "ml.ngrams" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(ArrayString),
             opt(ArrayInt64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3148,7 +3130,6 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(String),
             opt(String).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3165,7 +3146,6 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(Float64),
             req(Int64).constrained(&ML_QUANTILE_BUCKET_COUNT),
@@ -3175,7 +3155,6 @@ builtin_functions! {
     MlResizeImage => "ml.resize_image" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[
             sig!([MlImageFloat64, Int64, Int64, Bool] -> MlImageFloat64),
             sig!([MlImageInt64, Int64, Int64, Bool] -> MlImageInt64),
@@ -3185,7 +3164,6 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(Float64),
             opt(ArrayInt64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3197,13 +3175,11 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([Float64] -> Float64)],
     },
     MlTfdvValidate => "ml.tfdv_validate" = Scalar {
         constant_expression: Unavailable,
         sql: BIGQUERY_CALL,
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(Json),
             req(Json),
@@ -3219,7 +3195,6 @@ builtin_functions! {
         safe_qualified_name: true,
         sql: BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
-        final_check: Some(ArgumentCheck::ProductBuiltin),
         signatures: &[sig!([
             req(ArrayString),
             opt(Int64).constrained(&TF_IDF_VOCABULARY_SIZE),
