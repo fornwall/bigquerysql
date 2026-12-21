@@ -157,8 +157,7 @@ pub(crate) fn resolve_variable_type(
     }
     let resolved = resolve_written_type(t, catalog, src, &mut TypeUse::Variable(t.span))?;
     fn contains_max(parameters: &TypeParameterTree) -> bool {
-        parameters.parameters.holds_the_max_keyword()
-            || parameters.children.iter().any(contains_max)
+        parameters.parameters.is_max() || parameters.children.iter().any(contains_max)
     }
     if contains_max(&resolved.type_parameters) {
         return Err(Error::feature_not_enabled(

@@ -253,7 +253,7 @@ fn date_part_from_names(
     weekday: Option<&ast::Identifier>,
 ) -> Result<DateTimestampPart> {
     let mut part_value = match DateTimestampPart::parse(&name.name) {
-        Some(p) if !p.is_spelled_out_weekday() => p,
+        Some(p) if !p.is_named_weekday() => p,
         _ => return Err(invalid_date_part_name(false, &name.name, name.span)),
     };
 

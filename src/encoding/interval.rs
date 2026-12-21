@@ -810,8 +810,8 @@ mod tests {
     #[test]
     fn the_spelled_out_weekdays_parse_and_are_then_rejected() {
         assert_eq!(P::parse("week_monday"), Some(P::WeekMonday));
-        assert!(P::parse("WEEK_MONDAY").unwrap().is_spelled_out_weekday());
-        assert!(!P::parse("WEEK").unwrap().is_spelled_out_weekday());
+        assert!(P::parse("WEEK_MONDAY").unwrap().is_named_weekday());
+        assert!(!P::parse("WEEK").unwrap().is_named_weekday());
         assert_eq!(P::parse("MOMENT"), None);
     }
 }

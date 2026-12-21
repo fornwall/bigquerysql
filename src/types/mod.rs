@@ -201,11 +201,11 @@ impl TypeParameterTree {
         if self.children.is_empty() {
             return true;
         }
-        children_fit(&self.children, ty, Self::is_compatible_with)
+        children_match(&self.children, ty, Self::is_compatible_with)
     }
 }
 
-fn children_fit<T>(children: &[T], ty: &Type, fits: impl Fn(&T, &Type) -> bool) -> bool {
+fn children_match<T>(children: &[T], ty: &Type, fits: impl Fn(&T, &Type) -> bool) -> bool {
     match ty {
         Type::Array(element) => matches!(children, [child] if fits(child, element)),
         Type::Struct(fields) => {
@@ -226,7 +226,7 @@ impl TypeParameters {
     }
 
     /// Whether the length or precision is written as `MAX`.
-    pub(crate) fn holds_the_max_keyword(self) -> bool {
+    pub(crate) fn is_max(self) -> bool {
         matches!(
             self,
             Self::StringLength(ParameterBound::MaxKeyword)
@@ -332,7 +332,7 @@ impl CollationNameTree {
         if self.children.is_empty() {
             return true;
         }
-        children_fit(&self.children, ty, Self::is_compatible_with)
+        children_match(&self.children, ty, Self::is_compatible_with)
     }
 }
 
@@ -399,7 +399,7 @@ impl Collation {
         }
         match (self, ty) {
             (Self::Named(_) | Self::UndCi, Type::String) => true,
-            (Self::Children(children), _) => children_fit(children, ty, Self::is_compatible_with),
+            (Self::Children(children), _) => children_match(children, ty, Self::is_compatible_with),
             _ => false,
         }
     }
@@ -676,7 +676,7 @@ impl ProtoType {
             field
                 .extension
                 .as_deref()
-                .is_some_and(|extension| extension.matches_written_path(path))
+                .is_some_and(|extension| extension.matches_path(path))
         }) {
             return ExtensionLookup::Found(field);
         }
@@ -717,7 +717,7 @@ impl ExtensionName {
         self.name_path.iter().flat_map(|part| part.split('.'))
     }
 
-    fn matches_written_path(&self, written: &[&str]) -> bool {
+    fn matches_path(&self, written: &[&str]) -> bool {
         self.segments().eq(written.iter().copied()) || self.matches_scoped_path(written)
     }
 
@@ -1016,7 +1016,7 @@ impl DateTimestampPart {
         }
     }
 
-    pub(crate) fn is_spelled_out_weekday(self) -> bool {
+    pub(crate) fn is_named_weekday(self) -> bool {
         self.to_sql() != self.name()
     }
 
@@ -1297,7 +1297,7 @@ mod tests {
     }
 
     #[test]
-    fn only_array_and_struct_are_composite_and_a_container_shaped_type_is_not() {
+    fn only_array_and_struct_are_composite() {
         #[rustfmt::skip]
         let composite = [
             Type::Array(Arc::new(Type::Int64)),
@@ -1305,11 +1305,7 @@ mod tests {
             Type::Struct(Vec::new().into()),
         ];
         for ty in composite {
-            assert!(
-                ty.is_composite(),
-                "{ty} takes the element- and field-wise supertype and coercion paths, and is what \
-                 BigQuery rejects in a distinct set operation and in GROUP BY"
-            );
+            assert!(ty.is_composite(), "{ty}");
         }
         #[rustfmt::skip]
         let whole = [
@@ -1321,12 +1317,7 @@ mod tests {
             Type::Int64,
         ];
         for ty in whole {
-            assert!(
-                !ty.is_composite(),
-                "{ty} holds or wraps other values but is compared and coerced whole, so widening \
-                 is_composite to it would route it through composite_supertype and reject it in a \
-                 distinct set operation BigQuery runs"
-            );
+            assert!(!ty.is_composite(), "{ty}");
         }
     }
 

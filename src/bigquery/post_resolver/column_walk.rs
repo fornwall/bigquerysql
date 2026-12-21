@@ -179,7 +179,7 @@ fn not_null_on_an_array(
 fn max_type_parameter(path: &str, annotations: &r::ColumnAnnotations) -> Option<String> {
     annotations
         .type_parameters
-        .holds_the_max_keyword()
+        .is_max()
         .then(|| format!("Field '{path}' has unsupported type parameter MAX"))
 }
 
