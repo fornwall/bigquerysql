@@ -4,7 +4,7 @@ use std::cell::{OnceCell, RefCell};
 pub(in crate::analyzer) struct DeferredDotStar<'a> {
     ast: &'a ast::Expr,
     column: r::ResolvedColumn,
-    pub(in crate::analyzer) findings: Findings,
+    pub(in crate::analyzer) calls: CallKinds,
     first_pass_computed: RefCell<Option<r::ComputedColumn>>,
     resolved_column: OnceCell<r::ResolvedColumn>,
 }
@@ -16,7 +16,7 @@ impl Analyzer<'_> {
         modifiers: Option<&'a ast::StarModifiers>,
         span: crate::Span,
         scope: &Scope,
-        form: SelectForm,
+        kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
         if let ast::Expr::Path(path) = expr.unparenthesized()
@@ -25,7 +25,7 @@ impl Analyzer<'_> {
             && !range_var.value_table
         {
             if self.range_variable_lost_to_enclosing_grouping(range_var) {
-                return Err(form
+                return Err(kind
                     .expr_context()
                     .ungrouped_table_alias(&name.name, name.span));
             }
@@ -36,28 +36,25 @@ impl Analyzer<'_> {
                 ));
             }
             let columns = Rc::clone(&range_var.columns);
-            let mut replacements = match modifiers {
-                Some(modifiers) => self.resolve_star_modifiers(
-                    modifiers,
-                    scope,
-                    StarDomain::columns(&columns),
-                    form,
-                )?,
+            let replacements = match modifiers {
+                Some(modifiers) => {
+                    let names = StarNames::of_columns(&columns);
+                    self.resolve_star_modifiers(modifiers, scope, &names, kind)?
+                }
                 None => StarReplacements::default(),
             };
-            self.expand_star(span, ".*", &columns, &mut replacements, items)?;
-            return Ok(());
+            return self.expand_star(span, ".*", &columns, replacements, items);
         }
 
-        let resolved = self.in_context(form.expr_context(), |a| a.resolve_expr(expr, scope))?;
-        if group_by_modifier_findings(expr, self.src).is_some() {
+        let resolved = self.in_context(kind.expr_context(), |a| a.resolve_expr(expr, scope))?;
+        if group_by_modifier_calls(expr, self.src).is_some() {
             return Err(Error::invalid_clause_argument(
                 Some(expr.span()),
                 "Dot-star and star expansion is not permitted on expressions that use GROUP BY modifiers on an aggregate function.",
             ));
         }
-        let findings = self.expr_findings(&resolved);
-        if let Some(message) = form.every_item_must_contain.missing_from(findings) {
+        let calls = self.expr_calls(&resolved);
+        if let Some(message) = kind.missing_call(calls) {
             return Err(Error::invalid_clause(Some(expr.span()), message));
         }
         let Type::Struct(fields) = resolved.ty() else {
@@ -80,16 +77,16 @@ impl Analyzer<'_> {
             r::visit::Node::Expr(&resolved),
             &mut self.recorded_column_access,
         );
-        let (column, computed) =
+        let (column, mut computed) =
             self.passthrough_or_compute(resolved, PRE_PROJECT_PRODUCER, "$struct");
         let mut replacements = match modifiers {
             Some(modifiers) => {
-                self.resolve_star_modifiers(modifiers, scope, StarDomain::fields(&fields), form)?
+                let names = StarNames::of_fields(&fields);
+                self.resolve_star_modifiers(modifiers, scope, &names, kind)?
             }
             None => StarReplacements::default(),
         };
-        let mut computed = computed;
-        if !findings.any()
+        if !calls.any()
             && let Some(computed) = computed.take()
         {
             self.recorded_column_access.insert(computed.column.id);
@@ -98,7 +95,7 @@ impl Analyzer<'_> {
         let source = Rc::new(DeferredDotStar {
             ast: expr,
             column: column.clone(),
-            findings,
+            calls,
             first_pass_computed: RefCell::new(computed),
             resolved_column: OnceCell::new(),
         });
@@ -106,7 +103,7 @@ impl Analyzer<'_> {
         replacements.expand_struct_fields(
             span,
             &fields,
-            r::Expr::local_column_ref(column),
+            &r::Expr::local_column_ref(column),
             &[],
             items,
         );
@@ -153,7 +150,7 @@ impl Analyzer<'_> {
         else {
             return Ok(None);
         };
-        if !source.findings.any() && self.aggregates() {
+        if !source.calls.any() && self.aggregates() {
             return Ok(None);
         }
         let column = if let Some(column) = source.resolved_column.get() {
@@ -175,9 +172,9 @@ impl Analyzer<'_> {
                         column: source.column.clone(),
                         expr,
                     };
-                    if source.findings.has_analytic {
+                    if source.calls.analytic {
                         self.select_projects.after_analytic.push(computed);
-                    } else if source.findings.has_aggregation {
+                    } else if source.calls.aggregate {
                         self.select_projects.after_aggregation.push(computed);
                     } else if let Some(previous) = self
                         .select_projects

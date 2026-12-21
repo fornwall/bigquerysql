@@ -4,29 +4,29 @@ use crate::analyzer::scope::RangeVariable;
 use crate::analyzer::select::SelectOutput;
 
 impl Analyzer<'_> {
-    pub(in crate::analyzer) fn select_item_findings(&self, item: &SelectItem<'_>) -> Findings {
+    pub(in crate::analyzer) fn select_item_calls(&self, item: &SelectItem<'_>) -> CallKinds {
         match &item.kind {
             SelectItemKind::Expr {
-                group_by_modifier_findings: Some(findings),
+                group_by_modifier_calls: Some(calls),
                 ..
-            } => *findings,
+            } => *calls,
             SelectItemKind::Star {
                 dot_star_source: Some(source),
                 ..
-            } => source.findings,
-            _ => self.expr_findings(&item.resolved),
+            } => source.calls,
+            _ => self.expr_calls(&item.resolved),
         }
     }
 
-    pub(in crate::analyzer) fn expr_findings(&self, expr: &r::Expr) -> Findings {
-        let has_aggregation = self
+    pub(in crate::analyzer) fn expr_calls(&self, expr: &r::Expr) -> CallKinds {
+        let aggregate = self
             .aggregation
             .as_ref()
             .is_some_and(|agg| agg.reads_aggregate(expr))
             || reads_column(expr, &|id| self.analytic.computes_from_aggregate(id));
-        Findings {
-            has_aggregation,
-            has_analytic: self.reads_analytic(expr),
+        CallKinds {
+            aggregate,
+            analytic: self.reads_analytic(expr),
         }
     }
 
@@ -36,11 +36,14 @@ impl Analyzer<'_> {
         written: &str,
         at: Span,
     ) -> Result<()> {
-        let Some(&(_, findings)) = self.select_findings.iter().find(|(id, _)| *id == column.id)
+        let Some(&(_, calls)) = self
+            .select_column_calls
+            .iter()
+            .find(|(id, _)| *id == column.id)
         else {
             return Ok(());
         };
-        if findings.has_analytic
+        if calls.analytic
             && let AnalyticContext::InAnalyticArgument(at) = self.expr_context.analytic
         {
             return Err(Error::invalid_clause(
@@ -48,7 +51,7 @@ impl Analyzer<'_> {
                 "Analytic function cannot be an argument of another analytic function",
             ));
         }
-        validate_aggregate_and_analytic_support(findings, false, written, &self.expr_context, at)
+        validate_aggregate_and_analytic_support(calls, false, written, &self.expr_context, at)
     }
 
     pub(in crate::analyzer) fn reads_analytic(&self, expr: &r::Expr) -> bool {
@@ -178,7 +181,7 @@ impl Analyzer<'_> {
             if self.aggregation.is_none() {
                 return;
             }
-            if self.select_item_findings(item).any() || is_internal_alias(&item.name) {
+            if self.select_item_calls(item).any() || is_internal_alias(&item.name) {
                 continue;
             }
             if matches!(item.resolved, r::Expr::ColumnRef { .. }) {
@@ -222,11 +225,9 @@ impl Analyzer<'_> {
             if let r::Expr::ColumnRef { column, .. } = &item.resolved {
                 aliases.push(NamedColumn::explicit(Arc::clone(name), column.clone()));
             }
-            let message = if output.findings.has_aggregation
-                || self.select_item_findings(item).has_aggregation
-            {
+            let message = if output.calls.aggregate || self.select_item_calls(item).aggregate {
                 "Aggregations of aggregations are not allowed"
-            } else if output.findings.has_analytic {
+            } else if output.calls.analytic {
                 "Analytic functions cannot be arguments to aggregate functions"
             } else {
                 continue;

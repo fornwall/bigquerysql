@@ -1142,10 +1142,6 @@ impl Type {
         matches!(self, Type::Array(_) | Type::Struct(_))
     }
 
-    pub(crate) fn is_nonempty_struct(&self) -> bool {
-        matches!(self, Type::Struct(fields) if !fields.is_empty())
-    }
-
     /// Whether this is a `STRUCT`, or an `ARRAY` of one at any depth.
     pub(crate) fn nests_fields(&self) -> bool {
         match self {
@@ -1335,17 +1331,8 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_struct_is_composite_but_is_not_a_struct_a_star_expands_fields_from() {
-        let empty = Type::Struct(Vec::new().into());
-        #[rustfmt::skip]
-        let one_field = Type::Struct(vec![StructField { name: Some("a".into()), ty: Type::Int64 }].into());
-        assert!(empty.is_composite() && !empty.is_nonempty_struct());
-        assert!(one_field.is_composite() && one_field.is_nonempty_struct());
-        assert!(
-            !Type::Array(Arc::new(Type::Int64)).is_nonempty_struct(),
-            "a value-table column of ARRAY type contributes its own name to a star, never element \
-             names, so only STRUCT may answer this"
-        );
+    fn an_empty_struct_is_composite() {
+        assert!(Type::Struct(Vec::new().into()).is_composite());
     }
 
     #[test]

@@ -253,7 +253,7 @@ impl Analyzer<'_> {
     fn resolve_group_by_all(&mut self, select_columns: &[SelectItem<'_>]) -> Result<()> {
         let mut candidates = Vec::new();
         for (index, item) in select_columns.iter().enumerate() {
-            if self.select_item_findings(item).any() {
+            if self.select_item_calls(item).any() {
                 continue;
             }
             let written = match self.aggregation.as_ref() {
@@ -592,7 +592,7 @@ impl Analyzer<'_> {
         at: Span,
     ) -> Result<()> {
         validate_aggregate_and_analytic_support(
-            self.select_item_findings(item),
+            self.select_item_calls(item),
             item.calls_group_by_modifiers(),
             written,
             &ExprContext::clause("GROUP BY"),

@@ -4,7 +4,7 @@ use super::prune::ColumnIdSet;
 use super::scope::CorrelationScope;
 use super::types;
 use super::{
-    AnalyticContext, Analyzer, ExprContext, Findings, LimitOperandClause, Scope, SelectItem,
+    AnalyticContext, Analyzer, CallKinds, ExprContext, LimitOperandClause, Scope, SelectItem,
     SelectItemKind, functions, is_internal_alias,
 };
 use crate::ascii::EqIgnoreCase as _;
@@ -612,7 +612,7 @@ impl Analyzer<'_> {
 }
 
 fn validate_aggregate_and_analytic_support(
-    findings: Findings,
+    calls: CallKinds,
     contains_group_by_modifiers: bool,
     written: &str,
     context: &ExprContext,
@@ -636,10 +636,10 @@ fn validate_aggregate_and_analytic_support(
             ),
         ))
     };
-    if findings.has_aggregation && !context.allows_aggregation {
+    if calls.aggregate && !context.allows_aggregation {
         return reject("aggregation");
     }
-    if findings.has_analytic && context.analytic == AnalyticContext::Forbidden {
+    if calls.analytic && context.analytic == AnalyticContext::Forbidden {
         return reject("analytic");
     }
     Ok(())

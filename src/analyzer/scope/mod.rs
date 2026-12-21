@@ -305,40 +305,6 @@ pub(super) fn lookup_with_pseudo<'a>(
     }
 }
 
-pub(super) fn star_column_count(columns: &NameList, name: &str) -> usize {
-    if name.is_empty() {
-        return 0;
-    }
-    if !columns
-        .value_tables()
-        .any(|column| column.column.ty.is_nonempty_struct())
-    {
-        return match columns.lookup(name) {
-            Lookup::ExplicitColumn(_) | Lookup::ImplicitColumn(_) => 1,
-            Lookup::Ambiguous => 2,
-            Lookup::AccessError(_) | Lookup::FieldOf(_) | Lookup::NotFound => 0,
-        };
-    }
-    let mut found = 0usize;
-    for column in columns.iter() {
-        if column.is_value_table_column && column.column.ty.is_nonempty_struct() {
-            if !column
-                .excluded_field_names
-                .iter()
-                .any(|excluded| excluded.eq_ignore_case(name))
-            {
-                found += struct_field_hits(&column.column.ty, name);
-            }
-        } else if column.name.eq_ignore_case(name) {
-            found += 1;
-        }
-        if found > 1 {
-            break;
-        }
-    }
-    found
-}
-
 pub(super) enum FieldHit<'a> {
     None,
     One(&'a r::ResolvedColumn),
@@ -611,6 +577,7 @@ impl Scope {
 mod tests {
     use super::*;
     use crate::analyzer::index::INDEXED_LENGTH;
+    use crate::analyzer::select::star::StarNames;
 
     #[test]
     fn expression_bindings_reuse_wide_scope_metadata_and_extend_one_overlay() {
@@ -724,9 +691,26 @@ mod tests {
         let replaced = named.with_column(r::ResolvedColumn::new(2, "q", "a", ty));
         let hidden = NameList::new(vec![replaced]);
         assert!(matches!(value_table_field(&hidden, "y"), FieldHit::None));
-        assert_eq!(star_column_count(&hidden, "x"), 0);
-        assert_eq!(star_column_count(&hidden, "y"), 1);
+        assert_eq!(StarNames::of_columns(&hidden).count("x"), 0);
+        assert_eq!(StarNames::of_columns(&hidden).count("y"), 1);
         assert!(matches!(hidden.lookup("a"), Lookup::ImplicitColumn(column) if column.id == 2));
+    }
+
+    #[test]
+    fn a_star_expands_the_fields_of_a_value_table_only_of_a_struct_with_fields() {
+        let field = |name: &str| crate::types::StructField {
+            name: Some(name.to_string()),
+            ty: Type::Int64,
+        };
+        let one_field = Type::Struct(vec![field("a")].into());
+        let counts = |ty: Type| {
+            let column = r::ResolvedColumn::new(1, "t", "v", ty);
+            let names = NameList::new(vec![NamedColumn::value_table("v", column)]);
+            ["v", "a"].map(|name| StarNames::of_columns(&names).count(name))
+        };
+        assert_eq!(counts(one_field.clone()), [0, 1]);
+        assert_eq!(counts(Type::Struct(Vec::new().into())), [1, 0]);
+        assert_eq!(counts(Type::Array(Arc::new(one_field))), [1, 0]);
     }
 
     #[test]
@@ -838,9 +822,9 @@ mod tests {
         assert!(matches!(names.lookup("C0"), Lookup::ExplicitColumn(column) if column.id == 0));
         assert!(matches!(names.lookup("c63"), Lookup::Ambiguous));
         assert!(matches!(names.lookup("missing"), Lookup::NotFound));
-        assert_eq!(star_column_count(&names, "C0"), 1);
-        assert_eq!(star_column_count(&names, "c63"), 2);
-        assert_eq!(star_column_count(&names, "missing"), 0);
+        assert_eq!(StarNames::of_columns(&names).count("C0"), 1);
+        assert_eq!(StarNames::of_columns(&names).count("c63"), 2);
+        assert_eq!(StarNames::of_columns(&names).count("missing"), 0);
     }
 
     #[test]

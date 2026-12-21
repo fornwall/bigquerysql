@@ -1,170 +1,152 @@
-use crate::analyzer::index::INDEXED_LENGTH;
+use crate::analyzer::index::{NameIndex, Named};
 use crate::analyzer::{
-    Analyzer, ExprContext, NameList, Scope, SelectForm, SelectItem, SelectItemKind,
-    is_internal_alias, scope,
+    Analyzer, ExprContext, NameList, Scope, SelectItem, SelectItemKind, SelectKind,
+    is_internal_alias,
 };
-use crate::ascii::CaseInsensitiveName;
-use crate::ascii::EqIgnoreCase as _;
+use crate::ascii::{self, AsciiCase as _, EqIgnoreCase as _, NameSet};
 use crate::ast;
 use crate::error::{Error, Result, Span};
-use crate::hash::{FastMap, FastSet};
+use crate::hash::FastMap;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
-use crate::types::Type;
-use std::cell::Cell;
+use crate::types::{StructField, Type};
 use std::sync::Arc;
 
+/// The validated EXCEPT and REPLACE lists of a star.
 #[derive(Default)]
 pub(in crate::analyzer) struct StarReplacements<'a> {
-    pub(in crate::analyzer) excluded: FastSet<CaseInsensitiveName<'a>>,
-    pub(in crate::analyzer) replaced:
-        FastMap<CaseInsensitiveName<'a>, Cell<Option<SelectItem<'a>>>>,
+    excluded: NameSet<'a>,
+    /// The REPLACE items by lowercased name.
+    replaced: FastMap<String, SelectItem<'a>>,
 }
 
 impl<'a> StarReplacements<'a> {
-    fn is_excluded(&self, name: &str) -> bool {
-        self.excluded.contains(&CaseInsensitiveName(name))
-    }
-
-    fn take_replacement(&self, name: &str) -> Option<SelectItem<'a>> {
-        self.replaced.get(&CaseInsensitiveName(name)).map(|slot| {
-            slot.take()
-                .expect("a validated REPLACE name expands exactly once")
-        })
+    /// Adds what the star gives for one column or field: nothing where EXCEPT lists it, its
+    /// REPLACE item, or `resolved`.
+    fn expand(
+        &mut self,
+        name: Arc<str>,
+        name_is_written: bool,
+        resolved: impl FnOnce() -> r::Expr,
+        span: Span,
+        items: &mut Vec<SelectItem<'a>>,
+    ) {
+        if self.excluded.contains(&name) {
+            return;
+        }
+        let replacement = self.replaced.remove(ascii::lower(&name).as_str());
+        items.push(replacement.unwrap_or_else(|| SelectItem {
+            name,
+            resolved: resolved(),
+            kind: SelectItemKind::Star {
+                span,
+                name_is_written,
+                dot_star_source: None,
+            },
+        }));
     }
 
     pub(in crate::analyzer) fn expand_struct_fields(
         &mut self,
         span: Span,
-        fields: &[crate::types::StructField],
-        source: r::Expr,
+        fields: &[StructField],
+        source: &r::Expr,
         excluded_fields: &[Arc<str>],
         items: &mut Vec<SelectItem<'a>>,
     ) {
-        for (idx, field) in fields.iter().enumerate() {
+        for (field_idx, field) in fields.iter().enumerate() {
             let name: Arc<str> = match &field.name {
                 Some(name) => name.as_str().into(),
-                None => format!("$field{}", idx + 1).into(),
+                None => format!("$field{}", field_idx + 1).into(),
             };
             if excluded_fields
                 .iter()
-                .any(|excluded| excluded.eq_ignore_case(&name))
-                || self.is_excluded(&name)
+                .any(|hidden| hidden.eq_ignore_case(&name))
             {
                 continue;
             }
-            if let Some(replacement) = self.take_replacement(&name) {
-                items.push(replacement);
-                continue;
-            }
-            items.push(SelectItem {
-                name,
-                resolved: r::Expr::GetStructField {
-                    ty: field.ty.clone(),
-                    expr: Box::new(source.clone()),
-                    field_idx: idx,
-                    field_expr_is_positional: false,
-                },
-                kind: SelectItemKind::Star {
-                    span,
-                    name_is_written: false,
-                    dot_star_source: None,
-                },
-            });
+            let get_field = || r::Expr::GetStructField {
+                ty: field.ty.clone(),
+                expr: Box::new(source.clone()),
+                field_idx,
+                field_expr_is_positional: false,
+            };
+            self.expand(name, false, get_field, span, items);
         }
     }
 }
 
-pub(in crate::analyzer) enum StarDomain<'a> {
-    Columns(&'a NameList),
-    Fields(&'a [crate::types::StructField]),
-    Indexed(FastMap<CaseInsensitiveName<'a>, usize>),
+/// The names of the columns or fields a star expands to, which its modifiers may list.
+pub(in crate::analyzer) struct StarNames<'a> {
+    names: Vec<&'a str>,
+    index: NameIndex,
 }
 
-impl<'a> StarDomain<'a> {
-    pub(in crate::analyzer) fn columns(columns: &'a NameList) -> Self {
-        let mut expands_fields = false;
-        let width: usize = columns
-            .iter()
-            .map(|column| match &column.column.ty {
-                Type::Struct(fields) if column.is_value_table_column && !fields.is_empty() => {
-                    expands_fields = true;
-                    fields.len()
-                }
-                _ => 1,
-            })
-            .sum();
-        if !expands_fields || width < INDEXED_LENGTH {
-            return Self::Columns(columns);
-        }
-        let mut names = FastMap::with_capacity_and_hasher(width, Default::default());
-        for column in columns.iter() {
-            if column.is_value_table_column
-                && let Type::Struct(fields) = &column.column.ty
-                && !fields.is_empty()
-            {
-                for field in fields.iter() {
-                    if let Some(name) = field.name.as_deref()
-                        && !name.is_empty()
-                        && !column
-                            .excluded_field_names
-                            .iter()
-                            .any(|excluded| excluded.eq_ignore_case(name))
-                    {
-                        count_name(&mut names, name);
-                    }
-                }
-            } else if !column.name.is_empty() {
-                count_name(&mut names, &column.name);
-            }
-        }
-        Self::Indexed(names)
-    }
-
-    pub(in crate::analyzer) fn fields(fields: &'a [crate::types::StructField]) -> Self {
-        if fields.len() < INDEXED_LENGTH {
-            return Self::Fields(fields);
-        }
-        let mut names = FastMap::default();
-        for name in fields.iter().filter_map(|field| field.name.as_deref()) {
-            count_name(&mut names, name);
-        }
-        Self::Indexed(names)
-    }
-
-    fn count(&self, name: &str) -> usize {
-        match self {
-            StarDomain::Columns(columns) => scope::star_column_count(columns, name),
-            StarDomain::Fields(fields) => fields
-                .iter()
-                .filter(|field| {
-                    field
-                        .name
-                        .as_deref()
-                        .is_some_and(|field_name| field_name.eq_ignore_case(name))
-                })
-                .count(),
-            StarDomain::Indexed(names) => {
-                names.get(&CaseInsensitiveName(name)).copied().unwrap_or(0)
-            }
-        }
+impl Named for &str {
+    fn name(&self) -> &str {
+        self
     }
 }
 
-fn count_name<'a>(names: &mut FastMap<CaseInsensitiveName<'a>, usize>, name: &'a str) {
-    *names.entry(CaseInsensitiveName(name)).or_default() += 1;
+impl<'a> StarNames<'a> {
+    fn new(names: impl Iterator<Item = &'a str>) -> Self {
+        let names: Vec<&str> = names.collect();
+        let index = NameIndex::new(&names);
+        StarNames { names, index }
+    }
+
+    pub(in crate::analyzer) fn of_fields(fields: &'a [StructField]) -> Self {
+        Self::new(fields.iter().filter_map(|field| field.name.as_deref()))
+    }
+
+    pub(in crate::analyzer) fn of_columns(columns: &'a NameList) -> Self {
+        Self::new(columns.iter().flat_map(|column| {
+            let fields = match &column.column.ty {
+                Type::Struct(fields) if column.is_value_table_column => &fields[..],
+                _ => &[],
+            };
+            let hidden = &column.excluded_field_names;
+            let field_names = fields.iter().filter_map(|field| field.name.as_deref());
+            fields
+                .is_empty()
+                .then_some(&*column.name)
+                .into_iter()
+                .chain(field_names.filter(|name| !hidden.iter().any(|h| h.eq_ignore_case(name))))
+        }))
+    }
+
+    /// How many of the names are `name`, counting no further than two.
+    pub(in crate::analyzer) fn count(&self, name: &str) -> usize {
+        match self.index.position(&self.names, name, 0) {
+            None => 0,
+            Some(first) => match self.index.position(&self.names, name, first + 1) {
+                None => 1,
+                Some(_) => 2,
+            },
+        }
+    }
 }
 
 pub(in crate::analyzer) fn unpack_is_not_supported(unpack: &ast::Expr) -> Error {
     Error::feature_not_enabled(Some(unpack.span()), "Unpack expression is not supported")
 }
 
+/// The identifier of an EXCEPT or DROP item.
+pub(in crate::analyzer) fn listed_identifier(
+    item: &ast::IdentifierOrUnpack,
+) -> Result<&ast::Identifier> {
+    match item {
+        ast::IdentifierOrUnpack::Identifier(identifier) => Ok(identifier),
+        ast::IdentifierOrUnpack::Unpack(unpack) => Err(unpack_is_not_supported(unpack)),
+    }
+}
+
 pub(in crate::analyzer) fn reject_star_without_columns(
-    has_from: bool,
+    kind: SelectKind,
     scope: &Scope,
-    span: crate::Span,
+    span: Span,
 ) -> Result<()> {
-    if !has_from {
+    if kind == SelectKind::QueryWithoutFrom {
         return Err(Error::invalid_clause(
             Some(span),
             "SELECT * must have a FROM clause",
@@ -182,10 +164,10 @@ pub(in crate::analyzer) fn reject_star_without_columns(
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn expand_star<'a>(
         &mut self,
-        span: crate::Span,
-        spelling: &str,
+        span: Span,
+        star: &str,
         columns: &NameList,
-        replacements: &mut StarReplacements<'a>,
+        mut replacements: StarReplacements<'a>,
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
         let before = items.len();
@@ -200,33 +182,25 @@ impl Analyzer<'_> {
                 replacements.expand_struct_fields(
                     span,
                     fields,
-                    self.column_ref(&nc.column),
+                    &self.column_ref(&nc.column),
                     &nc.excluded_field_names,
                     items,
                 );
                 continue;
             }
-            if replacements.is_excluded(&nc.name) {
-                continue;
-            }
-            if let Some(replacement) = replacements.take_replacement(&nc.name) {
-                items.push(replacement);
-                continue;
-            }
-            items.push(SelectItem {
-                name: Arc::clone(&nc.name),
-                resolved: self.column_ref(&nc.column),
-                kind: SelectItemKind::Star {
-                    span,
-                    name_is_written: nc.name_is_written,
-                    dot_star_source: None,
-                },
-            });
+            let column = || self.column_ref(&nc.column);
+            replacements.expand(
+                Arc::clone(&nc.name),
+                nc.name_is_written,
+                column,
+                span,
+                items,
+            );
         }
         if items.len() == before {
             return Err(Error::invalid_clause_argument(
                 Some(span),
-                format!("SELECT {spelling} expands to zero columns after applying EXCEPT"),
+                format!("SELECT {star} expands to zero columns after applying EXCEPT"),
             ));
         }
         Ok(())
@@ -236,21 +210,15 @@ impl Analyzer<'_> {
         &mut self,
         modifiers: &'a ast::StarModifiers,
         scope: &Scope,
-        domain: StarDomain<'_>,
-        form: SelectForm,
+        names: &StarNames<'_>,
+        kind: SelectKind,
     ) -> Result<StarReplacements<'a>> {
         let mut replacements = StarReplacements::default();
         if let Some(except) = &modifiers.except {
-            if let Some(unpack) = except.columns.iter().find_map(|column| match column {
-                ast::IdentifierOrUnpack::Identifier(_) => None,
-                ast::IdentifierOrUnpack::Unpack(unpack) => Some(unpack),
-            }) {
-                return Err(unpack_is_not_supported(unpack));
-            }
-            for name in except.columns.iter().filter_map(|column| match column {
-                ast::IdentifierOrUnpack::Identifier(id) => Some(id),
-                ast::IdentifierOrUnpack::Unpack(_) => None,
-            }) {
+            let excluded: Vec<_> = (except.columns.iter())
+                .map(listed_identifier)
+                .collect::<Result<_>>()?;
+            for name in excluded {
                 let literal = to_identifier_literal(&name.name);
                 if is_internal_alias(&name.name) {
                     return Err(Error::invalid_clause_argument(
@@ -258,21 +226,18 @@ impl Analyzer<'_> {
                         format!("Cannot use EXCEPT with internal alias {literal}"),
                     ));
                 }
-                if domain.count(&name.name) == 0 {
+                if names.count(&name.name) == 0 {
                     return Err(Error::name_not_found(
                         Some(name.span),
                         format!("Column {literal} in SELECT * EXCEPT list does not exist"),
                     ));
                 }
-                if replacements.is_excluded(&name.name) {
+                if !replacements.excluded.insert(&name.name) {
                     return Err(Error::duplicate_name(
                         Some(name.span),
                         format!("Duplicate column {literal} in SELECT * EXCEPT list"),
                     ));
                 }
-                replacements
-                    .excluded
-                    .insert(CaseInsensitiveName(&name.name));
             }
         }
 
@@ -282,7 +247,7 @@ impl Analyzer<'_> {
             let context = ExprContext {
                 top_level_alias: Some(Arc::clone(&name)),
                 top_level_expr: Some(item.expr.unparenthesized().span()),
-                ..form.expr_context()
+                ..kind.expr_context()
             };
             let resolved = self.in_context(context, |a| a.resolve_expr(&item.expr, scope))?;
             if self.reads_analytic(&resolved) {
@@ -297,13 +262,13 @@ impl Analyzer<'_> {
                     format!("Cannot use REPLACE with internal alias {literal}"),
                 ));
             }
-            if replacements.is_excluded(&item.name.name) {
+            if replacements.excluded.contains(&item.name.name) {
                 return Err(Error::invalid_clause_argument(
                     Some(item.name.span),
                     format!("Column {literal} cannot occur in both SELECT * EXCEPT and REPLACE"),
                 ));
             }
-            match domain.count(&item.name.name) {
+            match names.count(&item.name.name) {
                 0 => {
                     return Err(Error::name_not_found(
                         Some(item.name.span),
@@ -318,27 +283,22 @@ impl Analyzer<'_> {
                     ));
                 }
             }
-            if replacements
-                .replaced
-                .contains_key(&CaseInsensitiveName(&item.name.name))
-            {
+            let replacement = SelectItem {
+                name,
+                resolved,
+                kind: SelectItemKind::Expr {
+                    ast: &item.expr,
+                    group_by_modifier_calls: None,
+                    is_dot_star_replacement: false,
+                },
+            };
+            let key = item.name.name.to_lower();
+            if replacements.replaced.insert(key, replacement).is_some() {
                 return Err(Error::duplicate_name(
                     Some(item.name.span),
                     format!("Duplicate column {literal} in SELECT * REPLACE list"),
                 ));
             }
-            replacements.replaced.insert(
-                CaseInsensitiveName(&item.name.name),
-                Cell::new(Some(SelectItem {
-                    name,
-                    resolved,
-                    kind: SelectItemKind::Expr {
-                        ast: &item.expr,
-                        group_by_modifier_findings: None,
-                        is_dot_star_replacement: false,
-                    },
-                })),
-            );
         }
         Ok(replacements)
     }

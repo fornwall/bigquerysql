@@ -2,13 +2,15 @@ pub(super) mod dot_star;
 pub(super) mod select_as;
 pub(super) mod star;
 
+use super::aggregate::{AggregationOutput, PrivacyMode};
 use super::expr::name::implicit_field_name;
 use super::index::Named;
-use super::privacy::{PrivacyOptions, reject_privacy_query_without_grouping};
+use super::order_by::{OrderByOrdinals, OrderByPlan};
+use super::privacy::reject_privacy_query_without_grouping;
 use super::{
-    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn,
-    OrderByOrdinals, Scope, SharedNames, StarDomain, StarReplacements, is_internal_alias, pipe,
-    project_scan, types, wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_sorted_project,
+    AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn, Scope,
+    SharedNames, is_internal_alias, project_scan, types, wrap_in_filter, wrap_in_order_by,
+    wrap_in_project, wrap_in_sorted_project,
 };
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -17,16 +19,22 @@ use crate::function::{BuiltinFunction, FunctionKind};
 use crate::hash::FastMap;
 use crate::resolved as r;
 use crate::types::Type;
-use star::reject_star_without_columns;
-use std::borrow::Cow;
+use star::{StarNames, StarReplacements, reject_star_without_columns};
 use std::rc::Rc;
 use std::sync::Arc;
 
-struct SelectInput {
-    scan: r::Scan,
-    scope: Scope,
-    hints: Vec<r::ResolvedOption>,
-    privacy_mode: Option<super::aggregate::PrivacyMode>,
+/// What a select list and the clauses after it resolve over.
+pub(super) struct SelectInput<'a> {
+    pub(super) kind: SelectKind,
+    pub(super) scan: r::Scan,
+    pub(super) scope: &'a Scope,
+    /// Input columns that stay ahead of the list's own.
+    pub(super) kept_columns: Vec<NamedColumn>,
+    /// The producer of the columns the list computes.
+    pub(super) query_alias: &'a str,
+    /// Whether every item computes a column, even one that passes an input column through.
+    pub(super) force_output_columns: bool,
+    pub(super) privacy: Option<(PrivacyMode, Vec<r::ResolvedOption>)>,
 }
 
 #[derive(Default)]
@@ -36,71 +44,130 @@ pub(super) struct SelectProjects {
     pub(super) after_analytic: Vec<r::ComputedColumn>,
     pub(super) column_widths: Vec<usize>,
     pub(super) pipe_aggregate_group_columns: Vec<NamedColumn>,
+    /// The first pass's expressions, which an ORDER BY after DISTINCT may repeat.
+    distinct_sources: Vec<r::Expr>,
     pub(super) subqueries: super::expr::subquery::SelectSubqueries,
 }
 
-/// Whether an expression aggregates or calls a window function, directly or through a column
-/// it reads.
+/// The kinds of call an expression makes, directly or through a column it reads.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Findings {
-    pub(super) has_aggregation: bool,
-    pub(super) has_analytic: bool,
+pub(super) struct CallKinds {
+    pub(super) aggregate: bool,
+    pub(super) analytic: bool,
 }
 
-impl Findings {
+impl CallKinds {
     pub(super) fn any(self) -> bool {
-        self.has_aggregation || self.has_analytic
+        self.aggregate || self.analytic
     }
 }
 
 pub(super) struct SelectOutput {
     pub(super) named: NamedColumn,
-    pub(super) findings: Findings,
+    pub(super) calls: CallKinds,
     pub(super) computed: Option<r::ComputedColumn>,
-    pub(super) source_span: Span,
-    distinct_source: Option<r::Expr>,
+    source_span: Span,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct SelectForm {
-    pub(super) clause: &'static str,
-    pub(super) second_pass_clause: &'static str,
-    pub(super) is_pipe_aggregate: bool,
-    pub(super) allows_aggregation: bool,
-    pub(super) allows_analytic: bool,
-    pub(super) over_an_input_table: bool,
-    pub(super) nothing_computed_leaves_the_input_scan: bool,
-    pub(super) every_item_must_contain: EveryItemMustContain,
-    /// Whether every expression item needs an alias or a path to name it, as in a GQL RETURN or
-    /// WITH, where no `$colN` name is invented.
-    pub(super) requires_column_names: bool,
+/// The query or operator a select list belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SelectKind {
+    Query,
+    QueryWithoutFrom,
+    PipeSelect,
+    PipeExtend,
+    PipeWindow,
+    PipeAggregate,
+    GraphReturn,
+    GraphWith,
 }
 
-impl SelectForm {
-    pub(super) fn query(has_from: bool) -> Self {
-        SelectForm {
-            clause: if has_from {
-                "SELECT"
-            } else {
-                "SELECT without FROM clause"
-            },
-            second_pass_clause: SELECT_LIST_SECOND_PASS_CLAUSE,
-            is_pipe_aggregate: false,
-            allows_aggregation: has_from,
-            allows_analytic: has_from,
-            over_an_input_table: has_from,
-            nothing_computed_leaves_the_input_scan: false,
-            every_item_must_contain: EveryItemMustContain::Anything,
-            requires_column_names: false,
+impl SelectKind {
+    pub(super) const fn clause(self) -> &'static str {
+        match self {
+            Self::Query => "SELECT",
+            Self::QueryWithoutFrom => "SELECT without FROM clause",
+            Self::PipeSelect => "pipe SELECT",
+            Self::PipeExtend => "pipe EXTEND",
+            Self::PipeWindow => "pipe WINDOW",
+            Self::PipeAggregate => "pipe AGGREGATE",
+            Self::GraphReturn => "Graph RETURN operator",
+            Self::GraphWith => "Graph WITH operator",
+        }
+    }
+
+    const fn second_pass_clause(self) -> &'static str {
+        match self {
+            Self::PipeAggregate => "AGGREGATE list",
+            Self::GraphReturn | Self::GraphWith => self.clause(),
+            _ => "SELECT list",
+        }
+    }
+
+    const fn allows_aggregation(self) -> bool {
+        matches!(
+            self,
+            Self::Query | Self::PipeAggregate | Self::GraphReturn | Self::GraphWith
+        )
+    }
+
+    const fn allows_analytic(self) -> bool {
+        !matches!(self, Self::QueryWithoutFrom | Self::PipeAggregate)
+    }
+
+    /// Whether the columns belong to a GQL operator. They need an alias or a path to name them,
+    /// where SQL invents `$colN`, and an ORDER BY takes no ordinals.
+    const fn is_graph(self) -> bool {
+        matches!(self, Self::GraphReturn | Self::GraphWith)
+    }
+
+    const fn ordinals(self) -> OrderByOrdinals {
+        if self.is_graph() {
+            OrderByOrdinals::RejectedInGql
+        } else {
+            OrderByOrdinals::Allowed
+        }
+    }
+
+    /// Whether a list that computes nothing leaves the input scan as it is.
+    const fn keeps_input_scan(self) -> bool {
+        matches!(
+            self,
+            Self::PipeExtend | Self::PipeWindow | Self::PipeAggregate
+        )
+    }
+
+    /// The producer of the columns of a DISTINCT, and what is wrong with a type it cannot group.
+    const fn distinct(self) -> (&'static str, &'static str) {
+        match self {
+            Self::GraphReturn => (
+                super::graph::GRAPH_TABLE_PRODUCER,
+                "cannot be used in RETURN DISTINCT",
+            ),
+            Self::GraphWith => ("$distinct", "cannot be used in WITH DISTINCT"),
+            _ => ("$distinct", "cannot be used in SELECT DISTINCT"),
+        }
+    }
+
+    /// The error for an item that lacks the call the operator exists for.
+    pub(super) fn missing_call(self, calls: CallKinds) -> Option<&'static str> {
+        match self {
+            Self::PipeAggregate if !calls.aggregate => {
+                Some("Pipe AGGREGATE cannot include non-aggregate expressions")
+            }
+            Self::PipeWindow if !calls.analytic => Some(
+                "Pipe WINDOW expression must include a window function call (with an OVER clause)",
+            ),
+            _ => None,
         }
     }
 
     pub(super) fn expr_context(self) -> ExprContext {
         ExprContext {
-            clause: self.clause,
-            is_pipe_aggregate: self.is_pipe_aggregate,
-            allows_aggregation: self.allows_aggregation,
-            analytic: if self.allows_analytic {
+            clause: self.clause(),
+            is_pipe_aggregate: self == Self::PipeAggregate,
+            allows_aggregation: self.allows_aggregation(),
+            analytic: if self.allows_analytic() {
                 AnalyticContext::Allowed
             } else {
                 AnalyticContext::Forbidden
@@ -109,94 +176,14 @@ impl SelectForm {
         }
     }
 
-    fn select_context(
-        self,
-        name: &Arc<str>,
-        top_level: Option<&ast::Expr>,
-        second_pass: bool,
-        post_group_by: bool,
-    ) -> ExprContext {
+    fn item_context(self, name: &Arc<str>, top_level: Option<&ast::Expr>) -> ExprContext {
         ExprContext {
-            clause: if second_pass {
-                self.second_pass_clause
-            } else {
-                self.clause
-            },
-            post_group_by,
             top_level_alias: Some(Arc::clone(name)),
             top_level_expr: top_level.map(|e| e.unparenthesized().span()),
             ..self.expr_context()
         }
     }
-
-    fn pipe(clause: &'static str) -> Self {
-        SelectForm {
-            clause,
-            second_pass_clause: SELECT_LIST_SECOND_PASS_CLAUSE,
-            is_pipe_aggregate: false,
-            allows_aggregation: false,
-            allows_analytic: true,
-            over_an_input_table: true,
-            nothing_computed_leaves_the_input_scan: true,
-            every_item_must_contain: EveryItemMustContain::Anything,
-            requires_column_names: false,
-        }
-    }
-
-    pub(super) fn pipe_select() -> Self {
-        SelectForm {
-            nothing_computed_leaves_the_input_scan: false,
-            ..SelectForm::pipe("pipe SELECT")
-        }
-    }
-
-    pub(super) fn pipe_extend() -> Self {
-        SelectForm::pipe("pipe EXTEND")
-    }
-
-    pub(super) fn pipe_window() -> Self {
-        SelectForm {
-            every_item_must_contain: EveryItemMustContain::AWindowFunction,
-            ..SelectForm::pipe("pipe WINDOW")
-        }
-    }
-
-    pub(super) fn pipe_aggregate() -> Self {
-        SelectForm {
-            clause: "pipe AGGREGATE",
-            second_pass_clause: "AGGREGATE list",
-            is_pipe_aggregate: true,
-            allows_aggregation: true,
-            allows_analytic: false,
-            over_an_input_table: true,
-            nothing_computed_leaves_the_input_scan: true,
-            every_item_must_contain: EveryItemMustContain::AnAggregate,
-            requires_column_names: false,
-        }
-    }
 }
-
-#[derive(Clone, Copy)]
-pub(super) enum EveryItemMustContain {
-    Anything,
-    AnAggregate,
-    AWindowFunction,
-}
-
-impl EveryItemMustContain {
-    pub(super) fn missing_from(self, findings: Findings) -> Option<&'static str> {
-        match self {
-            EveryItemMustContain::Anything => None,
-            EveryItemMustContain::AnAggregate => (!findings.has_aggregation)
-                .then_some("Pipe AGGREGATE cannot include non-aggregate expressions"),
-            EveryItemMustContain::AWindowFunction => (!findings.has_analytic).then_some(
-                "Pipe WINDOW expression must include a window function call (with an OVER clause)",
-            ),
-        }
-    }
-}
-
-const SELECT_LIST_SECOND_PASS_CLAUSE: &str = "SELECT list";
 
 /// One column of a select list: an expression, or a column or field a star expands to.
 pub(super) struct SelectItem<'a> {
@@ -209,8 +196,8 @@ pub(super) enum SelectItemKind<'a> {
     Expr {
         ast: &'a ast::Expr,
         /// For an expression that calls an aggregate with GROUP BY modifiers, which resolves
-        /// only after the query's GROUP BY: what it computes, read from its syntax.
-        group_by_modifier_findings: Option<Findings>,
+        /// only after the query's GROUP BY: what it calls, read from its syntax.
+        group_by_modifier_calls: Option<CallKinds>,
         is_dot_star_replacement: bool,
     },
     Star {
@@ -227,15 +214,6 @@ impl Named for SelectItem<'_> {
 }
 
 impl<'a> SelectItem<'a> {
-    fn name_is_written(&self) -> bool {
-        match &self.kind {
-            SelectItemKind::Expr { .. } => true,
-            SelectItemKind::Star {
-                name_is_written, ..
-            } => *name_is_written,
-        }
-    }
-
     /// The expression the item was written as; `None` for a star's expansion.
     fn ast(&self) -> Option<&'a ast::Expr> {
         match self.kind {
@@ -248,7 +226,7 @@ impl<'a> SelectItem<'a> {
         matches!(
             self.kind,
             SelectItemKind::Expr {
-                group_by_modifier_findings: Some(_),
+                group_by_modifier_calls: Some(_),
                 ..
             }
         )
@@ -260,18 +238,11 @@ impl<'a> SelectItem<'a> {
             SelectItemKind::Star { span, .. } => *span,
         }
     }
-
-    fn expression_span(&self) -> crate::Span {
-        match &self.kind {
-            SelectItemKind::Expr { ast, .. } => ast.unparenthesized().span(),
-            SelectItemKind::Star { span, .. } => *span,
-        }
-    }
 }
 
-/// What an expression that calls an aggregate with GROUP BY modifiers computes, read from its
-/// syntax; `None` when it calls none.
-pub(super) fn group_by_modifier_findings(expr: &ast::Expr, src: &str) -> Option<Findings> {
+/// What an expression that calls an aggregate with GROUP BY modifiers calls, read from its
+/// syntax; `None` when it calls no such aggregate.
+pub(super) fn group_by_modifier_calls(expr: &ast::Expr, src: &str) -> Option<CallKinds> {
     if !expr
         .span()
         .text(src)
@@ -281,36 +252,34 @@ pub(super) fn group_by_modifier_findings(expr: &ast::Expr, src: &str) -> Option<
     {
         return None;
     }
-    let mut contains_group_by_modifiers = false;
-    let mut has_outer_analytic = false;
+    let mut has_group_by_modifiers = false;
+    let mut analytic = false;
     let mut descendants = expr.descendants();
     while let Some(node) = descendants.next() {
         match node {
             Node::Query(_) => descendants.skip_children(),
             Node::Expr(ast::Expr::FunctionCall { modifiers, .. }) => {
-                contains_group_by_modifiers |= modifiers
+                has_group_by_modifiers |= modifiers
                     .as_deref()
                     .is_some_and(|modifiers| modifiers.group_by.is_some());
             }
-            Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => {
-                has_outer_analytic = true;
-            }
+            Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => analytic = true,
             _ => {}
         }
     }
-    contains_group_by_modifiers.then_some(Findings {
-        has_aggregation: true,
-        has_analytic: has_outer_analytic,
+    has_group_by_modifiers.then_some(CallKinds {
+        aggregate: true,
+        analytic,
     })
 }
 
 /// Whether the SELECT list may resolve twice: an aggregating list resolves again after grouping,
 /// and a list with analytic calls resolves again for its analytic scan.
-fn select_may_resolve_twice(select: &ast::Select, form: SelectForm) -> bool {
-    if !form.allows_aggregation && !form.allows_analytic {
+fn select_may_resolve_twice(select: &ast::Select, kind: SelectKind) -> bool {
+    if !kind.allows_aggregation() && !kind.allows_analytic() {
         return false;
     }
-    if form.allows_aggregation && select.group_by.is_some() {
+    if kind.allows_aggregation() && select.group_by.is_some() {
         return true;
     }
     if select.qualify.is_none()
@@ -328,120 +297,37 @@ fn select_may_resolve_twice(select: &ast::Select, form: SelectForm) -> bool {
         return false;
     }
     select.descendants().any(|node| match node {
-        Node::Expr(ast::Expr::FunctionCall { name, .. }) if form.allows_aggregation => {
+        Node::Expr(ast::Expr::FunctionCall { name, .. }) if kind.allows_aggregation() => {
             let [name] = name.names.as_slice() else {
                 return true;
             };
             BuiltinFunction::lookup_by_name_or_alias(&name.name)
                 .is_none_or(|function| function.kind() == FunctionKind::Aggregate)
         }
-        Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => form.allows_analytic,
+        Node::Expr(ast::Expr::AnalyticFunctionCall { .. }) => kind.allows_analytic(),
         _ => false,
     })
 }
 
-const DISTINCT_PRODUCER: &str = "$distinct";
-
-#[derive(Clone, Copy)]
-pub(super) enum DistinctSite<'a> {
-    SelectList {
-        kept_input_column_count: usize,
-        item_spans: &'a [Span],
-        clause: &'static str,
-    },
-    PipeOperator(Span),
-}
-
-/// The query a select list resolves in.
-#[derive(Clone, Copy)]
-pub(super) struct SelectListContext<'a> {
-    /// The producer of the columns the list computes.
-    pub(super) query_alias: &'a str,
-    /// Whether HAVING, QUALIFY or ORDER BY follow the list and read its items again.
-    pub(super) has_tail: bool,
-    /// Whether every item computes a column, even one that passes an input column through.
-    pub(super) force_output_columns: bool,
-}
-
-/// The clauses resolved over a select list's output, in scan order.
-#[derive(Clone, Copy, Default)]
-pub(super) struct SelectTail<'a> {
-    pub(super) distinct: Option<SelectDistinct>,
-    pub(super) having: Option<&'a ast::Having>,
-    pub(super) qualify: Option<&'a ast::Qualify>,
-    pub(super) order_by: Option<&'a ast::OrderBy>,
-    pub(super) ordinals: OrderByOrdinals,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum SelectDistinct {
-    Sql,
-    Graph {
-        clause: &'static str,
-        producer: &'static str,
-    },
-}
-
-impl DistinctSite<'_> {
-    fn rejection(self, index: usize, column: &NamedColumn, description: &str) -> Error {
-        let name: Cow<'_, str> = if is_internal_alias(&column.name) {
-            Cow::Owned((index + 1).to_string())
-        } else {
-            Cow::Borrowed(&column.name)
-        };
-        let (at, clause) = match self {
-            DistinctSite::SelectList {
-                kept_input_column_count,
-                item_spans,
-                clause,
-            } => (
-                index
-                    .checked_sub(kept_input_column_count)
-                    .and_then(|item| item_spans.get(item).copied()),
-                Cow::Owned(format!("cannot be used in {clause}")),
-            ),
-            DistinctSite::PipeOperator(at) => {
-                (Some(at), Cow::Borrowed("is not supported in pipe DISTINCT"))
-            }
-        };
-        Error::type_mismatch(at, format!("Column {name} of type {description} {clause}"))
-    }
-}
-
 fn reject_no_from_clauses(select: &ast::Select, order_by: Option<&ast::OrderBy>) -> Result<()> {
-    let ast::Select {
-        hint: _,
-        distinct,
-        with_modifier: _,
-        select_as: _,
-        select_list: _,
-        select_list_span: _,
-        from: _,
-        where_clause,
-        group_by,
-        having,
-        qualify,
-        window_clause,
-        span: _,
-    } = select;
-    if let Some(where_clause) = where_clause {
+    if let Some(where_clause) = &select.where_clause {
         return Err(Error::invalid_clause(
             Some(where_clause.span),
             "Query without FROM clause cannot have a WHERE clause",
         ));
     }
-    if *distinct {
+    if select.distinct {
         return Err(Error::invalid_clause(
             Some(select.span),
             "Query without FROM clause cannot use SELECT DISTINCT",
         ));
     }
     for (span, what) in [
-        (group_by.as_ref().map(|gb| gb.span), "a GROUP BY"),
-        (having.as_ref().map(|h| h.span), "a HAVING"),
-        (window_clause.as_ref().map(|w| w.span), "a WINDOW"),
-        (order_by.map(|ob| ob.span), "an ORDER BY"),
-        (qualify.as_ref().map(|q| q.span), "a QUALIFY"),
+        (select.group_by.as_ref().map(|c| c.span), "a GROUP BY"),
+        (select.having.as_ref().map(|c| c.span), "a HAVING"),
+        (select.window_clause.as_ref().map(|c| c.span), "a WINDOW"),
+        (order_by.map(|c| c.span), "an ORDER BY"),
+        (select.qualify.as_ref().map(|c| c.span), "a QUALIFY"),
     ] {
         if let Some(span) = span {
             return Err(Error::invalid_clause(
@@ -497,13 +383,58 @@ impl Analyzer<'_> {
         force_output_columns: bool,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
         self.in_own_select_projects(|analyzer| {
-            analyzer.resolve_select_own_projects(
-                select,
-                order_by,
-                limit_offset,
+            analyzer.skip_clauses_in_prefetch(select);
+            let hints = analyzer.resolve_hint(select.hint.as_ref())?;
+            let privacy_mode = analyzer.resolve_select_with_mode(select)?;
+            let (kind, scan, scope) = match &select.from {
+                None => {
+                    reject_no_from_clauses(select, order_by)?;
+                    let scope = Scope::empty().correlated_by(analyzer.correlation.clone());
+                    (SelectKind::QueryWithoutFrom, r::Scan::SingleRow, scope)
+                }
+                Some(from) => {
+                    let (mut scan, scope) = analyzer.resolve_from(from)?;
+                    if let Some(clause) = &select.where_clause {
+                        scan = analyzer.filter_by_where_clause(scan, &clause.expr, &scope)?;
+                    }
+                    (SelectKind::Query, scan, scope)
+                }
+            };
+            let mut privacy_list_error = None;
+            let privacy = match privacy_mode.filter(|_| kind == SelectKind::Query) {
+                Some(mode) => {
+                    let options = analyzer.resolve_privacy_options(
+                        select.with_modifier.as_ref(),
+                        mode,
+                        &scope,
+                    )?;
+                    analyzer.note_privacy_option_rejection(mode, select, &scan, &options);
+                    privacy_list_error = options.list_rejection;
+                    Some((mode, options.resolved))
+                }
+                None => None,
+            };
+            let input = SelectInput {
+                kind,
+                scan,
+                scope: &scope,
+                kept_columns: Vec::new(),
                 query_alias,
                 force_output_columns,
-            )
+                privacy,
+            };
+            let (mut scan, names) = analyzer.resolve_select_over(select, order_by, input)?;
+            if let Some(error) = privacy_list_error {
+                return Err(error);
+            }
+            if let Some(limit_offset) = limit_offset {
+                scan = analyzer.resolve_limit_offset_scan(scan, limit_offset, &Scope::empty())?;
+            }
+            let (scan, names) = match &select.select_as {
+                None => (scan, names),
+                Some(select_as) => analyzer.resolve_select_as(select_as, scan, names)?,
+            };
+            Ok((hinted_scan(scan, hints), names))
         })
     }
 
@@ -531,277 +462,84 @@ impl Analyzer<'_> {
         Ok(wrap_in_filter(input, predicate))
     }
 
-    fn resolve_select_own_projects(
-        &mut self,
-        select: &ast::Select,
-        order_by: Option<&ast::OrderBy>,
-        limit_offset: Option<&ast::LimitOffset>,
-        query_alias: &str,
-        force_output_columns: bool,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.skip_clauses_in_prefetch(select);
-        let hints = self.resolve_hint(select.hint.as_ref())?;
-        let privacy_mode = self.resolve_select_with_mode(select)?;
-
-        let (input, scope) = match &select.from {
-            None => {
-                reject_no_from_clauses(select, order_by)?;
-                (
-                    r::Scan::SingleRow,
-                    Scope::empty().correlated_by(self.correlation.clone()),
-                )
-            }
-            Some(from) => self.resolve_from(from)?,
-        };
-
-        self.resolve_select_from_input(
-            select,
-            order_by,
-            limit_offset,
-            query_alias,
-            force_output_columns,
-            SelectInput {
-                scan: input,
-                scope,
-                hints,
-                privacy_mode,
-            },
-        )
-    }
-
-    fn resolve_select_from_input(
-        &mut self,
-        select: &ast::Select,
-        order_by: Option<&ast::OrderBy>,
-        limit_offset: Option<&ast::LimitOffset>,
-        query_alias: &str,
-        force_output_columns: bool,
-        mut input: SelectInput,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        if let Some(pred_ast) = select.where_clause.as_ref().map(|w| &w.expr) {
-            input.scan = self.filter_by_where_clause(input.scan, pred_ast, &input.scope)?;
-        }
-
-        let has_from = select.from.is_some();
-        let mut privacy_list_rejection = None;
-        if has_from {
-            let privacy_options = match input.privacy_mode {
-                Some(mode) => {
-                    let options = self.resolve_privacy_options(
-                        select.with_modifier.as_ref(),
-                        mode,
-                        &input.scope,
-                    )?;
-                    self.note_privacy_option_rejection(mode, select, &input.scan, &options);
-                    options
-                }
-                None => PrivacyOptions::default(),
-            };
-            privacy_list_rejection = privacy_options.list_rejection;
-            self.begin_aggregation(
-                &input.scope,
-                input.privacy_mode,
-                privacy_options.resolved,
-                super::aggregate::AggregationOutput::Sql,
-            );
-        }
-        self.begin_analytic();
-        if let Some(window_clause) = &select.window_clause {
-            self.set_window_clause(window_clause)?;
-        }
-
-        let resolved_items = self.resolve_select_list(
-            select,
-            &input.scope,
-            SelectForm::query(has_from),
-            SelectListContext {
-                query_alias,
-                has_tail: select.having.is_some() || select.qualify.is_some() || order_by.is_some(),
-                force_output_columns,
-            },
-        )?;
-        self.finish_select_from_input(
-            select,
-            order_by,
-            limit_offset,
-            input,
-            resolved_items,
-            privacy_list_rejection,
-        )
-    }
-
-    fn finish_select_from_input(
-        &mut self,
-        select: &ast::Select,
-        order_by: Option<&ast::OrderBy>,
-        limit_offset: Option<&ast::LimitOffset>,
-        input: SelectInput,
-        resolved_items: Vec<SelectOutput>,
-        privacy_list_rejection: Option<Error>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let scan = wrap_in_project(
-            input.scan,
-            std::mem::take(&mut self.select_projects.before_aggregation),
-        );
-        if let Some(mode) = input.privacy_mode {
-            reject_privacy_query_without_grouping(select, mode, self.aggregates())?;
-        }
-        let (mut scan, names) = self.add_remaining_scans_for_select(
-            scan,
-            resolved_items,
-            Vec::new(),
-            false,
-            SelectTail {
-                distinct: select.distinct.then_some(SelectDistinct::Sql),
-                having: select.having.as_ref(),
-                qualify: select.qualify.as_ref(),
-                order_by,
-                ..SelectTail::default()
-            },
-            &input.scope,
-        )?;
-        if let Some(rejection) = privacy_list_rejection {
-            return Err(rejection);
-        }
-        if let Some(limit_offset) = limit_offset {
-            scan = self.resolve_limit_offset_scan(scan, limit_offset, &Scope::empty())?;
-        }
-        let (scan, namelist) = self.finish_select_scans(scan, names, select.select_as.as_ref())?;
-        Ok((hinted_scan(scan, input.hints), namelist))
-    }
-
+    /// Resolves the select list and, over its output, every later clause but LIMIT and SELECT AS.
     pub(super) fn resolve_select_over(
         &mut self,
         select: &ast::Select,
-        input: r::Scan,
-        scope: &Scope,
-        form: SelectForm,
-        query_alias: &str,
-        kept_input_columns: Vec<NamedColumn>,
+        order_by: Option<&ast::OrderBy>,
+        mut input: SelectInput<'_>,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.in_own_select_projects(|analyzer| {
-            analyzer.resolve_select_over_own_projects(
-                select,
-                input,
-                scope,
-                form,
-                query_alias,
-                kept_input_columns,
-            )
-        })
-    }
-
-    fn resolve_select_over_own_projects(
-        &mut self,
-        select: &ast::Select,
-        input: r::Scan,
-        scope: &Scope,
-        form: SelectForm,
-        query_alias: &str,
-        kept_input_columns: Vec<NamedColumn>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.begin_aggregation(
-            scope,
-            None,
-            Vec::new(),
-            super::aggregate::AggregationOutput::Sql,
-        );
+        let privacy_mode = input.privacy.as_ref().map(|(mode, _)| *mode);
+        if input.kind != SelectKind::QueryWithoutFrom {
+            let options = input.privacy.take().map_or_default(|(_, options)| options);
+            let output = match input.kind {
+                SelectKind::GraphReturn => AggregationOutput::GraphReturn,
+                SelectKind::GraphWith => AggregationOutput::GraphWith,
+                _ => AggregationOutput::Sql,
+            };
+            self.begin_aggregation(input.scope, privacy_mode, options, output);
+        }
         self.begin_analytic();
         if let Some(window_clause) = &select.window_clause {
             self.set_window_clause(window_clause)?;
         }
-        let resolved_items = self.resolve_select_list(
-            select,
-            scope,
-            form,
-            SelectListContext {
-                query_alias,
-                has_tail: false,
-                force_output_columns: false,
-            },
-        )?;
-        let kept_input_columns = if form.is_pipe_aggregate {
-            std::mem::take(&mut self.select_projects.pipe_aggregate_group_columns)
-        } else {
-            kept_input_columns
-        };
-        let input = wrap_in_project(
-            input,
+        let items = self.resolve_select_list(select, order_by, &input)?;
+        if input.kind == SelectKind::PipeAggregate {
+            input.kept_columns =
+                std::mem::take(&mut self.select_projects.pipe_aggregate_group_columns);
+        }
+        input.scan = wrap_in_project(
+            input.scan,
             std::mem::take(&mut self.select_projects.before_aggregation),
         );
-        let (scan, names) = self.add_remaining_scans_for_select(
-            input,
-            resolved_items,
-            kept_input_columns,
-            form.nothing_computed_leaves_the_input_scan,
-            SelectTail {
-                distinct: select.distinct.then_some(SelectDistinct::Sql),
-                ..SelectTail::default()
-            },
-            scope,
-        )?;
-        let (scan, names) = self.finish_select_scans(scan, names, select.select_as.as_ref())?;
-        let scan = if form.is_pipe_aggregate {
-            pipe::pipe_aggregate_ordering(
-                select,
-                scan,
-                &names,
-                &self.select_projects.column_widths,
-            )?
-        } else {
-            scan
-        };
-        Ok((scan, names))
-    }
-
-    fn finish_select_scans(
-        &mut self,
-        scan: r::Scan,
-        namelist: Vec<NamedColumn>,
-        select_as: Option<&ast::SelectAs>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        match select_as {
-            None => Ok((scan, namelist)),
-            Some(select_as) => self.resolve_select_as(select_as, scan, namelist),
+        if let Some(mode) = privacy_mode {
+            reject_privacy_query_without_grouping(select, mode, self.aggregates())?;
         }
+        self.finish_select(select, order_by, input, items)
     }
 
     fn finalize_select_item(
         &mut self,
-        name: Arc<str>,
-        name_is_written: bool,
+        name: &Arc<str>,
+        kind: &SelectItemKind<'_>,
         expr: r::Expr,
         query_alias: &str,
         force_output_column: bool,
-        source_span: Span,
     ) -> SelectOutput {
-        let findings = self.expr_findings(&expr);
+        let calls = self.expr_calls(&expr);
+        let name = Arc::clone(name);
         let (column, computed) = if force_output_column {
             let column = self.new_column_for_expr(query_alias, Arc::clone(&name), &expr);
-            let computed = Some(r::ComputedColumn {
+            let computed = r::ComputedColumn {
                 column: column.clone(),
                 expr,
-            });
-            (column, computed)
+            };
+            (column, Some(computed))
         } else {
             self.passthrough_or_compute(expr, query_alias, Arc::clone(&name))
         };
-        if computed
-            .as_ref()
-            .is_some_and(|computed| matches!(computed.expr, r::Expr::Literal { .. }))
+        let (source_span, name_is_written) = match kind {
+            SelectItemKind::Expr { ast, .. } => (ast.unparenthesized().span(), true),
+            SelectItemKind::Star {
+                span,
+                name_is_written,
+                ..
+            } => (*span, *name_is_written),
+        };
+        if let Some(computed) = &computed
+            && matches!(computed.expr, r::Expr::Literal { .. })
         {
             self.literal_column_spans.insert(column.id, source_span);
         }
         SelectOutput {
-            findings,
             named: if name_is_written {
                 NamedColumn::explicit(name, column)
             } else {
                 NamedColumn::implicit(name, column)
             },
+            calls,
             computed,
             source_span,
-            distinct_source: None,
         }
     }
 
@@ -816,24 +554,23 @@ impl Analyzer<'_> {
         without
     }
 
-    pub(super) fn resolve_select_list(
+    fn resolve_select_list(
         &mut self,
         select: &ast::Select,
-        scope: &Scope,
-        form: SelectForm,
-        context: SelectListContext<'_>,
+        order_by: Option<&ast::OrderBy>,
+        input: &SelectInput<'_>,
     ) -> Result<Vec<SelectOutput>> {
         let enclosing = std::mem::replace(
             &mut self.select_projects.subqueries,
             super::expr::subquery::SelectSubqueries::recording(select_may_resolve_twice(
-                select, form,
+                select, input.kind,
             )),
         );
         let result = self
-            .resolve_select_list_first_pass(select, scope, form)
+            .resolve_select_list_first_pass(select, input.scope, input.kind)
             .and_then(|items| {
                 self.select_projects.subqueries.pause();
-                self.resolve_select_list_after_first_pass(select, scope, form, context, items)
+                self.resolve_select_list_after_first_pass(select, order_by, input, items)
             });
         self.select_projects.subqueries = enclosing;
         result
@@ -843,19 +580,19 @@ impl Analyzer<'_> {
         &mut self,
         select: &'a ast::Select,
         scope: &Scope,
-        form: SelectForm,
+        kind: SelectKind,
     ) -> Result<Vec<SelectItem<'a>>> {
         let mut items: Vec<SelectItem<'_>> = Vec::new();
         for (i, col) in select.select_list.iter().enumerate() {
             let before = items.len();
             match col {
                 ast::SelectColumn::Expr { .. } => {
-                    self.resolve_select_expression_column(select, col, i, scope, form, &mut items)
+                    self.resolve_select_expression_column(select, col, i, scope, kind, &mut items)
                 }
-                _ => self.resolve_select_star_column(col, scope, form, &mut items),
+                _ => self.resolve_select_star_column(col, scope, kind, &mut items),
             }?;
-            self.reject_items_missing_required_call(form, &items[before..])?;
-            if form.is_pipe_aggregate {
+            self.reject_items_missing_required_call(kind, &items[before..])?;
+            if kind == SelectKind::PipeAggregate {
                 self.select_projects
                     .column_widths
                     .push(items.len() - before);
@@ -869,38 +606,34 @@ impl Analyzer<'_> {
         &mut self,
         column: &'a ast::SelectColumn,
         scope: &Scope,
-        form: SelectForm,
+        kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
         match column {
             ast::SelectColumn::Star { span } => {
-                reject_star_without_columns(form.over_an_input_table, scope, *span)?;
+                reject_star_without_columns(kind, scope, *span)?;
                 self.expand_star(
                     *span,
                     "*",
                     &scope.columns,
-                    &mut StarReplacements::default(),
+                    StarReplacements::default(),
                     items,
                 )
             }
             ast::SelectColumn::StarWithModifiers { modifiers, span } => {
-                reject_star_without_columns(form.over_an_input_table, scope, *span)?;
-                let mut replacements = self.resolve_star_modifiers(
-                    modifiers,
-                    scope,
-                    StarDomain::columns(&scope.columns),
-                    form,
-                )?;
-                self.expand_star(*span, "*", &scope.columns, &mut replacements, items)
+                reject_star_without_columns(kind, scope, *span)?;
+                let names = StarNames::of_columns(&scope.columns);
+                let replacements = self.resolve_star_modifiers(modifiers, scope, &names, kind)?;
+                self.expand_star(*span, "*", &scope.columns, replacements, items)
             }
             ast::SelectColumn::DotStar { expr, span } => {
-                self.resolve_dot_star(expr, None, *span, scope, form, items)
+                self.resolve_dot_star(expr, None, *span, scope, kind, items)
             }
             ast::SelectColumn::DotStarWithModifiers {
                 expr,
                 modifiers,
                 span,
-            } => self.resolve_dot_star(expr, Some(modifiers), *span, scope, form, items),
+            } => self.resolve_dot_star(expr, Some(modifiers), *span, scope, kind, items),
             ast::SelectColumn::Expr { .. } => {
                 unreachable!("expression columns resolve without star expansion")
             }
@@ -913,7 +646,7 @@ impl Analyzer<'_> {
         column: &'a ast::SelectColumn,
         index: usize,
         scope: &Scope,
-        form: SelectForm,
+        kind: SelectKind,
         items: &mut Vec<SelectItem<'a>>,
     ) -> Result<()> {
         let ast::SelectColumn::Expr { expr, alias, .. } = column else {
@@ -925,16 +658,16 @@ impl Analyzer<'_> {
                 "COLUMN_LIST_SPEC feature is not enabled",
             ));
         }
-        if form.requires_column_names && alias.is_none() && !names_itself(expr) {
+        if kind.is_graph() && alias.is_none() && !names_itself(expr) {
             return Err(unnamed_column(column.span()));
         }
         let name = output_name(alias.as_ref().map(|a| &a.name), expr, index);
-        let group_by_modifier_findings = group_by_modifier_findings(expr, self.src);
-        let resolved = if group_by_modifier_findings.is_some() && select.group_by.is_some() {
+        let group_by_modifier_calls = group_by_modifier_calls(expr, self.src);
+        let resolved = if group_by_modifier_calls.is_some() && select.group_by.is_some() {
             self.mark_deferred_aggregation();
             types::lit(r::Value::Null, Type::Int64)
         } else {
-            self.in_context(form.select_context(&name, Some(expr), false, false), |a| {
+            self.in_context(kind.item_context(&name, Some(expr)), |a| {
                 a.resolve_expr(expr, scope)
             })?
         };
@@ -943,7 +676,7 @@ impl Analyzer<'_> {
             resolved,
             kind: SelectItemKind::Expr {
                 ast: expr,
-                group_by_modifier_findings,
+                group_by_modifier_calls,
                 is_dot_star_replacement: false,
             },
         });
@@ -953,83 +686,75 @@ impl Analyzer<'_> {
     fn resolve_select_list_after_first_pass(
         &mut self,
         select: &ast::Select,
-        scope: &Scope,
-        form: SelectForm,
-        context: SelectListContext<'_>,
+        order_by: Option<&ast::OrderBy>,
+        input: &SelectInput<'_>,
         mut items: Vec<SelectItem<'_>>,
     ) -> Result<Vec<SelectOutput>> {
-        let SelectListContext {
+        let &SelectInput {
+            kind,
+            scope,
             query_alias,
-            has_tail,
             force_output_columns,
-        } = context;
+            ..
+        } = input;
         if let Some(qualify) = &select.qualify
             && !(select.group_by.is_some() || self.aggregates())
         {
             self.qualify_pre_pass(qualify, scope, &items, query_alias)?;
         }
 
-        let mut distinct_sources = if select.distinct && has_tail {
-            items
-                .iter()
-                .map(|item| item.resolved.clone())
-                .collect::<Vec<_>>()
-                .into_iter()
-        } else {
-            Vec::new().into_iter()
-        };
+        if select.distinct && order_by.is_some() {
+            self.select_projects.distinct_sources =
+                items.iter().map(|item| item.resolved.clone()).collect();
+        }
 
-        if has_tail && (select.group_by.is_some() || self.aggregates()) {
+        if (order_by.is_some() || select.having.is_some() || select.qualify.is_some())
+            && (select.group_by.is_some() || self.aggregates())
+        {
             self.precompute_before_aggregation(&mut items);
         }
 
         if let Some(group_by) = &select.group_by {
-            self.resolve_group_by(group_by, scope, &items, form.is_pipe_aggregate)?;
+            self.resolve_group_by(group_by, scope, &items, kind == SelectKind::PipeAggregate)?;
             for item in &mut items {
                 if let SelectItemKind::Expr {
                     ast,
-                    group_by_modifier_findings: Some(_),
+                    group_by_modifier_calls: Some(_),
                     ..
                 } = item.kind
                 {
-                    item.resolved = self.in_context(
-                        form.select_context(&item.name, Some(ast), false, false),
-                        |analyzer| analyzer.resolve_expr(ast, scope),
-                    )?;
+                    item.resolved = self
+                        .in_context(kind.item_context(&item.name, Some(ast)), |analyzer| {
+                            analyzer.resolve_expr(ast, scope)
+                        })?;
                 }
             }
         }
 
-        let aggregating = self.aggregates();
-        if !aggregating {
-            let resolved_again = self.has_analytic();
-            if resolved_again {
+        if !self.aggregates() {
+            let resolve_again = self.has_analytic();
+            if resolve_again {
                 self.begin_analytic_select_list_again();
             }
-            let force_output_columns = force_output_columns && !resolved_again;
-            let mut finalized = Vec::with_capacity(items.len());
+            let force_output_columns = force_output_columns && !resolve_again;
+            let mut outputs = Vec::with_capacity(items.len());
             for mut item in items {
-                if resolved_again {
-                    self.resolve_analytic_select_item_again(form, &mut item, scope)?;
+                if resolve_again {
+                    self.resolve_analytic_select_item_again(kind, &mut item, scope)?;
                 } else {
                     self.retain_dot_star_first_pass(&item);
                 }
-                let source_span = item.expression_span();
-                let name_is_written = item.name_is_written();
-                let mut output = self.finalize_select_item(
-                    item.name,
-                    name_is_written,
+                outputs.push(self.finalize_select_item(
+                    &item.name,
+                    &item.kind,
                     item.resolved,
                     query_alias,
                     force_output_columns,
-                    source_span,
-                );
-                output.distinct_source = distinct_sources.next();
-                finalized.push(output);
+                ));
             }
-            self.retain_select_analytics(&finalized);
-            self.reject_window_without_surviving_calls(form)?;
-            return Ok(finalized);
+            self.retain_select_analytics(&outputs);
+            self.reject_window_without_surviving_calls(kind)?;
+            return Ok(outputs);
         }
         self.select_projects.subqueries.replay(
             self.aggregation
@@ -1052,36 +777,29 @@ impl Analyzer<'_> {
         self.reset_analytic();
         let mut resolved = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
-            let name = Arc::clone(&item.name);
-            let expr = self.in_context(
-                form.select_context(&name, item.ast(), true, aggregating),
-                |a| {
-                    if let Some(expr) = a.resolve_dot_star_second_pass(item, scope)? {
-                        Ok(expr)
-                    } else {
-                        a.second_pass_item(index, item, scope)
-                    }
-                },
-            )?;
-            let mut output = self.finalize_select_item(
-                name,
-                item.name_is_written(),
-                expr,
-                query_alias,
-                false,
-                item.expression_span(),
-            );
+            let context = ExprContext {
+                clause: kind.second_pass_clause(),
+                post_group_by: true,
+                ..kind.item_context(&item.name, item.ast())
+            };
+            let expr = self.in_context(context, |a| {
+                match a.resolve_dot_star_second_pass(item, scope)? {
+                    Some(expr) => Ok(expr),
+                    None => a.second_pass_item(index, item, scope),
+                }
+            })?;
+            let mut output =
+                self.finalize_select_item(&item.name, &item.kind, expr, query_alias, false);
             if let SelectItemKind::Star {
                 dot_star_source: Some(source),
                 ..
             } = &item.kind
             {
-                output.findings = source.findings;
+                output.calls = source.calls;
             }
-            output.distinct_source = distinct_sources.next();
             resolved.push(output);
         }
-        self.reject_window_without_surviving_calls(form)?;
+        self.reject_window_without_surviving_calls(kind)?;
         self.aggregate_argument_scope(&items, &resolved);
         Ok(resolved)
     }
@@ -1104,12 +822,12 @@ impl Analyzer<'_> {
 
     fn resolve_analytic_select_item_again(
         &mut self,
-        form: SelectForm,
+        kind: SelectKind,
         item: &mut SelectItem<'_>,
         scope: &Scope,
     ) -> Result<()> {
         let top_level = item.ast();
-        let context = form.select_context(&item.name, top_level, false, false);
+        let context = kind.item_context(&item.name, top_level);
         let again = self.in_context(context, |a| match top_level {
             Some(ast) => a.resolve_expr(ast, scope).map(Some),
             None => a.resolve_dot_star_second_pass(item, scope),
@@ -1120,12 +838,8 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    fn reject_window_without_surviving_calls(&self, form: SelectForm) -> Result<()> {
-        if matches!(
-            form.every_item_must_contain,
-            EveryItemMustContain::AWindowFunction
-        ) && !self.has_analytic()
-        {
+    fn reject_window_without_surviving_calls(&self, kind: SelectKind) -> Result<()> {
+        if kind == SelectKind::PipeWindow && !self.has_analytic() {
             return Err(Error::unsupported(
                 "pipe WINDOW whose expansions replace every window result",
             ));
@@ -1135,10 +849,10 @@ impl Analyzer<'_> {
 
     fn reject_items_missing_required_call(
         &self,
-        form: SelectForm,
+        kind: SelectKind,
         items: &[SelectItem<'_>],
     ) -> Result<()> {
-        if matches!(form.every_item_must_contain, EveryItemMustContain::Anything) {
+        if !matches!(kind, SelectKind::PipeAggregate | SelectKind::PipeWindow) {
             return Ok(());
         }
         for item in items {
@@ -1153,8 +867,7 @@ impl Analyzer<'_> {
             {
                 continue;
             }
-            let findings = self.select_item_findings(item);
-            if let Some(message) = form.every_item_must_contain.missing_from(findings) {
+            if let Some(message) = kind.missing_call(self.select_item_calls(item)) {
                 return Err(Error::invalid_clause(Some(item.span()), message));
             }
         }
@@ -1188,188 +901,157 @@ impl Analyzer<'_> {
             post_group_by: false,
             ..ExprContext::default()
         };
-        let analytic_checkpoint = self.analytic.checkpoint();
+        let analytic = self.analytic.clone();
         let resolved = self.in_context(context, |a| a.resolve_expr(&qualify.expr, &qualify_scope));
-        self.analytic.restore(analytic_checkpoint);
+        self.analytic = analytic;
         self.clear_after_qualify_pre_pass();
         resolved.map(|_| ())
     }
 
-    pub(super) fn add_remaining_scans_for_select(
+    /// Adds the scans of the clauses after the select list, whose `items` are resolved.
+    fn finish_select(
         &mut self,
-        input: r::Scan,
-        resolved_items: Vec<SelectOutput>,
-        kept_input_columns: Vec<NamedColumn>,
-        nothing_computed_leaves_the_input_scan: bool,
-        tail: SelectTail<'_>,
-        scope: &Scope,
+        select: &ast::Select,
+        order_by: Option<&ast::OrderBy>,
+        input: SelectInput<'_>,
+        items: Vec<SelectOutput>,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let SelectTail {
-            distinct: distinct_form,
-            having,
-            qualify,
-            order_by,
-            ordinals,
-        } = tail;
-        let distinct = distinct_form.is_some();
-        let resolved_item_count = resolved_items.len() + kept_input_columns.len();
-        let mut exprs = Vec::with_capacity(resolved_item_count);
-        let mut select_columns: Vec<NamedColumn> = Vec::with_capacity(resolved_item_count);
-        let mut findings: Vec<(usize, Findings)> = Vec::with_capacity(resolved_item_count);
-        let kept_input_column_count = kept_input_columns.len();
-        let mut item_spans: Vec<Span> =
-            Vec::with_capacity(if distinct { resolved_items.len() } else { 0 });
-        let mut distinct_sources = Vec::new();
-        if distinct && order_by.is_some() {
-            distinct_sources.extend(
-                kept_input_columns
-                    .iter()
-                    .map(|named| r::Expr::local_column_ref(named.column.clone())),
-            );
-        }
-        select_columns.extend(kept_input_columns);
-        for item in resolved_items {
-            distinct_sources.extend(item.distinct_source);
-            findings.push((item.named.column.id, item.findings));
-            if distinct {
+        let SelectInput {
+            kind, scan, scope, ..
+        } = input;
+        let mut exprs = Vec::with_capacity(items.len());
+        let mut columns = input.kept_columns;
+        columns.reserve_exact(items.len());
+        let mut calls = Vec::new();
+        let mut item_spans = Vec::new();
+        for item in items {
+            if order_by.is_some() || select.having.is_some() || select.qualify.is_some() {
+                calls.push((item.named.column.id, item.calls));
+            }
+            if select.distinct {
                 item_spans.push(item.source_span);
             }
-            if let Some(computed) = item.computed {
-                exprs.push(computed);
-            }
-            select_columns.push(item.named);
+            exprs.extend(item.computed);
+            columns.push(item.named);
         }
-        let mut select_columns: SharedNames = Rc::new(NameList::new(select_columns));
-
         self.recorded_column_access
-            .extend(select_columns.iter().map(|sc| sc.column.id));
+            .extend(columns.iter().map(|named| named.column.id));
+        let mut columns: SharedNames = Rc::new(NameList::new(columns));
 
-        let saved_findings = std::mem::replace(&mut self.select_findings, findings);
-        let tail_predicates = (|analyzer: &mut Self| {
-            let having_predicate = having
-                .map(|h| {
-                    let having_scope = scope.with_select_aliases(&select_columns);
-                    analyzer.resolve_having(h, &having_scope)
-                })
-                .transpose()?;
+        let enclosing = std::mem::replace(&mut self.select_column_calls, calls);
+        let clauses = self.resolve_clauses_over_select_list(
+            select,
+            order_by.filter(|_| !select.distinct),
+            kind,
+            scope,
+            &columns,
+        );
+        self.select_column_calls = enclosing;
+        let (having, qualify, mut order) = clauses?;
 
-            let qualify_predicate = qualify
-                .map(|q| {
-                    let qualify_scope = scope.with_select_aliases(&select_columns);
-                    analyzer.resolve_qualify(q, &qualify_scope)
-                })
-                .transpose()?;
-
-            let order = (!distinct)
-                .then_some(order_by)
-                .flatten()
-                .map(|ob| {
-                    let aggregating = analyzer.aggregates();
-                    let context = ExprContext {
-                        clause: "ORDER BY clause",
-                        allows_aggregation: true,
-                        analytic: AnalyticContext::Allowed,
-                        post_group_by: aggregating,
-                        ..ExprContext::default()
-                    };
-                    analyzer.disable_named_windows("ORDER BY clause");
-                    let plan = analyzer.in_context(context, |a| a.resolve_order_by(ob, scope, &select_columns, ordinals))?;
-                    if !aggregating && analyzer.aggregates() {
-                        return Err(Error::invalid_clause(
-                            Some(ob.span),
-                            "The ORDER BY clause only allows aggregation if GROUP BY or SELECT list aggregation is present",
-                        ));
-                    }
-                    Ok(plan)
-                })
-                .transpose()?;
-            Ok::<_, Error>((having_predicate, qualify_predicate, order))
-        })(self);
-        self.select_findings = saved_findings;
-        let (having_predicate, qualify_predicate, order) = tail_predicates?;
-
-        let mut input = self.finish_aggregation(input)?;
-        input = wrap_in_project(
-            input,
+        let scan = self.finish_aggregation(scan)?;
+        let mut scan = wrap_in_project(
+            scan,
             std::mem::take(&mut self.select_projects.after_aggregation),
         );
-
-        if let Some(predicate) = having_predicate {
+        if let Some(predicate) = having {
             let below = self.take_select_columns_without_analytic(&mut exprs);
-            input = wrap_in_sorted_project(input, below);
-            input = wrap_in_filter(input, predicate);
+            scan = wrap_in_filter(wrap_in_sorted_project(scan, below), predicate);
         }
-
         if self.has_analytic() {
             let below = self.take_select_columns_without_analytic(&mut exprs);
-            input = wrap_in_sorted_project(input, below);
+            scan = wrap_in_sorted_project(scan, below);
         }
-        input = self.finish_analytic(input)?;
-        input = wrap_in_project(
-            input,
+        scan = self.finish_analytic(scan)?;
+        scan = wrap_in_project(
+            scan,
             std::mem::take(&mut self.select_projects.after_analytic),
         );
-
-        if let Some(predicate) = qualify_predicate {
-            input = wrap_in_project(input, std::mem::take(&mut exprs));
-            input = wrap_in_filter(input, predicate);
+        if let Some(predicate) = qualify {
+            scan = wrap_in_project(scan, std::mem::take(&mut exprs));
+            scan = wrap_in_filter(scan, predicate);
         }
 
-        if distinct {
-            input = wrap_in_project(input, std::mem::take(&mut exprs));
-            let (producer, clause) = match distinct_form.expect("a DISTINCT form is present") {
-                SelectDistinct::Sql => (DISTINCT_PRODUCER, "SELECT DISTINCT"),
-                SelectDistinct::Graph { clause, producer } => (producer, clause),
-            };
-            let (scan, remapped) = self.distinct_aggregate(
-                input,
-                &select_columns,
-                producer,
-                DistinctSite::SelectList {
-                    kept_input_column_count,
-                    item_spans: &item_spans,
-                    clause,
-                },
-            )?;
-            input = scan;
-            select_columns = Rc::new(NameList::new(remapped));
-        }
-
-        let order = if distinct {
-            order_by
-                .map(|ob| {
+        if select.distinct {
+            scan = wrap_in_project(scan, std::mem::take(&mut exprs));
+            let (producer, problem) = kind.distinct();
+            let (distinct, distinct_columns) =
+                self.distinct_aggregate(scan, &columns, producer, problem, |at| item_spans[at])?;
+            scan = distinct;
+            columns = Rc::new(NameList::new(distinct_columns));
+            order = order_by
+                .map(|order_by| {
+                    let sources = std::mem::take(&mut self.select_projects.distinct_sources);
+                    let ordinals = kind.ordinals();
                     self.resolve_order_by_after_distinct(
-                        ob,
-                        scope,
-                        &select_columns,
-                        distinct_sources,
-                        ordinals,
+                        order_by, scope, &columns, sources, ordinals,
                     )
                 })
-                .transpose()?
-        } else {
-            order
+                .transpose()?;
+        }
+
+        let column_list = || columns.iter().map(|named| named.column.clone()).collect();
+        let scan = match order {
+            Some(plan) => wrap_in_order_by(wrap_in_project(scan, exprs), plan, column_list()),
+            None if select.distinct || exprs.is_empty() && kind.keeps_input_scan() => scan,
+            None => project_scan(scan, exprs, column_list()),
         };
-
-        let column_list: Vec<r::ResolvedColumn> =
-            select_columns.iter().map(|sc| sc.column.clone()).collect();
-
-        let query = match order {
-            None if distinct => input,
-            None if exprs.is_empty() && nothing_computed_leaves_the_input_scan => input,
-            None => project_scan(input, exprs, column_list),
-            Some(plan) => wrap_in_order_by(wrap_in_project(input, exprs), plan, column_list),
-        };
-
-        Ok((query, Rc::unwrap_or_clone(select_columns).into_entries()))
+        Ok((scan, Rc::unwrap_or_clone(columns).into_entries()))
     }
 
+    /// Resolves HAVING, QUALIFY and ORDER BY, which read the select list's `columns`.
+    fn resolve_clauses_over_select_list(
+        &mut self,
+        select: &ast::Select,
+        order_by: Option<&ast::OrderBy>,
+        kind: SelectKind,
+        scope: &Scope,
+        columns: &SharedNames,
+    ) -> Result<(Option<r::Expr>, Option<r::Expr>, Option<OrderByPlan>)> {
+        let having = match &select.having {
+            Some(having) => Some(self.resolve_having(having, &scope.with_select_aliases(columns))?),
+            None => None,
+        };
+        let qualify = match &select.qualify {
+            Some(qualify) => {
+                Some(self.resolve_qualify(qualify, &scope.with_select_aliases(columns))?)
+            }
+            None => None,
+        };
+        let Some(order_by) = order_by else {
+            return Ok((having, qualify, None));
+        };
+        let aggregating = self.aggregates();
+        let context = ExprContext {
+            clause: "ORDER BY clause",
+            allows_aggregation: true,
+            analytic: AnalyticContext::Allowed,
+            post_group_by: aggregating,
+            ..ExprContext::default()
+        };
+        self.disable_named_windows("ORDER BY clause");
+        let plan = self.in_context(context, |a| {
+            a.resolve_order_by(order_by, scope, columns, kind.ordinals())
+        })?;
+        if !aggregating && self.aggregates() {
+            return Err(Error::invalid_clause(
+                Some(order_by.span),
+                "The ORDER BY clause only allows aggregation if GROUP BY or SELECT list \
+                 aggregation is present",
+            ));
+        }
+        Ok((having, qualify, Some(plan)))
+    }
+
+    /// Groups `input` by every column of `names`; `problem` ends the error for a type that cannot
+    /// be grouped, at the position `at` gives for the column.
     pub(super) fn distinct_aggregate(
         &mut self,
         input: r::Scan,
         names: &[NamedColumn],
         producer: &'static str,
-        site: DistinctSite<'_>,
+        problem: &str,
+        at: impl Fn(usize) -> Span,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
         let mut group_by_list: Vec<r::ComputedColumn> = Vec::new();
         let mut remapped = Vec::with_capacity(names.len());
@@ -1377,7 +1059,15 @@ impl Analyzer<'_> {
 
         for (index, named) in names.iter().enumerate() {
             if let Some(description) = types::ungroupable_description(&named.column.ty) {
-                return Err(site.rejection(index, named, &description));
+                let name = if is_internal_alias(&named.name) {
+                    &(index + 1).to_string()
+                } else {
+                    &*named.name
+                };
+                return Err(Error::type_mismatch(
+                    Some(at(index)),
+                    format!("Column {name} of type {description} {problem}"),
+                ));
             }
             let output = match by_input.entry(named.column.id) {
                 std::collections::hash_map::Entry::Occupied(known) => known.get().clone(),

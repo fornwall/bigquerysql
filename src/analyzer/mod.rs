@@ -79,10 +79,10 @@ use scope::{
     is_internal_alias, lookup_with_pseudo,
 };
 use select::dot_star::DeferredDotStar;
-use select::star::{StarDomain, StarReplacements};
+use select::star::{StarNames, StarReplacements};
 use select::{
-    DistinctSite, Findings, SelectForm, SelectItem, SelectItemKind, SelectProjects,
-    group_by_modifier_findings, names_itself, output_name, unnamed_column,
+    CallKinds, SelectInput, SelectItem, SelectItemKind, SelectKind, SelectProjects,
+    group_by_modifier_calls, names_itself, output_name, unnamed_column,
 };
 pub(crate) use statement::analyze;
 use with::WithClauses;
@@ -187,9 +187,9 @@ struct Analyzer<'a> {
     privacy_policy: privacy::PrivacyPolicyReads,
     analytic: AnalyticState<'a>,
     window_clauses: WindowClauses<'a>,
-    /// The findings of each select-list column, by column id, while the clauses that read the
-    /// list's output resolve.
-    select_findings: Vec<(usize, Findings)>,
+    /// What each select-list column calls, by column id, while the clauses that read the list's
+    /// output resolve.
+    select_column_calls: Vec<(usize, CallKinds)>,
     select_projects: SelectProjects,
     function_arguments: Vec<ddl::function::FunctionArgument>,
     templated_functions: templated_function::TemplatedFunctions<'a>,
@@ -241,7 +241,7 @@ impl<'a> Analyzer<'a> {
             privacy_policy: privacy::PrivacyPolicyReads::default(),
             analytic: AnalyticState::default(),
             window_clauses: WindowClauses::of(tree),
-            select_findings: Vec::new(),
+            select_column_calls: Vec::new(),
             select_projects: SelectProjects::default(),
             function_arguments: Vec::new(),
             templated_functions: templated_function::TemplatedFunctions::default(),

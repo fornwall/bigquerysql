@@ -9,27 +9,12 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::GRAPH_TABLE_PRODUCER;
-use super::{GraphProjection, WorkingTable, advanced_grouping_span, check_unambiguous};
+use super::{WorkingTable, check_unambiguous};
 use crate::analyzer::functions::array_element_collation;
 use crate::analyzer::set_op::{Branch, column_supertypes, operation_type};
 use crate::analyzer::{Analyzer, NamedColumn};
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_graph_with(
-        &mut self,
-        with_op: &ast::GqlWith,
-        input: WorkingTable,
-    ) -> Result<WorkingTable> {
-        if let Some(span) = advanced_grouping_span(&with_op.select) {
-            return Err(Error::invalid_clause(
-                Some(span),
-                "WITH does not support ROLLUP, CUBE, or GROUPING SETS",
-            ));
-        }
-
-        self.resolve_graph_return(GraphProjection::With(with_op), input)
-    }
-
     pub(super) fn resolve_graph_for(
         &mut self,
         for_op: &ast::GqlFor,

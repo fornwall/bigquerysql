@@ -2,8 +2,8 @@ use super::scope::{
     Lookup, NameList, NamedColumn, RangeVariable, Scope, is_internal_alias, no_columns,
 };
 use super::{
-    AnalyticContext, Analyzer, ExprContext, SelectForm, join, null_order_mode, order_by_item,
-    wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_with,
+    AnalyticContext, Analyzer, ExprContext, SelectInput, SelectKind, join, null_order_mode,
+    order_by_item, wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_with,
 };
 use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
@@ -22,10 +22,6 @@ const PIPE_ORDER_BY_CLAUSE: &str = "pipe ORDER BY clause";
 const PIPE_SET_CLAUSE: &str = "pipe SET clause";
 const PIPE_SET_PRODUCER: &str = "$pipe_set";
 const PIPE_DISTINCT_PRODUCER: &str = "$pipe_distinct";
-const PIPE_SELECT_ALIAS: &str = "$pipe_select";
-const PIPE_EXTEND_ALIAS: &str = "$pipe_extend";
-const PIPE_WINDOW_ALIAS: &str = "$pipe_window";
-const PIPE_AGGREGATE_ALIAS: &str = "$aggregate";
 
 pub(super) fn input_scope(namelist: Vec<NamedColumn>) -> Scope {
     Scope {
@@ -95,8 +91,13 @@ impl Analyzer<'_> {
             ast::PipeOperatorKind::MatchRecognize(clause) => {
                 self.resolve_match_recognize(scan, scope, clause)
             }
-            ast::PipeOperatorKind::Select(select) => self.resolve_pipe_select(scan, scope, select),
-            ast::PipeOperatorKind::Extend(select) => self.resolve_pipe_extend(scan, scope, select),
+            ast::PipeOperatorKind::Select(select) => {
+                reject_unsupported_pipe_select(select)?;
+                self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeSelect)
+            }
+            ast::PipeOperatorKind::Extend(select) => {
+                self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeExtend)
+            }
             ast::PipeOperatorKind::Assert(_) => not_enabled("Pipe ASSERT not supported"),
             ast::PipeOperatorKind::Describe => not_enabled("Pipe DESCRIBE not supported"),
             ast::PipeOperatorKind::StaticDescribe => {
@@ -118,10 +119,16 @@ impl Analyzer<'_> {
                 select,
             } => {
                 reject_pipe_aggregate_with_modifier(with_modifier.as_ref())?;
-                self.resolve_pipe_aggregate(scan, scope, select)
+                reject_empty_pipe_aggregate(select)?;
+                self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeAggregate)
             }
             ast::PipeOperatorKind::Window(select) => {
-                self.resolve_pipe_window(scan, scope, select, at)
+                self.add_deprecation_warning(
+                    at,
+                    DeprecationKind::PipeWindow,
+                    "The pipe WINDOW operator is deprecated; Use EXTEND instead",
+                );
+                self.resolve_pipe_select_list(scan, scope, select, SelectKind::PipeWindow)
             }
             ast::PipeOperatorKind::Join(join) => self.add_join(join, scan, scope),
             ast::PipeOperatorKind::Call(tvf) => {
@@ -260,7 +267,8 @@ impl Analyzer<'_> {
             scan,
             scope.columns.entries(),
             PIPE_DISTINCT_PRODUCER,
-            super::DistinctSite::PipeOperator(at),
+            "is not supported in pipe DISTINCT",
+            |_| at,
         )?;
         let distinct_column_of: FastMap<usize, &r::ResolvedColumn> = scope
             .columns
@@ -298,113 +306,66 @@ impl Analyzer<'_> {
         ))
     }
 
-    fn resolve_pipe_select(
+    /// Resolves the select list of a SELECT, EXTEND, WINDOW or AGGREGATE operator.
+    fn resolve_pipe_select_list(
         &mut self,
         scan: r::Scan,
         scope: Scope,
         select: &ast::Select,
+        kind: SelectKind,
     ) -> Result<(r::Scan, Scope)> {
-        if let Some(with_modifier) = &select.with_modifier {
-            return Err(Error::invalid_clause(
-                Some(with_modifier.span),
-                "Pipe SELECT does not support SELECT WITH",
-            ));
-        }
-        if let Some(hint) = &select.hint {
-            return Err(Error::invalid_clause(
-                Some(hint.span),
-                "Pipe SELECT does not support hints yet",
-            ));
-        }
-        let (scan, namelist) = self.resolve_select_over(
-            select,
+        let (query_alias, keeps_input) = match kind {
+            SelectKind::PipeExtend => ("$pipe_extend", true),
+            SelectKind::PipeWindow => ("$pipe_window", true),
+            SelectKind::PipeAggregate => ("$aggregate", false),
+            _ => ("$pipe_select", false),
+        };
+        let input = SelectInput {
+            kind,
             scan,
-            &scope,
-            SelectForm::pipe_select(),
-            PIPE_SELECT_ALIAS,
-            Vec::new(),
-        )?;
-        Ok((
-            scan,
-            input_scope(namelist).correlated_by(self.correlation.clone()),
-        ))
-    }
-
-    fn resolve_pipe_extend(
-        &mut self,
-        scan: r::Scan,
-        scope: Scope,
-        select: &ast::Select,
-    ) -> Result<(r::Scan, Scope)> {
-        self.resolve_pipe_beside_kept_columns(
-            scan,
-            scope,
-            select,
-            SelectForm::pipe_extend(),
-            PIPE_EXTEND_ALIAS,
-        )
-    }
-
-    fn resolve_pipe_window(
-        &mut self,
-        scan: r::Scan,
-        scope: Scope,
-        select: &ast::Select,
-        at: Span,
-    ) -> Result<(r::Scan, Scope)> {
-        self.add_deprecation_warning(
-            at,
-            DeprecationKind::PipeWindow,
-            "The pipe WINDOW operator is deprecated; Use EXTEND instead",
-        );
-        self.resolve_pipe_beside_kept_columns(
-            scan,
-            scope,
-            select,
-            SelectForm::pipe_window(),
-            PIPE_WINDOW_ALIAS,
-        )
-    }
-
-    fn resolve_pipe_beside_kept_columns(
-        &mut self,
-        scan: r::Scan,
-        scope: Scope,
-        select: &ast::Select,
-        form: SelectForm,
-        alias: &'static str,
-    ) -> Result<(r::Scan, Scope)> {
-        let kept = scope.columns.entries().to_vec();
-        let (scan, namelist) = self.resolve_select_over(select, scan, &scope, form, alias, kept)?;
-        Ok((
-            scan,
-            Scope {
-                columns: Rc::new(NameList::new(namelist)),
-                ..scope
+            scope: &scope,
+            kept_columns: if keeps_input {
+                scope.columns.entries().to_vec()
+            } else {
+                Vec::new()
             },
-        ))
+            query_alias,
+            force_output_columns: false,
+            privacy: None,
+        };
+        let (scan, names) = self.in_own_select_projects(|a| {
+            let (scan, names) = a.resolve_select_over(select, None, input)?;
+            match &select.select_as {
+                Some(select_as) => a.resolve_select_as(select_as, scan, names),
+                None if kind == SelectKind::PipeAggregate => {
+                    let widths = &a.select_projects.column_widths;
+                    Ok((
+                        pipe_aggregate_ordering(select, scan, &names, widths)?,
+                        names,
+                    ))
+                }
+                None => Ok((scan, names)),
+            }
+        })?;
+        let scope = if keeps_input {
+            Scope {
+                columns: Rc::new(NameList::new(names)),
+                ..scope
+            }
+        } else {
+            input_scope(names).correlated_by(self.correlation.clone())
+        };
+        Ok((scan, scope))
     }
+}
 
-    fn resolve_pipe_aggregate(
-        &mut self,
-        scan: r::Scan,
-        scope: Scope,
-        select: &ast::Select,
-    ) -> Result<(r::Scan, Scope)> {
-        reject_empty_pipe_aggregate(select)?;
-        let (scan, namelist) = self.resolve_select_over(
-            select,
-            scan,
-            &scope,
-            SelectForm::pipe_aggregate(),
-            PIPE_AGGREGATE_ALIAS,
-            Vec::new(),
-        )?;
-        Ok((
-            scan,
-            input_scope(namelist).correlated_by(self.correlation.clone()),
-        ))
-    }
+fn reject_unsupported_pipe_select(select: &ast::Select) -> Result<()> {
+    let (at, message) = match (&select.with_modifier, &select.hint) {
+        (Some(with), _) => (with.span, "Pipe SELECT does not support SELECT WITH"),
+        (None, Some(hint)) => (hint.span, "Pipe SELECT does not support hints yet"),
+        (None, None) => return Ok(()),
+    };
+    Err(Error::invalid_clause(Some(at), message))
 }
 
 fn reject_pipe_aggregate_with_modifier(with_modifier: Option<&ast::WithModifier>) -> Result<()> {
@@ -424,7 +385,7 @@ fn pipe_drop(scope: Scope, list: &ast::PipeDropList, at: Span) -> Result<Scope> 
     let mut names: Vec<&str> = Vec::with_capacity(list.items.len());
     let mut dropped: FastSet<CaseInsensitiveName<'_>> = FastSet::default();
     for item in &list.items {
-        let identifier = pipe_drop_identifier(item)?;
+        let identifier = super::select::star::listed_identifier(item)?;
         let name = identifier.name.as_str();
         reject_internal_alias(name, identifier.span, "DROP")?;
         reject_duplicate_pipe_column(
@@ -515,7 +476,7 @@ fn reject_empty_pipe_aggregate(select: &ast::Select) -> Result<()> {
     ))
 }
 
-pub(super) fn pipe_aggregate_ordering(
+fn pipe_aggregate_ordering(
     select: &ast::Select,
     scan: r::Scan,
     output: &[NamedColumn],
@@ -591,15 +552,6 @@ fn pipe_order_by_item(
         order.is_some_and(|order| matches!(order.direction, ast::OrderingDirection::Desc)),
         null_order_mode(order.and_then(|order| order.null_order.as_ref())),
     ))
-}
-
-fn pipe_drop_identifier(item: &ast::IdentifierOrUnpack) -> Result<&ast::Identifier> {
-    match item {
-        ast::IdentifierOrUnpack::Identifier(identifier) => Ok(identifier),
-        ast::IdentifierOrUnpack::Unpack(unpack) => {
-            Err(super::select::star::unpack_is_not_supported(unpack))
-        }
-    }
 }
 
 fn reject_duplicate_pipe_column(seen: bool, name: &str, at: Span, operator: &str) -> Result<()> {

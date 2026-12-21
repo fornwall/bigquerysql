@@ -23,7 +23,7 @@ const PARTITION_BY_CLAUSE: &str = "PARTITION BY";
 
 const WINDOW_ORDER_BY_CLAUSE: &str = "Window ORDER BY";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct AnalyticState<'a> {
     groups: Vec<Group>,
     named_windows: Vec<NamedWindow<'a>>,
@@ -71,13 +71,7 @@ impl<'a> WindowClauses<'a> {
     }
 }
 
-pub(super) struct AnalyticCheckpoint {
-    group_calls: Vec<usize>,
-    windows: usize,
-    num_analytic: usize,
-    aggregate_dependent_columns: usize,
-}
-
+#[derive(Clone)]
 struct Group {
     grouping: Option<Span>,
     partition_by: Option<Span>,
@@ -85,12 +79,14 @@ struct Group {
     calls: Vec<r::ComputedColumn>,
 }
 
+#[derive(Clone)]
 struct WindowClauseInfo {
     at: Span,
     hints: Vec<r::ResolvedOption>,
     items: Vec<WindowExpr>,
 }
 
+#[derive(Clone)]
 struct WindowExpr {
     expr: Option<r::Expr>,
     alias: Option<String>,
@@ -98,6 +94,7 @@ struct WindowExpr {
     null_order: r::NullOrderMode,
 }
 
+#[derive(Clone)]
 struct NamedWindow<'a> {
     name: String,
     window: Flattened<'a>,
@@ -113,26 +110,6 @@ struct Flattened<'a> {
 }
 
 impl AnalyticState<'_> {
-    pub(super) fn checkpoint(&self) -> AnalyticCheckpoint {
-        AnalyticCheckpoint {
-            group_calls: self.groups.iter().map(|group| group.calls.len()).collect(),
-            windows: self.windows.len(),
-            num_analytic: self.num_analytic,
-            aggregate_dependent_columns: self.aggregate_dependent_columns.len(),
-        }
-    }
-
-    pub(super) fn restore(&mut self, checkpoint: AnalyticCheckpoint) {
-        self.groups.truncate(checkpoint.group_calls.len());
-        for (group, calls) in self.groups.iter_mut().zip(checkpoint.group_calls) {
-            group.calls.truncate(calls);
-        }
-        self.windows.truncate(checkpoint.windows);
-        self.num_analytic = checkpoint.num_analytic;
-        self.aggregate_dependent_columns
-            .truncate(checkpoint.aggregate_dependent_columns);
-    }
-
     fn has_analytic(&self) -> bool {
         !self.groups.is_empty()
     }
@@ -760,7 +737,7 @@ impl<'a> Analyzer<'a> {
             .expr_context
             .column_alias_for_top_level(span, || format!("$analytic{ordinal}"));
         let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &call);
-        let has_aggregation = self.expr_findings(&call).has_aggregation
+        let has_aggregation = self.expr_calls(&call).aggregate
             || [
                 flattened.partition_by.map(|clause| clause.span),
                 flattened.order_by.map(|clause| clause.span),
@@ -771,7 +748,7 @@ impl<'a> Analyzer<'a> {
                 self.analytic.items(at).iter().any(|item| {
                     item.expr
                         .as_ref()
-                        .is_some_and(|expr| self.expr_findings(expr).has_aggregation)
+                        .is_some_and(|expr| self.expr_calls(expr).aggregate)
                 })
             });
         if has_aggregation {
