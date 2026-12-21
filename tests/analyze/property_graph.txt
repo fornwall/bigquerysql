@@ -136,6 +136,17 @@ CREATE PROPERTY GRAPH GT_PERSON NODE TABLES (gt_person KEY (id) LABEL P PROPERTI
 CREATE OR REPLACE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
 CREATE PROPERTY GRAPH IF NOT EXISTS gt_person NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
 
+# A temporary graph is unsupported
+# BigQuery dry runs on 2026-12-21: a positioned error comes first, the check of a measure after.
+CREATE TEMP PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
+  CREATE TEMP PROPERTY GRAPH is unsupported
+CREATE OR REPLACE TEMP PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id))
+  CREATE TEMP PROPERTY GRAPH is unsupported
+CREATE TEMP PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (id) LABEL P PROPERTIES (id, MEASURE(COUNT(*)) AS m))
+  CREATE TEMP PROPERTY GRAPH is unsupported
+CREATE TEMP PROPERTY GRAPH sq.g NODE TABLES (gt_person KEY (nosuch) LABEL P PROPERTIES (id))
+  Column 'nosuch' not found in table 'gt_person' at [1:61]
+
 # A name collision is checked after the definitions
 CREATE PROPERTY GRAPH gt_person NODE TABLES (gt_person KEY (nosuch) LABEL P PROPERTIES (id))
   Column 'nosuch' not found in table 'gt_person' at [1:61]

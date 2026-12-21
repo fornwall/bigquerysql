@@ -25,6 +25,9 @@ pub(super) fn unsupported_modifier(stmt: &r::Statement) -> Result<()> {
         r::Statement::CreateExternalSchema(create) if create.is_temp => {
             reject("CREATE TEMP EXTERNAL SCHEMA is unsupported")
         }
+        r::Statement::CreatePropertyGraph(create) if create.is_temp => {
+            reject("CREATE TEMP PROPERTY GRAPH is unsupported")
+        }
         _ => Ok(()),
     }
 }
