@@ -2,8 +2,8 @@ use super::scope::{
     Lookup, NameList, NamedColumn, RangeVariable, Scope, is_internal_alias, no_columns,
 };
 use super::{
-    AnalyticContext, Analyzer, ExprContext, SelectInput, SelectKind, join, null_order_mode,
-    order_by_item, wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_with,
+    AnalyticContext, Analyzer, ExprContext, SelectInput, SelectKind, join, order_by_item,
+    wrap_in_filter, wrap_in_order_by, wrap_in_project, wrap_in_with,
 };
 use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
@@ -547,11 +547,12 @@ fn pipe_order_by_item(
     at: Span,
 ) -> Result<r::OrderByItem> {
     super::types::reject_unorderable_order_by(&column.ty, at)?;
-    Ok(order_by_item(
-        r::KeyColumnRef::local(column),
-        order.is_some_and(|order| matches!(order.direction, ast::OrderingDirection::Desc)),
-        null_order_mode(order.and_then(|order| order.null_order.as_ref())),
-    ))
+    let (direction, null_order) = match order {
+        Some(order) => (order.direction, order.null_order.as_ref()),
+        None => (ast::OrderingDirection::Unspecified, None),
+    };
+    let column = r::KeyColumnRef::local(column);
+    Ok(order_by_item(column, direction, null_order))
 }
 
 fn reject_duplicate_pipe_column(seen: bool, name: &str, at: Span, operator: &str) -> Result<()> {

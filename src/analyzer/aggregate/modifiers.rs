@@ -1,6 +1,6 @@
 use super::*;
 use crate::analyzer::{
-    ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, null_order_mode, order_by_item,
+    ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
     reject_order_by_collate,
 };
 use crate::function::UserDefinedFunction;
@@ -107,7 +107,6 @@ impl Analyzer<'_> {
         let mut resolved_order = Vec::with_capacity(order_by.items.len());
         let mut any_ordinal = false;
         for item in &order_by.items {
-            let null_order = null_order_mode(item.null_order.as_ref());
             let expr = self.in_aggregate_level(multi_level, |analyzer| {
                 if multi_level {
                     analyzer.resolve_ordering_expr(&item.expr, arg_scope)
@@ -123,7 +122,7 @@ impl Analyzer<'_> {
             }
             match classify_sort_key(expr, item.expr.span(), OrderByOrdinals::Allowed)? {
                 SortKey::Ordinal(_) => any_ordinal = true,
-                SortKey::Expr(expr) => resolved_order.push((item, expr, null_order)),
+                SortKey::Expr(expr) => resolved_order.push((item, expr)),
             }
         }
         if any_ordinal {
@@ -133,7 +132,7 @@ impl Analyzer<'_> {
             ));
         }
         if distinct {
-            for (item, expr, _) in &resolved_order {
+            for (item, expr) in &resolved_order {
                 if !aggregate
                     .args
                     .iter()
@@ -147,7 +146,7 @@ impl Analyzer<'_> {
                 }
             }
         }
-        for (item, expr, _) in &resolved_order {
+        for (item, expr) in &resolved_order {
             reject_order_by_collate(item)?;
             if item.options.is_some() {
                 return Err(Error::unsupported("`OPTIONS` in aggregate ORDER BY"));
@@ -156,7 +155,7 @@ impl Analyzer<'_> {
         }
 
         let mut order_by_item_list = Vec::new();
-        for (index, (item, expr, null_order)) in resolved_order.into_iter().enumerate() {
+        for (index, (item, expr)) in resolved_order.into_iter().enumerate() {
             let column = match expr {
                 r::Expr::ColumnRef {
                     column,
@@ -211,8 +210,8 @@ impl Analyzer<'_> {
             }
             order_by_item_list.push(order_by_item(
                 r::KeyColumnRef::local(column),
-                item.direction == ast::OrderingDirection::Desc,
-                null_order,
+                item.direction,
+                item.null_order.as_ref(),
             ));
         }
         Ok(order_by_item_list)

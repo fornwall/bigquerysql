@@ -2,7 +2,7 @@ use super::aggregate::null_handling_modifier;
 use super::expr::name::implicit_field_name;
 use super::types;
 use super::value;
-use super::{AnalyticContext, Analyzer, ExprContext, Scope, null_order_mode, order_by_item};
+use super::{AnalyticContext, Analyzer, ExprContext, Scope, order_by_item};
 use crate::analysis::DeprecationKind;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -13,22 +13,19 @@ use crate::function::{
 };
 use crate::hash::FastMap;
 use crate::resolved as r;
+use crate::types::Type;
 use std::sync::Arc;
 
 pub(super) const ANALYTIC_PRODUCER: &str = "$analytic";
 
 pub(super) const PARTITION_BY_PRODUCER: &str = "$partitionby";
 
-const PARTITION_BY_CLAUSE: &str = "PARTITION BY";
-
-const WINDOW_ORDER_BY_CLAUSE: &str = "Window ORDER BY";
-
 #[derive(Clone, Default)]
 pub(super) struct AnalyticState<'a> {
     groups: Vec<Group>,
     named_windows: Vec<NamedWindow<'a>>,
     named_windows_disabled_in: Option<&'static str>,
-    windows: Vec<WindowClauseInfo>,
+    clauses: Vec<WindowClause>,
     num_analytic: usize,
     aggregate_dependent_columns: Vec<usize>,
 }
@@ -71,38 +68,42 @@ impl<'a> WindowClauses<'a> {
     }
 }
 
+/// The analytic calls over one window; its clauses are indexes into [`AnalyticState::clauses`].
 #[derive(Clone)]
 struct Group {
     grouping: Option<Span>,
-    partition_by: Option<Span>,
-    order_by: Option<Span>,
+    partition_by: Option<usize>,
+    order_by: Option<usize>,
     calls: Vec<r::ComputedColumn>,
 }
 
+/// A resolved `PARTITION BY` or `ORDER BY` of a window, shared by the windows inheriting it.
 #[derive(Clone)]
-struct WindowClauseInfo {
-    at: Span,
+struct WindowClause {
+    span: Span,
     hints: Vec<r::ResolvedOption>,
-    items: Vec<WindowExpr>,
+    keys: Vec<WindowKey>,
+    /// The column of each key, empty until the scan below the analytic scan computes them.
+    columns: Vec<r::KeyColumnRef>,
 }
 
 #[derive(Clone)]
-struct WindowExpr {
-    expr: Option<r::Expr>,
+struct WindowKey {
+    expr: r::Expr,
     alias: Option<String>,
-    is_descending: bool,
-    null_order: r::NullOrderMode,
+    direction: ast::OrderingDirection,
+    null_order: Option<ast::NullOrder>,
 }
 
 #[derive(Clone)]
 struct NamedWindow<'a> {
     name: String,
-    window: Flattened<'a>,
+    window: Window<'a>,
 }
 
 /// A window with the clauses it inherits from the named window it references.
 #[derive(Clone, Copy)]
-struct Flattened<'a> {
+struct Window<'a> {
     partition_by: Option<&'a ast::PartitionBy>,
     order_by: Option<&'a ast::OrderBy>,
     frame: Option<&'a ast::WindowFrame>,
@@ -125,15 +126,8 @@ impl AnalyticState<'_> {
         self.aggregate_dependent_columns.contains(&id)
     }
 
-    fn resolved(&self, at: Span) -> bool {
-        self.windows.iter().any(|w| w.at == at)
-    }
-
-    fn items(&self, at: Span) -> &[WindowExpr] {
-        self.windows
-            .iter()
-            .find(|w| w.at == at)
-            .map_or(&[][..], |w| &w.items)
+    fn keys(&self, clause: Option<usize>) -> &[WindowKey] {
+        clause.map_or(&[], |clause| &self.clauses[clause].keys)
     }
 }
 
@@ -216,37 +210,22 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
     ) -> Result<(r::Scan, r::AnalyticFunctionGroup)> {
         self.begin_analytic();
-        if let Some(partition_by) = partition_by {
-            self.resolve_window_partition_by(
-                partition_by,
-                "MATCH_RECOGNIZE PARTITION BY clause",
-                false,
-                scope,
-            )?;
-        }
-        self.resolve_window_order_by(order_by, "MATCH_RECOGNIZE ORDER BY clause", false, scope)?;
-        let flattened = Flattened {
+        let clause = "MATCH_RECOGNIZE PARTITION BY clause";
+        let partition_by = partition_by
+            .map(|partition_by| {
+                self.resolve_window_partition_by(partition_by, clause, false, scope)
+            })
+            .transpose()?;
+        let clause = "MATCH_RECOGNIZE ORDER BY clause";
+        let order_by = self.resolve_window_order_by(order_by, clause, false, scope)?;
+        self.analytic.groups.push(Group {
+            grouping: None,
             partition_by,
             order_by: Some(order_by),
-            frame: None,
-            grouping: Some(partition_by.map_or(order_by.span, |partition_by| {
-                partition_by.span.to(order_by.span)
-            })),
-        };
-        self.group_for(&flattened);
-        let r::Scan::Analytic(scan) = self.finish_analytic(input)? else {
-            unreachable!("a MATCH_RECOGNIZE window always creates one analytic group");
-        };
-        let r::AnalyticScan {
-            input,
-            mut function_group_list,
-            column_list: _,
-        } = scan;
-        let group = function_group_list
-            .pop()
-            .expect("the standalone window creates exactly one group");
-        debug_assert!(function_group_list.is_empty());
-        Ok((input.into_scan(), group))
+            calls: Vec::new(),
+        });
+        let (input, mut groups) = self.take_analytic_groups(input);
+        Ok((input, groups.remove(0)))
     }
 
     pub(super) fn num_analytic_functions(&self) -> usize {
@@ -271,11 +250,11 @@ impl<'a> Analyzer<'a> {
         Ok(())
     }
 
-    fn flatten_window<'w>(&self, spec: &'w ast::WindowSpecification) -> Result<Flattened<'w>>
+    fn flatten_window<'w>(&self, spec: &'w ast::WindowSpecification) -> Result<Window<'w>>
     where
         'a: 'w,
     {
-        let mut out = Flattened {
+        let mut out = Window {
             partition_by: spec.partition_by.as_ref(),
             order_by: spec.order_by.as_ref(),
             frame: spec.frame.as_ref(),
@@ -671,41 +650,29 @@ impl<'a> Analyzer<'a> {
             None
         };
 
-        let flattened = self.flatten_window(window)?;
+        let window_span = window.span;
+        let window = self.flatten_window(window)?;
         check_window_support(
             &subject,
             window_support,
-            &flattened,
+            &window,
             distinct,
             matched.args(),
             span,
-            window.span,
+            window_span,
         )?;
 
-        if let Some(partition_by) = flattened.partition_by {
-            self.resolve_window_partition_by(partition_by, PARTITION_BY_CLAUSE, true, scope)?;
-        }
-        let ordering_type = match flattened.order_by {
-            None => None,
-            Some(order_by) => {
-                self.resolve_window_order_by(order_by, WINDOW_ORDER_BY_CLAUSE, true, scope)?;
-                self.analytic
-                    .items(order_by.span)
-                    .last()
-                    .and_then(|item| item.expr.as_ref())
-                    .map(|e| e.ty().clone())
-            }
-        };
-
-        let window_frame = match flattened.frame {
-            Some(frame) => Some(self.resolve_window_frame(
-                frame,
-                flattened.order_by,
-                ordering_type.as_ref(),
-                scope,
-            )?),
-            None if window_support.framing => Some(default_frame(flattened.order_by.is_some())),
-            None => None,
+        let partition_by = window
+            .partition_by
+            .map(|clause| self.resolve_window_partition_by(clause, "PARTITION BY", true, scope))
+            .transpose()?;
+        let order_by = window
+            .order_by
+            .map(|clause| self.resolve_window_order_by(clause, "Window ORDER BY", true, scope))
+            .transpose()?;
+        let window_frame = match window.frame {
+            Some(frame) => Some(self.resolve_window_frame(frame, order_by, scope)?),
+            None => (window_support.framing).then(|| default_frame(order_by.is_some())),
         };
 
         if null_handling != r::NullHandlingModifier::DefaultNullHandling
@@ -737,28 +704,30 @@ impl<'a> Analyzer<'a> {
             .expr_context
             .column_alias_for_top_level(span, || format!("$analytic{ordinal}"));
         let column = self.new_column_for_expr(ANALYTIC_PRODUCER, alias, &call);
-        let has_aggregation = self.expr_calls(&call).aggregate
-            || [
-                flattened.partition_by.map(|clause| clause.span),
-                flattened.order_by.map(|clause| clause.span),
-            ]
+        let keys = [partition_by, order_by]
             .into_iter()
-            .flatten()
-            .any(|at| {
-                self.analytic.items(at).iter().any(|item| {
-                    item.expr
-                        .as_ref()
-                        .is_some_and(|expr| self.expr_calls(expr).aggregate)
-                })
-            });
-        if has_aggregation {
+            .flat_map(|clause| self.analytic.keys(clause));
+        if self.expr_calls(&call).aggregate
+            || keys
+                .into_iter()
+                .any(|key| self.expr_calls(&key.expr).aggregate)
+        {
             self.analytic.aggregate_dependent_columns.push(column.id);
         }
-        let group = self.group_for(&flattened);
-        self.analytic.groups[group].calls.push(r::ComputedColumn {
+        let call = r::ComputedColumn {
             column: column.clone(),
             expr: call,
-        });
+        };
+        let groups = &mut self.analytic.groups;
+        match (groups.iter_mut()).find(|group| group.grouping == window.grouping) {
+            Some(group) => group.calls.push(call),
+            None => groups.push(Group {
+                grouping: window.grouping,
+                partition_by,
+                order_by,
+                calls: vec![call],
+            }),
+        }
         Ok(r::Expr::local_column_ref(column))
     }
 
@@ -797,102 +766,85 @@ impl<'a> Analyzer<'a> {
         Ok(null_handling_modifier(modifiers.null_handling))
     }
 
-    fn group_for(&mut self, flattened: &Flattened<'_>) -> usize {
-        let grouping = flattened.grouping;
-        if let Some(at) = self
-            .analytic
-            .groups
-            .iter()
-            .position(|g| g.grouping == grouping)
-        {
-            return at;
-        }
-        self.analytic.groups.push(Group {
-            grouping,
-            partition_by: flattened.partition_by.map(|p| p.span),
-            order_by: flattened.order_by.map(|o| o.span),
-            calls: Vec::new(),
-        });
-        self.analytic.groups.len() - 1
-    }
-
+    /// Resolves a window's PARTITION BY, unless an earlier call over it did.
     fn resolve_window_partition_by(
         &mut self,
         partition_by: &ast::PartitionBy,
         clause: &'static str,
         allow_ordinals: bool,
         scope: &Scope,
-    ) -> Result<()> {
-        if self.analytic.resolved(partition_by.span) {
-            return Ok(());
+    ) -> Result<usize> {
+        if let Some(resolved) = self.resolved_window_clause(partition_by.span) {
+            return Ok(resolved);
         }
         let hints = self.resolve_hint(partition_by.hint.as_ref())?;
-        let mut items = Vec::with_capacity(partition_by.exprs.len());
+        let mut keys = Vec::with_capacity(partition_by.exprs.len());
         for expr in &partition_by.exprs {
-            let resolved = self.resolve_window_expression(expr, clause, allow_ordinals, scope)?;
-            if let Some(what) = types::unpartitionable_description(resolved.ty()) {
+            let key = self.resolve_window_key(expr, clause, allow_ordinals, scope)?;
+            if let Some(what) = types::unpartitionable_description(key.expr.ty()) {
                 return Err(Error::type_mismatch(
                     Some(expr.span()),
                     format!("Partitioning by expressions of type {what} is not allowed"),
                 ));
             }
-            let alias = window_item_alias(&resolved, expr);
-            items.push(WindowExpr {
-                expr: Some(resolved),
-                alias,
-                is_descending: false,
-                null_order: r::NullOrderMode::Unspecified,
-            });
+            keys.push(key);
         }
-        self.analytic.windows.push(WindowClauseInfo {
-            at: partition_by.span,
-            hints,
-            items,
-        });
-        Ok(())
+        Ok(self.add_window_clause(partition_by.span, hints, keys))
     }
 
+    /// Resolves a window's ORDER BY, unless an earlier call over it did.
     fn resolve_window_order_by(
         &mut self,
         order_by: &ast::OrderBy,
         clause: &'static str,
         allow_ordinals: bool,
         scope: &Scope,
-    ) -> Result<()> {
-        if self.analytic.resolved(order_by.span) {
-            return Ok(());
+    ) -> Result<usize> {
+        if let Some(resolved) = self.resolved_window_clause(order_by.span) {
+            return Ok(resolved);
         }
         let hints = self.resolve_hint(order_by.hint.as_ref())?;
-        let mut items = Vec::with_capacity(order_by.items.len());
+        let mut keys = Vec::with_capacity(order_by.items.len());
         for item in &order_by.items {
-            let resolved =
-                self.resolve_window_expression(&item.expr, clause, allow_ordinals, scope)?;
-            if !types::supports_ordering(resolved.ty()) {
+            let key = self.resolve_window_key(&item.expr, clause, allow_ordinals, scope)?;
+            if !types::supports_ordering(key.expr.ty()) {
                 return Err(Error::type_mismatch(
                     Some(item.span),
                     format!(
                         "Ordering by expressions of type {} is not allowed",
-                        resolved.ty().external_name()
+                        key.expr.ty().external_name()
                     ),
                 ));
             }
-            let alias = window_item_alias(&resolved, &item.expr);
-            items.push(WindowExpr {
-                expr: Some(resolved),
-                alias,
-                is_descending: matches!(item.direction, ast::OrderingDirection::Desc),
-                null_order: null_order_mode(item.null_order.as_ref()),
+            keys.push(WindowKey {
+                direction: item.direction,
+                null_order: item.null_order.clone(),
+                ..key
             });
         }
         for item in &order_by.items {
             super::reject_order_by_collate(item)?;
         }
-        self.analytic.windows.push(WindowClauseInfo {
-            at: order_by.span,
+        Ok(self.add_window_clause(order_by.span, hints, keys))
+    }
+
+    fn resolved_window_clause(&self, span: Span) -> Option<usize> {
+        (self.analytic.clauses.iter()).position(|clause| clause.span == span)
+    }
+
+    fn add_window_clause(
+        &mut self,
+        span: Span,
+        hints: Vec<r::ResolvedOption>,
+        keys: Vec<WindowKey>,
+    ) -> usize {
+        self.analytic.clauses.push(WindowClause {
+            span,
             hints,
-            items,
+            keys,
+            columns: Vec::new(),
         });
-        Ok(())
+        self.analytic.clauses.len() - 1
     }
 
     fn window_operand_context(&self, clause: &'static str) -> ExprContext {
@@ -905,13 +857,13 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn resolve_window_expression(
+    fn resolve_window_key(
         &mut self,
         expr: &ast::Expr,
         clause: &'static str,
         allow_ordinals: bool,
         scope: &Scope,
-    ) -> Result<r::Expr> {
+    ) -> Result<WindowKey> {
         let resolved = self.in_context(self.window_operand_context(clause), |a| {
             a.resolve_expr(expr, scope)
         })?;
@@ -922,30 +874,38 @@ impl<'a> Analyzer<'a> {
                 "Ordinals in the order clause are deprecated",
             );
         }
-        Ok(resolved)
+        let alias = match &resolved {
+            r::Expr::ColumnRef { .. } => None,
+            _ => implicit_field_name(expr).map(str::to_owned),
+        };
+        Ok(WindowKey {
+            expr: resolved,
+            alias,
+            direction: ast::OrderingDirection::Unspecified,
+            null_order: None,
+        })
     }
 
     fn resolve_window_frame(
         &mut self,
         frame: &ast::WindowFrame,
-        order_by: Option<&ast::OrderBy>,
-        ordering_type: Option<&crate::types::Type>,
+        order_by: Option<usize>,
         scope: &Scope,
     ) -> Result<r::WindowFrame> {
+        let mut target = Type::Int64;
         let unit = match frame.unit {
             ast::FrameUnit::Rows => r::FrameUnit::Rows,
-            ast::FrameUnit::Range => r::FrameUnit::Range,
-        };
-        let mut target = None;
-        if unit == r::FrameUnit::Range {
-            self.validate_range_window(frame, order_by)?;
-            if order_by.is_some() {
-                target = ordering_type;
+            ast::FrameUnit::Range => {
+                self.validate_range_window(frame, order_by)?;
+                if let Some(key) = self.analytic.keys(order_by).last() {
+                    target = key.expr.ty().clone();
+                }
+                r::FrameUnit::Range
             }
-        }
-        let start = self.resolve_frame_boundary(&frame.start, unit, target, scope)?;
+        };
+        let start = self.resolve_frame_boundary(&frame.start, unit, &target, scope)?;
         let end = match &frame.end {
-            Some(end) => self.resolve_frame_boundary(end, unit, target, scope)?,
+            Some(end) => self.resolve_frame_boundary(end, unit, &target, scope)?,
             None => r::WindowFrameExpr::CurrentRow,
         };
         let resolved = r::WindowFrame { unit, start, end };
@@ -956,70 +916,53 @@ impl<'a> Analyzer<'a> {
     fn validate_range_window(
         &self,
         frame: &ast::WindowFrame,
-        order_by: Option<&ast::OrderBy>,
+        order_by: Option<usize>,
     ) -> Result<()> {
-        let at = Some(frame.span);
+        use ast::BoundaryType::{
+            OffsetFollowing, OffsetPreceding, UnboundedFollowing, UnboundedPreceding,
+        };
+        let start = frame.start.boundary;
+        let end = frame.end.as_ref().map(|end| end.boundary);
+        let is_offset = |boundary| matches!(boundary, OffsetPreceding | OffsetFollowing);
+        let has_offset = is_offset(start) || end.is_some_and(is_offset);
         let Some(order_by) = order_by else {
-            let start = frame.start.boundary;
-            let end = frame.end.as_ref().map(|e| e.boundary);
-            if start == ast::BoundaryType::UnboundedPreceding
-                && end == Some(ast::BoundaryType::UnboundedFollowing)
-            {
-                return Ok(());
-            }
-            let Some(end) = end else {
-                return invalid_clause(
-                    at,
+            let message = match (start, end) {
+                (UnboundedPreceding, Some(UnboundedFollowing)) => return Ok(()),
+                (_, None) => {
                     "A RANGE-based window without ORDER BY includes all rows in the window frame \
                      so only RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING syntax is \
-                     supported",
-                );
-            };
-            let is_offset = |b: ast::BoundaryType| {
-                matches!(
-                    b,
-                    ast::BoundaryType::OffsetPreceding | ast::BoundaryType::OffsetFollowing
-                )
-            };
-            if is_offset(start) || is_offset(end) {
-                return invalid_clause(
-                    at,
+                     supported"
+                }
+                _ if has_offset => {
                     "A RANGE-based window including an OFFSET PRECEDING or OFFSET FOLLOWING \
-                     window frame boundary requires an ORDER BY",
-                );
-            }
-            return invalid_clause(
-                at,
-                "A RANGE-based window without ORDER BY cannot include a CURRENT ROW window frame \
-                 boundary since all rows are included in the window frame. Remove the RANGE \
-                 clause or use RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING",
-            );
+                     window frame boundary requires an ORDER BY"
+                }
+                _ => {
+                    "A RANGE-based window without ORDER BY cannot include a CURRENT ROW window \
+                     frame boundary since all rows are included in the window frame. Remove the \
+                     RANGE clause or use RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"
+                }
+            };
+            return invalid_clause(Some(frame.span), message);
         };
-        let has_offset =
-            frame.start.offset.is_some() || frame.end.as_ref().is_some_and(|e| e.offset.is_some());
         if !has_offset {
             return Ok(());
         }
-        let items = self.analytic.items(order_by.span);
-        if items.len() != 1 {
-            return Err(Error::invalid_clause(
+        let order_by = &self.analytic.clauses[order_by];
+        let [key] = &order_by.keys[..] else {
+            return invalid_clause(
                 Some(order_by.span),
                 "A RANGE-based window with OFFSET PRECEDING or OFFSET FOLLOWING boundaries must \
                  have exactly one ORDER BY key",
-            ));
-        }
-        let ty = items[0]
-            .expr
-            .as_ref()
-            .expect("a window expression's resolution is only taken at scan-creation time")
-            .ty();
-        if !ty.is_numeric() {
+            );
+        };
+        if !key.expr.ty().is_numeric() {
             return Err(Error::type_mismatch(
                 Some(order_by.span),
                 format!(
                     "ORDER BY key must be numeric in a RANGE-based window with OFFSET PRECEDING \
                      or OFFSET FOLLOWING boundaries, but has type {}",
-                    ty.short_type_name()
+                    key.expr.ty().short_type_name()
                 ),
             ));
         }
@@ -1030,7 +973,7 @@ impl<'a> Analyzer<'a> {
         &mut self,
         boundary: &ast::WindowFrameExpr,
         unit: r::FrameUnit,
-        ordering_type: Option<&crate::types::Type>,
+        target: &Type,
         scope: &Scope,
     ) -> Result<r::WindowFrameExpr> {
         let (offset, framed): (_, fn(r::Expr) -> r::WindowFrameExpr) =
@@ -1056,18 +999,12 @@ impl<'a> Analyzer<'a> {
         let resolved = self.in_context(self.window_operand_context("window frame"), |a| {
             a.resolve_expr(offset, scope)
         })?;
-        let target = match unit {
-            r::FrameUnit::Rows => crate::types::Type::Int64,
-            r::FrameUnit::Range => ordering_type
-                .expect("a RANGE offset without an ordering key is rejected above")
-                .clone(),
-        };
         if !matches!(
             resolved,
             r::Expr::Literal { .. } | r::Expr::Parameter { .. }
         ) {
             if value::unfoldable_cast_over_literal(&resolved, self.fold_env())?.is_some()
-                && types::implicitly_coerces_to(&resolved, &target)?
+                && types::implicitly_coerces_to(&resolved, target)?
             {
                 return Err(Error::unsupported(
                     "a window framing expression that is a CAST bigquerysql cannot constant-fold, \
@@ -1079,7 +1016,7 @@ impl<'a> Analyzer<'a> {
                 "Window framing expression must be a literal or parameter",
             ));
         }
-        let coerced = self.coerce_window_offset(resolved, &target, at, unit)?;
+        let coerced = self.coerce_window_offset(resolved, target, at, unit)?;
         if let r::Expr::Literal { value, .. } = &coerced {
             if matches!(value, r::Value::Null) {
                 return Err(Error::invalid_clause_argument(
@@ -1126,45 +1063,56 @@ impl<'a> Analyzer<'a> {
             self.analytic = AnalyticState::default();
             return Ok(input);
         }
-        let state = std::mem::take(&mut self.analytic);
-        let mut computed: Vec<r::ComputedColumn> = Vec::new();
-        let mut keys: Vec<(Span, Vec<r::KeyColumnRef>)> = Vec::new();
-        let mut num_partitioning = 0;
-        let mut num_ordering = 0;
-        let mut windows = state.windows;
-        for group in &state.groups {
-            for (at, producer, counter) in [
-                (group.partition_by, PARTITION_BY_PRODUCER, true),
-                (group.order_by, super::ORDER_BY_PRODUCER, false),
-            ] {
-                let Some(at) = at else { continue };
-                if keys.iter().any(|(seen, _)| *seen == at) {
+        let mut column_list = input.column_list().to_vec();
+        let (input, function_group_list) = self.take_analytic_groups(input);
+        let calls = function_group_list
+            .iter()
+            .flat_map(|group| &group.analytic_function_list);
+        column_list.extend(calls.map(|call| call.column.clone()));
+        Ok(r::Scan::Analytic(r::AnalyticScan {
+            input: r::ScanSpine::new(input),
+            function_group_list,
+            column_list,
+        }))
+    }
+
+    /// The analytic function groups collected so far, over an input that computes their keys.
+    fn take_analytic_groups(&mut self, input: r::Scan) -> (r::Scan, Vec<r::AnalyticFunctionGroup>) {
+        let AnalyticState {
+            groups,
+            mut clauses,
+            ..
+        } = std::mem::take(&mut self.analytic);
+        let mut computed = Vec::new();
+        let (mut num_partitioning, mut num_ordering) = (0, 0);
+        let partition_by_name = |n: usize| format!("$partitionbycol{n}");
+        let order_by_name = |n: usize| format!("$orderbycol{n}");
+        for group in &groups {
+            let partition_by = (
+                group.partition_by,
+                PARTITION_BY_PRODUCER,
+                &mut num_partitioning,
+                partition_by_name as fn(usize) -> String,
+            );
+            let order_by = (
+                group.order_by,
+                super::ORDER_BY_PRODUCER,
+                &mut num_ordering,
+                order_by_name as _,
+            );
+            for (clause, producer, num_keys, generated_name) in [partition_by, order_by] {
+                let Some(clause) = clause.map(|clause| &mut clauses[clause]) else {
+                    continue;
+                };
+                if !clause.columns.is_empty() {
                     continue;
                 }
-                let items = windows
-                    .iter_mut()
-                    .find(|w| w.at == at)
-                    .map(|w| &mut w.items)
-                    .expect("every clause a group names was resolved when the call resolved");
-                let mut minted = Vec::with_capacity(items.len());
-                for item in items.iter_mut() {
-                    if counter {
-                        num_partitioning += 1;
-                    } else {
-                        num_ordering += 1;
-                    }
-                    let generated = || {
-                        if counter {
-                            format!("$partitionbycol{num_partitioning}")
-                        } else {
-                            format!("$orderbycol{num_ordering}")
-                        }
-                    };
-                    let expr = item
-                        .expr
-                        .take()
-                        .expect("a clause is visited once, so its expressions are taken once");
-                    let key = match expr {
+                clause.columns.reserve_exact(clause.keys.len());
+                for key in &mut clause.keys {
+                    *num_keys += 1;
+                    let expr =
+                        std::mem::replace(&mut key.expr, types::lit(r::Value::Null, Type::Int64));
+                    clause.columns.push(match expr {
                         r::Expr::ColumnRef {
                             column,
                             is_correlated,
@@ -1173,7 +1121,8 @@ impl<'a> Analyzer<'a> {
                             is_correlated,
                         },
                         expr => {
-                            let name = item.alias.take().unwrap_or_else(generated);
+                            let alias = key.alias.take();
+                            let name = alias.unwrap_or_else(|| generated_name(*num_keys));
                             let column = self.new_column_for_expr(producer, name, &expr);
                             computed.push(r::ComputedColumn {
                                 column: column.clone(),
@@ -1181,71 +1130,36 @@ impl<'a> Analyzer<'a> {
                             });
                             r::KeyColumnRef::local(column)
                         }
-                    };
-                    minted.push(key);
+                    });
                 }
-                keys.push((at, minted));
             }
         }
-        let passed_through: Vec<r::ResolvedColumn> = input.column_list().to_vec();
-        let input = super::wrap_in_project(input, computed);
-
-        let keys_of = |at: Span| -> Vec<r::KeyColumnRef> {
-            keys.iter()
-                .find(|(seen, _)| *seen == at)
-                .map_or_default(|(_, c)| c.clone())
+        let resolved = |group: Group| r::AnalyticFunctionGroup {
+            partition_by: group.partition_by.map(|clause| r::WindowPartitioning {
+                hint_list: clauses[clause].hints.clone(),
+                partition_by_list: clauses[clause].columns.clone(),
+            }),
+            order_by: group.order_by.map(|clause| {
+                let WindowClause {
+                    hints,
+                    keys,
+                    columns,
+                    ..
+                } = &clauses[clause];
+                let items = columns.iter().zip(keys).map(|(column, key)| {
+                    order_by_item(column.clone(), key.direction, key.null_order.as_ref())
+                });
+                r::WindowOrdering {
+                    hint_list: hints.clone(),
+                    order_by_item_list: items.collect(),
+                }
+            }),
+            analytic_function_list: group.calls,
         };
-        let hints_of = |at: Span| -> Vec<r::ResolvedOption> {
-            windows
-                .iter()
-                .find(|w| w.at == at)
-                .map_or_default(|w| w.hints.clone())
-        };
-        let items_of = |at: Span| -> Vec<(bool, r::NullOrderMode)> {
-            windows.iter().find(|w| w.at == at).map_or_default(|w| {
-                w.items
-                    .iter()
-                    .map(|i| (i.is_descending, i.null_order))
-                    .collect()
-            })
-        };
-
-        let mut function_group_list = Vec::with_capacity(state.groups.len());
-        for group in state.groups {
-            let partition_by = group.partition_by.map(|at| r::WindowPartitioning {
-                hint_list: hints_of(at),
-                partition_by_list: keys_of(at),
-            });
-            let order_by = group.order_by.map(|at| r::WindowOrdering {
-                hint_list: hints_of(at),
-                order_by_item_list: keys_of(at)
-                    .into_iter()
-                    .zip(items_of(at))
-                    .map(|(key, (is_descending, null_order))| {
-                        order_by_item(key, is_descending, null_order)
-                    })
-                    .collect(),
-            });
-            function_group_list.push(r::AnalyticFunctionGroup {
-                partition_by,
-                order_by,
-                analytic_function_list: group.calls,
-            });
-        }
-        let column_list = passed_through
-            .into_iter()
-            .chain(
-                function_group_list
-                    .iter()
-                    .flat_map(|g| g.analytic_function_list.iter())
-                    .map(|cc| cc.column.clone()),
-            )
-            .collect();
-        Ok(r::Scan::Analytic(r::AnalyticScan {
-            input: r::ScanSpine::new(input),
-            function_group_list,
-            column_list,
-        }))
+        (
+            super::wrap_in_project(input, computed),
+            groups.into_iter().map(resolved).collect(),
+        )
     }
 }
 
@@ -1259,7 +1173,7 @@ fn check_window_ordinal(
         resolved,
         r::Expr::Literal {
             value: r::Value::Int64(_),
-            ty: crate::types::Type::Int64,
+            ty: Type::Int64,
             has_explicit_type: false,
             ..
         }
@@ -1277,13 +1191,6 @@ fn check_window_ordinal(
 
 fn invalid_clause(at: Option<Span>, message: impl Into<String>) -> Result<()> {
     Err(Error::invalid_clause(at, message))
-}
-
-fn window_item_alias(resolved: &r::Expr, expr: &ast::Expr) -> Option<String> {
-    match resolved {
-        r::Expr::ColumnRef { .. } => None,
-        _ => implicit_field_name(expr).map(str::to_owned),
-    }
 }
 
 /// An OVER call's name, stripped of `SAFE.`.
@@ -1383,7 +1290,7 @@ struct WindowedCall<'a> {
 fn check_window_support(
     function: &WindowedFunction<'_>,
     support: WindowSupport,
-    window: &Flattened<'_>,
+    window: &Window<'_>,
     distinct: bool,
     args: &[r::Expr],
     span: Span,
@@ -1539,7 +1446,7 @@ fn is_negative(value: &r::Value) -> bool {
     match value {
         r::Value::Int64(v) => *v < 0,
         r::Value::Float64(v) => *v < 0.0,
-        r::Value::Decimal(image) => image.starts_with('-'),
+        r::Value::Decimal(digits) => digits.starts_with('-'),
         _ => false,
     }
 }
@@ -1548,7 +1455,7 @@ impl Analyzer<'_> {
     fn coerce_window_offset(
         &self,
         expr: r::Expr,
-        target: &crate::types::Type,
+        target: &Type,
         at: Option<Span>,
         unit: r::FrameUnit,
     ) -> Result<r::Expr> {
@@ -1587,7 +1494,6 @@ fn user_defined_over_clause_not_supported(written: &str, kind: FunctionKind, spa
 mod ordinal_tests {
     use super::*;
     use crate::dialect::ErrorExt as _;
-    use crate::types::Type;
 
     fn literal(value: r::Value, ty: Type, has_explicit_type: bool) -> r::Expr {
         r::Expr::Literal {

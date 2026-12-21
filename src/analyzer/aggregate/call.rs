@@ -297,8 +297,8 @@ impl Analyzer<'_> {
                     .order_by_item_list
                     .push(crate::analyzer::order_by_item(
                         r::KeyColumnRef::local(column),
-                        false,
-                        r::NullOrderMode::Unspecified,
+                        crate::ast::OrderingDirection::Unspecified,
+                        None,
                     ));
             }
             modifiers.attach(resolved, site.multi_level);

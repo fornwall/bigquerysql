@@ -16,10 +16,6 @@ impl ScanSpine {
     pub fn new(scan: Scan) -> Self {
         ScanSpine(Spine::new(scan))
     }
-
-    pub(crate) fn into_scan(mut self) -> Scan {
-        std::mem::replace(&mut *self.0, Scan::SingleRow)
-    }
 }
 
 impl Deref for ScanSpine {

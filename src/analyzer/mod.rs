@@ -70,7 +70,7 @@ use analytic::{AnalyticState, WindowClauses};
 use limit::LimitOperandClause;
 use match_recognize::MatchRecognizeContext;
 use order_by::{
-    ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, null_order_mode, order_by_item,
+    ORDER_BY_PRODUCER, OrderByOrdinals, SortKey, classify_sort_key, order_by_item,
     reject_order_by_collate, wrap_in_order_by,
 };
 pub(crate) use request::Request;

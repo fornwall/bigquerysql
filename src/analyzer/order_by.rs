@@ -76,24 +76,20 @@ pub(super) fn reject_order_by_collate(item: &ast::OrderingExpression) -> Result<
     }
 }
 
-pub(super) fn null_order_mode(null_order: Option<&ast::NullOrder>) -> r::NullOrderMode {
-    match null_order.map(|n| n.nulls_first) {
-        None => r::NullOrderMode::Unspecified,
-        Some(true) => r::NullOrderMode::NullsFirst,
-        Some(false) => r::NullOrderMode::NullsLast,
-    }
-}
-
 pub(super) fn order_by_item(
     column_ref: r::KeyColumnRef,
-    is_descending: bool,
-    null_order: r::NullOrderMode,
+    direction: ast::OrderingDirection,
+    null_order: Option<&ast::NullOrder>,
 ) -> r::OrderByItem {
     r::OrderByItem {
         collation: column_ref.column.collation.clone(),
         column_ref,
-        is_descending,
-        null_order,
+        is_descending: direction == ast::OrderingDirection::Desc,
+        null_order: match null_order.map(|order| order.nulls_first) {
+            None => r::NullOrderMode::Unspecified,
+            Some(true) => r::NullOrderMode::NullsFirst,
+            Some(false) => r::NullOrderMode::NullsLast,
+        },
     }
 }
 
@@ -189,8 +185,8 @@ impl Analyzer<'_> {
             types::reject_unorderable_order_by(&column.ty, item.expr.span())?;
             plan.items.push(order_by_item(
                 r::KeyColumnRef::local(column),
-                matches!(item.direction, ast::OrderingDirection::Desc),
-                null_order_mode(item.null_order.as_ref()),
+                item.direction,
+                item.null_order.as_ref(),
             ));
         }
         Ok(plan)
