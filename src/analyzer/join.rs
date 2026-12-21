@@ -3,7 +3,7 @@ use crate::analyzer::scope::{self, NameList, SharedNames};
 use crate::analyzer::{Analyzer, NamedColumn, RangeVariable, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
@@ -63,8 +63,11 @@ impl Analyzer<'_> {
         te: &ast::TableExpr,
         is_leftmost: bool,
     ) -> Result<(r::Scan, Scope)> {
-        if lateral_operand(te) {
-            return Err(reject_lateral(te));
+        if is_lateral(te) {
+            return Err(Error::feature_not_enabled(
+                Some(te.span()),
+                "LATERAL join is not supported",
+            ));
         }
         match te {
             ast::TableExpr::Path(tp) => self.resolve_table_path(tp),
@@ -204,37 +207,39 @@ impl Analyzer<'_> {
         let kind = JoinKind::of(join.join_type);
         reject_unusable_join_condition(join, &kind)?;
 
-        let (scope, join_expr, full_join_columns) = match &join.condition {
-            Some(ast::JoinCondition::On { expr, span }) => {
-                let scope =
-                    merge_scopes(left_scope, right_scope, &[], alias_location(&join.right))?
-                        .correlated_by(self.correlation.clone());
-                let expr = self.resolve_on_condition(expr, *span, &kind, &scope)?;
-                (scope, expr, Vec::new())
-            }
-            Some(ast::JoinCondition::Using { columns, span }) => {
-                let using =
-                    self.resolve_using(columns, left_scope, right_scope, kind.resolved, *span)?;
-                take_and_wrap_using_fields(&mut left_scan, using.left_fields);
-                take_and_wrap_using_fields(&mut right_scan, using.right_fields);
+        let (scope, join_expr, full_join_columns) =
+            if let Some(ast::JoinCondition::Using { columns, span }) = &join.condition {
+                let using = self.resolve_using(
+                    columns,
+                    left_scope,
+                    right_scope,
+                    UsingRight::Scan(kind.resolved),
+                    *span,
+                )?;
+                left_scan = super::wrap_in_project(left_scan, using.left_fields);
+                right_scan = super::wrap_in_project(right_scan, using.right_fields);
                 (using.scope, Some(using.join_expr), using.full_join_columns)
-            }
-            None => {
+            } else {
                 let scope =
                     merge_scopes(left_scope, right_scope, &[], alias_location(&join.right))?
                         .correlated_by(self.correlation.clone());
-                if kind.takes_condition {
-                    return Err(Error::invalid_clause(
-                        Some(join.op_loc),
-                        format!(
-                            "{} must have an immediately following ON or USING clause",
-                            kind.name
-                        ),
-                    ));
-                }
-                (scope, None, Vec::new())
-            }
-        };
+                let expr = match &join.condition {
+                    Some(ast::JoinCondition::On { expr, span }) => {
+                        self.resolve_on_condition(expr, *span, &kind, &scope)?
+                    }
+                    _ if kind.takes_condition => {
+                        return Err(Error::invalid_clause(
+                            Some(join.op_loc),
+                            format!(
+                                "{} must have an immediately following ON or USING clause",
+                                kind.name
+                            ),
+                        ));
+                    }
+                    _ => None,
+                };
+                (scope, expr, Vec::new())
+            };
 
         let hint_list = self.resolve_join_hints(join)?;
 
@@ -248,20 +253,16 @@ impl Analyzer<'_> {
             has_using: matches!(join.condition, Some(ast::JoinCondition::Using { .. })),
             column_list,
         }));
-        if full_join_columns.is_empty() {
-            return Ok((scan, scope));
-        }
-
         Ok((super::wrap_in_project(scan, full_join_columns), scope))
     }
 
     #[inline(never)]
-    fn resolve_using(
+    pub(super) fn resolve_using(
         &mut self,
         names: &[ast::Identifier],
         left: Scope,
         right: Scope,
-        join_type: r::JoinType,
+        right_operand: UsingRight,
         using_at: Span,
     ) -> Result<UsingResolution> {
         let mut output = Vec::new();
@@ -273,30 +274,32 @@ impl Analyzer<'_> {
 
         for name in names {
             let lhs = self.materialized_using_column(&left, name, "left", &mut left_fields)?;
-            let rhs = self.materialized_using_column(&right, name, "right", &mut right_fields)?;
-            let equal = self.using_equality(
-                name,
-                r::Expr::local_column_ref(lhs.clone()),
-                r::Expr::local_column_ref(rhs.clone()),
-            )?;
-            predicates.push(equal);
+            let lhs = r::Expr::local_column_ref(lhs);
+            let rhs =
+                match right_operand {
+                    UsingRight::Scan(_) => r::Expr::local_column_ref(
+                        self.materialized_using_column(&right, name, "right", &mut right_fields)?,
+                    ),
+                    UsingRight::Array => {
+                        let (column, field) = self.using_column(&right, name, "right")?;
+                        field.unwrap_or_else(|| r::Expr::local_column_ref(column))
+                    }
+                };
+            predicates.push(self.using_equality(name, lhs.clone(), rhs.clone())?);
 
             if seen.iter().any(|n| n.eq_ignore_case(&name.name)) {
                 continue;
             }
             seen.push(name.name.clone());
 
-            let column = match join_type {
-                r::JoinType::Inner | r::JoinType::Left => lhs,
-                r::JoinType::Right => rhs,
-                r::JoinType::Full => {
+            let joined = match right_operand {
+                UsingRight::Array | UsingRight::Scan(r::JoinType::Inner | r::JoinType::Left) => lhs,
+                UsingRight::Scan(r::JoinType::Right) => rhs,
+                UsingRight::Scan(r::JoinType::Full) => {
                     let coalesce = super::functions::resolve_builtin_call(
                         super::functions::Call::new(
                             BuiltinFunction::Coalesce,
-                            vec![
-                                r::Expr::local_column_ref(lhs),
-                                r::Expr::local_column_ref(rhs),
-                            ],
+                            vec![lhs, rhs],
                             &super::functions::no_operand_spans,
                             name.span,
                             self.fold_env(),
@@ -309,14 +312,19 @@ impl Analyzer<'_> {
                         column: column.clone(),
                         expr: coalesce,
                     });
-                    column
+                    r::Expr::local_column_ref(column)
                 }
+            };
+            let r::Expr::ColumnRef { column, .. } = joined else {
+                unreachable!("only an array's own fields are not columns")
             };
             output.push(NamedColumn::explicit(name.name.clone(), column));
         }
 
         let scope = self.finish_using_scope(left, right, &seen, output, using_at)?;
-        let join_expr = self.combine_using_predicates(predicates, names[0].span)?;
+        let join_expr = self
+            .conjunction(predicates, names[0].span)?
+            .expect("USING names a column");
         Ok(UsingResolution {
             scope,
             join_expr,
@@ -339,19 +347,33 @@ impl Analyzer<'_> {
                 output.push(scope::exclude_using_fields(column, seen));
             }
         }
-        let pseudo_columns = pseudo_columns_not_named_by_using(&left, &right, seen);
+        let pseudo_columns = left
+            .pseudo_columns
+            .iter()
+            .chain(right.pseudo_columns.iter());
+        let pseudo_columns = scope::shared_names(
+            pseudo_columns
+                .filter(|column| !seen.iter().any(|key| column.name.eq_ignore_case(key)))
+                .cloned()
+                .collect(),
+        );
         let mut merged = merge_scopes(left, right, seen, using_at)?;
         merged.columns = Rc::new(NameList::new(output));
         merged.pseudo_columns = pseudo_columns;
         Ok(merged.correlated_by(self.correlation.clone()))
     }
 
-    fn combine_using_predicates(&self, mut predicates: Vec<r::Expr>, at: Span) -> Result<r::Expr> {
-        if predicates.len() == 1 {
-            Ok(predicates.pop().expect("one USING predicate"))
-        } else {
-            self.resolve_operator(BuiltinFunction::InternalAnd, predicates, [], at)
+    /// The `AND` of `predicates`, or `None` without any.
+    pub(super) fn conjunction(
+        &self,
+        mut predicates: Vec<r::Expr>,
+        at: Span,
+    ) -> Result<Option<r::Expr>> {
+        if predicates.len() < 2 {
+            return Ok(predicates.pop());
         }
+        self.resolve_operator(BuiltinFunction::InternalAnd, predicates, [], at)
+            .map(Some)
     }
 
     fn materialized_using_column(
@@ -469,34 +491,6 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn resolve_array_using(
-        &mut self,
-        names: &[ast::Identifier],
-        using_at: Span,
-        left: Scope,
-        right: Scope,
-    ) -> Result<(Scope, r::Expr, Vec<r::ComputedColumn>)> {
-        let mut left_fields = Vec::new();
-        let mut predicates = Vec::with_capacity(names.len());
-        let mut output = Vec::new();
-        let mut seen = Vec::<String>::new();
-
-        for name in names {
-            let lhs = self.materialized_using_column(&left, name, "left", &mut left_fields)?;
-            let (rhs_column, rhs_field) = self.using_column(&right, name, "right")?;
-            let rhs = rhs_field.unwrap_or_else(|| r::Expr::local_column_ref(rhs_column));
-            let equal = self.using_equality(name, r::Expr::local_column_ref(lhs.clone()), rhs)?;
-            predicates.push(equal);
-            if !seen.iter().any(|old| old.eq_ignore_case(&name.name)) {
-                seen.push(name.name.clone());
-                output.push(NamedColumn::explicit(name.name.as_str(), lhs));
-            }
-        }
-        let scope = self.finish_using_scope(left, right, &seen, output, using_at)?;
-        let predicate = self.combine_using_predicates(predicates, names[0].span)?;
-        Ok((scope, predicate, left_fields))
-    }
-
     fn add_array_scan(
         &mut self,
         join: &ast::Join,
@@ -565,20 +559,20 @@ impl Analyzer<'_> {
     }
 }
 
-struct UsingResolution {
-    scope: Scope,
-    join_expr: r::Expr,
-    full_join_columns: Vec<r::ComputedColumn>,
-    left_fields: Vec<r::ComputedColumn>,
-    right_fields: Vec<r::ComputedColumn>,
+/// The right operand of a join with USING.
+#[derive(Clone, Copy)]
+pub(super) enum UsingRight {
+    Scan(r::JoinType),
+    /// An array, whose element's fields USING compares without computing them as columns.
+    Array,
 }
 
-fn take_and_wrap_using_fields(scan: &mut r::Scan, fields: Vec<r::ComputedColumn>) {
-    if fields.is_empty() {
-        return;
-    }
-    let taken = std::mem::replace(scan, r::Scan::SingleRow);
-    *scan = super::wrap_in_project(taken, fields);
+pub(super) struct UsingResolution {
+    pub(super) scope: Scope,
+    pub(super) join_expr: r::Expr,
+    full_join_columns: Vec<r::ComputedColumn>,
+    pub(super) left_fields: Vec<r::ComputedColumn>,
+    right_fields: Vec<r::ComputedColumn>,
 }
 
 #[inline(never)]
@@ -604,16 +598,7 @@ fn reject_unusable_join_condition(join: &ast::Join, kind: &JoinKind) -> Result<(
     Ok(())
 }
 
-#[inline(never)]
-fn reject_lateral(te: &ast::TableExpr) -> Error {
-    Error::analysis_of(
-        AnalysisKind::FeatureNotEnabled,
-        Some(te.span()),
-        "LATERAL join is not supported",
-    )
-}
-
-fn lateral_operand(te: &ast::TableExpr) -> bool {
+fn is_lateral(te: &ast::TableExpr) -> bool {
     match te {
         ast::TableExpr::Subquery(ts) => ts.is_lateral,
         ast::TableExpr::Tvf(t) => t.is_lateral,
@@ -659,21 +644,6 @@ fn merge_scopes(
         Rc::make_mut(&mut scope.pseudo_columns).extend(right.pseudo_columns.iter().cloned());
     }
     Ok(scope)
-}
-
-fn pseudo_columns_not_named_by_using(
-    left: &Scope,
-    right: &Scope,
-    using_keys: &[String],
-) -> SharedNames {
-    scope::shared_names(
-        left.pseudo_columns
-            .iter()
-            .chain(right.pseudo_columns.iter())
-            .filter(|column| !using_keys.iter().any(|key| column.name.eq_ignore_case(key)))
-            .cloned()
-            .collect(),
-    )
 }
 
 fn alias_location(te: &ast::TableExpr) -> Span {

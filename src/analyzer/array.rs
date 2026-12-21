@@ -1,5 +1,6 @@
 use crate::analysis::DeprecationKind;
 use crate::analyzer::functions::array_element_collation;
+use crate::analyzer::join::UsingRight;
 use crate::analyzer::scope::{NameList, SharedNames};
 use crate::analyzer::{Analyzer, ExprContext, Lookup, NamedColumn, RangeVariable, Scope};
 use crate::ast;
@@ -210,10 +211,10 @@ impl Analyzer<'_> {
         let input = join.map(|join| join.input.0);
         let (join_expr, using_fields) = match condition {
             Some(ast::JoinCondition::Using { columns, span }) => {
-                let (using_scope, condition, left_fields) =
-                    self.resolve_array_using(columns, *span, scope, right_scope)?;
-                scope = using_scope;
-                (Some(condition), left_fields)
+                let using =
+                    self.resolve_using(columns, scope, right_scope, UsingRight::Array, *span)?;
+                scope = using.scope;
+                (Some(using.join_expr), using.left_fields)
             }
             Some(ast::JoinCondition::On { expr, .. }) => (
                 Some(self.resolve_array_join_condition(expr, &scope)?),

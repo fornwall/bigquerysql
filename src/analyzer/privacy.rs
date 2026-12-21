@@ -57,10 +57,7 @@ impl PrivacyPolicyReads {
 }
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_select_with_mode(
-        &self,
-        select: &ast::Select,
-    ) -> Result<Option<PrivacyMode>> {
+    pub(super) fn privacy_mode_of(&self, select: &ast::Select) -> Result<Option<PrivacyMode>> {
         let Some(with) = &select.with_modifier else {
             return Ok(None);
         };
@@ -112,28 +109,19 @@ impl Analyzer<'_> {
                     format!("Duplicate {} specified for '{name}'", mode.option_clause()),
                 ));
             }
-            let expected = match (mode, key.as_str()) {
-                (PrivacyMode::DifferentialPrivacy, "delta" | "epsilon") => {
-                    OptionValue::Coerced(Type::Float64)
-                }
-                (PrivacyMode::AggregationThreshold, "threshold") => {
-                    OptionValue::Coerced(Type::Int64)
-                }
+            let ty = match (mode, key.as_str()) {
+                (_, "privacy_unit_column") => None,
                 (_, "max_groups_contributed" | "max_rows_contributed")
+                | (PrivacyMode::AggregationThreshold, "threshold")
                 | (PrivacyMode::DifferentialPrivacy, "min_privacy_units_per_group") => {
-                    OptionValue::Coerced(Type::Int64)
-                }
-                (PrivacyMode::DifferentialPrivacy, "group_selection_epsilon") => {
-                    OptionValue::Coerced(Type::Float64)
+                    Some(Type::Int64)
                 }
                 (
-                    PrivacyMode::DifferentialPrivacy | PrivacyMode::AggregationThreshold,
-                    "privacy_unit_column",
-                ) => OptionValue::PrivacyUnitColumn,
+                    PrivacyMode::DifferentialPrivacy,
+                    "delta" | "epsilon" | "group_selection_epsilon",
+                ) => Some(Type::Float64),
                 (PrivacyMode::DifferentialPrivacy, "group_selection_strategy") => {
-                    OptionValue::OpaqueEnum(
-                        types::differential_privacy_group_selection_strategy_type(),
-                    )
+                    Some(types::differential_privacy_group_selection_strategy_type())
                 }
                 _ => {
                     return Err(Error::invalid_clause_argument(
@@ -150,8 +138,9 @@ impl Analyzer<'_> {
                 )
             };
             let context = ExprContext::clause(mode.option_clause());
-            let value = self.in_context(context, |analyzer| match expected {
-                OptionValue::PrivacyUnitColumn => {
+            let value = self.in_context(context, |analyzer| match ty {
+                Some(ty) => analyzer.resolve_option_as(&entry.value, &ty, &coercion_message),
+                None => {
                     let value = entry.value.unparenthesized();
                     if !matches!(value, ast::Expr::Path(_)) {
                         return Err(Error::invalid_clause_argument(
@@ -160,21 +149,6 @@ impl Analyzer<'_> {
                         ));
                     }
                     analyzer.resolve_expr(value, from_scope)
-                }
-                OptionValue::OpaqueEnum(ty) => {
-                    analyzer.resolve_opaque_enum_argument(&entry.value, &ty, &coercion_message)
-                }
-                OptionValue::Coerced(ty) => {
-                    let empty = Scope::default();
-                    let value = analyzer.resolve_expr(&entry.value, &empty)?;
-                    analyzer.coerce_expr_to_type(
-                        value,
-                        &ty,
-                        types::CoercionMode::ImplicitCoercion,
-                        Some(entry.value.span()),
-                        AnalysisKind::InvalidClauseArgument,
-                        &coercion_message,
-                    )
                 }
             })?;
             resolved.push(r::ResolvedOption {
@@ -201,53 +175,48 @@ impl Analyzer<'_> {
             };
             Error::invalid_clause_argument(Some(entries.span), message)
         });
-        let list_rejection = match mode {
-            PrivacyMode::DifferentialPrivacy => exclusive_bounds
-                .or_else(|| privacy_option::unsupported_contribution_option(entries)),
-            PrivacyMode::AggregationThreshold => exclusive_bounds,
-        };
-        let value_rejection = match mode {
-            PrivacyMode::DifferentialPrivacy => {
-                privacy_option::option_value_not_enabled(entries, &resolved)
-            }
-            PrivacyMode::AggregationThreshold => None,
-        };
-        Ok(PrivacyOptions {
+        let mut options = PrivacyOptions {
             resolved,
-            list_rejection,
-            value_rejection,
-        })
+            list_error: exclusive_bounds,
+            value_error: None,
+        };
+        if mode == PrivacyMode::DifferentialPrivacy {
+            options.list_error = options
+                .list_error
+                .or_else(|| privacy_option::unsupported_contribution_option(entries));
+            options.value_error =
+                privacy_option::option_value_not_enabled(entries, &options.resolved);
+        }
+        Ok(options)
     }
 
-    pub(super) fn note_privacy_option_rejection(
+    /// Defers the error for an option value that BigQuery reports only after the query resolves.
+    pub(super) fn defer_privacy_option_error(
         &mut self,
         mode: PrivacyMode,
         select: &ast::Select,
         input: &r::Scan,
-        options: &PrivacyOptions,
+        options: &mut PrivacyOptions,
     ) {
         if mode != PrivacyMode::DifferentialPrivacy {
             return;
         }
-        let rejection = if self.privacy_policy.read_by(input) {
-            options
-                .resolved
-                .iter()
-                .find_map(privacy_option::differential_privacy_option_error)
-                .map(|rejection| (ErrorPriority::PrivacyPolicyOption, rejection))
+        let (priority, error) = if self.privacy_policy.read_by(input) {
+            let mut resolved = options.resolved.iter();
+            let error = resolved.find_map(privacy_option::differential_privacy_option_error);
+            (ErrorPriority::PrivacyPolicyOption, error)
         } else {
-            options
-                .value_rejection
-                .clone()
-                .map(|rejection| (ErrorPriority::DifferentialPrivacyOptionValue, rejection))
+            let error = options.value_error.take();
+            (ErrorPriority::DifferentialPrivacyOptionValue, error)
         };
-        if let Some((priority, rejection)) = rejection {
+        if let Some(error) = error {
             self.deferred_errors
-                .defer_error_at(priority, select.span.start, rejection);
+                .defer_error_at(priority, select.span.start, error);
         }
     }
 
-    fn resolve_opaque_enum_argument(
+    /// Resolves an option value as a `ty`, which may be the name of an enum value.
+    fn resolve_option_as(
         &mut self,
         expr: &ast::Expr,
         ty: &Type,
@@ -285,12 +254,7 @@ impl Analyzer<'_> {
 #[derive(Default)]
 pub(super) struct PrivacyOptions {
     pub(super) resolved: Vec<r::ResolvedOption>,
-    pub(super) list_rejection: Option<Error>,
-    value_rejection: Option<Error>,
-}
-
-enum OptionValue {
-    Coerced(Type),
-    OpaqueEnum(Type),
-    PrivacyUnitColumn,
+    /// The error for the option list as a whole, reported after the query resolves.
+    pub(super) list_error: Option<Error>,
+    value_error: Option<Error>,
 }

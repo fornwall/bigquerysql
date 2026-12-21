@@ -386,7 +386,7 @@ impl Analyzer<'_> {
         self.in_own_select_projects(|analyzer| {
             analyzer.skip_clauses_in_prefetch(select);
             let hints = analyzer.resolve_hint(select.hint.as_ref())?;
-            let privacy_mode = analyzer.resolve_select_with_mode(select)?;
+            let privacy_mode = analyzer.privacy_mode_of(select)?;
             let (kind, scan, scope) = match &select.from {
                 None => {
                     reject_no_from_clauses(select, order_by)?;
@@ -402,15 +402,15 @@ impl Analyzer<'_> {
                 }
             };
             let mut privacy_list_error = None;
-            let privacy = match privacy_mode.filter(|_| kind == SelectKind::Query) {
+            let privacy = match privacy_mode {
                 Some(mode) => {
-                    let options = analyzer.resolve_privacy_options(
+                    let mut options = analyzer.resolve_privacy_options(
                         select.with_modifier.as_ref(),
                         mode,
                         &scope,
                     )?;
-                    analyzer.note_privacy_option_rejection(mode, select, &scan, &options);
-                    privacy_list_error = options.list_rejection;
+                    analyzer.defer_privacy_option_error(mode, select, &scan, &mut options);
+                    privacy_list_error = options.list_error;
                     Some((mode, options.resolved))
                 }
                 None => None,

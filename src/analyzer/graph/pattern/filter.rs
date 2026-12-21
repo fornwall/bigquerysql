@@ -165,12 +165,7 @@ impl Analyzer<'_> {
         filters: impl IntoIterator<Item = Option<r::Expr>>,
         span: Span,
     ) -> Result<Option<r::Expr>> {
-        let mut filters: Vec<r::Expr> = filters.into_iter().flatten().collect();
-        if filters.len() < 2 {
-            return Ok(filters.pop());
-        }
-        self.resolve_operator(BuiltinFunction::InternalAnd, filters, [], span)
-            .map(Some)
+        self.conjunction(filters.into_iter().flatten().collect(), span)
     }
 }
 

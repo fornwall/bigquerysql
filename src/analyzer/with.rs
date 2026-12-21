@@ -34,19 +34,26 @@ pub(super) struct NamedSubquery {
     pub(super) unique_alias: String,
     pub(super) column_list: Vec<r::ResolvedColumn>,
     pub(super) namelist: Vec<NamedColumn>,
-    pub(super) recursive: bool,
-    pub(super) unavailable: bool,
+    pub(super) state: SubqueryState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SubqueryState {
+    Resolved,
+    /// The non-recursive term of the entry is resolving, which cannot read the entry.
+    NonRecursiveTerm,
+    /// The recursive term of the entry is resolving, whose reads of it are recursive references.
+    RecursiveTerm,
 }
 
 impl NamedSubquery {
-    pub(super) fn unavailable(name: SubqueryName, unique_alias: String) -> Self {
+    pub(super) fn in_non_recursive_term(name: SubqueryName, unique_alias: String) -> Self {
         NamedSubquery {
             name,
             unique_alias,
             column_list: Vec::new(),
             namelist: Vec::new(),
-            recursive: false,
-            unavailable: true,
+            state: SubqueryState::NonRecursiveTerm,
         }
     }
 }
@@ -156,16 +163,13 @@ impl Analyzer<'_> {
                 debug_assert!(active.name.sql.eq_ignore_case(&entry.name.name));
                 active.column_list.clone_from(&column_list);
                 active.namelist.clone_from(&namelist);
-                active.recursive = false;
-                active.unavailable = false;
             } else {
                 self.with_clauses.subqueries.push(NamedSubquery {
                     name: SubqueryName::single(&entry.name.name),
                     unique_alias: unique_alias.clone(),
                     column_list,
                     namelist,
-                    recursive: false,
-                    unavailable: false,
+                    state: SubqueryState::Resolved,
                 });
             }
             if self.privacy_policy.read_by(&scan) {
@@ -218,7 +222,7 @@ impl Analyzer<'_> {
         span: crate::Span,
     ) -> Result<(r::Scan, Scope)> {
         let subquery = &self.with_clauses.subqueries[index];
-        if subquery.unavailable {
+        if subquery.state == SubqueryState::NonRecursiveTerm {
             return Err(Error::invalid_clause(
                 Some(span),
                 "Recursive reference is not allowed in non-recursive UNION term",
@@ -252,7 +256,7 @@ impl Analyzer<'_> {
             .map(|nc| nc.with_column((*renewed.get(&nc.column.id).unwrap_or(&&nc.column)).clone()))
             .collect();
 
-        let scan = if subquery.recursive {
+        let scan = if subquery.state == SubqueryState::RecursiveTerm {
             let first_column_id = columns
                 .first()
                 .expect("a recursive query has at least one output column")
@@ -568,7 +572,7 @@ mod tests {
             analyzer
                 .with_clauses
                 .subqueries
-                .push(NamedSubquery::unavailable(
+                .push(NamedSubquery::in_non_recursive_term(
                     SubqueryName::single("q"),
                     "outer".to_string(),
                 ));

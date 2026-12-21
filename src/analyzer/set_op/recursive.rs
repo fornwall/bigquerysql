@@ -5,7 +5,7 @@ use super::{
 };
 use crate::analyzer::query::QueryRole;
 use crate::analyzer::types::implicitly_coerces_to;
-use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryName};
+use crate::analyzer::with::{NamedSubquery, RecursiveRefInfo, SubqueryName, SubqueryState};
 use crate::analyzer::{Analyzer, NamedColumn, functions};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
@@ -24,7 +24,7 @@ impl Analyzer<'_> {
         let syntax = recursive_union(query)?;
         self.with_clauses
             .subqueries
-            .push(NamedSubquery::unavailable(
+            .push(NamedSubquery::in_non_recursive_term(
                 name.clone(),
                 unique_alias.clone(),
             ));
@@ -72,8 +72,7 @@ impl Analyzer<'_> {
             .expect("the recursive placeholder was just inserted");
         active.column_list.clone_from(&column_list);
         active.namelist.clone_from(&namelist);
-        active.recursive = true;
-        active.unavailable = false;
+        active.state = SubqueryState::RecursiveTerm;
 
         let first_reference = self.with_clauses.recursive_refs.len();
         let mut branch =
@@ -82,7 +81,7 @@ impl Analyzer<'_> {
             .subqueries
             .last_mut()
             .expect("the active recursive entry remains registered")
-            .recursive = false;
+            .state = SubqueryState::Resolved;
         validate_recursive_term(
             &branch.scan,
             &self.with_clauses.recursive_refs[first_reference..],
