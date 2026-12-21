@@ -327,7 +327,7 @@ fn match_argument(
         }
         return Ok(Ok(()));
     }
-    let coercible = b.arguments_are_coercible();
+    let coercible = b.definition().coercible;
     let equal = actual.equals(expected)
         || match (actual, expected) {
             (Type::Struct(_), Type::Struct(_)) => {

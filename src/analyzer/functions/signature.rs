@@ -10,6 +10,9 @@ use crate::types::Type;
 use super::argument_type::{BuiltinArgumentType, Templated};
 use super::constraint::ArgConstraint;
 use super::named::NamedCall;
+use BuiltinArgumentNameKind::{
+    NamedOnly, PositionalOnlyNamed, PositionalOnlyUnnamed, PositionalOrNamed,
+};
 use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -164,41 +167,96 @@ impl DefaultArgument {
 }
 
 impl Param {
+    const fn new(
+        ty: BuiltinArgumentType,
+        cardinality: ArgumentCardinality,
+        name: BuiltinArgumentNameKind,
+    ) -> Self {
+        Param {
+            ty,
+            cardinality,
+            name,
+            concat_coercible: false,
+            constraint: None,
+            default: None,
+        }
+    }
+
+    pub(super) const fn required(self) -> Self {
+        Param {
+            cardinality: ArgumentCardinality::Required,
+            ..self
+        }
+    }
+
+    pub(super) const fn constrained(self, constraint: &'static ArgConstraint) -> Self {
+        Param {
+            constraint: Some(constraint),
+            ..self
+        }
+    }
+
+    pub(super) const fn concat_coercible(self) -> Self {
+        Param {
+            concat_coercible: true,
+            ..self
+        }
+    }
+
+    pub(super) const fn default(self, default: DefaultArgument) -> Self {
+        Param {
+            default: Some(default),
+            ..self
+        }
+    }
+
     pub(super) fn is_repeated(self) -> bool {
         self.cardinality == ArgumentCardinality::Repeated
     }
 
     pub(super) fn argument_name(self) -> Option<&'static str> {
         match self.name {
-            BuiltinArgumentNameKind::PositionalOnlyUnnamed => None,
-            BuiltinArgumentNameKind::PositionalOnlyNamed(name)
-            | BuiltinArgumentNameKind::NamedOnly(name)
-            | BuiltinArgumentNameKind::PositionalOrNamed(name) => Some(name),
+            PositionalOnlyUnnamed => None,
+            PositionalOnlyNamed(name) | NamedOnly(name) | PositionalOrNamed(name) => Some(name),
         }
     }
 
     pub(super) fn named_argument_name(self) -> Option<&'static str> {
         match self.name {
-            BuiltinArgumentNameKind::PositionalOnlyUnnamed
-            | BuiltinArgumentNameKind::PositionalOnlyNamed(_) => None,
-            BuiltinArgumentNameKind::NamedOnly(name)
-            | BuiltinArgumentNameKind::PositionalOrNamed(name) => Some(name),
+            PositionalOnlyUnnamed | PositionalOnlyNamed(_) => None,
+            NamedOnly(name) | PositionalOrNamed(name) => Some(name),
         }
     }
 }
 
-pub(super) const fn constrained(p: Param, constraint: &'static ArgConstraint) -> Param {
-    Param {
-        constraint: Some(constraint),
-        ..p
-    }
+/// A required parameter.
+pub(super) const fn req(ty: BuiltinArgumentType) -> Param {
+    Param::new(ty, ArgumentCardinality::Required, PositionalOnlyUnnamed)
 }
 
-pub(super) const fn concat_coercible(p: Param) -> Param {
-    Param {
-        concat_coercible: true,
-        ..p
-    }
+/// An optional parameter.
+pub(super) const fn opt(ty: BuiltinArgumentType) -> Param {
+    Param::new(ty, ArgumentCardinality::Optional, PositionalOnlyUnnamed)
+}
+
+/// A repeated parameter.
+pub(super) const fn rep(ty: BuiltinArgumentType) -> Param {
+    Param::new(ty, ArgumentCardinality::Repeated, PositionalOnlyUnnamed)
+}
+
+/// An optional parameter a call gives by name only.
+pub(super) const fn named_opt(ty: BuiltinArgumentType, name: &'static str) -> Param {
+    Param::new(ty, ArgumentCardinality::Optional, NamedOnly(name))
+}
+
+/// A required parameter whose name only errors use.
+pub(super) const fn pos_named(ty: BuiltinArgumentType, name: &'static str) -> Param {
+    Param::new(ty, ArgumentCardinality::Required, PositionalOnlyNamed(name))
+}
+
+/// An optional parameter a call gives by position or by name.
+pub(super) const fn pos_or_named(ty: BuiltinArgumentType, name: &'static str) -> Param {
+    Param::new(ty, ArgumentCardinality::Optional, PositionalOrNamed(name))
 }
 
 /// One way to call a builtin: its parameters, required ones first, then repeated, then optional.
@@ -215,14 +273,10 @@ pub(super) struct Signature {
 }
 
 impl Signature {
-    pub(super) const fn new(
-        params: &'static [Param],
-        ret: BuiltinArgumentType,
-        constraint: Option<Constraint>,
-    ) -> Self {
+    pub(super) const fn new(params: &'static [Param], ret: BuiltinArgumentType) -> Self {
         let mut signature = Signature {
             params,
-            constraint,
+            constraint: None,
             templates: ret.templates(),
             ret,
             required: 0,
@@ -233,7 +287,7 @@ impl Signature {
         while at < params.len() {
             let param = &params[at];
             signature.templates |= param.ty.templates();
-            signature.has_named_only |= matches!(param.name, BuiltinArgumentNameKind::NamedOnly(_));
+            signature.has_named_only |= matches!(param.name, NamedOnly(_));
             match param.cardinality {
                 ArgumentCardinality::Required => signature.required += 1,
                 ArgumentCardinality::Repeated => signature.repeated += 1,
@@ -258,6 +312,13 @@ impl Signature {
             at += 1;
         }
         signature
+    }
+
+    pub(super) const fn constrained(self, constraint: Constraint) -> Self {
+        Signature {
+            constraint: Some(constraint),
+            ..self
+        }
     }
 
     pub(super) fn required(&self) -> usize {
@@ -427,7 +488,7 @@ impl ArgumentLayout {
             .enumerate()
             .find_map(
                 |(argument, param)| match self.signature.params[param].name {
-                    BuiltinArgumentNameKind::NamedOnly(name) => Some((argument, name)),
+                    NamedOnly(name) => Some((argument, name)),
                     _ => None,
                 },
             )
@@ -558,7 +619,7 @@ impl Signature {
             let param = &self.params[formal];
             if !named.is_bound() {
                 if written_name.is_none()
-                    && let BuiltinArgumentNameKind::NamedOnly(name) = param.name
+                    && let NamedOnly(name) = param.name
                 {
                     return Err(explain.say(|| super::named::requires_argument_name(name, index)));
                 }
@@ -621,12 +682,11 @@ impl Signature {
                 continue;
             }
             let named = match p.name {
-                BuiltinArgumentNameKind::PositionalOnlyUnnamed
-                | BuiltinArgumentNameKind::PositionalOnlyNamed(_) => ty,
-                BuiltinArgumentNameKind::NamedOnly(name) => {
+                PositionalOnlyUnnamed | PositionalOnlyNamed(_) => ty,
+                NamedOnly(name) => {
                     format!("{name} => {ty}")
                 }
-                BuiltinArgumentNameKind::PositionalOrNamed(name) => match style {
+                PositionalOrNamed(name) => match style {
                     NamePrintingStyle::IfNamedOnly => ty,
                     NamePrintingStyle::IfNotPositionalOnly => format!("[{name}=>]{ty}"),
                 },
@@ -649,10 +709,8 @@ impl Signature {
             .map(|param| {
                 let ty = param.ty.user_facing_name();
                 let named = match param.name {
-                    BuiltinArgumentNameKind::PositionalOnlyUnnamed
-                    | BuiltinArgumentNameKind::PositionalOnlyNamed(_) => ty,
-                    BuiltinArgumentNameKind::NamedOnly(name)
-                    | BuiltinArgumentNameKind::PositionalOrNamed(name) => {
+                    PositionalOnlyUnnamed | PositionalOnlyNamed(_) => ty,
+                    NamedOnly(name) | PositionalOrNamed(name) => {
                         format!("{name} => {ty}")
                     }
                 };
@@ -755,22 +813,46 @@ pub(super) fn extract_argument_text(
     out
 }
 
+/// How errors print a builtin's name, its signatures, and a call that matches none.
 #[derive(Clone, Copy)]
 pub(super) struct Sql {
-    pub(super) name: Option<&'static str>,
-    pub(super) operator: bool,
+    /// The function group, printed as `GROUP:NAME`.
+    pub(super) group: Option<&'static str>,
+    /// `None` prints the registered name.
+    name: Option<&'static str>,
+    operator: bool,
     pub(super) render: Render,
     pub(super) no_match: NoMatch,
-    pub(super) hide_signatures: bool,
 }
 
 pub(super) const CALL: Sql = Sql {
+    group: None,
     name: None,
     operator: false,
     render: Render::Call,
     no_match: NoMatch::NewLine,
-    hide_signatures: false,
 };
+
+pub(super) const BIGQUERY_GROUP: &str = "BigQueryGoogleSQL";
+
+pub(super) const BIGQUERY_CALL: Sql = Sql {
+    group: Some(BIGQUERY_GROUP),
+    ..CALL
+};
+
+pub(super) const DREMEL_CALL: Sql = Sql {
+    group: Some("DremelGoogleSQL"),
+    ..CALL
+};
+
+pub(super) const OPERATOR: Sql = Sql {
+    operator: true,
+    ..CALL
+};
+
+pub(super) const INFIX: Sql = OPERATOR.render(Render::Infix);
+
+pub(super) const DIFFERENTIAL_PRIVACY: Sql = OPERATOR.no_match(NoMatch::DifferentialPrivacy);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum NoMatch {
@@ -783,23 +865,35 @@ pub(super) enum NoMatch {
 }
 
 impl Sql {
-    pub(super) fn sql_name(&self, registered: &str) -> String {
-        let mut name = match self.name {
-            Some(name) => name.to_string(),
-            None => match registered.strip_prefix('$') {
-                Some(internal) => internal.replace('_', " "),
-                None => registered.to_string(),
-            },
-        };
-        name.make_ascii_uppercase();
-        name
+    pub(super) const fn named(self, name: &'static str) -> Self {
+        Sql {
+            name: Some(name),
+            ..self
+        }
     }
 
+    pub(super) const fn render(self, render: Render) -> Self {
+        Sql { render, ..self }
+    }
+
+    pub(super) const fn no_match(self, no_match: NoMatch) -> Self {
+        Sql { no_match, ..self }
+    }
+
+    pub(super) fn sql_name(&self, registered: &str) -> String {
+        let name = self.signature_sql_name(registered);
+        match self.group {
+            Some(group) => format!("{}:{name}", group.to_upper()),
+            None => name,
+        }
+    }
+
+    /// The name without its group, as the signatures an error lists print it.
     pub(super) fn signature_sql_name(&self, registered: &str) -> String {
-        let qualified = self.sql_name(registered);
-        match qualified.rsplit_once(':') {
-            Some((_, unqualified)) => unqualified.to_string(),
-            None => qualified,
+        match (self.name, registered.strip_prefix('$')) {
+            (Some(name), _) => name.to_upper(),
+            (None, Some(internal)) => internal.replace('_', " ").to_upper(),
+            (None, None) => registered.to_upper(),
         }
     }
 
@@ -815,87 +909,18 @@ impl Sql {
     }
 }
 
+/// A signature: `sig!([String, Int64] -> String)` takes two required parameters; otherwise each
+/// parameter is a [`Param`], as in `sig!([req(String), opt(Int64)] -> String)`. A
+/// [`Constraint`] may follow the result type.
 macro_rules! sig {
-    ([$($p:expr),* $(,)?] -> $ret:ident) => {
-        Signature::new(const { &[$($p),*] }, BuiltinArgumentType::$ret, None)
-    };
-    ([$($p:expr),* $(,)?] -> $ret:ident, $c:ident $(($($arg:tt)*))?) => {
-        Signature::new(
-            const { &[$($p),*] },
-            BuiltinArgumentType::$ret,
-            Some(Constraint::$c $(($($arg)*))?),
-        )
-    };
+    ([$($param:ident),+] -> $($rest:tt)*) => { sig!([$(req($param)),+] -> $($rest)*) };
+    ([$($param:expr),* $(,)?] -> $ret:ident $(, $constraint:ident $(($($arg:tt)*))?)?) => {{
+        use $crate::analyzer::functions::argument_type::BuiltinArgumentType::*;
+        Signature::new(const { &[$($param),*] }, $ret)
+            $(.constrained(Constraint::$constraint $(($($arg)*))?))?
+    }};
 }
-
-macro_rules! param {
-    ($slot:ident, $cardinality:ident, $name:ident $(($written:literal))?) => {
-        Param {
-            ty: BuiltinArgumentType::$slot,
-            cardinality: ArgumentCardinality::$cardinality,
-            name: BuiltinArgumentNameKind::$name $(($written))?,
-            concat_coercible: false,
-            constraint: None,
-            default: None,
-        }
-    };
-}
-
-macro_rules! req {
-    ($slot:ident) => {
-        $crate::analyzer::functions::signature::param!($slot, Required, PositionalOnlyUnnamed)
-    };
-}
-
-macro_rules! opt {
-    ($slot:ident = $default:expr) => {
-        Param {
-            default: Some(DefaultArgument::$slot($default)),
-            ..$crate::analyzer::functions::signature::opt!($slot)
-        }
-    };
-    ($slot:ident) => {
-        $crate::analyzer::functions::signature::param!($slot, Optional, PositionalOnlyUnnamed)
-    };
-}
-
-macro_rules! rep {
-    ($slot:ident) => {
-        $crate::analyzer::functions::signature::param!($slot, Repeated, PositionalOnlyUnnamed)
-    };
-}
-
-macro_rules! named_opt {
-    ($slot:ident, $name:literal = $default:expr) => {
-        Param {
-            default: Some(DefaultArgument::$slot($default)),
-            ..$crate::analyzer::functions::signature::named_opt!($slot, $name)
-        }
-    };
-    ($slot:ident, $name:literal) => {
-        $crate::analyzer::functions::signature::param!($slot, Optional, NamedOnly($name))
-    };
-}
-
-macro_rules! pos_named {
-    ($slot:ident, $name:literal) => {
-        $crate::analyzer::functions::signature::param!($slot, Required, PositionalOnlyNamed($name))
-    };
-}
-
-macro_rules! pos_or_named {
-    ($slot:ident, $name:literal = $default:expr) => {
-        Param {
-            default: Some(DefaultArgument::$slot($default)),
-            ..$crate::analyzer::functions::signature::pos_or_named!($slot, $name)
-        }
-    };
-    ($slot:ident, $name:literal) => {
-        $crate::analyzer::functions::signature::param!($slot, Optional, PositionalOrNamed($name))
-    };
-}
-
-pub(super) use {named_opt, opt, param, pos_named, pos_or_named, rep, req, sig};
+pub(super) use sig;
 
 #[cfg(test)]
 mod tests {
@@ -905,10 +930,10 @@ mod tests {
     #[test]
     fn sparse_named_slots_retain_formal_indices_and_canonical_order() {
         static SIGNATURE: Signature = sig!([
-            req!(String),
-            named_opt!(Bool, "first"),
-            named_opt!(Int64, "second"),
-            named_opt!(Bytes, "third"),
+            req(String),
+            named_opt(Bool, "first"),
+            named_opt(Int64, "second"),
+            named_opt(Bytes, "third"),
         ] -> Bool);
         let named = NamedCall::as_written(&[
             None,
@@ -934,9 +959,9 @@ mod tests {
     #[test]
     fn each_signature_checks_its_own_required_named_slots() {
         static SIGNATURE: Signature = sig!([
-            Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(String, "input") },
-            Param { cardinality: ArgumentCardinality::Required, ..pos_or_named!(ArrayString, "categories") },
-            named_opt!(String, "endpoint"),
+            pos_or_named(String, "input").required(),
+            pos_or_named(ArrayString, "categories").required(),
+            named_opt(String, "endpoint"),
         ] -> String);
         let named = NamedCall::as_written(&[
             Some(super::super::named::WrittenName {

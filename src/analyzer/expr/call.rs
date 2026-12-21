@@ -508,7 +508,7 @@ impl Analyzer<'_> {
             .or_else(|| qualified.as_deref().and_then(BuiltinFunction::lookup));
         if self.enclosure.request_option
             && let Some(function) = builtin
-            && function.option_constant_expression_support()
+            && function.definition().constant_expression
                 == crate::bigquery::option_setting::OptionConstantExpressionSupport::Unavailable
         {
             return Err(Error::name_not_found(

@@ -205,7 +205,7 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        if site.distinct && !function.supports_distinct_modifier() {
+        if site.distinct && !function.definition().distinct {
             return Err(builtin_modifier_in_arguments(function, "DISTINCT", span));
         }
         if site.distinct
@@ -218,7 +218,7 @@ impl Analyzer<'_> {
             )?;
         }
         if let Some(where_clause) = &site.modifiers.where_clause
-            && (aggregate.is_differential_privacy_variant || !function.supports_where_modifier())
+            && (aggregate.is_differential_privacy_variant || !function.definition().where_modifier)
         {
             let label = if aggregate.is_differential_privacy_variant {
                 format!(

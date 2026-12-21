@@ -86,7 +86,7 @@ impl Analyzer<'_> {
             == Some(PrivacyMode::DifferentialPrivacy)
             && (function == BuiltinFunction::Grouping
                 || super::call::differential_privacy_variant(function).is_some());
-        if differential_privacy_variant || !function.supports_group_by_modifier() {
+        if differential_privacy_variant || !function.definition().group_by_modifier {
             let label = if differential_privacy_variant {
                 " Anonymization / Differential Privacy Function"
             } else {

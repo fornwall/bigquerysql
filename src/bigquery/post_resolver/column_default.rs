@@ -198,7 +198,7 @@ fn check_default(expr: &r::Expr) -> DefaultCheck {
             check_default(expr)
         }
         r::Expr::FunctionCall { function, args, .. } => match function {
-            Function::Builtin(builtin) if builtin.allowed_in_column_default() => {
+            Function::Builtin(builtin) if builtin.definition().column_default => {
                 check_each(args.iter())
             }
             Function::Builtin(builtin) => check_disallowed_builtin(*builtin),

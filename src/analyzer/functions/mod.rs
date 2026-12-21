@@ -85,7 +85,8 @@ fn aggregate_or_over_only_call(name: &str) -> Option<BuiltinFunction> {
 }
 
 pub(super) fn rejects_distinct_by_name(name: &str) -> bool {
-    aggregate_or_over_only_call(name).is_some_and(BuiltinFunction::rejects_distinct_by_name)
+    aggregate_or_over_only_call(name)
+        .is_some_and(|function| function.definition().rejects_distinct_by_name)
 }
 
 pub(super) fn unresolvable_builtin_not_found(function: BuiltinFunction, span: Span) -> Error {
@@ -119,7 +120,7 @@ pub(super) fn function_not_found(
         lookup_name.as_str(),
         BuiltinFunction::ALL
             .iter()
-            .filter(|function| function.is_suggestible())
+            .filter(|function| function.definition().suggestible && !function.is_internal())
             .map(|function| function.name()),
     );
     let mut message = format!("Function not found: {written_name}");
@@ -196,8 +197,8 @@ pub(super) fn resolve_aggregate_call(
     })))
 }
 
-fn sql_and_kind(function: Option<BuiltinFunction>) -> (signature::Sql, FunctionKind) {
-    function.map_or((signature::CALL, FunctionKind::Scalar), |function| {
+fn sql_and_kind(function: Option<BuiltinFunction>) -> (&'static signature::Sql, FunctionKind) {
+    function.map_or((&signature::CALL, FunctionKind::Scalar), |function| {
         (function.sql(), function.kind())
     })
 }
@@ -237,14 +238,14 @@ pub(in crate::analyzer) fn capitalized_qualified_sql_name(function: BuiltinFunct
     capitalized_qualified_name(function.sql(), function.kind(), function.name())
 }
 
-fn capitalized_qualified_name(sql: signature::Sql, kind: FunctionKind, name: &str) -> String {
+fn capitalized_qualified_name(sql: &signature::Sql, kind: FunctionKind, name: &str) -> String {
     let mut qualified = format!("{} {}", sql.qualifier(kind), sql.sql_name(name));
     qualified[..1].make_ascii_uppercase();
     qualified
 }
 
 pub(super) fn analytic_called_without_over(name: &str, span: Span) -> Error {
-    let sql = BuiltinFunction::over_only_call(name).map_or(signature::CALL, BuiltinFunction::sql);
+    let sql = BuiltinFunction::over_only_call(name).map_or(&signature::CALL, BuiltinFunction::sql);
     Error::invalid_clause(
         Some(span),
         format!(
@@ -326,18 +327,18 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
         input,
     } = call;
     reject_measure_arguments(Some(b), &args, arg_span, span)?;
-    if let Some(constraint) = b.pre_resolution() {
+    if let Some(constraint) = b.definition().pre {
         constraint.check(b, &args, span)?;
     }
     let matched = find_signature(b, &args, input)?
         .map_err(|reasons| no_matching_signature(b, written_name, &args, &reasons, span, input))?;
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
-    if let Some(constraint) = b.post_resolution() {
+    if let Some(constraint) = b.definition().post {
         constraint.check(b, &coerced, span)?;
     }
     let sql_name = || b.sql().sql_name(written_name);
     check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, input)?;
-    if let Some(constraint) = b.final_argument_check() {
+    if let Some(constraint) = b.definition().final_check {
         constraint.check(b, &coerced, span)?;
     }
     let ret = matcher::result_type(b, &matched, &coerced, span)?;
@@ -1014,7 +1015,7 @@ mod tests {
             B::Last,
         ] {
             assert!(
-                !rejects.supports_distinct_modifier(),
+                !rejects.definition().distinct,
                 "{} should reject DISTINCT",
                 rejects.name()
             );
@@ -1041,7 +1042,7 @@ mod tests {
             B::RowNumber,
         ] {
             assert!(
-                allows.supports_distinct_modifier(),
+                allows.definition().distinct,
                 "{} should allow the DISTINCT modifier",
                 allows.name()
             );
@@ -1070,7 +1071,7 @@ mod tests {
         let rows = |family: Family| {
             let mut names = BuiltinFunction::ALL
                 .iter()
-                .filter(|builtin| builtin.special_argument_family() == Some(family))
+                .filter(|builtin| builtin.definition().special_args == Some(family))
                 .map(|builtin| builtin.name())
                 .collect::<Vec<_>>();
             names.sort_unstable();

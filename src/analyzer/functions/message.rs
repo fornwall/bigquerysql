@@ -221,9 +221,12 @@ pub(super) fn no_matching_signature(
             message
         }
         NoMatch::FirstAgainstTheRest(headline) => {
-            first_against_rest(qualifier, headline.unwrap_or(&sql_name), args)
+            let message = first_against_rest(qualifier, headline.unwrap_or(&sql_name), args);
+            return Error::no_matching_signature(Some(span), message);
         }
-        NoMatch::Subscript => unsupported_subscript(args),
+        NoMatch::Subscript => {
+            return Error::no_matching_signature(Some(span), unsupported_subscript(args));
+        }
         NoMatch::InlineOverAnArray(headline) => {
             let name = headline.unwrap_or(&sql_name);
             let mut message =
@@ -235,15 +238,13 @@ pub(super) fn no_matching_signature(
             {
                 message.push_str(STRING_LITERAL_TO_BYTES_HINT);
             }
-            message
+            return Error::no_matching_signature(Some(span), message);
         }
     };
-    if !sql.hide_signatures {
-        let signature_name = sql.signature_sql_name(looked_up);
-        append_signatures(&mut message, b, reasons, |signature| {
-            signature.user_facing_text(&sql, &signature_name, input.name_printing_style())
-        });
-    }
+    let signature_name = sql.signature_sql_name(looked_up);
+    append_signatures(&mut message, b, reasons, |signature| {
+        signature.user_facing_text(sql, &signature_name, input.name_printing_style())
+    });
     Error::no_matching_signature(Some(span), message)
 }
 

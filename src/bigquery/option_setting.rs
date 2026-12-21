@@ -171,10 +171,7 @@ fn non_constant_part_before_evaluation(
                 let name = match function {
                     Function::UserDefined(_) => function.name().into_owned(),
                     Function::Builtin(builtin) => {
-                        match call_treatment(
-                            builtin.option_constant_expression_support(),
-                            evaluator,
-                        ) {
+                        match call_treatment(builtin.definition().constant_expression, evaluator) {
                             CallTreatment::Evaluated => continue,
                             CallTreatment::RejectedByName => builtin.sql_name(),
                             CallTreatment::RejectedAsAClause => {
@@ -272,11 +269,11 @@ fn non_constant_part_during_evaluation(
             continue;
         };
         if let (r::WrittenAlias::Alias(at), OptionEvaluator::Ddl) = (written_alias, evaluator)
-            && let Some(alias) = builtin.aliases().get(usize::from(*at))
+            && let Some(alias) = builtin.definition().aliases.get(usize::from(*at))
         {
             return Some(NonConstantPart::Alias(alias));
         }
-        if builtin.option_constant_expression_support()
+        if builtin.definition().constant_expression
             == OptionConstantExpressionSupport::RejectedWhenCollated
             && collation_list
                 .operation()

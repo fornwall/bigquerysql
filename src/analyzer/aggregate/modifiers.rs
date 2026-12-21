@@ -259,7 +259,7 @@ pub(super) enum ModifiedAggregate<'a> {
 impl ModifiedAggregate<'_> {
     fn supports_having_modifier(self) -> bool {
         match self {
-            ModifiedAggregate::Builtin(function) => function.supports_having_modifier(),
+            ModifiedAggregate::Builtin(function) => function.definition().having_modifier,
             ModifiedAggregate::Catalog { .. } => true,
         }
     }

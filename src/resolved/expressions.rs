@@ -482,7 +482,7 @@ pub enum WrittenAlias {
 impl WrittenAlias {
     pub(crate) fn echoed_name(self, function: &Function) -> std::borrow::Cow<'_, str> {
         if let (Self::Alias(at), Function::Builtin(builtin)) = (self, function)
-            && let Some(alias) = builtin.aliases().get(usize::from(at))
+            && let Some(alias) = builtin.definition().aliases.get(usize::from(at))
         {
             return std::borrow::Cow::Borrowed(alias);
         }

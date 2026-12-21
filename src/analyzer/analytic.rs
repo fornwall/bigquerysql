@@ -478,9 +478,7 @@ impl<'a> Analyzer<'a> {
             self.reject_differential_privacy_window(function, args, span, call_span, scope)?;
         }
         let window_support = builtin.and_then(BuiltinFunction::window);
-        if window_support.is_none()
-            && !builtin.is_some_and(BuiltinFunction::over_rejection_follows_argument_resolution)
-        {
+        if window_support.is_none() && builtin != Some(BuiltinFunction::Agg) {
             if builtin == Some(BuiltinFunction::PropertyExists) {
                 // Its arguments resolve as they would without the window, the property name
                 // included.
@@ -1265,7 +1263,7 @@ impl WindowedFunction<'_> {
 
     fn supports_distinct(&self) -> bool {
         match self {
-            WindowedFunction::Builtin { function, .. } => function.supports_distinct_modifier(),
+            WindowedFunction::Builtin { function, .. } => function.definition().distinct,
             WindowedFunction::Catalog(_) => true,
         }
     }

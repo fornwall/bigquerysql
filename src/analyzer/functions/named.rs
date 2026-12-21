@@ -12,7 +12,7 @@ use crate::error::{Error, Result, Span};
 use crate::function::{ArgumentCardinality, BuiltinFunction};
 use crate::resolved as r;
 
-use super::signature::{CallInput, DefaultArgument, Param, Signature};
+use super::signature::{BIGQUERY_GROUP, CallInput, DefaultArgument, Param, Signature};
 
 #[derive(Clone, Copy)]
 pub(in crate::analyzer) struct WrittenName<'a> {
@@ -66,7 +66,7 @@ fn binding_signatures(builtin: BuiltinFunction) -> impl Iterator<Item = &'static
     builtin
         .signatures()
         .iter()
-        .chain(builtin.report_signatures())
+        .chain(builtin.definition().report_signatures)
 }
 
 fn declared_layout(builtin: BuiltinFunction) -> Option<&'static Signature> {
@@ -396,13 +396,11 @@ pub(in crate::analyzer) fn duplicates_positional_argument(declared: &str, slot: 
 }
 
 fn full_name(builtin: BuiltinFunction) -> String {
-    let namespace = match builtin.sql().name.and_then(|name| name.split_once(':')) {
-        Some((namespace, _)) if namespace.eq_ignore_case("bigquerygooglesql") => {
-            "BigQueryGoogleSQL"
-        }
+    let group = match builtin.sql().group {
+        Some(BIGQUERY_GROUP) => BIGQUERY_GROUP,
         _ => "GoogleSQL",
     };
-    format!("{namespace}:{}", ascii::lower(builtin.name()).as_str())
+    format!("{group}:{}", builtin.name())
 }
 
 /// A builtin call's resolved arguments, bound to the signature's parameter order.

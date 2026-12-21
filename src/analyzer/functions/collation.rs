@@ -223,7 +223,7 @@ pub(super) fn resolve_call_collations(
     distinct: bool,
     matched: Option<&Matched>,
 ) -> Result<r::OperationCollation> {
-    let collation_use = function.collation_use();
+    let collation_use = function.definition().collation;
     let propagates = type_supports_collation(ret);
     let operates = matches!(
         collation_use,
@@ -263,13 +263,20 @@ pub(super) fn resolve_call_collations(
     let mut result = Collation::Unspecified;
     let mut operation = Collation::Unspecified;
     for (index, arg) in args.iter().enumerate() {
-        let annotation = if function.array_element_arguments().contains(&index) {
+        let annotation = if function
+            .definition()
+            .array_element_arguments
+            .contains(&index)
+        {
             array_element_collation(arg.value_collation())
         } else {
             arg.value_collation()
         };
-        if propagation_argument(function.collation_propagation(), index, args.len())
-            && propagates
+        if propagation_argument(
+            function.definition().collation_propagation,
+            index,
+            args.len(),
+        ) && propagates
             && let Err((incoming, accumulated)) = merge_collation(&mut result, &annotation)
         {
             return Err(conflict(&incoming, &accumulated, index, &annotation));
@@ -281,7 +288,7 @@ pub(super) fn resolve_call_collations(
             return Err(conflict(&incoming, &accumulated, index, &annotation));
         }
     }
-    if function.wraps_array_result() && result.is_specified() {
+    if function.definition().wraps_array_result && result.is_specified() {
         result = Collation::Children(vec![result].into());
     }
     debug_assert!(result.is_compatible_with(ret));

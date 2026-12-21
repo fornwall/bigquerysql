@@ -3,7 +3,7 @@ use super::*;
 use crate::function::{BuiltinFunction, Function};
 
 fn safe_error_name(written_alias: r::WrittenAlias, function: &Function) -> Cow<'_, str> {
-    if matches!(function, Function::Builtin(builtin) if builtin.safe_error_uses_qualified_name()) {
+    if matches!(function, Function::Builtin(builtin) if builtin.definition().safe_qualified_name) {
         written_alias.echoed_name(function)
     } else {
         super::bare_echoed_name(written_alias, function)

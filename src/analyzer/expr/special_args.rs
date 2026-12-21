@@ -162,7 +162,7 @@ impl Analyzer<'_> {
         scope: &Scope,
     ) -> Result<functions::BoundCall<'a>> {
         let (args, call_span) = (call.args, call.span);
-        let family = builtin.special_argument_family();
+        let family = builtin.definition().special_args;
         let binding = bind_call_arguments(builtin, args);
         let mut out = Vec::with_capacity(args.len() + 1);
         let mut expanded = Vec::new();

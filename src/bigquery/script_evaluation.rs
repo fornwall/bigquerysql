@@ -70,7 +70,7 @@ pub fn expression_evaluation(expression: &r::Expr) -> ExpressionEvaluation {
                         }
                         match builtin.script_evaluation(args) {
                             ScriptEvaluation::Fold => true,
-                            ScriptEvaluation::Deferred | ScriptEvaluation::NonScalar => false,
+                            ScriptEvaluation::Deferred => false,
                             ScriptEvaluation::Unsupported => {
                                 return ExpressionEvaluation::Unsupported(builtin.name());
                             }
