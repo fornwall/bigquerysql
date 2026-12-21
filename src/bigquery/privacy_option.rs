@@ -3,7 +3,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
 use crate::error::{Error, Span};
-use crate::resolved as r;
+use crate::resolved::{self as r, visit::Node};
 use crate::types::Type;
 
 const EPSILON_IS_NOT_A_FLOAT64_LITERAL: &str =
@@ -23,8 +23,8 @@ pub(crate) fn unsupported_option(clause: &str, name: &str) -> String {
     format!("Unsupported option for SELECT WITH {clause}: {name}")
 }
 
-pub(crate) fn rejected_differential_privacy_option(option: &r::ResolvedOption) -> Option<Error> {
-    let sentence = match option.name.as_str() {
+pub(crate) fn differential_privacy_option_error(option: &r::ResolvedOption) -> Option<Error> {
+    let message = match option.name.as_str() {
         "privacy_unit_column" => return None,
         "epsilon" => match &option.value {
             r::Expr::Literal {
@@ -41,10 +41,10 @@ pub(crate) fn rejected_differential_privacy_option(option: &r::ResolvedOption) -
         .to_owned(),
         name => unsupported_option("DIFFERENTIAL_PRIVACY", name),
     };
-    Some(Error::product_restriction(None, sentence))
+    Some(Error::product_restriction(None, message))
 }
 
-pub(crate) fn rejected_value(option: &r::ResolvedOption) -> Option<String> {
+pub(crate) fn option_value_error(option: &r::ResolvedOption) -> Option<String> {
     let name = lower(&option.name);
     let name = name.as_str();
     if name == "max_groups_contributed" {
@@ -71,13 +71,13 @@ pub(crate) fn rejected_value(option: &r::ResolvedOption) -> Option<String> {
         r::Value::Float64(value) => *value,
         _ => return None,
     };
-    let rejection = match name {
+    let range = match name {
         "epsilon" if !(value.is_finite() && value > 0.0) => EPSILON_OUT_OF_RANGE,
         "delta" if !(value.is_finite() && value > 0.0 && value <= 1.0) => DELTA_OUT_OF_RANGE,
         _ => return None,
     };
     Some(format!(
-        "{rejection}{}",
+        "{range}{}",
         crate::encoding::double::six_digits(value)
     ))
 }
@@ -160,11 +160,13 @@ fn is_a_contribution_bound(value: &r::Expr) -> bool {
     }
 }
 
+/// Whether the rows of `scan` come from a table with a privacy unit column or from one of the
+/// `WITH` entries `policy_entries`, other than through an aggregation that enforces privacy.
 pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries: &[S]) -> bool {
-    let mut stack = vec![scan];
-    while let Some(scan) = stack.pop() {
-        match scan {
-            r::Scan::Table(table) => {
+    let mut stack = vec![Node::Scan(scan)];
+    while let Some(node) = stack.pop() {
+        match node {
+            Node::Scan(r::Scan::Table(table)) => {
                 if table
                     .table
                     .anonymization_user_id_column_name_path()
@@ -173,30 +175,7 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
                     return true;
                 }
             }
-            r::Scan::Array(array) => stack.extend(array.input.as_deref()),
-            r::Scan::Filter(filter) => stack.push(&filter.input),
-            r::Scan::Project(project) => stack.push(&project.input),
-            r::Scan::Aggregate(aggregate) => stack.push(&aggregate.input),
-            r::Scan::Pivot(pivot) => stack.push(&pivot.input),
-            r::Scan::Unpivot(unpivot) => stack.push(&unpivot.input),
-            r::Scan::Analytic(analytic) => stack.push(&analytic.input),
-            r::Scan::Sample(sample) => stack.push(&sample.input_scan),
-            r::Scan::MatchRecognize(mr) => stack.push(&mr.input),
-            r::Scan::OrderBy(order) => stack.push(&order.input),
-            r::Scan::LimitOffset(limit) => stack.push(&limit.input),
-            r::Scan::Join(join) => {
-                stack.push(&join.left);
-                stack.push(&join.right);
-            }
-            r::Scan::SetOperation(set) => {
-                stack.extend(set.input_item_list.iter().map(|item| &*item.scan));
-            }
-            r::Scan::Recursive(recursive) => {
-                stack.push(&recursive.non_recursive_term.scan);
-                stack.push(&recursive.recursive_term.scan);
-            }
-            r::Scan::With(with) => stack.push(&with.query),
-            r::Scan::WithRef(reference) => {
+            Node::Scan(r::Scan::WithRef(reference)) => {
                 if policy_entries
                     .iter()
                     .any(|name| name.as_ref().eq_ignore_case(&reference.with_query_name))
@@ -204,18 +183,15 @@ pub(crate) fn reads_privacy_policy<S: AsRef<str>>(scan: &r::Scan, policy_entries
                     return true;
                 }
             }
-            r::Scan::GraphPattern(pattern) => {
-                stack.extend(pattern.input_scan.as_deref());
-                stack.extend(pattern.input_scan_list.iter());
-            }
-            r::Scan::GraphPath(path) => stack.extend(path.input_scan_list.iter()),
-            r::Scan::GraphLinear(linear) => stack.extend(linear.scan_list.iter()),
-            r::Scan::GraphTable(table) => stack.push(&table.input_scan),
-            r::Scan::GraphCall(call) => {
-                stack.push(&call.input_scan);
-                stack.push(&call.subquery);
-            }
-            _ => {}
+            Node::Scan(
+                r::Scan::DifferentialPrivacyAggregate(_)
+                | r::Scan::AggregationThresholdAggregate(_)
+                | r::Scan::Tvf(_),
+            )
+            | Node::Expr(_)
+            | Node::WithEntry(_)
+            | Node::ResolvedOption(_) => {}
+            _ => node.children(&mut stack),
         }
     }
     false

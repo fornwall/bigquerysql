@@ -1,5 +1,5 @@
 use super::*;
-use crate::bigquery::privacy_option::{reads_privacy_policy, rejected_value, unset_option};
+use crate::bigquery::privacy_option::{option_value_error, reads_privacy_policy, unset_option};
 
 /// The rejections of differential privacy and aggregation threshold queries, which BigQuery
 /// reports before any query rule, whichever query block they are in.
@@ -98,7 +98,7 @@ fn rejected_differential_privacy_value(
     let rejection = scan
         .option_list
         .iter()
-        .find_map(rejected_value)
+        .find_map(option_value_error)
         .or_else(|| {
             if reads_a_policy {
                 return None;

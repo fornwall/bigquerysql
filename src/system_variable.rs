@@ -103,24 +103,22 @@ pub fn lookup(path: &[&str]) -> Option<&'static SystemVariable> {
         .find(|variable| crate::ascii::same_names(variable.path, path))
 }
 
-fn unrecognized_name(path: &[&str], span: Span) -> Error {
-    let first = path.first().copied().unwrap_or_default();
-    Error::name_not_found(
-        Some(span),
-        format!("Unrecognized name: @@{}", to_identifier_literal(first)),
-    )
-}
-
 pub(crate) fn resolve(path: &[&str], span: Span) -> Result<&'static SystemVariable> {
-    lookup(path).ok_or_else(|| unrecognized_name(path, span))
+    lookup(path).ok_or_else(|| {
+        let first = path.first().copied().unwrap_or_default();
+        Error::name_not_found(
+            Some(span),
+            format!("Unrecognized name: @@{}", to_identifier_literal(first)),
+        )
+    })
 }
 
-fn written_path(variable: &ast::Expr) -> (Vec<&str>, Span) {
+fn name_path(variable: &ast::Expr) -> Vec<&str> {
     match variable {
-        ast::Expr::SystemVariable { path, span } => {
-            (path.names.iter().map(|n| n.name.as_str()).collect(), *span)
+        ast::Expr::SystemVariable { path, .. } => {
+            path.names.iter().map(|name| name.name.as_str()).collect()
         }
-        other => (Vec::new(), other.span()),
+        _ => Vec::new(),
     }
 }
 
@@ -128,7 +126,7 @@ fn written_path(variable: &ast::Expr) -> (Vec<&str>, Span) {
 /// error at the variable. A read-only variable is returned; the caller rejects it with
 /// [`assignment_to_read_only`].
 pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static SystemVariable> {
-    let (names, span) = written_path(variable);
+    let names = name_path(variable);
     match lookup(&names) {
         Some(found)
             if !matches!(
@@ -139,7 +137,7 @@ pub fn assignment_target(variable: &ast::Expr, sql: &str) -> Result<&'static Sys
             Ok(found)
         }
         _ => Err(Error::name_not_found(
-            Some(span),
+            Some(variable.span()),
             format!("System variable not found: @@{}", names.join(".")),
         )
         .with_source(sql)),
@@ -154,19 +152,15 @@ pub fn dataset_id_is_valid(text: &str) -> bool {
         && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn rejected_at_the_variable(variable: &ast::Expr, sql: &str, message: String) -> Error {
-    let (_, span) = written_path(variable);
-    Error::invalid_clause(Some(span), message).with_source(sql)
-}
-
-fn rejected_at_the_value(value: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
-    Error::invalid_clause(Some(value.unparenthesized().span()), message).with_source(sql)
+/// An error about an assignment, at its variable or its value.
+fn assignment_error(at: &ast::Expr, sql: &str, message: impl Into<String>) -> Error {
+    Error::invalid_clause(Some(at.unparenthesized().span()), message).with_source(sql)
 }
 
 /// The error for assigning the invalid dataset ID `text` to `@@dataset_id`, at the
 /// variable.
 pub fn invalid_dataset_id(variable: &ast::Expr, sql: &str, text: &str) -> Error {
-    rejected_at_the_variable(
+    assignment_error(
         variable,
         sql,
         format!(
@@ -178,7 +172,7 @@ pub fn invalid_dataset_id(variable: &ast::Expr, sql: &str, text: &str) -> Error 
 
 /// The error for assigning the unknown time zone `text` to `@@time_zone`, at the value.
 pub fn invalid_time_zone(value: &ast::Expr, sql: &str, text: &str) -> Error {
-    rejected_at_the_value(value, sql, format!("Invalid timezone: {text}"))
+    assignment_error(value, sql, format!("Invalid timezone: {text}"))
 }
 
 const MULTI_REGION_LOCATIONS: &[&str] = &["EU", "US"];
@@ -264,7 +258,7 @@ pub fn canonical_or_given_location(text: &str) -> &str {
 
 /// The error for assigning the unknown location `text` to `@@location`, at the value.
 pub fn invalid_location(value: &ast::Expr, sql: &str, text: &str) -> Error {
-    rejected_at_the_value(
+    assignment_error(
         value,
         sql,
         crate::bigquery::tables_before_analysis::invalid_location(text),
@@ -273,7 +267,7 @@ pub fn invalid_location(value: &ast::Expr, sql: &str, text: &str) -> Error {
 
 /// The error for assigning `@@location` anything but a string literal, at the value.
 pub fn location_needs_string_literal(value: &ast::Expr, sql: &str) -> Error {
-    rejected_at_the_value(
+    assignment_error(
         value,
         sql,
         "System variable @@location can only be set using a string literal",
@@ -317,13 +311,12 @@ fn query_label_pairs(text: &str) -> std::result::Result<String, String> {
 
 /// The error for assigning a read-only system variable, at the variable.
 pub fn assignment_to_read_only(variable: &ast::Expr, sql: &str) -> Error {
-    let (names, _) = written_path(variable);
-    rejected_at_the_variable(
+    assignment_error(
         variable,
         sql,
         format!(
             "Assignment to read-only system variable @@{}",
-            names.join(".")
+            name_path(variable).join(".")
         ),
     )
 }

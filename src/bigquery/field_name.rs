@@ -11,78 +11,47 @@ use crate::types::Type;
 
 pub(crate) const GENERATED_FIELD_PREFIX: &str = "_field_";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReservedFieldPrefixes {
-    SystemColumn,
-    ChangeHistory,
-}
-
-impl ReservedFieldPrefixes {
-    const ALL: [ReservedFieldPrefixes; 2] = [
-        ReservedFieldPrefixes::SystemColumn,
-        ReservedFieldPrefixes::ChangeHistory,
-    ];
-
-    const fn prefixes(self) -> &'static [&'static str] {
-        match self {
-            ReservedFieldPrefixes::SystemColumn => &[
-                "_PARTITION",
-                "_TABLE_",
-                "_FILE_",
-                "_ROW_TIMESTAMP",
-                "__ROOT__",
-                "_COLIDENTIFIER",
-                "__DREMEL_PK_MERGED_STRUCT_",
-            ],
-            ReservedFieldPrefixes::ChangeHistory => &[
-                "_CHANGE_TYPE",
-                "_CHANGE_TIMESTAMP",
-                "_ADJUSTED_CHANGE_TIMESTAMP",
-                "_CHANGE_SEQUENCE_NUMBER",
-            ],
-        }
-    }
-
-    const fn spelled(self) -> &'static str {
-        match self {
-            ReservedFieldPrefixes::SystemColumn => {
-                "_PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and \
-                 __DREMEL_PK_MERGED_STRUCT_"
-            }
-            ReservedFieldPrefixes::ChangeHistory => {
-                "_CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and \
-                 _CHANGE_SEQUENCE_NUMBER"
-            }
-        }
-    }
-
-    fn reserves(self, name: &str) -> bool {
-        self.prefixes().iter().any(|prefix| {
-            name.get(..prefix.len())
-                .is_some_and(|head| head.eq_ignore_case(prefix))
-        })
-    }
-
-    fn reserving(name: &str) -> Option<ReservedFieldPrefixes> {
-        ReservedFieldPrefixes::ALL
-            .into_iter()
-            .find(|family| family.reserves(name))
-    }
-
-    fn rejection(self, name: &str) -> String {
-        format!(
-            "Invalid field name \"{name}\". Field names are not allowed to start with the \
-             (case-insensitive) prefixes {}",
-            self.spelled()
-        )
-    }
-}
+/// The prefixes of the names BigQuery keeps for its own columns, with its errors' list of them.
+const RESERVED_PREFIXES: [(&[&str], &str); 2] = [
+    (
+        &[
+            "_PARTITION",
+            "_TABLE_",
+            "_FILE_",
+            "_ROW_TIMESTAMP",
+            "__ROOT__",
+            "_COLIDENTIFIER",
+            "__DREMEL_PK_MERGED_STRUCT_",
+        ],
+        "_PARTITION, _TABLE_, _FILE_, _ROW_TIMESTAMP, __ROOT__, _COLIDENTIFIER, and \
+         __DREMEL_PK_MERGED_STRUCT_",
+    ),
+    (
+        &[
+            "_CHANGE_TYPE",
+            "_CHANGE_TIMESTAMP",
+            "_ADJUSTED_CHANGE_TIMESTAMP",
+            "_CHANGE_SEQUENCE_NUMBER",
+        ],
+        "_CHANGE_TYPE, _CHANGE_TIMESTAMP, _ADJUSTED_CHANGE_TIMESTAMP and \
+         _CHANGE_SEQUENCE_NUMBER",
+    ),
+];
 
 /// The error BigQuery reports for a column or field named with a reserved prefix,
 /// such as `_PARTITION` or `_CHANGE_TYPE`, compared case-insensitively; `None` for
 /// an allowed name.
 pub fn reserved_field_name_error(name: &str) -> Option<String> {
-    ReservedFieldPrefixes::reserving(name).map(|family| family.rejection(name))
+    let (_, listed) = RESERVED_PREFIXES.iter().find(|(prefixes, _)| {
+        prefixes.iter().any(|prefix| {
+            name.get(..prefix.len())
+                .is_some_and(|start| start.eq_ignore_case(prefix))
+        })
+    })?;
+    Some(format!(
+        "Invalid field name \"{name}\". Field names are not allowed to start with the \
+         (case-insensitive) prefixes {listed}"
+    ))
 }
 
 /// Like [`reserved_field_name_error`], but also checks the field names nested in `ty`'s
@@ -232,27 +201,16 @@ mod tests {
 
     #[test]
     fn a_name_is_reserved_by_its_leading_prefix_however_it_is_cased() {
-        for (name, family) in [
-            ("_partitiontime", ReservedFieldPrefixes::SystemColumn),
-            (
-                "__Dremel_Pk_Merged_Struct_",
-                ReservedFieldPrefixes::SystemColumn,
-            ),
-            ("_CHANGE_TYPE", ReservedFieldPrefixes::ChangeHistory),
-            (
-                "_change_sequence_numberx",
-                ReservedFieldPrefixes::ChangeHistory,
-            ),
-            (
-                "_Adjusted_Change_TimestampZ",
-                ReservedFieldPrefixes::ChangeHistory,
-            ),
+        let [(_, system), (_, change_history)] = RESERVED_PREFIXES;
+        for (name, listed) in [
+            ("_partitiontime", system),
+            ("__Dremel_Pk_Merged_Struct_", system),
+            ("_CHANGE_TYPE", change_history),
+            ("_change_sequence_numberx", change_history),
+            ("_Adjusted_Change_TimestampZ", change_history),
         ] {
-            assert_eq!(
-                ReservedFieldPrefixes::reserving(name),
-                Some(family),
-                "{name}"
-            );
+            let error = reserved_field_name_error(name).expect(name);
+            assert!(error.ends_with(listed), "{error}");
         }
         for name in [
             "_CHANGE",
@@ -266,7 +224,7 @@ mod tests {
             "",
             "é_CHANGE_TYPE",
         ] {
-            assert_eq!(ReservedFieldPrefixes::reserving(name), None, "{name}");
+            assert_eq!(reserved_field_name_error(name), None);
         }
     }
 }
