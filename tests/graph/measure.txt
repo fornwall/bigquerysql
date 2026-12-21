@@ -1,4 +1,5 @@
 # Catalog measure values cannot escape as statement outputs
+# GoogleSQL checks CREATE MODEL as well; BigQuery is not measured there.
 SELECT m FROM measures
   Returning expressions of type MEASURE is not allowed at [1:1]
 SELECT * FROM measures
@@ -12,6 +13,8 @@ SELECT AS STRUCT STRUCT(m) AS s FROM measures
 CREATE VIEW sq.v AS SELECT m FROM measures
   Returning expressions of type MEASURE is not allowed at [1:1]
 CREATE TABLE sq.t AS SELECT m FROM measures
+  Returning expressions of type MEASURE is not allowed at [1:1]
+CREATE MODEL sq.m OPTIONS (model_type = 'linear_reg', input_label_cols = ['m']) AS SELECT m FROM measures
   Returning expressions of type MEASURE is not allowed at [1:1]
 
 # Measure container boundaries apply before result pruning

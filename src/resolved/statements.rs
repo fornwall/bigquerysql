@@ -217,11 +217,13 @@ tree_types! {
     }
 }
 
-macro_rules! statements_carrying_a_hint_list {
+/// Declares [`Statement`]; `=>` names the field that holds the output columns of a statement
+/// that returns or stores a query's result.
+macro_rules! statements {
     (
         $(#[$meta:meta])*
         pub enum Statement {
-            $($variant:ident($stmt:ident),)+
+            $($variant:ident($stmt:ident) $(=> $($output:ident).+)?,)+
         }
     ) => {
         tree_types! {
@@ -246,6 +248,13 @@ macro_rules! statements_carrying_a_hint_list {
                 *slot = hints;
             }
 
+            /// The columns of the query result the statement returns or stores.
+            pub(crate) fn output_columns(&self) -> &[OutputColumn] {
+                match self {
+                    $(Statement::$variant(s) => statements!(@output s $($($output).+)?),)+
+                }
+            }
+
             /// GoogleSQL's name of the statement's node, such as `QueryStmt`.
             pub(super) fn node_name(&self) -> &'static str {
                 if let Statement::AlterObject(alter) = self {
@@ -257,27 +266,32 @@ macro_rules! statements_carrying_a_hint_list {
             }
         }
     };
+    (@output $stmt:ident) => {{
+        let _ = $stmt;
+        &[]
+    }};
+    (@output $stmt:ident $($output:ident).+) => { &$stmt.$($output).+ };
 }
 
-statements_carrying_a_hint_list! {
+statements! {
     /// A resolved statement, the root of a resolved tree.
     pub enum Statement {
-        Query(QueryStmt),
+        Query(QueryStmt) => output_columns,
         Insert(InsertStmt),
         Delete(DeleteStmt),
         Update(UpdateStmt),
         Merge(MergeStmt),
         Truncate(TruncateStmt),
         CreateTable(CreateTableStmt),
-        CreateTableAsSelect(CreateTableAsSelectStmt),
+        CreateTableAsSelect(CreateTableAsSelectStmt) => output_column_list,
         CreateExternalTable(CreateExternalTableStmt),
-        CreateModel(CreateModelStmt),
-        CreateView(CreateViewStmt),
-        CreateMaterializedView(CreateMaterializedViewStmt),
+        CreateModel(CreateModelStmt) => output_column_list,
+        CreateView(CreateViewStmt) => base.output_column_list,
+        CreateMaterializedView(CreateMaterializedViewStmt) => base.output_column_list,
         CreateSnapshotTable(CreateSnapshotTableStmt),
         CreateSchema(CreateSchemaStmt),
         CreateFunction(CreateFunctionStmt),
-        CreateTableFunction(CreateTableFunctionStmt),
+        CreateTableFunction(CreateTableFunctionStmt) => output_column_list,
         CreateProcedure(CreateProcedureStmt),
         CreatePropertyGraph(CreatePropertyGraphStmt),
         CreateRowAccessPolicy(CreateRowAccessPolicyStmt),
@@ -296,7 +310,7 @@ statements_carrying_a_hint_list! {
         CreateIndex(CreateIndexStmt),
         AlterIndex(AlterIndexStmt),
         DropIndex(DropIndexStmt),
-        ExportData(ExportDataStmt),
+        ExportData(ExportDataStmt) => output_column_list,
         ExportModel(ExportModelStmt),
         LoadData(LoadDataStmt),
         CreateConnection(CreateConnectionStmt),
