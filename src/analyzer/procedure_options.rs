@@ -1,3 +1,4 @@
+use super::expr::{binary_operator_function, unary_operator_function};
 use super::hint_or_option::{
     OPTION_CLAUSE, expected_type_failed_to_set, option_entries, resolved_assignment_op,
     unknown_option_message,
@@ -281,11 +282,11 @@ fn reject_call_or_parameter(value: &ast::Expr) -> Result<()> {
         Some(
             ast::Expr::NamedParameter { span, .. } | ast::Expr::PositionalParameter { span, .. },
         ) => Error::product_restriction(Some(*span), "Parameters are not supported"),
-        Some(_) => match first_missing_function(value) {
-            Missing::Function(name, span) => {
+        Some(_) => match missing_function(value) {
+            Some((name, span)) => {
                 Error::product_restriction(Some(span), format!("Function not found: {name}"))
             }
-            Missing::Nothing | Missing::Unknown => Error::unsupported(
+            None => Error::unsupported(
                 "a procedure option value that calls a function or operator in a shape whose \
                  BigQuery error is not known (BigQuery resolves these values without its \
                  function catalog)",
@@ -310,65 +311,53 @@ fn calls_nothing(expr: &ast::Expr) -> bool {
         )
 }
 
-enum Missing {
-    Nothing,
-    Function(String, Span),
-    Unknown,
-}
-
-fn first_missing_function(value: &ast::Expr) -> Missing {
-    match value {
-        ast::Expr::Parenthesized { inner, .. } => first_missing_function(inner),
+/// The function BigQuery reports as not found for a value that calls one: the outermost.
+fn missing_function(value: &ast::Expr) -> Option<(String, Span)> {
+    let (function, span) = match value {
+        ast::Expr::Parenthesized { inner, .. } => return missing_function(inner),
+        ast::Expr::Unary {
+            op: ast::UnaryOp::Plus,
+            operand,
+            ..
+        } => return missing_function(operand),
         ast::Expr::FunctionCall {
             name,
             chained_base: None,
             span,
             ..
         } if name.names.len() == 1 => {
-            Missing::Function(to_identifier_literal(&name.names[0].name), *span)
+            return Some((to_identifier_literal(&name.names[0].name), *span));
         }
+        ast::Expr::Unary { op, span, .. } => (unary_operator_function(*op)?, *span),
         ast::Expr::Binary {
-            op,
-            left,
-            right,
-            span,
-        } => match super::expr::binary_operator_function(*op) {
-            Some(function) => {
-                operands_then([&**left, &**right].into_iter(), function.name(), *span)
-            }
-            None => Missing::Unknown,
-        },
-        ast::Expr::Unary {
-            op: ast::UnaryOp::Not,
-            operand,
-            span,
-        } => operands_then(
-            std::iter::once(&**operand),
-            BuiltinFunction::InternalNot.name(),
-            *span,
-        ),
-        ast::Expr::Concat { operands, span } => operands_then(
-            operands.iter(),
-            BuiltinFunction::InternalConcatOp.name(),
-            *span,
-        ),
-        _ if is_literal_value(value) => Missing::Nothing,
-        _ => Missing::Unknown,
-    }
-}
-
-fn operands_then<'a>(
-    operands: impl Iterator<Item = &'a ast::Expr>,
-    operator: &str,
-    span: Span,
-) -> Missing {
-    for operand in operands {
-        match first_missing_function(operand) {
-            Missing::Nothing => {}
-            found => return found,
+            op, right, span, ..
         }
-    }
-    Missing::Function(to_identifier_literal(operator), span)
+        | ast::Expr::BitwiseShift {
+            op,
+            right,
+            shift_loc: span,
+            ..
+        } => (binary_operator_function(*op, right)?, *span),
+        ast::Expr::And { span, .. } => (BuiltinFunction::InternalAnd, *span),
+        ast::Expr::Or { span, .. } => (BuiltinFunction::InternalOr, *span),
+        ast::Expr::Concat { span, .. } => (BuiltinFunction::InternalConcatOp, *span),
+        ast::Expr::Between { between_loc, .. } => (BuiltinFunction::InternalBetween, *between_loc),
+        ast::Expr::In {
+            rhs: ast::PredicateRhs::List(_),
+            in_loc,
+            ..
+        } => (BuiltinFunction::InternalIn, *in_loc),
+        ast::Expr::Case { operand, span, .. } => {
+            let function = if operand.is_some() {
+                BuiltinFunction::InternalCaseWithValue
+            } else {
+                BuiltinFunction::InternalCaseNoValue
+            };
+            (function, *span)
+        }
+        _ => return None,
+    };
+    Some((to_identifier_literal(function.name()), span))
 }
 
 fn is_literal_value(value: &ast::Expr) -> bool {
@@ -378,7 +367,7 @@ fn is_literal_value(value: &ast::Expr) -> bool {
             operand,
             ..
         } => matches!(
-            operand.unparenthesized(),
+            **operand,
             ast::Expr::IntLiteral { .. } | ast::Expr::FloatLiteral { .. }
         ),
         _ => matches!(

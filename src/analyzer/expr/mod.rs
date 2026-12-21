@@ -6,7 +6,7 @@ mod extract;
 pub(in crate::analyzer) mod literal;
 pub(super) mod name;
 mod operator;
-pub(super) use operator::binary_operator_function;
+pub(super) use operator::{binary_operator_function, unary_operator_function};
 mod parameter;
 mod predicate;
 mod proto;

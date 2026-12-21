@@ -309,6 +309,113 @@ CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = (SELECT true)) LANGUAG
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (strict_mode = @x) LANGUAGE python AS 'x'
   Query parameter 'x' not found; failed to set 'strict_mode' in OPTIONS() at [1:59]
 
+# A procedure option value cannot call a function: BigQuery looks up the outermost first
+# Dry runs, 2026-12-21.
+CREATE PROCEDURE p() OPTIONS (description = 1 + 2) BEGIN END
+  Function not found: `$add` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 & 2) BEGIN END
+  Function not found: `$bitwise_and` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 << 2) BEGIN END
+  Function not found: `$bitwise_left_shift` at [1:47]
+CREATE PROCEDURE p() OPTIONS (description = 'a' LIKE 'b') BEGIN END
+  Function not found: `$like` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 'a' NOT LIKE 'b') BEGIN END
+  Function not found: `$like` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 IS DISTINCT FROM 2) BEGIN END
+  Function not found: `$is_distinct_from` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 IS NOT DISTINCT FROM 2) BEGIN END
+  Function not found: `$is_not_distinct_from` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = TRUE AND FALSE) BEGIN END
+  Function not found: `$and` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 'a' || 'b') BEGIN END
+  Function not found: `$concat_op` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = (1 + 1) || 'a') BEGIN END
+  Function not found: `$concat_op` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 IS NULL) BEGIN END
+  Function not found: `$is_null` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 IS NOT NULL) BEGIN END
+  Function not found: `$is_null` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = TRUE IS TRUE) BEGIN END
+  Function not found: `$is_true` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = ~1) BEGIN END
+  Function not found: `$bitwise_not` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = -(1 + 2)) BEGIN END
+  Function not found: `$unary_minus` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = -(1)) BEGIN END
+  Function not found: `$unary_minus` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = NOT TRUE) BEGIN END
+  Function not found: `$not` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 BETWEEN 0 AND 2) BEGIN END
+  Function not found: `$between` at [1:47]
+CREATE PROCEDURE p() OPTIONS (description = TRUE OR FALSE) BEGIN END
+  Function not found: `$or` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = TRUE AND 1 = 2) BEGIN END
+  Function not found: `$and` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 >> (2 + 3)) BEGIN END
+  Function not found: `$bitwise_right_shift` at [1:47]
+CREATE PROCEDURE p() OPTIONS (description = IF(TRUE, 'a', 'b')) BEGIN END
+  Function not found: `IF` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = TRUE IS UNKNOWN) BEGIN END
+  Function not found: `$is_null` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = UPPER('a') || 'b') BEGIN END
+  Function not found: `$concat_op` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 + (2 * 3)) BEGIN END
+  Function not found: `$add` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = (1 * 2) + 3) BEGIN END
+  Function not found: `$add` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = (1 + 2) = 3) BEGIN END
+  Function not found: `$equal` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = NOT (1 = 2)) BEGIN END
+  Function not found: `$not` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = (1 = 2) AND TRUE) BEGIN END
+  Function not found: `$and` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = UPPER(LOWER('a'))) BEGIN END
+  Function not found: UPPER at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = UPPER(1 + 2)) BEGIN END
+  Function not found: UPPER at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 < (2 + 3)) BEGIN END
+  Function not found: `$less` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 'a' LIKE ('b' || 'c')) BEGIN END
+  Function not found: `$like` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = (1 + 2) << 3) BEGIN END
+  Function not found: `$bitwise_left_shift` at [1:53]
+CREATE PROCEDURE p() OPTIONS (description = ('a' || 'b') || 'c') BEGIN END
+  Function not found: `$concat_op` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 + (2 << 3)) BEGIN END
+  Function not found: `$add` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = UPPER('a') = 'b') BEGIN END
+  Function not found: `$equal` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 + ABS(2)) BEGIN END
+  Function not found: `$add` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = ~(1 + 2)) BEGIN END
+  Function not found: `$bitwise_not` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 1 & (2 + 3)) BEGIN END
+  Function not found: `$bitwise_and` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = (1 + 2) IS DISTINCT FROM 3) BEGIN END
+  Function not found: `$is_distinct_from` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = +(1 + 2)) BEGIN END
+  Function not found: `$add` at [1:47]
+CREATE PROCEDURE p() OPTIONS (description = 1 IN (1, 2)) BEGIN END
+  Function not found: `$in` at [1:47]
+CREATE PROCEDURE p() OPTIONS (description = CASE WHEN TRUE THEN 'a' END) BEGIN END
+  Function not found: `$case_no_value` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = CASE 1 WHEN 1 THEN 'a' END) BEGIN END
+  Function not found: `$case_with_value` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = 'a' LIKE ANY ('a', 'b')) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: Function not found: `$like_any` at [1:49]
+CREATE PROCEDURE p() OPTIONS (description = 1 NOT IN (1, 2)) BEGIN END
+  Function not found: `$in` at [1:51]
+CREATE PROCEDURE p() OPTIONS (description = 1 IN UNNEST([1])) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: Function not found: `$in_array` at [1:47]
+CREATE PROCEDURE p() OPTIONS (description = EXTRACT(DAY FROM DATE '2020-01-01')) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: Function not found: `$extract` at [1:45]
+CREATE PROCEDURE p() OPTIONS (description = INTERVAL 1 DAY) BEGIN END
+  unsupported: a procedure option value that calls a function or operator in a shape whose BigQuery error is not known (BigQuery resolves these values without its function catalog)
+  BigQuery: Function not found: `$interval` at [1:45]
+
 # A sql procedure refuses spark options in a fixed order
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (main_class = NULL) BEGIN END
 CREATE PROCEDURE sq_scratch.zz_p() OPTIONS (engine = 'SPARK') BEGIN END

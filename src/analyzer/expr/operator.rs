@@ -40,45 +40,45 @@ impl Analyzer<'_> {
         operand: &ast::Expr,
         span: Span,
     ) -> Result<r::Expr> {
-        let mut null_operand = check_no_null_operand(op.symbol(), [(&inner, operand)]);
-        let (function, inner) = match op {
-            UnaryOp::Plus => {
-                null_operand?;
-                if inner.ty().is_numeric() {
-                    return Ok(inner);
-                }
-                return Err(Error::type_mismatch(
-                    Some(operand.span()),
+        let is_unknown = matches!(op, UnaryOp::IsUnknown | UnaryOp::IsNotUnknown);
+        let null_operand = if is_unknown {
+            Ok(())
+        } else {
+            check_no_null_operand(op.symbol(), [(&inner, operand)])
+        };
+        let Some(function) = unary_operator_function(op) else {
+            null_operand?;
+            if inner.ty().is_numeric() {
+                return Ok(inner);
+            }
+            return Err(Error::type_mismatch(
+                Some(operand.span()),
+                format!(
+                    "Operands of + must be numeric type but was {}",
+                    inner.ty().short_type_name()
+                ),
+            ));
+        };
+        let inner = if is_unknown {
+            let inner = self.coerce_expr_to_type(
+                inner,
+                &Type::Bool,
+                CoercionMode::ImplicitCoercion,
+                Some(operand.span()),
+                AnalysisKind::TypeMismatch,
+                &|_, found| {
                     format!(
-                        "Operands of + must be numeric type but was {}",
-                        inner.ty().short_type_name()
-                    ),
-                ));
+                        "Operand of {} must be coercible to BOOL, but has type {found}",
+                        op.symbol()
+                    )
+                },
+            )?;
+            match inner {
+                r::Expr::Literal { value, ty, .. } => explicit_lit(value, ty),
+                other => other,
             }
-            UnaryOp::IsUnknown | UnaryOp::IsNotUnknown => {
-                null_operand = Ok(());
-                let inner = self.coerce_expr_to_type(
-                    inner,
-                    &Type::Bool,
-                    CoercionMode::ImplicitCoercion,
-                    Some(operand.span()),
-                    AnalysisKind::TypeMismatch,
-                    &|_, found| {
-                        format!(
-                            "Operand of {} must be coercible to BOOL, but has type {found}",
-                            op.symbol()
-                        )
-                    },
-                )?;
-                let inner = match inner {
-                    r::Expr::Literal { value, ty, .. } => explicit_lit(value, ty),
-                    other => other,
-                };
-                (BuiltinFunction::InternalIsNull, inner)
-            }
-            UnaryOp::Minus => (BuiltinFunction::InternalUnaryMinus, inner),
-            UnaryOp::Not => (BuiltinFunction::InternalNot, inner),
-            UnaryOp::BitNot => (BuiltinFunction::InternalBitwiseNot, inner),
+        } else {
+            inner
         };
         let call = self.resolve_operator(function, vec![inner], [operand], span)?;
         null_operand?;
@@ -106,19 +106,11 @@ impl Analyzer<'_> {
         span: Span,
     ) -> Result<r::Expr> {
         use BinaryOp::*;
-        let function = match (op, &args[1]) {
-            (IsSourceOf | IsNotSourceOf | IsDestinationOf | IsNotDestinationOf, _) => {
-                return Err(Error::unsupported(format!(
-                    "`{}` resolution (property-graph catalog not ported)",
-                    op.symbol()
-                )));
-            }
-            (Is | IsNot, r::Expr::Literal { value, .. }) => match value {
-                r::Value::Bool(true) => BuiltinFunction::InternalIsTrue,
-                r::Value::Bool(false) => BuiltinFunction::InternalIsFalse,
-                _ => BuiltinFunction::InternalIsNull,
-            },
-            _ => binary_operator_function(op).expect("only NULL, TRUE or FALSE follows IS"),
+        let Some(function) = binary_operator_function(op, operands[1]) else {
+            return Err(Error::unsupported(format!(
+                "`{}` resolution (property-graph catalog not ported)",
+                op.symbol()
+            )));
         };
         if matches!(op, BitAnd | BitOr | BitXor) {
             functions::check_bitwise_same_type(op.symbol(), &args[0], &args[1], span)?;
@@ -148,10 +140,11 @@ impl Analyzer<'_> {
             .into_iter()
             .map(|arg| coerce_null(arg, &Type::Bool, env))
             .collect();
+        let last = &operands[operands.len() - 1];
+        let function = binary_operator_function(op, last).expect("AND and OR are operators");
         let span = operands[0]
             .span_with_parentheses()
-            .to(operands[operands.len() - 1].span_with_parentheses());
-        let function = binary_operator_function(op).expect("AND and OR are operators");
+            .to(last.span_with_parentheses());
         self.resolve_operator(function, args, operands, span)
     }
 
@@ -167,7 +160,7 @@ impl Analyzer<'_> {
         let amount = self.resolve_expr(right, scope)?;
         let args = [value, amount].map(|arg| coerce_null(arg, &Type::Int64, self.fold_env()));
         functions::check_shift_first_argument(op.symbol(), &args[0], shift_loc)?;
-        let function = binary_operator_function(op).expect("`<<` and `>>` are operators");
+        let function = binary_operator_function(op, right).expect("`<<` and `>>` are operators");
         self.resolve_operator(function, args.into(), [left, right], shift_loc)
     }
 
@@ -207,10 +200,28 @@ fn check_no_null_operand<'e>(
     }
 }
 
-/// The function `op` calls, or `None` for `IS`, whose right operand decides it, and for the
-/// graph operators.
-pub(in crate::analyzer) fn binary_operator_function(op: BinaryOp) -> Option<BuiltinFunction> {
+/// The function `op` calls, or `None` for a unary plus.
+pub(in crate::analyzer) fn unary_operator_function(op: UnaryOp) -> Option<BuiltinFunction> {
+    match op {
+        UnaryOp::Plus => None,
+        UnaryOp::Minus => Some(BuiltinFunction::InternalUnaryMinus),
+        UnaryOp::Not => Some(BuiltinFunction::InternalNot),
+        UnaryOp::BitNot => Some(BuiltinFunction::InternalBitwiseNot),
+        UnaryOp::IsUnknown | UnaryOp::IsNotUnknown => Some(BuiltinFunction::InternalIsNull),
+    }
+}
+
+/// The function `op` calls, or `None` for the graph operators.
+pub(in crate::analyzer) fn binary_operator_function(
+    op: BinaryOp,
+    right: &ast::Expr,
+) -> Option<BuiltinFunction> {
     Some(match op {
+        BinaryOp::Is | BinaryOp::IsNot => match right {
+            ast::Expr::BoolLiteral { value: true, .. } => BuiltinFunction::InternalIsTrue,
+            ast::Expr::BoolLiteral { value: false, .. } => BuiltinFunction::InternalIsFalse,
+            _ => BuiltinFunction::InternalIsNull,
+        },
         BinaryOp::Add => BuiltinFunction::InternalAdd,
         BinaryOp::Sub => BuiltinFunction::InternalSubtract,
         BinaryOp::Mul => BuiltinFunction::InternalMultiply,
@@ -231,9 +242,7 @@ pub(in crate::analyzer) fn binary_operator_function(op: BinaryOp) -> Option<Buil
         BinaryOp::BitXor => BuiltinFunction::InternalBitwiseXor,
         BinaryOp::Shl => BuiltinFunction::InternalBitwiseLeftShift,
         BinaryOp::Shr => BuiltinFunction::InternalBitwiseRightShift,
-        BinaryOp::Is
-        | BinaryOp::IsNot
-        | BinaryOp::IsSourceOf
+        BinaryOp::IsSourceOf
         | BinaryOp::IsNotSourceOf
         | BinaryOp::IsDestinationOf
         | BinaryOp::IsNotDestinationOf => return None,
