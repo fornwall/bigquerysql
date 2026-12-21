@@ -4,7 +4,7 @@ use super::group_by::GroupByAllSupport;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{KeywordId, kw};
+use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 use crate::parser::alias::alias_after_as;
 use crate::parser::list::list_span;
@@ -38,35 +38,35 @@ pub(super) fn aliased_select_column(expr: Expr, as_span: Span, name: Identifier)
 impl Parser<'_> {
     fn parse_keyword_expr_clause<T>(
         &mut self,
-        word: KeywordId,
+        word: Keyword,
         build: fn(Expr, Span) -> T,
     ) -> Result<T> {
-        let start = self.expect_keyword(word)?;
+        let start = self.expect(word)?;
         let expr = self.parse_expr(0)?;
         let span = start.to(expr.span());
         Ok(build(expr, span))
     }
 
     pub(super) fn parse_where_clause(&mut self) -> Result<WhereClause> {
-        self.parse_keyword_expr_clause(kw!("where"), |expr, span| WhereClause { expr, span })
+        self.parse_keyword_expr_clause(kw::WHERE, |expr, span| WhereClause { expr, span })
     }
 
     pub(super) fn parse_select(&mut self) -> Result<Box<Select>> {
         let mut select = self.parse_select_clause()?;
-        select.from = self.parse_at_keyword(kw!("from"), Self::parse_from_clause)?;
+        select.from = self.parse_at_keyword(kw::FROM, Self::parse_from_clause)?;
         self.parse_select_tail(&mut select)?;
         Ok(select)
     }
 
     fn parse_select_tail(&mut self, select: &mut Select) -> Result<()> {
-        select.where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
-        select.group_by = self.parse_at_keyword(kw!("group"), |p| {
+        select.where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
+        select.group_by = self.parse_at_keyword(kw::GROUP, |p| {
             p.parse_group_by_clause(GroupByAllSupport::Allowed)
         })?;
-        select.having = self.parse_at_keyword(kw!("having"), Self::parse_having_clause)?;
-        select.qualify = self.parse_at_keyword(kw!("qualify"), Self::parse_qualify_clause)?;
+        select.having = self.parse_at_keyword(kw::HAVING, Self::parse_having_clause)?;
+        select.qualify = self.parse_at_keyword(kw::QUALIFY, Self::parse_qualify_clause)?;
         select.window_clause =
-            self.parse_at_keyword(kw!("window"), |p| p.parse_window_clause_of(false))?;
+            self.parse_at_keyword(kw::WINDOW, |p| p.parse_window_clause_of(false))?;
 
         select.span = select.span.to(self.prev_span());
         Ok(())
@@ -74,7 +74,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_select_clause(&mut self) -> Result<Box<Select>> {
         let start = self.span();
-        if !self.eat_keyword(kw!("select")) {
+        if !self.eat(kw::SELECT) {
             return Err(self.unexpected());
         }
 
@@ -84,16 +84,16 @@ impl Parser<'_> {
         select.with_modifier =
             self.parse_if(self.at_with_outside_expression(), Self::parse_with_modifier)?;
 
-        select.distinct = if self.eat_keyword(kw!("distinct")) {
+        select.distinct = if self.eat(kw::DISTINCT) {
             true
         } else {
-            self.eat_keyword(kw!("all"));
+            self.eat(kw::ALL);
             false
         };
 
-        select.select_as = self.parse_at_keyword(kw!("as"), Self::parse_select_as)?;
+        select.select_as = self.parse_at_keyword(kw::AS, Self::parse_select_as)?;
 
-        if self.at_keyword(kw!("from")) {
+        if self.at(kw::FROM) {
             return Err(self.error(self.span(), "SELECT list must not be empty"));
         }
         (select.select_list, select.select_list_span) = self.parse_select_list()?;
@@ -102,9 +102,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_with_modifier(&mut self) -> Result<WithModifier> {
-        let start = self.expect_keyword(kw!("with"))?;
+        let start = self.expect(kw::WITH)?;
         let kind = self.parse_identifier()?;
-        let options = if self.at_keyword(kw!("options")) && self.peek_token(1, &TokenKind::LParen) {
+        let options = if self.at(kw::OPTIONS) && self.at_nth(1, TokenKind::LParen) {
             self.bump();
             Some(self.parse_options_list()?)
         } else {
@@ -119,9 +119,9 @@ impl Parser<'_> {
     }
 
     fn parse_select_as(&mut self) -> Result<SelectAs> {
-        let start = self.expect_keyword(kw!("as"))?;
+        let start = self.expect(kw::AS)?;
 
-        if let Some(end) = self.eat_keyword_span(kw!("struct")) {
+        if let Some(end) = self.eat_span(kw::STRUCT) {
             return Ok(SelectAs {
                 mode: SelectAsMode::Struct,
                 span: start.to(end),
@@ -142,11 +142,11 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_having_clause(&mut self) -> Result<Having> {
-        self.parse_keyword_expr_clause(kw!("having"), |expr, span| Having { expr, span })
+        self.parse_keyword_expr_clause(kw::HAVING, |expr, span| Having { expr, span })
     }
 
     fn parse_qualify_clause(&mut self) -> Result<Qualify> {
-        self.parse_keyword_expr_clause(kw!("qualify"), |expr, span| Qualify { expr, span })
+        self.parse_keyword_expr_clause(kw::QUALIFY, |expr, span| Qualify { expr, span })
     }
 
     pub(super) fn parse_select_list(&mut self) -> Result<(Vec<SelectColumn>, Span)> {
@@ -166,11 +166,11 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_select_column_start(&self, kind: SelectionList) -> bool {
-        (kind.takes_star() && self.at_token(&TokenKind::Star)) || self.at_expression_start()
+        (kind.takes_star() && self.at(TokenKind::Star)) || self.at_expression_start()
     }
 
     fn parse_select_column(&mut self, kind: SelectionList) -> Result<SelectColumn> {
-        if kind.takes_star() && self.at_token(&TokenKind::Star) {
+        if kind.takes_star() && self.at(TokenKind::Star) {
             let star_span = self.bump();
             if self.at_star_modifier() {
                 let modifiers = self.parse_star_modifiers()?;
@@ -205,7 +205,7 @@ impl Parser<'_> {
                 span: star_end,
             });
         }
-        if matches!(self.kind(), TokenKind::AttachedAlias) {
+        if matches!(self.kind(), TokenKind::AttachedAlias(_)) {
             return Err(self.error(self.span(), "Missing whitespace between literal and alias"));
         }
         let alias = self.parse_optional_alias()?;
@@ -223,19 +223,18 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn at_dot_star(&self) -> bool {
-        self.at_token(&TokenKind::Dot) && self.peek_token(1, &TokenKind::Star)
+        self.at(TokenKind::Dot) && self.at_nth(1, TokenKind::Star)
     }
 
     fn at_star_modifier(&self) -> bool {
-        (self.at_keyword(kw!("except")) && self.peek_token(1, &TokenKind::LParen))
-            || self.at_keyword(kw!("replace"))
+        (self.at(kw::EXCEPT) && self.at_nth(1, TokenKind::LParen)) || self.at(kw::REPLACE)
     }
 
     fn parse_star_modifiers(&mut self) -> Result<StarModifiers> {
         let start = self.span();
-        let except = self.parse_at_keyword(kw!("except"), Self::parse_star_except_list)?;
+        let except = self.parse_at_keyword(kw::EXCEPT, Self::parse_star_except_list)?;
 
-        let replace_items = if self.eat_keyword(kw!("replace")) {
+        let replace_items = if self.eat(kw::REPLACE) {
             self.comma_list_in_parens(Self::parse_star_replace_item)?.0
         } else {
             Vec::new()
@@ -250,10 +249,10 @@ impl Parser<'_> {
     }
 
     fn parse_star_except_list(&mut self) -> Result<StarExceptList> {
-        let start = self.expect_keyword(kw!("except"))?;
-        let lparen = self.expect_token(&TokenKind::LParen)?;
+        let start = self.expect(kw::EXCEPT)?;
+        let lparen = self.expect(TokenKind::LParen)?;
         let columns = self.comma_separated(Self::parse_identifier_or_unpack)?;
-        let close = self.expect_token(&TokenKind::RParen)?;
+        let close = self.expect(TokenKind::RParen)?;
         Ok(StarExceptList {
             columns,
             list_span: lparen.to(close),
@@ -263,7 +262,7 @@ impl Parser<'_> {
 
     fn parse_star_replace_item(&mut self) -> Result<StarReplaceItem> {
         let expr = self.parse_expr(0)?;
-        self.expect_keyword(kw!("as"))?;
+        self.expect(kw::AS)?;
         let name = self.parse_identifier()?;
         Ok(StarReplaceItem {
             span: expr.span().to(name.span),

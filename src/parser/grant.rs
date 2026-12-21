@@ -2,16 +2,15 @@ use super::Parser;
 use super::list::list_span;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{KeywordId, kw};
+use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
-    fn parse_grant_or_revoke_body(&mut self, terminator: KeywordId) -> Result<GrantStatement> {
+    fn parse_grant_or_revoke_body(&mut self, terminator: Keyword) -> Result<GrantStatement> {
         let start = self.bump();
         let privileges = self.parse_privileges()?;
-        self.expect_keyword(kw!("on"))?;
+        self.expect(kw::ON)?;
         let (object_type, target) = self.parse_grant_object(terminator)?;
         let grantees = self.parse_grantee_list()?;
         let span = start.to(grantees.span);
@@ -25,7 +24,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_grant_statement(&mut self) -> Result<Statement> {
-        Ok(self.parse_grant_or_revoke_body(kw!("to"))?.into())
+        Ok(self.parse_grant_or_revoke_body(kw::TO)?.into())
     }
 
     pub(super) fn parse_revoke_statement(&mut self) -> Result<Statement> {
@@ -35,7 +34,7 @@ impl Parser<'_> {
             target,
             grantees,
             span,
-        } = self.parse_grant_or_revoke_body(kw!("from"))?;
+        } = self.parse_grant_or_revoke_body(kw::FROM)?;
         Ok(RevokeStatement {
             privileges,
             object_type,
@@ -51,11 +50,11 @@ impl Parser<'_> {
         existence_guard: fn(&mut Self) -> Result<bool>,
     ) -> Result<(bool, Privileges, Identifier, PathExpression)> {
         self.bump();
-        self.expect_keyword(kw!("restriction"))?;
+        self.expect(kw::RESTRICTION)?;
         let guarded = existence_guard(self)?;
-        self.expect_keyword(kw!("on"))?;
+        self.expect(kw::ON)?;
         let privileges = self.parse_privilege_list()?;
-        self.expect_keyword(kw!("on"))?;
+        self.expect(kw::ON)?;
         let object_type = self.parse_identifier()?;
         let name = self.parse_path_expression()?;
         Ok((guarded, privileges, object_type, name))
@@ -68,7 +67,7 @@ impl Parser<'_> {
     ) -> Result<Statement> {
         let (is_if_not_exists, privileges, object_type, name) =
             self.parse_privilege_restriction_head(Self::parse_if_not_exists)?;
-        let restrict_to = self.parse_at_keyword(kw!("restrict"), Self::parse_restrict_to_clause)?;
+        let restrict_to = self.parse_at_keyword(kw::RESTRICT, Self::parse_restrict_to_clause)?;
         let span = start.to(restrict_to.as_ref().map_or(name.span, |c| c.span));
         Ok(CreatePrivilegeRestrictionStatement {
             privileges,
@@ -114,10 +113,10 @@ impl Parser<'_> {
     }
 
     fn parse_privilege_restriction_alter_action(&mut self) -> Result<AlterAction> {
-        if self.at_keyword(kw!("restrict")) {
+        if self.at(kw::RESTRICT) {
             return self.parse_restrict_to_clause().map(AlterAction::RestrictTo);
         }
-        if let Some(start) = self.eat_keyword_span(kw!("add")) {
+        if let Some(start) = self.eat_span(kw::ADD) {
             let is_if_not_exists = self.parse_if_not_exists()?;
             let restrictees = self.parse_possibly_empty_grantee_list()?;
             return Ok(AlterAction::AddToRestricteeList(
@@ -128,7 +127,7 @@ impl Parser<'_> {
                 },
             ));
         }
-        if let Some(start) = self.eat_keyword_span(kw!("remove")) {
+        if let Some(start) = self.eat_span(kw::REMOVE) {
             let is_if_exists = self.parse_if_exists()?;
             let restrictees = self.parse_possibly_empty_grantee_list()?;
             return Ok(AlterAction::RemoveFromRestricteeList(
@@ -139,16 +138,12 @@ impl Parser<'_> {
                 },
             ));
         }
-        Err(self.expected_one_of(&[
-            Expectation::Keyword("add"),
-            Expectation::Keyword("remove"),
-            Expectation::Keyword("restrict"),
-        ]))
+        Err(self.expected_one_of(&["ADD", "REMOVE", "RESTRICT"]))
     }
 
     fn parse_restrict_to_clause(&mut self) -> Result<RestrictToClause> {
         let start = self.bump();
-        self.expect_keyword(kw!("to"))?;
+        self.expect(kw::TO)?;
         let restrictees = self.parse_possibly_empty_grantee_list()?;
         Ok(RestrictToClause {
             span: start.to(restrictees.span),
@@ -157,8 +152,8 @@ impl Parser<'_> {
     }
 
     fn parse_possibly_empty_grantee_list(&mut self) -> Result<GranteeList> {
-        let start = self.expect_token(&TokenKind::LParen)?;
-        if self.at_rparen() {
+        let start = self.expect(TokenKind::LParen)?;
+        if self.at(TokenKind::RParen) {
             let end = self.bump();
             return Ok(GranteeList {
                 grantees: Vec::new(),
@@ -169,19 +164,19 @@ impl Parser<'_> {
             return Err(self.unexpected());
         }
         let mut grantees = self.parse_grantee_list()?;
-        let end = self.expect_token(&TokenKind::RParen)?;
+        let end = self.expect(TokenKind::RParen)?;
         grantees.span = start.to(end);
         Ok(grantees)
     }
 
     fn parse_grant_object(
         &mut self,
-        terminator: KeywordId,
+        terminator: Keyword,
     ) -> Result<(Vec<Identifier>, PathExpression)> {
         let mut object_type = Vec::new();
         let mut name = self.parse_identifier()?;
         for _ in 0..2 {
-            if self.at_token(&TokenKind::Dot) || self.at_keyword(terminator) {
+            if self.at(TokenKind::Dot) || self.at(terminator) {
                 break;
             }
             if !self.at_identifier() {
@@ -191,20 +186,20 @@ impl Parser<'_> {
             name = self.parse_identifier()?;
         }
         let target = self.continue_path_expression(name)?;
-        if !self.at_keyword(terminator) {
+        if !self.at(terminator) {
             return Err(self.expected_object_continuation(terminator));
         }
         self.bump();
         Ok((object_type, target))
     }
 
-    fn expected_object_continuation(&self, terminator: KeywordId) -> crate::error::Error {
-        self.expected_dot_or(Expectation::Keyword(terminator.as_str()))
+    fn expected_object_continuation(&self, terminator: Keyword) -> crate::error::Error {
+        self.expected_one_of(&[".", terminator.as_str()])
     }
 
     fn parse_privileges(&mut self) -> Result<Privileges> {
-        if let Some(start) = self.eat_keyword_span(kw!("all")) {
-            let span = if self.at_keyword(kw!("privileges")) {
+        if let Some(start) = self.eat_span(kw::ALL) {
+            let span = if self.at(kw::PRIVILEGES) {
                 start.to(self.bump())
             } else {
                 start
@@ -226,7 +221,7 @@ impl Parser<'_> {
     fn parse_privilege(&mut self) -> Result<Privilege> {
         let action = self.parse_privilege_name()?;
         let paths = self.parse_if(
-            self.at_lparen(),
+            self.at(TokenKind::LParen),
             Self::parse_path_expression_list_with_parens,
         )?;
         let span = action.span.to_opt(paths.as_ref().map(|paths| paths.span));
@@ -238,7 +233,7 @@ impl Parser<'_> {
     }
 
     fn parse_privilege_name(&mut self) -> Result<Identifier> {
-        if let Some(span) = self.eat_keyword_span(kw!("select")) {
+        if let Some(span) = self.eat_span(kw::SELECT) {
             return Ok(self.identifier_from(span));
         }
         self.parse_identifier()

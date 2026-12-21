@@ -15,12 +15,12 @@ impl Parser<'_> {
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_path_expression()?;
 
-        let input_output = self.parse_at_keyword(kw!("input"), Self::parse_input_output_clause)?;
-        let transform = self.parse_at_keyword(kw!("transform"), Self::parse_transform_clause)?;
+        let input_output = self.parse_at_keyword(kw::INPUT, Self::parse_input_output_clause)?;
+        let transform = self.parse_at_keyword(kw::TRANSFORM, Self::parse_transform_clause)?;
         let (is_remote, with_connection) = self.parse_remote_with_connection()?;
         let options = self.parse_optional_options_list()?;
 
-        let (query, queries) = if self.eat_keyword(kw!("as")) {
+        let (query, queries) = if self.eat(kw::AS) {
             if self.at_aliased_query_list() {
                 (None, Some(self.parse_aliased_query_list()?))
             } else {
@@ -49,9 +49,9 @@ impl Parser<'_> {
     }
 
     fn parse_input_output_clause(&mut self) -> Result<InputOutputClause> {
-        let start = self.expect_keyword(kw!("input"))?;
+        let start = self.expect(kw::INPUT)?;
         let input = self.parse_table_element_list()?;
-        self.expect_keyword(kw!("output"))?;
+        self.expect(kw::OUTPUT)?;
         let output = self.parse_table_element_list()?;
         for list in [&input, &output] {
             if list.has_constraints() {
@@ -69,10 +69,10 @@ impl Parser<'_> {
     }
 
     fn parse_transform_clause(&mut self) -> Result<TransformClause> {
-        let start = self.expect_keyword(kw!("transform"))?;
-        self.expect_token(&TokenKind::LParen)?;
+        let start = self.expect(kw::TRANSFORM)?;
+        self.expect(TokenKind::LParen)?;
         let (select_list, select_list_span) = self.parse_select_list()?;
-        let rparen = self.expect_token(&TokenKind::RParen)?;
+        let rparen = self.expect(TokenKind::RParen)?;
         Ok(TransformClause {
             select_list,
             select_list_span,
@@ -81,9 +81,9 @@ impl Parser<'_> {
     }
 
     fn at_aliased_query_list(&self) -> bool {
-        self.at_lparen()
-            && self.peek_identifier(1)
-            && !(self.peek_keyword(1, kw!("table")) && !self.peek_keyword(2, kw!("as")))
+        self.at(TokenKind::LParen)
+            && self.identifier_at(1)
+            && !(self.at_nth(1, kw::TABLE) && !self.at_nth(2, kw::AS))
     }
 
     fn parse_aliased_query_list(&mut self) -> Result<AliasedQueryList> {

@@ -4,7 +4,6 @@ use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_statement(&mut self) -> Result<Statement> {
@@ -26,79 +25,79 @@ impl Parser<'_> {
 
     fn parse_statement_body(&mut self) -> Result<Statement> {
         self.reject_table_clause_unknown_to_lexer()?;
-        if self.at_pipe_operator() {
+        if self.at(TokenKind::PipeOperator) {
             self.parse_subpipeline_statement()
-        } else if self.peek_query_head(0) || self.at_lparen() || self.at_keyword(kw!("table")) {
+        } else if self.peek_query_head(0) || self.at(TokenKind::LParen) || self.at(kw::TABLE) {
             Ok(self.parse_query_statement()?.into())
-        } else if self.at_keyword(kw!("graph")) {
+        } else if self.at(kw::GRAPH) {
             let query = self.parse_gql_query()?;
             let span = query.span;
             Ok(QueryStatement { query, span }.into())
-        } else if self.at_keyword(kw!("create")) {
+        } else if self.at(kw::CREATE) {
             self.parse_create_statement()
-        } else if self.at_keyword(kw!("drop")) {
+        } else if self.at(kw::DROP) {
             self.parse_drop_statement()
-        } else if self.at_keyword(kw!("undrop")) {
+        } else if self.at(kw::UNDROP) {
             self.parse_undrop_statement()
-        } else if self.at_keyword(kw!("load")) {
+        } else if self.at(kw::LOAD) {
             self.parse_load_data_statement()
-        } else if self.at_keyword(kw!("alter")) {
+        } else if self.at(kw::ALTER) {
             self.parse_alter_statement()
-        } else if self.at_keyword(kw!("grant")) {
+        } else if self.at(kw::GRANT) {
             self.parse_grant_statement()
-        } else if self.at_keyword(kw!("revoke")) {
+        } else if self.at(kw::REVOKE) {
             self.parse_revoke_statement()
-        } else if self.at_keyword(kw!("insert")) {
+        } else if self.at(kw::INSERT) {
             self.parse_insert_statement()
-        } else if self.at_keyword(kw!("delete")) {
+        } else if self.at(kw::DELETE) {
             self.parse_delete_statement()
-        } else if self.at_keyword(kw!("update")) {
+        } else if self.at(kw::UPDATE) {
             self.parse_update_statement()
-        } else if self.at_keyword(kw!("truncate")) {
+        } else if self.at(kw::TRUNCATE) {
             self.parse_truncate_statement()
-        } else if self.at_keyword(kw!("merge")) {
+        } else if self.at(kw::MERGE) {
             self.parse_merge_statement()
-        } else if self.at_keyword(kw!("set")) {
+        } else if self.at(kw::SET) {
             self.parse_set_statement()
-        } else if self.at_keyword(kw!("start")) && self.peek_keyword(1, kw!("batch")) {
+        } else if self.at(kw::START) && self.at_nth(1, kw::BATCH) {
             self.parse_start_batch_statement()
-        } else if self.at_keyword(kw!("begin")) || self.at_keyword(kw!("start")) {
+        } else if self.at(kw::BEGIN) || self.at(kw::START) {
             self.parse_begin_statement()
-        } else if self.at_keyword(kw!("run")) {
+        } else if self.at(kw::RUN) {
             self.parse_run_statement()
-        } else if self.at_keyword(kw!("abort")) {
+        } else if self.at(kw::ABORT) {
             self.parse_abort_batch_statement()
-        } else if self.at_keyword(kw!("clone")) {
+        } else if self.at(kw::CLONE) {
             self.parse_clone_data_statement()
-        } else if self.at_keyword(kw!("explain")) {
+        } else if self.at(kw::EXPLAIN) {
             self.parse_explain_statement()
-        } else if self.at_keyword(kw!("analyze")) {
+        } else if self.at(kw::ANALYZE) {
             self.parse_analyze_statement()
-        } else if self.at_keyword(kw!("define")) {
+        } else if self.at(kw::DEFINE) {
             self.parse_define_statement()
-        } else if self.at_keyword(kw!("rename")) {
+        } else if self.at(kw::RENAME) {
             self.parse_rename_statement()
-        } else if self.at_keyword(kw!("commit")) {
+        } else if self.at(kw::COMMIT) {
             self.parse_commit_statement()
-        } else if self.at_keyword(kw!("rollback")) {
+        } else if self.at(kw::ROLLBACK) {
             self.parse_rollback_statement()
-        } else if self.at_keyword(kw!("assert")) {
+        } else if self.at(kw::ASSERT) {
             self.parse_assert_statement()
-        } else if self.at_keyword(kw!("call")) {
+        } else if self.at(kw::CALL) {
             let stmt = self.parse_call_statement()?;
             self.reject_statement_pipe_suffix(stmt)
-        } else if self.at_keyword(kw!("execute")) {
+        } else if self.at(kw::EXECUTE) {
             let stmt = self.parse_execute_immediate_statement()?;
             self.reject_statement_pipe_suffix(stmt)
-        } else if self.at_keyword(kw!("import")) {
+        } else if self.at(kw::IMPORT) {
             self.parse_import_statement()
-        } else if self.at_keyword(kw!("module")) {
+        } else if self.at(kw::MODULE) {
             self.parse_module_statement()
-        } else if self.at_keyword(kw!("export")) {
+        } else if self.at(kw::EXPORT) {
             self.parse_export_statement()
-        } else if self.at_keyword(kw!("describe")) || self.at_keyword(kw!("desc")) {
+        } else if self.at(kw::DESCRIBE) || self.at(kw::DESC) {
             self.parse_describe_statement()
-        } else if self.at_keyword(kw!("show")) {
+        } else if self.at(kw::SHOW) {
             self.parse_show_statement()
         } else {
             Err(self.unexpected())
@@ -110,7 +109,7 @@ impl Parser<'_> {
             return Ok(());
         }
         let parens = self.leading_lparens_at(0);
-        if !self.peek_keyword(parens, kw!("table")) {
+        if !self.at_nth(parens, kw::TABLE) {
             return Ok(());
         }
         if parens >= 2 && self.at_table_clause_open(parens) {
@@ -120,7 +119,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn reject_statement_pipe_suffix(&mut self, stmt: Statement) -> Result<Statement> {
-        if !self.at_pipe_operator() {
+        if !self.at(TokenKind::PipeOperator) {
             return Ok(stmt);
         }
         let pipe_ops = self.span();
@@ -158,7 +157,7 @@ impl Parser<'_> {
         let expr = self.parse_expr(0)?;
         let mut end = expr.span();
 
-        let description = if self.eat_keyword(kw!("as")) {
+        let description = if self.eat(kw::AS) {
             let description = self.expect_string_literal()?;
             end = description.span();
             Some(description)
@@ -179,12 +178,12 @@ impl Parser<'_> {
         let start = self.bump();
         let name = self.parse_path_expression()?;
 
-        if !self.eat_token(&TokenKind::LParen) {
-            return Err(self.expected_dot_or(Expectation::Token("(")));
+        if !self.eat(TokenKind::LParen) {
+            return Err(self.expected_one_of(&[".", "("]));
         }
         let args =
-            self.comma_separated_until_naming_closer(&TokenKind::RParen, Self::parse_tvf_argument)?;
-        let end = self.expect_token(&TokenKind::RParen)?;
+            self.comma_separated_until_naming_closer(TokenKind::RParen, Self::parse_tvf_argument)?;
+        let end = self.expect(TokenKind::RParen)?;
 
         let span = start.to(end);
         Ok(CallStatement { name, args, span }.into())
@@ -192,11 +191,11 @@ impl Parser<'_> {
 
     pub(super) fn parse_execute_immediate_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        self.expect_keyword(kw!("immediate"))?;
+        self.expect(kw::IMMEDIATE)?;
         let sql = self.parse_expr(0)?;
         let mut end = sql.span();
 
-        let into_clause = if let Some(into_start) = self.eat_keyword_span(kw!("into")) {
+        let into_clause = if let Some(into_start) = self.eat_span(kw::INTO) {
             let first = self.parse_identifier()?;
             let identifiers = self.continue_identifier_list(first)?;
             let span = into_start.to(identifiers.span);
@@ -206,7 +205,7 @@ impl Parser<'_> {
             None
         };
 
-        let using_clause = if self.eat_keyword(kw!("using")) {
+        let using_clause = if self.eat(kw::USING) {
             let args = self.comma_separated(Self::parse_execute_using_argument)?;
             let span = list_span(&args, |a| a.span);
             end = span;
@@ -227,7 +226,7 @@ impl Parser<'_> {
 
     fn parse_execute_using_argument(&mut self) -> Result<ExecuteUsingArgument> {
         let expr = self.parse_expr(0)?;
-        let alias = if self.eat_keyword(kw!("as")) {
+        let alias = if self.eat(kw::AS) {
             let name = self.parse_identifier()?;
             Some(Alias {
                 span: name.span,

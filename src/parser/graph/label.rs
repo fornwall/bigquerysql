@@ -4,7 +4,6 @@ use crate::ast::{
 use crate::error::{Result, Span};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_graph_label_filter(&mut self) -> Result<GraphLabelFilter> {
@@ -78,12 +77,8 @@ impl Parser<'_> {
             TokenKind::LParen => {
                 let lparen = self.bump();
                 let (mut inner, _) = self.recurse(|p| p.parse_graph_label_expr(0))?;
-                if !self.at_rparen() {
-                    return Err(self.expected_one_of(&[
-                        Expectation::Token("&"),
-                        Expectation::Token(")"),
-                        Expectation::Token("|"),
-                    ]));
+                if !self.at(TokenKind::RParen) {
+                    return Err(self.expected_one_of(&["&", ")", "|"]));
                 }
                 let rparen = self.bump();
                 if let GraphLabelExpr::Operation(op) = &mut inner {

@@ -128,7 +128,7 @@ mod tests {
         escape, escape_backquoted, escape_bytes, to_bytes_literal, to_double_quoted_string_literal,
         to_string_literal,
     };
-    use crate::lexer::string::{StringLiteralFlavor, decode};
+    use crate::lexer::string::{LiteralPrefix, decode};
 
     fn escaped(s: &str, quote: Option<u8>) -> String {
         let mut out = String::new();
@@ -137,7 +137,7 @@ mod tests {
     }
 
     fn s(content: &str) -> String {
-        String::from_utf8(decode(content.as_bytes(), StringLiteralFlavor::Plain).unwrap()).unwrap()
+        String::from_utf8(decode(content.as_bytes(), LiteralPrefix::default()).unwrap()).unwrap()
     }
 
     #[test]

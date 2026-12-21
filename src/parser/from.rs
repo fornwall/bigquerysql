@@ -1,11 +1,10 @@
 use super::Parser;
-use super::expected::Expectation;
 use super::join::JoinChain;
 use super::path::LeadingName;
 use super::table_op::WithOffsetSupport;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{id, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use std::ops::ControlFlow;
 
@@ -18,7 +17,7 @@ enum TableNameBase {
 
 impl Parser<'_> {
     pub(super) fn parse_from_clause(&mut self) -> Result<FromClause> {
-        let start = self.expect_keyword(kw!("from"))?;
+        let start = self.expect(kw::FROM)?;
         let table = self.parse_from_contents()?;
         let span = start.to(table.span());
         Ok(FromClause { table, span })
@@ -29,7 +28,7 @@ impl Parser<'_> {
         let first = self.parse_table_primary()?;
         let mut chain = JoinChain::new(first);
         loop {
-            if self.at_comma() {
+            if self.at(TokenKind::Comma) {
                 let comma = self.bump();
                 let right = self.parse_table_primary()?;
                 self.push_comma_join(&mut chain, comma, right)?;
@@ -79,7 +78,7 @@ impl Parser<'_> {
                 self.parse_match_recognize_clause()?,
             ))));
         }
-        if self.at_keyword(kw!("tablesample")) {
+        if self.at(kw::TABLESAMPLE) {
             return Ok(Some(PostfixTableOperator::Sample(Box::new(
                 self.parse_sample_clause()?,
             ))));
@@ -88,27 +87,27 @@ impl Parser<'_> {
     }
 
     fn parse_table_primary_base(&mut self) -> Result<TableExpr> {
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             return if self.paren_opens_join() {
                 self.parse_parenthesized_join()
             } else {
                 Ok(TableExpr::Subquery(Box::new(self.parse_table_subquery()?)))
             };
         }
-        if self.at_keyword(kw!("unnest")) {
+        if self.at(kw::UNNEST) {
             return self.parse_unnest_table_path_expression();
         }
-        if self.at_keyword(kw!("lateral")) {
+        if self.at(kw::LATERAL) {
             return self.parse_lateral_operand();
         }
-        if self.at_keyword(kw!("graph_table")) {
+        if self.at(kw::GRAPH_TABLE) {
             return self.parse_graph_table_query();
         }
-        if self.at_keyword(kw!("group")) {
+        if self.at(kw::GROUP) {
             return self.parse_group_rows_operand();
         }
 
-        if self.at_keyword(kw!("if")) {
+        if self.at(kw::IF) {
             return self.parse_if_tvf_operand();
         }
 
@@ -128,14 +127,14 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_table_name_or_literal(&mut self, allow_tvf: bool) -> Result<TableExpr> {
-        if self.at_string_literal() {
+        if self.at(TokenKind::StringLiteral) {
             let literal = self.parse_string_literal()?;
             return self.finish_table_path(TablePathBase::StringLiteral(Box::new(literal)));
         }
         let path = match self.parse_leading_name()? {
             LeadingName::Plain(first) => {
                 let path = self.continue_path_expression_deferring_dot(first);
-                if allow_tvf && self.at_lparen() {
+                if allow_tvf && self.at(TokenKind::LParen) {
                     return Ok(TableExpr::Tvf(Box::new(self.parse_tvf(path)?)));
                 }
                 self.reject_table_name_suffix(TableNameBase::Path)?;
@@ -153,7 +152,7 @@ impl Parser<'_> {
     #[inline(never)]
     fn parse_lateral_operand(&mut self) -> Result<TableExpr> {
         let start = self.bump();
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             let mut subquery = self.parse_table_subquery()?;
             subquery.is_lateral = true;
             subquery.span = start.to(subquery.span);
@@ -170,17 +169,17 @@ impl Parser<'_> {
     }
 
     fn parse_parenthesized_join_at(&mut self) -> Result<TableExpr> {
-        let open = self.expect_token(&TokenKind::LParen)?;
+        let open = self.expect(TokenKind::LParen)?;
         let first = self.parse_table_primary()?;
         if !self.at_join_start() {
-            return Err(self.expected_kw("join"));
+            return Err(self.expected(kw::JOIN));
         }
         let mut chain = JoinChain::new(first);
         while self.at_join_start() {
             self.parse_join_rest(&mut chain)?;
         }
-        if !self.at_rparen() {
-            return Err(self.expected_kw("join"));
+        if !self.at(TokenKind::RParen) {
+            return Err(self.expected(kw::JOIN));
         }
         let close = self.bump();
         let join = self.finish_join_chain(chain)?;
@@ -205,18 +204,18 @@ impl Parser<'_> {
     }
 
     fn operand_reading_committed_at(&self, offset: usize) -> bool {
-        if self.peek_identifier(offset) {
+        if self.identifier_at(offset) {
             return true;
         }
-        if self.peek_keyword(offset, kw!("as")) {
-            if !self.peek_identifier(offset + 1) {
+        if self.at_nth(offset, kw::AS) {
+            if !self.identifier_at(offset + 1) {
                 return false;
             }
             return !self.query_continues_past_alias_at(offset + 2);
         }
         self.join_starts_at(offset)
-            || self.peek_keyword(offset, kw!("tablesample"))
-            || self.peek_keyword(offset, kw!("match_recognize"))
+            || self.at_nth(offset, kw::TABLESAMPLE)
+            || self.at_nth(offset, kw::MATCH_RECOGNIZE)
     }
 
     fn query_continues_past_alias_at(&self, offset: usize) -> bool {
@@ -224,27 +223,25 @@ impl Parser<'_> {
             || self.set_operation_starts_at(offset)
             || matches!(
                 self.peek_kind(offset),
-                Some(
-                    TokenKind::RParen
-                        | TokenKind::PipeOperator
-                        | TokenKind::Keyword(id::ORDER | id::LIMIT)
-                )
+                TokenKind::RParen
+                    | TokenKind::PipeOperator
+                    | TokenKind::Keyword(kw::ORDER | kw::LIMIT)
             )
     }
 
     fn reject_table_name_suffix(&mut self, base: TableNameBase) -> Result<()> {
         let advises = base != TableNameBase::DashedOrSlashed;
-        if advises && self.at_token(&TokenKind::LBracket) {
+        if advises && self.at(TokenKind::LBracket) {
             return Err(self.error(
                 self.span(),
                 "Array element access is not allowed in the FROM clause \
                  without UNNEST; Use UNNEST(<expression>)",
             ));
         }
-        if !self.eat_token(&TokenKind::Dot) {
+        if !self.eat(TokenKind::Dot) {
             return Ok(());
         }
-        if advises && self.at_lparen() {
+        if advises && self.at(TokenKind::LParen) {
             return Err(self.error(
                 self.span(),
                 "Generalized field access is not allowed in the FROM clause \
@@ -252,7 +249,7 @@ impl Parser<'_> {
             ));
         }
         if base == TableNameBase::Unnest {
-            return Err(self.expected_one_of(&[Expectation::Token("(")]));
+            return Err(self.expected_one_of(&["("]));
         }
         Err(self.unexpected())
     }
@@ -303,8 +300,8 @@ impl Parser<'_> {
 
     #[inline(never)]
     fn parse_group_rows_operand(&mut self) -> Result<TableExpr> {
-        let start = self.expect_keyword(kw!("group"))?;
-        let end = self.expect_keyword(kw!("rows"))?;
+        let start = self.expect(kw::GROUP)?;
+        let end = self.expect(kw::ROWS)?;
         let tail = self.parse_operand_alias_and_pivot(WithOffsetSupport::Forbidden)?;
         Ok(TableExpr::GroupRows(Box::new(GroupRows {
             alias: tail.alias,

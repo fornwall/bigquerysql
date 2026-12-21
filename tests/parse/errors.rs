@@ -282,6 +282,10 @@ fn scanned_charge_sites() -> Vec<String> {
             if let Some(name) = declared_function(line) {
                 enclosing = name.to_string();
             }
+            // The guard's own definition.
+            if enclosing == "recurse" {
+                continue;
+            }
             for needle in [".recurse(", ".require_nesting_room("] {
                 let mut rest = line;
                 while let Some(offset) = rest.find(needle) {

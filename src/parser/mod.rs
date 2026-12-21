@@ -68,7 +68,6 @@ use crate::error::{Error, Result};
 use crate::lexer;
 use crate::lexer::token::TokenKind;
 use crate::parser::cursor::Parser;
-use crate::parser::expected::Expectation;
 
 /// Parses exactly one SQL statement, allowing one trailing semicolon.
 ///
@@ -76,7 +75,7 @@ use crate::parser::expected::Expectation;
 pub fn parse(sql: &str) -> Result<Statement> {
     parse_root(sql, "statement", |p| {
         let stmt = p.parse_statement()?;
-        p.eat_token(&TokenKind::Semicolon);
+        p.eat(TokenKind::Semicolon);
         Ok(stmt)
     })
 }
@@ -107,7 +106,7 @@ fn parse_root<'a, T>(
     mode: &'static str,
     production: impl FnOnce(&mut Parser<'a>) -> Result<T>,
 ) -> Result<T> {
-    let (tokens, lex_error) = lexer::lex_deferring(src);
+    let (tokens, lex_error) = lexer::lex(src, 0);
     let mut p = Parser::new(tokens, src, mode, 0);
     let outcome = production(&mut p);
     if let Some(lex_error) = lex_error
@@ -117,7 +116,7 @@ fn parse_root<'a, T>(
     }
     let parsed = outcome?;
     if !p.at_eof() {
-        return Err(p.expected_one_of(&[Expectation::EndOfInput]));
+        return Err(p.expected_one_of(&["end of input"]));
     }
     Ok(parsed)
 }

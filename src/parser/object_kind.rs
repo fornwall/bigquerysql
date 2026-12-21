@@ -1,33 +1,29 @@
 use super::Parser;
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::{KeywordId, kw};
-use crate::parser::expected::Expectation;
+use crate::lexer::keyword::{Keyword, kw};
 
 impl Parser<'_> {
     pub(super) fn parse_schema_object_kind(
         &mut self,
     ) -> Result<Option<(SchemaObjectKind, crate::Span)>> {
-        if let Some(start) = self.eat_keyword_span(kw!("external")) {
-            if let Some(end) = self.eat_keyword_span(kw!("table")) {
-                if self.at_keyword(kw!("function")) {
+        if let Some(start) = self.eat_span(kw::EXTERNAL) {
+            if let Some(end) = self.eat_span(kw::TABLE) {
+                if self.at(kw::FUNCTION) {
                     return Err(
                         self.error_unprefixed(start, "EXTERNAL TABLE FUNCTION is not supported")
                     );
                 }
                 return Ok(Some((SchemaObjectKind::ExternalTable, start.to(end))));
             }
-            if let Some(end) = self.eat_keyword_span(kw!("schema")) {
+            if let Some(end) = self.eat_span(kw::SCHEMA) {
                 return Ok(Some((SchemaObjectKind::ExternalSchema, start.to(end))));
             }
-            return Err(self.expected_one_of(&[
-                Expectation::Keyword("schema"),
-                Expectation::Keyword("table"),
-            ]));
+            return Err(self.expected_one_of(&["SCHEMA", "TABLE"]));
         }
 
-        if let Some(start) = self.eat_keyword_span(kw!("property")) {
-            let end = self.expect_keyword(kw!("graph"))?;
+        if let Some(start) = self.eat_span(kw::PROPERTY) {
+            let end = self.expect(kw::GRAPH)?;
             if self.at_graph_type_keyword() {
                 let end = self.bump();
                 return Ok(Some((SchemaObjectKind::PropertyGraphType, start.to(end))));
@@ -35,45 +31,45 @@ impl Parser<'_> {
             return Ok(Some((SchemaObjectKind::PropertyGraph, start.to(end))));
         }
 
-        const PAIRS: &[(KeywordId, KeywordId, SchemaObjectKind)] = &[
+        const PAIRS: &[(Keyword, Keyword, SchemaObjectKind)] = &[
             (
-                kw!("aggregate"),
-                kw!("function"),
+                kw::AGGREGATE,
+                kw::FUNCTION,
                 SchemaObjectKind::AggregateFunction,
             ),
-            (kw!("approx"), kw!("view"), SchemaObjectKind::ApproxView),
+            (kw::APPROX, kw::VIEW, SchemaObjectKind::ApproxView),
             (
-                kw!("materialized"),
-                kw!("view"),
+                kw::MATERIALIZED,
+                kw::VIEW,
                 SchemaObjectKind::MaterializedView,
             ),
-            (kw!("live"), kw!("table"), SchemaObjectKind::LiveTable),
-            (kw!("search"), kw!("index"), SchemaObjectKind::SearchIndex),
-            (kw!("vector"), kw!("index"), SchemaObjectKind::VectorIndex),
-            (kw!("ai"), kw!("index"), SchemaObjectKind::AiIndex),
+            (kw::LIVE, kw::TABLE, SchemaObjectKind::LiveTable),
+            (kw::SEARCH, kw::INDEX, SchemaObjectKind::SearchIndex),
+            (kw::VECTOR, kw::INDEX, SchemaObjectKind::VectorIndex),
+            (kw::AI, kw::INDEX, SchemaObjectKind::AiIndex),
         ];
         for &(first, second, kind) in PAIRS {
-            if self.at_keyword(first) {
+            if self.at(first) {
                 let start = self.bump();
-                let end = self.expect_keyword(second)?;
+                let end = self.expect(second)?;
                 return Ok(Some((kind, start.to(end))));
             }
         }
 
-        const SINGLE: &[(KeywordId, SchemaObjectKind)] = &[
-            (kw!("connection"), SchemaObjectKind::Connection),
-            (kw!("constant"), SchemaObjectKind::Constant),
-            (kw!("database"), SchemaObjectKind::Database),
-            (kw!("function"), SchemaObjectKind::Function),
-            (kw!("index"), SchemaObjectKind::Index),
-            (kw!("model"), SchemaObjectKind::Model),
-            (kw!("procedure"), SchemaObjectKind::Procedure),
-            (kw!("schema"), SchemaObjectKind::Schema),
-            (kw!("sequence"), SchemaObjectKind::Sequence),
-            (kw!("view"), SchemaObjectKind::View),
+        const SINGLE: &[(Keyword, SchemaObjectKind)] = &[
+            (kw::CONNECTION, SchemaObjectKind::Connection),
+            (kw::CONSTANT, SchemaObjectKind::Constant),
+            (kw::DATABASE, SchemaObjectKind::Database),
+            (kw::FUNCTION, SchemaObjectKind::Function),
+            (kw::INDEX, SchemaObjectKind::Index),
+            (kw::MODEL, SchemaObjectKind::Model),
+            (kw::PROCEDURE, SchemaObjectKind::Procedure),
+            (kw::SCHEMA, SchemaObjectKind::Schema),
+            (kw::SEQUENCE, SchemaObjectKind::Sequence),
+            (kw::VIEW, SchemaObjectKind::View),
         ];
         for &(word, kind) in SINGLE {
-            if self.at_keyword(word) {
+            if self.at(word) {
                 return Ok(Some((kind, self.bump())));
             }
         }
@@ -82,7 +78,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_optional_on_target(&mut self) -> Result<Option<(Span, PathExpression)>> {
-        let Some(on) = self.eat_keyword_span(kw!("on")) else {
+        let Some(on) = self.eat_span(kw::ON) else {
             return Ok(None);
         };
         let target = self.parse_path_expression()?;

@@ -1,90 +1,39 @@
 use super::Parser;
-use crate::ascii::AsciiCase as _;
+use super::cursor::Terminal;
 use crate::ascii::is_space_char;
 use crate::error::{Error, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use std::borrow::Cow;
 
-/// The most tokens GoogleSQL names in an `Expected ... but got ...` message; with more, it
-/// reports only the unexpected token.
-const MAX_EXPECTED: usize = 4;
-
-/// One alternative in an `Expected ... but got ...` message.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Expectation {
-    Keyword(&'static str),
-    Token(&'static str),
-    EndOfInput,
-    Text(&'static str),
-    Hint,
-}
-
-impl Expectation {
-    /// How many of GoogleSQL's tokens this alternative stands for against [`MAX_EXPECTED`]:
-    /// `@ for hint` names each of its three hint-opening tokens.
-    fn terminal_count(self) -> usize {
-        match self {
-            Expectation::Hint => 3,
-            _ => 1,
-        }
+/// Renders one alternative of an `Expected ... but got ...` message: a keyword in upper case,
+/// a token's text, or a description such as `end of input` as it is.
+fn render_expected(name: &str) -> String {
+    let is_keyword = name.bytes().all(|b| b.is_ascii_uppercase());
+    if is_keyword {
+        format!("keyword {name}")
+    } else if name.len() == 1 || matches!(name, "+=" | "-=" | "@@") {
+        format!("\"{name}\"")
+    } else {
+        name.to_string()
     }
-
-    fn render_keyword(kw: &str) -> String {
-        let name = kw.to_upper();
-        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase()) {
-            format!("keyword {name}")
-        } else {
-            name
-        }
-    }
-
-    fn render_token(text: &str) -> String {
-        if matches!(text.as_bytes(), [b] if !b.is_ascii_alphabetic())
-            || text == "+="
-            || text == "-="
-            || text == "@@"
-        {
-            format!("\"{text}\"")
-        } else {
-            text.to_string()
-        }
-    }
-
-    fn render(self) -> String {
-        match self {
-            Expectation::Keyword(kw) => Expectation::render_keyword(kw),
-            Expectation::Token(t) => Expectation::render_token(t),
-            Expectation::EndOfInput => "end of input".to_string(),
-            Expectation::Text(t) => t.to_string(),
-            Expectation::Hint => "@ for hint".to_string(),
-        }
-    }
-}
-
-/// Whether GoogleSQL leaves this alternative out of its messages: `?` and `|>` confuse more
-/// than they help, and end of input, `FROM` and `OR` would be offered almost everywhere.
-fn erased_expectation(rendered: &str) -> bool {
-    matches!(
-        rendered,
-        "\"?\"" | "$end" | "|>" | "keyword FROM" | "keyword OR"
-    )
 }
 
 impl Parser<'_> {
     pub(super) fn unexpected(&self) -> Error {
         self.special_case_error().unwrap_or_else(|| {
-            let mut message = b"Unexpected ".to_vec();
-            message.extend_from_slice(&self.desc_bytes());
-            self.error_bytes(self.cursor_error_span(), &message)
+            self.error(
+                self.cursor_error_span(),
+                format!("Unexpected {}", self.describe_current()),
+            )
         })
     }
 
     fn special_case_error(&self) -> Option<Error> {
-        if self.at_keyword(kw!("over")) {
+        if self.at(kw::OVER) {
             return Some(self.error(self.span(), "OVER keyword must follow a function call"));
         }
-        if self.at_token(&TokenKind::ExceptInUnexpectedContext) {
+        if self.at(kw::EXCEPT) && !self.at_nth(1, TokenKind::LParen) && !self.except_operator_at(0)
+        {
             return Some(self.error_unprefixed(
                 self.span(),
                 r#"EXCEPT must be followed by ALL, DISTINCT, or "(""#,
@@ -102,53 +51,45 @@ impl Parser<'_> {
         None
     }
 
-    fn expected(&self, what: &str) -> Error {
+    pub(super) fn expected(&self, want: impl Terminal) -> Error {
+        self.expected_one_of(want.text().as_slice())
+    }
+
+    /// The error for a token other than the `alternatives`, which are rendered as
+    /// [`render_expected`] does. Like GoogleSQL, it names at most four tokens and otherwise
+    /// only the unexpected one, and leaves out alternatives that would confuse more than they
+    /// help or be offered almost everywhere.
+    pub(super) fn expected_one_of(&self, alternatives: &[&'static str]) -> Error {
+        const HINT: &str = "@ for hint";
+        const MAX_TOKENS: usize = 4;
+        let mut names = alternatives.to_vec();
+        names.sort_unstable();
+        names.dedup();
+        // A hint starts with one of three tokens.
+        let tokens = names.len() + if names.contains(&HINT) { 2 } else { 0 };
+        names.retain(|name| !matches!(*name, "?" | "|>" | "FROM" | "OR"));
+        if tokens > MAX_TOKENS || names.is_empty() {
+            return self.unexpected();
+        }
         self.special_case_error().unwrap_or_else(|| {
-            let mut message = format!("Expected {what} but got ").into_bytes();
-            message.extend_from_slice(&self.desc_bytes());
-            self.error_bytes(self.cursor_error_span(), &message)
+            let mut expected: Vec<String> =
+                names.iter().map(|name| render_expected(name)).collect();
+            expected.sort_unstable();
+            self.error(
+                self.cursor_error_span(),
+                format!(
+                    "Expected {} but got {}",
+                    expected.join(" or "),
+                    self.describe_current()
+                ),
+            )
         })
     }
 
-    pub(super) fn expected_one_of(&self, alternatives: &[Expectation]) -> Error {
-        match self.expectation_list(alternatives) {
-            Some(list) => self.expected(&list),
-            None => self.unexpected(),
-        }
-    }
-
-    pub(super) fn expected_dot_or(&self, next: Expectation) -> Error {
-        self.expected_one_of(&[Expectation::Token("."), next])
-    }
-
-    fn expectation_list(&self, alternatives: &[Expectation]) -> Option<String> {
-        let mut terminals: Vec<Expectation> = Vec::with_capacity(alternatives.len());
-        for alternative in alternatives {
-            if !terminals.contains(alternative) {
-                terminals.push(*alternative);
-            }
-        }
-        if terminals.iter().map(|e| e.terminal_count()).sum::<usize>() > MAX_EXPECTED {
-            return None;
-        }
-        let mut rendered: Vec<String> = terminals
-            .iter()
-            .copied()
-            .map(Expectation::render)
-            .filter(|e| !erased_expectation(e))
-            .collect();
-        rendered.sort_unstable();
-        rendered.dedup();
-        if rendered.is_empty() {
-            return None;
-        }
-        Some(rendered.join(" or "))
-    }
-
-    pub(super) fn desc_bytes(&self) -> Cow<'static, [u8]> {
+    pub(super) fn describe_current(&self) -> String {
         match self.kind() {
-            TokenKind::Eof => format!("end of {}", self.mode).into_bytes().into(),
-            kind => kind.describe_bytes(self.text(self.span())),
+            TokenKind::Eof => format!("end of {}", self.mode),
+            kind => kind.describe(self.text(self.span())),
         }
     }
 
@@ -183,121 +124,52 @@ impl Parser<'_> {
         Error::parse(self.src(), span, message)
     }
 
-    fn error_bytes(&self, span: Span, message: &[u8]) -> Error {
-        Error::parse(self.src(), span, String::from_utf8_lossy(message))
-    }
-
     pub(super) fn error_unprefixed(&self, span: Span, message: impl Into<String>) -> Error {
         Error::parse_unprefixed(self.src(), span, message)
-    }
-
-    pub(super) fn expected_token(&self, want: &TokenKind) -> Error {
-        self.expected_one_of(want.symbol().map(Expectation::Token).as_slice())
-    }
-
-    pub(super) fn expected_kw(&self, kw: &str) -> Error {
-        let rendered = Expectation::render_keyword(kw);
-        if erased_expectation(&rendered) {
-            return self.unexpected();
-        }
-        self.expected(&rendered)
     }
 }
 
 #[cfg(test)]
-mod expectation_tests {
-    use super::Expectation::{EndOfInput, Hint, Keyword, Text, Token};
+mod tests {
     use super::*;
-    use crate::dialect::ErrorExt as _;
-
-    fn parser(sql: &'static str) -> Parser<'static> {
-        let tokens = crate::lexer::lex(sql).expect("lexes");
-        Parser::new(tokens, sql, "statement", 0)
-    }
 
     #[test]
-    fn static_token_descriptions_remain_borrowed() {
-        for sql in [",", "|>", "+=", "EXCEPT ALL SELECT 1"] {
-            let p = parser(sql);
-            let description = p.desc_bytes();
-            assert!(matches!(description, Cow::Borrowed(_)), "{sql:?}");
-            assert_eq!(description, p.kind().describe(sql).as_bytes());
-        }
-    }
-
-    const FOUR: &str = "keyword A or keyword B or keyword C or keyword D";
-    #[rustfmt::skip]
-    const FIVE: &[Expectation] = &[Keyword("a"), Keyword("b"), Keyword("c"), Keyword("d"), Keyword("e")];
-    #[rustfmt::skip]
-    const ERASED: &[Expectation] = &[Token("?"), Token("|>"), Keyword("from"), Keyword("or"), Text("$end")];
-
-    #[rustfmt::skip]
-    const CASES: &[(&[Expectation], Option<&str>)] = &[
-        (&[Keyword("null")], Some("keyword NULL")),
-        (&[Keyword("")], Some("")),
-        (&[Keyword("cascade"), Keyword("no"), Keyword("restrict"), Keyword("set")], Some("keyword CASCADE or keyword NO or keyword RESTRICT or keyword SET")),
-        (&[Keyword("system_time"), Keyword("system")], Some("SYSTEM_TIME or keyword SYSTEM")),
-        (&[Token(")"), Token(",")], Some(r#"")" or ",""#)),
-        (&[Token("."), Keyword("on")], Some(r#""." or keyword ON"#)),
-        (&[Token("+="), Token("-="), Token("=")], Some(r#""+=" or "-=" or "=""#)),
-        (&[Text("integer literal")], Some("integer literal")),
-        (&[Text("integer literal"), Text("string literal")], Some("integer literal or string literal")),
-        (&[EndOfInput], Some("end of input")),
-        (&[Keyword("union"), Keyword("except"), Keyword("union"), Keyword("intersect")], Some("keyword EXCEPT or keyword INTERSECT or keyword UNION")),
-        (&[Keyword("a"), Keyword("b"), Keyword("c"), Keyword("d")], Some(FOUR)),
-        (&[Keyword("a"), Keyword("b"), Keyword("c"), Keyword("d"), Keyword("a")], Some(FOUR)),
-        (FIVE, None),
-        (&[Hint, Keyword("by")], Some("@ for hint or keyword BY")),
-        (&[Hint, Keyword("and"), Keyword("by")], None),
-        (&[Hint, Hint], Some("@ for hint")),
-    ];
-
-    #[test]
-    fn each_rendering_rule_reaches_the_message_it_should() {
-        let p = parser("select");
-        for (alternatives, expected) in CASES {
+    fn a_message_names_up_to_four_alternatives_and_leaves_some_out() {
+        let sql = "select";
+        let p = Parser::new(crate::lexer::lex(sql, 0).0, sql, "statement", 0);
+        #[rustfmt::skip]
+        let cases: &[(&[&str], Option<&str>)] = &[
+            (&["NULL"], Some("keyword NULL")),
+            (&["CASCADE", "NO", "RESTRICT", "SET"], Some("keyword CASCADE or keyword NO or keyword RESTRICT or keyword SET")),
+            (&["SYSTEM_TIME", "SYSTEM"], Some("SYSTEM_TIME or keyword SYSTEM")),
+            (&[")", ","], Some(r#"")" or ",""#)),
+            (&[".", "ON"], Some(r#""." or keyword ON"#)),
+            (&["+=", "-=", "="], Some(r#""+=" or "-=" or "=""#)),
+            (&["@", "@@", "integer literal"], Some(r#""@" or "@@" or integer literal"#)),
+            (&["=>", "<=", ">>", "||"], Some("<= or => or >> or ||")),
+            (&["integer literal", "string literal"], Some("integer literal or string literal")),
+            (&["end of input"], Some("end of input")),
+            (&["UNION", "EXCEPT", "UNION", "INTERSECT"], Some("keyword EXCEPT or keyword INTERSECT or keyword UNION")),
+            (&["A", "B", "C", "D", "A"], Some("keyword A or keyword B or keyword C or keyword D")),
+            (&["A", "B", "C", "D", "E"], None),
+            (&["@ for hint", "BY"], Some("@ for hint or keyword BY")),
+            (&["@ for hint", "AND", "BY"], None),
+            (&["@ for hint", "@ for hint"], Some("@ for hint")),
+            (&["?", "|>", "FROM"], None),
+            (&["OR", "NULL"], Some("keyword NULL")),
+        ];
+        for (alternatives, expected) in cases {
+            let want = match expected {
+                Some(expected) => {
+                    format!("Syntax error: Expected {expected} but got keyword SELECT")
+                }
+                None => "Syntax error: Unexpected keyword SELECT".to_string(),
+            };
             assert_eq!(
-                p.expectation_list(alternatives).as_deref(),
-                *expected,
-                "rendering {alternatives:?}"
+                p.expected_one_of(alternatives).message(),
+                want,
+                "{alternatives:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_list_too_long_to_render_falls_back_to_the_unexpected_message() {
-        let p = parser("select");
-        assert_eq!(
-            p.expected_one_of(FIVE).upstream_string(),
-            p.unexpected().upstream_string()
-        );
-    }
-
-    #[test]
-    fn the_erased_expectations_never_reach_a_message() {
-        let p = parser("select");
-        for &erased in ERASED {
-            assert_eq!(
-                p.expectation_list(&[erased, Keyword("select")]).as_deref(),
-                Some("keyword SELECT"),
-                "{erased:?} should have been erased"
-            );
-            assert_eq!(p.expectation_list(&[erased]), None);
-        }
-    }
-
-    #[test]
-    fn render_token_quotes_only_what_upstream_quotes() {
-        for one in ["(", ")", ",", ";", "=", "<", ">", "[", "]", "{", "}", "-"] {
-            assert_eq!(Expectation::render_token(one), format!("\"{one}\""));
-        }
-        for many in ["->", "=>", "!=", "<>", "<=", ">=", "<<", ">>", "||", "|>"] {
-            assert_eq!(Expectation::render_token(many), many);
-        }
-        for named in ["+=", "-=", "@@"] {
-            assert_eq!(Expectation::render_token(named), format!("\"{named}\""));
-        }
-        assert_eq!(Expectation::render_token("a"), "a");
-        assert_eq!(Expectation::render_keyword("A"), "keyword A");
     }
 }

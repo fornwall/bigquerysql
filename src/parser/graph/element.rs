@@ -3,10 +3,9 @@ use crate::ast::{
     GraphNodePattern, GraphPropertyNameAndValue, GraphPropertySpecification, Hint, Identifier,
 };
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{KeywordId, kw};
+use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
 struct Adjacency {
@@ -16,13 +15,13 @@ struct Adjacency {
     right_image: &'static str,
 }
 
-const PATH_RESERVED: &[KeywordId] = &[
-    kw!("acyclic"),
-    kw!("path"),
-    kw!("paths"),
-    kw!("simple"),
-    kw!("trail"),
-    kw!("walk"),
+const PATH_RESERVED: &[Keyword] = &[
+    kw::ACYCLIC,
+    kw::PATH,
+    kw::PATHS,
+    kw::SIMPLE,
+    kw::TRAIL,
+    kw::WALK,
 ];
 
 impl Parser<'_> {
@@ -32,7 +31,7 @@ impl Parser<'_> {
         hint: Option<Hint>,
     ) -> Result<GraphNodePattern> {
         let filler = self.parse_graph_element_pattern_filler(lparen, hint)?;
-        let rparen = self.expect_token(&TokenKind::RParen)?;
+        let rparen = self.expect(TokenKind::RParen)?;
         Ok(GraphNodePattern {
             filler,
             span: lparen.to(rparen),
@@ -40,7 +39,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_graph_edge_pattern(&mut self) -> Result<GraphEdgePattern> {
-        if self.at_token(&TokenKind::Arrow) {
+        if self.at(TokenKind::Arrow) {
             return Ok(GraphEdgePattern {
                 lhs_hint: None,
                 rhs_hint: None,
@@ -50,16 +49,16 @@ impl Parser<'_> {
             });
         }
         let mut pairs: [Option<Adjacency>; 3] = [None, None, None];
-        let left = if self.at_token(&TokenKind::Lt) {
+        let left = if self.at(TokenKind::Lt) {
             let lt = self.bump();
             pairs[0] = Some(self.adjacency(lt, "<", "-"));
             Some(lt)
         } else {
             None
         };
-        let minus = self.expect_token(&TokenKind::Minus)?;
+        let minus = self.expect(TokenKind::Minus)?;
         let start = left.unwrap_or(minus);
-        if !self.at_token(&TokenKind::LBracket) {
+        if !self.at(TokenKind::LBracket) {
             self.check_adjacency(&pairs)?;
             return Ok(GraphEdgePattern {
                 lhs_hint: None,
@@ -77,13 +76,13 @@ impl Parser<'_> {
         let lbracket = self.bump();
         let hint = self.parse_optional_hint()?;
         let filler = self.parse_graph_element_pattern_filler(lbracket, hint)?;
-        let rbracket = self.expect_token(&TokenKind::RBracket)?;
+        let rbracket = self.expect(TokenKind::RBracket)?;
         let (orientation, end) = match (left.is_some(), self.kind()) {
             (true, TokenKind::Minus) => {
                 pairs[2] = Some(self.adjacency(rbracket, "]", "-"));
                 (EdgeOrientation::Left, self.bump())
             }
-            (true, _) => return Err(self.expected_one_of(&[Expectation::Token("-")])),
+            (true, _) => return Err(self.expected_one_of(&["-"])),
             (false, TokenKind::Minus) => {
                 pairs[2] = Some(self.adjacency(rbracket, "]", "-"));
                 (EdgeOrientation::Any, self.bump())
@@ -93,9 +92,7 @@ impl Parser<'_> {
                 (EdgeOrientation::Right, self.bump())
             }
             (false, _) => {
-                return Err(
-                    self.expected_one_of(&[Expectation::Token("-"), Expectation::Token("->")])
-                );
+                return Err(self.expected_one_of(&["-", "->"]));
             }
         };
         self.check_adjacency(&pairs)?;
@@ -143,9 +140,9 @@ impl Parser<'_> {
         hint: Option<Hint>,
     ) -> Result<GraphElementPatternFiller> {
         let (name, label, properties) = self.parse_graph_element_filler_prefix()?;
-        let where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
+        let where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
         let cost_start = self.span();
-        let cost = self.parse_after_keyword(kw!("cost"), |p| p.parse_expr(0))?;
+        let cost = self.parse_after_keyword(kw::COST, |p| p.parse_expr(0))?;
         if let Some(w) = where_clause.as_ref()
             && properties.is_some()
         {
@@ -183,11 +180,11 @@ impl Parser<'_> {
     )> {
         let name = self.parse_if(self.at_graph_identifier(), Self::parse_identifier)?;
         let label = self.parse_if(
-            self.at_keyword(kw!("is")) || self.at_token(&TokenKind::Colon),
+            self.at(kw::IS) || self.at(TokenKind::Colon),
             Self::parse_graph_label_filter,
         )?;
         let properties = self.parse_if(
-            self.at_token(&TokenKind::LBrace),
+            self.at(TokenKind::LBrace),
             Self::parse_graph_property_specification,
         )?;
         Ok((name, label, properties))
@@ -204,16 +201,16 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_graph_identifier(&self) -> bool {
-        self.at_identifier() && !PATH_RESERVED.iter().any(|&word| self.at_keyword(word))
+        self.at_identifier() && !PATH_RESERVED.iter().any(|&word| self.at(word))
     }
 
     pub(super) fn parse_graph_property_specification(
         &mut self,
     ) -> Result<GraphPropertySpecification> {
-        let start = self.expect_token(&TokenKind::LBrace)?;
+        let start = self.expect(TokenKind::LBrace)?;
         let properties = self.comma_separated(|p| {
             let name = p.parse_identifier()?;
-            p.expect_token(&TokenKind::Colon)?;
+            p.expect(TokenKind::Colon)?;
             let value = p.parse_expr(0)?;
             Ok(GraphPropertyNameAndValue {
                 span: name.span.to(value.span()),

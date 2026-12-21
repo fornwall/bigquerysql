@@ -3,9 +3,8 @@ use super::list::list_span;
 use super::lookahead::ParenLookback;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{id, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_query_body(&mut self) -> Result<QueryBody> {
@@ -22,7 +21,7 @@ impl Parser<'_> {
         let mut metadata = Vec::new();
         loop {
             let entry = self.parse_set_operation_metadata()?;
-            if self.at_keyword(kw!("from")) {
+            if self.at(kw::FROM) {
                 return Err(self.error(
                     self.span(),
                     "Unexpected FROM; FROM queries following a set operation must be parenthesized",
@@ -31,12 +30,7 @@ impl Parser<'_> {
             let lookback = Self::metadata_paren_lookback(&entry);
             metadata.push(entry);
             if !self.at_query_primary_start(lookback == ParenLookback::OpensQuery) {
-                return Err(self.expected_one_of(&[
-                    Expectation::Token("("),
-                    Expectation::Keyword("select"),
-                    Expectation::Keyword("table"),
-                    Expectation::Keyword("from"),
-                ]));
+                return Err(self.expected_one_of(&["(", "SELECT", "TABLE", "FROM"]));
             }
             self.reject_plain_table_behind_parens(lookback)?;
             inputs.push(self.parse_query_primary()?);
@@ -55,9 +49,7 @@ impl Parser<'_> {
     }
 
     fn at_query_primary_start(&self, table_ok: bool) -> bool {
-        self.at_lparen()
-            || self.at_keyword(kw!("select"))
-            || (table_ok && self.at_keyword(kw!("table")))
+        self.at(TokenKind::LParen) || self.at(kw::SELECT) || (table_ok && self.at(kw::TABLE))
     }
 
     pub(super) fn metadata_paren_lookback(metadata: &SetOperationMetadata) -> ParenLookback {
@@ -83,10 +75,10 @@ impl Parser<'_> {
     }
 
     fn parse_query_primary(&mut self) -> Result<QueryPrimary> {
-        if self.at_keyword(kw!("table")) {
+        if self.at(kw::TABLE) {
             return Ok(QueryPrimary::Table(self.parse_table_clause()?));
         }
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             let open = self.span();
             let (query, rparen) = self.parse_parenthesized_query()?;
             if let Some(alias) = self.parse_optional_alias_with_required_as()? {
@@ -113,7 +105,7 @@ impl Parser<'_> {
 
         let (all_or_distinct, quantifier_span) = self.parse_all_or_distinct()?;
 
-        let strict_span = self.eat_keyword_span(kw!("strict"));
+        let strict_span = self.eat_span(kw::STRICT);
 
         let column_match = self.parse_set_operation_column_match();
 
@@ -177,24 +169,17 @@ impl Parser<'_> {
     pub(super) fn parse_query_set_operation_type(&mut self) -> Result<(SetOpType, Span)> {
         match self.set_operator_at(0) {
             Some(op) => Ok((op, self.bump())),
-            None => Err(self.expected_one_of(&[
-                Expectation::Keyword("except"),
-                Expectation::Keyword("intersect"),
-                Expectation::Keyword("union"),
-            ])),
+            None => Err(self.expected_one_of(&["EXCEPT", "INTERSECT", "UNION"])),
         }
     }
 
     pub(super) fn parse_all_or_distinct(&mut self) -> Result<(AllOrDistinct, Span)> {
-        if self.at_keyword(kw!("all")) {
+        if self.at(kw::ALL) {
             Ok((AllOrDistinct::All, self.bump()))
-        } else if self.at_keyword(kw!("distinct")) {
+        } else if self.at(kw::DISTINCT) {
             Ok((AllOrDistinct::Distinct, self.bump()))
         } else {
-            Err(self.expected_one_of(&[
-                Expectation::Keyword("all"),
-                Expectation::Keyword("distinct"),
-            ]))
+            Err(self.expected_one_of(&["ALL", "DISTINCT"]))
         }
     }
 
@@ -202,44 +187,44 @@ impl Parser<'_> {
         if self.set_operator_at(0).is_some() || !self.set_operation_starts_at(0) {
             return None;
         }
-        let (mode, takes_outer) = if self.at_keyword(kw!("full")) {
+        let (mode, takes_outer) = if self.at(kw::FULL) {
             (ColumnPropagationMode::Full, true)
-        } else if self.at_keyword(kw!("outer")) {
+        } else if self.at(kw::OUTER) {
             (ColumnPropagationMode::Full, false)
-        } else if self.at_keyword(kw!("left")) {
+        } else if self.at(kw::LEFT) {
             (ColumnPropagationMode::Left, true)
         } else {
             (ColumnPropagationMode::Inner, false)
         };
         let mut span = self.bump();
-        if takes_outer && self.at_keyword(kw!("outer")) {
+        if takes_outer && self.at(kw::OUTER) {
             span = span.to(self.bump());
         }
         Some(ColumnPropagation { mode, span })
     }
 
     fn parse_set_operation_column_match(&mut self) -> Option<ColumnMatch> {
-        let (mut span, mut mode, longer, extends_with) = if self.at_keyword(kw!("corresponding")) {
+        let (mut span, mut mode, longer, extends_with) = if self.at(kw::CORRESPONDING) {
             let corresponding = self.bump();
             (
                 corresponding,
                 ColumnMatchMode::Corresponding,
                 ColumnMatchMode::CorrespondingBy,
-                kw!("by"),
+                kw::BY,
             )
-        } else if self.at_keyword(kw!("by")) && self.peek_keyword(1, kw!("name")) {
+        } else if self.at(kw::BY) && self.at_nth(1, kw::NAME) {
             let by = self.bump();
             let name = self.bump();
             (
                 by.to(name),
                 ColumnMatchMode::ByName,
                 ColumnMatchMode::ByNameOn,
-                kw!("on"),
+                kw::ON,
             )
         } else {
             return None;
         };
-        if self.at_keyword(extends_with) {
+        if self.at(extends_with) {
             mode = longer;
             span = span.to(self.bump());
         }
@@ -247,9 +232,9 @@ impl Parser<'_> {
     }
 
     fn parse_set_operation_column_list(&mut self) -> Result<ColumnMatchList> {
-        let open = self.expect_token(&TokenKind::LParen)?;
+        let open = self.expect(TokenKind::LParen)?;
         let columns = self.comma_separated(Self::parse_identifier_or_unpack)?;
-        let close = self.expect_token(&TokenKind::RParen)?;
+        let close = self.expect(TokenKind::RParen)?;
         self.override_lookback_behind_cursor();
         Ok(ColumnMatchList {
             columns,
@@ -258,12 +243,12 @@ impl Parser<'_> {
     }
 
     pub(super) fn set_operation_starts_at(&self, offset: usize) -> bool {
-        if self.peek_keyword(offset, kw!("outer")) {
+        if self.at_nth(offset, kw::OUTER) {
             return true;
         }
-        if self.peek_keyword(offset, kw!("full"))
-            || self.peek_keyword(offset, kw!("left"))
-            || self.peek_keyword(offset, kw!("inner"))
+        if self.at_nth(offset, kw::FULL)
+            || self.at_nth(offset, kw::LEFT)
+            || self.at_nth(offset, kw::INNER)
         {
             return self.set_op_keyword_at(self.past_optional_outer(offset));
         }
@@ -272,21 +257,26 @@ impl Parser<'_> {
 
     fn set_operator_at(&self, offset: usize) -> Option<SetOpType> {
         match self.peek_kind(offset) {
-            Some(TokenKind::Keyword(id::UNION)) => Some(SetOpType::Union),
-            Some(TokenKind::Keyword(id::INTERSECT)) => Some(SetOpType::Intersect),
-            Some(TokenKind::ExceptInSetOp) => Some(SetOpType::Except),
+            TokenKind::Keyword(kw::UNION) => Some(SetOpType::Union),
+            TokenKind::Keyword(kw::INTERSECT) => Some(SetOpType::Intersect),
+            _ if self.except_operator_at(offset) => Some(SetOpType::Except),
             _ => None,
         }
+    }
+
+    /// Whether the token at `offset` is an `EXCEPT` followed by `ALL`, `DISTINCT` or a hint,
+    /// and so a set operator.
+    pub(super) fn except_operator_at(&self, offset: usize) -> bool {
+        self.at_nth(offset, kw::EXCEPT)
+            && (self.at_nth(offset + 1, kw::ALL)
+                || self.at_nth(offset + 1, kw::DISTINCT)
+                || self.at_hint_at(offset + 1))
     }
 
     pub(super) fn set_op_keyword_at(&self, offset: usize) -> bool {
         matches!(
             self.peek_kind(offset),
-            Some(
-                TokenKind::Keyword(id::UNION | id::INTERSECT | id::EXCEPT)
-                    | TokenKind::ExceptInSetOp
-                    | TokenKind::ExceptInUnexpectedContext
-            )
+            TokenKind::Keyword(kw::UNION | kw::INTERSECT | kw::EXCEPT)
         )
     }
 }

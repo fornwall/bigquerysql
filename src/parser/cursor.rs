@@ -1,0 +1,415 @@
+//! The parser's state, and the primitives through which productions read and consume
+//! tokens.
+//!
+//! GoogleSQL's lexer decides a few tokens from the token before them, its lookback, and
+//! GoogleSQL's parser overrides that lookback where it knows that a statement or clause
+//! begins, so that in `@2select 1` the hint `@2` leaves `select` a keyword. This crate lexes
+//! the whole input before parsing, so [`Parser::override_lookback`] and
+//! [`Parser::override_script_label_lookback`] correct the tokens that follow.
+
+use super::query::DepthModifierWithoutOverride;
+use crate::error::{Error, Result, Span};
+use crate::lexer;
+use crate::lexer::keyword::Keyword;
+use crate::lexer::token::{Token, TokenKind};
+use crate::stack::out_of_stack_space_parsing;
+
+/// The deepest nesting of recursive productions the parser accepts. The stack check beside
+/// it is a backstop that refuses, rather than overflows, input whose frames would outgrow
+/// the required stack size.
+const MAX_RECURSION_DEPTH: usize = 128;
+
+/// One parse in progress: the tokens, the cursor into them and the nesting depth. The
+/// grammar's productions are its methods, grouped into modules by construct.
+pub(super) struct Parser<'a> {
+    tokens: Vec<Token>,
+    pos: usize,
+    // A copy of the token at `pos`, which well over a thousand tests read. Everything that
+    // moves `pos` or rewrites the tokens from `pos` on calls `refresh_current`.
+    current: Token,
+    prev_span: Span,
+    src: &'a str,
+    depth: usize,
+    stack: crate::stack::StackRoom,
+    positional_param_count: u32,
+    /// The kind of input, such as `statement`, which messages name as in `end of statement`.
+    pub(super) mode: &'static str,
+    /// The token at which a statement starts without GoogleSQL's lexer knowing it.
+    pub(super) statement_start_unknown_to_lexer: Option<usize>,
+    /// Where a `WITH DEPTH` modifier ended without the parser overriding GoogleSQL's
+    /// lookback after it, and how GoogleSQL's lexer reads a `TABLE` there.
+    pub(super) depth_modifier_without_override: Option<DepthModifierWithoutOverride>,
+}
+
+/// What a production looks for in the next token: a kind of token, whatever its payload, or
+/// a keyword written as a bare word, not in backquotes or after a path's `.`.
+pub(super) trait Terminal: Copy {
+    fn is(self, kind: TokenKind) -> bool;
+    /// The terminal as `Expected ... but got ...` messages take it.
+    fn text(self) -> Option<&'static str>;
+}
+
+impl Terminal for TokenKind {
+    fn is(self, kind: TokenKind) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&kind)
+    }
+
+    fn text(self) -> Option<&'static str> {
+        self.symbol()
+    }
+}
+
+impl Terminal for Keyword {
+    fn is(self, kind: TokenKind) -> bool {
+        kind.keyword() == Some(self)
+    }
+
+    fn text(self) -> Option<&'static str> {
+        Some(self.as_str())
+    }
+}
+
+impl<'a> Parser<'a> {
+    /// A parser at token `start` of `tokens`, which are those of `src` and end in `Eof`.
+    pub(super) fn new(tokens: Vec<Token>, src: &'a str, mode: &'static str, start: usize) -> Self {
+        Parser {
+            current: tokens[start],
+            prev_span: tokens[start.saturating_sub(1)].span,
+            tokens,
+            pos: start,
+            src,
+            depth: 0,
+            stack: crate::stack::StackRoom::of_this_thread(),
+            positional_param_count: 0,
+            mode,
+            statement_start_unknown_to_lexer: None,
+            depth_modifier_without_override: None,
+        }
+    }
+
+    pub(super) fn into_tokens_and_position(self) -> (Vec<Token>, usize) {
+        (self.tokens, self.pos)
+    }
+
+    pub(super) fn src(&self) -> &'a str {
+        self.src
+    }
+
+    pub(super) fn text(&self, span: Span) -> &'a str {
+        span.text(self.src)
+    }
+}
+
+impl Parser<'_> {
+    pub(super) fn mark(&self) -> usize {
+        self.pos
+    }
+
+    pub(super) fn at_first_token(&self) -> bool {
+        self.pos == 0
+    }
+
+    pub(super) fn at_last_token(&self) -> bool {
+        self.pos + 1 == self.tokens.len()
+    }
+
+    pub(super) fn next_positional_parameter(&mut self) -> u32 {
+        self.positional_param_count += 1;
+        self.positional_param_count
+    }
+
+    fn refresh_current(&mut self) {
+        self.current = self.tokens[self.pos];
+    }
+
+    pub(super) fn kind(&self) -> TokenKind {
+        self.current.kind
+    }
+
+    pub(super) fn span(&self) -> Span {
+        self.current.span
+    }
+
+    /// The span of the token just consumed, or of the first token before any is.
+    pub(super) fn prev_span(&self) -> Span {
+        self.prev_span
+    }
+
+    pub(super) fn empty_span_after_prev(&self) -> Span {
+        Span::new(self.prev_span.end, self.prev_span.end)
+    }
+
+    pub(super) fn at_eof(&self) -> bool {
+        self.at(TokenKind::Eof)
+    }
+
+    /// Consumes the current token, unless it is the end of input.
+    pub(super) fn bump(&mut self) -> Span {
+        let span = self.span();
+        if !self.at_eof() {
+            self.prev_span = span;
+            self.pos += 1;
+            self.refresh_current();
+        }
+        span
+    }
+
+    pub(super) fn at(&self, want: impl Terminal) -> bool {
+        want.is(self.current.kind)
+    }
+
+    pub(super) fn at_nth(&self, offset: usize, want: impl Terminal) -> bool {
+        want.is(self.peek_kind(offset))
+    }
+
+    pub(super) fn eat(&mut self, want: impl Terminal) -> bool {
+        self.eat_span(want).is_some()
+    }
+
+    pub(super) fn eat_span(&mut self, want: impl Terminal) -> Option<Span> {
+        self.at(want).then(|| self.bump())
+    }
+
+    pub(super) fn expect(&mut self, want: impl Terminal) -> Result<Span> {
+        self.eat_span(want).ok_or_else(|| self.expected(want))
+    }
+
+    pub(super) fn at_identifier(&self) -> bool {
+        self.identifier_at(0)
+    }
+
+    pub(super) fn identifier_at(&self, offset: usize) -> bool {
+        matches!(self.peek_kind(offset), TokenKind::Identifier { .. })
+    }
+
+    /// The kind of the token `offset` tokens ahead, which is `Eof` past the end of input.
+    pub(super) fn peek_kind(&self, offset: usize) -> TokenKind {
+        self.tokens
+            .get(self.pos + offset)
+            .map_or(TokenKind::Eof, |token| token.kind)
+    }
+
+    /// The span of the token `offset` tokens ahead, or of the end of input past it.
+    pub(super) fn peek_span(&self, offset: usize) -> Span {
+        self.tokens[(self.pos + offset).min(self.tokens.len() - 1)].span
+    }
+
+    pub(super) fn parse_if<T>(
+        &mut self,
+        present: bool,
+        parse: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Option<T>> {
+        if !present {
+            return Ok(None);
+        }
+        Ok(Some(parse(self)?))
+    }
+
+    /// Parses with `parse` if the current token is `keyword`, which `parse` then consumes.
+    pub(super) fn parse_at_keyword<T>(
+        &mut self,
+        keyword: Keyword,
+        parse: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Option<T>> {
+        self.parse_if(self.at(keyword), parse)
+    }
+
+    /// Consumes `keyword` and parses what follows it with `parse`, if the current token is
+    /// `keyword`.
+    pub(super) fn parse_after_keyword<T>(
+        &mut self,
+        keyword: Keyword,
+        parse: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let present = self.eat(keyword);
+        self.parse_if(present, parse)
+    }
+
+    /// Runs the production `f` one nesting level deeper, failing when the input nests
+    /// too deep or the stack runs short.
+    pub(super) fn recurse<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.require_nesting_room(1)?;
+        self.depth += 1;
+        let parsed = f(self);
+        self.depth -= 1;
+        parsed
+    }
+
+    /// Fails unless `levels` more nesting levels fit, for a production that builds
+    /// nested nodes in a loop instead of by recursing.
+    pub(super) fn require_nesting_room(&self, levels: usize) -> Result<()> {
+        if self.depth + levels > MAX_RECURSION_DEPTH {
+            return Err(self.too_deep());
+        }
+        if !self.stack.has_room() {
+            return Err(out_of_stack_space_parsing());
+        }
+        Ok(())
+    }
+
+    #[cold]
+    fn too_deep(&self) -> Error {
+        self.error(
+            self.span(),
+            format!("input nests deeper than {MAX_RECURSION_DEPTH} levels"),
+        )
+    }
+
+    /// Reads the token after token `at` as if a statement or clause started there.
+    pub(super) fn override_lookback(&mut self, at: usize) {
+        let Some(next) = self.tokens.get_mut(at + 1) else {
+            return;
+        };
+        match next.kind {
+            TokenKind::AttachedAlias(keyword) => next.kind = TokenKind::word(keyword),
+            // After a path's `.`, a number or keyword lexed as a path component. No statement
+            // or clause starts with a `.` or a number after it, so the parse fails here, after
+            // lexing the rest of the input only once more.
+            TokenKind::Dot => {
+                let from = next.span.start;
+                let end = self.tokens[self.tokens.len() - 1].span.end;
+                self.tokens.truncate(at + 1);
+                self.tokens.extend(lexer::lex(&self.src[..end], from).0);
+            }
+            _ => return,
+        }
+        self.refresh_current();
+    }
+
+    /// [`Self::override_lookback`] after the token just consumed.
+    pub(super) fn override_lookback_behind_cursor(&mut self) {
+        self.override_lookback(self.pos - 1);
+    }
+
+    /// Reads a word followed by `:` and a loop or block keyword at the cursor as a script
+    /// label, as GoogleSQL's lexer does where a statement starts.
+    pub(super) fn override_script_label_lookback(&mut self) {
+        lexer::mark_script_label(&mut self.tokens, self.pos);
+        self.refresh_current();
+    }
+
+    pub(super) fn at_template_close(&self) -> bool {
+        self.at(TokenKind::Gt) || self.at(TokenKind::Shr)
+    }
+
+    /// Consumes the `>` that closes a type's `<...>`. The lexer pairs adjacent `>` into
+    /// `>>`, so this splits the first one off the run and pairs up the rest again.
+    pub(super) fn expect_template_close(&mut self) -> Result<Span> {
+        if !self.at(TokenKind::Shr) {
+            return self.expect(TokenKind::Gt);
+        }
+        let start = self.span().start;
+        let (mut tokens, mut end) = (0, start);
+        for token in &self.tokens[self.pos..] {
+            if token.span.start != end || !matches!(token.kind, TokenKind::Gt | TokenKind::Shr) {
+                break;
+            }
+            end = token.span.end;
+            tokens += 1;
+        }
+        self.prev_span = Span::new(start, start + 1);
+        let rest_tokens = (end - self.prev_span.end).div_ceil(2);
+        self.pos += tokens - rest_tokens;
+        let mut at = self.prev_span.end;
+        for token in &mut self.tokens[self.pos..self.pos + rest_tokens] {
+            token.kind = if at + 1 == end {
+                TokenKind::Gt
+            } else {
+                TokenKind::Shr
+            };
+            token.span = Span::new(at, end.min(at + 2));
+            at += 2;
+        }
+        self.refresh_current();
+        Ok(self.prev_span)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parser(sql: &str) -> Parser<'_> {
+        Parser::new(lexer::lex(sql, 0).0, sql, "statement", 0)
+    }
+
+    #[test]
+    fn prev_span_is_the_cursors_own_span_until_something_is_consumed() {
+        let mut p = parser("SELECT 1");
+        assert_eq!(p.prev_span(), p.span());
+        let consumed = p.bump();
+        assert_eq!(p.prev_span(), consumed);
+    }
+
+    #[test]
+    fn a_template_close_splits_off_one_angle_and_pairs_up_the_rest() {
+        for len in 1..=9 {
+            let sql = ">".repeat(len);
+            let mut p = parser(&sql);
+            for at in 0..len {
+                assert_eq!(p.expect_template_close().unwrap(), Span::new(at, at + 1));
+                assert_eq!(p.prev_span(), Span::new(at, at + 1));
+                let rest = &p.tokens[p.pos..];
+                assert_eq!(rest, lexer::lex(&sql, at + 1).0, "{len} after {at}");
+            }
+            assert!(p.at_eof());
+        }
+    }
+
+    #[test]
+    fn overriding_the_lookback_reads_the_next_token_as_the_start_of_a_clause() {
+        for sql in [
+            "@2select 1",
+            "@2update 'é';\r\nSELECT 2",
+            "q AS (SELECT 1).5 SELECT 'é'",
+            "q AS (SELECT 1).5e3abc.4",
+            "q AS (SELECT 1). select <> 1",
+        ] {
+            let mut p = parser(sql);
+            let next = p
+                .tokens
+                .iter()
+                .position(|token| {
+                    matches!(token.kind, TokenKind::Dot | TokenKind::AttachedAlias(_))
+                })
+                .expect("a token that depends on the one before it");
+            let from = p.tokens[next].span.start;
+            p.override_lookback(next - 1);
+            assert_eq!(p.tokens[next..], lexer::lex(sql, from).0, "{sql:?}");
+        }
+    }
+
+    #[test]
+    fn a_lexical_error_after_an_overridden_lookback_keeps_its_position() {
+        let error = crate::parser::parse_script("@2select 1;\r\n@2select é").unwrap_err();
+        assert_eq!(error.kind(), crate::ErrorKind::Lex);
+        assert_eq!(error.span(), Some(Span::new(22, 24)));
+        let position = crate::Position {
+            line: 2,
+            column: 10,
+        };
+        assert_eq!(error.position(), Some(position));
+        assert_eq!(
+            error.message(),
+            "Syntax error: Illegal input character \"\\303\""
+        );
+    }
+
+    #[test]
+    fn statement_resumption_preserves_split_angles_and_script_labels() {
+        let sql = "SELECT CAST(NULL AS ARRAY<STRUCT<x INT64>>); \
+                   @2select CAST(NULL AS ARRAY<STRUCT<x INT64>>); \
+                   outer_label: LOOP inner_label: BEGIN SELECT 8 >> 1; END; \
+                   BREAK; END LOOP; SELECT 9;";
+        let script = crate::parse_script(sql).unwrap();
+        let mut statements = crate::parse_script_statements(sql);
+        for expected in &script.statements {
+            let parsed = statements.next().unwrap().unwrap();
+            assert_eq!(parsed, *expected);
+            assert!(statements.resume_offset() >= expected.span.end);
+        }
+        assert!(statements.next().is_none());
+        assert_eq!(statements.resume_offset(), sql.len());
+        assert!(statements.at_end_of_input());
+    }
+}

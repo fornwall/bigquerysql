@@ -3,19 +3,18 @@ use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::path::path_of;
 
 impl Parser<'_> {
     pub(super) fn parse_optional_options_list(&mut self) -> Result<Option<OptionsList>> {
-        self.parse_after_keyword(kw!("options"), Self::parse_options_list)
+        self.parse_after_keyword(kw::OPTIONS, Self::parse_options_list)
     }
 
     pub(super) fn parse_options_list(&mut self) -> Result<OptionsList> {
-        let start = self.expect_token(&TokenKind::LParen)?;
-        let entries = self
-            .comma_separated_until_naming_closer(&TokenKind::RParen, Self::parse_options_entry)?;
-        let end = self.expect_token(&TokenKind::RParen)?;
+        let start = self.expect(TokenKind::LParen)?;
+        let entries =
+            self.comma_separated_until_naming_closer(TokenKind::RParen, Self::parse_options_entry)?;
+        let end = self.expect(TokenKind::RParen)?;
         Ok(OptionsList {
             entries,
             span: start.to(end),
@@ -23,7 +22,7 @@ impl Parser<'_> {
     }
 
     fn parse_options_entry(&mut self) -> Result<OptionsEntry> {
-        if self.at_keyword(kw!("from")) {
+        if self.at(kw::FROM) {
             let from = self.span();
             return Err(self.error(from, "OPTIONS (FROM <struct_expression>) is not supported"));
         }
@@ -33,15 +32,11 @@ impl Parser<'_> {
             TokenKind::PlusEq => AssignmentOp::AddAssign,
             TokenKind::MinusEq => AssignmentOp::SubAssign,
             _ => {
-                return Err(self.expected_one_of(&[
-                    Expectation::Token("+="),
-                    Expectation::Token("-="),
-                    Expectation::Token("="),
-                ]));
+                return Err(self.expected_one_of(&["+=", "-=", "="]));
             }
         };
         self.bump();
-        let value = if let Some(span) = self.eat_keyword_span(kw!("proto")) {
+        let value = if let Some(span) = self.eat_span(kw::PROTO) {
             Expr::Path(path_of(Identifier {
                 name: "PROTO".to_string(),
                 span,
@@ -58,9 +53,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_identifier_in_hints(&mut self) -> Result<Identifier> {
-        if [kw!("hash"), kw!("proto"), kw!("partition")]
+        if [kw::HASH, kw::PROTO, kw::PARTITION]
             .iter()
-            .any(|&kw| self.at_keyword(kw))
+            .any(|&kw| self.at(kw))
         {
             let span = self.bump();
             return Ok(self.identifier_from(span));

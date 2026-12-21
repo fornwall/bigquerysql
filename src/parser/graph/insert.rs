@@ -5,7 +5,6 @@ use crate::ast::{
 use crate::error::{Result, Span};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::list::list_span;
 
 impl Parser<'_> {
@@ -28,9 +27,9 @@ impl Parser<'_> {
     }
 
     fn parse_graph_insert_node_pattern(&mut self) -> Result<GraphInsertNodePattern> {
-        let lparen = self.expect_token(&TokenKind::LParen)?;
+        let lparen = self.expect(TokenKind::LParen)?;
         let filler = self.parse_graph_insert_element_pattern_filler(lparen)?;
-        let rparen = self.expect_token(&TokenKind::RParen)?;
+        let rparen = self.expect(TokenKind::RParen)?;
         Ok(GraphInsertNodePattern {
             filler,
             span: lparen.to(rparen),
@@ -38,22 +37,22 @@ impl Parser<'_> {
     }
 
     fn parse_graph_insert_edge_pattern(&mut self) -> Result<GraphInsertEdgePattern> {
-        let left = if self.at_token(&TokenKind::Lt) {
+        let left = if self.at(TokenKind::Lt) {
             Some(self.bump())
         } else {
             None
         };
-        let minus = self.expect_token(&TokenKind::Minus)?;
+        let minus = self.expect(TokenKind::Minus)?;
         let start = left.unwrap_or(minus);
-        let lbracket = self.expect_token(&TokenKind::LBracket)?;
+        let lbracket = self.expect(TokenKind::LBracket)?;
         let filler = self.parse_graph_insert_element_pattern_filler(lbracket)?;
-        self.expect_token(&TokenKind::RBracket)?;
+        self.expect(TokenKind::RBracket)?;
         let (orientation, end) = if left.is_some() {
-            (EdgeOrientation::Left, self.expect_token(&TokenKind::Minus)?)
-        } else if self.at_token(&TokenKind::Arrow) {
+            (EdgeOrientation::Left, self.expect(TokenKind::Minus)?)
+        } else if self.at(TokenKind::Arrow) {
             (EdgeOrientation::Right, self.bump())
         } else {
-            return Err(self.expected_one_of(&[Expectation::Token("->")]));
+            return Err(self.expected_one_of(&["->"]));
         };
         Ok(GraphInsertEdgePattern {
             filler,

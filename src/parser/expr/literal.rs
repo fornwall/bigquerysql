@@ -2,9 +2,9 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
+use crate::lexer::string::literal_value;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::expr::primary::CastRule;
 
 pub(in crate::parser) enum IntLiteralContext {
@@ -41,10 +41,10 @@ impl Parser<'_> {
     pub(in crate::parser) fn parse_possibly_cast_int_literal_or_parameter(
         &mut self,
     ) -> Result<Expr> {
-        let Some(start) = self.eat_keyword_span(kw!("cast")) else {
+        let Some(start) = self.eat_span(kw::CAST) else {
             return self.parse_int_literal_or_parameter(IntLiteralContext::Plain);
         };
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
         let operand = self.parse_int_literal_or_parameter(IntLiteralContext::CastOperand)?;
         self.finish_cast(start, operand, CastRule::RestrictedInt)
     }
@@ -57,12 +57,7 @@ impl Parser<'_> {
             return self.parse_atom();
         }
         if matches!(context, IntLiteralContext::CastOperand) {
-            return Err(self.expected_one_of(&[
-                Expectation::Text("integer literal"),
-                Expectation::Token("@"),
-                Expectation::Token("@@"),
-                Expectation::Token("?"),
-            ]));
+            return Err(self.expected_one_of(&["integer literal", "@", "@@", "?"]));
         }
         Err(self.unexpected())
     }
@@ -74,121 +69,94 @@ impl Parser<'_> {
     pub(in crate::parser) fn at_parameter(&self, offset: usize) -> bool {
         matches!(
             self.peek_kind(offset),
-            Some(
-                TokenKind::NamedParameter
-                    | TokenKind::SystemVariable
-                    | TokenKind::PositionalParameter
-                    | TokenKind::DoubleAt
-            )
-        ) || (self.peek_token(offset, &TokenKind::AtSign) && !self.at_hint_at(offset))
+            TokenKind::NamedParameter
+                | TokenKind::SystemVariable
+                | TokenKind::PositionalParameter
+                | TokenKind::DoubleAt
+        ) || (self.at_nth(offset, TokenKind::AtSign) && !self.at_hint_at(offset))
     }
 
     pub(in crate::parser) fn int_literal_or_parameter_at(&self, offset: usize) -> bool {
-        matches!(self.peek_kind(offset), Some(TokenKind::IntLiteral)) || self.at_parameter(offset)
+        matches!(self.peek_kind(offset), TokenKind::IntLiteral) || self.at_parameter(offset)
     }
 
     pub(in crate::parser) fn at_string_literal_or_parameter(&self) -> bool {
-        self.at_string_literal() || self.at_parameter(0)
+        self.at(TokenKind::StringLiteral) || self.at_parameter(0)
     }
 
     pub(in crate::parser) fn parse_string_literal_or_parameter(&mut self) -> Result<Expr> {
-        if self.at_string_literal() {
+        if self.at(TokenKind::StringLiteral) {
             return self.parse_string_literal();
         }
         if self.at_parameter(0) {
             return self.parse_atom();
         }
-        Err(self.expected_one_of(&[
-            Expectation::Text("string literal"),
-            Expectation::Token("@"),
-            Expectation::Token("@@"),
-            Expectation::Token("?"),
-        ]))
+        Err(self.expected_one_of(&["string literal", "@", "@@", "?"]))
     }
 
     pub(in crate::parser) fn expect_string_literal(&mut self) -> Result<Expr> {
-        if !self.at_string_literal() {
-            return Err(self.expected_one_of(&[Expectation::Text("string literal")]));
+        if !self.at(TokenKind::StringLiteral) {
+            return Err(self.expected_one_of(&["string literal"]));
         }
         self.parse_string_literal()
     }
 
     pub(in crate::parser) fn parse_string_literal(&mut self) -> Result<Expr> {
-        let (components, decoded, span) = self.parse_concatenated_literal(
-            "string",
-            |kind| matches!(kind, TokenKind::StringLiteral { .. }),
-            |kind| match kind {
-                TokenKind::StringLiteral { value, .. } => Some(std::mem::take(value)),
-                _ => None,
-            },
-            |value, part| value.push_str(&part),
-        )?;
+        let (components, value, span) =
+            self.parse_concatenated_literal(TokenKind::StringLiteral, "string")?;
         Ok(Expr::StringLiteral {
             components,
-            value: decoded,
+            value: String::from_utf8(value)
+                .expect("an escape in a string literal denotes a character"),
             span,
         })
     }
 
     pub(super) fn parse_bytes_literal(&mut self) -> Result<Expr> {
-        let (components, decoded, span) = self.parse_concatenated_literal(
-            "bytes",
-            |kind| matches!(kind, TokenKind::BytesLiteral { .. }),
-            |kind| match kind {
-                TokenKind::BytesLiteral { value, .. } => Some(std::mem::take(value)),
-                _ => None,
-            },
-            |value, part| value.extend_from_slice(&part),
-        )?;
+        let (components, value, span) =
+            self.parse_concatenated_literal(TokenKind::BytesLiteral, "bytes")?;
         Ok(Expr::BytesLiteral {
             components,
-            value: decoded,
+            value,
             span,
         })
     }
 
-    fn parse_concatenated_literal<T: Default>(
+    fn parse_concatenated_literal(
         &mut self,
+        kind: TokenKind,
         noun: &str,
-        at: fn(&TokenKind) -> bool,
-        take: fn(&mut TokenKind) -> Option<T>,
-        append: fn(&mut T, T),
-    ) -> Result<(Vec<LiteralComponent>, T, Span)> {
-        let mut components = Vec::new();
-        let mut decoded = None;
+    ) -> Result<(Vec<LiteralComponent>, Vec<u8>, Span)> {
         let mut span = self.span();
-        let mut prev_end: Option<usize> = None;
-        while at(self.kind()) {
-            let sp = self.span();
-            if prev_end == Some(sp.start) {
+        let mut value = Vec::new();
+        let mut components: Vec<LiteralComponent> = Vec::new();
+        while self.at(kind) {
+            let part = self.span();
+            if !components.is_empty() && self.prev_span().end == part.start {
                 return Err(self.error(
-                    sp,
+                    part,
                     format!(
                         "concatenated {noun} literals must be separated by whitespace or comments"
                     ),
                 ));
             }
-            let value = self
-                .take_kind_when(take)
-                .expect("literal probe and extractor must agree");
-            span = span.to(sp);
-            prev_end = Some(sp.end);
-            match &mut decoded {
-                Some(decoded) => append(decoded, value),
-                None => decoded = Some(value),
+            self.bump();
+            let part_value = literal_value(self.text(part));
+            if components.is_empty() {
+                value = part_value;
+            } else {
+                value.extend(part_value);
             }
-            components.push(LiteralComponent { span: sp });
+            components.push(LiteralComponent { span: part });
+            span = span.to(part);
         }
-        if matches!(
-            self.kind(),
-            TokenKind::StringLiteral { .. } | TokenKind::BytesLiteral { .. }
-        ) {
+        if self.at(TokenKind::StringLiteral) || self.at(TokenKind::BytesLiteral) {
             return Err(self.error(
                 self.span(),
                 "string and bytes literals cannot be concatenated.",
             ));
         }
-        Ok((components, decoded.unwrap_or_default(), span))
+        Ok((components, value, span))
     }
 }
 
@@ -212,39 +180,6 @@ pub(in crate::parser) fn typed_literal_kind(name: &str) -> Option<TypedLiteralKi
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn literals_reuse_the_first_decoded_buffer_when_it_has_capacity() {
-        for sql in [
-            r"'\u0061\u0062'",
-            r"'\u0061\u0062' 'c'",
-            r"b'\x61\x62'",
-            r"b'\x61\x62' b'c'",
-        ] {
-            let tokens = crate::lexer::lex(sql).unwrap();
-            let (original, capacity) = match &tokens[0].kind {
-                TokenKind::StringLiteral { value } => (value.as_ptr(), value.capacity()),
-                TokenKind::BytesLiteral { value } => (value.as_ptr(), value.capacity()),
-                _ => unreachable!(),
-            };
-            let mut parser = Parser::new(tokens, sql, "expression", 0);
-            let parsed = if sql.starts_with('b') {
-                parser.parse_bytes_literal()
-            } else {
-                parser.parse_string_literal()
-            }
-            .unwrap();
-            let value = match &parsed {
-                Expr::StringLiteral { value, .. } => value.as_bytes(),
-                Expr::BytesLiteral { value, .. } => value.as_slice(),
-                _ => unreachable!(),
-            };
-            assert!(capacity >= value.len());
-            assert_eq!(value.as_ptr(), original, "{sql}");
-        }
-    }
-
     #[test]
     fn adjacent_literal_rejection_leaves_the_token_before_a_deferred_lex_error() {
         for sql in ["'a''b' 'unclosed", "b'a'b'b' b'unclosed"] {

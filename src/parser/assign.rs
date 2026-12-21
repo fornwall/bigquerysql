@@ -3,12 +3,11 @@ use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_set_statement(&mut self) -> Result<Statement> {
-        if self.peek_keyword(1, kw!("transaction"))
-            && !matches!(self.peek_kind(2), Some(TokenKind::Eq | TokenKind::Comma))
+        if self.at_nth(1, kw::TRANSACTION)
+            && !matches!(self.peek_kind(2), TokenKind::Eq | TokenKind::Comma)
         {
             return self.parse_set_transaction_statement();
         }
@@ -39,7 +38,7 @@ impl Parser<'_> {
             }
             .into());
         }
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             return self.parse_assignment_from_struct(start);
         }
         Err(self.unexpected())
@@ -47,17 +46,17 @@ impl Parser<'_> {
 
     fn parse_variable_assignment(&mut self, start: Span) -> Result<Statement> {
         let variable = self.parse_identifier()?;
-        if self.at_comma() {
+        if self.at(TokenKind::Comma) {
             let at = variable.span;
             self.continue_identifier_list(variable)?;
-            self.expect_token(&TokenKind::Eq)?;
+            self.expect(TokenKind::Eq)?;
             return Err(self.error_unprefixed(
                 at,
                 "Using SET with multiple variables requires parentheses around the variable list",
             ));
         }
-        if !self.eat_token(&TokenKind::Eq) {
-            return Err(self.expected_one_of(&[Expectation::Token(","), Expectation::Token("=")]));
+        if !self.eat(TokenKind::Eq) {
+            return Err(self.expected_one_of(&[",", "="]));
         }
         let value = self.parse_expr(0)?;
         let span = start.to(value.span());
@@ -71,7 +70,7 @@ impl Parser<'_> {
 
     fn parse_assignment_from_struct(&mut self, start: Span) -> Result<Statement> {
         self.bump();
-        if self.at_rparen() {
+        if self.at(TokenKind::RParen) {
             return Err(self.error_unprefixed(
                 self.span(),
                 "Parenthesized SET statement requires a variable list",
@@ -79,7 +78,7 @@ impl Parser<'_> {
         }
         let first = self.parse_identifier()?;
         let variables = self.continue_identifier_list(first)?;
-        self.expect_token(&TokenKind::RParen)?;
+        self.expect(TokenKind::RParen)?;
         let value = self.parse_assigned_value()?;
         let span = start.to(value.span());
         Ok(AssignmentFromStruct {
@@ -91,7 +90,7 @@ impl Parser<'_> {
     }
 
     fn parse_assigned_value(&mut self) -> Result<Expr> {
-        self.expect_token(&TokenKind::Eq)?;
+        self.expect(TokenKind::Eq)?;
         self.parse_expr(0)
     }
 }

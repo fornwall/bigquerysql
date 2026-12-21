@@ -1,62 +1,38 @@
-//! Decodes the text between a literal's quotes, or a quoted identifier's backticks,
-//! into the bytes it denotes, with GoogleSQL's escape rules and error messages.
+//! Decodes string and bytes literals and quoted identifiers into the bytes they denote,
+//! with GoogleSQL's escape rules and error messages.
 
-/// Which of `'...'`, `r'...'`, `b'...'` and `rb'...'` a literal is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StringLiteralFlavor {
-    Plain,
-    Raw,
-    Bytes,
-    RawBytes,
+/// The `r` and `b` letters before a literal's opening quote.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LiteralPrefix {
+    pub raw: bool,
+    pub bytes: bool,
 }
 
-impl StringLiteralFlavor {
-    #[cfg(test)]
-    pub(crate) const ALL: [StringLiteralFlavor; 4] = [
-        StringLiteralFlavor::Plain,
-        StringLiteralFlavor::Raw,
-        StringLiteralFlavor::Bytes,
-        StringLiteralFlavor::RawBytes,
-    ];
-
-    pub(crate) const fn prefix_len(self) -> usize {
-        match self {
-            StringLiteralFlavor::Plain => 0,
-            StringLiteralFlavor::Raw | StringLiteralFlavor::Bytes => 1,
-            StringLiteralFlavor::RawBytes => 2,
-        }
-    }
-
-    pub(crate) const fn is_raw(self) -> bool {
-        match self {
-            StringLiteralFlavor::Raw | StringLiteralFlavor::RawBytes => true,
-            StringLiteralFlavor::Plain | StringLiteralFlavor::Bytes => false,
-        }
-    }
-
-    pub(crate) const fn is_bytes(self) -> bool {
-        match self {
-            StringLiteralFlavor::Bytes | StringLiteralFlavor::RawBytes => true,
-            StringLiteralFlavor::Plain | StringLiteralFlavor::Raw => false,
-        }
-    }
-
-    pub(crate) const fn noun(self) -> &'static str {
-        match self {
-            StringLiteralFlavor::Plain => "string literal",
-            StringLiteralFlavor::Raw => "raw string literal",
-            StringLiteralFlavor::Bytes => "bytes literal",
-            StringLiteralFlavor::RawBytes => "raw bytes literal",
-        }
-    }
-
-    const fn cannot_end_with_backslash(self) -> &'static str {
-        match self {
-            StringLiteralFlavor::Raw | StringLiteralFlavor::RawBytes => {
-                "Raw literals cannot end with odd number of \\"
+impl LiteralPrefix {
+    /// The prefix of the string or bytes literal `source` starts with, if it starts with one.
+    pub(crate) fn of(source: &[u8]) -> Option<LiteralPrefix> {
+        let mut prefix = LiteralPrefix::default();
+        for byte in source {
+            match byte {
+                b'\'' | b'"' => return Some(prefix),
+                b'r' | b'R' if !prefix.raw => prefix.raw = true,
+                b'b' | b'B' if !prefix.bytes => prefix.bytes = true,
+                _ => return None,
             }
-            StringLiteralFlavor::Bytes => "Bytes literal cannot end with \\",
-            StringLiteralFlavor::Plain => "String literal cannot end with \\",
+        }
+        None
+    }
+
+    pub(crate) fn len(self) -> usize {
+        usize::from(self.raw) + usize::from(self.bytes)
+    }
+
+    pub(crate) fn noun(self) -> &'static str {
+        match (self.raw, self.bytes) {
+            (false, false) => "string literal",
+            (true, false) => "raw string literal",
+            (false, true) => "bytes literal",
+            (true, true) => "raw bytes literal",
         }
     }
 }
@@ -69,247 +45,181 @@ pub(crate) struct DecodeError {
     pub message: String,
 }
 
-impl DecodeError {
-    fn new(offset: usize, message: impl Into<String>) -> DecodeError {
-        DecodeError {
-            offset,
-            message: message.into(),
-        }
-    }
+/// The bytes a string or bytes literal or a quoted identifier denotes, given its source
+/// text, which the lexer has already accepted.
+pub(crate) fn literal_value(source: &str) -> Vec<u8> {
+    let source = source.as_bytes();
+    let prefix = LiteralPrefix::of(source).unwrap_or_default();
+    let quoted = &source[prefix.len()..];
+    let quote_len = if matches!(quoted, [a, b, c, ..] if a == b && b == c) {
+        3
+    } else {
+        1
+    };
+    decode(&quoted[quote_len..quoted.len() - quote_len], prefix)
+        .expect("the lexer accepts only literals that decode")
 }
 
 /// Decodes `content`, the text between the quotes, into the bytes the literal denotes.
-pub(crate) fn decode(content: &[u8], flavor: StringLiteralFlavor) -> Result<Vec<u8>, DecodeError> {
-    let end = content.len();
-    let mut out = Vec::with_capacity(end);
-    let mut i = 0;
-    while i < end {
-        let b = content[i];
-        if b != b'\\' {
-            if b == b'\r' {
-                out.push(b'\n');
-                i += 1;
-                if content.get(i) == Some(&b'\n') {
-                    i += 1;
-                }
+pub(crate) fn decode(content: &[u8], prefix: LiteralPrefix) -> Result<Vec<u8>, DecodeError> {
+    let mut out = Vec::with_capacity(content.len());
+    let mut at = 0;
+    while let Some(plain) = content[at..]
+        .iter()
+        .position(|b| matches!(b, b'\\' | b'\r'))
+    {
+        out.extend_from_slice(&content[at..at + plain]);
+        at += plain;
+        if content[at] == b'\r' {
+            out.push(b'\n');
+            at += if content.get(at + 1) == Some(&b'\n') {
+                2
             } else {
-                out.push(b);
-                i += 1;
-            }
+                1
+            };
             continue;
         }
-
-        let p = i + 1;
-        if p >= end {
-            return Err(DecodeError::new(end, flavor.cannot_end_with_backslash()));
-        }
-        let next = content[p];
-
-        if flavor.is_raw() {
-            out.push(b'\\');
-            out.push(next);
-            i += 2;
+        let error = |message: String| DecodeError {
+            offset: at,
+            message,
+        };
+        let escaped = *content
+            .get(at + 1)
+            .expect("a literal does not end in an unescaped backslash");
+        if prefix.raw {
+            out.extend_from_slice(&[b'\\', escaped]);
+            at += 2;
             continue;
         }
-
-        match next {
-            b'a' | b'b' | b'f' | b'n' | b'r' | b't' | b'v' | b'\\' | b'?' | b'\'' | b'"' | b'`' => {
-                out.push(match next {
-                    b'a' => 0x07,
-                    b'b' => 0x08,
-                    b'f' => 0x0C,
-                    b'n' => b'\n',
-                    b'r' => b'\r',
-                    b't' => b'\t',
-                    b'v' => 0x0B,
-                    itself => itself,
-                });
-                i += 2;
+        let numeric = |name, digits, radix| {
+            numeric_escape(&content[at + 1..], name, digits, radix).map_err(error)
+        };
+        let (value, len) = match escaped {
+            b'a' => (0x07, 1),
+            b'b' => (0x08, 1),
+            b'f' => (0x0C, 1),
+            b'n' => (0x0A, 1),
+            b'r' => (0x0D, 1),
+            b't' => (0x09, 1),
+            b'v' => (0x0B, 1),
+            b'\\' | b'?' | b'\'' | b'"' | b'`' => (u32::from(escaped), 1),
+            b'0'..=b'3' => numeric("Octal escape", 3, 8)?,
+            b'x' | b'X' => numeric("Hex escape", 2, 16)?,
+            b'u' | b'U' if prefix.bytes => {
+                return Err(error(format!(
+                    "Illegal escape sequence: Unicode escape sequence \\{} \
+                     cannot be used in bytes literals",
+                    char::from(escaped)
+                )));
             }
-
-            b'0'..=b'3' => {
-                let value = OCTAL.read(content, i)?;
-                i += OCTAL.len();
-                push_escape_value(&mut out, value, flavor);
-            }
-            b'x' | b'X' => {
-                let value = HEX.read(content, i)?;
-                i += HEX.len();
-                push_escape_value(&mut out, value, flavor);
-            }
-
-            b'u' | b'U' => {
-                if flavor.is_bytes() {
-                    return Err(DecodeError::new(
-                        i,
-                        format!(
-                            "Illegal escape sequence: Unicode escape sequence \\{} \
-                             cannot be used in bytes literals",
-                            char::from(next)
-                        ),
-                    ));
-                }
-                let esc = if next == b'u' { &UNICODE_4 } else { &UNICODE_8 };
-                let cp = esc.read(content, i)?;
-                let Some(ch) = char::from_u32(cp) else {
-                    return Err(DecodeError::new(
-                        i,
-                        format!(
-                            "Illegal escape sequence: Unicode value \\{} is invalid",
-                            source_text(content, p, esc.width)
-                        ),
-                    ));
-                };
-                let mut buf = [0u8; 4];
-                out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
-                i += esc.len();
-            }
-
-            b'\n' | b'\r' => return Err(DecodeError::new(i, "Illegal escaped newline")),
-
+            b'u' => numeric("\\u", 4, 16)?,
+            b'U' => numeric("\\U", 8, 16)?,
+            b'\n' | b'\r' => return Err(error("Illegal escaped newline".to_string())),
             _ => {
-                return Err(DecodeError::new(
-                    i,
-                    format!("Illegal escape sequence: \\{}", escaped_char(content, p)),
-                ));
+                let len = (escaped.leading_ones() as usize).max(1);
+                return Err(error(format!(
+                    "Illegal escape sequence: \\{}",
+                    source_text(&content[at + 1..], len)
+                )));
             }
+        };
+        if prefix.bytes {
+            out.push(value as u8);
+        } else if let Some(char) = char::from_u32(value) {
+            out.extend_from_slice(char.encode_utf8(&mut [0; 4]).as_bytes());
+        } else {
+            return Err(error(format!(
+                "Illegal escape sequence: Unicode value \\{} is invalid",
+                source_text(&content[at + 1..], len)
+            )));
         }
+        at += 1 + len;
     }
+    out.extend_from_slice(&content[at..]);
     Ok(out)
 }
 
-fn push_escape_value(out: &mut Vec<u8>, value: u32, flavor: StringLiteralFlavor) {
-    if flavor.is_bytes() {
-        out.push(value as u8);
-    } else {
-        let mut buf = [0u8; 4];
-        out.extend_from_slice(
-            char::from_u32(value)
-                .unwrap()
-                .encode_utf8(&mut buf)
-                .as_bytes(),
-        );
-    }
-}
-
-struct NumericEscape {
-    message_stem: &'static str,
-    width: usize,
+/// The value of the escape `source` starts with, after its backslash, and its length.
+fn numeric_escape(
+    source: &[u8],
+    name: &str,
     digits: usize,
     radix: u32,
-    max: Option<u32>,
-}
-
-const OCTAL: NumericEscape = NumericEscape {
-    message_stem: "Octal escape must be followed by 3 octal digits",
-    width: 3,
-    digits: 3,
-    radix: 8,
-    max: None,
-};
-const HEX: NumericEscape = NumericEscape {
-    message_stem: "Hex escape must be followed by 2 hex digits",
-    width: 3,
-    digits: 2,
-    radix: 16,
-    max: None,
-};
-const UNICODE_4: NumericEscape = NumericEscape {
-    message_stem: "\\u must be followed by 4 hex digits",
-    width: 5,
-    digits: 4,
-    radix: 16,
-    max: None,
-};
-const UNICODE_8: NumericEscape = NumericEscape {
-    message_stem: "\\U must be followed by 8 hex digits",
-    width: 9,
-    digits: 8,
-    radix: 16,
-    max: Some(0x10FFFF),
-};
-
-impl NumericEscape {
-    fn len(&self) -> usize {
-        1 + self.width
-    }
-
-    fn read(&self, content: &[u8], backslash: usize) -> Result<u32, DecodeError> {
-        let p = backslash + 1;
-        let short = |len: usize| {
-            DecodeError::new(
-                backslash,
-                format!(
-                    "Illegal escape sequence: {} but saw: \\{}",
-                    self.message_stem,
-                    source_text(content, p, len)
-                ),
-            )
-        };
-        if p + self.width > content.len() {
-            return Err(short(content.len() - p));
-        }
-        let first_digit = p + self.width - self.digits;
-        let mut value = 0u32;
-        for k in 0..self.digits {
-            let Some(digit) = char::from(content[first_digit + k]).to_digit(self.radix) else {
-                return Err(short(self.width));
-            };
-            value = value * self.radix + digit;
-            if self.max.is_some_and(|max| value > max) {
-                return Err(DecodeError::new(
-                    backslash,
-                    format!(
-                        "Illegal escape sequence: Value of \\{} exceeds Unicode limit (0x0010FFFF)",
-                        source_text(content, p, self.width)
-                    ),
-                ));
-            }
-        }
-        Ok(value)
-    }
-}
-
-fn source_text(content: &[u8], start: usize, len: usize) -> String {
-    let start = start.min(content.len());
-    let end = (start + len).min(content.len());
-    String::from_utf8_lossy(&content[start..end]).into_owned()
-}
-
-fn escaped_char(content: &[u8], i: usize) -> String {
-    let len = match content[i].leading_ones() {
-        n @ 2..=4 => n as usize,
-        _ => 1,
+) -> Result<(u32, usize), String> {
+    let (marker_len, radix_name) = if radix == 16 {
+        (1, "hex")
+    } else {
+        (0, "octal")
     };
-    source_text(content, i, len)
+    let len = marker_len + digits;
+    let malformed = || {
+        format!(
+            "Illegal escape sequence: {name} must be followed by {digits} {radix_name} digits \
+             but saw: \\{}",
+            source_text(source, len)
+        )
+    };
+    let mut value = 0;
+    for &byte in &source.get(..len).ok_or_else(malformed)?[marker_len..] {
+        let digit = char::from(byte).to_digit(radix).ok_or_else(malformed)?;
+        value = value * radix + digit;
+        if value > 0x10FFFF {
+            return Err(format!(
+                "Illegal escape sequence: Value of \\{} exceeds Unicode limit (0x0010FFFF)",
+                source_text(source, len)
+            ));
+        }
+    }
+    Ok((value, len))
+}
+
+fn source_text(source: &[u8], len: usize) -> String {
+    String::from_utf8_lossy(&source[..len.min(source.len())]).into_owned()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DecodeError, StringLiteralFlavor as Flavor, decode};
+    use super::{DecodeError, LiteralPrefix, decode, literal_value};
 
-    fn err(content: &str, flavor: Flavor) -> DecodeError {
-        decode(content.as_bytes(), flavor).unwrap_err()
+    const PLAIN: LiteralPrefix = LiteralPrefix {
+        raw: false,
+        bytes: false,
+    };
+    const RAW: LiteralPrefix = LiteralPrefix {
+        raw: true,
+        bytes: false,
+    };
+    const BYTES: LiteralPrefix = LiteralPrefix {
+        raw: false,
+        bytes: true,
+    };
+    const RAW_BYTES: LiteralPrefix = LiteralPrefix {
+        raw: true,
+        bytes: true,
+    };
+
+    fn err(content: &str, prefix: LiteralPrefix) -> DecodeError {
+        decode(content.as_bytes(), prefix).unwrap_err()
     }
 
     #[test]
-    fn each_flavor_decodes_the_escapes_it_accepts() {
+    fn each_prefix_decodes_the_escapes_it_accepts() {
         #[rustfmt::skip]
-        let cases: &[(&str, Flavor, &[u8])] = &[
-            (r"a\tb\n", Flavor::Plain, b"a\tb\n"),
-            (r"\x41\x42", Flavor::Plain, b"AB"),
-            (r"\101", Flavor::Plain, b"A"),
-            (r"A\U00000042", Flavor::Plain, b"AB"),
-            (r"\xff", Flavor::Plain, "\u{ff}".as_bytes()),
-            (r"\xff", Flavor::Bytes, &[0xFF]),
-            (r"a\nb", Flavor::Raw, b"a\\nb"),
-            (r"\q", Flavor::Raw, b"\\q"),
+        let cases: &[(&str, LiteralPrefix, &[u8])] = &[
+            (r"a\tb\n", PLAIN, b"a\tb\n"),
+            (r"\x41\x42", PLAIN, b"AB"),
+            (r"\101", PLAIN, b"A"),
+            (r"A\U00000042", PLAIN, b"AB"),
+            (r"\xff", PLAIN, "\u{ff}".as_bytes()),
+            (r"\xff", BYTES, &[0xFF]),
+            (r"a\nb", RAW, b"a\\nb"),
+            (r"\q", RAW, b"\\q"),
         ];
-        for &(content, flavor, want) in cases {
+        for &(content, prefix, want) in cases {
             assert_eq!(
-                decode(content.as_bytes(), flavor).unwrap(),
+                decode(content.as_bytes(), prefix).unwrap(),
                 want,
-                "{content:?} as {flavor:?}"
+                "{content:?} as {prefix:?}"
             );
         }
     }
@@ -317,31 +227,28 @@ mod tests {
     #[test]
     fn illegal_escape_messages_match_upstream() {
         #[rustfmt::skip]
-        let cases: &[(&str, Flavor, &str)] = &[
-            (r"\q", Flavor::Plain, r"Illegal escape sequence: \q"),
-            (r"\400", Flavor::Plain, r"Illegal escape sequence: \4"),
-            (r"\12", Flavor::Plain, r"Illegal escape sequence: Octal escape must be followed by 3 octal digits but saw: \12"),
-            (r"\37A", Flavor::Plain, r"Illegal escape sequence: Octal escape must be followed by 3 octal digits but saw: \37A"),
-            (r"\x4", Flavor::Plain, r"Illegal escape sequence: Hex escape must be followed by 2 hex digits but saw: \x4"),
-            (r"\xFG!", Flavor::Plain, r"Illegal escape sequence: Hex escape must be followed by 2 hex digits but saw: \xFG"),
-            (r"\u123", Flavor::Plain, r"Illegal escape sequence: \u must be followed by 4 hex digits but saw: \u123"),
-            (r"\u002G!", Flavor::Plain, r"Illegal escape sequence: \u must be followed by 4 hex digits but saw: \u002G"),
-            (r"\ude8c", Flavor::Plain, r"Illegal escape sequence: Unicode value \ude8c is invalid"),
-            (r"\U0000D83D", Flavor::Plain, r"Illegal escape sequence: Unicode value \U0000D83D is invalid"),
-            (r"\U12345678", Flavor::Plain, r"Illegal escape sequence: Value of \U12345678 exceeds Unicode limit (0x0010FFFF)"),
-            (r"\U00100G00", Flavor::Plain, r"Illegal escape sequence: \U must be followed by 8 hex digits but saw: \U00100G00"),
-            (r"\u0041", Flavor::Bytes, "Illegal escape sequence: Unicode escape sequence \\u cannot be used in bytes literals"),
-            (r"\U00000041", Flavor::Bytes, "Illegal escape sequence: Unicode escape sequence \\U cannot be used in bytes literals"),
-            ("\\\n", Flavor::Plain, "Illegal escaped newline"),
-            (r"abc\", Flavor::Plain, "String literal cannot end with \\"),
-            (r"abc\", Flavor::Bytes, "Bytes literal cannot end with \\"),
-            (r"abc\", Flavor::Raw, "Raw literals cannot end with odd number of \\"),
+        let cases: &[(&str, LiteralPrefix, &str)] = &[
+            (r"\q", PLAIN, r"Illegal escape sequence: \q"),
+            (r"\400", PLAIN, r"Illegal escape sequence: \4"),
+            (r"\12", PLAIN, r"Illegal escape sequence: Octal escape must be followed by 3 octal digits but saw: \12"),
+            (r"\37A", PLAIN, r"Illegal escape sequence: Octal escape must be followed by 3 octal digits but saw: \37A"),
+            (r"\x4", PLAIN, r"Illegal escape sequence: Hex escape must be followed by 2 hex digits but saw: \x4"),
+            (r"\xFG!", PLAIN, r"Illegal escape sequence: Hex escape must be followed by 2 hex digits but saw: \xFG"),
+            (r"\u123", PLAIN, r"Illegal escape sequence: \u must be followed by 4 hex digits but saw: \u123"),
+            (r"\u002G!", PLAIN, r"Illegal escape sequence: \u must be followed by 4 hex digits but saw: \u002G"),
+            (r"\ude8c", PLAIN, r"Illegal escape sequence: Unicode value \ude8c is invalid"),
+            (r"\U0000D83D", PLAIN, r"Illegal escape sequence: Unicode value \U0000D83D is invalid"),
+            (r"\U12345678", PLAIN, r"Illegal escape sequence: Value of \U12345678 exceeds Unicode limit (0x0010FFFF)"),
+            (r"\U00100G00", PLAIN, r"Illegal escape sequence: \U must be followed by 8 hex digits but saw: \U00100G00"),
+            (r"\u0041", BYTES, "Illegal escape sequence: Unicode escape sequence \\u cannot be used in bytes literals"),
+            (r"\U00000041", BYTES, "Illegal escape sequence: Unicode escape sequence \\U cannot be used in bytes literals"),
+            ("\\\n", PLAIN, "Illegal escaped newline"),
         ];
-        for &(content, flavor, message) in cases {
+        for &(content, prefix, message) in cases {
             assert_eq!(
-                err(content, flavor).message,
+                err(content, prefix).message,
                 message,
-                "{content:?} as {flavor:?}"
+                "{content:?} as {prefix:?}"
             );
         }
     }
@@ -353,17 +260,18 @@ mod tests {
             (r"abcd\e", 4),
             ("line1\\\nline2", 5),
             (r"\U12345678", 0),
-            (r"abc\", 4),
         ] {
-            assert_eq!(err(content, Flavor::Plain).offset, offset, "{content:?}");
+            assert_eq!(err(content, PLAIN).offset, offset, "{content:?}");
         }
     }
 
     #[test]
-    fn decode_never_panics_on_arbitrary_bytes() {
+    fn decode_never_panics_on_bytes_without_an_unescaped_final_backslash() {
         fn walk(alphabet: &[u8], buf: &mut Vec<u8>, depth: usize) {
-            for flavor in Flavor::ALL {
-                let _ = decode(buf, flavor);
+            if buf.iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 0 {
+                for prefix in [PLAIN, RAW, BYTES, RAW_BYTES] {
+                    let _ = decode(buf, prefix);
+                }
             }
             if depth == 0 {
                 return;
@@ -375,5 +283,17 @@ mod tests {
             }
         }
         walk(b"\\xU037G\n\xc3\xa9", &mut Vec::new(), 5);
+    }
+
+    #[test]
+    fn a_literal_value_leaves_out_the_prefix_and_quotes() {
+        #[rustfmt::skip]
+        let cases: &[(&str, &[u8])] = &[
+            ("''", b""), ("'a'", b"a"), (r#""\"""#, b"\""), ("\"\"\"\"\"\"", b""), ("'''a'b'''", b"a'b"),
+            (r"r'\n'", b"\\n"), (r"B'\xff'", b"\xff"), (r"bR'\n'", b"\\n"), (r"`a\`b`", b"a`b"),
+        ];
+        for &(source, want) in cases {
+            assert_eq!(literal_value(source), want, "{source:?}");
+        }
     }
 }

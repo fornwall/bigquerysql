@@ -2,10 +2,9 @@ use crate::ast::{
     Collate, FunctionTypeArgList, StructField, Type, TypeKind, TypeParameter, TypeParameterList,
 };
 use crate::error::Result;
-use crate::lexer::keyword::{id, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
@@ -36,22 +35,22 @@ impl Parser<'_> {
     }
 
     fn parse_raw_type(&mut self) -> Result<TypeKind> {
-        if self.at_keyword(kw!("array")) {
+        if self.at(kw::ARRAY) {
             let element = self.parse_bracketed_template(Self::parse_type)?;
             return Ok(TypeKind::Array(Box::new(element)));
         }
-        if self.at_keyword(kw!("range")) {
+        if self.at(kw::RANGE) {
             let element = self.parse_bracketed_template(Self::parse_type)?;
             return Ok(TypeKind::Range(Box::new(element)));
         }
-        if self.at_keyword(kw!("struct")) {
+        if self.at(kw::STRUCT) {
             return self.parse_struct_type_kind();
         }
-        if self.peek_token(1, &TokenKind::Lt) {
-            if self.at_keyword(kw!("map")) {
+        if self.at_nth(1, TokenKind::Lt) {
+            if self.at(kw::MAP) {
                 return self.parse_map_type_kind();
             }
-            if self.at_keyword(kw!("function")) {
+            if self.at(kw::FUNCTION) {
                 return self.parse_function_type();
             }
         }
@@ -59,7 +58,7 @@ impl Parser<'_> {
     }
 
     fn parse_type_name_kind(&mut self) -> Result<TypeKind> {
-        if let Some(span) = self.eat_keyword_span(kw!("interval")) {
+        if let Some(span) = self.eat_span(kw::INTERVAL) {
             return Ok(TypeKind::Simple(self.path_from(span)));
         }
         Ok(TypeKind::Simple(self.parse_path_expression()?))
@@ -69,7 +68,7 @@ impl Parser<'_> {
         self.bump();
         self.bump();
         let key = Box::new(self.parse_type()?);
-        self.expect_token(&TokenKind::Comma)?;
+        self.expect(TokenKind::Comma)?;
         let value = Box::new(self.parse_type()?);
         self.expect_template_close()?;
         Ok(TypeKind::Map { key, value })
@@ -77,7 +76,7 @@ impl Parser<'_> {
 
     fn parse_struct_type_kind(&mut self) -> Result<TypeKind> {
         self.bump();
-        self.expect_token(&TokenKind::Lt)?;
+        self.expect(TokenKind::Lt)?;
         let fields = self.parse_template_field_list(Parser::parse_struct_field)?;
         self.expect_template_close()?;
         Ok(TypeKind::Struct(fields))
@@ -122,19 +121,17 @@ impl Parser<'_> {
     pub(in crate::parser) fn at_type_start(&self, offset: usize) -> bool {
         matches!(
             self.peek_kind(offset),
-            Some(
-                TokenKind::Identifier { .. }
-                    | TokenKind::Keyword(id::ARRAY | id::STRUCT | id::RANGE | id::INTERVAL)
-            )
+            TokenKind::Identifier { .. }
+                | TokenKind::Keyword(kw::ARRAY | kw::STRUCT | kw::RANGE | kw::INTERVAL)
         )
     }
 
     fn parse_function_type(&mut self) -> Result<TypeKind> {
         let head = self.bump();
         self.bump();
-        let args = if self.at_lparen() {
+        let args = if self.at(TokenKind::LParen) {
             let lparen = self.bump();
-            if self.at_rparen() {
+            if self.at(TokenKind::RParen) {
                 let rparen = self.bump();
                 FunctionTypeArgList {
                     types: Vec::new(),
@@ -157,29 +154,27 @@ impl Parser<'_> {
                 span,
             }
         };
-        self.expect_token(&TokenKind::Arrow)?;
+        self.expect(TokenKind::Arrow)?;
         let result = Box::new(self.parse_type()?);
         self.expect_template_close()?;
         Ok(TypeKind::Function { args, result })
     }
 
     pub(in crate::parser) fn parse_type_parameters(&mut self) -> Result<Option<TypeParameterList>> {
-        if !self.at_lparen() {
+        if !self.at(TokenKind::LParen) {
             return Ok(None);
         }
         let start = self.bump();
         let mut parameters = vec![self.parse_type_parameter()?];
         loop {
-            if self.at_rparen() {
+            if self.at(TokenKind::RParen) {
                 break;
             }
-            if !self.at_comma() {
-                return Err(
-                    self.expected_one_of(&[Expectation::Token(")"), Expectation::Token(",")])
-                );
+            if !self.at(TokenKind::Comma) {
+                return Err(self.expected_one_of(&[")", ","]));
             }
             let comma = self.bump();
-            if self.at_rparen() {
+            if self.at(TokenKind::RParen) {
                 return Err(self.error(
                     comma,
                     "Trailing comma in type parameter list is not allowed.",
@@ -193,15 +188,15 @@ impl Parser<'_> {
     }
 
     fn parse_type_parameter(&mut self) -> Result<TypeParameter> {
-        if self.at_keyword(kw!("max")) {
+        if self.at(kw::MAX) {
             return Ok(TypeParameter::Max(self.bump()));
         }
         match self.kind() {
             TokenKind::IntLiteral
-            | TokenKind::FloatLiteral { .. }
-            | TokenKind::StringLiteral { .. }
-            | TokenKind::BytesLiteral { .. }
-            | TokenKind::Keyword(id::TRUE | id::FALSE) => {
+            | TokenKind::FloatLiteral
+            | TokenKind::StringLiteral
+            | TokenKind::BytesLiteral
+            | TokenKind::Keyword(kw::TRUE | kw::FALSE) => {
                 Ok(TypeParameter::Literal(self.parse_atom()?))
             }
             _ => Err(self.unexpected()),
@@ -209,17 +204,17 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn parse_default_collate_clause(&mut self) -> Result<Option<Collate>> {
-        if !self.eat_keyword(kw!("default")) {
+        if !self.eat(kw::DEFAULT) {
             return Ok(None);
         }
         match self.parse_collate_clause()? {
             Some(collate) => Ok(Some(collate)),
-            None => Err(self.expected_kw("collate")),
+            None => Err(self.expected(kw::COLLATE)),
         }
     }
 
     pub(in crate::parser) fn parse_collate_clause(&mut self) -> Result<Option<Collate>> {
-        let Some(start) = self.eat_keyword_span(kw!("collate")) else {
+        let Some(start) = self.eat_span(kw::COLLATE) else {
             return Ok(None);
         };
         let value = self.parse_string_literal_or_parameter()?;
@@ -232,7 +227,7 @@ impl Parser<'_> {
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
         self.bump();
-        self.expect_token(&TokenKind::Lt)?;
+        self.expect(TokenKind::Lt)?;
         let element = f(self)?;
         self.expect_template_close()?;
         Ok(element)
@@ -246,7 +241,7 @@ impl Parser<'_> {
             return Ok(Vec::new());
         }
         if !self.at_type_start(0) {
-            return Err(self.expected_one_of(&[Expectation::Token(">")]));
+            return Err(self.expected_one_of(&[">"]));
         }
         self.comma_separated(f)
     }

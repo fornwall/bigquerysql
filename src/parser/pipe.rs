@@ -6,7 +6,6 @@ use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 use crate::parser::select::SelectionList;
 
 macro_rules! pipe_wrapper_productions {
@@ -52,7 +51,7 @@ pipe_wrapper_productions! {
 impl Parser<'_> {
     pub(super) fn parse_pipe_operators(&mut self) -> Result<Vec<PipeOperator>> {
         let mut ops = Vec::new();
-        while self.at_pipe_operator() {
+        while self.at(TokenKind::PipeOperator) {
             ops.push(self.parse_pipe_operator()?);
         }
         Ok(ops)
@@ -61,111 +60,111 @@ impl Parser<'_> {
     fn parse_pipe_operator(&mut self) -> Result<PipeOperator> {
         let start = self.bump();
 
-        if self.at_keyword(kw!("where")) {
+        if self.at(kw::WHERE) {
             return self.parse_pipe_where(start);
         }
-        if self.at_keyword(kw!("select")) {
+        if self.at(kw::SELECT) {
             return self.parse_pipe_select(start);
         }
-        if self.at_keyword(kw!("limit")) {
+        if self.at(kw::LIMIT) {
             return self.parse_pipe_limit_offset(start);
         }
-        if self.at_keyword(kw!("order")) {
+        if self.at(kw::ORDER) {
             return self.parse_pipe_order_by(start);
         }
-        if self.eat_keyword(kw!("distinct")) {
+        if self.eat(kw::DISTINCT) {
             return Ok(self.pipe_op(start, PipeOperatorKind::Distinct));
         }
-        if self.eat_keyword(kw!("as")) {
+        if self.eat(kw::AS) {
             return self.parse_pipe_as(start);
         }
-        if self.at_keyword(kw!("set")) {
+        if self.at(kw::SET) {
             return self.parse_pipe_set(start);
         }
-        if self.at_keyword(kw!("window")) {
+        if self.at(kw::WINDOW) {
             return self.parse_pipe_window(start);
         }
-        if self.at_keyword(kw!("tablesample")) {
+        if self.at(kw::TABLESAMPLE) {
             return self.parse_pipe_tablesample(start);
         }
         if self.at_match_recognize() {
             return self.parse_pipe_match_recognize(start);
         }
-        if self.at_keyword(kw!("group")) {
+        if self.at(kw::GROUP) {
             return Err(self.error(
                 self.span(),
                 "GROUP BY should be part of a pipe AGGREGATE operator, \
                  without a leading pipe symbol",
             ));
         }
-        if self.at_keyword(kw!("else")) {
+        if self.at(kw::ELSE) {
             return Err(self.error(
                 self.span(),
                 "ELSE should be part of a pipe IF, without a leading pipe symbol",
             ));
         }
 
-        if self.at_keyword(kw!("aggregate")) {
+        if self.at(kw::AGGREGATE) {
             return self.parse_pipe_aggregate(start);
         }
-        if self.at_keyword(kw!("extend")) {
+        if self.at(kw::EXTEND) {
             return self.parse_pipe_extend(start);
         }
-        if self.at_keyword(kw!("drop")) {
+        if self.at(kw::DROP) {
             return self.parse_pipe_drop(start);
         }
-        if self.at_keyword(kw!("rename")) {
+        if self.at(kw::RENAME) {
             return self.parse_pipe_rename(start);
         }
-        if self.at_keyword(kw!("assert")) {
+        if self.at(kw::ASSERT) {
             return self.parse_pipe_assert(start);
         }
-        if self.eat_keyword(kw!("describe")) {
+        if self.eat(kw::DESCRIBE) {
             return Ok(self.pipe_op(start, PipeOperatorKind::Describe));
         }
-        if self.eat_keyword(kw!("static_describe")) {
+        if self.eat(kw::STATIC_DESCRIBE) {
             return Ok(self.pipe_op(start, PipeOperatorKind::StaticDescribe));
         }
-        if self.eat_keyword(kw!("finish")) {
+        if self.eat(kw::FINISH) {
             return self.parse_pipe_finish(start);
         }
-        if self.at_keyword(kw!("pivot")) {
+        if self.at(kw::PIVOT) {
             return self.parse_pipe_pivot(start);
         }
-        if self.at_keyword(kw!("unpivot")) {
+        if self.at(kw::UNPIVOT) {
             return self.parse_pipe_unpivot(start);
         }
-        if self.at_keyword(kw!("elseif")) {
+        if self.at(kw::ELSEIF) {
             return Err(self.error(
                 self.span(),
                 "ELSEIF should be part of a pipe IF, without a leading pipe symbol",
             ));
         }
-        if self.at_keyword(kw!("export")) {
+        if self.at(kw::EXPORT) {
             return self.parse_pipe_export_data(start);
         }
         if self.at_with_outside_expression() {
             return self.parse_pipe_with(start);
         }
-        if self.at_keyword(kw!("create")) {
+        if self.at(kw::CREATE) {
             return self.parse_pipe_create_table(start);
         }
-        if self.at_keyword(kw!("insert")) {
+        if self.at(kw::INSERT) {
             return self.parse_pipe_insert(start);
         }
-        if self.at_keyword(kw!("log")) {
+        if self.at(kw::LOG) {
             return self.parse_pipe_log(start);
         }
-        if self.at_keyword(kw!("fork")) {
+        if self.at(kw::FORK) {
             return self.parse_pipe_fork(start);
         }
-        if self.at_keyword(kw!("tee")) {
+        if self.at(kw::TEE) {
             return self.parse_pipe_tee(start);
         }
-        if self.at_keyword(kw!("if")) {
+        if self.at(kw::IF) {
             return self.parse_pipe_if(start);
         }
-        if self.at_keyword(kw!("recursive")) {
+        if self.at(kw::RECURSIVE) {
             return self.parse_pipe_recursive_union(start);
         }
         if self.set_operation_starts_at(0) {
@@ -174,10 +173,10 @@ impl Parser<'_> {
         if self.at_join_start() {
             return self.parse_pipe_join_operator(start);
         }
-        if self.eat_keyword(kw!("call")) {
+        if self.eat(kw::CALL) {
             return self.parse_pipe_call(start);
         }
-        Err(self.expected_kw("join"))
+        Err(self.expected(kw::JOIN))
     }
 
     #[inline(never)]
@@ -200,11 +199,11 @@ impl Parser<'_> {
     #[inline(never)]
     fn parse_pipe_export_data(&mut self, start: Span) -> Result<PipeOperator> {
         let export_kw = self.bump();
-        if !self.at_keyword(kw!("data")) {
-            return Err(self.expected_kw("data"));
+        if !self.at(kw::DATA) {
+            return Err(self.expected(kw::DATA));
         }
         let export = self.parse_export_data_no_query(export_kw)?;
-        if self.at_keyword(kw!("as")) {
+        if self.at(kw::AS) {
             return Err(self.error(self.span(), "AS query is not allowed on pipe EXPORT DATA"));
         }
         Ok(self.pipe_op(start, PipeOperatorKind::ExportData(Box::new(export))))
@@ -213,7 +212,7 @@ impl Parser<'_> {
     #[inline(never)]
     fn parse_pipe_with(&mut self, start: Span) -> Result<PipeOperator> {
         let with_clause = self.parse_with_clause()?;
-        self.eat_token(&TokenKind::Comma);
+        self.eat(TokenKind::Comma);
         Ok(self.pipe_op(start, PipeOperatorKind::With(Box::new(with_clause))))
     }
 
@@ -221,13 +220,13 @@ impl Parser<'_> {
     fn parse_pipe_create_table(&mut self, start: Span) -> Result<PipeOperator> {
         let (create_kw, is_or_replace, scope, _) = self.parse_create_head()?;
 
-        self.expect_keyword(kw!("table"))?;
-        if self.at_keyword(kw!("function")) {
+        self.expect(kw::TABLE)?;
+        if self.at(kw::FUNCTION) {
             return Err(self.error(self.span(), "Unexpected \"FUNCTION\""));
         }
 
         let create = self.parse_create_table_prefix(create_kw, scope, is_or_replace)?;
-        if self.at_keyword(kw!("as")) {
+        if self.at(kw::AS) {
             return Err(self.error(self.span(), "AS query is not allowed on pipe CREATE TABLE"));
         }
         Ok(self.pipe_op(start, PipeOperatorKind::CreateTable(Box::new(create))))
@@ -240,7 +239,7 @@ impl Parser<'_> {
     }
 
     fn parse_opt_window_clause_with_trailing_comma(&mut self, select: &mut Select) -> Result<()> {
-        if self.at_keyword(kw!("window")) {
+        if self.at(kw::WINDOW) {
             select.window_clause = Some(self.parse_window_clause_of(true)?);
             select.span = select.span.to(self.prev_span());
         }
@@ -275,7 +274,7 @@ impl Parser<'_> {
         let with_modifier =
             self.parse_if(self.at_with_outside_expression(), Self::parse_with_modifier)?;
         let mut select = self.pipe_selection_select(aggregate, SelectionList::PipeWithOrder)?;
-        if self.at_keyword(kw!("group")) {
+        if self.at(kw::GROUP) {
             select.group_by = Some(self.parse_group_by_clause_in_pipe()?);
             select.span = select.span.to(self.prev_span());
         }
@@ -302,7 +301,7 @@ impl Parser<'_> {
             |p| {
                 let item = p.parse_identifier_or_unpack()?;
                 if let IdentifierOrUnpack::Identifier(id) = &item
-                    && p.at_token(&TokenKind::Dot)
+                    && p.at(TokenKind::Dot)
                 {
                     return Err(p.error(
                         id.span,
@@ -325,7 +324,7 @@ impl Parser<'_> {
         let (items, _) = self.comma_separated_with_trailing_comma(
             |p| {
                 let name = p.parse_identifier()?;
-                if p.at_token(&TokenKind::Dot) {
+                if p.at(TokenKind::Dot) {
                     return Err(p.error(
                         name.span,
                         "Pipe SET can only update columns by column name alone; \
@@ -333,8 +332,8 @@ impl Parser<'_> {
                      is not supported",
                     ));
                 }
-                if !p.at_token(&TokenKind::Eq) {
-                    return Err(p.expected_dot_or(Expectation::Token("=")));
+                if !p.at(TokenKind::Eq) {
+                    return Err(p.expected_one_of(&[".", "="]));
                 }
                 p.bump();
                 let value = p.parse_expr(0)?;
@@ -355,7 +354,7 @@ impl Parser<'_> {
         let (items, _) = self.comma_separated_with_trailing_comma(
             |p| {
                 let old_name = p.parse_identifier()?;
-                if p.at_token(&TokenKind::Dot) {
+                if p.at(TokenKind::Dot) {
                     return Err(p.error(
                         old_name.span,
                         "Pipe RENAME can only rename columns by name alone; \
@@ -363,7 +362,7 @@ impl Parser<'_> {
                      is not supported",
                     ));
                 }
-                p.eat_keyword(kw!("as"));
+                p.eat(kw::AS);
                 let new_name = p.parse_identifier()?;
                 Ok(PipeRenameItem {
                     span: old_name.span.to(new_name.span),
@@ -389,7 +388,7 @@ impl Parser<'_> {
     }
 
     fn at_identifier_or_unpack(&self) -> bool {
-        self.at_identifier() || self.at_token(&TokenKind::DoubleStar)
+        self.at_identifier() || self.at(TokenKind::DoubleStar)
     }
 
     pub(super) fn parse_subpipeline_statement(&mut self) -> Result<Statement> {
@@ -405,10 +404,10 @@ impl Parser<'_> {
 
     fn parse_subpipeline(&mut self) -> Result<Subpipeline> {
         self.recurse(|p| {
-            let start = p.expect_token(&TokenKind::LParen)?;
+            let start = p.expect(TokenKind::LParen)?;
             p.reject_subpipeline_prefix()?;
             let operators = p.parse_pipe_operators()?;
-            let end = p.expect_token(&TokenKind::RParen)?;
+            let end = p.expect(TokenKind::RParen)?;
             Ok(Subpipeline {
                 operators,
                 span: start.to(end),
@@ -417,22 +416,19 @@ impl Parser<'_> {
     }
 
     fn reject_subpipeline_prefix(&self) -> Result<()> {
-        if self.at_keyword(kw!("select"))
-            || self.at_keyword(kw!("from"))
-            || self.at_with_outside_expression()
-        {
+        if self.at(kw::SELECT) || self.at(kw::FROM) || self.at_with_outside_expression() {
             return Err(self.error(
                 self.span(),
                 "Expected subpipeline starting with |>, not a subquery",
             ));
         }
         if self.at_identifier()
-            || self.at_keyword(kw!("where"))
-            || self.at_keyword(kw!("limit"))
-            || self.at_keyword(kw!("join"))
-            || self.at_keyword(kw!("order"))
-            || self.at_keyword(kw!("group"))
-            || self.at_lparen()
+            || self.at(kw::WHERE)
+            || self.at(kw::LIMIT)
+            || self.at(kw::JOIN)
+            || self.at(kw::ORDER)
+            || self.at(kw::GROUP)
+            || self.at(TokenKind::LParen)
         {
             return Err(self.error(self.span(), "Expected subpipeline starting with |>"));
         }
@@ -443,7 +439,7 @@ impl Parser<'_> {
     fn parse_pipe_log(&mut self, start: Span) -> Result<PipeOperator> {
         self.bump();
         let hint = self.parse_optional_hint()?;
-        let subpipeline = self.parse_if(self.at_lparen(), Self::parse_subpipeline)?;
+        let subpipeline = self.parse_if(self.at(TokenKind::LParen), Self::parse_subpipeline)?;
         Ok(self.pipe_op(start, PipeOperatorKind::Log { hint, subpipeline }))
     }
 
@@ -460,7 +456,7 @@ impl Parser<'_> {
     fn parse_pipe_tee(&mut self, start: Span) -> Result<PipeOperator> {
         self.bump();
         let hint = self.parse_optional_hint()?;
-        let subpipelines = if self.at_lparen() {
+        let subpipelines = if self.at(TokenKind::LParen) {
             self.subpipeline_list()?
         } else {
             Vec::new()
@@ -469,19 +465,21 @@ impl Parser<'_> {
     }
 
     fn subpipeline_list(&mut self) -> Result<Vec<Subpipeline>> {
-        let (subpipelines, _) =
-            self.comma_separated_with_trailing_comma(Self::parse_subpipeline, Self::at_lparen)?;
+        let (subpipelines, _) = self
+            .comma_separated_with_trailing_comma(Self::parse_subpipeline, |p| {
+                p.at(TokenKind::LParen)
+            })?;
         Ok(subpipelines)
     }
 
     fn require_subpipeline_start(&self, wrote_hint: bool) -> Result<()> {
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             return Ok(());
         }
         if wrote_hint {
-            return Err(self.expected_one_of(&[Expectation::Token("(")]));
+            return Err(self.expected_one_of(&["("]));
         }
-        Err(self.expected_one_of(&[Expectation::Token("("), Expectation::Hint]))
+        Err(self.expected_one_of(&["(", "@ for hint"]))
     }
 
     #[inline(never)]
@@ -491,17 +489,16 @@ impl Parser<'_> {
         let mut cases = vec![self.parse_pipe_if_case(if_kw)?];
         let mut else_subpipeline = None;
         loop {
-            if let Some(elseif) = self.eat_keyword_span(kw!("elseif")) {
+            if let Some(elseif) = self.eat_span(kw::ELSEIF) {
                 cases.push(self.parse_pipe_if_case(elseif)?);
                 continue;
             }
-            if let Some(else_kw) = self.eat_keyword_span(kw!("else")) {
-                if self.at_keyword(kw!("if")) {
+            if let Some(else_kw) = self.eat_span(kw::ELSE) {
+                if self.at(kw::IF) {
                     return Err(self.error(else_kw, "Unexpected ELSE IF; Expected ELSEIF"));
                 }
-                if !self.at_lparen() {
-                    return Err(self
-                        .expected_one_of(&[Expectation::Token("("), Expectation::Keyword("if")]));
+                if !self.at(TokenKind::LParen) {
+                    return Err(self.expected_one_of(&["(", "IF"]));
                 }
                 else_subpipeline = Some(self.parse_subpipeline()?);
             }
@@ -522,7 +519,7 @@ impl Parser<'_> {
         let metadata = self.parse_set_operation_metadata()?;
         let mut inputs = vec![self.parse_pipe_set_input(Self::metadata_paren_lookback(&metadata))?];
         let mut end = self.prev_span();
-        while self.eat_token(&TokenKind::Comma) {
+        while self.eat(TokenKind::Comma) {
             if !self.at_pipe_set_input() {
                 break;
             }
@@ -540,17 +537,15 @@ impl Parser<'_> {
     }
 
     fn at_pipe_set_input(&self) -> bool {
-        self.at_lparen() || self.at_keyword(kw!("table"))
+        self.at(TokenKind::LParen) || self.at(kw::TABLE)
     }
 
     fn parse_pipe_set_input(&mut self, lookback: ParenLookback) -> Result<PipeSetInput> {
-        if self.at_keyword(kw!("table")) {
+        if self.at(kw::TABLE) {
             return Ok(PipeSetInput::Table(self.parse_table_clause()?));
         }
-        if !self.at_lparen() {
-            return Err(
-                self.expected_one_of(&[Expectation::Token("("), Expectation::Keyword("table")])
-            );
+        if !self.at(TokenKind::LParen) {
+            return Err(self.expected_one_of(&["(", "TABLE"]));
         }
         self.reject_plain_table_behind_parens(lookback)?;
         let (query, _) = self.parse_parenthesized_query()?;
@@ -603,12 +598,12 @@ impl Parser<'_> {
     }
 
     fn parse_subquery_or_subpipeline(&mut self) -> Result<RecursiveUnionInput> {
-        if !self.at_lparen() {
-            return Err(self.expected_one_of(&[Expectation::Token("(")]));
+        if !self.at(TokenKind::LParen) {
+            return Err(self.expected_one_of(&["("]));
         }
         if matches!(
             self.peek_kind(1),
-            Some(TokenKind::PipeOperator | TokenKind::RParen)
+            TokenKind::PipeOperator | TokenKind::RParen
         ) {
             return Ok(RecursiveUnionInput::Subpipeline(self.parse_subpipeline()?));
         }
@@ -620,7 +615,7 @@ impl Parser<'_> {
 
     fn parse_pipe_if_case(&mut self, keyword: Span) -> Result<PipeIfCase> {
         let condition = self.parse_expr(0)?;
-        self.expect_keyword(kw!("then"))?;
+        self.expect(kw::THEN)?;
         let subpipeline = self.parse_subpipeline()?;
         Ok(PipeIfCase {
             span: keyword.to(subpipeline.span),

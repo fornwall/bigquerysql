@@ -3,7 +3,6 @@ use super::{Parser, deferred_survives, raise_deferred};
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_create_table_tail(
@@ -14,7 +13,7 @@ impl Parser<'_> {
     ) -> Result<Statement> {
         let mut create = self.parse_create_table_prefix(start, scope, is_or_replace)?;
 
-        if self.eat_keyword(kw!("as")) {
+        if self.eat(kw::AS) {
             create.query = Some(self.parse_query_after_as()?);
             create.span = start.to(self.prev_span());
         }
@@ -33,7 +32,7 @@ impl Parser<'_> {
         let name = self.parse_maybe_dashed_path_expression()?;
         let elements = self.parse_optional_table_element_list()?;
 
-        if self.at_keyword(kw!("primary")) {
+        if self.at(kw::PRIMARY) {
             return Err(self.error_unprefixed(
                 self.span(),
                 "PRIMARY KEY must be defined in the table element list \
@@ -43,8 +42,8 @@ impl Parser<'_> {
 
         let like_path = self.parse_like_path_expression()?;
 
-        let clone_from = self.parse_at_keyword(kw!("clone"), Self::parse_clone_data_source)?;
-        let copy_from = self.parse_at_keyword(kw!("copy"), Self::parse_copy_data_source)?;
+        let clone_from = self.parse_at_keyword(kw::CLONE, Self::parse_clone_data_source)?;
+        let copy_from = self.parse_at_keyword(kw::COPY, Self::parse_copy_data_source)?;
 
         let collate = self.parse_default_collate_clause()?;
         let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by()?;
@@ -85,7 +84,7 @@ impl Parser<'_> {
         let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by()?;
         let with_connection = self.parse_optional_with_connection_clause()?;
         let options = self.parse_optional_options_list()?;
-        let query = self.parse_after_keyword(kw!("as"), Self::parse_query_after_as)?;
+        let query = self.parse_after_keyword(kw::AS, Self::parse_query_after_as)?;
 
         if let Some(scope_span) = scope_span {
             return Err(self.error(
@@ -128,34 +127,16 @@ impl Parser<'_> {
             self.parse_with_partition_and_connection_clauses()?;
 
         let Some(options) = self.parse_optional_options_list()? else {
-            let alternatives: &[Expectation] = if with_connection.is_some() {
-                &[Expectation::Keyword("options")]
+            let alternatives: &[&str] = if with_connection.is_some() {
+                &["OPTIONS"]
             } else if collate.is_some() || with_partition_columns.is_some() {
-                &[
-                    Expectation::Keyword("options"),
-                    Expectation::Keyword("with"),
-                ]
+                &["OPTIONS", "WITH"]
             } else if like_path.is_some() {
-                &[
-                    Expectation::Keyword("default"),
-                    Expectation::Keyword("options"),
-                    Expectation::Keyword("with"),
-                ]
+                &["DEFAULT", "OPTIONS", "WITH"]
             } else if elements.is_some() {
-                &[
-                    Expectation::Keyword("default"),
-                    Expectation::Keyword("like"),
-                    Expectation::Keyword("options"),
-                    Expectation::Keyword("with"),
-                ]
+                &["DEFAULT", "LIKE", "OPTIONS", "WITH"]
             } else {
-                &[
-                    Expectation::Token("("),
-                    Expectation::Keyword("default"),
-                    Expectation::Keyword("like"),
-                    Expectation::Keyword("options"),
-                    Expectation::Keyword("with"),
-                ]
+                &["(", "DEFAULT", "LIKE", "OPTIONS", "WITH"]
             };
             return Err(self.expected_one_of(alternatives));
         };
@@ -182,7 +163,7 @@ impl Parser<'_> {
         start: Span,
         is_or_replace: bool,
     ) -> Result<Statement> {
-        let object_kind = if self.eat_keyword(kw!("table")) {
+        let object_kind = if self.eat(kw::TABLE) {
             None
         } else {
             let Some(kind) = self.parse_schema_object_kind()? else {
@@ -243,19 +224,19 @@ impl Parser<'_> {
     }
 
     fn parse_clone_data_source(&mut self) -> Result<CloneDataSource> {
-        self.expect_keyword(kw!("clone"))?;
+        self.expect(kw::CLONE)?;
         self.parse_clone_data_source_body()
     }
 
     pub(super) fn parse_clone_data_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        self.expect_keyword(kw!("data"))?;
-        self.expect_keyword(kw!("into"))?;
+        self.expect(kw::DATA)?;
+        self.expect(kw::INTO)?;
         let target = self.parse_maybe_dashed_path_expression()?;
-        self.expect_keyword(kw!("from"))?;
+        self.expect(kw::FROM)?;
         let mut sources = vec![self.parse_clone_data_source_body()?];
-        while self.eat_keyword(kw!("union")) {
-            self.expect_keyword(kw!("all"))?;
+        while self.eat(kw::UNION) {
+            self.expect(kw::ALL)?;
             sources.push(self.parse_clone_data_source_body()?);
         }
         let list_span = list_span(&sources, |s| s.span);
@@ -274,7 +255,7 @@ impl Parser<'_> {
     fn parse_clone_data_source_body(&mut self) -> Result<CloneDataSource> {
         let path = self.parse_maybe_dashed_path_expression()?;
         let for_system_time = self.parse_at_system_time(None)?;
-        let where_clause = self.parse_at_keyword(kw!("where"), Self::parse_where_clause)?;
+        let where_clause = self.parse_at_keyword(kw::WHERE, Self::parse_where_clause)?;
         let span = path.span.to(self.prev_span());
         Ok(CloneDataSource {
             path,
@@ -301,15 +282,15 @@ impl Parser<'_> {
     }
 
     fn parse_like_path_expression(&mut self) -> Result<Option<PathExpression>> {
-        self.parse_after_keyword(kw!("like"), Self::parse_maybe_dashed_path_expression)
+        self.parse_after_keyword(kw::LIKE, Self::parse_maybe_dashed_path_expression)
     }
 
     pub(super) fn parse_with_partition_columns_clause(
         &mut self,
     ) -> Result<WithPartitionColumnsClause> {
         let start = self.bump();
-        self.expect_keyword(kw!("partition"))?;
-        let end = self.expect_keyword(kw!("columns"))?;
+        self.expect(kw::PARTITION)?;
+        let end = self.expect(kw::COLUMNS)?;
         let elements = self.parse_optional_table_element_list()?;
         Ok(WithPartitionColumnsClause {
             span: start.to(elements.as_ref().map_or(end, |e| e.span)),
@@ -318,11 +299,11 @@ impl Parser<'_> {
     }
 
     fn reject_ttl_clause(&mut self) -> Result<()> {
-        let Some(row) = self.eat_keyword_span(kw!("row")) else {
+        let Some(row) = self.eat_span(kw::ROW) else {
             return Ok(());
         };
-        self.expect_keyword(kw!("deletion"))?;
-        self.expect_keyword(kw!("policy"))?;
+        self.expect(kw::DELETION)?;
+        self.expect(kw::POLICY)?;
         self.parse_expr_in_parens()?;
         Err(self.error_unprefixed(row, "ROW DELETION POLICY clause is not supported."))
     }

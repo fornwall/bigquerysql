@@ -300,8 +300,8 @@ mod tests {
             assert_eq!(reserves_keyword(word), reserved, "{word}");
             for spelling in [word.to_owned(), word.to_ascii_uppercase()] {
                 let found = keyword::lookup(spelling.as_bytes()).unwrap();
-                assert_eq!(found.id.as_str(), word);
-                assert_eq!(found.reserved, reserved, "{spelling}");
+                assert_eq!(found.as_str(), word.to_ascii_uppercase());
+                assert_eq!(found.is_reserved(), reserved, "{spelling}");
             }
         }
         for word in ["select", "value", "QUALIFY", "qualifyy", ""] {

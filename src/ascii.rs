@@ -130,6 +130,25 @@ impl<'a> NameSet<'a> {
     }
 }
 
+/// Whether an unquoted identifier may start with `byte`.
+pub(crate) const fn is_identifier_start(byte: u8) -> bool {
+    byte == b'_' || byte.is_ascii_alphabetic()
+}
+
+/// Whether an unquoted identifier may contain `byte` after its first.
+pub(crate) fn is_identifier_byte(byte: u8) -> bool {
+    static IDENTIFIER_BYTES: [bool; 256] = {
+        let mut allowed = [false; 256];
+        let mut byte = 0u8;
+        while byte < 0x80 {
+            allowed[byte as usize] = is_identifier_start(byte) || byte.is_ascii_digit();
+            byte += 1;
+        }
+        allowed
+    };
+    IDENTIFIER_BYTES[byte as usize]
+}
+
 pub(crate) fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }

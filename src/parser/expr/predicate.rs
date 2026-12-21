@@ -1,10 +1,9 @@
 use super::{AWAITING_BETWEEN_AND, NonassocLeft, PredicateState, binary, binding_power};
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
-use crate::lexer::keyword::{KeywordId, id, kw};
+use crate::lexer::keyword::{Keyword, kw};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 use crate::parser::{deferred_survives, raise_deferred};
 
@@ -80,13 +79,13 @@ fn predicate_query_rhs(query: Box<Query>, span: Span, extra_parenthesized: bool)
 
 impl Parser<'_> {
     pub(super) fn peek_infix_predicate(&self) -> Option<InfixPredicate> {
-        if self.at_keyword(kw!("is")) {
+        if self.at(kw::IS) {
             Some(InfixPredicate::Is)
-        } else if self.at_predicate_start(kw!("between")) {
+        } else if self.at_predicate_start(kw::BETWEEN) {
             Some(InfixPredicate::Between)
-        } else if self.at_predicate_start(kw!("in")) {
+        } else if self.at_predicate_start(kw::IN) {
             Some(InfixPredicate::In)
-        } else if self.at_predicate_start(kw!("like")) {
+        } else if self.at_predicate_start(kw::LIKE) {
             Some(InfixPredicate::Like)
         } else if let Some((op, binding_power::COMPARISON)) = self.peek_infix() {
             Some(InfixPredicate::Comparison(op, self.peek_quantifier(1)))
@@ -152,11 +151,11 @@ impl Parser<'_> {
         deferred: Option<Error>,
         class: &mut NonassocLeft,
     ) -> Result<Expr> {
-        self.expect_keyword(kw!("is"))?;
-        let negated = self.eat_keyword(kw!("not"));
+        self.expect(kw::IS)?;
+        let negated = self.eat(kw::NOT);
 
-        if self.eat_keyword(kw!("distinct")) {
-            self.expect_keyword(kw!("from"))?;
+        if self.eat(kw::DISTINCT) {
+            self.expect(kw::FROM)?;
             let right = self.parse_expr(binding_power::COMPARISON + 1)?;
             let op = if negated {
                 BinaryOp::IsNotDistinctFrom
@@ -168,19 +167,19 @@ impl Parser<'_> {
         }
 
         let rhs_span = self.span();
-        let right = if self.eat_keyword(kw!("null")) {
+        let right = if self.eat(kw::NULL) {
             Expr::NullLiteral { span: rhs_span }
-        } else if self.eat_keyword(kw!("true")) {
+        } else if self.eat(kw::TRUE) {
             Expr::BoolLiteral {
                 value: true,
                 span: rhs_span,
             }
-        } else if self.eat_keyword(kw!("false")) {
+        } else if self.eat(kw::FALSE) {
             Expr::BoolLiteral {
                 value: false,
                 span: rhs_span,
             }
-        } else if let Some(unknown) = self.eat_keyword_span(kw!("unknown")) {
+        } else if let Some(unknown) = self.eat_span(kw::UNKNOWN) {
             raise_deferred(deferred)?;
             let op = if negated {
                 UnaryOp::IsNotUnknown
@@ -194,10 +193,10 @@ impl Parser<'_> {
                 operand: Spine::new(left),
                 span,
             });
-        } else if self.at_keyword(kw!("source")) || self.at_keyword(kw!("destination")) {
-            let source = self.at_keyword(kw!("source"));
+        } else if self.at(kw::SOURCE) || self.at(kw::DESTINATION) {
+            let source = self.at(kw::SOURCE);
             self.bump();
-            self.eat_keyword(kw!("of"));
+            self.eat(kw::OF);
             let right = self.parse_expr(binding_power::COMPARISON + 1)?;
             let op = match (source, negated) {
                 (true, false) => BinaryOp::IsSourceOf,
@@ -207,7 +206,7 @@ impl Parser<'_> {
             };
             *class = NonassocLeft::Open;
             return Ok(binary(op, left, right));
-        } else if self.eat_keyword(kw!("labeled")) {
+        } else if self.eat(kw::LABELED) {
             let (label, tokens) = self.parse_graph_label_expr(0)?;
             let span = left.span().to(tokens);
             *class = NonassocLeft::Reduced;
@@ -218,12 +217,7 @@ impl Parser<'_> {
                 span,
             });
         } else {
-            return Err(self.expected_one_of(&[
-                Expectation::Keyword("false"),
-                Expectation::Keyword("null"),
-                Expectation::Keyword("true"),
-                Expectation::Keyword("unknown"),
-            ]));
+            return Err(self.expected_one_of(&["FALSE", "NULL", "TRUE", "UNKNOWN"]));
         };
 
         raise_deferred(deferred)?;
@@ -236,20 +230,20 @@ impl Parser<'_> {
         Ok(binary(op, left, right))
     }
 
-    pub(super) fn at_predicate_start(&self, kw: KeywordId) -> bool {
-        self.at_keyword(kw) || self.at_negated(kw)
+    pub(super) fn at_predicate_start(&self, kw: Keyword) -> bool {
+        self.at(kw) || self.at_negated(kw)
     }
 
     /// Whether the cursor is at `NOT` followed by the keyword `kw`, as in `NOT IN`.
-    pub(super) fn at_negated(&self, kw: KeywordId) -> bool {
-        self.at_keyword(kw!("not")) && self.peek_keyword(1, kw)
+    pub(super) fn at_negated(&self, kw: Keyword) -> bool {
+        self.at(kw::NOT) && self.at_nth(1, kw)
     }
 
     pub(super) fn at_negated_predicate(&self) -> bool {
-        self.at_negated(kw!("between"))
-            || self.at_negated(kw!("in"))
-            || self.at_negated(kw!("like"))
-            || self.at_negated(kw!("distinct"))
+        self.at_negated(kw::BETWEEN)
+            || self.at_negated(kw::IN)
+            || self.at_negated(kw::LIKE)
+            || self.at_negated(kw::DISTINCT)
     }
 
     #[inline(never)]
@@ -259,14 +253,14 @@ impl Parser<'_> {
         mut deferred: Option<Error>,
         state: &mut PredicateState,
     ) -> Result<Expr> {
-        let negated = self.eat_keyword(kw!("not"));
+        let negated = self.eat(kw::NOT);
         let between_loc = self.span();
-        self.expect_keyword(kw!("between"))?;
+        self.expect(kw::BETWEEN)?;
         let low = deferred_survives(&mut deferred, self.parse_expr(binding_power::COMPARISON))?;
-        if self.at_keyword(kw!("or")) {
+        if self.at(kw::OR) {
             return Err(self.error(low.span(), "Expression in BETWEEN must be parenthesized"));
         }
-        if !self.eat_keyword(kw!("and")) {
+        if !self.eat(kw::AND) {
             return Err(self.expected_one_of(AWAITING_BETWEEN_AND));
         }
         let high = deferred_survives(
@@ -297,9 +291,9 @@ impl Parser<'_> {
 
     #[inline(never)]
     fn parse_in(&mut self, left: Expr, mut deferred: Option<Error>) -> Result<Expr> {
-        let negated = self.eat_keyword(kw!("not"));
+        let negated = self.eat(kw::NOT);
         let in_loc = self.span();
-        self.expect_keyword(kw!("in"))?;
+        self.expect(kw::IN)?;
 
         let hint = self.parse_optional_hint()?;
         let rhs = deferred_survives(
@@ -362,18 +356,18 @@ impl Parser<'_> {
         kind: PredicateKind,
         hinted: bool,
     ) -> Result<(PredicateRhs, Span)> {
-        if self.at_keyword(kw!("unnest")) {
+        if self.at(kw::UNNEST) {
             return self.parse_predicate_unnest();
         }
-        if matches!(kind, PredicateKind::In) && !hinted && self.at_token(&TokenKind::LBrace) {
+        if matches!(kind, PredicateKind::In) && !hinted && self.at(TokenKind::LBrace) {
             return self.parse_predicate_graph();
         }
-        if !self.at_lparen() {
-            let mut expected = vec![Expectation::Token("("), Expectation::Keyword("unnest")];
+        if !self.at(TokenKind::LParen) {
+            let mut expected = vec!["(", "UNNEST"];
             if !hinted {
-                expected.push(Expectation::Hint);
+                expected.push("@ for hint");
                 if matches!(kind, PredicateKind::In) {
-                    expected.push(Expectation::Token("{"));
+                    expected.push("{");
                 }
             }
             return Err(self.expected_one_of(&expected));
@@ -383,7 +377,7 @@ impl Parser<'_> {
 
         if let Some(extra_parenthesized) = query_rhs {
             let query = self.parse_query()?;
-            let rparen = self.expect_token(&TokenKind::RParen)?;
+            let rparen = self.expect(TokenKind::RParen)?;
             let span = lparen.to(rparen);
             return Ok((predicate_query_rhs(query, span, extra_parenthesized), span));
         }
@@ -412,7 +406,7 @@ impl Parser<'_> {
         if matches!(kind, PredicateKind::In)
             && !hinted
             && !self.peek_query_head(1)
-            && !self.peek_token(1, &TokenKind::LParen)
+            && !self.at_nth(1, TokenKind::LParen)
         {
             return None;
         }
@@ -422,11 +416,11 @@ impl Parser<'_> {
     }
 
     fn at_extra_parenthesized_query(&self, offset: usize) -> bool {
-        self.peek_token(offset, &TokenKind::LParen)
+        self.at_nth(offset, TokenKind::LParen)
             && self.paren_opens_query(offset)
             && matches!(
                 self.peek_kind(self.past_matching_rparen(offset)),
-                Some(TokenKind::RParen)
+                TokenKind::RParen
             )
     }
 
@@ -437,9 +431,9 @@ impl Parser<'_> {
         mut deferred: Option<Error>,
         state: &mut PredicateState,
     ) -> Result<Expr> {
-        let negated = self.eat_keyword(kw!("not"));
+        let negated = self.eat(kw::NOT);
         let like_loc = self.span();
-        self.expect_keyword(kw!("like"))?;
+        self.expect(kw::LIKE)?;
 
         if let Some(quantifier) = self.peek_quantifier(0) {
             let op = QuantifiedOp::Like { negated };
@@ -465,9 +459,9 @@ impl Parser<'_> {
 
     pub(super) fn peek_quantifier(&self, offset: usize) -> Option<AnySomeAll> {
         match self.peek_kind(offset) {
-            Some(TokenKind::Keyword(id::ANY)) => Some(AnySomeAll::Any),
-            Some(TokenKind::Keyword(id::SOME)) => Some(AnySomeAll::Some),
-            Some(TokenKind::Keyword(id::ALL)) => Some(AnySomeAll::All),
+            TokenKind::Keyword(kw::ANY) => Some(AnySomeAll::Any),
+            TokenKind::Keyword(kw::SOME) => Some(AnySomeAll::Some),
+            TokenKind::Keyword(kw::ALL) => Some(AnySomeAll::All),
             _ => None,
         }
     }
@@ -508,9 +502,9 @@ impl Parser<'_> {
     }
 
     pub(in crate::parser) fn parse_unnest_expression(&mut self) -> Result<UnnestExpression> {
-        let start = self.expect_keyword(kw!("unnest"))?;
-        self.expect_token(&TokenKind::LParen)?;
-        if self.at_keyword(kw!("select")) {
+        let start = self.expect(kw::UNNEST)?;
+        self.expect(TokenKind::LParen)?;
+        if self.at(kw::SELECT) {
             return Err(self.error_unprefixed(
                 self.span(),
                 "The argument to UNNEST is an expression, not a query; to use a query as an \
@@ -520,7 +514,7 @@ impl Parser<'_> {
         }
         let mut args = vec![self.parse_expression_with_opt_alias()?];
         let mut array_zip_mode = None;
-        while self.eat_token(&TokenKind::Comma) {
+        while self.eat(TokenKind::Comma) {
             if self.at_named_argument() {
                 array_zip_mode = Some(Box::new(self.parse_named_argument()?));
                 break;
@@ -528,7 +522,7 @@ impl Parser<'_> {
             args.push(self.parse_expression_with_opt_alias()?);
         }
         let close = if array_zip_mode.is_some() {
-            self.expect_token(&TokenKind::RParen)?
+            self.expect(TokenKind::RParen)?
         } else {
             self.expect_list_close(ListCloser::Paren)?
         };

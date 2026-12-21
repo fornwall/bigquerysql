@@ -69,6 +69,31 @@ fn every_token_the_parser_accepts() {
     ]);
 }
 
+/// BigQuery dry runs of 2026-12-21.
+#[test]
+fn except_after_an_at_sign_is_a_name() {
+    assert_parses(&[
+        "SELECT @ EXCEPT",
+        "SELECT @ except AS x",
+        "SELECT @@ except",
+    ]);
+    assert_parse_errors(&[
+        (
+            "SELECT @ except (1)",
+            "Syntax error: Function call cannot be applied to this expression. Function calls \
+             require a path, e.g. a.b.c() at [1:17]",
+        ),
+        (
+            "SELECT @ EXCEPT ALL SELECT 1",
+            "Syntax error: Expected end of input but got keyword ALL at [1:17]",
+        ),
+        (
+            "SELECT @ EXCEPT DISTINCT SELECT 1",
+            "Syntax error: Expected end of input but got keyword DISTINCT at [1:17]",
+        ),
+    ]);
+}
+
 #[test]
 fn every_token_the_parser_refuses() {
     assert_parse_errors(&[

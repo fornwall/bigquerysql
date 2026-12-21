@@ -2,6 +2,7 @@ use super::Parser;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
+use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_create_view_tail(
@@ -11,14 +12,17 @@ impl Parser<'_> {
         scope: CreateScope,
         is_or_replace: bool,
     ) -> Result<Statement> {
-        let recursive = self.eat_keyword(kw!("recursive"));
-        self.expect_keyword(kw!("view"))?;
+        let recursive = self.eat(kw::RECURSIVE);
+        self.expect(kw::VIEW)?;
 
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
 
-        let columns = self.parse_if(self.at_lparen(), Self::parse_column_with_options_list)?;
-        let sql_security = self.parse_security_clause(kw!("sql"))?;
+        let columns = self.parse_if(
+            self.at(TokenKind::LParen),
+            Self::parse_column_with_options_list,
+        )?;
+        let sql_security = self.parse_security_clause(kw::SQL)?;
 
         let (partition_by, cluster_by) = if matches!(kind, ViewKind::Materialized) {
             self.parse_optional_partition_and_cluster_by()?
@@ -28,11 +32,11 @@ impl Parser<'_> {
 
         let options = self.parse_optional_options_list()?;
 
-        self.expect_keyword(kw!("as"))?;
+        self.expect(kw::AS)?;
         let (query, replica_source) =
-            if matches!(kind, ViewKind::Materialized) && self.at_keyword(kw!("replica")) {
+            if matches!(kind, ViewKind::Materialized) && self.at(kw::REPLICA) {
                 self.bump();
-                self.expect_keyword(kw!("of"))?;
+                self.expect(kw::OF)?;
                 (None, Some(self.parse_maybe_dashed_path_expression()?))
             } else {
                 (Some(self.parse_query_after_as()?), None)

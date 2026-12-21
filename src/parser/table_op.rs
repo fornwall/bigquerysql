@@ -6,7 +6,6 @@ use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
 #[derive(Default)]
@@ -24,11 +23,11 @@ pub(super) enum WithOffsetSupport {
 
 impl Parser<'_> {
     fn at_kw_for(&self) -> bool {
-        self.at_keyword(kw!("for")) && !self.lock_mode_for_at(0)
+        self.at(kw::FOR) && !self.lock_mode_for_at(0)
     }
 
     pub(super) fn lock_mode_for_at(&self, offset: usize) -> bool {
-        self.peek_keyword(offset, kw!("for")) && self.peek_keyword(offset + 1, kw!("update"))
+        self.at_nth(offset, kw::FOR) && self.at_nth(offset + 1, kw::UPDATE)
     }
 
     pub(super) fn parse_operand_alias_and_pivot(
@@ -71,16 +70,15 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_sample_clause_of(&mut self, graph: bool) -> Result<SampleClause> {
-        let start = self.expect_keyword(kw!("tablesample"))?;
+        let start = self.expect(kw::TABLESAMPLE)?;
         let method = self.parse_identifier()?;
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
         let size = self.parse_sample_size()?;
-        let close = self.expect_token(&TokenKind::RParen)?;
+        let close = self.expect(TokenKind::RParen)?;
 
-        let suffix = self.parse_if(
-            self.at_keyword(kw!("repeatable")) || self.at_keyword(kw!("with")),
-            |p| p.parse_sample_suffix(graph),
-        )?;
+        let suffix = self.parse_if(self.at(kw::REPEATABLE) || self.at(kw::WITH), |p| {
+            p.parse_sample_suffix(graph)
+        })?;
 
         let span = start.to(close).to_end_of(&suffix);
         Ok(SampleClause {
@@ -95,15 +93,12 @@ impl Parser<'_> {
         let value = self.parse_sample_value(true)?;
         let start = value.span();
 
-        let (unit, mut end) = if self.at_keyword(kw!("rows")) {
+        let (unit, mut end) = if self.at(kw::ROWS) {
             (SampleUnit::Rows, self.bump())
-        } else if self.at_keyword(kw!("percent")) {
+        } else if self.at(kw::PERCENT) {
             (SampleUnit::Percent, self.bump())
         } else {
-            return Err(self.expected_one_of(&[
-                Expectation::Keyword("percent"),
-                Expectation::Keyword("rows"),
-            ]));
+            return Err(self.expected_one_of(&["PERCENT", "ROWS"]));
         };
 
         let partition_by = self.parse_optional_partition_by_no_hint()?;
@@ -120,7 +115,7 @@ impl Parser<'_> {
     }
 
     fn parse_sample_suffix(&mut self, graph: bool) -> Result<SampleSuffix> {
-        if self.at_keyword(kw!("repeatable")) {
+        if self.at(kw::REPEATABLE) {
             let r = self.parse_repeatable_clause()?;
             return Ok(SampleSuffix {
                 span: r.span,
@@ -129,11 +124,10 @@ impl Parser<'_> {
             });
         }
 
-        let start = self.expect_keyword(kw!("with"))?;
-        let weight = self.expect_keyword(kw!("weight"))?;
+        let start = self.expect(kw::WITH)?;
+        let weight = self.expect(kw::WEIGHT)?;
 
-        let at_repeatable =
-            self.at_keyword(kw!("repeatable")) && self.peek_token(1, &TokenKind::LParen);
+        let at_repeatable = self.at(kw::REPEATABLE) && self.at_nth(1, TokenKind::LParen);
         let alias = if at_repeatable {
             None
         } else if graph {
@@ -141,7 +135,7 @@ impl Parser<'_> {
         } else {
             self.parse_optional_alias()?
         };
-        let repeatable = self.parse_at_keyword(kw!("repeatable"), Self::parse_repeatable_clause)?;
+        let repeatable = self.parse_at_keyword(kw::REPEATABLE, Self::parse_repeatable_clause)?;
 
         let span = start.to(weight).to_end_of(&alias).to_end_of(&repeatable);
         Ok(SampleSuffix {
@@ -153,9 +147,9 @@ impl Parser<'_> {
 
     fn parse_repeatable_clause(&mut self) -> Result<RepeatableClause> {
         let start = self.bump();
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
         let value = self.parse_sample_value(false)?;
-        let close = self.expect_token(&TokenKind::RParen)?;
+        let close = self.expect(TokenKind::RParen)?;
         Ok(RepeatableClause {
             value,
             span: start.to(close),
@@ -163,7 +157,7 @@ impl Parser<'_> {
     }
 
     fn parse_sample_value(&mut self, allow_float: bool) -> Result<Expr> {
-        if allow_float && matches!(self.kind(), TokenKind::FloatLiteral { .. }) {
+        if allow_float && matches!(self.kind(), TokenKind::FloatLiteral) {
             return self.parse_atom();
         }
         self.parse_possibly_cast_int_literal_or_parameter()
@@ -177,16 +171,13 @@ impl Parser<'_> {
             return Ok(None);
         }
         let start = self.bump();
-        if self.eat_keyword(kw!("system")) {
-            self.expect_keyword(kw!("time"))?;
-        } else if !self.eat_keyword(kw!("system_time")) {
-            return Err(self.expected_one_of(&[
-                Expectation::Keyword("system_time"),
-                Expectation::Keyword("system"),
-            ]));
+        if self.eat(kw::SYSTEM) {
+            self.expect(kw::TIME)?;
+        } else if !self.eat(kw::SYSTEM_TIME) {
+            return Err(self.expected_one_of(&["SYSTEM_TIME", "SYSTEM"]));
         }
-        self.expect_keyword(kw!("as"))?;
-        self.expect_keyword(kw!("of"))?;
+        self.expect(kw::AS)?;
+        self.expect(kw::OF)?;
         let expr = self.parse_expr(0)?;
         if let Some(p) = pivot {
             let name = match p {
@@ -205,19 +196,19 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_pivot_or_unpivot(&self) -> bool {
-        (self.at_keyword(kw!("pivot")) && self.peek_token(1, &TokenKind::LParen))
-            || (self.at_keyword(kw!("unpivot"))
-                && (self.peek_token(1, &TokenKind::LParen)
-                    || self.peek_keyword(1, kw!("include"))
-                    || self.peek_keyword(1, kw!("exclude"))))
+        (self.at(kw::PIVOT) && self.at_nth(1, TokenKind::LParen))
+            || (self.at(kw::UNPIVOT)
+                && (self.at_nth(1, TokenKind::LParen)
+                    || self.at_nth(1, kw::INCLUDE)
+                    || self.at_nth(1, kw::EXCLUDE)))
     }
 
     fn at_pivot_or_unpivot_word(&self) -> bool {
-        self.at_keyword(kw!("pivot")) || self.at_keyword(kw!("unpivot"))
+        self.at(kw::PIVOT) || self.at(kw::UNPIVOT)
     }
 
     fn parse_pivot_or_unpivot(&mut self) -> Result<PivotOrUnpivot> {
-        if self.at_keyword(kw!("pivot")) {
+        if self.at(kw::PIVOT) {
             Ok(PivotOrUnpivot::Pivot(self.parse_pivot_clause()?))
         } else {
             Ok(PivotOrUnpivot::Unpivot(self.parse_unpivot_clause()?))
@@ -226,7 +217,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_pivot_clause(&mut self) -> Result<PivotClause> {
         let start = self.bump();
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
 
         let exprs = self.comma_separated(|p| {
             let (expr, alias, span) = p.parse_aliased_expr(false)?;
@@ -235,9 +226,7 @@ impl Parser<'_> {
         let exprs_span = list_span(&exprs, |e| e.span);
 
         if !self.at_kw_for() {
-            return Err(
-                self.expected_one_of(&[Expectation::Token(","), Expectation::Keyword("for")])
-            );
+            return Err(self.expected_one_of(&[",", "FOR"]));
         }
         self.bump();
         let for_expr = self.parse_expr_entering(
@@ -245,15 +234,11 @@ impl Parser<'_> {
             super::expr::binding_power::COMPARISON,
         )?;
 
-        if !self.eat_keyword(kw!("in")) {
+        if !self.eat(kw::IN) {
             return Err(self.unexpected());
         }
-        if !self.eat_token(&TokenKind::LParen) {
-            return Err(self.expected_one_of(&[
-                Expectation::Hint,
-                Expectation::Keyword("unnest"),
-                Expectation::Token("("),
-            ]));
+        if !self.eat(TokenKind::LParen) {
+            return Err(self.expected_one_of(&["@ for hint", "UNNEST", "("]));
         }
         let values = self.comma_separated(|p| {
             let (expr, alias, span) = p.parse_aliased_expr(false)?;
@@ -261,7 +246,7 @@ impl Parser<'_> {
         })?;
         let values_span = list_span(&values, |v| v.span);
         self.expect_list_close(ListCloser::Paren)?;
-        let end = self.expect_token(&TokenKind::RParen)?;
+        let end = self.expect(TokenKind::RParen)?;
 
         let alias = self.parse_optional_alias()?;
         let end = end.to_end_of(&alias);
@@ -280,30 +265,30 @@ impl Parser<'_> {
     pub(super) fn parse_unpivot_clause(&mut self) -> Result<UnpivotClause> {
         let start = self.bump();
 
-        let null_filter = if self.eat_keyword(kw!("include")) {
-            self.expect_keyword(kw!("nulls"))?;
+        let null_filter = if self.eat(kw::INCLUDE) {
+            self.expect(kw::NULLS)?;
             UnpivotNullFilter::Include
-        } else if self.eat_keyword(kw!("exclude")) {
-            self.expect_keyword(kw!("nulls"))?;
+        } else if self.eat(kw::EXCLUDE) {
+            self.expect(kw::NULLS)?;
             UnpivotNullFilter::Exclude
         } else {
             UnpivotNullFilter::Unspecified
         };
 
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
         let (value_columns, _) = self.parse_unpivot_column_list()?;
 
         if !self.at_kw_for() {
-            return Err(self.expected_kw("for"));
+            return Err(self.expected(kw::FOR));
         }
         self.bump();
         let for_expr = self.parse_path_expression()?;
 
-        if !self.eat_keyword(kw!("in")) {
-            return Err(self.expected_dot_or(Expectation::Keyword("in")));
+        if !self.eat(kw::IN) {
+            return Err(self.expected_one_of(&[".", "IN"]));
         }
         let (in_items, in_items_span) = self.comma_list_in_parens(Self::parse_unpivot_in_item)?;
-        let end = self.expect_token(&TokenKind::RParen)?;
+        let end = self.expect(TokenKind::RParen)?;
 
         let alias = self.parse_optional_alias()?;
         let end = end.to_end_of(&alias);
@@ -320,11 +305,11 @@ impl Parser<'_> {
     }
 
     fn parse_unpivot_column_list(&mut self) -> Result<(UnpivotColumnList, Span)> {
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             let open = self.bump();
             let columns = self.comma_separated(Self::parse_unpivot_column)?;
             let span = list_span(&columns, Expr::span);
-            let close = self.expect_token(&TokenKind::RParen)?;
+            let close = self.expect(TokenKind::RParen)?;
             Ok((UnpivotColumnList { columns, span }, open.to(close)))
         } else {
             let path = self.parse_path_expression()?;
@@ -340,14 +325,14 @@ impl Parser<'_> {
     }
 
     fn parse_unpivot_column(&mut self) -> Result<Expr> {
-        if self.at_token(&TokenKind::DoubleStar) {
+        if self.at(TokenKind::DoubleStar) {
             return self.parse_unpack_expression();
         }
         Ok(Expr::Path(self.parse_path_expression()?))
     }
 
     fn parse_unpivot_in_item(&mut self) -> Result<UnpivotInItem> {
-        if self.at_token(&TokenKind::DoubleStar) {
+        if self.at(TokenKind::DoubleStar) {
             let unpack = self.parse_unpack_expression()?;
             let span = unpack.span();
             return Ok(UnpivotInItem {
@@ -361,10 +346,10 @@ impl Parser<'_> {
         }
         let (columns, span) = self.parse_unpivot_column_list()?;
 
-        let as_span = self.eat_keyword_span(kw!("as"));
+        let as_span = self.eat_span(kw::AS);
         let at_literal = matches!(
             self.kind(),
-            TokenKind::StringLiteral { .. } | TokenKind::IntLiteral
+            TokenKind::StringLiteral | TokenKind::IntLiteral
         );
         let label = if as_span.is_some() || at_literal {
             let value = self.parse_unpivot_label_value()?;
@@ -384,11 +369,8 @@ impl Parser<'_> {
 
     fn parse_unpivot_label_value(&mut self) -> Result<Expr> {
         match self.kind() {
-            TokenKind::StringLiteral { .. } | TokenKind::IntLiteral => self.parse_atom(),
-            _ => Err(self.expected_one_of(&[
-                Expectation::Text("integer literal"),
-                Expectation::Text("string literal"),
-            ])),
+            TokenKind::StringLiteral | TokenKind::IntLiteral => self.parse_atom(),
+            _ => Err(self.expected_one_of(&["integer literal", "string literal"])),
         }
     }
 }

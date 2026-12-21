@@ -4,7 +4,6 @@ use super::list::list_span;
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::kw;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_alter_action_list(
@@ -17,25 +16,25 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_alter_action(&mut self) -> Result<AlterAction> {
-        if self.at_keyword(kw!("set")) {
+        if self.at(kw::SET) {
             return self.parse_set_action();
         }
-        if self.at_keyword(kw!("add")) {
+        if self.at(kw::ADD) {
             return self.parse_add_action();
         }
-        if self.at_keyword(kw!("drop")) {
+        if self.at(kw::DROP) {
             return self.parse_drop_action();
         }
-        if self.at_keyword(kw!("alter")) {
+        if self.at(kw::ALTER) {
             return self.parse_alter_headed_action();
         }
-        if self.at_keyword(kw!("rename")) {
+        if self.at(kw::RENAME) {
             return self.parse_rename_action();
         }
-        if self.eat_keyword(kw!("replace")) {
+        if self.eat(kw::REPLACE) {
             return Err(self.reject_ttl_action(TtlAction::Replace)?);
         }
-        if self.at_keyword(kw!("rebuild")) {
+        if self.at(kw::REBUILD) {
             return Ok(AlterAction::Rebuild { span: self.bump() });
         }
         Err(self.unexpected())
@@ -43,7 +42,7 @@ impl Parser<'_> {
 
     fn parse_set_action(&mut self) -> Result<AlterAction> {
         let start = self.bump();
-        if self.eat_keyword(kw!("options")) {
+        if self.eat(kw::OPTIONS) {
             let options = self.parse_options_list()?;
             return Ok(AlterAction::SetOptions {
                 span: start.to(options.span),
@@ -56,32 +55,27 @@ impl Parser<'_> {
                 collate,
             });
         }
-        if let Some(on) = self.eat_keyword_span(kw!("on")) {
-            self.expect_keyword(kw!("delete"))?;
+        if let Some(on) = self.eat_span(kw::ON) {
+            self.expect(kw::DELETE)?;
             self.parse_foreign_key_action()?;
             return Err(self.error_unprefixed(on, "Syntax error: Unexpected keyword ON"));
         }
-        if self.eat_keyword(kw!("as")) {
+        if self.eat(kw::AS) {
             let body = self.parse_generic_entity_body()?;
             return Ok(AlterAction::SetAs {
                 span: start.to(body.span()),
                 body,
             });
         }
-        Err(self.expected_one_of(&[
-            Expectation::Keyword("as"),
-            Expectation::Keyword("default"),
-            Expectation::Keyword("on"),
-            Expectation::Keyword("options"),
-        ]))
+        Err(self.expected_one_of(&["AS", "DEFAULT", "ON", "OPTIONS"]))
     }
 
     fn parse_add_action(&mut self) -> Result<AlterAction> {
         let start = self.bump();
-        if self.at_keyword(kw!("column")) {
+        if self.at(kw::COLUMN) {
             return self.parse_add_column_action(start);
         }
-        if self.eat_keyword(kw!("constraint")) {
+        if self.eat(kw::CONSTRAINT) {
             let is_if_not_exists = self.parse_if_not_exists()?;
             let name = self.parse_identifier()?;
             let constraint = Box::new(self.parse_constraint_spec(Some((name.span, name)))?);
@@ -99,7 +93,7 @@ impl Parser<'_> {
                 constraint,
             });
         }
-        if self.at_keyword(kw!("row")) {
+        if self.at(kw::ROW) {
             return Err(self.reject_ttl_action(TtlAction::Add)?);
         }
         if self.at_generic_sub_entity_type() {
@@ -109,26 +103,22 @@ impl Parser<'_> {
     }
 
     fn at_constraint_spec(&self) -> bool {
-        self.at_keyword(kw!("primary")) || self.at_table_constraint_spec_head(0)
+        self.at(kw::PRIMARY) || self.at_table_constraint_spec_head(0)
     }
 
     fn parse_constraint_spec(
         &mut self,
         named: Option<(Span, Identifier)>,
     ) -> Result<TableConstraint> {
-        if self.at_keyword(kw!("primary")) {
+        if self.at(kw::PRIMARY) {
             return Ok(TableConstraint::PrimaryKey(
                 self.parse_primary_key_spec(named)?,
             ));
         }
-        if self.at_keyword(kw!("check")) || self.at_keyword(kw!("foreign")) {
+        if self.at(kw::CHECK) || self.at(kw::FOREIGN) {
             return self.parse_table_constraint_spec(named);
         }
-        Err(self.expected_one_of(&[
-            Expectation::Keyword("check"),
-            Expectation::Keyword("foreign"),
-            Expectation::Keyword("primary"),
-        ]))
+        Err(self.expected_one_of(&["CHECK", "FOREIGN", "PRIMARY"]))
     }
 
     fn parse_add_column_action(&mut self, start: Span) -> Result<AlterAction> {
@@ -136,8 +126,8 @@ impl Parser<'_> {
         let is_if_not_exists = self.parse_if_not_exists()?;
         let definition = self.parse_column_definition(ColumnTypeOmission::Allowed)?;
 
-        let position = if self.at_keyword(kw!("preceding")) || self.at_keyword(kw!("following")) {
-            let is_preceding = self.at_keyword(kw!("preceding"));
+        let position = if self.at(kw::PRECEDING) || self.at(kw::FOLLOWING) {
+            let is_preceding = self.at(kw::PRECEDING);
             let keyword = self.bump();
             let name = self.parse_identifier()?;
             Some(ColumnPosition {
@@ -148,8 +138,8 @@ impl Parser<'_> {
         } else {
             None
         };
-        let fill = if self.eat_keyword(kw!("fill")) {
-            self.expect_keyword(kw!("using"))?;
+        let fill = if self.eat(kw::FILL) {
+            self.expect(kw::USING)?;
             Some(self.parse_expr(0)?)
         } else {
             None
@@ -166,7 +156,7 @@ impl Parser<'_> {
 
     fn parse_drop_action(&mut self) -> Result<AlterAction> {
         let start = self.bump();
-        if self.at_keyword(kw!("column")) {
+        if self.at(kw::COLUMN) {
             let (span, is_if_exists, name) = self.parse_dropped_name(start)?;
             return Ok(AlterAction::DropColumn {
                 span,
@@ -174,7 +164,7 @@ impl Parser<'_> {
                 name,
             });
         }
-        if self.at_keyword(kw!("constraint")) {
+        if self.at(kw::CONSTRAINT) {
             let (span, is_if_exists, name) = self.parse_dropped_name(start)?;
             return Ok(AlterAction::DropConstraint {
                 span,
@@ -182,15 +172,15 @@ impl Parser<'_> {
                 name,
             });
         }
-        if self.eat_keyword(kw!("primary")) {
-            self.expect_keyword(kw!("key"))?;
+        if self.eat(kw::PRIMARY) {
+            self.expect(kw::KEY)?;
             let is_if_exists = self.parse_if_exists()?;
             return Ok(AlterAction::DropPrimaryKey {
                 span: start.to(self.prev_span()),
                 is_if_exists,
             });
         }
-        if self.at_keyword(kw!("row")) {
+        if self.at(kw::ROW) {
             return Err(self.reject_ttl_action(TtlAction::Drop)?);
         }
         if self.at_generic_sub_entity_type() {
@@ -208,26 +198,22 @@ impl Parser<'_> {
 
     fn parse_alter_headed_action(&mut self) -> Result<AlterAction> {
         let start = self.bump();
-        if self.at_keyword(kw!("column")) {
+        if self.at(kw::COLUMN) {
             return self.parse_alter_column_action(start);
         }
-        if self.eat_keyword(kw!("constraint")) {
+        if self.eat(kw::CONSTRAINT) {
             let is_if_exists = self.parse_if_exists()?;
             let name = self.parse_identifier()?;
-            let kind = if self.eat_keyword(kw!("set")) {
-                self.expect_keyword(kw!("options"))?;
+            let kind = if self.eat(kw::SET) {
+                self.expect(kw::OPTIONS)?;
                 AlterConstraintKind::SetOptions(self.parse_options_list()?)
-            } else if self.eat_keyword(kw!("enforced")) {
+            } else if self.eat(kw::ENFORCED) {
                 AlterConstraintKind::Enforcement
-            } else if self.eat_keyword(kw!("not")) {
-                self.expect_keyword(kw!("enforced"))?;
+            } else if self.eat(kw::NOT) {
+                self.expect(kw::ENFORCED)?;
                 AlterConstraintKind::Enforcement
             } else {
-                return Err(self.expected_one_of(&[
-                    Expectation::Keyword("enforced"),
-                    Expectation::Keyword("not"),
-                    Expectation::Keyword("set"),
-                ]));
+                return Err(self.expected_one_of(&["ENFORCED", "NOT", "SET"]));
             };
             return Ok(AlterAction::AlterConstraint {
                 span: start.to(self.prev_span()),
@@ -239,12 +225,7 @@ impl Parser<'_> {
         if self.at_generic_sub_entity_type() {
             return self.parse_alter_sub_entity_action(start);
         }
-        Err(self.expected_one_of(&[
-            Expectation::Text("identifier"),
-            Expectation::Keyword("column"),
-            Expectation::Keyword("constraint"),
-            Expectation::Keyword("replica"),
-        ]))
+        Err(self.expected_one_of(&["identifier", "COLUMN", "CONSTRAINT", "REPLICA"]))
     }
 
     fn parse_alter_column_action(&mut self, start: Span) -> Result<AlterAction> {
@@ -252,30 +233,25 @@ impl Parser<'_> {
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_identifier()?;
 
-        let kind = if self.eat_keyword(kw!("set")) {
-            if self.eat_keyword(kw!("data")) {
-                self.expect_keyword(kw!("type"))?;
+        let kind = if self.eat(kw::SET) {
+            if self.eat(kw::DATA) {
+                self.expect(kw::TYPE)?;
                 AlterColumnKind::SetDataType(Box::new(self.parse_field_schema()?))
-            } else if self.eat_keyword(kw!("options")) {
+            } else if self.eat(kw::OPTIONS) {
                 AlterColumnKind::SetOptions(self.parse_options_list()?)
-            } else if self.eat_keyword(kw!("default")) {
+            } else if self.eat(kw::DEFAULT) {
                 AlterColumnKind::SetDefault(self.parse_expr(0)?)
-            } else if self.eat_keyword(kw!("generated")) {
+            } else if self.eat(kw::GENERATED) {
                 AlterColumnKind::SetGenerated(self.parse_generated_identity_column_info()?)
             } else {
-                return Err(self.expected_one_of(&[
-                    Expectation::Keyword("data"),
-                    Expectation::Keyword("default"),
-                    Expectation::Keyword("generated"),
-                    Expectation::Keyword("options"),
-                ]));
+                return Err(self.expected_one_of(&["DATA", "DEFAULT", "GENERATED", "OPTIONS"]));
             }
         } else if self.at_drop_column_action() {
             self.bump();
-            if self.eat_keyword(kw!("default")) {
+            if self.eat(kw::DEFAULT) {
                 AlterColumnKind::DropDefault
-            } else if self.eat_keyword(kw!("not")) {
-                self.expect_keyword(kw!("null"))?;
+            } else if self.eat(kw::NOT) {
+                self.expect(kw::NULL)?;
                 AlterColumnKind::DropNotNull
             } else {
                 self.bump();
@@ -294,21 +270,21 @@ impl Parser<'_> {
     }
 
     fn at_drop_column_action(&self) -> bool {
-        self.at_keyword(kw!("drop"))
-            && (self.peek_keyword(1, kw!("default"))
-                || self.peek_keyword(1, kw!("not"))
-                || self.peek_keyword(1, kw!("generated")))
+        self.at(kw::DROP)
+            && (self.at_nth(1, kw::DEFAULT)
+                || self.at_nth(1, kw::NOT)
+                || self.at_nth(1, kw::GENERATED))
     }
 
     fn reject_legacy_alter_column_action(&mut self) -> Result<AlterAction> {
         let schema = self.parse_column_schema_inner()?;
-        if self.eat_keyword(kw!("not")) {
-            self.expect_keyword(kw!("null"))?;
+        if self.eat(kw::NOT) {
+            self.expect(kw::NULL)?;
         }
-        if self.eat_keyword(kw!("as")) {
+        if self.eat(kw::AS) {
             self.parse_expr_in_parens()?;
-            self.expect_keyword(kw!("stored"))?;
-        } else if self.at_keyword(kw!("default")) {
+            self.expect(kw::STORED)?;
+        } else if self.at(kw::DEFAULT) {
             self.parse_default_column_info()?;
         }
         self.parse_optional_options_list()?;
@@ -326,15 +302,13 @@ impl Parser<'_> {
 
     fn parse_rename_action(&mut self) -> Result<AlterAction> {
         let start = self.bump();
-        if !self.at_keyword(kw!("column")) && !self.at_keyword(kw!("to")) {
-            return Err(
-                self.expected_one_of(&[Expectation::Keyword("column"), Expectation::Keyword("to")])
-            );
+        if !self.at(kw::COLUMN) && !self.at(kw::TO) {
+            return Err(self.expected_one_of(&["COLUMN", "TO"]));
         }
-        if self.eat_keyword(kw!("column")) {
+        if self.eat(kw::COLUMN) {
             let is_if_exists = self.parse_if_exists()?;
             let name = self.parse_identifier()?;
-            self.expect_keyword(kw!("to"))?;
+            self.expect(kw::TO)?;
             let new_name = self.parse_identifier()?;
             return Ok(AlterAction::RenameColumn {
                 span: start.to(new_name.span),
@@ -352,9 +326,9 @@ impl Parser<'_> {
     }
 
     fn reject_ttl_action(&mut self, action: TtlAction) -> Result<Error> {
-        let row = self.expect_keyword(kw!("row"))?;
-        self.expect_keyword(kw!("deletion"))?;
-        self.expect_keyword(kw!("policy"))?;
+        let row = self.expect(kw::ROW)?;
+        self.expect(kw::DELETION)?;
+        self.expect(kw::POLICY)?;
         match action {
             TtlAction::Add => {
                 self.parse_if_not_exists()?;

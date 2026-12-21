@@ -5,24 +5,23 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
     pub(in crate::parser) fn parse_braced_constructor(&mut self) -> Result<BracedConstructor> {
-        let open = self.expect_token(&TokenKind::LBrace)?;
+        let open = self.expect(TokenKind::LBrace)?;
         let mut fields = Vec::new();
         let mut comma_separated = false;
-        while !self.at_token(&TokenKind::RBrace) {
+        while !self.at(TokenKind::RBrace) {
             let field = if fields.is_empty() || comma_separated {
                 self.parse_braced_constructor_field(comma_separated)
             } else {
                 self.parse_braced_constructor_field_after_omitted_comma()
             }?;
             fields.push(field);
-            comma_separated = self.eat_token(&TokenKind::Comma);
+            comma_separated = self.eat(TokenKind::Comma);
         }
-        let close = self.expect_token(&TokenKind::RBrace)?;
+        let close = self.expect(TokenKind::RBrace)?;
         Ok(BracedConstructor {
             fields,
             span: open.to(close),
@@ -37,7 +36,7 @@ impl Parser<'_> {
         let key_span = key.span();
         let (operation, value) = match self.braced_field_operation() {
             Some(operation) => (operation, self.parse_braced_field_colon_value(operation)?),
-            None if self.at_token(&TokenKind::LBrace) => (
+            None if self.at(TokenKind::LBrace) => (
                 FieldUpdateOperation::UpdateSingle,
                 braced_constructor_value(self.recurse(Self::parse_braced_constructor)?),
             ),
@@ -123,10 +122,8 @@ impl Parser<'_> {
     fn braced_field_operation(&self) -> Option<FieldUpdateOperation> {
         match self.kind() {
             TokenKind::Colon => Some(FieldUpdateOperation::UpdateSingle),
-            TokenKind::UpdateManyStar if self.peek_token(1, &TokenKind::Colon) => {
-                Some(FieldUpdateOperation::UpdateMany)
-            }
-            TokenKind::PositionalParameter if self.peek_token(1, &TokenKind::Colon) => {
+            TokenKind::UpdateManyStar => Some(FieldUpdateOperation::UpdateMany),
+            TokenKind::PositionalParameter if self.at_nth(1, TokenKind::Colon) => {
                 Some(FieldUpdateOperation::UpdateSingleNoCreation)
             }
             _ => None,
@@ -140,7 +137,7 @@ impl Parser<'_> {
         if !matches!(operation, FieldUpdateOperation::UpdateSingle) {
             self.bump();
         }
-        self.expect_token(&TokenKind::Colon)?;
+        self.expect(TokenKind::Colon)?;
         let expr = self.parse_expr(0)?;
         let span = expr.span();
         Ok(BracedConstructorFieldValue {
@@ -152,7 +149,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_new_constructor(&mut self, start: Span) -> Result<Expr> {
         self.bump();
-        if self.at_keyword(kw!("map")) && self.peek_token(1, &TokenKind::Lt) {
+        if self.at(kw::MAP) && self.at_nth(1, TokenKind::Lt) {
             let ty = Box::new(self.parse_type_without_suffixes()?);
             let ctor = self.parse_braced_constructor()?;
             let span = start.to(ctor.span);
@@ -167,8 +164,8 @@ impl Parser<'_> {
             }
             TokenKind::LParen => {
                 self.bump();
-                let args = self
-                    .comma_separated_until(&TokenKind::RParen, Self::parse_new_constructor_arg)?;
+                let args =
+                    self.comma_separated_until(TokenKind::RParen, Self::parse_new_constructor_arg)?;
                 let close = self.expect_list_close(ListCloser::Paren)?;
                 Ok(Expr::NewConstructor {
                     ty,
@@ -176,13 +173,13 @@ impl Parser<'_> {
                     span: start.to(close),
                 })
             }
-            _ => Err(self.expected_one_of(&[Expectation::Token("("), Expectation::Token("{")])),
+            _ => Err(self.expected_one_of(&["(", "{"])),
         }
     }
 
     fn parse_new_constructor_arg(&mut self) -> Result<NewConstructorArg> {
         let expr = self.parse_expr(0)?;
-        if !self.eat_keyword(kw!("as")) {
+        if !self.eat(kw::AS) {
             let span = expr.span();
             return Ok(NewConstructorArg {
                 expr,
@@ -190,7 +187,7 @@ impl Parser<'_> {
                 span,
             });
         }
-        let (name, end) = if self.at_lparen() {
+        let (name, end) = if self.at(TokenKind::LParen) {
             self.bump();
             let path = self.parse_path_expression()?;
             let close = self.expect_end_of_extension_path()?;
@@ -237,7 +234,7 @@ impl Parser<'_> {
         if self.at_hint_at(1) {
             return true;
         }
-        self.peek_token(1, &TokenKind::LBrace)
+        self.at_nth(1, TokenKind::LBrace)
             && !(braced_field_start && !self.graph_operation_block_first_token_at(2))
     }
 

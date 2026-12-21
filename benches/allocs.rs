@@ -448,18 +448,18 @@ fn time_parse(w: &Workload, arena: bool) -> f64 {
 
 const PARSE_ALLOC_PINS: &[(&str, u64)] = &[
     ("select_small", 30),
-    ("select_typical", 102),
+    ("select_typical", 95),
     ("corpus_analytic", 98),
-    ("analytic_large", 1_830),
-    ("analytic_qualify", 1_840),
-    ("ddl_heavy", 3_100),
+    ("analytic_large", 1_436),
+    ("analytic_qualify", 1_445),
+    ("ddl_heavy", 2_202),
     ("nested_paren_30", 40),
     ("nested_query_126", 888),
     ("graph_exists_42", 394),
-    ("in_list_10k", 10_100),
-    ("spine_join_1k", 16_100),
-    ("script_1k", 22_100),
-    ("spine_add_100k", 300_100),
+    ("in_list_10k", 10_025),
+    ("spine_join_1k", 16_021),
+    ("script_1k", 22_011),
+    ("spine_add_100k", 300_004),
 ];
 
 const ANALYZE_ALLOC_PINS: &[(&str, u64)] = &[

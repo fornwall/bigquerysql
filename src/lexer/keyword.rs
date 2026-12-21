@@ -1,437 +1,94 @@
-use crate::ascii::lower;
+use crate::ascii::{EqIgnoreCase as _, is_identifier_byte, is_identifier_start};
 use crate::encoding::literal::escape_backquoted;
 
-pub(crate) const RESERVED_KEYWORDS: &[&str] = &[
-    "all",
-    "and",
-    "any",
-    "array",
-    "as",
-    "asc",
-    "assert_rows_modified",
-    "at",
-    "between",
-    "by",
-    "case",
-    "cast",
-    "collate",
-    "contains",
-    "create",
-    "cross",
-    "cube",
-    "current",
-    "default",
-    "define",
-    "desc",
-    "distinct",
-    "else",
-    "end",
-    "enum",
-    "escape",
-    "except",
-    "exclude",
-    "exists",
-    "extract",
-    "false",
-    "fetch",
-    "following",
-    "for",
-    "from",
-    "full",
-    "group",
-    "grouping",
-    "groups",
-    "hash",
-    "having",
-    "if",
-    "ignore",
-    "in",
-    "inner",
-    "intersect",
-    "interval",
-    "into",
-    "is",
-    "join",
-    "lateral",
-    "left",
-    "like",
-    "limit",
-    "lookup",
-    "merge",
-    "natural",
-    "new",
-    "no",
-    "not",
-    "null",
-    "nulls",
-    "of",
-    "on",
-    "or",
-    "order",
-    "outer",
-    "over",
-    "partition",
-    "preceding",
-    "proto",
-    "range",
-    "recursive",
-    "respect",
-    "right",
-    "rollup",
-    "rows",
-    "select",
-    "set",
-    "some",
-    "struct",
-    "tablesample",
-    "then",
-    "to",
-    "treat",
-    "true",
-    "unbounded",
-    "union",
-    "unnest",
-    "using",
-    "when",
-    "where",
-    "window",
-    "with",
-    "within",
-];
+macro_rules! keywords {
+    (reserved { $($reserved:ident)* } nonreserved { $($nonreserved:ident)* }) => {
+        /// A GoogleSQL keyword, reserved ones first.
+        #[allow(clippy::upper_case_acronyms, non_camel_case_types)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[repr(u16)]
+        pub(crate) enum Keyword {
+            $($reserved,)*
+            $($nonreserved,)*
+        }
 
-const NONRESERVED_KEYWORDS: &[&str] = &[
-    "abort",
-    "access",
-    "action",
-    "acyclic",
-    "add",
-    "after",
-    "aggregate",
-    "ai",
-    "align",
-    "alter",
-    "always",
-    "analyze",
-    "approx",
-    "are",
-    "ascending",
-    "assert",
-    "auto",
-    "backwards",
-    "batch",
-    "begin",
-    "bigdecimal",
-    "bignumeric",
-    "break",
-    "call",
-    "cascade",
-    "cheapest",
-    "check",
-    "clamped",
-    "clone",
-    "cluster",
-    "column",
-    "columns",
-    "commit",
-    "condition",
-    "conflict",
-    "connection",
-    "constant",
-    "constraint",
-    "continue",
-    "copy",
-    "corresponding",
-    "cost",
-    "cycle",
-    "data",
-    "data_policy",
-    "database",
-    "date",
-    "datetime",
-    "decimal",
-    "declare",
-    "definer",
-    "delete",
-    "deletion",
-    "depth",
-    "descending",
-    "describe",
-    "descriptor",
-    "destination",
-    "detach",
-    "deterministic",
-    "do",
-    "drop",
-    "dynamic",
-    "edge",
-    "elseif",
-    "enforced",
-    "epoch",
-    "error",
-    "exception",
-    "execute",
-    "explain",
-    "export",
-    "extend",
-    "external",
-    "files",
-    "fill",
-    "filter",
-    "finish",
-    "first",
-    "foreign",
-    "fork",
-    "format",
-    "forwards",
-    "function",
-    "generated",
-    "grant",
-    "graph",
-    "graph_table",
-    "group_rows",
-    "hidden",
-    "identity",
-    "immediate",
-    "immutable",
-    "import",
-    "include",
-    "increment",
-    "index",
-    "inout",
-    "input",
-    "insert",
-    "interleave",
-    "invoker",
-    "isolation",
-    "iterate",
-    "json",
-    "key",
-    "label",
-    "labeled",
-    "language",
-    "last",
-    "leave",
-    "let",
-    "level",
-    "live",
-    "load",
-    "locality",
-    "log",
-    "loop",
-    "macro",
-    "map",
-    "match",
-    "match_recognize",
-    "matched",
-    "materialized",
-    "max",
-    "maxvalue",
-    "measures",
-    "message",
-    "metadata",
-    "metrics",
-    "min",
-    "minvalue",
-    "model",
-    "module",
-    "name",
-    "next",
-    "node",
-    "nodetach",
-    "nothing",
-    "null_filtered",
-    "numeric",
-    "offset",
-    "only",
-    "optional",
-    "options",
-    "origin",
-    "out",
-    "output",
-    "overwrite",
-    "parent",
-    "partitions",
-    "past",
-    "path",
-    "paths",
-    "pattern",
-    "per",
-    "percent",
-    "period",
-    "pivot",
-    "policies",
-    "policy",
-    "primary",
-    "private",
-    "privilege",
-    "privileges",
-    "procedure",
-    "project",
-    "properties",
-    "property",
-    "public",
-    "qualify",
-    "raise",
-    "read",
-    "rebuild",
-    "references",
-    "remote",
-    "remove",
-    "rename",
-    "repeat",
-    "repeatable",
-    "replace",
-    "replace_fields",
-    "replica",
-    "report",
-    "restrict",
-    "restriction",
-    "return",
-    "returns",
-    "revoke",
-    "rollback",
-    "row",
-    "run",
-    "safe_cast",
-    "schema",
-    "search",
-    "security",
-    "sequence",
-    "sets",
-    "shortest",
-    "show",
-    "simple",
-    "skip",
-    "snapshot",
-    "source",
-    "sql",
-    "stable",
-    "start",
-    "static_describe",
-    "stored",
-    "storing",
-    "strict",
-    "system",
-    "system_time",
-    "table",
-    "tables",
-    "target",
-    "tee",
-    "temp",
-    "temporary",
-    "time",
-    "timestamp",
-    "trail",
-    "transaction",
-    "transform",
-    "truncate",
-    "type",
-    "types",
-    "undrop",
-    "unique",
-    "unknown",
-    "unpivot",
-    "until",
-    "update",
-    "value",
-    "values",
-    "vector",
-    "version",
-    "view",
-    "views",
-    "volatile",
-    "walk",
-    "weight",
-    "while",
-    "write",
-    "yield",
-    "zone",
-];
+        impl Keyword {
+            const EVERY: &[Keyword] = &[$(Keyword::$reserved,)* $(Keyword::$nonreserved,)*];
+            const NAMES: &[&str] = &[$(stringify!($reserved),)* $(stringify!($nonreserved),)*];
+            const RESERVED_COUNT: usize = [$(Keyword::$reserved),*].len();
+        }
+    };
+}
 
+#[rustfmt::skip]
+keywords! {
+    reserved {
+        ALL AND ANY ARRAY AS ASC ASSERT_ROWS_MODIFIED AT BETWEEN BY CASE CAST COLLATE CONTAINS
+        CREATE CROSS CUBE CURRENT DEFAULT DEFINE DESC DISTINCT ELSE END ENUM ESCAPE EXCEPT EXCLUDE
+        EXISTS EXTRACT FALSE FETCH FOLLOWING FOR FROM FULL GROUP GROUPING GROUPS HASH HAVING IF
+        IGNORE IN INNER INTERSECT INTERVAL INTO IS JOIN LATERAL LEFT LIKE LIMIT LOOKUP MERGE
+        NATURAL NEW NO NOT NULL NULLS OF ON OR ORDER OUTER OVER PARTITION PRECEDING PROTO RANGE
+        RECURSIVE RESPECT RIGHT ROLLUP ROWS SELECT SET SOME STRUCT TABLESAMPLE THEN TO TREAT TRUE
+        UNBOUNDED UNION UNNEST USING WHEN WHERE WINDOW WITH WITHIN
+    }
+    nonreserved {
+        ABORT ACCESS ACTION ACYCLIC ADD AFTER AGGREGATE AI ALIGN ALTER ALWAYS ANALYZE APPROX ARE
+        ASCENDING ASSERT AUTO BACKWARDS BATCH BEGIN BIGDECIMAL BIGNUMERIC BREAK CALL CASCADE
+        CHEAPEST CHECK CLAMPED CLONE CLUSTER COLUMN COLUMNS COMMIT CONDITION CONFLICT CONNECTION
+        CONSTANT CONSTRAINT CONTINUE COPY CORRESPONDING COST CYCLE DATA DATA_POLICY DATABASE DATE
+        DATETIME DECIMAL DECLARE DEFINER DELETE DELETION DEPTH DESCENDING DESCRIBE DESCRIPTOR
+        DESTINATION DETACH DETERMINISTIC DO DROP DYNAMIC EDGE ELSEIF ENFORCED EPOCH ERROR EXCEPTION
+        EXECUTE EXPLAIN EXPORT EXTEND EXTERNAL FILES FILL FILTER FINISH FIRST FOREIGN FORK FORMAT
+        FORWARDS FUNCTION GENERATED GRANT GRAPH GRAPH_TABLE GROUP_ROWS HIDDEN IDENTITY IMMEDIATE
+        IMMUTABLE IMPORT INCLUDE INCREMENT INDEX INOUT INPUT INSERT INTERLEAVE INVOKER ISOLATION
+        ITERATE JSON KEY LABEL LABELED LANGUAGE LAST LEAVE LET LEVEL LIVE LOAD LOCALITY LOG LOOP
+        MACRO MAP MATCH MATCH_RECOGNIZE MATCHED MATERIALIZED MAX MAXVALUE MEASURES MESSAGE METADATA
+        METRICS MIN MINVALUE MODEL MODULE NAME NEXT NODE NODETACH NOTHING NULL_FILTERED NUMERIC
+        OFFSET ONLY OPTIONAL OPTIONS ORIGIN OUT OUTPUT OVERWRITE PARENT PARTITIONS PAST PATH PATHS
+        PATTERN PER PERCENT PERIOD PIVOT POLICIES POLICY PRIMARY PRIVATE PRIVILEGE PRIVILEGES
+        PROCEDURE PROJECT PROPERTIES PROPERTY PUBLIC QUALIFY RAISE READ REBUILD REFERENCES REMOTE
+        REMOVE RENAME REPEAT REPEATABLE REPLACE REPLACE_FIELDS REPLICA REPORT RESTRICT RESTRICTION
+        RETURN RETURNS REVOKE ROLLBACK ROW RUN SAFE_CAST SCHEMA SEARCH SECURITY SEQUENCE SETS
+        SHORTEST SHOW SIMPLE SKIP SNAPSHOT SOURCE SQL STABLE START STATIC_DESCRIBE STORED STORING
+        STRICT SYSTEM SYSTEM_TIME TABLE TABLES TARGET TEE TEMP TEMPORARY TIME TIMESTAMP TRAIL
+        TRANSACTION TRANSFORM TRUNCATE TYPE TYPES UNDROP UNIQUE UNKNOWN UNPIVOT UNTIL UPDATE VALUE
+        VALUES VECTOR VERSION VIEW VIEWS VOLATILE WALK WEIGHT WHILE WRITE YIELD ZONE
+    }
+}
+
+pub(crate) use Keyword as kw;
+
+/// The keywords GoogleSQL lets a product choose to reserve.
 pub(crate) const RESERVABLE_KEYWORDS: &[&str] =
     &["align", "graph_table", "match_recognize", "per", "qualify"];
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct KeywordId(u16);
-
-impl KeywordId {
-    pub(crate) const fn of(word: &str) -> KeywordId {
-        if let Some(i) = binary_search(RESERVED_KEYWORDS, word) {
-            return KeywordId(i as u16);
+const RESERVED: [bool; Keyword::EVERY.len()] = {
+    let mut reserved = [false; Keyword::EVERY.len()];
+    let mut i = 0;
+    while i < reserved.len() {
+        reserved[i] = i < Keyword::RESERVED_COUNT;
+        let mut choice = 0;
+        while choice < RESERVABLE_KEYWORDS.len() {
+            let name = RESERVABLE_KEYWORDS[choice];
+            reserved[i] |= Keyword::NAMES[i].eq_ignore_ascii_case(name)
+                && crate::bigquery::reserves_keyword(name);
+            choice += 1;
         }
-        if let Some(i) = binary_search(NONRESERVED_KEYWORDS, word) {
-            return KeywordId((RESERVED_KEYWORDS.len() + i) as u16);
-        }
-        panic!("not a GoogleSQL keyword (and keyword tables are lowercase)");
+        i += 1;
     }
+    reserved
+};
 
+impl Keyword {
+    /// The keyword in upper case.
     pub(crate) const fn as_str(self) -> &'static str {
-        keyword_at(self.0 as usize)
-    }
-}
-
-impl std::fmt::Debug for KeywordId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-macro_rules! kw {
-    ($word:literal) => {{
-        const ID: $crate::lexer::keyword::KeywordId = $crate::lexer::keyword::KeywordId::of($word);
-        ID
-    }};
-}
-pub(crate) use kw;
-
-pub(crate) mod id {
-    use super::KeywordId;
-
-    macro_rules! ids {
-        ($($name:ident = $word:literal,)*) => {
-            $(pub(crate) const $name: KeywordId = kw!($word);)*
-        };
+        Self::NAMES[self as usize]
     }
 
-    ids! {
-        ADD = "add",
-        ALL = "all",
-        ALTER = "alter",
-        ANY = "any",
-        ARRAY = "array",
-        CASE = "case",
-        CAST = "cast",
-        DROP = "drop",
-        EXCEPT = "except",
-        EXISTS = "exists",
-        EXTRACT = "extract",
-        FALSE = "false",
-        FOLLOWING = "following",
-        INTERSECT = "intersect",
-        INTERVAL = "interval",
-        LIMIT = "limit",
-        NEW = "new",
-        NOT = "not",
-        NULL = "null",
-        ORDER = "order",
-        PRECEDING = "preceding",
-        RANGE = "range",
-        REBUILD = "rebuild",
-        RENAME = "rename",
-        REPLACE = "replace",
-        SET = "set",
-        SOME = "some",
-        STRUCT = "struct",
-        TRUE = "true",
-        UNION = "union",
-        WITH = "with",
+    /// Whether BigQuery reserves the keyword, so that a bare name cannot use it.
+    pub(crate) const fn is_reserved(self) -> bool {
+        RESERVED[self as usize]
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Keyword {
-    pub id: KeywordId,
-    pub reserved: bool,
 }
 
 pub(crate) const fn str_eq(a: &str, b: &str) -> bool {
@@ -461,146 +118,70 @@ pub(crate) const fn str_lt(a: &str, b: &str) -> bool {
     a.len() < b.len()
 }
 
-const fn binary_search(table: &[&str], word: &str) -> Option<usize> {
-    let (mut lo, mut hi) = (0, table.len());
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if str_lt(table[mid], word) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo < table.len() && str_eq(table[lo], word) {
-        Some(lo)
-    } else {
-        None
-    }
-}
-
-const fn is_strictly_sorted(table: &[&str]) -> bool {
-    let mut i = 1;
-    while i < table.len() {
-        if !str_lt(table[i - 1], table[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-const _: () = {
-    assert!(
-        is_strictly_sorted(RESERVED_KEYWORDS),
-        "RESERVED_KEYWORDS must be sorted and duplicate-free"
-    );
-    assert!(
-        is_strictly_sorted(NONRESERVED_KEYWORDS),
-        "NONRESERVED_KEYWORDS must be sorted and duplicate-free"
-    );
-    assert!(
-        is_strictly_sorted(RESERVABLE_KEYWORDS),
-        "RESERVABLE_KEYWORDS must be sorted and duplicate-free"
-    );
-    assert!(
-        is_strictly_sorted(MUST_BACKQUOTE_KEYWORDS),
-        "MUST_BACKQUOTE_KEYWORDS must be sorted and duplicate-free"
-    );
-};
-
-const KW_COUNT: usize = RESERVED_KEYWORDS.len() + NONRESERVED_KEYWORDS.len();
-
-const fn keyword_at(i: usize) -> &'static str {
-    if i < RESERVED_KEYWORDS.len() {
-        RESERVED_KEYWORDS[i]
-    } else {
-        NONRESERVED_KEYWORDS[i - RESERVED_KEYWORDS.len()]
-    }
-}
-
-const fn reserved_at(i: usize) -> bool {
-    i < RESERVED_KEYWORDS.len()
-        || crate::bigquery::reserves_keyword(NONRESERVED_KEYWORDS[i - RESERVED_KEYWORDS.len()])
-}
-
-const KW_MAX_LEN: usize = {
+const MAX_LEN: usize = {
     let mut max = 0;
     let mut i = 0;
-    while i < KW_COUNT {
-        let len = keyword_at(i).len();
-        if len > max {
-            max = len;
+    while i < Keyword::NAMES.len() {
+        if Keyword::NAMES[i].len() > max {
+            max = Keyword::NAMES[i].len();
         }
         i += 1;
     }
     max
 };
 
-const KW_BUCKETS: usize = 26 * (KW_MAX_LEN + 1);
+const BUCKETS: usize = 26 * (MAX_LEN + 1);
 
-const fn bucket_at(i: usize) -> usize {
-    let word = keyword_at(i).as_bytes();
-    (word[0] - b'a') as usize * (KW_MAX_LEN + 1) + word.len()
+const fn bucket(word: &[u8]) -> usize {
+    (word[0].to_ascii_uppercase() - b'A') as usize * (MAX_LEN + 1) + word.len()
 }
 
+/// The keywords by first letter and length: those of bucket `b` are
+/// `entries[starts[b]..starts[b + 1]]`.
 struct KeywordIndex {
-    starts: [u16; KW_BUCKETS + 1],
-    entries: [(u16, bool); KW_COUNT],
+    starts: [u16; BUCKETS + 1],
+    entries: [Keyword; Keyword::EVERY.len()],
 }
 
-const fn build_keyword_index() -> KeywordIndex {
-    let mut starts = [0u16; KW_BUCKETS + 1];
+static INDEX: KeywordIndex = {
+    let mut starts = [0; BUCKETS + 1];
     let mut i = 0;
-    while i < KW_COUNT {
-        starts[bucket_at(i) + 1] += 1;
+    while i < Keyword::EVERY.len() {
+        starts[bucket(Keyword::NAMES[i].as_bytes()) + 1] += 1;
         i += 1;
     }
     let mut b = 0;
-    while b < KW_BUCKETS {
+    while b < BUCKETS {
         starts[b + 1] += starts[b];
         b += 1;
     }
-    let mut cursor = starts;
-    let mut entries = [(0u16, false); KW_COUNT];
+    let mut next = starts;
+    let mut entries = [Keyword::EVERY[0]; Keyword::EVERY.len()];
     let mut i = 0;
-    while i < KW_COUNT {
-        let b = bucket_at(i);
-        entries[cursor[b] as usize] = (i as u16, reserved_at(i));
-        cursor[b] += 1;
+    while i < Keyword::EVERY.len() {
+        let b = bucket(Keyword::NAMES[i].as_bytes());
+        entries[next[b] as usize] = Keyword::EVERY[i];
+        next[b] += 1;
         i += 1;
     }
     KeywordIndex { starts, entries }
-}
+};
 
-static KW_INDEX: KeywordIndex = build_keyword_index();
-
+/// The keyword `word` is in any letter case.
 pub(crate) fn lookup(word: &[u8]) -> Option<Keyword> {
-    let len = word.len();
-    if len == 0 || len > KW_MAX_LEN {
+    if word.len() > MAX_LEN || !word.first()?.is_ascii_alphabetic() {
         return None;
     }
-    let first = word[0].to_ascii_lowercase();
-    if !first.is_ascii_lowercase() {
-        return None;
-    }
-    let bucket = (first - b'a') as usize * (KW_MAX_LEN + 1) + len;
-    let (lo, hi) = (
-        KW_INDEX.starts[bucket] as usize,
-        KW_INDEX.starts[bucket + 1] as usize,
-    );
-    for &(i, reserved) in &KW_INDEX.entries[lo..hi] {
-        let name = keyword_at(i as usize);
-        if name.as_bytes().eq_ignore_ascii_case(word) {
-            return Some(Keyword {
-                id: KeywordId(i),
-                reserved,
-            });
-        }
-    }
-    None
+    let bucket = bucket(word);
+    let (start, end) = (INDEX.starts[bucket], INDEX.starts[bucket + 1]);
+    INDEX.entries[start as usize..end as usize]
+        .iter()
+        .copied()
+        .find(|keyword| keyword.as_str().as_bytes().eq_ignore_ascii_case(word))
 }
 
-const MUST_BACKQUOTE_KEYWORDS: &[&str] = &[
+/// Names GoogleSQL backquotes although they are not reserved.
+const BACKQUOTED_NAMES: &[&str] = &[
     "access",
     "clamped",
     "current_date",
@@ -621,31 +202,24 @@ const MUST_BACKQUOTE_KEYWORDS: &[&str] = &[
     "update",
 ];
 
-fn is_reserved_for_quoting(lower: &str) -> bool {
-    RESERVED_KEYWORDS.binary_search(&lower).is_ok() || RESERVABLE_KEYWORDS.contains(&lower)
-}
-
-fn is_valid_unquoted_identifier(name: &str, lowered: &str) -> bool {
-    let Some((&first, rest)) = name.as_bytes().split_first() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == b'_')
-        && rest.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
-        && !is_reserved_for_quoting(lowered)
+fn needs_backquotes(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.first().is_some_and(|&b| is_identifier_start(b))
+        || !bytes.iter().all(|&b| is_identifier_byte(b))
+        || lookup(bytes).is_some_and(|keyword| (keyword as usize) < Keyword::RESERVED_COUNT)
+        || RESERVABLE_KEYWORDS
+            .iter()
+            .chain(BACKQUOTED_NAMES)
+            .any(|quoted| quoted.eq_ignore_case(name))
 }
 
 /// Writes `name` as a GoogleSQL identifier: unchanged when it may stand unquoted, otherwise
 /// backquoted and escaped, as for a reserved keyword or a name with other characters.
 pub fn to_identifier_literal(name: &str) -> String {
-    let lowered = lower(name);
-    if is_valid_unquoted_identifier(name, lowered.as_str())
-        && MUST_BACKQUOTE_KEYWORDS
-            .binary_search(&lowered.as_str())
-            .is_err()
-    {
-        name.to_string()
-    } else {
+    if needs_backquotes(name) {
         to_always_quoted_identifier_literal(name)
+    } else {
+        name.to_string()
     }
 }
 
@@ -670,65 +244,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_two_keyword_classes_are_disjoint() {
-        for kw in RESERVED_KEYWORDS {
-            assert!(
-                NONRESERVED_KEYWORDS.binary_search(kw).is_err(),
-                "{kw} is in both tables"
-            );
-        }
-    }
-
-    #[test]
-    fn the_bucket_index_finds_exactly_what_a_linear_scan_finds() {
-        fn linear_scan(word: &[u8]) -> Option<Keyword> {
-            let lower = String::from_utf8_lossy(word).to_ascii_lowercase();
-            if let Some(i) = RESERVED_KEYWORDS.iter().position(|w| **w == *lower) {
-                return Some(Keyword {
-                    id: KeywordId(i as u16),
-                    reserved: true,
-                });
-            }
-            let i = NONRESERVED_KEYWORDS.iter().position(|w| **w == *lower)?;
-            let name = &NONRESERVED_KEYWORDS[i];
-            Some(Keyword {
-                id: KeywordId((RESERVED_KEYWORDS.len() + i) as u16),
-                reserved: RESERVABLE_KEYWORDS.contains(name)
-                    && crate::bigquery::reserves_keyword(name),
-            })
-        }
-
-        let mut probes: Vec<String> = Vec::new();
-        for kw in RESERVED_KEYWORDS.iter().chain(NONRESERVED_KEYWORDS) {
-            probes.push(kw.to_string());
-            probes.push(kw.to_ascii_uppercase());
+    fn lookup_finds_every_keyword_in_any_case_and_nothing_else() {
+        let linear_scan = |word: &[u8]| {
+            let mut keywords = Keyword::EVERY.iter().copied();
+            keywords.find(|keyword| keyword.as_str().as_bytes().eq_ignore_ascii_case(word))
+        };
+        let mut words: Vec<String> = Vec::new();
+        for name in Keyword::NAMES {
+            assert!(lookup(name.as_bytes()).is_some(), "{name}");
             #[rustfmt::skip]
-            probes.push(kw.char_indices().map(|(i, c)| if i % 2 == 0 { c.to_ascii_uppercase() } else { c }).collect());
-            probes.push(format!("{kw}x"));
-            probes.push(kw[..kw.len() - 1].to_string());
+            words.extend([
+                name.to_string(), name.to_ascii_lowercase(), format!("{name}x"), name[1..].to_string(),
+                name.char_indices().map(|(i, c)| if i % 2 == 0 { c.to_ascii_lowercase() } else { c }).collect(),
+            ]);
         }
         #[rustfmt::skip]
-        probes.extend([
+        words.extend([
             String::new(), "_".into(), "_select".into(), "1select".into(), "é".into(),
-            "sélect".into(), "a".repeat(KW_MAX_LEN + 1), "a".repeat(KW_MAX_LEN),
+            "sélect".into(), "a".repeat(MAX_LEN + 1), "a".repeat(MAX_LEN),
         ]);
-        for probe in &probes {
-            assert_eq!(
-                lookup(probe.as_bytes()),
-                linear_scan(probe.as_bytes()),
-                "lookup({probe:?})"
-            );
+        let words = words.iter().map(String::as_bytes);
+        for word in words.chain([&b"\xff\xfe"[..], b"sele\xffct", b"\x00", b"select\x00"]) {
+            assert_eq!(lookup(word), linear_scan(word), "{word:?}");
         }
-        for bytes in [&b"\xff\xfe"[..], b"sele\xffct", b"\x00", b"select\x00"] {
-            assert_eq!(lookup(bytes), linear_scan(bytes), "lookup({bytes:?})");
-        }
-        let longest = RESERVED_KEYWORDS
-            .iter()
-            .chain(NONRESERVED_KEYWORDS)
-            .max_by_key(|kw| kw.len())
-            .unwrap();
-        assert_eq!(longest.len(), KW_MAX_LEN);
-        assert!(lookup(longest.to_ascii_uppercase().as_bytes()).is_some());
     }
 
     #[test]

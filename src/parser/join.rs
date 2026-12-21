@@ -135,21 +135,21 @@ impl Parser<'_> {
 
     pub(super) fn join_starts_at(&self, offset: usize) -> bool {
         if [
-            kw!("join"),
-            kw!("cross"),
-            kw!("right"),
-            kw!("natural"),
-            kw!("hash"),
-            kw!("lookup"),
+            kw::JOIN,
+            kw::CROSS,
+            kw::RIGHT,
+            kw::NATURAL,
+            kw::HASH,
+            kw::LOOKUP,
         ]
         .iter()
-        .any(|&kw| self.peek_keyword(offset, kw))
+        .any(|&kw| self.at_nth(offset, kw))
         {
             return true;
         }
-        if [kw!("inner"), kw!("left"), kw!("full")]
+        if [kw::INNER, kw::LEFT, kw::FULL]
             .iter()
-            .any(|&kw| self.peek_keyword(offset, kw))
+            .any(|&kw| self.at_nth(offset, kw))
         {
             return !self.set_op_keyword_at(self.past_optional_outer(offset));
         }
@@ -157,7 +157,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_join_rest(&mut self, chain: &mut JoinChain) -> Result<()> {
-        let type_start = if self.at_keyword(kw!("natural")) {
+        let type_start = if self.at(kw::NATURAL) {
             self.peek_span(1)
         } else {
             self.span()
@@ -172,17 +172,17 @@ impl Parser<'_> {
 
     fn parse_join_operator(&mut self) -> Result<JoinOp> {
         let op_start = self.span();
-        let natural = self.eat_keyword(kw!("natural"));
+        let natural = self.eat(kw::NATURAL);
         let join_type = self.parse_join_type_base();
 
-        let join_hint = if self.eat_keyword(kw!("hash")) {
+        let join_hint = if self.eat(kw::HASH) {
             Some(JoinHint::Hash)
-        } else if self.eat_keyword(kw!("lookup")) {
+        } else if self.eat(kw::LOOKUP) {
             Some(JoinHint::Lookup)
         } else {
             None
         };
-        let join_kw = self.expect_keyword(kw!("join"))?;
+        let join_kw = self.expect(kw::JOIN)?;
         let op_loc = op_start.to(join_kw);
 
         let hint = self.parse_optional_hint()?;
@@ -217,18 +217,18 @@ impl Parser<'_> {
     }
 
     fn parse_join_type_base(&mut self) -> JoinType {
-        if self.eat_keyword(kw!("cross")) {
+        if self.eat(kw::CROSS) {
             JoinType::Cross
-        } else if self.eat_keyword(kw!("inner")) {
+        } else if self.eat(kw::INNER) {
             JoinType::Inner
-        } else if self.eat_keyword(kw!("left")) {
-            self.eat_keyword(kw!("outer"));
+        } else if self.eat(kw::LEFT) {
+            self.eat(kw::OUTER);
             JoinType::Left
-        } else if self.eat_keyword(kw!("right")) {
-            self.eat_keyword(kw!("outer"));
+        } else if self.eat(kw::RIGHT) {
+            self.eat(kw::OUTER);
             JoinType::Right
-        } else if self.eat_keyword(kw!("full")) {
-            self.eat_keyword(kw!("outer"));
+        } else if self.eat(kw::FULL) {
+            self.eat(kw::OUTER);
             JoinType::Full
         } else {
             JoinType::Default
@@ -244,14 +244,14 @@ impl Parser<'_> {
     }
 
     fn parse_one_join_condition(&mut self) -> Result<Option<JoinCondition>> {
-        if let Some(start) = self.eat_keyword_span(kw!("on")) {
+        if let Some(start) = self.eat_span(kw::ON) {
             let expr = self.parse_expr(0)?;
             return Ok(Some(JoinCondition::On {
                 span: start.to(expr.span()),
                 expr,
             }));
         }
-        if let Some(start) = self.eat_keyword_span(kw!("using")) {
+        if let Some(start) = self.eat_span(kw::USING) {
             let (columns, parens) = self.comma_list_in_parens(Self::parse_identifier)?;
             return Ok(Some(JoinCondition::Using {
                 columns,
@@ -300,7 +300,7 @@ impl Parser<'_> {
         if let [_, second, ..] = clauses.as_slice()
             && chain.contains_comma
         {
-            return Err(self.error(second.span(), unexpected_keyword(second)));
+            return Err(self.error(second.span(), unexpected(second)));
         }
 
         let unmatched = chain.unmatched + i64::from(op.needs_condition());
@@ -313,7 +313,7 @@ impl Parser<'_> {
                     message: format!(
                         "The number of join conditions is {clause_count} but the number of joins \
                          that require a join condition is only {unmatched}. {}",
-                        unexpected_keyword(clause)
+                        unexpected(clause)
                     ),
                 })
         } else {
@@ -432,7 +432,7 @@ fn pop_expr(stack: &mut Vec<Frame>) -> (TableExpr, usize) {
     (t, depth)
 }
 
-fn unexpected_keyword(clause: &JoinCondition) -> &'static str {
+fn unexpected(clause: &JoinCondition) -> &'static str {
     match clause {
         JoinCondition::On { .. } => "Unexpected keyword ON",
         JoinCondition::Using { .. } => "Unexpected keyword USING",

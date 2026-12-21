@@ -2,6 +2,7 @@ use super::{Parser, deferred_survives, raise_deferred};
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
+use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_undrop_statement(&mut self) -> Result<Statement> {
@@ -37,19 +38,19 @@ impl Parser<'_> {
     pub(super) fn parse_drop_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
 
-        if self.at_keyword(kw!("privilege")) {
+        if self.at(kw::PRIVILEGE) {
             return self.parse_drop_privilege_restriction(start);
         }
-        if self.at_keyword(kw!("row")) {
+        if self.at(kw::ROW) {
             return self.parse_drop_row_access_policy(start);
         }
-        if self.at_keyword(kw!("all")) {
+        if self.at(kw::ALL) {
             return self.parse_drop_all_row_access_policies(start);
         }
-        if self.at_keyword(kw!("snapshot")) {
+        if self.at(kw::SNAPSHOT) {
             return self.parse_drop_snapshot_table(start);
         }
-        if self.at_keyword(kw!("table")) {
+        if self.at(kw::TABLE) {
             return self.parse_drop_table(start);
         }
         self.parse_drop_of_object_kind(start)
@@ -57,7 +58,7 @@ impl Parser<'_> {
 
     fn parse_drop_snapshot_table(&mut self, start: Span) -> Result<Statement> {
         self.bump();
-        self.expect_keyword(kw!("table"))?;
+        self.expect(kw::TABLE)?;
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
         let span = start.to(name.span);
@@ -74,11 +75,11 @@ impl Parser<'_> {
 
     fn parse_drop_table(&mut self, start: Span) -> Result<Statement> {
         self.bump();
-        let is_table_function = self.eat_keyword(kw!("function"));
+        let is_table_function = self.eat(kw::FUNCTION);
         let is_if_exists = self.parse_if_exists()?;
         let name = self.parse_maybe_dashed_path_expression()?;
 
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             let mut rejected = Some(if is_table_function {
                 self.error(
                     self.span(),
@@ -135,7 +136,7 @@ impl Parser<'_> {
 
         let mut parameters = None;
         let mut parameters_rejected = None;
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             if matches!(
                 object_kind,
                 SchemaObjectKind::Function | SchemaObjectKind::AggregateFunction
@@ -157,9 +158,9 @@ impl Parser<'_> {
             end = target.span;
         }
 
-        let written_drop_mode = if self.at_keyword(kw!("restrict")) {
+        let written_drop_mode = if self.at(kw::RESTRICT) {
             Some((DropMode::Restrict, self.bump()))
-        } else if self.at_keyword(kw!("cascade")) {
+        } else if self.at(kw::CASCADE) {
             Some((DropMode::Cascade, self.bump()))
         } else {
             None

@@ -6,7 +6,6 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::query::ParsedQuery;
 
 pub(super) fn graph_subquery_query<Q: ParsedQuery>(
@@ -64,7 +63,7 @@ fn exists_linear_subquery(
 
 impl Parser<'_> {
     pub(in crate::parser) fn parse_braced_graph_subquery(&mut self) -> Result<Box<Query>> {
-        let open = self.expect_token(&TokenKind::LBrace)?;
+        let open = self.expect(TokenKind::LBrace)?;
         let graph = self.parse_graph_subquery_name_prefix()?;
         self.require_graph_operation_block()?;
         let block = self.recurse(|p| p.parse_graph_operation_block(Vec::new()))?;
@@ -77,16 +76,16 @@ impl Parser<'_> {
         start: Span,
         hint: Option<Box<Hint>>,
     ) -> Result<Expr> {
-        let open = self.expect_token(&TokenKind::LBrace)?;
+        let open = self.expect(TokenKind::LBrace)?;
         let graph = self.parse_graph_subquery_name_prefix()?;
         if !self.at_graph_operator_word() {
             let pattern = self.recurse(Self::parse_graph_pattern)?;
-            let close = self.expect_token(&TokenKind::RBrace)?;
+            let close = self.expect(TokenKind::RBrace)?;
             let span = start.to(close);
             return Ok(exists_pattern_subquery(hint, graph, pattern, span));
         }
         let ops = self.recurse(|p| p.parse_graph_linear_operator_list(Vec::new()))?;
-        if !ops.is_empty() && self.at_token(&TokenKind::RBrace) {
+        if !ops.is_empty() && self.at(TokenKind::RBrace) {
             let close = self.bump();
             let span = start.to(close);
             let ops = Self::gql_operator_list(ops);
@@ -99,7 +98,7 @@ impl Parser<'_> {
     }
 
     fn parse_graph_subquery_name_prefix(&mut self) -> Result<Option<PathExpression>> {
-        if !self.at_keyword(kw!("graph")) || self.peek_token(1, &TokenKind::Eq) {
+        if !self.at(kw::GRAPH) || self.at_nth(1, TokenKind::Eq) {
             return Ok(None);
         }
         self.bump();
@@ -107,14 +106,12 @@ impl Parser<'_> {
     }
 
     fn at_graph_operator_word(&self) -> bool {
-        self.at_graph_operation_block() && !self.peek_token(1, &TokenKind::Eq)
+        self.at_graph_operation_block() && !self.at_nth(1, TokenKind::Eq)
     }
 
     fn expect_graph_subquery_close(&mut self) -> Result<Span> {
-        if !self.at_token(&TokenKind::RBrace) {
-            return Err(
-                self.expected_one_of(&[Expectation::Token("}"), Expectation::Keyword("next")])
-            );
+        if !self.at(TokenKind::RBrace) {
+            return Err(self.expected_one_of(&["}", "NEXT"]));
         }
         Ok(self.bump())
     }

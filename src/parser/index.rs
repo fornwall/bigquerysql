@@ -6,20 +6,19 @@ use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn at_create_index_head(&self) -> bool {
         [
-            kw!("unique"),
-            kw!("null_filtered"),
-            kw!("search"),
-            kw!("vector"),
-            kw!("ai"),
-            kw!("index"),
+            kw::UNIQUE,
+            kw::NULL_FILTERED,
+            kw::SEARCH,
+            kw::VECTOR,
+            kw::AI,
+            kw::INDEX,
         ]
         .iter()
-        .any(|&word| self.at_keyword(word))
+        .any(|&word| self.at(word))
     }
 
     pub(super) fn parse_create_index_tail(
@@ -27,24 +26,24 @@ impl Parser<'_> {
         start: Span,
         is_or_replace: bool,
     ) -> Result<Statement> {
-        let is_unique = self.eat_keyword(kw!("unique"));
-        let null_filtered = self.eat_keyword_span(kw!("null_filtered"));
+        let is_unique = self.eat(kw::UNIQUE);
+        let null_filtered = self.eat_span(kw::NULL_FILTERED);
 
-        let index_type = if self.eat_keyword(kw!("search")) {
+        let index_type = if self.eat(kw::SEARCH) {
             IndexType::Search
-        } else if self.eat_keyword(kw!("vector")) {
+        } else if self.eat(kw::VECTOR) {
             IndexType::Vector
-        } else if self.eat_keyword(kw!("ai")) {
+        } else if self.eat(kw::AI) {
             IndexType::Ai
         } else {
             IndexType::Default
         };
-        self.expect_keyword(kw!("index"))?;
+        self.expect(kw::INDEX)?;
 
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_path_expression()?;
-        if !self.eat_keyword(kw!("on")) {
-            return Err(self.expected_dot_or(Expectation::Keyword("on")));
+        if !self.eat(kw::ON) {
+            return Err(self.expected_one_of(&[".", "ON"]));
         }
         let target = self.parse_path_expression()?;
         let table_alias = self.parse_optional_alias()?;
@@ -56,10 +55,10 @@ impl Parser<'_> {
         let with_connection = self.parse_optional_with_connection_clause()?;
         let options = self.parse_optional_options_list()?;
 
-        if self.at_comma() && partition_by.is_none() && with_connection.is_none() {
+        if self.at(TokenKind::Comma) && partition_by.is_none() && with_connection.is_none() {
             let comma = self.bump();
-            self.expect_keyword(kw!("interleave"))?;
-            self.expect_keyword(kw!("in"))?;
+            self.expect(kw::INTERLEAVE)?;
+            self.expect(kw::IN)?;
             self.parse_path_expression()?;
             return Err(self.error(comma, "Expected end of input but got \",\""));
         }
@@ -92,11 +91,11 @@ impl Parser<'_> {
     }
 
     fn parse_index_unnest_expression_list(&mut self) -> Result<Option<IndexUnnestExpressionList>> {
-        if !self.at_keyword(kw!("unnest")) {
+        if !self.at(kw::UNNEST) {
             return Ok(None);
         }
         let mut items = Vec::new();
-        while self.at_keyword(kw!("unnest")) {
+        while self.at(kw::UNNEST) {
             let unnest = self.parse_unnest_expression()?;
             let alias = self.parse_optional_alias()?;
             let with_offset = self.parse_with_offset_of(WithOffsetSite::IndexUnnest)?;
@@ -112,30 +111,28 @@ impl Parser<'_> {
     }
 
     fn parse_index_order_by_and_options(&mut self) -> Result<IndexItemList> {
-        let lparen = self.expect_token(&TokenKind::LParen)?;
+        let lparen = self.expect(TokenKind::LParen)?;
 
-        if self.eat_keyword(kw!("all")) {
-            self.expect_keyword(kw!("columns"))?;
-            let column_options = if self.at_keyword(kw!("with")) {
+        if self.eat(kw::ALL) {
+            self.expect(kw::COLUMNS)?;
+            let column_options = if self.at(kw::WITH) {
                 Some(Box::new(self.parse_with_column_options()?))
-            } else if !self.at_rparen() {
-                return Err(
-                    self.expected_one_of(&[Expectation::Token(")"), Expectation::Keyword("with")])
-                );
+            } else if !self.at(TokenKind::RParen) {
+                return Err(self.expected_one_of(&[")", "WITH"]));
             } else {
                 None
             };
-            let rparen = self.expect_token(&TokenKind::RParen)?;
+            let rparen = self.expect(TokenKind::RParen)?;
             return Ok(IndexItemList {
                 items: IndexItems::AllColumns(column_options),
                 span: lparen.to(rparen),
             });
         }
 
-        if self.at_keyword(kw!("auto")) && self.peek_keyword(1, kw!("columns")) {
+        if self.at(kw::AUTO) && self.at_nth(1, kw::COLUMNS) {
             self.bump();
             self.bump();
-            let rparen = self.expect_token(&TokenKind::RParen)?;
+            let rparen = self.expect(TokenKind::RParen)?;
             return Ok(IndexItemList {
                 items: IndexItems::AutoColumns,
                 span: lparen.to(rparen),
@@ -151,9 +148,9 @@ impl Parser<'_> {
 
     fn parse_with_column_options(&mut self) -> Result<IndexItemList> {
         self.bump();
-        self.expect_keyword(kw!("column"))?;
-        self.expect_keyword(kw!("options"))?;
-        let lparen = self.expect_token(&TokenKind::LParen)?;
+        self.expect(kw::COLUMN)?;
+        self.expect(kw::OPTIONS)?;
+        let lparen = self.expect(TokenKind::LParen)?;
         let (items, _) = self.parse_index_item_list_body()?;
         let span = lparen.to(list_span(&items, |i| i.span));
         Ok(IndexItemList {
@@ -169,7 +166,7 @@ impl Parser<'_> {
     }
 
     fn parse_index_storing_list(&mut self) -> Result<Option<IndexStoringExpressionList>> {
-        if !self.eat_keyword(kw!("storing")) {
+        if !self.eat(kw::STORING) {
             return Ok(None);
         }
         let (exprs, span) = self.comma_list_in_parens(|p| p.parse_expr(0))?;

@@ -2,15 +2,12 @@ use super::Parser;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast::*;
 use crate::error::{Result, Span};
-use crate::lexer::keyword::{id, kw};
+use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn at_generic_entity_type(&self) -> bool {
-        self.at_non_keyword_identifier()
-            || self.at_keyword(kw!("project"))
-            || self.at_keyword(kw!("data_policy"))
+        self.at_non_keyword_identifier() || self.at(kw::PROJECT) || self.at(kw::DATA_POLICY)
     }
 
     fn at_non_keyword_identifier(&self) -> bool {
@@ -44,22 +41,17 @@ impl Parser<'_> {
     }
 
     pub(super) fn at_generic_sub_entity_type(&self) -> bool {
-        self.at_non_keyword_identifier() || self.at_keyword(kw!("replica"))
+        self.at_non_keyword_identifier() || self.at(kw::REPLICA)
     }
 
     pub(super) fn parse_generic_entity_body(&mut self) -> Result<Expr> {
-        if self.at_keyword(kw!("json"))
-            && matches!(self.peek_kind(1), Some(TokenKind::StringLiteral { .. }))
-        {
+        if self.at(kw::JSON) && matches!(self.peek_kind(1), TokenKind::StringLiteral) {
             return self.parse_typed_literal(TypedLiteralKind::Json);
         }
-        if self.at_string_literal() {
+        if self.at(TokenKind::StringLiteral) {
             return self.parse_string_literal();
         }
-        Err(self.expected_one_of(&[
-            Expectation::Keyword("json"),
-            Expectation::Text("string literal"),
-        ]))
+        Err(self.expected_one_of(&["JSON", "string literal"]))
     }
 
     pub(super) fn parse_create_entity_tail(
@@ -72,13 +64,11 @@ impl Parser<'_> {
         let is_if_not_exists = self.parse_if_not_exists()?;
         let name = self.parse_path_expression()?;
         let options = self.parse_optional_options_list()?;
-        let as_kw = self.eat_keyword_span(kw!("as"));
+        let as_kw = self.eat_span(kw::AS);
         let body = self.parse_if(as_kw.is_some(), Self::parse_generic_entity_body)?;
         let is_a_data_policy = entity_type.name.eq_ignore_case("data_policy");
         let with_condition = self.parse_if(
-            is_a_data_policy
-                && self.at_keyword(kw!("with"))
-                && self.peek_keyword(1, kw!("condition")),
+            is_a_data_policy && self.at(kw::WITH) && self.at_nth(1, kw::CONDITION),
             Self::parse_with_condition_clause,
         )?;
         if let Some(as_kw) = as_kw.filter(|_| is_a_data_policy) {
@@ -117,8 +107,8 @@ impl Parser<'_> {
         let is_if_exists = self.parse_if_exists()?;
         let (name, actions) = if entity_type.name.eq_ignore_case("data_policy") {
             let name = self.parse_path_expression()?;
-            if !self.at_keyword(kw!("set")) {
-                return Err(self.expected_dot_or(Expectation::Keyword("set")));
+            if !self.at(kw::SET) {
+                return Err(self.expected_one_of(&[".", "SET"]));
             }
             let actions = self.parse_alter_action_list(Self::parse_data_policy_alter_action)?;
             (Some(name), actions)
@@ -142,25 +132,22 @@ impl Parser<'_> {
     }
 
     fn parse_data_policy_alter_action(&mut self) -> Result<AlterAction> {
-        let set = self.expect_keyword(kw!("set"))?;
-        if self.eat_keyword(kw!("options")) {
+        let set = self.expect(kw::SET)?;
+        if self.eat(kw::OPTIONS) {
             let options = self.parse_options_list()?;
             return Ok(AlterAction::SetOptions {
                 span: set.to(options.span),
                 options,
             });
         }
-        if self.eat_keyword(kw!("condition")) {
+        if self.eat(kw::CONDITION) {
             let (condition, close) = self.parse_expr_in_parens()?;
             return Ok(AlterAction::SetCondition {
                 condition,
                 span: set.to(close),
             });
         }
-        Err(self.expected_one_of(&[
-            Expectation::Keyword("condition"),
-            Expectation::Keyword("options"),
-        ]))
+        Err(self.expected_one_of(&["CONDITION", "OPTIONS"]))
     }
 
     fn at_entity_object_name(&self) -> bool {
@@ -170,7 +157,7 @@ impl Parser<'_> {
         if !is_alter_action_head(self.kind()) {
             return true;
         }
-        self.peek_token(1, &TokenKind::Dot) || self.peek_kind(1).is_some_and(is_alter_action_head)
+        self.at_nth(1, TokenKind::Dot) || is_alter_action_head(self.peek_kind(1))
     }
 
     pub(super) fn parse_drop_entity_tail(&mut self, start: Span) -> Result<Statement> {
@@ -230,16 +217,16 @@ impl Parser<'_> {
     }
 }
 
-fn is_alter_action_head(kind: &TokenKind) -> bool {
+fn is_alter_action_head(kind: TokenKind) -> bool {
     match kind {
-        TokenKind::Keyword(id::SET) => true,
+        TokenKind::Keyword(kw::SET) => true,
         TokenKind::Identifier {
             keyword: Some(kw),
             quoted: false,
             ..
         } => matches!(
-            *kw,
-            id::ADD | id::DROP | id::ALTER | id::RENAME | id::REPLACE | id::REBUILD
+            kw,
+            kw::ADD | kw::DROP | kw::ALTER | kw::RENAME | kw::REPLACE | kw::REBUILD
         ),
         _ => false,
     }

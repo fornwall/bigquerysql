@@ -3,17 +3,16 @@ use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 
 impl Parser<'_> {
     pub(super) fn at_table_constraint_spec(&self) -> bool {
-        (self.at_keyword(kw!("check")) && self.peek_token(1, &TokenKind::LParen))
-            || (self.at_keyword(kw!("foreign")) && self.peek_keyword(1, kw!("key")))
+        (self.at(kw::CHECK) && self.at_nth(1, TokenKind::LParen))
+            || (self.at(kw::FOREIGN) && self.at_nth(1, kw::KEY))
     }
 
     pub(super) fn at_table_constraint_spec_head(&self, offset: usize) -> bool {
-        self.peek_keyword(offset, kw!("check")) || self.peek_keyword(offset, kw!("foreign"))
+        self.at_nth(offset, kw::CHECK) || self.at_nth(offset, kw::FOREIGN)
     }
 
     pub(super) fn parse_primary_key_spec(
@@ -25,7 +24,7 @@ impl Parser<'_> {
             None => (self.span(), None),
         };
         self.bump();
-        self.expect_keyword(kw!("key"))?;
+        self.expect(kw::KEY)?;
         let elements = self.parse_primary_key_element_list()?;
         let enforced = self.parse_optional_constraint_enforcement()?;
         let options = self.parse_optional_options_list()?;
@@ -39,8 +38,8 @@ impl Parser<'_> {
     }
 
     fn parse_primary_key_element_list(&mut self) -> Result<Option<PrimaryKeyElementList>> {
-        let lparen = self.expect_token(&TokenKind::LParen)?;
-        if self.at_rparen() {
+        let lparen = self.expect(TokenKind::LParen)?;
+        if self.at(TokenKind::RParen) {
             self.bump();
             return Ok(None);
         }
@@ -54,13 +53,13 @@ impl Parser<'_> {
 
     fn parse_primary_key_element(&mut self) -> Result<PrimaryKeyElement> {
         let name = self.parse_identifier()?;
-        let directed = self.at_keyword(kw!("asc")) || self.at_keyword(kw!("desc"));
+        let directed = self.at(kw::ASC) || self.at(kw::DESC);
         let ordering = if directed {
             self.bump()
         } else {
             Span::new(name.span.end, name.span.end)
         };
-        let null_order = self.parse_at_keyword(kw!("nulls"), Self::parse_null_order)?;
+        let null_order = self.parse_at_keyword(kw::NULLS, Self::parse_null_order)?;
         if directed || null_order.is_some() {
             return Err(
                 self.error_unprefixed(ordering, "Ordering for primary keys is not supported")
@@ -80,7 +79,7 @@ impl Parser<'_> {
             Some((keyword, name)) => (keyword, Some(name)),
             None => (self.span(), None),
         };
-        if self.eat_keyword(kw!("check")) {
+        if self.eat(kw::CHECK) {
             let (expr, _) = self.parse_expr_in_parens()?;
             let is_enforced = self.parse_optional_constraint_enforcement()?;
             let options = self.parse_optional_options_list()?;
@@ -93,7 +92,7 @@ impl Parser<'_> {
             }));
         }
         self.bump();
-        self.expect_keyword(kw!("key"))?;
+        self.expect(kw::KEY)?;
         let columns = self.parse_column_list()?;
         let mut reference = self.parse_foreign_key_reference()?;
         reference.enforced = self.parse_optional_constraint_enforcement()?;
@@ -108,28 +107,24 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_foreign_key_reference(&mut self) -> Result<ForeignKeyReference> {
-        let start = self.expect_keyword(kw!("references"))?;
+        let start = self.expect(kw::REFERENCES)?;
         let path = self.parse_path_expression()?;
-        if !self.at_lparen() {
-            return Err(self.expected_dot_or(Expectation::Token("(")));
+        if !self.at(TokenKind::LParen) {
+            return Err(self.expected_one_of(&[".", "("]));
         }
         let columns = self.parse_column_list()?;
 
-        let match_mode = if self.eat_keyword(kw!("match")) {
-            if self.eat_keyword(kw!("simple")) {
+        let match_mode = if self.eat(kw::MATCH) {
+            if self.eat(kw::SIMPLE) {
                 ForeignKeyMatch::Simple
-            } else if self.eat_keyword(kw!("full")) {
+            } else if self.eat(kw::FULL) {
                 ForeignKeyMatch::Full
-            } else if self.at_keyword(kw!("not")) && self.peek_keyword(1, kw!("distinct")) {
+            } else if self.at(kw::NOT) && self.at_nth(1, kw::DISTINCT) {
                 self.bump();
                 self.bump();
                 ForeignKeyMatch::NotDistinct
             } else {
-                return Err(self.expected_one_of(&[
-                    Expectation::Keyword("full"),
-                    Expectation::Keyword("not"),
-                    Expectation::Keyword("simple"),
-                ]));
+                return Err(self.expected_one_of(&["FULL", "NOT", "SIMPLE"]));
             }
         } else {
             ForeignKeyMatch::Simple
@@ -138,19 +133,19 @@ impl Parser<'_> {
         let actions_start = self.span().start;
         let mut update = None;
         let mut delete = None;
-        while self.at_keyword(kw!("on")) && !(update.is_some() && delete.is_some()) {
+        while self.at(kw::ON) && !(update.is_some() && delete.is_some()) {
             self.bump();
-            if delete.is_none() && self.eat_keyword(kw!("delete")) {
+            if delete.is_none() && self.eat(kw::DELETE) {
                 delete = Some(self.parse_foreign_key_action()?);
-            } else if update.is_none() && self.eat_keyword(kw!("update")) {
+            } else if update.is_none() && self.eat(kw::UPDATE) {
                 update = Some(self.parse_foreign_key_action()?);
             } else {
                 let mut awaited = Vec::with_capacity(2);
                 if delete.is_none() {
-                    awaited.push(Expectation::Keyword("delete"));
+                    awaited.push("DELETE");
                 }
                 if update.is_none() {
-                    awaited.push(Expectation::Keyword("update"));
+                    awaited.push("UPDATE");
                 }
                 return Err(self.expected_one_of(&awaited));
             }
@@ -176,34 +171,29 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_foreign_key_action(&mut self) -> Result<ForeignKeyAction> {
-        if self.eat_keyword(kw!("no")) {
-            self.expect_keyword(kw!("action"))?;
+        if self.eat(kw::NO) {
+            self.expect(kw::ACTION)?;
             return Ok(ForeignKeyAction::NoAction);
         }
-        if self.eat_keyword(kw!("restrict")) {
+        if self.eat(kw::RESTRICT) {
             return Ok(ForeignKeyAction::Restrict);
         }
-        if self.eat_keyword(kw!("cascade")) {
+        if self.eat(kw::CASCADE) {
             return Ok(ForeignKeyAction::Cascade);
         }
-        if self.eat_keyword(kw!("set")) {
-            self.expect_keyword(kw!("null"))?;
+        if self.eat(kw::SET) {
+            self.expect(kw::NULL)?;
             return Ok(ForeignKeyAction::SetNull);
         }
-        Err(self.expected_one_of(&[
-            Expectation::Keyword("cascade"),
-            Expectation::Keyword("no"),
-            Expectation::Keyword("restrict"),
-            Expectation::Keyword("set"),
-        ]))
+        Err(self.expected_one_of(&["CASCADE", "NO", "RESTRICT", "SET"]))
     }
 
     fn parse_optional_constraint_enforcement(&mut self) -> Result<bool> {
-        if self.eat_keyword(kw!("enforced")) {
+        if self.eat(kw::ENFORCED) {
             return Ok(true);
         }
-        if self.eat_keyword(kw!("not")) {
-            self.expect_keyword(kw!("enforced"))?;
+        if self.eat(kw::NOT) {
+            self.expect(kw::ENFORCED)?;
             return Ok(false);
         }
         Ok(true)

@@ -4,7 +4,6 @@ use crate::ast::*;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
-use crate::parser::expected::Expectation;
 
 pub(super) enum GroupByAllSupport {
     Allowed,
@@ -14,7 +13,7 @@ pub(super) enum GroupByAllSupport {
 impl Parser<'_> {
     pub(super) fn parse_group_by_clause(&mut self, all: GroupByAllSupport) -> Result<GroupBy> {
         let (start, hint, _) = self.parse_group_by_preamble(false)?;
-        if matches!(all, GroupByAllSupport::Allowed) && self.at_keyword(kw!("all")) {
+        if matches!(all, GroupByAllSupport::Allowed) && self.at(kw::ALL) {
             let all_span = self.bump();
             return Ok(GroupBy {
                 hint,
@@ -51,15 +50,15 @@ impl Parser<'_> {
     }
 
     fn parse_group_by_preamble(&mut self, in_pipe: bool) -> Result<(Span, Option<Hint>, bool)> {
-        let start = self.expect_keyword(kw!("group"))?;
+        let start = self.expect(kw::GROUP)?;
         let hint = self.parse_optional_hint()?;
 
-        let and_order = in_pipe && self.eat_keyword(kw!("and"));
+        let and_order = in_pipe && self.eat(kw::AND);
         if and_order {
-            self.expect_keyword(kw!("order"))?;
+            self.expect(kw::ORDER)?;
         }
 
-        if !self.eat_keyword(kw!("by")) {
+        if !self.eat(kw::BY) {
             return Err(self.expected_group_by_continuation(in_pipe, hint.is_some(), and_order));
         }
         Ok((start, hint, and_order))
@@ -73,12 +72,12 @@ impl Parser<'_> {
     ) -> Error {
         let mut expected = Vec::with_capacity(3);
         if !after_hint && !after_and_order {
-            expected.push(Expectation::Hint);
+            expected.push("@ for hint");
         }
         if in_pipe && !after_and_order {
-            expected.push(Expectation::Keyword("and"));
+            expected.push("AND");
         }
-        expected.push(Expectation::Keyword("by"));
+        expected.push("BY");
         self.expected_one_of(&expected)
     }
 
@@ -115,7 +114,7 @@ impl Parser<'_> {
             let span = node.span;
             return Ok(Some((GroupingItemKind::RollupOrCube(node), span)));
         }
-        if self.at_keyword(kw!("grouping")) && self.peek_keyword(1, kw!("sets")) {
+        if self.at(kw::GROUPING) && self.at_nth(1, kw::SETS) {
             let start = self.bump();
             self.bump();
             let (sets, parens) = self.comma_list_in_parens(Self::parse_grouping_set)?;
@@ -150,7 +149,7 @@ impl Parser<'_> {
     }
 
     fn parse_empty_grouping_set(&mut self) -> Option<Span> {
-        if self.at_lparen() && self.peek_token(1, &TokenKind::RParen) {
+        if self.at(TokenKind::LParen) && self.at_nth(1, TokenKind::RParen) {
             let start = self.bump();
             return Some(start.to(self.bump()));
         }
@@ -158,9 +157,9 @@ impl Parser<'_> {
     }
 
     fn parse_rollup_or_cube(&mut self) -> Result<Option<RollupOrCube>> {
-        let kind = if self.at_keyword(kw!("rollup")) {
+        let kind = if self.at(kw::ROLLUP) {
             RollupOrCubeKind::Rollup
-        } else if self.at_keyword(kw!("cube")) {
+        } else if self.at(kw::CUBE) {
             RollupOrCubeKind::Cube
         } else {
             return Ok(None);
@@ -178,12 +177,12 @@ impl Parser<'_> {
         &mut self,
         bare_null_order: bool,
     ) -> Result<Option<GroupingItemOrder>> {
-        let direction = if self.at_keyword(kw!("asc")) {
+        let direction = if self.at(kw::ASC) {
             OrderingDirection::Asc
-        } else if self.at_keyword(kw!("desc")) {
+        } else if self.at(kw::DESC) {
             OrderingDirection::Desc
         } else {
-            if !(bare_null_order && self.at_keyword(kw!("nulls"))) {
+            if !(bare_null_order && self.at(kw::NULLS)) {
                 return Ok(None);
             }
             let null_order = self.parse_null_order()?;
@@ -194,7 +193,7 @@ impl Parser<'_> {
             }));
         };
         let start = self.bump();
-        let null_order = self.parse_at_keyword(kw!("nulls"), Self::parse_null_order)?;
+        let null_order = self.parse_at_keyword(kw::NULLS, Self::parse_null_order)?;
         Ok(Some(GroupingItemOrder {
             direction,
             span: start.to_end_of(&null_order),
@@ -203,6 +202,6 @@ impl Parser<'_> {
     }
 
     fn at_grouping_item_start(&self) -> bool {
-        self.at_expression_start() || self.at_keyword(kw!("rollup")) || self.at_keyword(kw!("cube"))
+        self.at_expression_start() || self.at(kw::ROLLUP) || self.at(kw::CUBE)
     }
 }

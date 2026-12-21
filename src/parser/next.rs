@@ -1,11 +1,9 @@
 use std::mem;
 
 use super::Parser;
-use super::cursor::Tokens;
-use super::expected::Expectation;
 use crate::ast::Statement;
 use crate::error::{Error, Result};
-use crate::lexer::token::TokenKind;
+use crate::lexer::token::{Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Root {
@@ -31,7 +29,7 @@ pub fn parse_script_statements(sql: &str) -> Statements<'_> {
 pub struct Statements<'a> {
     src: &'a str,
     root: Root,
-    tokens: Tokens,
+    tokens: Vec<Token>,
     next_token: usize,
     resume: usize,
     at_end: bool,
@@ -41,11 +39,11 @@ pub struct Statements<'a> {
 
 impl<'a> Statements<'a> {
     fn new(src: &'a str, root: Root) -> Self {
-        let (tokens, lex_error) = crate::lexer::lex_deferring(src);
+        let (tokens, lex_error) = crate::lexer::lex(src, 0);
         Statements {
             src,
             root,
-            tokens: tokens.into(),
+            tokens,
             next_token: 0,
             resume: 0,
             at_end: false,
@@ -62,7 +60,7 @@ impl<'a> Statements<'a> {
         let outcome = self.parse_one();
         self.done |= outcome.is_err();
         if self.done {
-            self.tokens = Tokens::default();
+            self.tokens = Vec::new();
             self.lex_error = None;
         }
         outcome.map(Some)
@@ -118,12 +116,12 @@ impl<'a> Statements<'a> {
             Root::NextStatement => p.parse_statement()?,
             Root::NextScriptStatement => p.parse_script_statement()?,
         };
-        let semicolon_end = if p.at_token(&TokenKind::Semicolon) {
+        let semicolon_end = if p.at(TokenKind::Semicolon) {
             Some(p.bump().end)
         } else if p.at_eof() {
             None
         } else {
-            return Err(p.expected_one_of(&[Expectation::Token(";"), Expectation::EndOfInput]));
+            return Err(p.expected_one_of(&[";", "end of input"]));
         };
         Ok((statement, semicolon_end, p.at_eof()))
     }

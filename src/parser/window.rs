@@ -3,16 +3,16 @@ use super::list::list_span;
 use crate::ast::*;
 use crate::error::Result;
 use crate::lexer::keyword::kw;
-use crate::parser::expected::Expectation;
+use crate::lexer::token::TokenKind;
 
 impl Parser<'_> {
     pub(super) fn parse_over_clause(&mut self) -> Result<WindowSpecification> {
-        self.expect_keyword(kw!("over"))?;
+        self.expect(kw::OVER)?;
         self.parse_window_specification()
     }
 
     fn parse_window_specification(&mut self) -> Result<WindowSpecification> {
-        if !self.at_lparen() {
+        if !self.at(TokenKind::LParen) {
             let name = self.parse_identifier()?;
             return Ok(WindowSpecification {
                 span: name.span,
@@ -26,12 +26,12 @@ impl Parser<'_> {
 
         let name = self.parse_if(self.at_identifier(), Self::parse_identifier)?;
         let partition_by = self.parse_optional_partition_by()?;
-        let order_by = self.parse_at_keyword(kw!("order"), Self::parse_order_by_clause)?;
+        let order_by = self.parse_at_keyword(kw::ORDER, Self::parse_order_by_clause)?;
         let frame = self.parse_if(
-            self.at_keyword(kw!("rows")) || self.at_keyword(kw!("range")),
+            self.at(kw::ROWS) || self.at(kw::RANGE),
             Self::parse_window_frame,
         )?;
-        if !self.at_rparen() {
+        if !self.at(TokenKind::RParen) {
             return Err(self.expected_one_of(remaining_window_clauses(
                 order_by.is_some(),
                 frame.is_some(),
@@ -48,17 +48,17 @@ impl Parser<'_> {
     }
 
     fn parse_window_frame(&mut self) -> Result<WindowFrame> {
-        let unit = if self.at_keyword(kw!("rows")) {
+        let unit = if self.at(kw::ROWS) {
             FrameUnit::Rows
         } else {
             FrameUnit::Range
         };
         let start = self.bump();
 
-        let between = self.eat_keyword(kw!("between"));
+        let between = self.eat(kw::BETWEEN);
         let start_bound = self.parse_window_frame_bound()?;
         let end_bound = if between {
-            self.expect_keyword(kw!("and"))?;
+            self.expect(kw::AND)?;
             Some(self.parse_window_frame_bound()?)
         } else {
             None
@@ -73,15 +73,15 @@ impl Parser<'_> {
     }
 
     fn parse_window_frame_bound(&mut self) -> Result<WindowFrameExpr> {
-        if let Some(start) = self.eat_keyword_span(kw!("current")) {
-            let end = self.expect_keyword(kw!("row"))?;
+        if let Some(start) = self.eat_span(kw::CURRENT) {
+            let end = self.expect(kw::ROW)?;
             return Ok(WindowFrameExpr {
                 boundary: BoundaryType::CurrentRow,
                 offset: None,
                 span: start.to(end),
             });
         }
-        let (start, offset, preceding, following) = match self.eat_keyword_span(kw!("unbounded")) {
+        let (start, offset, preceding, following) = match self.eat_span(kw::UNBOUNDED) {
             Some(start) => (
                 start,
                 None,
@@ -98,15 +98,12 @@ impl Parser<'_> {
                 )
             }
         };
-        let boundary = if self.at_keyword(kw!("preceding")) {
+        let boundary = if self.at(kw::PRECEDING) {
             preceding
-        } else if self.at_keyword(kw!("following")) {
+        } else if self.at(kw::FOLLOWING) {
             following
         } else {
-            return Err(self.expected_one_of(&[
-                Expectation::Keyword("following"),
-                Expectation::Keyword("preceding"),
-            ]));
+            return Err(self.expected_one_of(&["FOLLOWING", "PRECEDING"]));
         };
         let end = self.bump();
         Ok(WindowFrameExpr {
@@ -117,7 +114,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_window_clause_of(&mut self, trailing_comma: bool) -> Result<WindowClause> {
-        let start = self.expect_keyword(kw!("window"))?;
+        let start = self.expect(kw::WINDOW)?;
         let (definitions, comma) = if trailing_comma {
             self.comma_separated_with_trailing_comma(
                 Self::parse_window_definition,
@@ -134,7 +131,7 @@ impl Parser<'_> {
 
     fn parse_window_definition(&mut self) -> Result<WindowDefinition> {
         let name = self.parse_identifier()?;
-        self.expect_keyword(kw!("as"))?;
+        self.expect(kw::AS)?;
         let window = self.parse_window_specification()?;
         Ok(WindowDefinition {
             span: name.span.to(window.span),
@@ -144,19 +141,10 @@ impl Parser<'_> {
     }
 }
 
-fn remaining_window_clauses(has_order_by: bool, has_frame: bool) -> &'static [Expectation] {
+fn remaining_window_clauses(has_order_by: bool, has_frame: bool) -> &'static [&'static str] {
     match (has_order_by, has_frame) {
-        (_, true) => &[Expectation::Token(")")],
-        (true, false) => &[
-            Expectation::Token(")"),
-            Expectation::Keyword("range"),
-            Expectation::Keyword("rows"),
-        ],
-        (false, false) => &[
-            Expectation::Token(")"),
-            Expectation::Keyword("order"),
-            Expectation::Keyword("range"),
-            Expectation::Keyword("rows"),
-        ],
+        (_, true) => &[")"],
+        (true, false) => &[")", "RANGE", "ROWS"],
+        (false, false) => &[")", "ORDER", "RANGE", "ROWS"],
     }
 }

@@ -3,7 +3,6 @@ use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::list::ListCloser;
 use crate::parser::lookahead::ParenLookback;
 
@@ -13,9 +12,9 @@ impl Parser<'_> {
         open_start: Span,
         ty: Option<Box<Type>>,
     ) -> Result<Expr> {
-        self.expect_token(&TokenKind::LBracket)?;
-        let elements = self.comma_separated_until(&TokenKind::RBracket, |p| p.parse_expr(0))?;
-        let close = self.expect_token(&TokenKind::RBracket)?;
+        self.expect(TokenKind::LBracket)?;
+        let elements = self.comma_separated_until(TokenKind::RBracket, |p| p.parse_expr(0))?;
+        let close = self.expect(TokenKind::RBracket)?;
         let span = open_start.to(close);
         Ok(Expr::ArrayConstructor { ty, elements, span })
     }
@@ -30,9 +29,9 @@ impl Parser<'_> {
                 span: open.to(rparen),
             });
         }
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
         let mut first = self.parse_expr(0)?;
-        if !self.at_comma() {
+        if !self.at(TokenKind::Comma) {
             let close = self.expect_paren_after_single_expression()?;
             let span = open.to(close);
             if let Expr::ExpressionSubquery {
@@ -50,7 +49,7 @@ impl Parser<'_> {
             });
         }
         let mut fields = vec![first];
-        while self.eat_token(&TokenKind::Comma) {
+        while self.eat(TokenKind::Comma) {
             fields.push(self.parse_expr(0)?);
         }
         let close = self.expect_list_close(ListCloser::Paren)?;
@@ -71,22 +70,18 @@ impl Parser<'_> {
             SubqueryModifier::Exists => self.parse_optional_hint()?.map(Box::new),
             _ => None,
         };
-        if self.at_token(&TokenKind::LBrace) {
+        if self.at(TokenKind::LBrace) {
             debug_assert!(
                 matches!(modifier, SubqueryModifier::Exists),
                 "only the EXISTS caller reaches this helper with a `{{` in front of it",
             );
             return self.parse_exists_graph_subquery(start, hint);
         }
-        if matches!(modifier, SubqueryModifier::Exists) && !self.at_lparen() {
+        if matches!(modifier, SubqueryModifier::Exists) && !self.at(TokenKind::LParen) {
             return Err(if hint.is_some() {
-                self.expected_one_of(&[Expectation::Token("("), Expectation::Token("{")])
+                self.expected_one_of(&["(", "{"])
             } else {
-                self.expected_one_of(&[
-                    Expectation::Hint,
-                    Expectation::Token("("),
-                    Expectation::Token("{"),
-                ])
+                self.expected_one_of(&["@ for hint", "(", "{"])
             });
         }
         self.reject_plain_table_behind_parens(ParenLookback::Lookahead)?;
@@ -100,31 +95,27 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_struct_keyword(&mut self, start: Span) -> Result<Expr> {
-        let ty = if self.peek_token(1, &TokenKind::Lt) {
+        let ty = if self.at_nth(1, TokenKind::Lt) {
             Some(Box::new(self.parse_type_without_suffixes()?))
         } else {
-            self.expect_keyword(kw!("struct"))?;
+            self.expect(kw::STRUCT)?;
             None
         };
-        if self.at_token(&TokenKind::LBrace) {
+        if self.at(TokenKind::LBrace) {
             let ctor = self.parse_braced_constructor()?;
             let span = start.to(ctor.span);
             return Ok(Expr::StructBracedConstructor { ty, ctor, span });
         }
-        if !self.at_lparen() {
+        if !self.at(TokenKind::LParen) {
             return Err(self.expected_one_of(if ty.is_some() {
-                &[Expectation::Token("("), Expectation::Token("{")][..]
+                &["(", "{"][..]
             } else {
-                &[
-                    Expectation::Token("("),
-                    Expectation::Token("<"),
-                    Expectation::Token("{"),
-                ][..]
+                &["(", "<", "{"][..]
             }));
         }
         self.bump();
         let args =
-            self.comma_separated_until(&TokenKind::RParen, Self::parse_struct_constructor_arg)?;
+            self.comma_separated_until(TokenKind::RParen, Self::parse_struct_constructor_arg)?;
         let close = self.expect_list_close(ListCloser::Paren)?;
         Ok(Expr::StructConstructorWithKeyword {
             ty,

@@ -1,5 +1,4 @@
 use super::Parser;
-use super::expected::Expectation;
 use super::list::list_span;
 use super::select::aliased_select_column;
 use crate::ast::*;
@@ -23,33 +22,33 @@ impl PatternPart {
 
 impl Parser<'_> {
     pub(super) fn at_match_recognize(&self) -> bool {
-        self.at_keyword(kw!("match_recognize"))
+        self.at(kw::MATCH_RECOGNIZE)
     }
 
     pub(super) fn parse_match_recognize_clause(&mut self) -> Result<MatchRecognizeClause> {
-        let start = self.expect_keyword(kw!("match_recognize"))?;
-        self.expect_token(&TokenKind::LParen)?;
+        let start = self.expect(kw::MATCH_RECOGNIZE)?;
+        self.expect(TokenKind::LParen)?;
 
         let partition_by = self.parse_optional_partition_by()?;
         let order_by = self.parse_order_by_clause()?;
 
-        self.expect_keyword(kw!("measures"))?;
+        self.expect(kw::MEASURES)?;
         let measures = self.comma_separated(Self::parse_measure)?;
         let measures_span = list_span(&measures, SelectColumn::span);
 
         let after_match_skip = self.parse_optional_after_match_skip()?;
 
-        self.expect_keyword(kw!("pattern"))?;
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(kw::PATTERN)?;
+        self.expect(TokenKind::LParen)?;
         let pattern = self.recurse(Self::parse_row_pattern_expr)?.pattern;
         self.expect_row_pattern_close()?;
 
-        self.expect_keyword(kw!("define"))?;
+        self.expect(kw::DEFINE)?;
         let definitions = self.comma_separated(Self::parse_pattern_variable_definition)?;
         let definitions_span = list_span(&definitions, SelectColumn::span);
 
         let options = self.parse_optional_options_list()?;
-        let close = self.expect_token(&TokenKind::RParen)?;
+        let close = self.expect(TokenKind::RParen)?;
         let alias = self.parse_optional_alias()?;
 
         Ok(MatchRecognizeClause {
@@ -69,35 +68,33 @@ impl Parser<'_> {
 
     fn parse_measure(&mut self) -> Result<SelectColumn> {
         let expr = self.parse_expr(0)?;
-        let as_span = self.expect_keyword(kw!("as"))?;
+        let as_span = self.expect(kw::AS)?;
         let name = self.parse_identifier()?;
         Ok(aliased_select_column(expr, as_span, name))
     }
 
     fn parse_pattern_variable_definition(&mut self) -> Result<SelectColumn> {
         let name = self.parse_identifier()?;
-        let as_span = self.expect_keyword(kw!("as"))?;
+        let as_span = self.expect(kw::AS)?;
         let expr = self.parse_expr(0)?;
         Ok(aliased_select_column(expr, as_span, name))
     }
 
     fn parse_optional_after_match_skip(&mut self) -> Result<Option<AfterMatchSkipClause>> {
-        if !self.eat_keyword(kw!("after")) {
+        if !self.eat(kw::AFTER) {
             return Ok(None);
         }
-        self.expect_keyword(kw!("match"))?;
-        self.expect_keyword(kw!("skip"))?;
-        let (target, start, which_row) = if self.at_keyword(kw!("past")) {
-            (AfterMatchSkipTarget::PastLastRow, self.bump(), kw!("last"))
-        } else if self.at_keyword(kw!("to")) {
-            (AfterMatchSkipTarget::ToNextRow, self.bump(), kw!("next"))
+        self.expect(kw::MATCH)?;
+        self.expect(kw::SKIP)?;
+        let (target, start, which_row) = if self.at(kw::PAST) {
+            (AfterMatchSkipTarget::PastLastRow, self.bump(), kw::LAST)
+        } else if self.at(kw::TO) {
+            (AfterMatchSkipTarget::ToNextRow, self.bump(), kw::NEXT)
         } else {
-            return Err(
-                self.expected_one_of(&[Expectation::Keyword("past"), Expectation::Keyword("to")])
-            );
+            return Err(self.expected_one_of(&["PAST", "TO"]));
         };
-        self.expect_keyword(which_row)?;
-        let end = self.expect_keyword(kw!("row"))?;
+        self.expect(which_row)?;
+        let end = self.expect(kw::ROW)?;
         Ok(Some(AfterMatchSkipClause {
             target,
             span: start.to(end),
@@ -215,7 +212,7 @@ impl Parser<'_> {
                 span,
             ));
         }
-        let open = self.expect_token(&TokenKind::LParen)?;
+        let open = self.expect(TokenKind::LParen)?;
         let mut inner = self.recurse(Self::parse_row_pattern_expr)?;
         let close = self.expect_row_pattern_close()?;
         inner.pattern.parenthesized = true;
@@ -223,14 +220,10 @@ impl Parser<'_> {
     }
 
     fn expect_row_pattern_close(&mut self) -> Result<Span> {
-        if self.at_rparen() {
+        if self.at(TokenKind::RParen) {
             return Ok(self.bump());
         }
-        Err(self.expected_one_of(&[
-            Expectation::Token(")"),
-            Expectation::Token("|"),
-            Expectation::Token("||"),
-        ]))
+        Err(self.expected_one_of(&[")", "|", "||"]))
     }
 
     fn at_row_pattern_quantifier(&self) -> bool {
@@ -241,7 +234,7 @@ impl Parser<'_> {
     }
 
     fn parse_row_pattern_quantifier(&mut self) -> Result<Quantifier> {
-        if self.at_token(&TokenKind::LBrace) {
+        if self.at(TokenKind::LBrace) {
             return self.parse_braced_quantifier();
         }
         let symbol = match self.kind() {
@@ -258,9 +251,9 @@ impl Parser<'_> {
     }
 
     fn parse_braced_quantifier(&mut self) -> Result<Quantifier> {
-        let open = self.expect_token(&TokenKind::LBrace)?;
+        let open = self.expect(TokenKind::LBrace)?;
         let lower = match self.parse_optional_quantifier_bound()? {
-            Some(bound) if self.at_token(&TokenKind::RBrace) => {
+            Some(bound) if self.at(TokenKind::RBrace) => {
                 let close = self.bump();
                 return Ok(Quantifier {
                     kind: QuantifierKind::Fixed(bound),
@@ -270,9 +263,9 @@ impl Parser<'_> {
             }
             lower => lower,
         };
-        self.expect_token(&TokenKind::Comma)?;
+        self.expect(TokenKind::Comma)?;
         let upper = self.parse_optional_quantifier_bound()?;
-        let close = self.expect_token(&TokenKind::RBrace)?;
+        let close = self.expect(TokenKind::RBrace)?;
         let span = open.to(close);
         Ok(self.finish_reluctant(Quantifier {
             kind: QuantifierKind::Bounded {
@@ -289,7 +282,7 @@ impl Parser<'_> {
     }
 
     fn finish_reluctant(&mut self, quantifier: Quantifier) -> Quantifier {
-        if !self.at_token(&TokenKind::PositionalParameter) {
+        if !self.at(TokenKind::PositionalParameter) {
             return quantifier;
         }
         let mark = self.bump();

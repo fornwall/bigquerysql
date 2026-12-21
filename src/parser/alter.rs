@@ -7,8 +7,8 @@ impl Parser<'_> {
     pub(super) fn parse_alter_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
 
-        if let Some(table_kw) = self.eat_keyword_span(kw!("table")) {
-            let is_table_function = self.eat_keyword(kw!("function"));
+        if let Some(table_kw) = self.eat_span(kw::TABLE) {
+            let is_table_function = self.eat(kw::FUNCTION);
             let is_if_exists = self.parse_if_exists()?;
             let name = self.parse_maybe_dashed_path_expression()?;
             let actions = self.parse_alter_action_list(Self::parse_alter_action)?;
@@ -20,13 +20,13 @@ impl Parser<'_> {
             return Ok(self.finish_alter(start, AlterKind::Table, is_if_exists, name, actions));
         }
 
-        if self.at_keyword(kw!("privilege")) {
+        if self.at(kw::PRIVILEGE) {
             return self.parse_alter_privilege_restriction(start);
         }
-        if self.at_keyword(kw!("row")) {
+        if self.at(kw::ROW) {
             return self.parse_alter_row_access_policy(start);
         }
-        if self.at_keyword(kw!("all")) {
+        if self.at(kw::ALL) {
             return self.parse_alter_all_row_access_policies(start);
         }
 

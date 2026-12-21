@@ -38,7 +38,7 @@ impl Parser<'_> {
         let call = self.bump();
         let start = optional.unwrap_or(call);
         let is_optional = optional.is_some();
-        if self.at_lparen() {
+        if self.at(TokenKind::LParen) {
             let names = self.parse_parenthesized_identifier_list()?;
             let subquery = self.parse_braced_graph_subquery()?;
             return Ok(inline_subquery_call(
@@ -49,9 +49,8 @@ impl Parser<'_> {
                 is_optional,
             ));
         }
-        let per =
-            self.parse_after_keyword(kw!("per"), Self::parse_parenthesized_identifier_list)?;
-        if self.at_token(&TokenKind::LBrace) {
+        let per = self.parse_after_keyword(kw::PER, Self::parse_parenthesized_identifier_list)?;
+        if self.at(TokenKind::LBrace) {
             let subquery = self.parse_braced_graph_subquery()?;
             let partitioning = per.is_some();
             return Ok(inline_subquery_call(
@@ -63,10 +62,7 @@ impl Parser<'_> {
             ));
         }
         let tvf = self.parse_graph_call_tvf()?;
-        let yield_items = self.parse_if(
-            self.at_keyword(kw!("yield")),
-            Self::parse_graph_yield_clause,
-        )?;
+        let yield_items = self.parse_if(self.at(kw::YIELD), Self::parse_graph_yield_clause)?;
         let end = yield_items.as_ref().map_or(tvf.span, |y| y.span);
         Ok(GqlOperator::NamedCall(Box::new(GqlNamedCall {
             tvf,
@@ -78,9 +74,9 @@ impl Parser<'_> {
     }
 
     fn parse_parenthesized_identifier_list(&mut self) -> Result<IdentifierList> {
-        let open = self.expect_token(&TokenKind::LParen)?;
-        let names = self.comma_separated_until(&TokenKind::RParen, Self::parse_identifier)?;
-        let close = self.expect_token(&TokenKind::RParen)?;
+        let open = self.expect(TokenKind::LParen)?;
+        let names = self.comma_separated_until(TokenKind::RParen, Self::parse_identifier)?;
+        let close = self.expect(TokenKind::RParen)?;
         Ok(IdentifierList {
             names,
             span: open.to(close),
@@ -115,7 +111,7 @@ impl Parser<'_> {
 
     fn parse_graph_let_variable_definition(&mut self) -> Result<GqlLetVariableDefinition> {
         let name = self.parse_identifier()?;
-        self.expect_token(&TokenKind::Eq)?;
+        self.expect(TokenKind::Eq)?;
         let value = self.parse_expr(0)?;
         Ok(GqlLetVariableDefinition {
             span: name.span.to(value.span()),
@@ -126,7 +122,7 @@ impl Parser<'_> {
 
     pub(super) fn parse_graph_filter_operator(&mut self) -> Result<GqlFilter> {
         let start = self.bump();
-        let where_clause = if self.at_keyword(kw!("where")) {
+        let where_clause = if self.at(kw::WHERE) {
             self.parse_where_clause()?
         } else {
             let expr = self.parse_expr(0)?;
@@ -169,7 +165,7 @@ impl Parser<'_> {
     pub(super) fn parse_graph_for_operator(&mut self) -> Result<GqlFor> {
         let start = self.bump();
         let name = self.parse_identifier()?;
-        self.expect_keyword(kw!("in"))?;
+        self.expect(kw::IN)?;
         let expr = self.parse_expr(0)?;
         let with_offset = self.parse_with_offset_of(WithOffsetSite::GraphFor)?;
         let span = start.to(expr.span()).to_end_of(&with_offset);
@@ -182,9 +178,9 @@ impl Parser<'_> {
     }
 
     fn parse_graph_all_or_distinct(&mut self) -> (bool, Option<Span>) {
-        if self.at_keyword(kw!("all")) {
+        if self.at(kw::ALL) {
             (false, Some(self.bump()))
-        } else if self.at_keyword(kw!("distinct")) {
+        } else if self.at(kw::DISTINCT) {
             (true, Some(self.bump()))
         } else {
             (false, None)
@@ -200,7 +196,7 @@ impl Parser<'_> {
     ) -> Result<Span> {
         let select_list = self.comma_separated(Self::parse_graph_return_item)?;
         let list_span = list_span(&select_list, SelectColumn::span);
-        let group_by = self.parse_at_keyword(kw!("group"), |p| {
+        let group_by = self.parse_at_keyword(kw::GROUP, |p| {
             p.parse_group_by_clause(GroupByAllSupport::Allowed)
         })?;
         let end = group_by.as_ref().map_or(list_span, |g| g.span);
@@ -240,7 +236,7 @@ impl Parser<'_> {
 
     fn parse_graph_order_and_page(&mut self) -> Result<Option<GqlOrderByAndPage>> {
         let empty_here = self.empty_span_after_prev();
-        let order_by = self.parse_if(self.at_keyword(kw!("order")), |p| {
+        let order_by = self.parse_if(self.at(kw::ORDER), |p| {
             p.parse_order_by_clause_of(false, OrderingItemKind::Graph)
         })?;
         let page = self.parse_graph_page()?;
@@ -259,13 +255,10 @@ impl Parser<'_> {
     #[inline(never)]
     pub(super) fn parse_graph_page(&mut self) -> Result<Option<GqlPage>> {
         let offset = self.parse_if(
-            self.at_keyword(kw!("offset")) || self.at_keyword(kw!("skip")),
+            self.at(kw::OFFSET) || self.at(kw::SKIP),
             Self::parse_graph_offset_clause,
         )?;
-        let limit = self.parse_if(
-            self.at_keyword(kw!("limit")),
-            Self::parse_graph_limit_clause,
-        )?;
+        let limit = self.parse_if(self.at(kw::LIMIT), Self::parse_graph_limit_clause)?;
         let span = match (&offset, &limit) {
             (Some(o), Some(l)) => o.span.to(l.span),
             (Some(o), None) => o.span,
@@ -280,7 +273,7 @@ impl Parser<'_> {
     }
 
     fn parse_graph_return_item(&mut self) -> Result<SelectColumn> {
-        if self.at_token(&TokenKind::Star) {
+        if self.at(TokenKind::Star) {
             return Ok(SelectColumn::Star { span: self.bump() });
         }
         let expr = self.parse_expr(0)?;
@@ -296,9 +289,9 @@ impl Parser<'_> {
 
     pub(super) fn parse_graph_shape_clause(&mut self) -> Result<Select> {
         let start = self.bump();
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
         let (select_list, select_list_span) = self.parse_select_list()?;
-        let rparen = self.expect_token(&TokenKind::RParen)?;
+        let rparen = self.expect(TokenKind::RParen)?;
         Ok(Select::over_list(
             select_list,
             select_list_span,

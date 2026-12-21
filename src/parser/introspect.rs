@@ -27,7 +27,7 @@ impl Parser<'_> {
         self.at_identifier()
             && matches!(
                 self.peek_kind(1),
-                Some(TokenKind::Identifier { .. } | TokenKind::Slash)
+                TokenKind::Identifier { .. } | TokenKind::Slash
             )
     }
 
@@ -36,7 +36,7 @@ impl Parser<'_> {
         let target = self.parse_show_target()?;
         let from = self.parse_from_path_expression()?;
 
-        let like = self.parse_after_keyword(kw!("like"), Self::expect_string_literal)?;
+        let like = self.parse_after_keyword(kw::LIKE, Self::expect_string_literal)?;
 
         let span = start.to(self.prev_span());
         let stmt = ShowStatement {
@@ -50,7 +50,7 @@ impl Parser<'_> {
     }
 
     fn parse_show_target(&mut self) -> Result<Identifier> {
-        if self.at_keyword(kw!("materialized")) && self.peek_keyword(1, kw!("views")) {
+        if self.at(kw::MATERIALIZED) && self.at_nth(1, kw::VIEWS) {
             let start = self.bump();
             let end = self.bump();
             return Ok(Identifier {
@@ -62,6 +62,6 @@ impl Parser<'_> {
     }
 
     fn parse_from_path_expression(&mut self) -> Result<Option<PathExpression>> {
-        self.parse_after_keyword(kw!("from"), Self::parse_maybe_dashed_path_expression)
+        self.parse_after_keyword(kw::FROM, Self::parse_maybe_dashed_path_expression)
     }
 }

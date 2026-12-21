@@ -6,7 +6,6 @@ use crate::error::Result;
 use crate::lexer::keyword::kw;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
-use crate::parser::expected::Expectation;
 use crate::parser::list::list_span;
 
 impl Parser<'_> {
@@ -30,12 +29,12 @@ impl Parser<'_> {
             }));
         }
         if self.at_identifier()
-            && self.peek_token(1, &TokenKind::Eq)
-            && self.peek_token(2, &TokenKind::LBrace)
+            && self.at_nth(1, TokenKind::Eq)
+            && self.at_nth(2, TokenKind::LBrace)
         {
             let element_variable = self.parse_identifier()?;
             self.bump();
-            let (property_specification, end) = if self.peek_token(1, &TokenKind::RBrace) {
+            let (property_specification, end) = if self.at_nth(1, TokenKind::RBrace) {
                 self.bump();
                 (None, self.bump())
             } else {
@@ -50,8 +49,8 @@ impl Parser<'_> {
             }));
         }
         let property_path = self.parse_path_expression()?;
-        if !self.at_token(&TokenKind::Eq) {
-            return Err(self.expected_one_of(&[Expectation::Token("."), Expectation::Token("=")]));
+        if !self.at(TokenKind::Eq) {
+            return Err(self.expected_one_of(&[".", "="]));
         }
         self.bump();
         let value = self.parse_expr(0)?;
@@ -88,11 +87,11 @@ impl Parser<'_> {
 
     pub(super) fn parse_graph_delete_operator(&mut self) -> Result<GqlDelete> {
         let start = self.span();
-        let is_detach_mode = self.at_keyword(kw!("detach"));
-        if is_detach_mode || self.at_keyword(kw!("nodetach")) {
+        let is_detach_mode = self.at(kw::DETACH);
+        if is_detach_mode || self.at(kw::NODETACH) {
             self.bump();
-            if !self.at_keyword(kw!("delete")) {
-                return Err(self.expected_kw("delete"));
+            if !self.at(kw::DELETE) {
+                return Err(self.expected(kw::DELETE));
             }
         }
         self.bump();
@@ -113,8 +112,7 @@ impl Parser<'_> {
 
     /// `element IS label` or `element:label`, which only a label item of `SET` or `REMOVE` starts.
     fn at_graph_label_item(&self) -> bool {
-        self.at_identifier()
-            && (self.peek_keyword(1, kw!("is")) || self.peek_token(1, &TokenKind::Colon))
+        self.at_identifier() && (self.at_nth(1, kw::IS) || self.at_nth(1, TokenKind::Colon))
     }
 
     fn parse_graph_label_item(&mut self) -> Result<(Identifier, Identifier)> {

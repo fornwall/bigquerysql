@@ -5,21 +5,17 @@ use crate::ast::{
 };
 use crate::error::Result;
 use crate::lexer::keyword::kw;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_load_data_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        self.expect_keyword(kw!("data"))?;
-        let insertion_mode = if self.eat_keyword(kw!("into")) {
+        self.expect(kw::DATA)?;
+        let insertion_mode = if self.eat(kw::INTO) {
             LoadInsertionMode::Into
-        } else if self.eat_keyword(kw!("overwrite")) {
+        } else if self.eat(kw::OVERWRITE) {
             LoadInsertionMode::Overwrite
         } else {
-            return Err(self.expected_one_of(&[
-                Expectation::Keyword("into"),
-                Expectation::Keyword("overwrite"),
-            ]));
+            return Err(self.expected_one_of(&["INTO", "OVERWRITE"]));
         };
         let (is_temp_table, name) = self.parse_load_data_target()?;
         let elements = self.parse_optional_table_element_list()?;
@@ -27,8 +23,8 @@ impl Parser<'_> {
         let collate = self.parse_collate_clause()?;
         let (partition_by, cluster_by) = self.parse_optional_partition_and_cluster_by()?;
         let options = self.parse_optional_options_list()?;
-        let from = self.expect_keyword(kw!("from"))?;
-        self.expect_keyword(kw!("files"))?;
+        let from = self.expect(kw::FROM)?;
+        self.expect(kw::FILES)?;
         let files_options = self.parse_options_list()?;
         let from_files = AuxLoadDataFromFilesOptionsList {
             span: from.to(files_options.span),
@@ -56,8 +52,8 @@ impl Parser<'_> {
     }
 
     fn parse_load_data_target(&mut self) -> Result<(bool, PathExpression)> {
-        let is_temp_table = (self.at_keyword(kw!("temp")) || self.at_keyword(kw!("temporary")))
-            && self.peek_keyword(1, kw!("table"));
+        let is_temp_table =
+            (self.at(kw::TEMP) || self.at(kw::TEMPORARY)) && self.at_nth(1, kw::TABLE);
         if is_temp_table {
             self.bump();
             self.bump();
@@ -66,13 +62,13 @@ impl Parser<'_> {
     }
 
     fn parse_load_data_partitions_clause(&mut self) -> Result<Option<AuxLoadDataPartitionsClause>> {
-        let is_overwrite = self.at_keyword(kw!("overwrite"));
-        if !is_overwrite && !self.at_keyword(kw!("partitions")) {
+        let is_overwrite = self.at(kw::OVERWRITE);
+        if !is_overwrite && !self.at(kw::PARTITIONS) {
             return Ok(None);
         }
         let start = self.bump();
         if is_overwrite {
-            self.expect_keyword(kw!("partitions"))?;
+            self.expect(kw::PARTITIONS)?;
         }
         let (filter, close) = self.parse_expr_in_parens()?;
         Ok(Some(AuxLoadDataPartitionsClause {
@@ -89,15 +85,12 @@ impl Parser<'_> {
         Option<WithConnectionClause>,
     )> {
         let mut with_partition_columns = None;
-        if self.at_keyword(kw!("with")) {
-            if self.peek_keyword(1, kw!("partition")) {
+        if self.at(kw::WITH) {
+            if self.at_nth(1, kw::PARTITION) {
                 with_partition_columns = Some(self.parse_with_partition_columns_clause()?);
-            } else if !self.peek_keyword(1, kw!("connection")) {
+            } else if !self.at_nth(1, kw::CONNECTION) {
                 self.bump();
-                return Err(self.expected_one_of(&[
-                    Expectation::Keyword("connection"),
-                    Expectation::Keyword("partition"),
-                ]));
+                return Err(self.expected_one_of(&["CONNECTION", "PARTITION"]));
             }
         }
         let with_connection = self.parse_optional_with_connection_clause()?;

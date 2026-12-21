@@ -7,7 +7,6 @@ mod primary;
 
 pub(in crate::parser) use literal::IntLiteralContext;
 
-use super::expected::Expectation;
 use super::{Parser, raise_deferred};
 use crate::ast::*;
 use crate::error::{Error, Result, Span};
@@ -33,30 +32,9 @@ pub(in crate::parser) mod binding_power {
     pub(in crate::parser) const UNARY: u8 = 70;
 }
 
-pub(super) const AWAITING_BETWEEN_AND: &[Expectation] = &[
-    Expectation::Keyword("and"),
-    Expectation::Token("="),
-    Expectation::Token("<>"),
-    Expectation::Token(">"),
-    Expectation::Token("<"),
-    Expectation::Token(">="),
-    Expectation::Token("<="),
-    Expectation::Token("!="),
-    Expectation::Keyword("like"),
-    Expectation::Keyword("in"),
-    Expectation::Keyword("between"),
-    Expectation::Keyword("is"),
-    Expectation::Keyword("not"),
-    Expectation::Token("|"),
-    Expectation::Token("^"),
-    Expectation::Token("&"),
-    Expectation::Token("<<"),
-    Expectation::Token(">>"),
-    Expectation::Token("+"),
-    Expectation::Token("-"),
-    Expectation::Token("||"),
-    Expectation::Token("*"),
-    Expectation::Token("/"),
+pub(super) const AWAITING_BETWEEN_AND: &[&str] = &[
+    "AND", "=", "<>", ">", "<", ">=", "<=", "!=", "LIKE", "IN", "BETWEEN", "IS", "NOT", "|", "^",
+    "&", "<<", ">>", "+", "-", "||", "*", "/",
 ];
 
 /// Where an expression starts, for the few places that change what it may contain.
@@ -190,9 +168,9 @@ fn extend_chain(mut left: Expr, right: Expr, chain: OpenChain, previous: OpenCha
 
 impl Parser<'_> {
     pub(in crate::parser) fn parse_expr_in_parens(&mut self) -> Result<(Expr, Span)> {
-        self.expect_token(&TokenKind::LParen)?;
+        self.expect(TokenKind::LParen)?;
         let expr = self.parse_expr(0)?;
-        let close = self.expect_token(&TokenKind::RParen)?;
+        let close = self.expect(TokenKind::RParen)?;
         Ok((expr, close))
     }
 
@@ -231,8 +209,8 @@ impl Parser<'_> {
                 let deferred = self.nonassoc_left_error(predicate_state.left, predicate.name())?;
                 if predicate == InfixPredicate::In
                     && entry == ExprEntry::SuppressTopLevelIn
-                    && self.at_keyword(kw!("in"))
-                    && self.peek_token(1, &TokenKind::LParen)
+                    && self.at(kw::IN)
+                    && self.at_nth(1, TokenKind::LParen)
                 {
                     break;
                 }
@@ -243,7 +221,7 @@ impl Parser<'_> {
                 open_chain = OpenChain::None;
                 continue;
             }
-            if self.at_negated(kw!("distinct")) {
+            if self.at_negated(kw::DISTINCT) {
                 if binding_power::COMPARISON < min_bp {
                     break;
                 }
@@ -251,11 +229,7 @@ impl Parser<'_> {
                     return Err(self.unexpected());
                 }
                 self.bump();
-                return Err(self.expected_one_of(&[
-                    Expectation::Keyword("between"),
-                    Expectation::Keyword("in"),
-                    Expectation::Keyword("like"),
-                ]));
+                return Err(self.expected_one_of(&["BETWEEN", "IN", "LIKE"]));
             }
             let Some((op, bp)) = self.peek_associative_infix() else {
                 break;
@@ -283,11 +257,11 @@ impl Parser<'_> {
     }
 
     fn peek_associative_infix(&self) -> Option<(InfixOperator, u8)> {
-        let (chain, bp) = if self.at_token(&TokenKind::ConcatOp) {
+        let (chain, bp) = if self.at(TokenKind::ConcatOp) {
             (OpenChain::Concat, binding_power::CONCAT)
-        } else if self.at_keyword(kw!("and")) {
+        } else if self.at(kw::AND) {
             (OpenChain::And, binding_power::AND)
-        } else if self.at_keyword(kw!("or")) {
+        } else if self.at(kw::OR) {
             (OpenChain::Or, binding_power::OR)
         } else {
             return self
@@ -308,7 +282,7 @@ impl Parser<'_> {
         }
         let before = self.mark();
         let expr = self.parse_postfix(expr, allow_dot_star)?;
-        if self.consumed_since(before) {
+        if self.mark() != before {
             *class = NonassocLeft::None;
         }
         Ok(expr)
@@ -316,7 +290,7 @@ impl Parser<'_> {
 
     fn nonassoc_lookahead_preempts(&self, min_bp: u8) -> bool {
         binding_power::COMPARISON >= min_bp
-            && (self.peek_infix_predicate().is_some() || self.at_negated(kw!("distinct")))
+            && (self.peek_infix_predicate().is_some() || self.at_negated(kw::DISTINCT))
     }
 
     fn nonassoc_left_error(
@@ -328,7 +302,7 @@ impl Parser<'_> {
             NonassocLeft::None | NonassocLeft::Reduced => Ok(None),
             NonassocLeft::Open => Err(self.unexpected()),
             NonassocLeft::Closed => {
-                let at = if self.at_keyword(kw!("not")) {
+                let at = if self.at(kw::NOT) {
                     self.peek_span(1)
                 } else {
                     self.span()

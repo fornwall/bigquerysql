@@ -13,7 +13,7 @@ pub(super) fn alias_after_as(as_span: Span, name: Identifier) -> Alias {
 impl Parser<'_> {
     /// An optional `[AS] alias`.
     pub(super) fn parse_optional_alias(&mut self) -> Result<Option<Alias>> {
-        let as_span = self.eat_keyword_span(kw!("as"));
+        let as_span = self.eat_span(kw::AS);
         if !self.at_identifier() {
             return if as_span.is_some() {
                 Err(self.unexpected())
@@ -30,7 +30,7 @@ impl Parser<'_> {
 
     /// An optional `AS alias`, where a name without `AS` is not an alias.
     pub(super) fn parse_optional_alias_with_required_as(&mut self) -> Result<Option<Alias>> {
-        if self.at_keyword(kw!("as")) {
+        if self.at(kw::AS) {
             self.parse_optional_alias()
         } else {
             Ok(None)

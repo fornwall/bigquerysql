@@ -1,5 +1,4 @@
 use super::Parser;
-use super::expected::Expectation;
 use crate::error::{Error, ErrorKind, Result, Span};
 use crate::lexer::token::TokenKind;
 
@@ -22,12 +21,12 @@ impl Parser<'_> {
         mut f: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
         let first = f(self)?;
-        if !self.at_comma() {
+        if !self.at(TokenKind::Comma) {
             return Ok(vec![first]);
         }
         let mut items = Vec::with_capacity(4);
         items.push(first);
-        while self.eat_token(&TokenKind::Comma) {
+        while self.eat(TokenKind::Comma) {
             items.push(f(self)?);
         }
         Ok(items)
@@ -37,7 +36,7 @@ impl Parser<'_> {
         &mut self,
         f: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<(Vec<T>, Span)> {
-        let open = self.expect_token(&TokenKind::LParen)?;
+        let open = self.expect(TokenKind::LParen)?;
         let items = self.comma_separated(f)?;
         let close = self.expect_list_close(ListCloser::Paren)?;
         Ok((items, open.to(close)))
@@ -50,7 +49,7 @@ impl Parser<'_> {
     ) -> Result<(Vec<T>, Option<Span>)> {
         let mut items = vec![f(self)?];
         let mut trailing_comma = None;
-        while self.at_comma() {
+        while self.at(TokenKind::Comma) {
             let comma = self.bump();
             if !starts(self) {
                 trailing_comma = Some(comma);
@@ -63,10 +62,10 @@ impl Parser<'_> {
 
     pub(super) fn comma_separated_until<T>(
         &mut self,
-        closer: &TokenKind,
+        closer: TokenKind,
         f: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
-        if self.at_token(closer) {
+        if self.at(closer) {
             return Ok(Vec::new());
         }
         self.comma_separated(f)
@@ -74,13 +73,13 @@ impl Parser<'_> {
 
     pub(super) fn comma_separated_until_naming_closer<T>(
         &mut self,
-        closer: &TokenKind,
+        closer: TokenKind,
         f: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
-        let opening = self.mark();
+        let start = self.mark();
         self.comma_separated_until(closer, f).map_err(|err| {
-            if !self.consumed_since(opening) && self.is_bare_unexpected_at_cursor(&err) {
-                self.expected_token(closer)
+            if self.mark() == start && self.is_bare_unexpected_at_cursor(&err) {
+                self.expected(closer)
             } else {
                 err
             }
@@ -90,20 +89,18 @@ impl Parser<'_> {
     fn is_bare_unexpected_at_cursor(&self, err: &Error) -> bool {
         err.kind() == ErrorKind::Parse
             && err.span() == Some(self.cursor_error_span())
-            && err
-                .message()
-                .strip_prefix("Syntax error: Unexpected ")
-                .is_some_and(|description| description.as_bytes() == self.desc_bytes().as_ref())
+            && err.message().strip_prefix("Syntax error: Unexpected ")
+                == Some(&self.describe_current())
     }
 
     pub(super) fn expect_list_close(&mut self, closer: ListCloser) -> Result<Span> {
         let (at_closer, token) = match closer {
-            ListCloser::Paren => (self.at_rparen(), ")"),
+            ListCloser::Paren => (self.at(TokenKind::RParen), ")"),
             ListCloser::Angle => (self.at_template_close(), ">"),
-            ListCloser::Brace => (self.at_token(&TokenKind::RBrace), "}"),
+            ListCloser::Brace => (self.at(TokenKind::RBrace), "}"),
         };
         if !at_closer {
-            return Err(self.expected_one_of(&[Expectation::Token(token), Expectation::Token(",")]));
+            return Err(self.expected_one_of(&[token, ","]));
         }
         match closer {
             ListCloser::Angle => self.expect_template_close(),
@@ -112,20 +109,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn expect_paren_after_single_expression(&mut self) -> Result<Span> {
-        if !self.at_rparen() {
-            return Err(self.expected_one_of(&[Expectation::Token(",")]));
+        if !self.at(TokenKind::RParen) {
+            return Err(self.expected_one_of(&[","]));
         }
         Ok(self.bump())
-    }
-
-    pub(super) fn at_template_close(&self) -> bool {
-        matches!(self.kind(), TokenKind::Gt | TokenKind::Shr)
-    }
-
-    pub(super) fn expect_template_close(&mut self) -> Result<Span> {
-        if self.at_token(&TokenKind::Shr) {
-            self.repair_angle_run();
-        }
-        self.expect_token(&TokenKind::Gt)
     }
 }

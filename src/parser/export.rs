@@ -2,25 +2,20 @@ use super::Parser;
 use crate::ast::*;
 use crate::error::{Result, Span};
 use crate::lexer::keyword::kw;
-use crate::parser::expected::Expectation;
 
 impl Parser<'_> {
     pub(super) fn parse_export_statement(&mut self) -> Result<Statement> {
         let start = self.bump();
-        if self.at_keyword(kw!("data")) {
+        if self.at(kw::DATA) {
             return self.parse_export_data_statement(start);
         }
-        if self.at_keyword(kw!("model")) {
+        if self.at(kw::MODEL) {
             return self.parse_export_model_statement(start);
         }
-        if self.at_keyword(kw!("table")) {
+        if self.at(kw::TABLE) {
             return self.parse_export_metadata_statement(start);
         }
-        Err(self.expected_one_of(&[
-            Expectation::Keyword("data"),
-            Expectation::Keyword("model"),
-            Expectation::Keyword("table"),
-        ]))
+        Err(self.expected_one_of(&["DATA", "MODEL", "TABLE"]))
     }
 
     pub(super) fn parse_export_data_no_query(
@@ -43,7 +38,7 @@ impl Parser<'_> {
     fn parse_export_data_statement(&mut self, start: Span) -> Result<Statement> {
         let mut export = self.parse_export_data_no_query(start)?;
 
-        self.expect_keyword(kw!("as"))?;
+        self.expect(kw::AS)?;
         let query = self.parse_query_after_as()?;
 
         export.query = Some(query);
@@ -70,10 +65,10 @@ impl Parser<'_> {
     fn parse_export_metadata_statement(&mut self, start: Span) -> Result<Statement> {
         let table_kw = self.bump();
 
-        let has_function = self.eat_keyword(kw!("function"));
-        self.expect_keyword(kw!("metadata"))?;
+        let has_function = self.eat(kw::FUNCTION);
+        self.expect(kw::METADATA)?;
 
-        self.expect_keyword(kw!("from"))?;
+        self.expect(kw::FROM)?;
 
         let name = self.parse_maybe_dashed_path_expression()?;
         let with_connection = self.parse_optional_with_connection_clause()?;
