@@ -1,7 +1,7 @@
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::ast::visit::Node;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,15 +99,17 @@ pub(crate) fn kms_keys_read_before_analysis(stmt: &ast::Statement) -> Vec<&ast::
 
 pub(crate) fn location_read_before_analysis(
     stmt: &ast::Statement,
-) -> Option<(&ast::OptionsEntry, OptionSite)> {
+) -> Option<(&ast::OptionsEntry, OptionTarget)> {
     let (options, site) = match &stmt.kind {
         ast::StatementKind::CreateSchema(create) if !create.is_or_replace => {
-            (create.options.as_ref()?, OptionSite::Schema)
+            (create.options.as_ref()?, OptionTarget::Schema)
         }
         ast::StatementKind::CreateExternalSchema(create) if !create.is_or_replace => {
-            (&create.options, OptionSite::ExternalSchema)
+            (&create.options, OptionTarget::ExternalSchema)
         }
-        ast::StatementKind::Undrop(undrop) => (undrop.options.as_ref()?, OptionSite::UndropSchema),
+        ast::StatementKind::Undrop(undrop) => {
+            (undrop.options.as_ref()?, OptionTarget::UndropSchema)
+        }
         _ => return None,
     };
     let entry = options

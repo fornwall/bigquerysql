@@ -6,10 +6,10 @@ use crate::bigquery::privacy_option::{reads_privacy_policy, rejected_value, unse
 pub(super) fn privacy_restrictions(
     nodes: &Nodes<'_>,
     checking: Checking,
-    collected: &mut CollectedRejections,
+    deferred: &mut DeferredErrors,
 ) -> Result<()> {
     if checking == Checking::ForeignKeyWithoutPrimaryKey {
-        return collected.raise_at(RejectionPriority::DifferentialPrivacyFunction);
+        return deferred.report(ErrorPriority::DifferentialPrivacyFunction);
     }
     let mut aggregation_threshold = None;
     let mut threshold_literal = None;
@@ -48,7 +48,7 @@ pub(super) fn privacy_restrictions(
     if let Some(error) = privacy_unit.or(threshold_literal) {
         return Err(error);
     }
-    collected.raise_at(RejectionPriority::DifferentialPrivacyFunction)?;
+    deferred.report(ErrorPriority::DifferentialPrivacyFunction)?;
     if let Some(error) = differential_privacy_value {
         return Err(error);
     }

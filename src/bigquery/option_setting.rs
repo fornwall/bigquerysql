@@ -1,7 +1,7 @@
 use crate::ascii::EqIgnoreCase as _;
 use std::borrow::Cow;
 
-use crate::bigquery::ddl_option::{self, OptionSite};
+use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::error::{Error, Result};
 use crate::function::Function;
 use crate::resolved as r;
@@ -103,7 +103,7 @@ pub(crate) fn failed_to_set(option: &str) -> String {
 
 pub(crate) fn constant_value_set_before_analysis(
     option: &r::ResolvedOption,
-    site: OptionSite,
+    site: OptionTarget,
 ) -> Result<()> {
     debug_assert!(
         ddl_option::lookup(site, &option.name)

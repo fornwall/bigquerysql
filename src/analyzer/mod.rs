@@ -1,6 +1,6 @@
 use crate::analysis::{DeprecationKind, WarningSink};
 use crate::ast;
-use crate::bigquery::rejection_priority;
+use crate::bigquery::deferred_errors;
 use crate::catalog::{Catalog, CatalogError};
 use crate::error::{Error, Position, Result, Span};
 use crate::options::AnalyzeOptions;
@@ -185,21 +185,21 @@ impl WrittenStatement {
         matches!(self, Self::CreateExternalTable)
     }
 
-    const fn table_option_site(self) -> crate::bigquery::ddl_option::OptionSite {
-        use crate::bigquery::ddl_option::OptionSite;
+    const fn table_option_site(self) -> crate::bigquery::ddl_option::OptionTarget {
+        use crate::bigquery::ddl_option::OptionTarget;
         match self {
-            Self::CreateExternalTable => OptionSite::ExternalTable,
-            Self::LoadData => OptionSite::LoadDataTable,
-            _ => OptionSite::Table,
+            Self::CreateExternalTable => OptionTarget::ExternalTable,
+            Self::LoadData => OptionTarget::LoadDataTable,
+            _ => OptionTarget::Table,
         }
     }
 
-    const fn column_option_site(self) -> crate::bigquery::ddl_option::OptionSite {
-        use crate::bigquery::ddl_option::OptionSite;
+    const fn column_option_site(self) -> crate::bigquery::ddl_option::OptionTarget {
+        use crate::bigquery::ddl_option::OptionTarget;
         match self {
-            Self::CreateExternalTable => OptionSite::ExternalTableColumn,
-            Self::LoadData => OptionSite::LoadDataColumn,
-            _ => OptionSite::Column,
+            Self::CreateExternalTable => OptionTarget::ExternalTableColumn,
+            Self::LoadData => OptionTarget::LoadDataColumn,
+            _ => OptionTarget::Column,
         }
     }
 }
@@ -238,7 +238,7 @@ struct Analyzer<'a> {
     horizontal_aggregate_input: Option<aggregate::HorizontalAggregateInput>,
     enclosing_queries: Vec<EnclosingQuery>,
     match_recognize: MatchRecognizeContext,
-    collected_rejections: rejection_priority::CollectedRejections,
+    deferred_errors: deferred_errors::DeferredErrors,
     correlation: Option<Rc<CorrelationScope>>,
     // Set while second_pass_item resolves a select item that a GROUP BY expression stands in
     // for: an ungrouped column reference then fails the resolution unreported.
@@ -318,7 +318,7 @@ impl<'a> Analyzer<'a> {
             horizontal_aggregate_input: None,
             enclosing_queries: Vec::new(),
             match_recognize: MatchRecognizeContext::default(),
-            collected_rejections: rejection_priority::CollectedRejections::default(),
+            deferred_errors: deferred_errors::DeferredErrors::default(),
             correlation: None,
             ungrouped_reference_unreported: false,
             graph_measure: None,

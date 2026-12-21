@@ -2,7 +2,7 @@ use crate::analyzer::{Analyzer, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
@@ -158,19 +158,19 @@ pub(super) fn resolve(
         Some(width) => {
             if let Some(reason) = invalid_width(time_type, width) {
                 analyzer
-                    .collected_rejections
-                    .note(RejectionPriority::BuiltinTvf, reason);
+                    .deferred_errors
+                    .defer(ErrorPriority::BuiltinTvf, reason);
             }
         }
-        None => analyzer.collected_rejections.note(
-            RejectionPriority::BuiltinTvf,
+        None => analyzer.deferred_errors.defer(
+            ErrorPriority::BuiltinTvf,
             "Argument 3 must be a valid INTERVAL literal",
         ),
     }
     if let Some(reason) = partition_rejection {
         analyzer
-            .collected_rejections
-            .note(RejectionPriority::BuiltinTvf, reason);
+            .deferred_errors
+            .defer(ErrorPriority::BuiltinTvf, reason);
     }
     Ok(output)
 }

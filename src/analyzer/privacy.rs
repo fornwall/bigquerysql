@@ -1,8 +1,8 @@
 use super::{Analyzer, ExprContext, PrivacyMode, Scope, hint_or_option, types};
 use crate::ast;
 use crate::bigquery::INVALID_SELECT_WITH_MODE;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::privacy_option;
-use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::resolved as r;
 use crate::types::Type;
@@ -231,16 +231,16 @@ impl Analyzer<'_> {
                 .resolved
                 .iter()
                 .find_map(privacy_option::rejected_differential_privacy_option)
-                .map(|rejection| (RejectionPriority::PrivacyPolicyOption, rejection))
+                .map(|rejection| (ErrorPriority::PrivacyPolicyOption, rejection))
         } else {
             options
                 .value_rejection
                 .clone()
-                .map(|rejection| (RejectionPriority::DifferentialPrivacyOptionValue, rejection))
+                .map(|rejection| (ErrorPriority::DifferentialPrivacyOptionValue, rejection))
         };
         if let Some((priority, rejection)) = rejection {
-            self.collected_rejections
-                .note_error_written_at(priority, select.span.start, rejection);
+            self.deferred_errors
+                .defer_error_at(priority, select.span.start, rejection);
         }
     }
 

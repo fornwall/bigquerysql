@@ -3,7 +3,7 @@ use crate::analyzer::{Analyzer, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
@@ -94,7 +94,7 @@ impl Analyzer<'_> {
         Ok(r::PrimaryKey {
             column_offset_list,
             option_list: self
-                .resolve_options_list(pk.options.as_ref(), Some(OptionSite::TableConstraint))?,
+                .resolve_options_list(pk.options.as_ref(), Some(OptionTarget::TableConstraint))?,
             unenforced: !pk.enforced,
             constraint_name: pk
                 .constraint_name
@@ -177,7 +177,7 @@ impl Analyzer<'_> {
             self.resolve_foreign_key_reference(&fk.columns.names, &fk.reference, index)?;
         key.constraint_name = name;
         key.option_list =
-            self.resolve_options_list(fk.options.as_ref(), Some(OptionSite::TableConstraint))?;
+            self.resolve_options_list(fk.options.as_ref(), Some(OptionTarget::TableConstraint))?;
         Ok(key)
     }
 

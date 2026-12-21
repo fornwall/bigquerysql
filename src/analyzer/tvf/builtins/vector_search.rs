@@ -1,7 +1,7 @@
 use crate::analyzer::Analyzer;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     CatalogError, Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature, VectorSearchEmbedding,
@@ -85,20 +85,20 @@ pub(super) fn resolve(
         .map(Option::is_some);
     if let Some(reason) = bigquery_error(arguments, concrete, base, query, generation) {
         analyzer
-            .collected_rejections
-            .note(RejectionPriority::BuiltinTvf, reason);
+            .deferred_errors
+            .defer(ErrorPriority::BuiltinTvf, reason);
     } else if let Some(r::Value::Array(values)) = literal(&concrete[5])
         && values.contains(&r::Value::Null)
     {
-        analyzer.collected_rejections.note_error(
-            RejectionPriority::BuiltinTvf,
+        analyzer.deferred_errors.defer_error(
+            ErrorPriority::BuiltinTvf,
             Error::unsupported(
                 "VECTOR_SEARCH with a NULL lexical column name (BigQuery's error for it is not known)",
             ),
         );
     } else if generation == Some(true) && generated_query_needs_diagnostic(concrete, query) {
-        analyzer.collected_rejections.note_error(
-            RejectionPriority::BuiltinTvf,
+        analyzer.deferred_errors.defer_error(
+            ErrorPriority::BuiltinTvf,
             Error::unsupported(
                 "VECTOR_SEARCH generated embedding input rejection diagnostics have not been \
                  measured",
@@ -112,8 +112,8 @@ pub(super) fn resolve(
             ),
         };
         analyzer
-            .collected_rejections
-            .note_error(RejectionPriority::BuiltinTvf, error);
+            .deferred_errors
+            .defer_error(ErrorPriority::BuiltinTvf, error);
     }
     let mut result = Vec::with_capacity(3);
     if let Some(query) = query {

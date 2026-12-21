@@ -7,7 +7,7 @@ use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::lower;
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result, Span};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
@@ -650,7 +650,7 @@ impl Analyzer<'_> {
         let Some(list) = list else {
             return Ok(Vec::new());
         };
-        let options = self.resolve_options_list(Some(list), Some(OptionSite::MatchRecognize))?;
+        let options = self.resolve_options_list(Some(list), Some(OptionTarget::MatchRecognize))?;
         // A resolved option carries no position, so each error below takes it from the written
         // entry paired with the option. GoogleSQL's `OPTIONS(FROM <struct>)`, which is not
         // enabled here, would expand one entry into several options and break the pairing,

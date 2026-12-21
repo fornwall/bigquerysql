@@ -307,8 +307,8 @@ impl Analyzer<'_> {
         if aggregate.privacy_mode == Some(PrivacyMode::DifferentialPrivacy)
             && !aggregate.is_differential_privacy_variant
         {
-            self.collected_rejections.note_error(
-                RejectionPriority::DifferentialPrivacyFunction,
+            self.deferred_errors.defer_error(
+                ErrorPriority::DifferentialPrivacyFunction,
                 unsupported_in_differential_privacy(aggregate.name, site.modifiers, span),
             );
         }
@@ -619,8 +619,8 @@ impl Analyzer<'_> {
             .transpose()?;
         self.reject_aggregation_nested_in_aggregate_arguments(site.before, span)?;
         if where_expr.is_some() {
-            self.collected_rejections.note_error(
-                RejectionPriority::AggregateWhereInlining,
+            self.deferred_errors.defer_error(
+                ErrorPriority::AggregateWhereInlining,
                 inliner_cannot_inline(
                     name,
                     if distinct { "DISTINCT" } else { "WHERE filter" },

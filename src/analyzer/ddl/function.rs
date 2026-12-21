@@ -7,8 +7,8 @@ use crate::ascii::NameSet;
 use crate::ast;
 use crate::ast::visit::Visitable;
 use crate::bigquery::TEMPORARY_FUNCTION_NAME_CONTAINS_A_PERIOD;
-use crate::bigquery::ddl_option::OptionSite;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::routine_language::{
     EMPTY_DEFINITION_BODY, JAVASCRIPT, a_procedure_language_runs_on_an_engine,
     checks_library_while_resolving, procedure_does_not_support,
@@ -314,12 +314,12 @@ impl Analyzer<'_> {
         {
             self.reject_mistyped_library(stmt.options.as_ref())?;
             if code_literal.is_none() && language_string == JAVASCRIPT {
-                self.collected_rejections
-                    .note(RejectionPriority::RoutineBody, EMPTY_DEFINITION_BODY);
+                self.deferred_errors
+                    .defer(ErrorPriority::RoutineBody, EMPTY_DEFINITION_BODY);
             }
         }
         let option_list =
-            self.resolve_routine_options_list(stmt.options.as_ref(), OptionSite::Function)?;
+            self.resolve_routine_options_list(stmt.options.as_ref(), OptionTarget::Function)?;
 
         let signature_result = if templated && declared_return_type.is_none() {
             r::ScalarFunctionSignatureType::AnyType
@@ -427,7 +427,7 @@ impl Analyzer<'_> {
         reject_scoped_sql_security(create_scope, sql_security, stmt.span)?;
 
         let option_list =
-            self.resolve_routine_options_list(stmt.options.as_ref(), OptionSite::TableFunction)?;
+            self.resolve_routine_options_list(stmt.options.as_ref(), OptionTarget::TableFunction)?;
 
         let is_value_table = return_schema
             .as_ref()

@@ -143,7 +143,7 @@ pub(super) fn finish_analysis(
     };
     post_resolver::validate(
         &mut resolved,
-        analyzer.collected_rejections,
+        analyzer.deferred_errors,
         facts,
         analyze_options,
         folded_script,

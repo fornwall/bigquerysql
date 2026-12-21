@@ -1,5 +1,5 @@
 use crate::ast::IndexType;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::{DdlVerb, VerbRejection};
 use crate::resolved as r;
 use std::borrow::Cow;
@@ -69,10 +69,10 @@ impl IndexType {
         matches!(self, IndexType::Vector)
     }
 
-    pub(crate) const fn option_site(self) -> Option<OptionSite> {
+    pub(crate) const fn option_target(self) -> Option<OptionTarget> {
         match self {
-            IndexType::Search => Some(OptionSite::SearchIndex),
-            IndexType::Vector => Some(OptionSite::VectorIndex),
+            IndexType::Search => Some(OptionTarget::SearchIndex),
+            IndexType::Vector => Some(OptionTarget::VectorIndex),
             IndexType::Default | IndexType::Ai => None,
         }
     }
@@ -188,7 +188,7 @@ mod tests {
             );
             assert_eq!(
                 kind.resolves_to().is_some(),
-                kind.option_site().is_some(),
+                kind.option_target().is_some(),
                 "{} disagrees about whether its option names are measured",
                 kind.written()
             );
@@ -232,8 +232,8 @@ mod tests {
     #[test]
     fn only_a_vector_index_rejects_an_option_name_without_a_position() {
         let rejection = |kind: IndexType| {
-            kind.option_site()
-                .and_then(|site| site.unknown_name_rejection("zz_not_an_option"))
+            kind.option_target()
+                .and_then(|site| site.unknown_name_error("zz_not_an_option"))
         };
         assert_eq!(
             rejection(IndexType::Vector).as_deref(),

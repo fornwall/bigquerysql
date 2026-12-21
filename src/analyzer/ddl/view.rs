@@ -6,8 +6,8 @@ use crate::analyzer::with::{SubqueryName, references_table_path};
 use crate::analyzer::{Analyzer, ParameterlessBody, WrittenStatement};
 use crate::ast;
 use crate::bigquery::CREATE_APPROX_VIEW_IS_NOT_SUPPORTED;
-use crate::bigquery::ddl_option::OptionSite;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -23,7 +23,7 @@ impl Analyzer<'_> {
                     stmt,
                     WrittenStatement::CreateView,
                     "VIEW",
-                    OptionSite::View,
+                    OptionTarget::View,
                 )?,
             })),
             ast::ViewKind::Materialized => self.resolve_create_materialized_view(stmt),
@@ -39,8 +39,8 @@ impl Analyzer<'_> {
         stmt: &ast::CreateViewStatement,
     ) -> Result<r::Statement> {
         if stmt.columns.is_some() {
-            self.collected_rejections.note(
-                RejectionPriority::MaterializedViewExplicitColumns,
+            self.deferred_errors.defer(
+                ErrorPriority::MaterializedViewExplicitColumns,
                 "Explicit column lists not supported for MATERIALIZED VIEW",
             );
         }
@@ -48,7 +48,7 @@ impl Analyzer<'_> {
             stmt,
             WrittenStatement::CreateMaterializedView,
             "MATERIALIZED VIEW",
-            OptionSite::MaterializedView,
+            OptionTarget::MaterializedView,
         )?;
         let replica_source = match &stmt.replica_source {
             None => None,
@@ -76,7 +76,7 @@ impl Analyzer<'_> {
         stmt: &ast::CreateViewStatement,
         written: WrittenStatement,
         object_type: &str,
-        option_names_are_measured_at: OptionSite,
+        option_names_are_measured_at: OptionTarget,
     ) -> Result<r::CreateViewBase> {
         let (create_scope, create_mode) =
             create_statement_options(create_modifiers!(stmt), written.name())?;

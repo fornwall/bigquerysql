@@ -3,9 +3,9 @@ use super::{AlterObjectActions, column_named};
 use crate::analyzer::{Analyzer, column_default, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::field_name::reserved_column_name_error;
-use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{Type, TypeParameterTree};
@@ -102,7 +102,7 @@ impl Analyzer<'_> {
             &add.definition,
             &table_name,
             &default_scope,
-            OptionSite::Column,
+            OptionTarget::Column,
         )?;
         let kept_as_it_stands = add.is_if_not_exists
             && alter
@@ -122,8 +122,8 @@ impl Analyzer<'_> {
 
     pub(super) fn note_rejected_altered_field_name(&mut self, rejection: Option<String>) {
         if let Some(sentence) = rejection {
-            self.collected_rejections
-                .note(RejectionPriority::AlteredFieldName, sentence);
+            self.deferred_errors
+                .defer(ErrorPriority::AlteredFieldName, sentence);
         }
     }
 
@@ -141,14 +141,14 @@ impl Analyzer<'_> {
                 alter.reject_missing_or_pseudo_column(action, |name| {
                     format!("ALTER COLUMN SET OPTIONS not supported for pseudo-column {name}")
                 })?;
-                let site = match alter.object {
-                    r::AlterObject::View => OptionSite::ViewColumn,
-                    _ => OptionSite::AlterTableSetOptions,
+                let target = match alter.object {
+                    r::AlterObject::View => OptionTarget::ViewColumn,
+                    _ => OptionTarget::AlterTableSetOptions,
                 };
                 Ok(r::AlterAction::AlterColumnOptions {
                     is_if_exists,
                     column,
-                    option_list: self.resolve_options_list(Some(options), Some(site))?,
+                    option_list: self.resolve_options_list(Some(options), Some(target))?,
                 })
             }
             ast::AlterColumnKind::DropNotNull => {
@@ -250,7 +250,7 @@ impl Analyzer<'_> {
             "SET DATA TYPE parses neither a DEFAULT value nor a generated expression",
         );
         let (mut updated_type, updated_annotations) =
-            self.resolve_column_type_and_annotations(schema, OptionSite::Column)?;
+            self.resolve_column_type_and_annotations(schema, OptionTarget::Column)?;
         if let Some(annotations) = &updated_annotations {
             for (present, what) in [
                 (

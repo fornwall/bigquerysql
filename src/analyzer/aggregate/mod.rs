@@ -10,7 +10,7 @@ use super::{
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::starts_with_names;
 use crate::ast;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::function::{BuiltinFunction, Function};
 use crate::resolved as r;

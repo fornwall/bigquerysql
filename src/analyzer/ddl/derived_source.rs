@@ -1,6 +1,6 @@
 use crate::analyzer::{Analyzer, wrap_in_filter};
 use crate::ast;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -13,8 +13,8 @@ impl Analyzer<'_> {
         if where_clause.is_none() {
             return;
         }
-        self.collected_rejections.note(
-            RejectionPriority::CloneOrCopyFromPartition,
+        self.deferred_errors.defer(
+            ErrorPriority::CloneOrCopyFromPartition,
             format!(
                 "CREATE TABLE {} from partition not supported",
                 derived_from.word()

@@ -1,7 +1,7 @@
 use crate::analyzer::{Analyzer, Scope, WrittenStatement, column_default, types};
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 use crate::types::{Collation, CollationName, Type};
@@ -91,7 +91,7 @@ impl Analyzer<'_> {
         column: &ast::ColumnDefinition,
         table_name: &str,
         default_scope: &Scope,
-        option_site: OptionSite,
+        option_target: OptionTarget,
     ) -> Result<r::ColumnDefinition> {
         let written_default = match column.schema.info.as_deref() {
             Some(ast::ColumnInfo::Generated(_)) => return Err(generated_column_rejection()),
@@ -99,7 +99,7 @@ impl Analyzer<'_> {
             None => None,
         };
         let (ty, annotations) =
-            self.resolve_column_type_and_annotations(&column.schema, option_site)?;
+            self.resolve_column_type_and_annotations(&column.schema, option_target)?;
         let default_value = match written_default {
             Some(expr) => {
                 Some(self.resolve_column_default_value(expr, Some(&ty), default_scope)?)
@@ -119,20 +119,20 @@ impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_column_type_and_annotations(
         &mut self,
         schema: &ast::ColumnSchema,
-        option_site: OptionSite,
+        option_target: OptionTarget,
     ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
         assert!(
             !matches!(schema.info.as_deref(), Some(ast::ColumnInfo::Generated(_))),
             "generated columns require expression-based type inference",
         );
-        self.resolve_column_schema_at(schema, true, option_site)
+        self.resolve_column_schema_at(schema, true, option_target)
     }
 
     fn resolve_column_schema_at(
         &mut self,
         schema: &ast::ColumnSchema,
         want_annotations: bool,
-        option_site: OptionSite,
+        option_target: OptionTarget,
     ) -> Result<(Type, Option<r::ColumnAnnotations>)> {
         if !want_annotations {
             if let Some(attributes) = &schema.attributes {
@@ -159,7 +159,8 @@ impl Analyzer<'_> {
                 | ast::ColumnAttribute::ForeignKey { .. } => {}
             }
         }
-        let option_list = self.resolve_options_list(schema.options.as_ref(), Some(option_site))?;
+        let option_list =
+            self.resolve_options_list(schema.options.as_ref(), Some(option_target))?;
         let mut child_list: Vec<r::ColumnAnnotations> = Vec::new();
 
         let ty = match &schema.kind {
@@ -171,7 +172,7 @@ impl Analyzer<'_> {
             )?,
             ast::ColumnSchemaKind::Array(element) => {
                 let (element_ty, element_annotations) =
-                    self.resolve_column_schema_at(element, want_annotations, option_site)?;
+                    self.resolve_column_schema_at(element, want_annotations, option_target)?;
                 if let Some(a) = element_annotations {
                     child_list.push(a);
                 }
@@ -183,7 +184,7 @@ impl Analyzer<'_> {
                     let (field_ty, field_annotations) = self.resolve_column_schema_at(
                         &field.schema,
                         want_annotations,
-                        option_site,
+                        option_target,
                     )?;
                     resolved.push(crate::types::StructField {
                         name: field.name.as_ref().map(|n| n.name.clone()),
@@ -204,7 +205,7 @@ impl Analyzer<'_> {
             }
             ast::ColumnSchemaKind::Range(element) => {
                 let (element_ty, element_annotations) =
-                    self.resolve_column_schema_at(element, false, option_site)?;
+                    self.resolve_column_schema_at(element, false, option_target)?;
                 if element_annotations.is_some() {
                     return Err(Error::unsupported(
                         "RANGE column elements with collation or type parameters",

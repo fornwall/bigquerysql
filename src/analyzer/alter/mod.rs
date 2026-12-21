@@ -8,7 +8,7 @@ use super::ddl::{ColumnIndex, identifier_vector, resolve_default_collation};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::field_name::rejected_renamed_column;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
@@ -151,13 +151,13 @@ impl Analyzer<'_> {
                 option_list: self.resolve_options_list(
                     Some(options),
                     Some(match alter.object {
-                        r::AlterObject::View => OptionSite::View,
-                        r::AlterObject::Schema => OptionSite::Schema,
-                        r::AlterObject::Connection => OptionSite::AlterConnection,
-                        r::AlterObject::ExternalSchema => OptionSite::AlterExternalSchema,
-                        r::AlterObject::MaterializedView => OptionSite::AlterMaterializedView,
+                        r::AlterObject::View => OptionTarget::View,
+                        r::AlterObject::Schema => OptionTarget::Schema,
+                        r::AlterObject::Connection => OptionTarget::AlterConnection,
+                        r::AlterObject::ExternalSchema => OptionTarget::AlterExternalSchema,
+                        r::AlterObject::MaterializedView => OptionTarget::AlterMaterializedView,
                         r::AlterObject::Table | r::AlterObject::Model => {
-                            OptionSite::AlterTableSetOptions
+                            OptionTarget::AlterTableSetOptions
                         }
                     }),
                 )?,

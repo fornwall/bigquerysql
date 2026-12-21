@@ -6,7 +6,7 @@ use super::{
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{AnalysisKind, Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
@@ -459,8 +459,8 @@ impl Analyzer<'_> {
         if matches!(set_value, r::DmlValue::Default(_))
             && !matches!(target, r::Expr::ColumnRef { .. })
         {
-            self.collected_rejections.note(
-                RejectionPriority::DmlSurface,
+            self.deferred_errors.defer(
+                ErrorPriority::DmlFeature,
                 "SET a struct field to DEFAULT is not supported in UPDATE.",
             );
         }
@@ -761,16 +761,16 @@ impl Analyzer<'_> {
             }
             ast::InsertMode::Default => return,
         };
-        self.collected_rejections
-            .note(RejectionPriority::DmlSurface, sentence);
+        self.deferred_errors
+            .defer(ErrorPriority::DmlFeature, sentence);
     }
 
     fn note_unsupported_dml_surface(&mut self, statement: &str, assert_rows_modified: bool) {
         if !assert_rows_modified {
             return;
         }
-        self.collected_rejections.note(
-            RejectionPriority::DmlSurface,
+        self.deferred_errors.defer(
+            ErrorPriority::DmlFeature,
             format!("Unsupported {statement} statement."),
         );
     }

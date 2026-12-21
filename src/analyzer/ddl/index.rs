@@ -113,8 +113,8 @@ impl Analyzer<'_> {
                 VECTOR_OPTIONS_CANNOT_BE_EMPTY,
             ));
         }
-        reject_unpositioned_option_names(kind.option_site(), written)?;
-        let resolved = self.resolve_options_list(options, kind.option_site())?;
+        reject_unpositioned_option_names(kind.option_target(), written)?;
+        let resolved = self.resolve_options_list(options, kind.option_target())?;
         if kind.options_precede_the_catalog()
             && !resolved
                 .iter()
@@ -221,9 +221,9 @@ impl Analyzer<'_> {
         if kind.options_precede_the_catalog() {
             for (at, action) in actions.iter().enumerate() {
                 if let ast::AlterAction::SetOptions { options, .. } = action {
-                    reject_unpositioned_option_names(kind.option_site(), &options.entries)?;
+                    reject_unpositioned_option_names(kind.option_target(), &options.entries)?;
                     read_ahead_of_the_catalog[at] =
-                        Some(self.resolve_options_list(Some(options), kind.option_site())?);
+                        Some(self.resolve_options_list(Some(options), kind.option_target())?);
                 }
             }
         }

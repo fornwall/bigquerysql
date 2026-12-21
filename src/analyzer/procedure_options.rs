@@ -5,7 +5,7 @@ use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::ddl_option::{self, OptionSite};
+use crate::bigquery::ddl_option::{self, OptionTarget};
 use crate::bigquery::option_setting::{
     NOT_A_CONSTANT_EXPRESSION, OptionList, failed_to_evaluate, failed_to_set, invalid_option_value,
     specified_more_than_once,
@@ -149,7 +149,8 @@ impl Analyzer<'_> {
         let statement = stmt.span;
         let entries = stmt.options.as_ref().map_or(&[][..], |list| &list.entries);
         for (entry, option) in entries.iter().zip(options.iter_mut()) {
-            let Some(declared) = ddl_option::lookup(OptionSite::Procedure, &entry.name.name) else {
+            let Some(declared) = ddl_option::lookup(OptionTarget::Procedure, &entry.name.name)
+            else {
                 return Err(Error::script_step_restriction(
                     Some(entry.name.span),
                     unknown_option_message(&entry.name),
@@ -164,7 +165,7 @@ impl Analyzer<'_> {
                     &entry.name,
                     &entry.value,
                     declared,
-                    OptionSite::Procedure,
+                    OptionTarget::Procedure,
                 )
                 .map_err(as_script_step_restriction)?;
         }

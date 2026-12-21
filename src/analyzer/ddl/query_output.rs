@@ -3,8 +3,8 @@ use crate::analyzer::with::SubqueryName;
 use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, output_columns, types};
 use crate::ascii::NameSet;
 use crate::ast;
-use crate::bigquery::ddl_option::OptionSite;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::error::{Error, Result, Span};
 use crate::lexer::keyword::to_identifier_literal;
 use crate::resolved as r;
@@ -24,8 +24,8 @@ impl Analyzer<'_> {
         if !is_value_table {
             return;
         }
-        self.collected_rejections.note(
-            RejectionPriority::DdlValueTable,
+        self.deferred_errors.defer(
+            ErrorPriority::DdlValueTable,
             format!("CREATE {object} AS SELECT AS [VALUE|STRUCT] is unsupported"),
         );
     }
@@ -84,7 +84,7 @@ impl Analyzer<'_> {
                     check_duplicate(&column.name.name, column.name.span)?;
                     let option_list = self.resolve_options_list(
                         column.options.as_ref(),
-                        Some(OptionSite::ViewColumn),
+                        Some(OptionTarget::ViewColumn),
                     )?;
                     explicit_annotations.push((!option_list.is_empty()).then(|| {
                         r::ColumnAnnotations {

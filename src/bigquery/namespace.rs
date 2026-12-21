@@ -1,4 +1,4 @@
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::name_parts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,13 +46,13 @@ impl Namespace {
         }
     }
 
-    pub(crate) const fn option_site(self) -> OptionSite {
+    pub(crate) const fn option_target(self) -> OptionTarget {
         match self {
-            Namespace::CreateConnection => OptionSite::Connection,
-            Namespace::AlterConnection => OptionSite::AlterConnection,
-            Namespace::CreateExternalSchema => OptionSite::ExternalSchema,
-            Namespace::AlterExternalSchema => OptionSite::AlterExternalSchema,
-            Namespace::UndropSchema => OptionSite::UndropSchema,
+            Namespace::CreateConnection => OptionTarget::Connection,
+            Namespace::AlterConnection => OptionTarget::AlterConnection,
+            Namespace::CreateExternalSchema => OptionTarget::ExternalSchema,
+            Namespace::AlterExternalSchema => OptionTarget::AlterExternalSchema,
+            Namespace::UndropSchema => OptionTarget::UndropSchema,
         }
     }
 

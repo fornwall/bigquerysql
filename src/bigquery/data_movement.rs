@@ -68,14 +68,14 @@ pub(crate) fn repeated_export_data_option(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bigquery::ddl_option::{OptionSite, lookup};
+    use crate::bigquery::ddl_option::{OptionTarget, lookup};
 
     #[test]
     fn the_iceberg_table_options_are_declared_load_data_options_matched_without_case() {
         for name in LOAD_DATA_ICEBERG_TABLE_OPTIONS {
             assert!(names_an_iceberg_table_option(&name.to_ascii_uppercase()));
             assert!(
-                lookup(OptionSite::LoadDataTable, name).is_some(),
+                lookup(OptionTarget::LoadDataTable, name).is_some(),
                 "{name} keeps its own type-mismatch sentence"
             );
         }

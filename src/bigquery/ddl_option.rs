@@ -10,7 +10,7 @@ macro_rules! failed_to_set_at {
         &[]
     };
     ($($site:ident),+) => {
-        &[$(OptionSite::$site),+]
+        &[$(OptionTarget::$site),+]
     };
 }
 
@@ -60,7 +60,7 @@ macro_rules! ddl_options {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OptionSite {
+pub(crate) enum OptionTarget {
     Table,
     SnapshotTable,
     ExternalTable,
@@ -92,83 +92,58 @@ pub(crate) enum OptionSite {
     UndropSchema,
 }
 
-impl OptionSite {
+impl OptionTarget {
     pub(crate) fn scopes(self) -> &'static [OptionScope] {
         match self {
-            OptionSite::Table
-            | OptionSite::Column
-            | OptionSite::TableConstraint
-            | OptionSite::AlterTableSetOptions => &[OptionScope::TableStatement],
-            OptionSite::SnapshotTable => &[OptionScope::SnapshotTable],
-            OptionSite::ExternalTable | OptionSite::ExternalTableColumn => {
+            OptionTarget::Table
+            | OptionTarget::Column
+            | OptionTarget::TableConstraint
+            | OptionTarget::AlterTableSetOptions => &[OptionScope::TableStatement],
+            OptionTarget::SnapshotTable => &[OptionScope::SnapshotTable],
+            OptionTarget::ExternalTable | OptionTarget::ExternalTableColumn => {
                 &[OptionScope::ExternalTable]
             }
-            OptionSite::View => &[OptionScope::View],
-            OptionSite::ViewColumn => &[OptionScope::ViewColumn],
-            OptionSite::MaterializedView => &[
+            OptionTarget::View => &[OptionScope::View],
+            OptionTarget::ViewColumn => &[OptionScope::ViewColumn],
+            OptionTarget::MaterializedView => &[
                 OptionScope::MaterializedView,
                 OptionScope::CreateMaterializedView,
             ],
-            OptionSite::AlterMaterializedView => &[OptionScope::MaterializedView],
-            OptionSite::Schema => &[OptionScope::Schema],
-            OptionSite::Function => &[OptionScope::Function],
-            OptionSite::TableFunction => &[OptionScope::TableFunction],
-            OptionSite::Procedure => &[OptionScope::Procedure],
-            OptionSite::MatchRecognize => &[OptionScope::MatchRecognize],
-            OptionSite::SearchIndex => &[OptionScope::SearchIndex],
-            OptionSite::VectorIndex => &[OptionScope::VectorIndex],
-            OptionSite::ExportData => &[OptionScope::ExportData],
-            OptionSite::ExportModel => &[OptionScope::ExportModel],
-            OptionSite::LoadDataFromFiles => &[OptionScope::LoadDataFromFiles],
-            OptionSite::LoadDataTable | OptionSite::LoadDataColumn => {
+            OptionTarget::AlterMaterializedView => &[OptionScope::MaterializedView],
+            OptionTarget::Schema => &[OptionScope::Schema],
+            OptionTarget::Function => &[OptionScope::Function],
+            OptionTarget::TableFunction => &[OptionScope::TableFunction],
+            OptionTarget::Procedure => &[OptionScope::Procedure],
+            OptionTarget::MatchRecognize => &[OptionScope::MatchRecognize],
+            OptionTarget::SearchIndex => &[OptionScope::SearchIndex],
+            OptionTarget::VectorIndex => &[OptionScope::VectorIndex],
+            OptionTarget::ExportData => &[OptionScope::ExportData],
+            OptionTarget::ExportModel => &[OptionScope::ExportModel],
+            OptionTarget::LoadDataFromFiles => &[OptionScope::LoadDataFromFiles],
+            OptionTarget::LoadDataTable | OptionTarget::LoadDataColumn => {
                 &[OptionScope::TableStatement, OptionScope::LoadDataFromFiles]
             }
-            OptionSite::Connection => &[OptionScope::Connection],
-            OptionSite::AlterConnection => &[OptionScope::AlterConnection],
-            OptionSite::ExternalSchema => &[OptionScope::ExternalSchema],
-            OptionSite::AlterExternalSchema => &[OptionScope::AlterExternalSchema],
-            OptionSite::UndropSchema => &[OptionScope::UndropSchema],
+            OptionTarget::Connection => &[OptionScope::Connection],
+            OptionTarget::AlterConnection => &[OptionScope::AlterConnection],
+            OptionTarget::ExternalSchema => &[OptionScope::ExternalSchema],
+            OptionTarget::AlterExternalSchema => &[OptionScope::AlterExternalSchema],
+            OptionTarget::UndropSchema => &[OptionScope::UndropSchema],
         }
     }
 
     pub(crate) fn allows_alter_array_operators(self) -> bool {
         matches!(
             self,
-            OptionSite::AlterTableSetOptions | OptionSite::AlterMaterializedView
+            OptionTarget::AlterTableSetOptions | OptionTarget::AlterMaterializedView
         )
     }
 
-    pub(crate) fn unknown_name_rejection(self, written: &str) -> Option<String> {
-        match self {
-            OptionSite::VectorIndex | OptionSite::ExportModel | OptionSite::LoadDataFromFiles => {
-                Some(format!("unsupported option {written}"))
-            }
-            OptionSite::Table
-            | OptionSite::SnapshotTable
-            | OptionSite::ExternalTable
-            | OptionSite::ExternalTableColumn
-            | OptionSite::Column
-            | OptionSite::TableConstraint
-            | OptionSite::AlterTableSetOptions
-            | OptionSite::View
-            | OptionSite::ViewColumn
-            | OptionSite::MaterializedView
-            | OptionSite::AlterMaterializedView
-            | OptionSite::Schema
-            | OptionSite::Function
-            | OptionSite::TableFunction
-            | OptionSite::Procedure
-            | OptionSite::MatchRecognize
-            | OptionSite::SearchIndex
-            | OptionSite::ExportData
-            | OptionSite::LoadDataTable
-            | OptionSite::LoadDataColumn
-            | OptionSite::Connection
-            | OptionSite::AlterConnection
-            | OptionSite::ExternalSchema
-            | OptionSite::AlterExternalSchema
-            | OptionSite::UndropSchema => None,
-        }
+    pub(crate) fn unknown_name_error(self, name: &str) -> Option<String> {
+        matches!(
+            self,
+            OptionTarget::VectorIndex | OptionTarget::ExportModel | OptionTarget::LoadDataFromFiles
+        )
+        .then(|| format!("unsupported option {name}"))
     }
 }
 
@@ -207,7 +182,7 @@ impl OptionType {
 pub(crate) struct DdlOption {
     pub(crate) name: &'static str,
     pub(crate) ty: OptionType,
-    pub(crate) failed_to_set_at: &'static [OptionSite],
+    pub(crate) failed_to_set_at: &'static [OptionTarget],
     pub(crate) allow_alter_array: bool,
     #[cfg(test)]
     probe: &'static str,
@@ -216,13 +191,14 @@ pub(crate) struct DdlOption {
 }
 
 impl DdlOption {
-    pub(crate) fn fails_to_set_at(&self, site: OptionSite) -> bool {
-        self.failed_to_set_at.contains(&site)
+    pub(crate) fn fails_to_set_at(&self, target: OptionTarget) -> bool {
+        self.failed_to_set_at.contains(&target)
     }
 }
 
-pub(crate) fn lookup(site: OptionSite, name: &str) -> Option<&'static DdlOption> {
-    site.scopes()
+pub(crate) fn lookup(target: OptionTarget, name: &str) -> Option<&'static DdlOption> {
+    target
+        .scopes()
         .iter()
         .find_map(|&scope| options(scope).iter().find(|o| o.name.eq_ignore_case(name)))
 }
@@ -1207,8 +1183,8 @@ mod tests {
              answered `Unknown option: <name> at [1:119]` inside a MATCH_RECOGNIZE OPTIONS list, \
              four of them table options this catalog declares elsewhere",
         );
-        assert!(lookup(OptionSite::MatchRecognize, "USE_LONGEST_MATCH").is_some());
-        assert!(lookup(OptionSite::MatchRecognize, "description").is_none());
+        assert!(lookup(OptionTarget::MatchRecognize, "USE_LONGEST_MATCH").is_some());
+        assert!(lookup(OptionTarget::MatchRecognize, "description").is_none());
     }
 
     #[test]
@@ -1253,24 +1229,24 @@ mod tests {
 
     #[test]
     fn a_load_data_table_or_column_option_list_reads_the_table_scope_and_every_from_files_row() {
-        for site in [OptionSite::LoadDataTable, OptionSite::LoadDataColumn] {
+        for site in [OptionTarget::LoadDataTable, OptionTarget::LoadDataColumn] {
             for row in options(OptionScope::LoadDataFromFiles) {
-                assert!(lookup(OptionSite::Table, row.name).is_none());
-                assert!(lookup(OptionSite::Column, row.name).is_none());
+                assert!(lookup(OptionTarget::Table, row.name).is_none());
+                assert!(lookup(OptionTarget::Column, row.name).is_none());
                 assert!(!lookup(site, row.name).unwrap().fails_to_set_at(site));
             }
             assert!(!lookup(site, "description").unwrap().fails_to_set_at(site));
         }
-        assert!(lookup(OptionSite::LoadDataFromFiles, "description").is_none());
+        assert!(lookup(OptionTarget::LoadDataFromFiles, "description").is_none());
         assert!(
-            lookup(OptionSite::LoadDataTable, "kms_key_name")
+            lookup(OptionTarget::LoadDataTable, "kms_key_name")
                 .unwrap()
-                .fails_to_set_at(OptionSite::LoadDataTable)
+                .fails_to_set_at(OptionTarget::LoadDataTable)
         );
         assert!(
-            !lookup(OptionSite::LoadDataColumn, "kms_key_name")
+            !lookup(OptionTarget::LoadDataColumn, "kms_key_name")
                 .unwrap()
-                .fails_to_set_at(OptionSite::LoadDataColumn)
+                .fails_to_set_at(OptionTarget::LoadDataColumn)
         );
     }
 
@@ -1341,48 +1317,48 @@ mod tests {
     #[test]
     fn export_data_words_a_uri_mismatch_and_a_format_mismatch_differently() {
         assert!(
-            lookup(OptionSite::ExportData, "uri")
+            lookup(OptionTarget::ExportData, "uri")
                 .unwrap()
-                .fails_to_set_at(OptionSite::ExportData)
+                .fails_to_set_at(OptionTarget::ExportData)
         );
         assert!(
-            !lookup(OptionSite::ExportData, "format")
+            !lookup(OptionTarget::ExportData, "format")
                 .unwrap()
-                .fails_to_set_at(OptionSite::ExportData)
+                .fails_to_set_at(OptionTarget::ExportData)
         );
-        assert!(lookup(OptionSite::ExportData, "uris").is_none());
-        assert!(lookup(OptionSite::ExportData, "description").is_none());
+        assert!(lookup(OptionTarget::ExportData, "uris").is_none());
+        assert!(lookup(OptionTarget::ExportData, "description").is_none());
     }
 
     #[test]
     fn lookup_is_case_insensitive_as_upstream_lower_cases_the_key() {
-        assert!(lookup(OptionSite::Table, "DESCRIPTION").is_some());
-        assert!(lookup(OptionSite::Column, "description").is_some());
-        assert!(lookup(OptionSite::View, "kms_key_name").is_none());
-        assert!(lookup(OptionSite::ViewColumn, "description").is_some());
-        assert!(lookup(OptionSite::ViewColumn, "policy_tags").is_none());
-        assert!(lookup(OptionSite::Table, "privacy_policy").is_none());
-        assert!(lookup(OptionSite::Schema, "location").is_some());
-        assert!(lookup(OptionSite::Table, "location").is_none());
+        assert!(lookup(OptionTarget::Table, "DESCRIPTION").is_some());
+        assert!(lookup(OptionTarget::Column, "description").is_some());
+        assert!(lookup(OptionTarget::View, "kms_key_name").is_none());
+        assert!(lookup(OptionTarget::ViewColumn, "description").is_some());
+        assert!(lookup(OptionTarget::ViewColumn, "policy_tags").is_none());
+        assert!(lookup(OptionTarget::Table, "privacy_policy").is_none());
+        assert!(lookup(OptionTarget::Schema, "location").is_some());
+        assert!(lookup(OptionTarget::Table, "location").is_none());
     }
 
     #[test]
     fn a_connection_and_an_external_schema_lose_names_when_they_are_altered() {
         for name in ["description", "friendly_name", "use_longest_match"] {
-            assert!(lookup(OptionSite::Connection, name).is_some());
-            assert!(lookup(OptionSite::AlterConnection, name).is_some());
-            assert!(lookup(OptionSite::ExternalSchema, name).is_some());
-            assert!(lookup(OptionSite::AlterExternalSchema, name).is_some());
+            assert!(lookup(OptionTarget::Connection, name).is_some());
+            assert!(lookup(OptionTarget::AlterConnection, name).is_some());
+            assert!(lookup(OptionTarget::ExternalSchema, name).is_some());
+            assert!(lookup(OptionTarget::AlterExternalSchema, name).is_some());
         }
-        assert!(lookup(OptionSite::Connection, "connection_type").is_some());
-        assert!(lookup(OptionSite::AlterConnection, "connection_type").is_none());
-        assert!(lookup(OptionSite::ExternalSchema, "external_source").is_some());
-        assert!(lookup(OptionSite::AlterExternalSchema, "external_source").is_none());
-        assert!(lookup(OptionSite::ExternalSchema, "location").is_some());
-        assert!(lookup(OptionSite::AlterExternalSchema, "location").is_none());
+        assert!(lookup(OptionTarget::Connection, "connection_type").is_some());
+        assert!(lookup(OptionTarget::AlterConnection, "connection_type").is_none());
+        assert!(lookup(OptionTarget::ExternalSchema, "external_source").is_some());
+        assert!(lookup(OptionTarget::AlterExternalSchema, "external_source").is_none());
+        assert!(lookup(OptionTarget::ExternalSchema, "location").is_some());
+        assert!(lookup(OptionTarget::AlterExternalSchema, "location").is_none());
         for name in ["labels", "tags"] {
-            assert!(lookup(OptionSite::ExternalSchema, name).is_some());
-            assert!(lookup(OptionSite::Connection, name).is_none());
+            assert!(lookup(OptionTarget::ExternalSchema, name).is_some());
+            assert!(lookup(OptionTarget::Connection, name).is_none());
         }
     }
 
@@ -1400,43 +1376,43 @@ mod tests {
             "replica_kms_key",
             "storage_billing_model",
         ] {
-            assert!(lookup(OptionSite::Schema, name).is_some());
+            assert!(lookup(OptionTarget::Schema, name).is_some());
             assert!(
-                lookup(OptionSite::ExternalSchema, name).is_none(),
+                lookup(OptionTarget::ExternalSchema, name).is_none(),
                 "{name} answered `Unknown option: {name} at [1:45]` under a CREATE EXTERNAL \
                  SCHEMA (dry runs 2026-09-17)"
             );
         }
         assert_eq!(options(OptionScope::UndropSchema).len(), 2);
-        assert!(lookup(OptionSite::UndropSchema, "location").is_some());
-        assert!(lookup(OptionSite::UndropSchema, "description").is_none());
-        assert!(lookup(OptionSite::UndropSchema, "external_source").is_none());
+        assert!(lookup(OptionTarget::UndropSchema, "location").is_some());
+        assert!(lookup(OptionTarget::UndropSchema, "description").is_none());
+        assert!(lookup(OptionTarget::UndropSchema, "external_source").is_none());
     }
 
     #[test]
     fn only_location_fails_to_set_in_the_namespace_lists() {
-        for site in [OptionSite::ExternalSchema, OptionSite::UndropSchema] {
+        for site in [OptionTarget::ExternalSchema, OptionTarget::UndropSchema] {
             assert!(lookup(site, "location").unwrap().fails_to_set_at(site));
         }
         assert!(
-            !lookup(OptionSite::ExternalSchema, "external_source")
+            !lookup(OptionTarget::ExternalSchema, "external_source")
                 .unwrap()
-                .fails_to_set_at(OptionSite::ExternalSchema)
+                .fails_to_set_at(OptionTarget::ExternalSchema)
         );
         assert!(
-            !lookup(OptionSite::Connection, "connection_type")
+            !lookup(OptionTarget::Connection, "connection_type")
                 .unwrap()
-                .fails_to_set_at(OptionSite::Connection)
+                .fails_to_set_at(OptionTarget::Connection)
         );
     }
 
     #[test]
     fn the_two_sentences_are_measured_per_pair() {
-        let kms = lookup(OptionSite::Table, "kms_key_name").unwrap();
-        assert!(kms.fails_to_set_at(OptionSite::Table));
-        assert!(!kms.fails_to_set_at(OptionSite::Column));
-        let exp = lookup(OptionSite::Table, "expiration_timestamp").unwrap();
-        assert!(!exp.fails_to_set_at(OptionSite::Table));
-        assert!(exp.fails_to_set_at(OptionSite::AlterTableSetOptions));
+        let kms = lookup(OptionTarget::Table, "kms_key_name").unwrap();
+        assert!(kms.fails_to_set_at(OptionTarget::Table));
+        assert!(!kms.fails_to_set_at(OptionTarget::Column));
+        let exp = lookup(OptionTarget::Table, "expiration_timestamp").unwrap();
+        assert!(!exp.fails_to_set_at(OptionTarget::Table));
+        assert!(exp.fails_to_set_at(OptionTarget::AlterTableSetOptions));
     }
 }

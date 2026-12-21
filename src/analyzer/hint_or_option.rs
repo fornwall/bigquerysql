@@ -2,9 +2,9 @@ use super::expr::literal::parse_int_literal;
 use super::{Analyzer, Scope, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::ddl_option::{self, DdlOption, OptionSite};
+use crate::bigquery::ddl_option::{self, DdlOption, OptionTarget};
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::option_setting::failed_to_set;
-use crate::bigquery::rejection_priority::RejectionPriority;
 use crate::bigquery::routine_language::library_is_mistyped;
 use crate::error::{AnalysisKind, Error, Result};
 use crate::lexer::keyword::to_identifier_literal;
@@ -18,9 +18,9 @@ pub(super) const OPTION_CLAUSE: &str = "option";
 #[derive(Clone, Copy)]
 enum HintOrOption {
     Hint,
-    Option(Option<OptionSite>),
-    OpenOption(OptionSite),
-    EvaluatedOption(OptionSite),
+    Option(Option<OptionTarget>),
+    OpenOption(OptionTarget),
+    EvaluatedOption(OptionTarget),
 }
 
 impl HintOrOption {
@@ -33,11 +33,13 @@ impl HintOrOption {
         }
     }
 
-    fn site(self) -> Option<OptionSite> {
+    fn target(self) -> Option<OptionTarget> {
         match self {
             HintOrOption::Hint => None,
-            HintOrOption::Option(site) => site,
-            HintOrOption::OpenOption(site) | HintOrOption::EvaluatedOption(site) => Some(site),
+            HintOrOption::Option(target) => target,
+            HintOrOption::OpenOption(target) | HintOrOption::EvaluatedOption(target) => {
+                Some(target)
+            }
         }
     }
 }
@@ -46,7 +48,7 @@ impl Analyzer<'_> {
     pub(super) fn resolve_options_list(
         &mut self,
         list: Option<&ast::OptionsList>,
-        option_names_are_measured_at: Option<OptionSite>,
+        option_names_are_measured_at: Option<OptionTarget>,
     ) -> Result<Vec<r::ResolvedOption>> {
         self.resolve_option_entries(list, HintOrOption::Option(option_names_are_measured_at))
     }
@@ -54,13 +56,13 @@ impl Analyzer<'_> {
     pub(super) fn resolve_evaluated_option(
         &mut self,
         entry: &ast::OptionsEntry,
-        site: OptionSite,
+        target: OptionTarget,
     ) -> Result<r::ResolvedOption> {
         self.enclosed(
             |enclosure| enclosure.request_option = true,
             |analyzer| {
                 analyzer.resolve_hint_or_option(
-                    HintOrOption::EvaluatedOption(site),
+                    HintOrOption::EvaluatedOption(target),
                     None,
                     &entry.name,
                     &entry.value,
@@ -73,9 +75,9 @@ impl Analyzer<'_> {
     pub(super) fn resolve_routine_options_list(
         &mut self,
         list: Option<&ast::OptionsList>,
-        site: OptionSite,
+        target: OptionTarget,
     ) -> Result<Vec<r::ResolvedOption>> {
-        self.resolve_option_entries(list, HintOrOption::OpenOption(site))
+        self.resolve_option_entries(list, HintOrOption::OpenOption(target))
     }
 
     pub(super) fn reject_mistyped_library(
@@ -90,7 +92,7 @@ impl Analyzer<'_> {
                 continue;
             }
             let option = self.resolve_hint_or_option(
-                HintOrOption::OpenOption(OptionSite::Function),
+                HintOrOption::OpenOption(OptionTarget::Function),
                 None,
                 &entry.name,
                 &entry.value,
@@ -134,11 +136,11 @@ impl Analyzer<'_> {
         };
         let mut out = Vec::with_capacity(list.entries.len());
         for entry in &list.entries {
-            if let HintOrOption::OpenOption(site) = kind
-                && ddl_option::lookup(site, &entry.name.name).is_none()
+            if let HintOrOption::OpenOption(target) = kind
+                && ddl_option::lookup(target, &entry.name.name).is_none()
             {
-                self.collected_rejections.note_error(
-                    RejectionPriority::RoutineOptionName,
+                self.deferred_errors.defer_error(
+                    ErrorPriority::RoutineOptionName,
                     Error::product_restriction(
                         Some(entry.name.span),
                         unknown_option_message(&entry.name),
@@ -194,8 +196,8 @@ impl Analyzer<'_> {
         op: ast::AssignmentOp,
     ) -> Result<r::ResolvedOption> {
         let declared = kind
-            .site()
-            .and_then(|site| ddl_option::lookup(site, &name.name));
+            .target()
+            .and_then(|target| ddl_option::lookup(target, &name.name));
         if matches!(kind, HintOrOption::Option(Some(_))) && declared.is_none() {
             return Err(Error::invalid_clause_argument(
                 Some(name.span),
@@ -207,15 +209,15 @@ impl Analyzer<'_> {
             kind.clause(),
             !matches!(kind, HintOrOption::EvaluatedOption(_)),
         )?;
-        let resolved = match (kind.site(), declared) {
-            (Some(site), Some(option)) => {
-                self.coerce_option_value(resolved, name, value, option, site)?
+        let resolved = match (kind.target(), declared) {
+            (Some(target), Some(option)) => {
+                self.coerce_option_value(resolved, name, value, option, target)?
             }
             _ => resolved,
         };
-        if let (Some(site), Some(option)) = (kind.site(), declared)
+        if let (Some(target), Some(option)) = (kind.target(), declared)
             && op != ast::AssignmentOp::Assign
-            && !(site.allows_alter_array_operators() && option.allow_alter_array)
+            && !(target.allows_alter_array_operators() && option.allow_alter_array)
         {
             return Err(assignment_operators_not_allowed(name));
         }
@@ -264,20 +266,20 @@ impl Analyzer<'_> {
         name: &ast::Identifier,
         ast_value: &ast::Expr,
         option: &'static DdlOption,
-        site: OptionSite,
+        target: OptionTarget,
     ) -> Result<r::Expr> {
-        let Some(target) = option.ty.coercion_target() else {
+        let Some(ty) = option.ty.coercion_target() else {
             return Ok(value);
         };
-        let value = types::coerce_null(value, &target, self.fold_env());
+        let value = types::coerce_null(value, &ty, self.fold_env());
         self.coerce_expr_to_type(
             value,
-            &target,
+            &ty,
             types::CoercionMode::ImplicitCoercion,
             Some(ast_value.span()),
             AnalysisKind::TypeMismatch,
             &|expected, found| {
-                if option.fails_to_set_at(site) {
+                if option.fails_to_set_at(target) {
                     expected_type_failed_to_set(expected, found, option.name)
                 } else {
                     format!(
@@ -300,18 +302,18 @@ pub(super) fn expected_type_failed_to_set(expected: &str, found: &str, option: &
 }
 
 pub(super) fn reject_unpositioned_option_names(
-    site: Option<OptionSite>,
+    target: Option<OptionTarget>,
     entries: &[ast::OptionsEntry],
 ) -> Result<()> {
-    let Some(site) = site else {
+    let Some(target) = target else {
         return Ok(());
     };
     for entry in entries {
-        if ddl_option::lookup(site, &entry.name.name).is_some() {
+        if ddl_option::lookup(target, &entry.name.name).is_some() {
             continue;
         }
-        if let Some(sentence) = site.unknown_name_rejection(&entry.name.name) {
-            return Err(Error::product_restriction(None, sentence));
+        if let Some(message) = target.unknown_name_error(&entry.name.name) {
+            return Err(Error::product_restriction(None, message));
         }
     }
     Ok(())

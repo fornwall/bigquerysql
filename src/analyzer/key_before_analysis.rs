@@ -1,7 +1,7 @@
 use super::{Analyzer, folded_constant};
 use crate::ast;
 use crate::ast::visit::Node;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::option_setting::{constant_value_set_before_analysis, failed_to_set};
 use crate::bigquery::resource::{KmsKeyNameScope, validate_kms_key_name};
 use crate::bigquery::tables_before_analysis::{
@@ -34,7 +34,7 @@ pub(crate) fn evaluate_kms_keys(
         .map(|entry| {
             let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), &option_options);
             let option = analyzer
-                .resolve_request_option(entry, OptionSite::Table)
+                .resolve_request_option(entry, OptionTarget::Table)
                 .map_err(|error| error.with_source(src))?;
             match crate::catalog::evaluated_request_option(catalog, &option)? {
                 value @ (r::Value::String(_) | r::Value::Null) => Ok(value),
@@ -51,12 +51,12 @@ impl Analyzer<'_> {
     pub(super) fn resolve_request_option(
         &mut self,
         entry: &ast::OptionsEntry,
-        site: OptionSite,
+        target: OptionTarget,
     ) -> Result<r::ResolvedOption> {
         let option = self
-            .resolve_evaluated_option(entry, site)
+            .resolve_evaluated_option(entry, target)
             .map_err(|error| request_option_rejection(error, entry, self.analyze_options))?;
-        constant_value_set_before_analysis(&option, site)?;
+        constant_value_set_before_analysis(&option, target)?;
         Ok(option)
     }
 }
@@ -118,7 +118,7 @@ pub(crate) fn read_location_before_analysis(
     catalog: &dyn Catalog,
     analyze_options: &AnalyzeOptions,
 ) -> Result<()> {
-    let Some((entry, site)) = location_read_before_analysis(stmt) else {
+    let Some((entry, target)) = location_read_before_analysis(stmt) else {
         return Ok(());
     };
     if let ast::Expr::Path(path) = &entry.value {
@@ -130,7 +130,7 @@ pub(crate) fn read_location_before_analysis(
     }
     let mut analyzer = Analyzer::new(catalog, src, Node::Statement(stmt), analyze_options);
     let option = analyzer
-        .resolve_evaluated_option(entry, site)
+        .resolve_evaluated_option(entry, target)
         .map_err(|error| match error.analysis_kind() {
             Some(AnalysisKind::NameNotFound) => {
                 Error::name_not_found(error.span(), failed_to_set_location(error.message()))
@@ -138,7 +138,7 @@ pub(crate) fn read_location_before_analysis(
             _ => error,
         })
         .map_err(|e| e.with_source(src))?;
-    constant_value_set_before_analysis(&option, site)?;
+    constant_value_set_before_analysis(&option, target)?;
     let Some(value) = folded_constant(&option.value) else {
         return Err(Error::unsupported(
             "a location BigQuery evaluates before it analyzes the statement, written as an \

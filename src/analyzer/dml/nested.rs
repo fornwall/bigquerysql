@@ -1,5 +1,5 @@
 use super::{
-    AnalysisKind, Analyzer, Error, NamedColumn, RejectionPriority, Result, Scope, Type,
+    AnalysisKind, Analyzer, Error, ErrorPriority, NamedColumn, Result, Scope, Type,
     UpdateItemAndPath, are_field_paths_overlapping, ast, is_same_field_path, join, r,
     reject_returning,
 };
@@ -117,8 +117,8 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        self.collected_rejections.note(
-            RejectionPriority::DmlSurface,
+        self.deferred_errors.defer(
+            ErrorPriority::DmlFeature,
             "Nested UPDATE not yet supported.",
         );
         match nested {

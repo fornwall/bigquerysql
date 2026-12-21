@@ -44,8 +44,8 @@ impl Analyzer<'_> {
             ast::GraphPathModeKind::Acyclic => r::GraphPathMode::Acyclic,
         })?;
         if mode == r::GraphPathMode::Simple {
-            self.collected_rejections.note(
-                crate::bigquery::rejection_priority::RejectionPriority::GraphPathModeSimple,
+            self.deferred_errors.defer(
+                crate::bigquery::deferred_errors::ErrorPriority::GraphPathModeSimple,
                 crate::bigquery::SIMPLE_PATH_MODE_IS_NOT_SUPPORTED,
             );
         }

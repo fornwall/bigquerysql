@@ -11,7 +11,7 @@ use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ascii::AsciiCase as _;
 use crate::ast;
 use crate::bigquery::CREATE_TEMP_EXTERNAL_TABLE_IS_NOT_SUPPORTED;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::temporary_table::{
     CREATE_TEMPORARY_TABLE_NEEDS_A_SCRIPT_OR_SESSION, SESSION_IS_NOT_ALLOWED_HERE,
     TEMPORARY_TABLE_OPTIONS_ARE_NOT_SUPPORTED, TEMPORARY_TABLES_MAY_NOT_BE_QUALIFIED,
@@ -215,7 +215,7 @@ impl Analyzer<'_> {
             written.name(),
         )?;
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionSite::SnapshotTable))?;
+            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::SnapshotTable))?;
         Ok(r::Statement::CreateSnapshotTable(
             r::CreateSnapshotTableStmt {
                 hint_list: Vec::new(),

@@ -78,7 +78,7 @@ AlterTableSetOptionsStmt
     +-Literal(type=ARRAY<STRUCT<STRING, STRING>>, value=[{\"a\", \"b\"}])
 ",
         "the DDL side reaches the same field through a different gate: `ALTER TABLE ... SET \
-         OPTIONS` is the one `OptionSite` whose `allows_alter_array_operators` is true, and `tags` \
+         OPTIONS` is the one `OptionTarget` whose `allows_alter_array_operators` is true, and `tags` \
          is the one option declared `allow_alter_array`.",
     );
     assert_eq!(

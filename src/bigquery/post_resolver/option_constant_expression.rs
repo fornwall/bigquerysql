@@ -528,7 +528,7 @@ impl ListSite<'_> {
     fn validates_option(&self, option: &str) -> bool {
         match self {
             ListSite::Function(_) | ListSite::TableFunction | ListSite::ExternalTable => self
-                .option_site()
+                .option_target()
                 .is_some_and(|site| ddl_option::lookup(site, option).is_some()),
             ListSite::Table
             | ListSite::AlterTable
@@ -548,7 +548,7 @@ impl ListSite<'_> {
     }
 
     fn suffix(&self, option: &str) -> Option<String> {
-        if self.option_site().is_some_and(|site| {
+        if self.option_target().is_some_and(|site| {
             ddl_option::lookup(site, option).is_some_and(|declared| declared.fails_to_set_at(site))
         }) {
             return Some(failed_to_set(option));

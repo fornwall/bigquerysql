@@ -1,7 +1,7 @@
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     Column, TableKind, TableValuedFunctionArgument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
@@ -137,8 +137,8 @@ pub(super) fn resolve(
     match (read, algebrized) {
         (Some(_), true) => check_timestamps(analyzer, tvf, arguments, implicit_index),
         (Some(_), false) => {}
-        (None, true) => analyzer.collected_rejections.note(
-            RejectionPriority::BuiltinTvf,
+        (None, true) => analyzer.deferred_errors.defer(
+            ErrorPriority::BuiltinTvf,
             "CDC streams are only supported over a base table",
         ),
         (None, false) => {}
@@ -190,8 +190,8 @@ fn check_timestamps(
         }
     });
     if ordered == Some(false) {
-        analyzer.collected_rejections.note(
-            RejectionPriority::BuiltinTvf,
+        analyzer.deferred_errors.defer(
+            ErrorPriority::BuiltinTvf,
             format!(
                 "{} TVF requires that start timestamp value be less than end timestamp value",
                 tvf.name.names[0].name.to_upper()
@@ -210,8 +210,8 @@ fn check_timestamps(
                 let written = written_timestamp(tvf, slot, implicit_index)
                     .span()
                     .text(analyzer.src);
-                analyzer.collected_rejections.note(
-                    RejectionPriority::BuiltinTvf,
+                analyzer.deferred_errors.defer(
+                    ErrorPriority::BuiltinTvf,
                     format!(
                         "EvaluateExpressionWithConstantArguments expects the expression to \
                          contain only functions, field accessors, struct/proto \
@@ -221,8 +221,8 @@ fn check_timestamps(
                     ),
                 );
             }
-            r::HistoryBoundsEvaluation::Unmeasured => analyzer.collected_rejections.note_error(
-                RejectionPriority::BuiltinTvf,
+            r::HistoryBoundsEvaluation::Unmeasured => analyzer.deferred_errors.defer_error(
+                ErrorPriority::BuiltinTvf,
                 Error::unsupported("history TVF timestamp evaluation of a subquery expression"),
             ),
         }

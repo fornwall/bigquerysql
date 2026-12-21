@@ -1,6 +1,6 @@
 use crate::analyzer::Analyzer;
 use crate::ast;
-use crate::bigquery::rejection_priority::RejectionPriority;
+use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::catalog::{
     Column, TableValuedFunctionArgument as Argument, TableValuedFunctionResult,
     TableValuedFunctionSignature,
@@ -86,8 +86,8 @@ pub(super) fn resolve(
     };
     if let Some(reason) = reason {
         analyzer
-            .collected_rejections
-            .note(RejectionPriority::BuiltinTvf, reason);
+            .deferred_errors
+            .defer(ErrorPriority::BuiltinTvf, reason);
     }
     let r::ConcreteTvfArgument::Relation(columns) = &concrete[0] else {
         unreachable!("the signature requires a relation")

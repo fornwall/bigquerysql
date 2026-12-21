@@ -4,7 +4,7 @@ use super::{
 };
 use crate::analyzer::{Analyzer, WrittenStatement};
 use crate::ast;
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::namespace::{
     CONNECTION_GUARDS_ARE_MUTUALLY_EXCLUSIVE, EXTERNAL_SCHEMA_REJECTS_OR_REPLACE, Namespace,
     dataset_namespace_rejection,
@@ -33,7 +33,7 @@ impl Analyzer<'_> {
             create_scope,
             create_mode,
             option_list: self
-                .resolve_options_list(stmt.options.as_ref(), Some(OptionSite::Schema))?,
+                .resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::Schema))?,
             collation_name: stmt
                 .collate
                 .as_ref()
@@ -53,7 +53,7 @@ impl Analyzer<'_> {
             })?;
         let option_list = self.resolve_options_list(
             stmt.options.as_ref(),
-            Some(Namespace::CreateConnection.option_site()),
+            Some(Namespace::CreateConnection.option_target()),
         )?;
         Ok(r::Statement::CreateConnection(r::CreateConnectionStmt {
             hint_list: Vec::new(),
@@ -82,7 +82,7 @@ impl Analyzer<'_> {
         let connection = self.resolve_with_connection_clause(stmt.with_connection.as_ref())?;
         let option_list = self.resolve_options_list(
             Some(&stmt.options),
-            Some(Namespace::CreateExternalSchema.option_site()),
+            Some(Namespace::CreateExternalSchema.option_target()),
         )?;
         Ok(r::Statement::CreateExternalSchema(
             r::CreateExternalSchemaStmt {
@@ -109,7 +109,7 @@ impl Analyzer<'_> {
             .transpose()?;
         let option_list = self.resolve_options_list(
             stmt.options.as_ref(),
-            Some(Namespace::UndropSchema.option_site()),
+            Some(Namespace::UndropSchema.option_target()),
         )?;
         Ok(r::Statement::Undrop(r::UndropStmt {
             hint_list: Vec::new(),

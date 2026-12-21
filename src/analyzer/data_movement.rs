@@ -9,7 +9,7 @@ use crate::bigquery::data_movement::{
     LOAD_DATA_TEMP_TABLE_NEEDS_A_SESSION, LOAD_DATA_URIS, LOAD_DATA_URIS_ARE_MISSING, Movement,
     missing_export_data_option, names_an_iceberg_table_option,
 };
-use crate::bigquery::ddl_option::OptionSite;
+use crate::bigquery::ddl_option::OptionTarget;
 use crate::error::{Error, Result};
 use crate::resolved as r;
 
@@ -42,7 +42,7 @@ impl Analyzer<'_> {
             .iter()
             .filter(|entry| entry.name.name.eq_ignore_case(EXPORT_DATA_URI))
         {
-            self.resolve_request_option(entry, OptionSite::ExportData)?;
+            self.resolve_request_option(entry, OptionTarget::ExportData)?;
         }
         reject_movement_connection(Movement::ExportData, stmt.with_connection.as_ref())?;
         if !is_written(entries, EXPORT_DATA_URI) {
@@ -61,7 +61,7 @@ impl Analyzer<'_> {
         let output_column_list = output_columns(&namelist);
 
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionSite::ExportData))?;
+            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::ExportData))?;
 
         Ok(r::Statement::ExportData(r::ExportDataStmt {
             hint_list: Vec::new(),
@@ -77,10 +77,10 @@ impl Analyzer<'_> {
         stmt: &ast::ExportModelStatement,
     ) -> Result<r::Statement> {
         let entries = written_options(stmt.options.as_ref());
-        reject_unpositioned_option_names(Some(OptionSite::ExportModel), entries)?;
+        reject_unpositioned_option_names(Some(OptionTarget::ExportModel), entries)?;
         reject_movement_connection(Movement::ExportModel, stmt.with_connection.as_ref())?;
         let option_list =
-            self.resolve_options_list(stmt.options.as_ref(), Some(OptionSite::ExportModel))?;
+            self.resolve_options_list(stmt.options.as_ref(), Some(OptionTarget::ExportModel))?;
         self.find_model(&stmt.name)?;
         Ok(r::Statement::ExportModel(r::ExportModelStmt {
             hint_list: Vec::new(),
@@ -107,10 +107,10 @@ impl Analyzer<'_> {
     ) -> Result<r::Statement> {
         reject_movement_connection(Movement::LoadData, stmt.with_connection.as_ref())?;
         let from_files = &stmt.from_files.options.entries;
-        reject_unpositioned_option_names(Some(OptionSite::LoadDataFromFiles), from_files)?;
+        reject_unpositioned_option_names(Some(OptionTarget::LoadDataFromFiles), from_files)?;
         let from_files_option_list = from_files
             .iter()
-            .map(|entry| self.resolve_request_option(entry, OptionSite::LoadDataFromFiles))
+            .map(|entry| self.resolve_request_option(entry, OptionTarget::LoadDataFromFiles))
             .collect::<Result<Vec<_>>>()?;
         reject_load_data_iceberg_option(written_options(stmt.options.as_ref()))?;
         if stmt.is_temp_table

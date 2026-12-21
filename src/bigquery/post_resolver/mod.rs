@@ -54,8 +54,8 @@ use crate::function::Function;
 use crate::resolved as r;
 use crate::types::{ParameterBound, Type, TypeParameterTree, TypeParameters};
 
-use crate::bigquery::ddl_option::OptionSite;
-use crate::bigquery::rejection_priority::{CollectedRejections, RejectionPriority};
+use crate::bigquery::ddl_option::OptionTarget;
+use crate::bigquery::deferred_errors::{DeferredErrors, ErrorPriority};
 use constraints::references_no_primary_key;
 use pre_order::{Following, Nodes, nodes_except_options, push_children_except_options};
 
@@ -86,15 +86,15 @@ fn labels_then_clustering(
 
 pub(crate) fn validate(
     stmt: &mut r::Statement,
-    mut collected: CollectedRejections,
+    mut deferred: DeferredErrors,
     facts: ResolverFacts<'_>,
     options: &crate::AnalyzeOptions,
     folded_script: bool,
     request_catalog: Option<&dyn crate::Catalog>,
     catalog: &dyn crate::Catalog,
 ) -> Result<()> {
-    collected.raise_at(RejectionPriority::PrivacyPolicyOption)?;
-    collected.raise_at(RejectionPriority::DifferentialPrivacyOptionValue)?;
+    deferred.report(ErrorPriority::PrivacyPolicyOption)?;
+    deferred.report(ErrorPriority::DifferentialPrivacyOptionValue)?;
     routine_options::temporary_function_option(stmt)?;
     temporary_table::stored_body_reading_a_temporary_table(stmt)?;
     routine_language::unsupported_language(stmt)?;
@@ -120,13 +120,13 @@ pub(crate) fn validate(
     if facts.resolves_measure_aggregate {
         measure_rewriter::rejected_shape(stmt)?;
     }
-    collected.raise_at(RejectionPriority::MaterializedViewExplicitColumns)?;
-    collected.raise_at(RejectionPriority::DdlValueTable)?;
-    collected.raise_at(RejectionPriority::DmlSurface)?;
+    deferred.report(ErrorPriority::MaterializedViewExplicitColumns)?;
+    deferred.report(ErrorPriority::DdlValueTable)?;
+    deferred.report(ErrorPriority::DmlFeature)?;
     dml_subquery::merge_clause_subqueries(stmt)?;
     dml::column_writes(stmt)?;
     tablesample::tablesample_method(stmt, checking)?;
-    collected.raise_at(RejectionPriority::GraphPathModeSimple)?;
+    deferred.report(ErrorPriority::GraphPathModeSimple)?;
     view_kind::rejected_view_kind(stmt)?;
     partition_by::partition_by_shape(stmt)?;
     alter::alter_object_mixed_actions(stmt)?;
@@ -140,7 +140,7 @@ pub(crate) fn validate(
     let outcome = rules_from_table_option_values(
         stmt,
         checking,
-        &mut collected,
+        &mut deferred,
         options,
         folded_script,
         catalog,
@@ -152,7 +152,7 @@ pub(crate) fn validate(
 fn rules_from_table_option_values(
     stmt: &mut r::Statement,
     checking: Checking,
-    collected: &mut CollectedRejections,
+    deferred: &mut DeferredErrors,
     options: &crate::AnalyzeOptions,
     folded_script: bool,
     catalog: &dyn crate::Catalog,
@@ -162,7 +162,7 @@ fn rules_from_table_option_values(
         option_constant_expression::table_option_values(stmt, values)?;
         partition_by::partition_only_table_options(stmt)?;
     }
-    collected.raise_at(RejectionPriority::RoutineOptionName)?;
+    deferred.report(ErrorPriority::RoutineOptionName)?;
     routine_language::temporary_function_language(stmt)?;
     routine_language::language_rejected_before_option_values(stmt)?;
     table_function::duplicate_output_column(stmt)?;
@@ -173,10 +173,10 @@ fn rules_from_table_option_values(
     }
     schema_option_values::schema_expirations_are_positive(stmt, values)?;
     routine_language::language_rejected_after_option_values(stmt)?;
-    collected.raise_at(RejectionPriority::RoutineBody)?;
+    deferred.report(ErrorPriority::RoutineBody)?;
     routine_language::stored_function_determinism(stmt)?;
     iceberg_options::file_format_and_table_format(stmt)?;
-    collected.raise_at(RejectionPriority::CloneOrCopyFromPartition)?;
+    deferred.report(ErrorPriority::CloneOrCopyFromPartition)?;
     option_constant_expression::snapshot_table_option_values(stmt)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         column_walk::first_rejected_column(stmt, values)?;
@@ -184,7 +184,7 @@ fn rules_from_table_option_values(
     }
     let request_catalog = values.request_catalog();
     option_constant_expression::view_option_values(stmt)?;
-    collected.raise_at(RejectionPriority::BuiltinTvf)?;
+    deferred.report(ErrorPriority::BuiltinTvf)?;
     partition_by::clone_or_copy_partition_options(stmt)?;
     let creates_a_materialized_view = matches!(stmt, r::Statement::CreateMaterializedView(_));
     alter::alter_column_set_data_type_compatibility(stmt)?;
@@ -205,8 +205,8 @@ fn rules_from_table_option_values(
     graph_measure::definitions(&nodes)?;
     pivot::pivot_expression_restrictions(&nodes)?;
     aggregate::templated_aggregate_argument(stmt)?;
-    collected.raise_at(RejectionPriority::AggregateWhereInlining)?;
-    aggregation_threshold::privacy_restrictions(&nodes, checking, collected)?;
+    deferred.report(ErrorPriority::AggregateWhereInlining)?;
+    aggregation_threshold::privacy_restrictions(&nodes, checking, deferred)?;
     if checking != Checking::ForeignKeyWithoutPrimaryKey {
         grouping_sets::grouping_set_size_limits(&nodes)?;
     }
@@ -238,7 +238,7 @@ fn rules_from_table_option_values(
             fields::reserved_field_name_then_column_default(stmt)?;
         }
     }
-    collected.raise_at(RejectionPriority::AlteredFieldName)?;
+    deferred.report(ErrorPriority::AlteredFieldName)?;
     value_table::query_value_table_element_type(stmt)?;
     fields::query_output_names(stmt)?;
     fields::published_names_repeating_in_another_case(stmt)?;
@@ -584,20 +584,20 @@ impl ListSite<'_> {
         })
     }
 
-    fn option_site(&self) -> Option<OptionSite> {
+    fn option_target(&self) -> Option<OptionTarget> {
         Some(match self {
-            ListSite::Table => OptionSite::Table,
-            ListSite::AlterTable => OptionSite::AlterTableSetOptions,
-            ListSite::LoadDataTable => OptionSite::LoadDataTable,
-            ListSite::SnapshotTable => OptionSite::SnapshotTable,
-            ListSite::ExternalTable => OptionSite::ExternalTable,
-            ListSite::View => OptionSite::View,
-            ListSite::MaterializedView => OptionSite::MaterializedView,
-            ListSite::AlterMaterializedView => OptionSite::AlterMaterializedView,
-            ListSite::Schema | ListSite::AlterSchema => OptionSite::Schema,
-            ListSite::Namespace(namespace) => namespace.option_site(),
-            ListSite::Function(_) => OptionSite::Function,
-            ListSite::TableFunction => OptionSite::TableFunction,
+            ListSite::Table => OptionTarget::Table,
+            ListSite::AlterTable => OptionTarget::AlterTableSetOptions,
+            ListSite::LoadDataTable => OptionTarget::LoadDataTable,
+            ListSite::SnapshotTable => OptionTarget::SnapshotTable,
+            ListSite::ExternalTable => OptionTarget::ExternalTable,
+            ListSite::View => OptionTarget::View,
+            ListSite::MaterializedView => OptionTarget::MaterializedView,
+            ListSite::AlterMaterializedView => OptionTarget::AlterMaterializedView,
+            ListSite::Schema | ListSite::AlterSchema => OptionTarget::Schema,
+            ListSite::Namespace(namespace) => namespace.option_target(),
+            ListSite::Function(_) => OptionTarget::Function,
+            ListSite::TableFunction => OptionTarget::TableFunction,
             ListSite::Field(_)
             | ListSite::LoadDataField(_)
             | ListSite::ExternalTableField(_)
@@ -708,7 +708,7 @@ fn rejected_at_site(site: &ListSite, name: &str, written: &str) -> Option<Option
 }
 
 fn names_a_from_files_option(name: &str) -> bool {
-    crate::bigquery::ddl_option::lookup(OptionSite::LoadDataFromFiles, name).is_some()
+    crate::bigquery::ddl_option::lookup(OptionTarget::LoadDataFromFiles, name).is_some()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -750,7 +750,7 @@ fn has_a_foreign_key_without_primary_key(base: &r::CreateTableBase) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bigquery::ddl_option::{OptionSite, lookup};
+    use crate::bigquery::ddl_option::{OptionTarget, lookup};
     use crate::catalog::SimpleCatalog;
 
     #[test]
@@ -806,17 +806,17 @@ mod tests {
     #[test]
     fn every_rejected_name_is_one_the_resolver_admits_at_that_site() {
         for (site, names) in [
-            (OptionSite::Table, &REJECTED_AT_A_TABLE[..]),
-            (OptionSite::AlterTableSetOptions, &REJECTED_AT_A_TABLE[..]),
-            (OptionSite::LoadDataTable, &REJECTED_AT_A_TABLE[..]),
-            (OptionSite::View, &["use_longest_match"][..]),
-            (OptionSite::MaterializedView, &["use_longest_match"][..]),
+            (OptionTarget::Table, &REJECTED_AT_A_TABLE[..]),
+            (OptionTarget::AlterTableSetOptions, &REJECTED_AT_A_TABLE[..]),
+            (OptionTarget::LoadDataTable, &REJECTED_AT_A_TABLE[..]),
+            (OptionTarget::View, &["use_longest_match"][..]),
+            (OptionTarget::MaterializedView, &["use_longest_match"][..]),
             (
-                OptionSite::AlterMaterializedView,
+                OptionTarget::AlterMaterializedView,
                 &["use_longest_match"][..],
             ),
             (
-                OptionSite::Schema,
+                OptionTarget::Schema,
                 &[
                     "use_longest_match",
                     "failover_reservation",
@@ -824,10 +824,10 @@ mod tests {
                     "replica_kms_key",
                 ][..],
             ),
-            (OptionSite::Column, &REJECTED_AT_A_COLUMN[..]),
-            (OptionSite::Column, &["asynchronous"][..]),
-            (OptionSite::LoadDataColumn, &REJECTED_AT_A_COLUMN[..]),
-            (OptionSite::LoadDataColumn, &["asynchronous"][..]),
+            (OptionTarget::Column, &REJECTED_AT_A_COLUMN[..]),
+            (OptionTarget::Column, &["asynchronous"][..]),
+            (OptionTarget::LoadDataColumn, &REJECTED_AT_A_COLUMN[..]),
+            (OptionTarget::LoadDataColumn, &["asynchronous"][..]),
         ] {
             for name in names {
                 assert!(
