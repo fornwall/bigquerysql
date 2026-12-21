@@ -379,16 +379,19 @@ impl Analyzer<'_> {
             }
             _ => return Ok(None),
         };
-        let Some(function) = BuiltinFunction::lookup(&[simple]) else {
+        // Every call comes here, so this compares five names rather than look up the function.
+        let Some(function) = [
+            BuiltinFunction::Prev,
+            BuiltinFunction::Next,
+            BuiltinFunction::MatchNumber,
+            BuiltinFunction::MatchRowNumber,
+            BuiltinFunction::Classifier,
+        ]
+        .into_iter()
+        .find(|function| function.name().eq_ignore_case(simple)) else {
             return Ok(None);
         };
-        let is_navigation = match function {
-            BuiltinFunction::Prev | BuiltinFunction::Next => true,
-            BuiltinFunction::MatchNumber
-            | BuiltinFunction::MatchRowNumber
-            | BuiltinFunction::Classifier => false,
-            _ => return Ok(None),
-        };
+        let is_navigation = matches!(function, BuiltinFunction::Prev | BuiltinFunction::Next);
         if safe {
             return Err(Error::invalid_clause_argument(
                 Some(*span),
