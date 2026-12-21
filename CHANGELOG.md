@@ -11,16 +11,16 @@ experimental: any release may change its API.
 - `Scan::is_ordered()` is true only while something reads the scan's order, as
   in GoogleSQL 2026.12.3. In `SELECT * FROM (SELECT x FROM t ORDER BY x LIMIT 1)`
   the sort is still ordered, since the limit reads it, but the limit is not.
-- In `encoding::decimal`, `numeric_coefficient_to_string` and
-  `bignumeric_coefficient_to_string` are now `numeric_coefficient_to_string` and
-  `bignumeric_coefficient_to_string`; `parse_numeric_coefficient` and
-  `parse_bignumeric_coefficient` are `parse_numeric_coefficient` and
-  `parse_bignumeric_coefficient`; `bignumeric_to_numeric` is
+- In `encoding::decimal`, `numeric_coefficient_image` and
+  `bignumeric_coefficient_image` are now `numeric_coefficient_to_string` and
+  `bignumeric_coefficient_to_string`; `image_to_numeric_coefficient` and
+  `image_to_bignumeric_coefficient` are `parse_numeric_coefficient` and
+  `parse_bignumeric_coefficient`; `bignumeric_image_to_numeric` is
   `bignumeric_to_numeric`; and `image_to_int64` is `to_int64`.
-- In `types`, `CollationName::Unspecified` and `TypeParameters::Unspecified` are
-  now `Unspecified`, their `is_written()` is `is_specified()`,
-  `CollationName::new()` is `CollationName::new()`, and
-  `ParameterBound::Integer` is `ParameterBound::Integer`.
+- In `types`, `CollationName::Unwritten` and `TypeParameters::Unwritten` are now
+  `Unspecified`, their `is_written()` is `is_specified()`,
+  `CollationName::written()` is `CollationName::new()`, and
+  `ParameterBound::Written` is `ParameterBound::Integer`.
 
 ### Removed
 
