@@ -19,12 +19,10 @@ use super::array::FROM_CLAUSE;
 use super::connection::DefaultConnection;
 use super::functions::message::{argument_user_facing_name, unable_to_coerce};
 use super::functions::named::{
-    at_argument, bind_tvf_arguments, declared_tvf_slot, named_argument_value, tvf_argument_slots,
-    written_argument_name,
+    at_argument, bind_tvf_arguments, declared_tvf_slot, named_argument_value, tvf_argument_name,
+    tvf_argument_slots,
 };
-use super::functions::{
-    WrittenName, duplicate_or_trailing_positional, misplaced_argument, not_found_in_signature,
-};
+use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
 use super::scope::{Lookup, NameList};
 use super::{Analyzer, NamedColumn, Scope, types};
 
@@ -580,7 +578,7 @@ fn pipe_input_slot(
     sql_name: &str,
     slot_signature: Option<&TableValuedFunctionSignature>,
     signatures: &[TableValuedFunctionSignature],
-    names: &[Option<WrittenName<'_>>],
+    names: &[Option<ArgumentName<'_>>],
 ) -> Result<usize> {
     let [signature] = signatures else {
         return slot_signature

@@ -97,15 +97,13 @@ impl crate::analyzer::Analyzer<'_> {
             }
             let date_part = super::extract::date_part_literal(date_part);
             return functions::resolve_builtin_call(
-                functions::Call {
-                    function: BuiltinFunction::InternalInterval,
-                    written_name: BuiltinFunction::InternalInterval.name(),
-                    args: vec![resolved_value, date_part],
-                    arg_span: &|_| None,
+                functions::Call::new(
+                    BuiltinFunction::InternalInterval,
+                    vec![resolved_value, date_part],
+                    &functions::no_operand_spans,
                     span,
-                    env: self.fold_env(),
-                    input: functions::CallInput::WRITTEN,
-                },
+                    self.fold_env(),
+                ),
                 r::ErrorMode::DefaultErrorMode,
             );
         }

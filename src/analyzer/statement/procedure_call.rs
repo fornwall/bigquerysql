@@ -58,7 +58,7 @@ impl Analyzer<'_> {
         let signature = procedure.signature(ast.args.len());
         let mut argument_list = Vec::with_capacity(ast.args.len());
         for (argument, parameter) in ast.args.iter().zip(&signature.arguments) {
-            if let Some(name) = crate::analyzer::functions::named::written_argument_name(argument)
+            if let Some(name) = crate::analyzer::functions::named::tvf_argument_name(argument)
                 && !name.name.eq_ignore_case(&parameter.name)
             {
                 return Err(Error::invalid_clause(

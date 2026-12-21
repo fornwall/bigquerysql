@@ -1,7 +1,8 @@
 use super::*;
-use crate::analyzer::expr::WrittenArguments;
-use crate::analyzer::expr::call::{UserDefinedMatch, WrittenCall, attach_call_hints};
+use crate::analyzer::expr::CallArguments;
+use crate::analyzer::expr::call::{UnresolvedCall, UserDefinedMatch, attach_call_hints};
 use crate::analyzer::expr::special_args;
+use crate::analyzer::functions::argument_value;
 use crate::ascii::AsciiCase as _;
 use crate::function::{Function, UserDefinedFunction};
 
@@ -9,7 +10,7 @@ impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_aggregate_call(
         &mut self,
         function: BuiltinFunction,
-        call: WrittenCall<'_>,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let (name, span, modifiers) = (call.name, call.span, call.modifiers);
@@ -76,7 +77,7 @@ impl Analyzer<'_> {
     fn resolve_multi_level_aggregate_call(
         &mut self,
         function: BuiltinFunction,
-        call: WrittenCall<'_>,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
         group_by: &ast::GroupBy,
         match_recognize_order: Option<r::ResolvedColumn>,
@@ -105,12 +106,12 @@ impl Analyzer<'_> {
     fn resolve_aggregate_call_unhoisted(
         &mut self,
         function: BuiltinFunction,
-        call: WrittenCall<'_>,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
         multi_level: bool,
         match_recognize_order: Option<r::ResolvedColumn>,
     ) -> Result<r::Expr> {
-        let WrittenCall {
+        let UnresolvedCall {
             name,
             args,
             distinct,
@@ -120,7 +121,6 @@ impl Analyzer<'_> {
             hint_list,
             ..
         } = call;
-        let input = args.input();
         let aggregate = BuiltinAggregate::under_privacy_mode(
             function,
             name,
@@ -144,10 +144,10 @@ impl Analyzer<'_> {
             aggregate
                 .args
                 .iter()
-                .map(|a| analyzer.resolve_expr(special_args::argument_value(a), site.scope))
+                .map(|a| analyzer.resolve_expr(argument_value(a), site.scope))
                 .collect::<Result<Vec<_>>>()
         })?;
-        let mut call = self.match_builtin_aggregate(&aggregate, input, resolved_args, &site)?;
+        let mut call = self.match_builtin_aggregate(&aggregate, resolved_args, &site)?;
         let modifiers = self.resolve_aggregate_modifiers(
             ModifiedAggregate::Builtin(aggregate.function),
             &mut call,
@@ -161,7 +161,6 @@ impl Analyzer<'_> {
     fn match_builtin_aggregate(
         &mut self,
         aggregate: &BuiltinAggregate<'_>,
-        input: functions::CallInput<'static>,
         resolved_args: Vec<r::Expr>,
         site: &AggregateCallSite<'_>,
     ) -> Result<r::Expr> {
@@ -172,26 +171,18 @@ impl Analyzer<'_> {
             ..
         } = *aggregate;
         let span = site.span;
-        let arg_spans: Vec<_> = args.iter().map(|arg| Some(arg.span())).collect();
-        functions::reject_measure_arguments(
-            Some(function),
-            &resolved_args,
-            &|index| arg_spans.get(index).copied().flatten(),
-            span,
-        )?;
-        let binding = special_args::bind_call_arguments(function, args)?;
+        let arg_span = |index| args.get(index).map(ast::Expr::span);
+        functions::reject_measure_arguments(Some(function), &resolved_args, &arg_span, span)?;
         if site.multi_level {
             self.reject_nested_grouping(span)?;
         }
-        let call = functions::BoundCall {
-            args: resolved_args,
-            spans: special_args::ArgumentSpans::Slots(arg_spans),
-            named: None,
+        let call = functions::Call {
+            source_name: name,
+            chained: args.chained_base().is_some(),
+            ..functions::Call::new(function, resolved_args, &arg_span, span, self.fold_env())
         }
-        .bind(binding, function, name, args, span, input)?
-        .resolve(function, name, span, self.fold_env(), input, |call| {
-            functions::resolve_aggregate_call(call, site.distinct, site.error_mode)
-        })?;
+        .bind_names(args, span)?;
+        let call = functions::resolve_aggregate_call(call, site.distinct, site.error_mode)?;
         self.facts.resolves_measure_aggregate |= function == BuiltinFunction::Agg;
 
         let has_analytic_argument = self.num_analytic_functions() > site.before.analytic;
@@ -388,7 +379,7 @@ impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_user_defined_aggregate_call(
         &mut self,
         function: Arc<dyn UserDefinedFunction>,
-        call: WrittenCall<'_>,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let (span, modifiers) = (call.span, call.modifiers);
@@ -406,10 +397,10 @@ impl Analyzer<'_> {
     fn resolve_user_defined_aggregate_call_unhoisted(
         &mut self,
         function: Arc<dyn UserDefinedFunction>,
-        call: WrittenCall<'_>,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
-        let WrittenCall {
+        let UnresolvedCall {
             args,
             distinct,
             span,
@@ -444,7 +435,7 @@ impl Analyzer<'_> {
         };
         let resolved_args = self.in_aggregate_arguments(|analyzer| {
             args.iter()
-                .map(|a| analyzer.resolve_expr(special_args::argument_value(a), site.scope))
+                .map(|a| analyzer.resolve_expr(argument_value(a), site.scope))
                 .collect::<Result<Vec<_>>>()
         })?;
         let name = function.name_path().join(".");
@@ -462,34 +453,29 @@ impl Analyzer<'_> {
         &mut self,
         function: &Arc<dyn UserDefinedFunction>,
         name: &str,
-        args: WrittenArguments<'_>,
+        args: CallArguments<'_>,
         resolved_args: Vec<r::Expr>,
         span: Span,
     ) -> Result<UserDefinedMatch> {
-        let arg_spans: Vec<_> = args.iter().map(ast::Expr::span).collect();
-        functions::reject_measure_arguments(
-            None,
-            &resolved_args,
-            &|index| arg_spans.get(index).copied(),
-            span,
-        )?;
+        let arg_span = |index| args.get(index).map(ast::Expr::span);
+        functions::reject_measure_arguments(None, &resolved_args, &arg_span, span)?;
         if resolved_args.iter().any(|arg| arg.ty().contains_measure()) {
             return Err(Error::unsupported(
                 "user-defined aggregate function arguments containing graph measures",
             ));
         }
-        let written = special_args::written_names(args);
-        let matched = self.match_user_defined_call(function, resolved_args, &written, span)?;
+        let names = args.names();
+        let matched = self.match_user_defined_call(function, resolved_args, &names, span)?;
         for (index, arg) in matched.args.iter().enumerate() {
-            let at = matched.written_at[index];
-            let argument_span = arg_spans[at];
-            if matched.not_aggregate_at.contains(&index)
+            let position = matched.source_positions[index];
+            let argument_span = arg_span(position).unwrap_or(span);
+            if matched.not_aggregate.contains(&index)
                 && !matches!(
                     functions::remove_wrapping_casts(arg),
                     r::Expr::Literal { .. } | r::Expr::Parameter { .. }
                 )
             {
-                let label = if written[at].is_some() {
+                let label = if names[position].is_some() {
                     let parameters = matched.signature.arguments(&matched.args);
                     let name = parameters[index]
                         .name()
@@ -933,13 +919,9 @@ pub(in crate::analyzer) fn differential_privacy_variant(
 /// even with the named arguments a differential-privacy COUNT(*) takes after it.
 pub(in crate::analyzer) fn counted_aggregate(
     function: BuiltinFunction,
-    args: WrittenArguments<'_>,
+    args: CallArguments<'_>,
 ) -> BuiltinFunction {
-    if function == BuiltinFunction::Count
-        && args
-            .first()
-            .is_some_and(|arg| matches!(arg, ast::Expr::Star { .. }))
-    {
+    if function == BuiltinFunction::Count && args.starts_with_star() {
         BuiltinFunction::InternalCountStar
     } else {
         function
@@ -952,7 +934,7 @@ struct BuiltinAggregate<'a> {
     function: BuiltinFunction,
     /// The name the call is matched and rejected by.
     name: &'a str,
-    args: WrittenArguments<'a>,
+    args: CallArguments<'a>,
     privacy_mode: Option<PrivacyMode>,
     /// Whether `function` is the differential-privacy variant of the
     /// aggregate written.
@@ -963,7 +945,7 @@ impl<'a> BuiltinAggregate<'a> {
     fn under_privacy_mode(
         function: BuiltinFunction,
         name: &'a str,
-        args: WrittenArguments<'a>,
+        args: CallArguments<'a>,
         distinct: bool,
         span: Span,
         privacy_mode: Option<PrivacyMode>,
@@ -973,7 +955,7 @@ impl<'a> BuiltinAggregate<'a> {
             && counted_aggregate(function, args) == BuiltinFunction::InternalCountStar
         {
             let count_star = BuiltinFunction::InternalDifferentialPrivacyCountStar;
-            (count_star, count_star.name(), args.after(1), true)
+            (count_star, count_star.name(), args.without_first(), true)
         } else {
             let (rewritten, name, args) =
                 special_args::count_star_rewrite(name, args, distinct, span)?;

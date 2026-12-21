@@ -27,12 +27,10 @@ pub(super) use message::{
     set_member_name, unable_to_coerce,
 };
 pub(in crate::analyzer) use named::{
-    Binding, BoundCall, Misplaced, NamedCall, WrittenName, at_argument,
-    bind as bind_named_arguments, bind_to_slot_names, declares_argument_names,
-    does_not_exist_in_signature, duplicate_or_trailing_positional, misplaced_argument,
-    not_found_in_signature, slot_of_declared_name,
+    ArgumentName, ArgumentSpans, Misplaced, argument_value, at_argument, bind_declared_names,
+    check_names_and_arity, does_not_exist_in_signature, misplaced_argument, not_found_in_signature,
 };
-pub(in crate::analyzer) use signature::{CallInput, accepts_at_most, requires_at_least};
+use signature::CallInput;
 pub(in crate::analyzer) const SAFE_PREFIX: &str = "SAFE";
 
 use crate::analyzer::value::FoldEnv;
@@ -134,14 +132,39 @@ pub(super) fn function_not_found(
     Error::name_not_found(Some(span), message)
 }
 
+/// A call to a builtin whose arguments are resolved.
 pub(super) struct Call<'a> {
     pub(super) function: BuiltinFunction,
-    pub(super) written_name: &'a str,
+    /// The name the SQL calls the function by.
+    pub(super) source_name: &'a str,
     pub(super) args: Vec<r::Expr>,
-    pub(super) arg_span: &'a dyn Fn(usize) -> Option<Span>,
+    pub(super) arg_spans: ArgumentSpans<'a>,
+    pub(super) names: Option<named::ArgumentNames<'a>>,
+    pub(super) chained: bool,
     pub(super) span: Span,
     pub(super) env: FoldEnv<'a>,
-    pub(super) input: CallInput<'a>,
+}
+
+impl<'a> Call<'a> {
+    /// A call the SQL does not write as one, such as an operator.
+    pub(super) fn new(
+        function: BuiltinFunction,
+        args: Vec<r::Expr>,
+        arg_span: &'a dyn Fn(usize) -> Option<Span>,
+        span: Span,
+        env: FoldEnv<'a>,
+    ) -> Self {
+        Call {
+            function,
+            source_name: function.name(),
+            args,
+            arg_spans: ArgumentSpans::With(arg_span),
+            names: None,
+            chained: false,
+            span,
+            env,
+        }
+    }
 }
 
 pub(super) fn resolve_builtin_call(call: Call<'_>, error_mode: r::ErrorMode) -> Result<r::Expr> {
@@ -319,24 +342,30 @@ pub(in crate::analyzer) fn reject_measure_arguments(
 fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     let Call {
         function: b,
-        written_name,
+        source_name,
         args,
-        arg_span,
+        arg_spans,
+        names,
+        chained,
         span,
         env,
-        input,
     } = call;
+    let input = CallInput {
+        chained,
+        names: names.as_ref(),
+    };
+    let arg_span: &dyn Fn(usize) -> Option<Span> = &|index| arg_spans.at(index);
     reject_measure_arguments(Some(b), &args, arg_span, span)?;
     if let Some(check) = b.definition().pre {
         check.check(b, &args, span)?;
     }
     let matched = find_signature(b, &args, input)?
-        .map_err(|reasons| no_matching_signature(b, written_name, &args, &reasons, span, input))?;
+        .map_err(|reasons| no_matching_signature(b, source_name, &args, &reasons, span, input))?;
     let (coerced, signature) = apply(&matched, args, arg_span, env)?;
     if let Some(check) = b.definition().post {
         check.check(b, &coerced, span)?;
     }
-    let sql_name = || b.sql().sql_name(written_name);
+    let sql_name = || b.sql().sql_name(source_name);
     check_matched_argument_constraints(&matched, &coerced, arg_span, span, &sql_name, env, input)?;
     bigquery_builtins::check(b, &coerced, span)?;
     let ret = matcher::result_type(b, &matched, &coerced, span)?;
@@ -354,7 +383,7 @@ fn resolve_call(call: Call<'_>, distinct: bool) -> Result<ResolvedCall> {
     };
     Ok(ResolvedCall {
         function: Function::Builtin(b),
-        written_alias: b.written_alias(written_name),
+        written_alias: b.written_alias(source_name),
         args: coerced,
         ty: ret,
         signature,
@@ -371,26 +400,14 @@ fn check_matched_argument_constraints(
     env: FoldEnv<'_>,
     input: CallInput<'_>,
 ) -> Result<()> {
+    let name = |i| input.name(matched.input_index(i)?);
     let at = |i| {
-        let source = matched.input_index(i);
-        source
-            .and_then(|source| {
-                input
-                    .named()
-                    .and_then(|named| named.slot_span(source))
-                    .or_else(|| arg_span(source))
-            })
+        name(i)
+            .map(|name| name.span)
+            .or_else(|| arg_span(matched.input_index(i)?))
             .unwrap_or(span)
     };
-    let bad = |i| match input
-        .named()
-        .and_then(|named| {
-            matched
-                .input_index(i)
-                .and_then(|source| named.slot_name(source))
-        })
-        .and_then(|_| matched.param(i)?.argument_name())
-    {
+    let bad = |i| match name(i).and_then(|_| matched.param(i)?.argument_name()) {
         Some(name) => constraint::BadArgument::Named(name),
         None => constraint::BadArgument::At(i),
     };
@@ -443,15 +460,7 @@ pub(super) fn resolve_operator(
         b.name()
     );
     resolve_scalar_shaped_call(
-        Call {
-            function: b,
-            written_name: b.name(),
-            args,
-            arg_span,
-            span,
-            env,
-            input: CallInput::WRITTEN,
-        },
+        Call::new(b, args, arg_span, span, env),
         r::ErrorMode::DefaultErrorMode,
     )
 }
@@ -551,16 +560,13 @@ mod tests {
     fn resolve(name: &str, args: Vec<r::Expr>) -> Result<r::Expr> {
         let utc = crate::TimeZone::utc();
         resolve_builtin_call(
-            Call {
-                function: BuiltinFunction::scalar_call(name)
-                    .expect("the test names a scalar builtin"),
-                written_name: name,
+            Call::new(
+                BuiltinFunction::scalar_call(name).expect("the test names a scalar builtin"),
                 args,
-                arg_span: &|_| None,
-                span: Span::new(0, 1),
-                env: env(&utc),
-                input: CallInput::WRITTEN,
-            },
+                &no_operand_spans,
+                Span::new(0, 1),
+                env(&utc),
+            ),
             r::ErrorMode::DefaultErrorMode,
         )
     }
@@ -680,15 +686,13 @@ mod tests {
             (int_lit(0), "The argument to NTILE must be at least 1"),
         ] {
             let Err(error) = match_analytic_call(
-                Call {
-                    function: BuiltinFunction::Ntile,
-                    written_name: "ntile",
-                    args: vec![arg],
-                    arg_span: &|_| Some(at),
-                    span: Span::new(0, 20),
-                    env: env(&utc),
-                    input: CallInput::WRITTEN,
-                },
+                Call::new(
+                    BuiltinFunction::Ntile,
+                    vec![arg],
+                    &|_| Some(at),
+                    Span::new(0, 20),
+                    env(&utc),
+                ),
                 false,
             ) else {
                 panic!("NTILE's constrained argument must be rejected")
@@ -731,15 +735,13 @@ mod tests {
             ),
         ] {
             let call = resolve_aggregate_call(
-                Call {
+                Call::new(
                     function,
-                    written_name: name,
-                    args: vec![collated_col(1, Collation::UndCi)],
-                    arg_span: &|_| Some(Span::new(4, 5)),
-                    span: Span::new(0, 6),
-                    env: env(&utc),
-                    input: CallInput::WRITTEN,
-                },
+                    vec![collated_col(1, Collation::UndCi)],
+                    &|_| Some(Span::new(4, 5)),
+                    Span::new(0, 6),
+                    env(&utc),
+                ),
                 distinct,
                 r::ErrorMode::DefaultErrorMode,
             )
@@ -1064,53 +1066,42 @@ mod tests {
 
     #[test]
     fn the_registry_names_every_row_whose_argument_is_parsed_as_a_keyword() {
-        use crate::analyzer::expr::special_args::SpecialArgumentFamily as Family;
+        use crate::analyzer::expr::special_args::SpecialArgument::{self, *};
 
-        let rows = |family: Family| {
+        let functions = |position: u8, argument: SpecialArgument| {
             let mut names = BuiltinFunction::ALL
                 .iter()
-                .filter(|builtin| builtin.definition().special_args == Some(family))
+                .filter(|builtin| {
+                    builtin.definition().special_argument == Some((position, argument))
+                })
                 .map(|builtin| builtin.name())
                 .collect::<Vec<_>>();
             names.sort_unstable();
-            names
+            names.join(" ")
         };
 
-        assert_eq!(
-            rows(Family::DateAdd),
-            [
-                "date_add",
-                "date_sub",
-                "datetime_add",
-                "datetime_sub",
-                "time_add",
-                "time_sub",
-                "timestamp_add",
-                "timestamp_sub"
-            ]
-        );
-        assert_eq!(
-            rows(Family::DateDiff),
-            ["date_diff", "datetime_diff", "time_diff", "timestamp_diff"]
-        );
-        assert_eq!(
-            rows(Family::DateTrunc),
-            [
-                "date_trunc",
-                "datetime_trunc",
-                "last_day",
-                "time_trunc",
-                "timestamp_trunc"
-            ]
-        );
-        assert_eq!(
-            rows(Family::GenerateChronoArray),
-            ["generate_date_array", "generate_timestamp_array"]
-        );
-        assert_eq!(
-            rows(Family::StringNormalize),
-            ["normalize", "normalize_and_casefold"]
-        );
+        for (position, argument, names) in [
+            (
+                1,
+                Interval,
+                "date_add date_sub datetime_add datetime_sub time_add time_sub timestamp_add \
+                 timestamp_sub",
+            ),
+            (
+                2,
+                DatePart,
+                "date_diff datetime_diff time_diff timestamp_diff",
+            ),
+            (
+                1,
+                DatePart,
+                "date_trunc datetime_trunc last_day time_trunc timestamp_trunc",
+            ),
+            (2, Interval, "generate_date_array generate_timestamp_array"),
+            (1, NormalizeMode, "normalize normalize_and_casefold"),
+        ] {
+            assert_eq!(functions(position, argument), names);
+        }
 
         for absent in ["adddate", "subdate"] {
             assert!(
@@ -1311,15 +1302,13 @@ mod tests {
     fn an_aggregate_rejection_names_its_mode() {
         let utc = crate::TimeZone::utc();
         let err = resolve_aggregate_call(
-            Call {
-                function: BuiltinFunction::Sum,
-                written_name: "sum",
-                args: vec![str_lit("a")],
-                arg_span: &|_| Some(Span::new(0, 1)),
-                span: Span::new(0, 1),
-                env: env(&utc),
-                input: CallInput::WRITTEN,
-            },
+            Call::new(
+                BuiltinFunction::Sum,
+                vec![str_lit("a")],
+                &|_| Some(Span::new(0, 1)),
+                Span::new(0, 1),
+                env(&utc),
+            ),
             false,
             r::ErrorMode::DefaultErrorMode,
         )

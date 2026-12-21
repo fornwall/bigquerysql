@@ -546,15 +546,13 @@ impl Analyzer<'_> {
             BuiltinFunction::Lag
         };
         let matched = super::functions::match_analytic_call(
-            super::functions::Call {
-                function: replacement,
-                written_name: replacement.name(),
-                args: resolved,
-                arg_span: &|index| args.get(index).map(ast::Expr::span),
+            super::functions::Call::new(
+                replacement,
+                resolved,
+                &|index| args.get(index).map(ast::Expr::span),
                 span,
-                env: self.fold_env(),
-                input: super::functions::CallInput::WRITTEN,
-            },
+                self.fold_env(),
+            ),
             false,
         )?;
         let mut call = super::functions::finish_analytic_call(

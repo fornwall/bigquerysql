@@ -241,7 +241,7 @@ pub(super) struct Call<'a> {
     pub(super) sql_name: &'a str,
     /// Whether the catalog provides the function, whose calls leave trailing omitted arguments out.
     pub(super) is_catalog_function: bool,
-    pub(super) argument_names: &'a [Option<WrittenName<'a>>],
+    pub(super) argument_names: &'a [Option<ArgumentName<'a>>],
     /// The slot that the input table of a pipe `CALL` fills.
     pub(super) implicit_index: Option<usize>,
 }

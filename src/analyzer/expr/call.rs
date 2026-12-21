@@ -1,47 +1,46 @@
 use super::special_args;
 use crate::analyzer::functions::builtins::Dispatch;
+use crate::analyzer::functions::{ArgumentName, argument_value};
 use crate::analyzer::types::{add_cast_or_convert_literal, implicitly_coerces_to};
 use crate::analyzer::{Analyzer, Scope, functions};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::catalog::UserDefinedFunctionSignature;
 use crate::encoding::literal::to_identifier_literal;
 use crate::error::{Error, Result, Span};
 use crate::function::{BuiltinFunction, Function, FunctionKind, UserDefinedFunction};
 use crate::resolved as r;
 use std::sync::Arc;
 
-#[derive(Clone, Copy)]
-pub(in crate::analyzer) struct WrittenArguments<'a> {
+/// A call's arguments as the SQL gives them, a chained call's input first.
+#[derive(Clone, Copy, Default)]
+pub(in crate::analyzer) struct CallArguments<'a> {
     chained_base: Option<&'a ast::Expr>,
-    inside_the_parentheses: &'a [ast::Expr],
+    in_parentheses: &'a [ast::Expr],
 }
 
-impl<'a> WrittenArguments<'a> {
-    pub(in crate::analyzer) fn of(
+impl<'a> CallArguments<'a> {
+    pub(in crate::analyzer) fn new(
         chained_base: Option<&'a ast::Expr>,
-        inside_the_parentheses: &'a [ast::Expr],
+        in_parentheses: &'a [ast::Expr],
     ) -> Self {
-        WrittenArguments {
+        CallArguments {
             chained_base,
-            inside_the_parentheses,
+            in_parentheses,
         }
     }
 
-    pub(in crate::analyzer) fn none() -> Self {
-        WrittenArguments::of(None, &[])
-    }
-
     pub(in crate::analyzer) fn len(self) -> usize {
-        usize::from(self.chained_base.is_some()) + self.inside_the_parentheses.len()
+        usize::from(self.chained_base.is_some()) + self.in_parentheses.len()
     }
 
     pub(in crate::analyzer) fn get(self, index: usize) -> Option<&'a ast::Expr> {
         match (self.chained_base, index) {
             (Some(base), 0) => Some(base),
-            (Some(_), index) => self.inside_the_parentheses.get(index - 1),
-            (None, index) => self.inside_the_parentheses.get(index),
+            (Some(_), index) => self.in_parentheses.get(index - 1),
+            (None, index) => self.in_parentheses.get(index),
         }
     }
 
@@ -49,26 +48,32 @@ impl<'a> WrittenArguments<'a> {
         self.chained_base
     }
 
-    pub(in crate::analyzer) fn first(self) -> Option<&'a ast::Expr> {
-        self.get(0)
-    }
-
     pub(in crate::analyzer) fn iter(self) -> impl Iterator<Item = &'a ast::Expr> + Clone {
-        self.chained_base
-            .into_iter()
-            .chain(self.inside_the_parentheses.iter())
+        self.chained_base.into_iter().chain(self.in_parentheses)
     }
 
-    pub(in crate::analyzer) fn input(self) -> functions::CallInput<'static> {
-        functions::CallInput::of(self.chained_base.is_some())
+    pub(in crate::analyzer) fn names(self) -> Vec<Option<ArgumentName<'a>>> {
+        self.iter()
+            .map(|arg| match arg {
+                ast::Expr::NamedArgument { name, .. } => Some(ArgumentName {
+                    name: name.as_str(),
+                    span: name.span,
+                }),
+                _ => None,
+            })
+            .collect()
     }
 
-    pub(in crate::analyzer) fn after(self, dropped: usize) -> Self {
-        match self.chained_base {
-            Some(_) if dropped == 0 => self,
-            Some(_) => WrittenArguments::of(None, &self.inside_the_parentheses[dropped - 1..]),
-            None => WrittenArguments::of(None, &self.inside_the_parentheses[dropped..]),
-        }
+    pub(in crate::analyzer) fn starts_with_star(self) -> bool {
+        matches!(self.get(0), Some(ast::Expr::Star { .. }))
+    }
+
+    pub(in crate::analyzer) fn without_first(self) -> Self {
+        let in_parentheses = match self.chained_base {
+            Some(_) => self.in_parentheses,
+            None => &self.in_parentheses[1..],
+        };
+        CallArguments::new(None, in_parentheses)
     }
 }
 
@@ -101,79 +106,41 @@ fn reject_unchainable_modifiers(modifiers: Option<&ast::CallModifiers>, span: Sp
     ))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Spelling {
-    Chained,
-    OnAnInputPath,
-}
-
-fn rejects_chained_call(path: &[&str]) -> bool {
-    matches!(path, [only] if only.eq_ignore_case("grouping"))
-}
-
-fn chained_call_not_supported(written_name: &str, span: Span) -> Error {
-    Error::invalid_clause_argument(
-        Some(span),
-        format!(
-            "Function {} does not support chained function calls",
-            to_identifier_literal(written_name)
-        ),
-    )
-}
-
 pub(in crate::analyzer) struct UserDefinedMatch {
     pub(in crate::analyzer) args: Vec<r::Expr>,
     pub(in crate::analyzer) signature: r::CallSignature,
     pub(in crate::analyzer) ty: crate::types::Type,
-    pub(in crate::analyzer) not_aggregate_at: Vec<usize>,
-    pub(in crate::analyzer) written_at: Vec<usize>,
+    /// The parameters that take only a literal or query parameter.
+    pub(in crate::analyzer) not_aggregate: Vec<usize>,
+    /// The position in the SQL of each argument.
+    pub(in crate::analyzer) source_positions: Vec<usize>,
 }
 
-fn unbindable_user_defined_call(
+fn misplaced_user_defined_argument(
     function: &dyn UserDefinedFunction,
     misplaced: &functions::Misplaced<'_>,
 ) -> Error {
     if let Some(name) = function.name_in_errors() {
-        return misplaced.rejection(&name.full_name(&function.name_path().join(".")));
+        return misplaced.error(&name.full_name(&function.name_path().join(".")));
     }
-    let spelling = match misplaced {
+    let problem = match misplaced {
         functions::Misplaced::RepeatedName(_) => "a named argument repeated",
         functions::Misplaced::PositionalAfterNamed { .. } => {
             "a positional argument after a named one"
         }
     };
     Error::unsupported(format!(
-        "{spelling} in a call to user-defined function `{}`: BigQuery's error names the \
+        "{problem} in a call to user-defined function `{}`: BigQuery's error names the \
          routine's function group (`Lazy_resolution_function`, `js` or \
          `Templated_SQL_Function`), which the catalog does not expose",
         function.name_path().join("."),
     ))
 }
 
-fn user_defined_slots(
-    function: &dyn UserDefinedFunction,
-    written: &[Option<functions::WrittenName<'_>>],
-    parameters: &[crate::catalog::UserDefinedArgument],
-    slot_names: &[Option<&str>],
-) -> std::result::Result<Vec<usize>, String> {
-    if written.iter().any(Option::is_some)
-        && parameters.iter().any(|parameter| {
-            parameter.cardinality != crate::resolved::ArgumentCardinality::Required
-        })
-    {
-        return Err(format!(
-            "bigquerysql binds a named argument only to a required parameter, and `{}` declares \
-             one that is optional or repeated",
-            function.name_path().join(".")
-        ));
-    }
-    functions::bind_to_slot_names(written, slot_names)
-}
-
 fn no_matching_user_defined_signature(
     function: &dyn UserDefinedFunction,
     args: &[r::Expr],
-    written: &[Option<functions::WrittenName<'_>>],
+    names: &[Option<ArgumentName<'_>>],
     mismatches: &[String],
     span: Span,
 ) -> Error {
@@ -187,8 +154,8 @@ fn no_matching_user_defined_signature(
         FunctionKind::Analytic => "analytic function",
         FunctionKind::Aggregate => "aggregate function",
     };
-    let mut message = functions::message::no_matching_user_defined_call(kind, &name, args, written);
-    let by_name = written.iter().any(Option::is_some);
+    let mut message = functions::message::no_matching_user_defined_call(kind, &name, args, names);
+    let by_name = names.iter().any(Option::is_some);
     for (signature, mismatch) in function.signatures().iter().zip(mismatches) {
         functions::message::push_user_defined_signature(
             &mut message,
@@ -207,7 +174,7 @@ fn no_matching_user_defined_signature(
 enum CallTarget {
     PropertyExists,
     Aggregate(BuiltinFunction),
-    Analytic(BuiltinFunction),
+    /// A scalar builtin, or an analytic one called without OVER.
     Scalar(BuiltinFunction),
     UserAggregate(Arc<dyn UserDefinedFunction>),
     /// A user-defined scalar function, or an analytic one called without OVER.
@@ -217,7 +184,7 @@ enum CallTarget {
 impl CallTarget {
     fn user_defined(
         function: Arc<dyn UserDefinedFunction>,
-        call: &WrittenCall<'_>,
+        call: &UnresolvedCall<'_>,
     ) -> Result<Self> {
         Ok(match function.kind() {
             FunctionKind::Aggregate => CallTarget::UserAggregate(function),
@@ -240,7 +207,7 @@ impl CallTarget {
 
     fn builtin(
         function: Option<BuiltinFunction>,
-        call: &WrittenCall<'_>,
+        call: &UnresolvedCall<'_>,
         path: &ast::PathExpression,
         dp_aggregate: bool,
     ) -> Result<Self> {
@@ -255,22 +222,20 @@ impl CallTarget {
         if dp_aggregate {
             return Ok(CallTarget::Aggregate(function));
         }
-        let target = match function.dispatch() {
-            Dispatch::Aggregate => return Ok(CallTarget::Aggregate(function)),
-            Dispatch::AnalyticOnly => CallTarget::Analytic(function),
-            Dispatch::Scalar => CallTarget::Scalar(function),
-            Dispatch::AggregateOverOnly | Dispatch::Operator => return Err(not_ported()),
-        };
-        // Without an `OVER` clause an analytic function is rejected the modifiers a scalar one
-        // is, and first.
-        reject_scalar_call_modifiers(call)?;
-        Ok(target)
+        match function.dispatch() {
+            Dispatch::Aggregate => Ok(CallTarget::Aggregate(function)),
+            Dispatch::AggregateOverOnly | Dispatch::Operator => Err(not_ported()),
+            Dispatch::Scalar | Dispatch::AnalyticOnly => {
+                reject_scalar_call_modifiers(call)?;
+                Ok(CallTarget::Scalar(function))
+            }
+        }
     }
 }
 
 /// Rejects the DISTINCT, null handling and argument modifiers BigQuery rejects on a scalar
 /// call, before any argument resolves.
-fn reject_scalar_call_modifiers(call: &WrittenCall<'_>) -> Result<()> {
+fn reject_scalar_call_modifiers(call: &UnresolvedCall<'_>) -> Result<()> {
     if call.distinct {
         return Err(functions::distinct_on_non_aggregate(call.name, call.span));
     }
@@ -302,7 +267,7 @@ struct CalledName<'p> {
 /// call that does not take them.
 fn reject_unsupported_modifiers(
     found: &CalledName<'_>,
-    call: &WrittenCall<'_>,
+    call: &UnresolvedCall<'_>,
     dp_aggregate: bool,
 ) -> Result<()> {
     let count_star = found
@@ -361,10 +326,11 @@ fn reject_unsupported_modifiers(
     Ok(())
 }
 
-pub(in crate::analyzer) struct WrittenCall<'a> {
+/// A function call whose name and arguments are not resolved.
+pub(in crate::analyzer) struct UnresolvedCall<'a> {
     pub(in crate::analyzer) path: &'a ast::PathExpression,
     pub(in crate::analyzer) name: &'a str,
-    pub(in crate::analyzer) args: WrittenArguments<'a>,
+    pub(in crate::analyzer) args: CallArguments<'a>,
     pub(in crate::analyzer) distinct: bool,
     pub(in crate::analyzer) span: Span,
     pub(in crate::analyzer) error_mode: r::ErrorMode,
@@ -385,16 +351,16 @@ impl Analyzer<'_> {
             unreachable!("only a function call reaches this resolver");
         };
         let hint_list = self.resolve_hint(hint.as_deref())?;
-        let (target, call) = self.prepare_written_call(call, scope, hint_list)?;
-        self.resolve_prepared_call(target, call, scope)
+        let (target, call) = self.resolve_call_target(call, scope, hint_list)?;
+        self.resolve_call_of(target, call, scope)
     }
 
-    fn prepare_written_call<'a>(
+    fn resolve_call_target<'a>(
         &mut self,
         call: &'a ast::Expr,
         scope: &Scope,
         hint_list: Vec<r::ResolvedOption>,
-    ) -> Result<(CallTarget, WrittenCall<'a>)> {
+    ) -> Result<(CallTarget, UnresolvedCall<'a>)> {
         let ast::Expr::FunctionCall {
             name,
             chained_base,
@@ -415,13 +381,13 @@ impl Analyzer<'_> {
         }
         special_args::reject_distinct_on_binary_stats(name, *distinct, span)?;
         if name.names.len() == 1
-            && let Some(err) = wrapper_is_not_function(&name.names[0].name, span)
+            && let Some(error) = element_wrapper_error(&name.names[0].name, span)
         {
-            return Err(err);
+            return Err(error);
         }
         let (path, error_mode) = Self::strip_safe_prefix(name);
         let found = self.look_up_called_name(&path, error_mode, span)?;
-        let call = WrittenCall {
+        let call = UnresolvedCall {
             path: name,
             name: match found.single {
                 Some(_) => {
@@ -430,7 +396,7 @@ impl Analyzer<'_> {
                 }
                 None => found.builtin.map_or("", BuiltinFunction::name),
             },
-            args: WrittenArguments::of(base, args),
+            args: CallArguments::new(base, args),
             distinct: *distinct,
             span,
             error_mode,
@@ -521,19 +487,19 @@ impl Analyzer<'_> {
         {
             None
         } else {
-            let written_names: &[&str] = match (&qualified, &single) {
+            let names: &[&str] = match (&qualified, &single) {
                 (Some(names), _) => names,
                 (None, Some(name)) => std::slice::from_ref(name),
                 (None, None) => unreachable!("an unqualified name has exactly one part"),
             };
-            let names = crate::catalog::written_path_segments(written_names);
-            match (self.templated_functions.default_project, names.as_ref()) {
+            let segments = crate::catalog::written_path_segments(names);
+            match (self.templated_functions.default_project, segments.as_ref()) {
                 (Some(_), [_]) => None,
                 (Some(project), [dataset, name]) => crate::analyzer::catalog_hit(
                     self.catalog.find_function(&[project, dataset, name]),
                     None,
                 )?,
-                _ => crate::analyzer::catalog_hit(self.catalog.find_function(written_names), None)?,
+                _ => crate::analyzer::catalog_hit(self.catalog.find_function(names), None)?,
             }
         };
         if let Some(function) = &user_defined {
@@ -554,11 +520,11 @@ impl Analyzer<'_> {
     fn reject_unusable_name(
         &mut self,
         found: &CalledName<'_>,
-        call: &WrittenCall<'_>,
+        call: &UnresolvedCall<'_>,
         path: &ast::PathExpression,
         scope: &Scope,
     ) -> Result<()> {
-        let base = call.args.chained_base;
+        let base = call.args.chained_base();
         if let Some(n) = found.single
             && !n.contains('.')
             && found.builtin.is_none()
@@ -573,11 +539,11 @@ impl Analyzer<'_> {
             );
             return Err(self.chained_name_error(base, n, scope, not_found));
         }
-        if let Some(rejection) = found
+        if let Some(error) = found
             .builtin
             .and_then(crate::bigquery::unimplemented_function)
         {
-            self.function_name_errors.reject(rejection)?;
+            self.function_name_errors.reject(error)?;
         }
         if let Some(n) = found.single {
             self.reject_chained_grouping(base, n, scope, call.span)?;
@@ -587,12 +553,12 @@ impl Analyzer<'_> {
 
     fn qualified_name_not_found(
         &mut self,
-        call: &WrittenCall<'_>,
+        call: &UnresolvedCall<'_>,
         path: &ast::PathExpression,
         path_names: &[&str],
         scope: &Scope,
     ) -> Error {
-        let base = call.args.chained_base;
+        let base = call.args.chained_base();
         let unstripped = crate::analyzer::name_strs(call.path);
         if base.is_none() && self.catalog.find_table_valued_function(&unstripped).is_ok() {
             return Error::invalid_clause_argument(
@@ -617,10 +583,10 @@ impl Analyzer<'_> {
         }
     }
 
-    fn resolve_prepared_call(
+    fn resolve_call_of(
         &mut self,
         target: CallTarget,
-        call: WrittenCall<'_>,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
         match target {
@@ -632,51 +598,29 @@ impl Analyzer<'_> {
             CallTarget::UserDefined(function) => {
                 self.resolve_user_defined_call_without_over(function, call, scope)
             }
-            CallTarget::Analytic(function) | CallTarget::Scalar(function) => {
-                let resolved_args = self.resolve_call_arguments(function, &call, scope)?;
-                if matches!(target, CallTarget::Analytic(_)) {
-                    self.analytic_call_without_over(function, &call, resolved_args)
-                } else {
-                    self.finish_scalar_call(function, call, resolved_args)
-                }
-            }
+            CallTarget::Scalar(function) => self.resolve_scalar_call(function, call, scope),
         }
     }
 
-    fn analytic_call_without_over(
-        &self,
+    /// Resolves a call to a scalar builtin. A call to an analytic one is an error for its missing
+    /// OVER clause once its arguments match.
+    fn resolve_scalar_call(
+        &mut self,
         function: BuiltinFunction,
-        call: &WrittenCall<'_>,
-        resolved_args: functions::BoundCall<'_>,
+        call: UnresolvedCall<'_>,
+        scope: &Scope,
     ) -> Result<r::Expr> {
-        resolved_args.resolve(
-            function,
-            call.name,
-            call.span,
-            self.fold_env(),
-            call.args.input(),
-            |bound| functions::match_analytic_call(bound, call.distinct),
-        )?;
-        Err(functions::analytic_called_without_over(
-            call.name, call.span,
-        ))
-    }
-
-    fn finish_scalar_call(
-        &self,
-        function: BuiltinFunction,
-        call: WrittenCall<'_>,
-        resolved_args: functions::BoundCall<'_>,
-    ) -> Result<r::Expr> {
-        let resolved = resolved_args.resolve(
-            function,
-            call.name,
-            call.span,
-            self.fold_env(),
-            call.args.input(),
-            |bound| functions::resolve_builtin_call(bound, call.error_mode),
-        )?;
-        attach_call_hints(resolved, call.hint_list)
+        let resolved = self.resolve_call_arguments(function, &call, scope)?;
+        if function.dispatch() == Dispatch::AnalyticOnly {
+            functions::match_analytic_call(resolved, call.distinct)?;
+            return Err(functions::analytic_called_without_over(
+                call.name, call.span,
+            ));
+        }
+        attach_call_hints(
+            functions::resolve_builtin_call(resolved, call.error_mode)?,
+            call.hint_list,
+        )
     }
 
     /// Resolves a call to a user-defined scalar function. A call to an analytic one is rejected
@@ -684,17 +628,17 @@ impl Analyzer<'_> {
     fn resolve_user_defined_call_without_over(
         &mut self,
         function: Arc<dyn UserDefinedFunction>,
-        call: WrittenCall<'_>,
+        call: UnresolvedCall<'_>,
         scope: &Scope,
     ) -> Result<r::Expr> {
         let resolved_args = call
             .args
             .iter()
-            .map(|arg| self.resolve_expr(special_args::argument_value(arg), scope))
+            .map(|arg| self.resolve_expr(argument_value(arg), scope))
             .collect::<Result<Vec<_>>>()?;
-        let written = special_args::written_names(call.args);
+        let names = call.args.names();
         if function.kind() == FunctionKind::Analytic {
-            self.match_user_defined_call(&function, resolved_args, &written, call.span)?;
+            self.match_user_defined_call(&function, resolved_args, &names, call.span)?;
             return Err(Error::invalid_clause(
                 Some(call.span),
                 format!(
@@ -706,13 +650,13 @@ impl Analyzer<'_> {
         let spans: Vec<_> = call
             .args
             .iter()
-            .map(|arg| special_args::argument_value(arg).span())
+            .map(|arg| argument_value(arg).span())
             .collect();
         let resolved = self.resolve_user_defined_call(
             function,
             call.path,
             resolved_args,
-            &written,
+            &names,
             &spans,
             call.span,
         )?;
@@ -724,7 +668,7 @@ impl Analyzer<'_> {
         function: Arc<dyn UserDefinedFunction>,
         path: &ast::PathExpression,
         args: Vec<r::Expr>,
-        written: &[Option<functions::WrittenName<'_>>],
+        names: &[Option<ArgumentName<'_>>],
         argument_spans: &[Span],
         span: Span,
     ) -> Result<r::Expr> {
@@ -732,7 +676,7 @@ impl Analyzer<'_> {
             None,
             &args,
             &|index| {
-                written
+                names
                     .get(index)
                     .and_then(|name| name.map(|name| name.span))
                     .or_else(|| argument_spans.get(index).copied())
@@ -756,12 +700,12 @@ impl Analyzer<'_> {
                 function,
                 &name,
                 args,
-                written,
+                names,
                 argument_spans,
                 span,
             );
         }
-        let matched = self.match_user_defined_call(&function, args, written, span)?;
+        let matched = self.match_user_defined_call(&function, args, names, span)?;
         if let Some((index, argument)) = matched
             .args
             .iter()
@@ -769,11 +713,11 @@ impl Analyzer<'_> {
             .find(|(_, argument)| argument.value_collation().is_specified())
             && function.is_sql_function()
         {
-            let at = matched.written_at[index];
+            let at = matched.source_positions[index];
             functions::reject_sql_argument_annotations(
                 argument,
                 function.sql_parameter_name(index),
-                written[at].map_or(argument_spans[at], |name| name.span),
+                names[at].map_or(argument_spans[at], |name| name.span),
             )?;
         }
         Ok(r::Expr::FunctionCall {
@@ -792,291 +736,237 @@ impl Analyzer<'_> {
         &self,
         function: &Arc<dyn UserDefinedFunction>,
         args: Vec<r::Expr>,
-        written: &[Option<functions::WrittenName<'_>>],
+        names: &[Option<ArgumentName<'_>>],
         span: Span,
     ) -> Result<UserDefinedMatch> {
-        let mut mismatches: Vec<String> = Vec::with_capacity(function.signatures().len());
-        'signatures: for signature in function.signatures() {
-            use crate::{
-                catalog::UserDefinedArgumentType as ArgumentType,
-                function::ArgumentCardinality as Cardinality,
-            };
-
-            let mut optional_started = false;
-            let mut repeated_at = None;
-            let mut valid = true;
-            for (index, parameter) in signature.arguments.iter().enumerate() {
-                match parameter.cardinality {
-                    Cardinality::Required if !optional_started && repeated_at.is_none() => {}
-                    Cardinality::Optional if repeated_at.is_none() => optional_started = true,
-                    Cardinality::Repeated
-                        if repeated_at.is_none() && index + 1 == signature.arguments.len() =>
-                    {
-                        repeated_at = Some(index);
-                    }
-                    _ => valid = false,
-                }
+        let mut mismatches = Vec::with_capacity(function.signatures().len());
+        for signature in function.signatures() {
+            match self.match_user_defined_signature(function.as_ref(), signature, &args, names)? {
+                Ok(matched) => return Ok(matched),
+                Err(reason) => mismatches.push(reason),
             }
-            if !valid {
-                return Err(Error::unsupported(format!(
-                    "a signature of user-defined function `{}` whose optional and repeated \
-                     arguments bigquerysql cannot lay out",
-                    function.name_path().join("."),
-                )));
-            }
-            let required = signature
-                .arguments
-                .iter()
-                .take_while(|argument| argument.cardinality == Cardinality::Required)
-                .count();
-            let slot_names: Vec<Option<&str>> = signature
-                .arguments
-                .iter()
-                .map(|argument| argument.name.as_deref())
-                .collect();
-            if let Some(undeclared) = written
-                .iter()
-                .flatten()
-                .find(|entry| functions::slot_of_declared_name(&slot_names, entry.name).is_none())
-            {
-                mismatches.push(functions::does_not_exist_in_signature(undeclared.name));
-                continue;
-            }
-            if written.len() < required {
-                mismatches.push(functions::requires_at_least(required, written.len(), ""));
-                continue;
-            }
-            if repeated_at.is_none() && written.len() > signature.arguments.len() {
-                mismatches.push(functions::accepts_at_most(
-                    signature.arguments.len(),
-                    written.len(),
-                    "",
-                ));
-                continue;
-            }
-            if let Some(misplaced) = functions::misplaced_argument(written) {
-                return Err(unbindable_user_defined_call(function.as_ref(), &misplaced));
-            }
-            let written_at = match user_defined_slots(
-                function.as_ref(),
-                written,
-                &signature.arguments,
-                &slot_names,
-            ) {
-                Ok(written_at) => written_at,
-                Err(reason) => {
-                    mismatches.push(reason);
-                    continue;
-                }
-            };
-            let parameter_at = |index: usize| {
-                repeated_at
-                    .filter(|repeated| index >= *repeated)
-                    .and_then(|repeated| signature.arguments.get(repeated))
-                    .or_else(|| signature.arguments.get(index))
-                    .expect("arity was checked")
-            };
-            let templated: Vec<&r::Expr> = written_at
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| parameter_at(*index).ty == ArgumentType::Any1)
-                .map(|(_, at)| &args[*at])
-                .collect();
-            let any1 = match functions::unify_any1_arguments(&templated) {
-                Ok(any1) => any1,
-                Err(reason) => {
-                    mismatches.push(reason);
-                    continue;
-                }
-            };
-            let mut coerced = Vec::with_capacity(written_at.len());
-            for (index, at) in written_at.iter().copied().enumerate() {
-                let arg = &args[at];
-                let parameter = match &parameter_at(index).ty {
-                    ArgumentType::Concrete(ty) => ty,
-                    ArgumentType::Any1 => &any1,
-                };
-                let coerced_arg = implicitly_coerces_to(arg, parameter)?
-                    .then(|| {
-                        add_cast_or_convert_literal(arg.clone(), parameter, self.fold_env(), None)
-                    })
-                    .and_then(Result::ok);
-                let Some(arg) = coerced_arg else {
-                    let unable = functions::unable_to_coerce(
-                        &arg.ty().short_type_name(),
-                        &parameter.short_type_name(),
-                    );
-                    mismatches.push(functions::at_argument(
-                        written[at].map(|name| name.name),
-                        index,
-                        &unable,
-                    ));
-                    continue 'signatures;
-                };
-                coerced.push(arg);
-            }
-            let concrete = signature
-                .arguments
-                .iter()
-                .enumerate()
-                .map(|(index, argument)| {
-                    let ty = coerced.get(index).map(r::Expr::ty).or(match &argument.ty {
-                        ArgumentType::Concrete(ty) => Some(ty),
-                        ArgumentType::Any1 => None,
-                    });
-                    match (ty.cloned(), argument.cardinality) {
-                        (None, cardinality) => r::SignatureArgument::any_type(cardinality),
-                        (Some(ty), Cardinality::Required) => r::SignatureArgument::required(ty),
-                        (Some(ty), Cardinality::Optional) => {
-                            r::SignatureArgument::optional(ty, usize::from(index < coerced.len()))
-                        }
-                        (Some(ty), Cardinality::Repeated) => {
-                            r::SignatureArgument::repeated(ty, coerced.len().saturating_sub(index))
-                        }
-                    }
-                    .named_owned(argument.name.clone())
-                })
-                .collect::<Vec<_>>();
-            return Ok(UserDefinedMatch {
-                signature: r::CallSignature::of(concrete, &coerced),
-                not_aggregate_at: signature
-                    .arguments
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, argument)| argument.is_not_aggregate)
-                    .map(|(index, _)| index)
-                    .collect(),
-                args: coerced,
-                written_at,
-                ty: signature.result_type.clone(),
-            });
         }
         Err(no_matching_user_defined_signature(
             function.as_ref(),
             &args,
-            written,
+            names,
             &mismatches,
             span,
         ))
     }
 
-    fn chained_name_hidden_in_base(&self, base: &ast::Expr, written_name: &str) -> Option<String> {
-        let ast::Expr::DotIdentifier { name: field, .. } = base else {
-            return None;
+    /// Matches a call against one signature; the inner error is why it does not match.
+    fn match_user_defined_signature(
+        &self,
+        function: &dyn UserDefinedFunction,
+        signature: &UserDefinedFunctionSignature,
+        args: &[r::Expr],
+        names: &[Option<ArgumentName<'_>>],
+    ) -> Result<std::result::Result<UserDefinedMatch, String>> {
+        use crate::catalog::UserDefinedArgumentType as ArgumentType;
+        use crate::function::ArgumentCardinality as Cardinality;
+
+        let parameters = &signature.arguments;
+        let count = |cardinality| {
+            let cardinalities = parameters.iter().map(|parameter| parameter.cardinality);
+            cardinalities.filter(|given| *given == cardinality).count()
         };
-        self.suggests_parenthesization(&[], &[field.name.as_str(), written_name], Spelling::Chained)
+        let (required, repeated) = (count(Cardinality::Required), count(Cardinality::Repeated));
+        let in_order = parameters.is_sorted_by_key(|parameter| match parameter.cardinality {
+            Cardinality::Required => 0,
+            Cardinality::Optional => 1,
+            Cardinality::Repeated => 2,
+        });
+        if repeated > 1 || !in_order {
+            return Err(Error::unsupported(format!(
+                "a signature of user-defined function `{}` whose optional and repeated \
+                 arguments bigquerysql cannot lay out",
+                function.name_path().join("."),
+            )));
+        }
+        let declared: Vec<_> = parameters.iter().map(|p| p.name.as_deref()).collect();
+        if let Err(reason) =
+            functions::check_names_and_arity(names, &declared, required, repeated > 0)
+        {
+            return Ok(Err(reason));
+        }
+        if let Some(misplaced) = functions::misplaced_argument(names) {
+            return Err(misplaced_user_defined_argument(function, &misplaced));
+        }
+        if names.iter().any(Option::is_some) && required < parameters.len() {
+            return Ok(Err(format!(
+                "bigquerysql binds a named argument only to a required parameter, and `{}` \
+                 declares one that is optional or repeated",
+                function.name_path().join(".")
+            )));
+        }
+        let source_positions = match functions::bind_declared_names(names, &declared) {
+            Ok(source_positions) => source_positions,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let parameter = |index: usize| &parameters[index.min(parameters.len() - 1)];
+        let templated: Vec<&r::Expr> = source_positions
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| parameter(*index).ty == ArgumentType::Any1)
+            .map(|(_, position)| &args[*position])
+            .collect();
+        let any1 = match functions::unify_any1_arguments(&templated) {
+            Ok(any1) => any1,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let mut coerced = Vec::with_capacity(source_positions.len());
+        for (index, &position) in source_positions.iter().enumerate() {
+            let arg = &args[position];
+            let target = match &parameter(index).ty {
+                ArgumentType::Concrete(ty) => ty,
+                ArgumentType::Any1 => &any1,
+            };
+            if implicitly_coerces_to(arg, target)?
+                && let Ok(arg) =
+                    add_cast_or_convert_literal(arg.clone(), target, self.fold_env(), None)
+            {
+                coerced.push(arg);
+                continue;
+            }
+            return Ok(Err(functions::at_argument(
+                names[position].map(|name| name.name),
+                index,
+                &functions::unable_to_coerce(
+                    &arg.ty().short_type_name(),
+                    &target.short_type_name(),
+                ),
+            )));
+        }
+        let concrete = parameters.iter().enumerate().map(|(index, parameter)| {
+            let ty = match (coerced.get(index), &parameter.ty) {
+                (Some(arg), _) => Some(arg.ty()),
+                (None, ArgumentType::Concrete(ty)) => Some(ty),
+                (None, ArgumentType::Any1) => None,
+            };
+            let occurrences = match parameter.cardinality {
+                Cardinality::Required => 1,
+                Cardinality::Optional => usize::from(index < coerced.len()),
+                Cardinality::Repeated => coerced.len().saturating_sub(index),
+            };
+            match ty {
+                Some(ty) => {
+                    r::SignatureArgument::typed(ty.clone(), parameter.cardinality, occurrences)
+                }
+                None => r::SignatureArgument::any_type(parameter.cardinality),
+            }
+            .named_owned(parameter.name.clone())
+        });
+        Ok(Ok(UserDefinedMatch {
+            signature: r::CallSignature::of(concrete.collect(), &coerced),
+            not_aggregate: (0..parameters.len())
+                .filter(|index| parameters[*index].is_not_aggregate)
+                .collect(),
+            args: coerced,
+            source_positions,
+            ty: signature.result_type.clone(),
+        }))
     }
 
     pub(in crate::analyzer) fn reject_chained_grouping(
         &mut self,
         base: Option<&ast::Expr>,
-        written_name: &str,
+        name: &str,
         scope: &Scope,
         span: Span,
     ) -> Result<()> {
-        let Some(base) = base.filter(|_| rejects_chained_call(&[written_name])) else {
+        if base.is_none() || !name.eq_ignore_case("grouping") {
             return Ok(());
-        };
-        let rejection = chained_call_not_supported(written_name, span);
-        Err(self.chained_name_error(Some(base), written_name, scope, rejection))
+        }
+        let error = Error::invalid_clause_argument(
+            Some(span),
+            format!(
+                "Function {} does not support chained function calls",
+                to_identifier_literal(name)
+            ),
+        );
+        Err(self.chained_name_error(base, name, scope, error))
     }
 
+    /// The error for the name of a call chained to `base`, where the call or `base` is at fault.
     pub(in crate::analyzer) fn chained_name_error(
         &mut self,
         base: Option<&ast::Expr>,
-        written_name: &str,
+        name: &str,
         scope: &Scope,
-        rejection: Error,
+        error: Error,
     ) -> Error {
         let Some(base) = base else {
-            return rejection;
+            return error;
         };
-        if let Some(suggestion) = self.chained_name_hidden_in_base(base, written_name) {
-            return with_suggestion(rejection, &suggestion);
+        if let ast::Expr::DotIdentifier { name: field, .. } = base
+            && !(field.name.eq_ignore_case(functions::SAFE_PREFIX)
+                && name.eq_ignore_case("grouping"))
+            && let Some(suggestion) =
+                self.parenthesized_function_suggestion(&[], &[field.name.as_str(), name])
+        {
+            return with_suggestion(error, &suggestion);
         }
-        self.resolve_expr(base, scope).err().unwrap_or(rejection)
+        self.resolve_expr(base, scope).err().unwrap_or(error)
     }
 
     pub(in crate::analyzer) fn suggest_parentheses_on_input_path(
         &self,
         path: &[&str],
-        failure: Error,
+        error: Error,
     ) -> Error {
-        for split in (1..path.len()).rev() {
-            if let Some(suggestion) = self.suggests_parenthesization(
-                &path[..split],
-                &path[split..],
-                Spelling::OnAnInputPath,
-            ) {
-                return with_suggestion(failure, &suggestion);
-            }
+        let suggestion = (1..path.len()).rev().find_map(|split| {
+            self.parenthesized_function_suggestion(&path[..split], &path[split..])
+        });
+        match suggestion {
+            Some(suggestion) => with_suggestion(error, &suggestion),
+            None => error,
         }
-        failure
     }
 
-    fn suggests_parenthesization(
+    /// Suggests the parentheses that make `input.function(...)` a chained call, when `function`
+    /// names a function.
+    fn parenthesized_function_suggestion(
         &self,
-        prefix: &[&str],
+        input: &[&str],
         function: &[&str],
-        spelling: Spelling,
     ) -> Option<String> {
-        if prefix
-            .last()
-            .is_some_and(|last| last.eq_ignore_case(functions::SAFE_PREFIX))
-        {
+        let is_safe = |name: &&str| name.eq_ignore_case(functions::SAFE_PREFIX);
+        if input.last().is_some_and(is_safe) {
             return None;
         }
         let looked_up = match function {
-            [first, rest @ ..]
-                if !rest.is_empty() && first.eq_ignore_case(functions::SAFE_PREFIX) =>
-            {
-                rest
-            }
+            [first, rest @ ..] if !rest.is_empty() && is_safe(first) => rest,
             whole => whole,
         };
-        if !self.names_function(looked_up, spelling) {
+        let exists = match looked_up {
+            [name] => functions::is_bigquery_routine(name),
+            path => {
+                BuiltinFunction::lookup(path).is_some() || self.catalog.find_function(path).is_ok()
+            }
+        };
+        if !exists {
             return None;
         }
         let joined = |names: &[&str]| {
-            names
+            let names: Vec<_> = names
                 .iter()
                 .map(|name| to_identifier_literal(name))
-                .collect::<Vec<_>>()
-                .join(".")
+                .collect();
+            names.join(".")
         };
-        let single = function.len() == 1;
-        let written_prefix = if prefix.is_empty() {
-            String::new()
-        } else if single {
-            format!("({})", joined(prefix))
-        } else {
-            joined(prefix)
-        };
-        Some(if single {
+        let (input_path, function_path) = (joined(input), joined(function));
+        Some(if function.len() == 1 {
             format!(
                 "Chained function calls require parentheses on input paths; Did you mean \
-                 {written_prefix}.{}(...)?",
-                joined(function)
+                 ({input_path}).{function_path}(...)?"
             )
         } else {
             format!(
                 "Calling multi-part function names in chained call syntax requires parentheses; \
-                 Did you mean {written_prefix}.({})(...)?",
-                joined(function)
+                 Did you mean {input_path}.({function_path})(...)?"
             )
         })
-    }
-
-    fn names_function(&self, path: &[&str], spelling: Spelling) -> bool {
-        if spelling == Spelling::Chained && rejects_chained_call(path) {
-            return false;
-        }
-        match path {
-            [single] => functions::is_bigquery_routine(single),
-            _ => {
-                BuiltinFunction::lookup(path).is_some() || self.catalog.find_function(path).is_ok()
-            }
-        }
     }
 
     pub(in crate::analyzer) fn safe_qualifier(name: &ast::PathExpression) -> Option<&str> {
@@ -1134,7 +1024,8 @@ pub(in crate::analyzer) fn argument_modifier_on_scalar_call(
     ))
 }
 
-fn wrapper_is_not_function(name: &str, span: crate::Span) -> Option<Error> {
+/// The error for calling one of the names that only wrap a position or key in `[...]`.
+fn element_wrapper_error(name: &str, span: crate::Span) -> Option<Error> {
     let lowered = ascii::lower(name);
     let lower = lowered.as_str();
     let (kind, argument) = match lower.strip_prefix("safe_").unwrap_or(lower) {
@@ -1152,12 +1043,12 @@ fn wrapper_is_not_function(name: &str, span: crate::Span) -> Option<Error> {
     ))
 }
 
-fn with_suggestion(mut failure: Error, suggestion: &str) -> Error {
-    if failure.analysis_kind().is_some() {
-        failure.message_mut().push_str("; ");
-        failure.message_mut().push_str(suggestion);
+fn with_suggestion(mut error: Error, suggestion: &str) -> Error {
+    if error.analysis_kind().is_some() {
+        error.message_mut().push_str("; ");
+        error.message_mut().push_str(suggestion);
     }
-    failure
+    error
 }
 
 pub(in crate::analyzer) fn attach_call_hints(

@@ -1,6 +1,7 @@
-use crate::analyzer::expr::WrittenArguments;
-use crate::analyzer::expr::call::WrittenCall;
-use crate::analyzer::{Analyzer, Scope, functions};
+use crate::analyzer::expr::CallArguments;
+use crate::analyzer::expr::call::UnresolvedCall;
+use crate::analyzer::functions::{self, ArgumentSpans, argument_value};
+use crate::analyzer::{Analyzer, Scope};
 use crate::ascii;
 use crate::ascii::AsciiCase as _;
 use crate::ascii::EqIgnoreCase as _;
@@ -10,47 +11,25 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SpecialArgumentFamily {
-    DateAdd,
-    DateDiff,
-    DateTrunc,
-    GenerateChronoArray,
-    StringNormalize,
-}
-
+/// An argument that is not an expression.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Special {
+pub(crate) enum SpecialArgument {
     DatePart,
+    /// `INTERVAL value part`, which fills two parameters.
     Interval,
     NormalizeMode,
 }
 
-fn special_argument(family: SpecialArgumentFamily, index: usize) -> Option<Special> {
-    match (family, index) {
-        (SpecialArgumentFamily::DateAdd, 1) | (SpecialArgumentFamily::GenerateChronoArray, 2) => {
-            Some(Special::Interval)
-        }
-        (SpecialArgumentFamily::DateDiff, 2) | (SpecialArgumentFamily::DateTrunc, 1) => {
-            Some(Special::DatePart)
-        }
-        (SpecialArgumentFamily::StringNormalize, 1) => Some(Special::NormalizeMode),
-        _ => None,
-    }
-}
-
-pub(super) fn is_count_star(name: &str, args: WrittenArguments<'_>) -> bool {
-    name.eq_ignore_case("count")
-        && args.len() == 1
-        && matches!(args.first(), Some(ast::Expr::Star { .. }))
+pub(super) fn is_count_star(name: &str, args: CallArguments<'_>) -> bool {
+    name.eq_ignore_case("count") && args.len() == 1 && args.starts_with_star()
 }
 
 pub(in crate::analyzer) fn count_star_rewrite<'a>(
     name: &'a str,
-    args: WrittenArguments<'a>,
+    args: CallArguments<'a>,
     distinct: bool,
     span: Span,
-) -> Result<(Option<BuiltinFunction>, &'a str, WrittenArguments<'a>)> {
+) -> Result<(Option<BuiltinFunction>, &'a str, CallArguments<'a>)> {
     if !is_count_star(name, args) {
         return Ok((None, name, args));
     }
@@ -63,7 +42,7 @@ pub(in crate::analyzer) fn count_star_rewrite<'a>(
     Ok((
         Some(BuiltinFunction::InternalCountStar),
         BuiltinFunction::InternalCountStar.name(),
-        WrittenArguments::none(),
+        CallArguments::default(),
     ))
 }
 
@@ -96,106 +75,55 @@ pub(in crate::analyzer) fn reject_distinct_on_binary_stats(
     ))
 }
 
-pub(in crate::analyzer) enum ArgumentSpans<'a> {
-    AsWritten(WrittenArguments<'a>),
-    Expanded(Vec<Span>),
-    Slots(Vec<Option<Span>>),
-}
-
-impl ArgumentSpans<'_> {
-    pub(in crate::analyzer) fn at(&self, index: usize) -> Option<Span> {
-        match self {
-            ArgumentSpans::AsWritten(args) => args.get(index).map(|arg| argument_value(arg).span()),
-            ArgumentSpans::Expanded(spans) => spans.get(index).copied(),
-            ArgumentSpans::Slots(spans) => spans.get(index).copied().flatten(),
-        }
-    }
-}
-
-fn any_named_argument(args: WrittenArguments<'_>) -> bool {
-    args.iter()
-        .any(|arg| matches!(arg, ast::Expr::NamedArgument { .. }))
-}
-
-pub(in crate::analyzer) fn written_names(
-    args: WrittenArguments<'_>,
-) -> Vec<Option<functions::WrittenName<'_>>> {
-    args.iter()
-        .map(|arg| match arg {
-            ast::Expr::NamedArgument { name, .. } => Some(functions::WrittenName {
-                name: name.name.as_str(),
-                span: name.span,
-            }),
-            _ => None,
-        })
-        .collect()
-}
-
-pub(in crate::analyzer) fn argument_value(arg: &ast::Expr) -> &ast::Expr {
-    match arg {
-        ast::Expr::NamedArgument { value, .. } => value,
-        _ => arg,
-    }
-}
-
-pub(in crate::analyzer) fn bind_call_arguments(
-    builtin: BuiltinFunction,
-    args: WrittenArguments<'_>,
-) -> Result<Option<functions::Binding<'_>>> {
-    let written_by_name = any_named_argument(args);
-    if !written_by_name && !functions::declares_argument_names(builtin) {
-        return Ok(None);
-    }
-    let names = written_names(args);
-    Ok(match functions::bind_named_arguments(builtin, &names)? {
-        Some(binding) => Some(binding),
-        None => written_by_name
-            .then(|| functions::Binding::AsWritten(functions::NamedCall::as_written(&names))),
-    })
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_call_arguments<'a>(
-        &mut self,
-        builtin: BuiltinFunction,
-        call: &WrittenCall<'a>,
+        &'a mut self,
+        function: BuiltinFunction,
+        call: &UnresolvedCall<'a>,
         scope: &Scope,
-    ) -> Result<functions::BoundCall<'a>> {
-        let (args, call_span) = (call.args, call.span);
-        let family = builtin.definition().special_args;
-        let binding = bind_call_arguments(builtin, args);
-        let mut out = Vec::with_capacity(args.len() + 1);
-        let mut expanded = Vec::new();
-        for (index, arg) in args.iter().enumerate() {
-            match family.and_then(|f| special_argument(f, index)) {
-                Some(Special::DatePart) => out.push(date_part_argument(arg)?),
-                Some(Special::Interval) => self.resolve_interval_argument(arg, scope, &mut out)?,
-                Some(Special::NormalizeMode) => out.push(normalize_mode_argument(arg)?),
-                None => out.push(self.resolve_expr(argument_value(arg), scope)?),
+    ) -> Result<functions::Call<'a>> {
+        let special = function.definition().special_argument;
+        let mut args = Vec::with_capacity(call.args.len() + 1);
+        let mut spans = Vec::new();
+        for (index, arg) in call.args.iter().enumerate() {
+            match special.filter(|(position, _)| usize::from(*position) == index) {
+                Some((_, SpecialArgument::DatePart)) => args.push(date_part_argument(arg)?),
+                Some((_, SpecialArgument::Interval)) => {
+                    self.resolve_interval_argument(arg, scope, &mut args)?;
+                }
+                Some((_, SpecialArgument::NormalizeMode)) => {
+                    args.push(normalize_mode_argument(arg)?);
+                }
+                None => args.push(self.resolve_expr(argument_value(arg), scope)?),
             }
-            if family.is_some() {
-                expanded.resize(out.len(), argument_value(arg).span());
+            if special.is_some() {
+                spans.resize(args.len(), Some(argument_value(arg).span()));
             }
         }
-        let spans = match family {
-            Some(_) => ArgumentSpans::Expanded(expanded),
-            None => ArgumentSpans::AsWritten(args),
+        let arg_spans = match special {
+            Some(_) => ArgumentSpans::Each(spans),
+            None => ArgumentSpans::Source(call.args),
         };
         functions::reject_measure_arguments(
-            Some(builtin),
-            &out,
-            &|index| match &spans {
-                ArgumentSpans::AsWritten(args) => args.get(index).map(ast::Expr::span),
-                _ => spans.at(index),
+            Some(function),
+            &args,
+            &|index| match special {
+                Some(_) => arg_spans.at(index),
+                None => call.args.get(index).map(ast::Expr::span),
             },
-            call_span,
+            call.span,
         )?;
-        functions::BoundCall {
-            args: out,
-            spans,
-            named: None,
+        functions::Call {
+            function,
+            source_name: call.name,
+            args,
+            arg_spans,
+            names: None,
+            chained: call.args.chained_base().is_some(),
+            span: call.span,
+            env: self.fold_env(),
         }
-        .bind(binding?, builtin, call.name, args, call_span, args.input())
+        .bind_names(call.args, call.span)
     }
 
     fn resolve_interval_argument(
@@ -246,15 +174,15 @@ impl Analyzer<'_> {
                 } => {
                     let value = match value {
                         r::Value::Null => r::Value::Null,
-                        r::Value::String(image) => r::Value::Int64(
-                            crate::encoding::int64::parse(&image).map_err(|_| {
+                        r::Value::String(text) => {
+                            r::Value::Int64(crate::encoding::int64::parse(&text).map_err(|_| {
                                 types::cast_failure(
                                     Some(at),
-                                    &crate::encoding::literal::to_string_literal(&image),
+                                    &crate::encoding::literal::to_string_literal(&text),
                                     &Type::Int64,
                                 )
-                            })?,
-                        ),
+                            })?)
+                        }
                         _ => unreachable!("a STRING literal contains text or NULL"),
                     };
                     Ok(r::Expr::Literal {

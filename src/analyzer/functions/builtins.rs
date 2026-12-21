@@ -1,4 +1,4 @@
-use crate::analyzer::expr::special_args::SpecialArgumentFamily;
+use crate::analyzer::expr::special_args::SpecialArgument;
 use crate::ascii;
 use crate::bigquery::option_setting::OptionConstantExpressionSupport::{self, *};
 use crate::function::{FunctionKind, WindowOrdering, WindowSupport};
@@ -55,7 +55,7 @@ pub(crate) struct Builtin {
     pub(super) signatures: &'static [Signature],
     /// Signatures only the message for a call that matches none lists.
     pub(super) report_signatures: &'static [Signature],
-    pub(super) sql: Sql,
+    pub(super) sql: &'static Sql,
     pub(crate) constant_expression: OptionConstantExpressionSupport,
     /// Whether a column's `DEFAULT` expression may call the function.
     pub(crate) column_default: bool,
@@ -89,7 +89,7 @@ pub(crate) struct Builtin {
     volatile: bool,
     /// Whether "Did you mean" may name the function; it never names an internal one.
     pub(super) suggestible: bool,
-    pub(in crate::analyzer) special_args: Option<SpecialArgumentFamily>,
+    pub(in crate::analyzer) special_argument: Option<(u8, SpecialArgument)>,
 }
 
 impl Builtin {
@@ -100,7 +100,7 @@ impl Builtin {
             aliases,
             signatures: &[],
             report_signatures: &[],
-            sql: CALL,
+            sql: &CALL,
             constant_expression: Evaluated,
             column_default: false,
             safe: SafeErrorMode::RejectedAfterResolution,
@@ -123,7 +123,7 @@ impl Builtin {
             array_element_arguments: &[],
             volatile: false,
             suggestible: true,
-            special_args: None,
+            special_argument: None,
         }
     }
 }
@@ -269,7 +269,7 @@ impl BuiltinFunction {
     }
 
     pub(super) const fn sql(self) -> &'static Sql {
-        &self.definition().sql
+        self.definition().sql
     }
 
     pub(crate) fn script_evaluation(self, args: &[crate::resolved::Expr]) -> ScriptEvaluation {
@@ -952,7 +952,7 @@ builtin_functions! {
     },
     BagOfWords => "bag_of_words" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         wraps_array_result: true,
         signatures: &[sig!([ArrayString] -> ArrayTermCount)],
     },
@@ -1005,7 +1005,7 @@ builtin_functions! {
     },
     ContainsSubstr => "contains_substr" = Scalar {
         constant_expression: Unavailable,
-        sql: DREMEL_CALL,
+        sql: &DREMEL_CALL,
         signatures: &[sig!([
             req(Arbitrary),
             req(String),
@@ -1074,9 +1074,9 @@ builtin_functions! {
     },
     DateAdd => "date_add" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(Shift)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
     DateBucket => "date_bucket" = Scalar {
@@ -1090,7 +1090,7 @@ builtin_functions! {
     DateDiff => "date_diff" = Scalar {
         safe: Allowed,
         pre: Some(ArgumentCheck::DatePart(Difference)),
-        special_args: Some(SpecialArgumentFamily::DateDiff),
+        special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Date, Date, DatePart] -> Int64),
             sig!([Datetime, Datetime, DatePart] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
@@ -1103,15 +1103,15 @@ builtin_functions! {
     },
     DateSub => "date_sub" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(Shift)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATE_FIRST,
     },
     DateTrunc => "date_trunc" = Scalar {
         safe: Allowed,
         pre: Some(ArgumentCheck::DatePart(Truncate)),
-        special_args: Some(SpecialArgumentFamily::DateTrunc),
+        special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Date, DatePart] -> Date),
             sig!([Datetime, DatePart] -> Datetime, NoLiteralOrParameterStringAt(&[0, 1])),
@@ -1135,9 +1135,9 @@ builtin_functions! {
     },
     DatetimeAdd => "datetime_add" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(Shift)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
     DatetimeBucket => "datetime_bucket" = Scalar {
@@ -1147,7 +1147,7 @@ builtin_functions! {
     DatetimeDiff => "datetime_diff" = Scalar {
         safe: Allowed,
         post: Some(ArgumentCheck::DatePart(Difference)),
-        special_args: Some(SpecialArgumentFamily::DateDiff),
+        special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Datetime, Datetime, DatePart] -> Int64),
             sig!([Timestamp, Timestamp, DatePart] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
@@ -1155,15 +1155,15 @@ builtin_functions! {
     },
     DatetimeSub => "datetime_sub" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(Shift)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_DATETIME_FIRST,
     },
     DatetimeTrunc => "datetime_trunc" = Scalar {
         safe: Allowed,
         pre: Some(ArgumentCheck::DatePart(Truncate)),
-        special_args: Some(SpecialArgumentFamily::DateTrunc),
+        special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Datetime, DatePart] -> Datetime),
             sig!([
@@ -1201,17 +1201,17 @@ builtin_functions! {
     Div => "div" = Scalar { safe: Allowed, signatures: DIV_MOD },
     DlpDeterministicDecrypt => "dlp_deterministic_decrypt" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: DLP_CRYPT,
     },
     DlpDeterministicEncrypt => "dlp_deterministic_encrypt" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: DLP_CRYPT,
     },
     DlpKeyChain => "dlp_key_chain" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(String).constrained(&NON_NULL_NON_AGGREGATE),
             req(Bytes).constrained(&NON_NULL_NON_AGGREGATE),
@@ -1364,9 +1364,9 @@ builtin_functions! {
     },
     GenerateDateArray => "generate_date_array" = Scalar {
         constant_expression: Rejected,
-        sql: CALL.render(Render::GenerateChronoArray),
+        sql: &CALL.render(Render::GenerateChronoArray),
         pre: Some(ArgumentCheck::DatePart(GenerateDates)),
-        special_args: Some(SpecialArgumentFamily::GenerateChronoArray),
+        special_argument: Some((2, SpecialArgument::Interval)),
         signatures: &[sig!([req(Date), req(Date), opt(Int64), opt(DatePart)] -> ArrayDate)],
     },
     GenerateRangeArray => "generate_range_array" = Scalar {
@@ -1380,9 +1380,9 @@ builtin_functions! {
     },
     GenerateTimestampArray => "generate_timestamp_array" = Scalar {
         constant_expression: Rejected,
-        sql: CALL.render(Render::GenerateChronoArray),
+        sql: &CALL.render(Render::GenerateChronoArray),
         pre: Some(ArgumentCheck::DatePart(GenerateTimestamps)),
-        special_args: Some(SpecialArgumentFamily::GenerateChronoArray),
+        special_argument: Some((2, SpecialArgument::Interval)),
         signatures: &[sig!([Timestamp, Timestamp, Int64, DatePart] -> ArrayTimestamp)],
     },
     GenerateUuid => "generate_uuid" = Scalar {
@@ -1592,7 +1592,7 @@ builtin_functions! {
     LastDay => "last_day" = Scalar {
         safe: Allowed,
         pre: Some(ArgumentCheck::DatePart(LastDay)),
-        special_args: Some(SpecialArgumentFamily::DateTrunc),
+        special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([req(Date), opt(DatePart)] -> Date),
             sig!([req(Datetime), opt(DatePart)] -> Date),
@@ -1658,7 +1658,7 @@ builtin_functions! {
         signatures: &[sig!([Any1] -> Any1)],
     },
     MaxBy => "max_by" = Aggregate {
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         distinct: false,
         having_modifier: false,
         signatures: BY_EXTREME,
@@ -1671,7 +1671,7 @@ builtin_functions! {
         signatures: &[sig!([Any1] -> Any1)],
     },
     MinBy => "min_by" = Aggregate {
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         distinct: false,
         having_modifier: false,
         signatures: BY_EXTREME,
@@ -1685,11 +1685,11 @@ builtin_functions! {
         signatures: &[sig!([GraphPath] -> GraphResult)],
     },
     Normalize => "normalize" = Scalar {
-        special_args: Some(SpecialArgumentFamily::StringNormalize),
+        special_argument: Some((1, SpecialArgument::NormalizeMode)),
         signatures: &[sig!([req(String), opt(NormalizeMode)] -> String)],
     },
     NormalizeAndCasefold => "normalize_and_casefold" = Scalar {
-        special_args: Some(SpecialArgumentFamily::StringNormalize),
+        special_argument: Some((1, SpecialArgument::NormalizeMode)),
         signatures: &[sig!([req(String), opt(NormalizeMode)] -> String)],
     },
     NthValue => "nth_value" = AnalyticOnly {
@@ -1973,7 +1973,7 @@ builtin_functions! {
     },
     Search => "search" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(Arbitrary),
             req(String).constrained(&CONSTANT_EXPRESSION),
@@ -2344,7 +2344,7 @@ builtin_functions! {
     },
     StRegionstats => "st_regionstats" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(Geography),
             req(String),
@@ -2443,7 +2443,7 @@ builtin_functions! {
     Tanh => "tanh" = Scalar { safe: Allowed, signatures: &[sig!([Float64] -> Float64)] },
     TextAnalyze => "text_analyze" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         wraps_array_result: true,
         signatures: &[sig!([
             req(String),
@@ -2452,7 +2452,7 @@ builtin_functions! {
         ] -> ArrayString)],
     },
     TfIdf => "tf_idf" = AnalyticOnly {
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         wraps_array_result: true,
         signatures: &[sig!([
@@ -2472,28 +2472,28 @@ builtin_functions! {
     },
     TimeAdd => "time_add" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(ShiftTime)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
     TimeDiff => "time_diff" = Scalar {
         safe: Allowed,
         pre: Some(ArgumentCheck::DatePart(Difference)),
-        special_args: Some(SpecialArgumentFamily::DateDiff),
+        special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[sig!([Time, Time, DatePart] -> Int64)],
     },
     TimeSub => "time_sub" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(ShiftTime)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: &[sig!([Time, Int64, DatePart] -> Time)],
     },
     TimeTrunc => "time_trunc" = Scalar {
         safe: Allowed,
         pre: Some(ArgumentCheck::DatePart(Truncate)),
-        special_args: Some(SpecialArgumentFamily::DateTrunc),
+        special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[sig!([Time, DatePart] -> Time)],
     },
     Timestamp => "timestamp" = Scalar {
@@ -2507,9 +2507,9 @@ builtin_functions! {
     },
     TimestampAdd => "timestamp_add" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(Shift)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
     TimestampBucket => "timestamp_bucket" = Scalar {
@@ -2523,7 +2523,7 @@ builtin_functions! {
     TimestampDiff => "timestamp_diff" = Scalar {
         safe: Allowed,
         post: Some(ArgumentCheck::DatePart(Difference)),
-        special_args: Some(SpecialArgumentFamily::DateDiff),
+        special_argument: Some((2, SpecialArgument::DatePart)),
         signatures: &[
             sig!([Timestamp, Timestamp, DatePart] -> Int64),
             sig!([Datetime, Datetime, DatePart] -> Int64, NoLiteralOrParameterStringAt(&[0, 1])),
@@ -2558,15 +2558,15 @@ builtin_functions! {
     },
     TimestampSub => "timestamp_sub" = Scalar {
         safe: Allowed,
-        sql: CALL.render(Render::DateAddOrSub),
+        sql: &CALL.render(Render::DateAddOrSub),
         pre: Some(ArgumentCheck::DatePart(Shift)),
-        special_args: Some(SpecialArgumentFamily::DateAdd),
+        special_argument: Some((1, SpecialArgument::Interval)),
         signatures: TEMPORAL_SHIFT_TIMESTAMP_FIRST,
     },
     TimestampTrunc => "timestamp_trunc" = Scalar {
         safe: Allowed,
         pre: Some(ArgumentCheck::DatePart(Truncate)),
-        special_args: Some(SpecialArgumentFamily::DateTrunc),
+        special_argument: Some((1, SpecialArgument::DatePart)),
         signatures: &[
             sig!([req(Timestamp), req(DatePart), opt(String)] -> Timestamp),
             sig!([Datetime, DatePart] -> Datetime, NoLiteralOrParameterStringAt(&[0, 1])),
@@ -2686,7 +2686,7 @@ builtin_functions! {
     },
     AiAgg => "ai.agg" = Aggregate {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([
                 req(Any1),
@@ -2707,7 +2707,7 @@ builtin_functions! {
     },
     AiClassify => "ai.classify" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([
                 pos_or_named(Any1, "input").required(),
@@ -2736,7 +2736,7 @@ builtin_functions! {
     },
     AiCountTokens => "ai.count_tokens" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(String),
             named_opt(String, "endpoint"),
@@ -2746,7 +2746,7 @@ builtin_functions! {
     },
     AiEmbed => "ai.embed" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([
                 pos_or_named(String, "content").required(),
@@ -2771,7 +2771,7 @@ builtin_functions! {
     },
     AiGenerate => "ai.generate" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             pos_or_named(Arbitrary, "prompt").required(),
             named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
@@ -2783,22 +2783,22 @@ builtin_functions! {
     },
     AiGenerateBool => "ai.generate_bool" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: AI_GENERATE_SCALAR,
     },
     AiGenerateDouble => "ai.generate_double" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: AI_GENERATE_SCALAR,
     },
     AiGenerateInt => "ai.generate_int" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: AI_GENERATE_SCALAR,
     },
     AiIf => "ai.if" = Scalar {
         constant_expression: Rejected,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             pos_or_named(Any1, "prompt").required(),
             named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
@@ -2812,7 +2812,7 @@ builtin_functions! {
     },
     AiScore => "ai.score" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             pos_or_named(Any1, "prompt").required(),
             named_opt(String, "connection_id").constrained(&LITERAL_OR_PARAMETER),
@@ -2823,7 +2823,7 @@ builtin_functions! {
     },
     AiSimilarity => "ai.similarity" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([
                 pos_or_named(Any1, "content1").required(),
@@ -2841,7 +2841,7 @@ builtin_functions! {
     },
     AiTranslate => "ai.translate" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             pos_or_named(String, "content").required(),
             pos_or_named(String, "target_language").required(),
@@ -3010,13 +3010,13 @@ builtin_functions! {
     },
     MlBagOfWords => "ml.bag_of_words" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: ML_ARRAY_ENCODER,
     },
     MlBucketize => "ml.bucketize" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(Float64),
             req(ArrayAny1),
@@ -3026,7 +3026,7 @@ builtin_functions! {
     },
     MlConvertColorSpace => "ml.convert_color_space" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([MlImageFloat64, String] -> MlImageFloat64),
             sig!([MlImageInt64, String] -> MlImageFloat64),
@@ -3034,17 +3034,17 @@ builtin_functions! {
     },
     MlConvertImageType => "ml.convert_image_type" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([MlImageFloat64] -> MlImageInt64)],
     },
     MlDecodeImage => "ml.decode_image" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([Bytes] -> MlImageFloat64)],
     },
     MlDistance => "ml.distance" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(ArrayAny1),
             req(ArrayAny2),
@@ -3053,12 +3053,12 @@ builtin_functions! {
     },
     MlFeatureCross => "ml.feature_cross" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: ML_STRUCT_EXPANSION,
     },
     MlHashBucketize => "ml.hash_bucketize" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(String),
             req(Int64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3066,7 +3066,7 @@ builtin_functions! {
     },
     MlImputer => "ml.imputer" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[
             sig!([req(String), req(String).constrained(&NON_NULL_NON_AGGREGATE)] -> String),
@@ -3075,7 +3075,7 @@ builtin_functions! {
     },
     MlLabelEncoder => "ml.label_encoder" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([
             req(String),
@@ -3085,7 +3085,7 @@ builtin_functions! {
     },
     MlLpNorm => "ml.lp_norm" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(ArrayAny1),
             opt(Float64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3093,25 +3093,25 @@ builtin_functions! {
     },
     MlMaxAbsScaler => "ml.max_abs_scaler" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([Float64] -> Float64)],
     },
     MlMinMaxScaler => "ml.min_max_scaler" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([Float64] -> Float64)],
     },
     MlMultiHotEncoder => "ml.multi_hot_encoder" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: ML_ARRAY_ENCODER,
     },
     MlNgrams => "ml.ngrams" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(ArrayString),
             opt(ArrayInt64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3120,7 +3120,7 @@ builtin_functions! {
     },
     MlNormalizer => "ml.normalizer" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(ArrayAny1),
             opt(Float64).constrained(&NON_NULL_NON_AGGREGATE),
@@ -3128,7 +3128,7 @@ builtin_functions! {
     },
     MlOneHotEncoder => "ml.one_hot_encoder" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([
             req(String),
@@ -3139,12 +3139,12 @@ builtin_functions! {
     },
     MlPolynomialExpand => "ml.polynomial_expand" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: ML_STRUCT_EXPANSION,
     },
     MlQuantileBucketize => "ml.quantile_bucketize" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([
             req(Float64),
@@ -3154,7 +3154,7 @@ builtin_functions! {
     },
     MlResizeImage => "ml.resize_image" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([MlImageFloat64, Int64, Int64, Bool] -> MlImageFloat64),
             sig!([MlImageInt64, Int64, Int64, Bool] -> MlImageInt64),
@@ -3162,7 +3162,7 @@ builtin_functions! {
     },
     MlRobustScaler => "ml.robust_scaler" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([
             req(Float64),
@@ -3173,13 +3173,13 @@ builtin_functions! {
     },
     MlStandardScaler => "ml.standard_scaler" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([Float64] -> Float64)],
     },
     MlTfdvValidate => "ml.tfdv_validate" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([
             req(Json),
             req(Json),
@@ -3193,7 +3193,7 @@ builtin_functions! {
     },
     MlTfIdf => "ml.tf_idf" = AnalyticOnly {
         safe_qualified_name: true,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         window: Some(UNORDERED_WINDOW),
         signatures: &[sig!([
             req(ArrayString),
@@ -3219,12 +3219,12 @@ builtin_functions! {
     },
     ObjFetchMetadata => "obj.fetch_metadata" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[sig!([ObjectRef] -> ObjectRef), sig!([ArrayObjectRef] -> ArrayObjectRef)],
     },
     ObjGetAccessUrl => "obj.get_access_url" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([ObjectRef, String] -> Json),
             sig!([ObjectRef, String, Interval] -> Json),
@@ -3233,7 +3233,7 @@ builtin_functions! {
     },
     ObjGetReadUrl => "obj.get_read_url" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([ObjectRef] -> ObjectReadUrl),
             sig!([ArrayObjectRef] -> ArrayObjectReadUrl),
@@ -3241,7 +3241,7 @@ builtin_functions! {
     },
     ObjMakeRef => "obj.make_ref" = Scalar {
         constant_expression: Unavailable,
-        sql: BIGQUERY_CALL,
+        sql: &BIGQUERY_CALL,
         signatures: &[
             sig!([
                 req(String),
@@ -3259,7 +3259,7 @@ builtin_functions! {
         ],
     },
     InternalAdd => "$add" = Operator {
-        sql: INFIX.named("+"),
+        sql: &INFIX.named("+"),
         signatures: &[
             sig!([Int64, Int64] -> Int64),
             sig!([Float64, Float64] -> Float64, FloatingPoint),
@@ -3277,58 +3277,58 @@ builtin_functions! {
         ],
     },
     InternalAnd => "$and" = Operator {
-        sql: INFIX,
+        sql: &INFIX,
         signatures: &[sig!([req(Bool), rep(Bool)] -> Bool)],
     },
     InternalArrayAtOffset => "$array_at_offset" = Scalar {
-        sql: CALL.named("array[offset()]"),
+        sql: &CALL.named("array[offset()]"),
         array_element_arguments: &[0],
     },
     InternalArrayAtOrdinal => "$array_at_ordinal" = Scalar {
-        sql: CALL.named("array[ordinal()]"),
+        sql: &CALL.named("array[ordinal()]"),
         array_element_arguments: &[0],
     },
     InternalBetween => "$between" = Operator {
-        sql: OPERATOR.render(Render::Between),
+        sql: &OPERATOR.render(Render::Between),
         post: Some(ArgumentCheck::Ordering("BETWEEN")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1, Any1] -> Bool)],
     },
     InternalBitwiseAnd => "$bitwise_and" = Operator {
-        sql: INFIX.named("&"),
+        sql: &INFIX.named("&"),
         signatures: BITWISE_BINARY,
     },
     InternalBitwiseLeftShift => "$bitwise_left_shift" = Operator {
-        sql: INFIX.named("<<"),
+        sql: &INFIX.named("<<"),
         signatures: BITWISE_SHIFT,
     },
     InternalBitwiseNot => "$bitwise_not" = Operator {
-        sql: OPERATOR.named("~").render(Render::PreUnary("~")),
+        sql: &OPERATOR.named("~").render(Render::PreUnary("~")),
         signatures: &[sig!([Int64] -> Int64), sig!([Bytes] -> Bytes)],
     },
     InternalBitwiseOr => "$bitwise_or" = Operator {
-        sql: INFIX.named("|"),
+        sql: &INFIX.named("|"),
         signatures: BITWISE_BINARY,
     },
     InternalBitwiseRightShift => "$bitwise_right_shift" = Operator {
-        sql: INFIX.named(">>"),
+        sql: &INFIX.named(">>"),
         signatures: BITWISE_SHIFT,
     },
     InternalBitwiseXor => "$bitwise_xor" = Operator {
-        sql: INFIX.named("^"),
+        sql: &INFIX.named("^"),
         signatures: BITWISE_BINARY,
     },
     InternalCaseNoValue => "$case_no_value" = Scalar {
-        sql: CALL.named("case"),
+        sql: &CALL.named("case"),
         collation_propagation: CaseResults,
     },
     InternalCaseWithValue => "$case_with_value" = Scalar {
-        sql: CALL.named("case"),
+        sql: &CALL.named("case"),
         collation: OperatesOnCaseComparands,
         collation_propagation: CaseWithValueResults,
     },
     InternalConcatOp => "$concat_op" = Operator {
-        sql: INFIX.named("||"),
+        sql: &INFIX.named("||"),
         pre: Some(ArgumentCheck::PathConcatenation),
         signatures: &[
             sig!([req(String).concat_coercible(), rep(String).concat_coercible()] -> String),
@@ -3338,12 +3338,12 @@ builtin_functions! {
         ],
     },
     InternalCountStar => "$count_star" = Aggregate {
-        sql: CALL.named("count(*)"),
+        sql: &CALL.named("count(*)"),
         window: Some(AGGREGATE_WINDOW),
         signatures: &[sig!([] -> Int64)],
     },
     InternalDifferentialPrivacyApproxCountDistinct => "$differential_privacy_approx_count_distinct" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("approx_count_distinct"),
+        sql: &DIFFERENTIAL_PRIVACY.named("approx_count_distinct"),
         distinct: false,
         having_modifier: false,
         volatile: true,
@@ -3354,7 +3354,7 @@ builtin_functions! {
         ] -> Int64)],
     },
     InternalDifferentialPrivacyApproxQuantiles => "$differential_privacy_approx_quantiles" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("approx_quantiles"),
+        sql: &DIFFERENTIAL_PRIVACY.named("approx_quantiles"),
         distinct: false,
         having_modifier: false,
         volatile: true,
@@ -3365,7 +3365,7 @@ builtin_functions! {
         ] -> ArrayFloat64)],
     },
     InternalDifferentialPrivacyAvg => "$differential_privacy_avg" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("avg"),
+        sql: &DIFFERENTIAL_PRIVACY.named("avg"),
         distinct: false,
         having_modifier: false,
         volatile: true,
@@ -3386,7 +3386,7 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyCount => "$differential_privacy_count" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("count"),
+        sql: &DIFFERENTIAL_PRIVACY.named("count"),
         distinct: false,
         having_modifier: false,
         volatile: true,
@@ -3401,7 +3401,7 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyCountStar => "$differential_privacy_count_star" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("count(*)"),
+        sql: &DIFFERENTIAL_PRIVACY.named("count(*)"),
         distinct: false,
         having_modifier: false,
         volatile: true,
@@ -3414,7 +3414,7 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyPercentileCont => "$differential_privacy_percentile_cont" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("percentile_cont"),
+        sql: &DIFFERENTIAL_PRIVACY.named("percentile_cont"),
         distinct: false,
         having_modifier: false,
         volatile: true,
@@ -3425,14 +3425,14 @@ builtin_functions! {
         ] -> Float64)],
     },
     InternalDifferentialPrivacyStddevPop => "$differential_privacy_stddev_pop" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("stddev_pop"),
+        sql: &DIFFERENTIAL_PRIVACY.named("stddev_pop"),
         distinct: false,
         having_modifier: false,
         volatile: true,
         signatures: DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW,
     },
     InternalDifferentialPrivacySum => "$differential_privacy_sum" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("sum"),
+        sql: &DIFFERENTIAL_PRIVACY.named("sum"),
         distinct: false,
         having_modifier: false,
         volatile: true,
@@ -3457,14 +3457,14 @@ builtin_functions! {
         ] -> Json)],
     },
     InternalDifferentialPrivacyVarPop => "$differential_privacy_var_pop" = Aggregate {
-        sql: DIFFERENTIAL_PRIVACY.named("var_pop"),
+        sql: &DIFFERENTIAL_PRIVACY.named("var_pop"),
         distinct: false,
         having_modifier: false,
         volatile: true,
         signatures: DIFFERENTIAL_PRIVACY_FLOAT64_PER_ROW,
     },
     InternalDivide => "$divide" = Operator {
-        sql: INFIX.named("/"),
+        sql: &INFIX.named("/"),
         signatures: &[
             sig!([Float64, Float64] -> Float64),
             sig!([Numeric, Numeric] -> Numeric, Numeric),
@@ -3473,13 +3473,13 @@ builtin_functions! {
         ],
     },
     InternalEqual => "$equal" = Operator {
-        sql: INFIX.named("=").no_match(NoMatch::Inline),
+        sql: &INFIX.named("=").no_match(NoMatch::Inline),
         post: Some(ArgumentCheck::Equality("Equality")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalExtract => "$extract" = Operator {
-        sql: CALL.named("extract").render(Render::Extract(None)),
+        sql: &CALL.named("extract").render(Render::Extract(None)),
         signatures: &[
             sig!([Date, DatePart] -> Int64),
             sig!([req(Timestamp), req(DatePart), opt(String)] -> Int64),
@@ -3489,105 +3489,105 @@ builtin_functions! {
         ],
     },
     InternalExtractDate => "$extract_date" = Operator {
-        sql: CALL.named("extract").render(Render::Extract(Some("DATE"))),
+        sql: &CALL.named("extract").render(Render::Extract(Some("DATE"))),
         signatures: &[sig!([req(Timestamp), opt(String)] -> Date), sig!([Datetime] -> Date)],
     },
     InternalExtractDatetime => "$extract_datetime" = Operator {
-        sql: CALL.named("extract").render(Render::Extract(Some("DATETIME"))),
+        sql: &CALL.named("extract").render(Render::Extract(Some("DATETIME"))),
         signatures: &[sig!([req(Timestamp), opt(String)] -> Datetime)],
     },
     InternalExtractTime => "$extract_time" = Operator {
-        sql: CALL.named("extract").render(Render::Extract(Some("TIME"))),
+        sql: &CALL.named("extract").render(Render::Extract(Some("TIME"))),
         signatures: &[sig!([req(Timestamp), opt(String)] -> Time), sig!([Datetime] -> Time)],
     },
     InternalGreater => "$greater" = Operator {
-        sql: INFIX.named(">").no_match(NoMatch::Inline),
+        sql: &INFIX.named(">").no_match(NoMatch::Inline),
         post: Some(ArgumentCheck::Ordering("Greater than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalGreaterOrEqual => "$greater_or_equal" = Operator {
-        sql: INFIX.named(">=").no_match(NoMatch::Inline),
+        sql: &INFIX.named(">=").no_match(NoMatch::Inline),
         post: Some(ArgumentCheck::Ordering("Greater than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalIn => "$in" = Operator {
-        sql: OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
+        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
         post: Some(ArgumentCheck::Equality("IN")),
         collation: Operates,
         signatures: &[sig!([req(Any1), rep(Any1)] -> Bool)],
     },
     InternalInArray => "$in_array" = Operator {
-        sql: OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
+        sql: &OPERATOR.named("in unnest").no_match(NoMatch::InlineOverAnArray(None)),
         collation: Operates,
         array_element_arguments: &[1],
         signatures: &[sig!([Any1, ArrayAny1] -> Bool)],
     },
     InternalInterval => "$interval" = Scalar { signatures: &[sig!([Int64, DatePart] -> Interval)] },
     InternalIsDistinctFrom => "$is_distinct_from" = Operator {
-        sql: INFIX,
+        sql: &INFIX,
         post: Some(ArgumentCheck::Grouping("Grouping")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalIsFalse => "$is_false" = Operator {
-        sql: OPERATOR.render(Render::PostUnary(" IS FALSE")),
+        sql: &OPERATOR.render(Render::PostUnary(" IS FALSE")),
         signatures: &[sig!([Bool] -> Bool)],
     },
     InternalIsNotDistinctFrom => "$is_not_distinct_from" = Operator {
-        sql: INFIX,
+        sql: &INFIX,
         post: Some(ArgumentCheck::Grouping("Grouping")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalIsNull => "$is_null" = Operator {
-        sql: OPERATOR.render(Render::PostUnary(" IS NULL")),
+        sql: &OPERATOR.render(Render::PostUnary(" IS NULL")),
         signatures: &[sig!([Any1] -> Bool)],
     },
     InternalIsTrue => "$is_true" = Operator {
-        sql: OPERATOR.render(Render::PostUnary(" IS TRUE")),
+        sql: &OPERATOR.render(Render::PostUnary(" IS TRUE")),
         signatures: &[sig!([Bool] -> Bool)],
     },
     InternalLess => "$less" = Operator {
-        sql: INFIX.named("<").no_match(NoMatch::Inline),
+        sql: &INFIX.named("<").no_match(NoMatch::Inline),
         post: Some(ArgumentCheck::Ordering("Less than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalLessOrEqual => "$less_or_equal" = Operator {
-        sql: INFIX.named("<=").no_match(NoMatch::Inline),
+        sql: &INFIX.named("<=").no_match(NoMatch::Inline),
         post: Some(ArgumentCheck::Ordering("Less than")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalLike => "$like" = Operator {
-        sql: INFIX.no_match(NoMatch::Inline),
+        sql: &INFIX.no_match(NoMatch::Inline),
         collation: Operates,
         signatures: TEXT_PAIR_TO_BOOL,
     },
     InternalLikeAll => "$like_all" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
+        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalLikeAllArray => "$like_all_array" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.named("like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
+        sql: &OPERATOR.named("like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
         collation: Operates,
         array_element_arguments: &[1],
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalLikeAny => "$like_any" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
+        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalLikeAnyArray => "$like_any_array" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
+        sql: &OPERATOR.named("like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
         collation: Operates,
         array_element_arguments: &[1],
         signatures: LIKE_EXPR_ARRAY,
@@ -3598,7 +3598,7 @@ builtin_functions! {
         wraps_array_result: true,
     },
     InternalMultiply => "$multiply" = Operator {
-        sql: INFIX.named("*"),
+        sql: &INFIX.named("*"),
         signatures: &[
             sig!([Int64, Int64] -> Int64),
             sig!([Float64, Float64] -> Float64, FloatingPoint),
@@ -3609,63 +3609,63 @@ builtin_functions! {
         ],
     },
     InternalNot => "$not" = Operator {
-        sql: OPERATOR.render(Render::PreUnary("NOT ")),
+        sql: &OPERATOR.render(Render::PreUnary("NOT ")),
         signatures: &[sig!([Bool] -> Bool)],
     },
     InternalNotEqual => "$not_equal" = Operator {
-        sql: INFIX.named("!=").no_match(NoMatch::Inline),
+        sql: &INFIX.named("!=").no_match(NoMatch::Inline),
         post: Some(ArgumentCheck::Equality("Inequality")),
         collation: Operates,
         signatures: &[sig!([Any1, Any1] -> Bool)],
     },
     InternalNotLikeAll => "$not_like_all" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
+        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(None)),
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalNotLikeAllArray => "$not_like_all_array" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.named("not like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
+        sql: &OPERATOR.named("not like all unnest").no_match(NoMatch::InlineOverAnArray(None)),
         collation: Operates,
         array_element_arguments: &[1],
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalNotLikeAny => "$not_like_any" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
+        sql: &OPERATOR.no_match(NoMatch::FirstAgainstTheRest(Some("LIKE ANY|SOME"))),
         collation: Operates,
         signatures: LIKE_EXPR_LIST,
     },
     InternalNotLikeAnyArray => "$not_like_any_array" = Operator {
         constant_expression: StatementOrClause,
-        sql: OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
+        sql: &OPERATOR.named("not like any unnest").no_match(NoMatch::InlineOverAnArray(Some("LIKE ANY|SOME UNNEST"))),
         collation: Operates,
         array_element_arguments: &[1],
         signatures: LIKE_EXPR_ARRAY,
     },
     InternalOr => "$or" = Operator {
-        sql: INFIX,
+        sql: &INFIX,
         signatures: &[sig!([req(Bool), rep(Bool)] -> Bool)],
     },
     InternalProtoMapAtKey => "$proto_map_at_key" = Scalar { script_evaluation: Some(Unsupported) },
     InternalSafeArrayAtOffset => "$safe_array_at_offset" = Scalar {
-        sql: CALL.named("array[safe_offset()]"),
+        sql: &CALL.named("array[safe_offset()]"),
         array_element_arguments: &[0],
     },
     InternalSafeArrayAtOrdinal => "$safe_array_at_ordinal" = Scalar {
-        sql: CALL.named("array[safe_ordinal()]"),
+        sql: &CALL.named("array[safe_ordinal()]"),
         array_element_arguments: &[0],
     },
     InternalSafeProtoMapAtKey => "$safe_proto_map_at_key" = Scalar {
         script_evaluation: Some(Unsupported),
     },
     InternalSubscript => "$subscript" = Operator {
-        sql: OPERATOR.no_match(NoMatch::Subscript),
+        sql: &OPERATOR.no_match(NoMatch::Subscript),
         signatures: &[sig!([Json, Int64] -> Json), sig!([Json, String] -> Json)],
     },
     InternalSubtract => "$subtract" = Operator {
-        sql: INFIX.named("-"),
+        sql: &INFIX.named("-"),
         signatures: &[
             sig!([Int64, Int64] -> Int64),
             sig!([Numeric, Numeric] -> Numeric, Numeric),
@@ -3683,7 +3683,7 @@ builtin_functions! {
         ],
     },
     InternalUnaryMinus => "$unary_minus" = Operator {
-        sql: OPERATOR.named("-").render(Render::PreUnary("-")),
+        sql: &OPERATOR.named("-").render(Render::PreUnary("-")),
         coercible: false,
         signatures: &[
             sig!([Int64] -> Int64),

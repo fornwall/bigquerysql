@@ -134,7 +134,7 @@ impl AnalyticState<'_> {
 impl<'a> Analyzer<'a> {
     fn resolve_analytic_arguments(
         &mut self,
-        args: super::expr::WrittenArguments<'_>,
+        args: super::expr::CallArguments<'_>,
         span: Span,
         scope: &Scope,
     ) -> Result<Vec<r::Expr>> {
@@ -146,9 +146,7 @@ impl<'a> Analyzer<'a> {
             },
             |a| {
                 args.iter()
-                    .map(|arg| {
-                        a.resolve_expr(super::expr::special_args::argument_value(arg), scope)
-                    })
+                    .map(|arg| a.resolve_expr(super::functions::argument_value(arg), scope))
                     .collect()
             },
         )
@@ -336,7 +334,7 @@ impl<'a> Analyzer<'a> {
         let base = chained_base.as_deref();
         let call_span = super::expr::call_error_span(base, name, *call_span);
         let span = super::expr::call_error_span(base, name, span);
-        let args = super::expr::WrittenArguments::of(base, args);
+        let args = super::expr::CallArguments::new(base, args);
         if self.enclosure.parameterless_body == Some(super::ParameterlessBody::ColumnDefault) {
             return Err(Error::invalid_clause(
                 Some(span),
@@ -398,7 +396,7 @@ impl<'a> Analyzer<'a> {
         &mut self,
         function: Arc<dyn UserDefinedFunction>,
         found: &AnalyticName<'_>,
-        args: super::expr::WrittenArguments<'_>,
+        args: super::expr::CallArguments<'_>,
         span: Span,
         call_span: Span,
         scope: &Scope,
@@ -414,9 +412,8 @@ impl<'a> Analyzer<'a> {
             ));
         };
         let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
-        let written_names = super::expr::special_args::written_names(args);
         let matched =
-            self.match_user_defined_call(&function, resolved_args, &written_names, span)?;
+            self.match_user_defined_call(&function, resolved_args, &args.names(), span)?;
         Ok(MatchedWindowFunction {
             subject: WindowedFunction::Catalog(Arc::clone(&function)),
             support,
@@ -430,7 +427,7 @@ impl<'a> Analyzer<'a> {
     fn reject_differential_privacy_window(
         &mut self,
         function: BuiltinFunction,
-        args: super::expr::WrittenArguments<'_>,
+        args: super::expr::CallArguments<'_>,
         span: Span,
         call_span: Span,
         scope: &Scope,
@@ -444,7 +441,7 @@ impl<'a> Analyzer<'a> {
         let args = if counted == function {
             args
         } else {
-            args.after(1)
+            args.without_first()
         };
         self.resolve_analytic_arguments(args, span, scope)?;
         Err(Error::invalid_clause(
@@ -460,7 +457,7 @@ impl<'a> Analyzer<'a> {
     fn match_builtin_analytic_call<'p>(
         &mut self,
         found: &AnalyticName<'p>,
-        args: super::expr::WrittenArguments<'_>,
+        args: super::expr::CallArguments<'_>,
         distinct: bool,
         span: Span,
         call_span: Span,
@@ -501,7 +498,6 @@ impl<'a> Analyzer<'a> {
         }
         let builtin = builtin.expect("an analytic function was resolved above");
 
-        let binding = super::expr::special_args::bind_call_arguments(builtin, args);
         let resolved_args = self.resolve_analytic_arguments(args, span, scope)?;
         let Some(window_support) = window_support else {
             return Err(Error::invalid_clause(
@@ -512,29 +508,13 @@ impl<'a> Analyzer<'a> {
                 ),
             ));
         };
-        let matched = super::functions::BoundCall {
-            args: resolved_args,
-            spans: super::expr::special_args::ArgumentSpans::Slots(
-                args.iter().map(|arg| Some(arg.span())).collect(),
-            ),
-            named: None,
+        let arg_span = |index| args.get(index).map(ast::Expr::span);
+        let call = super::functions::Call {
+            source_name: lookup,
+            ..super::functions::Call::new(builtin, resolved_args, &arg_span, span, self.fold_env())
         }
-        .bind(
-            binding?,
-            builtin,
-            lookup,
-            args,
-            call_span,
-            super::functions::CallInput::WRITTEN,
-        )?
-        .resolve(
-            builtin,
-            lookup,
-            span,
-            self.fold_env(),
-            super::functions::CallInput::WRITTEN,
-            |call| super::functions::match_analytic_call(call, distinct),
-        )?;
+        .bind_names(args, call_span)?;
+        let matched = super::functions::match_analytic_call(call, distinct)?;
         Ok(MatchedWindowFunction {
             subject: WindowedFunction::Builtin {
                 function: builtin,

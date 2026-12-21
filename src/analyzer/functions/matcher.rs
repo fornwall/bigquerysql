@@ -84,11 +84,7 @@ impl ArgMismatch {
                 super::message::unable_to_coerce(&found(), &param.ty.concrete().short_type_name())
             }
         };
-        super::named::at_argument(
-            input.named().and_then(|named| named.slot_name(index)),
-            index,
-            &text,
-        )
+        super::named::at_argument(input.name(index).map(|name| name.name), index, &text)
     }
 }
 
@@ -209,8 +205,8 @@ fn try_signature(
     input: CallInput<'_>,
 ) -> Result<std::result::Result<Candidate, String>> {
     if let Some(absent) = input
-        .named()
-        .and_then(|named| named.absent_from(signature.params))
+        .names
+        .and_then(|names| names.absent_from(signature.params))
     {
         return Ok(Err(super::does_not_exist_in_signature(absent)));
     }
@@ -620,7 +616,13 @@ pub(super) fn apply(
 ) -> Result<(Vec<r::Expr>, r::CallSignature)> {
     args.extend(matched.argument_defaults.iter().cloned());
     let args = match &matched.argument_order {
-        Some(order) => super::named::apply(order, args, Vec::new()),
+        Some(order) => {
+            let mut args: Vec<Option<r::Expr>> = args.into_iter().map(Some).collect();
+            order
+                .iter()
+                .filter_map(|index| args[*index].take())
+                .collect()
+        }
         None => args,
     };
     let coerced: Vec<r::Expr> = args

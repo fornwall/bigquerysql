@@ -291,18 +291,16 @@ impl Analyzer<'_> {
                 r::JoinType::Right => rhs,
                 r::JoinType::Full => {
                     let coalesce = super::functions::resolve_builtin_call(
-                        super::functions::Call {
-                            function: BuiltinFunction::Coalesce,
-                            written_name: BuiltinFunction::Coalesce.name(),
-                            args: vec![
+                        super::functions::Call::new(
+                            BuiltinFunction::Coalesce,
+                            vec![
                                 r::Expr::local_column_ref(lhs),
                                 r::Expr::local_column_ref(rhs),
                             ],
-                            arg_span: &|_| None,
-                            span: name.span,
-                            env: self.fold_env(),
-                            input: super::functions::CallInput::WRITTEN,
-                        },
+                            &super::functions::no_operand_spans,
+                            name.span,
+                            self.fold_env(),
+                        ),
                         r::ErrorMode::DefaultErrorMode,
                     )?;
                     let column =

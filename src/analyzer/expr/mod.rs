@@ -17,7 +17,7 @@ pub(super) mod suggestion;
 pub(in crate::analyzer) mod with_expression;
 
 pub(in crate::analyzer) use call::{
-    WrittenArguments, argument_modifier_on_scalar_call, call_error_span,
+    CallArguments, argument_modifier_on_scalar_call, call_error_span,
 };
 
 use crate::analyzer::select::star::unpack_is_not_supported;

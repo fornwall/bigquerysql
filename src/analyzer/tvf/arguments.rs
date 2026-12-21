@@ -18,7 +18,7 @@ impl Analyzer<'_> {
         builtin: Option<r::BuiltinTableValuedFunction>,
         implicit_relation: Option<TvfArgumentResolution>,
     ) -> Result<BoundArguments> {
-        let names: Vec<_> = tvf.args.iter().map(written_argument_name).collect();
+        let names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
         let arity = names.len() + usize::from(implicit_relation.is_some());
         let slot_signature =
             slot_signature(signatures, arity, &names, implicit_relation.is_some())?;
@@ -62,7 +62,8 @@ impl Analyzer<'_> {
         if signatures
             .iter()
             .any(|signature| arity_mismatch(signature, arity, implicit_index).is_none())
-            && let Some(error) = duplicate_or_trailing_positional(sql_name, &names)
+            && let Some(error) =
+                misplaced_argument(&names).map(|misplaced| misplaced.error(sql_name))
         {
             return Err(error);
         }
@@ -250,7 +251,7 @@ fn default_argument(
 fn slot_signature<'s>(
     signatures: &'s [TableValuedFunctionSignature],
     arity: usize,
-    names: &[Option<WrittenName<'_>>],
+    names: &[Option<ArgumentName<'_>>],
     has_implicit_relation: bool,
 ) -> Result<Option<&'s TableValuedFunctionSignature>> {
     if let [only] = signatures {
@@ -315,7 +316,7 @@ fn slot_signature<'s>(
 
 fn slots_by_name(
     signature: &TableValuedFunctionSignature,
-    names: &[Option<WrittenName<'_>>],
+    names: &[Option<ArgumentName<'_>>],
     implicit_index: Option<usize>,
 ) -> Option<Vec<usize>> {
     let arguments = &signature.arguments;

@@ -53,7 +53,7 @@ impl Analyzer<'_> {
     /// as written, as a STRING literal.
     pub(in crate::analyzer) fn resolve_property_exists(
         &mut self,
-        args: crate::analyzer::expr::WrittenArguments<'_>,
+        args: crate::analyzer::expr::CallArguments<'_>,
         span: Span,
         scope: &Scope,
     ) -> Result<r::Expr> {
@@ -113,7 +113,7 @@ impl Analyzer<'_> {
 /// Rejects a PROPERTY_EXISTS call without exactly two arguments, which BigQuery checks
 /// before reading any of them or the call's modifiers.
 pub(in crate::analyzer) fn property_exists_arity(
-    args: crate::analyzer::expr::WrittenArguments<'_>,
+    args: crate::analyzer::expr::CallArguments<'_>,
     span: Span,
 ) -> Result<()> {
     if args.len() == 2 {

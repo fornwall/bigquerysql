@@ -9,7 +9,7 @@ use crate::stable_sort;
 use crate::types::Type;
 
 use super::argument_set::argument_type_set;
-use super::named::{NamedCall, WrittenName};
+use super::named::{ArgumentName, ArgumentNames};
 use super::signature::{CallInput, NoMatch, Render, Signature, extract_argument_text};
 use crate::function::BuiltinFunction;
 use std::fmt::Write as _;
@@ -68,33 +68,28 @@ pub(in crate::analyzer) fn set_member_name(e: &r::Expr) -> String {
 }
 
 fn argument_types_text(args: &[r::Expr], input: CallInput<'_>) -> String {
-    let mut written = String::new();
-    let mut push = |index: usize, name: Option<&str>, arg: &r::Expr| {
-        if index > 0 {
-            written.push_str(", ");
+    let mut text = String::new();
+    let mut push = |argument: usize, name: Option<&str>| {
+        let first = text.is_empty();
+        if !first {
+            text.push_str(", ");
         }
         if let Some(name) = name {
-            written.push_str(name);
-            written.push_str(" => ");
+            text.push_str(name);
+            text.push_str(" => ");
         }
-        written.push_str(&argument_user_facing_name(arg));
-        if index == 0 {
-            written.push_str(input.first_argument_note());
+        text.push_str(&argument_user_facing_name(&args[argument]));
+        if first && input.chained {
+            text.push_str(" (from chained function call input)");
         }
     };
-    match input.named() {
-        Some(named) => {
-            for (index, (name, slot)) in named.written_order().enumerate() {
-                push(index, name, &args[slot]);
-            }
-        }
-        None => {
-            for (index, arg) in args.iter().enumerate() {
-                push(index, None, arg);
-            }
-        }
+    match input.names {
+        Some(names) => names
+            .iter_source_order()
+            .for_each(|(argument, name)| push(argument, name)),
+        None => (0..args.len()).for_each(|argument| push(argument, None)),
     }
-    written
+    text
 }
 
 fn append_signatures(
@@ -168,14 +163,14 @@ pub fn is_report_format_error(message: &str) -> bool {
 
 pub(super) fn no_matching_signature(
     b: BuiltinFunction,
-    looked_up: &str,
+    source_name: &str,
     args: &[r::Expr],
     reasons: &[String],
     span: Span,
     input: CallInput<'_>,
 ) -> Error {
     let sql = b.sql();
-    let sql_name = sql.sql_name(looked_up);
+    let sql_name = sql.sql_name(source_name);
     let qualifier = sql.qualifier(b.kind());
     let mut message = match sql.no_match {
         NoMatch::DifferentialPrivacy => {
@@ -184,7 +179,13 @@ pub(super) fn no_matching_signature(
             } else {
                 format!(
                     " for argument types: {}",
-                    argument_types_text(args, input.positional())
+                    argument_types_text(
+                        args,
+                        CallInput {
+                            names: None,
+                            ..input
+                        }
+                    )
                 )
             };
             let mut message = format!(
@@ -241,9 +242,9 @@ pub(super) fn no_matching_signature(
             return Error::no_matching_signature(Some(span), message);
         }
     };
-    let signature_name = sql.signature_sql_name(looked_up);
+    let signature_name = sql.signature_sql_name(source_name);
     append_signatures(&mut message, b, reasons, |signature| {
-        signature.user_facing_text(sql, &signature_name, input.name_printing_style())
+        signature.user_facing_text(sql, &signature_name, input.has_names())
     });
     Error::no_matching_signature(Some(span), message)
 }
@@ -252,13 +253,14 @@ pub(in crate::analyzer) fn no_matching_user_defined_call(
     kind: &str,
     name: &str,
     args: &[r::Expr],
-    written: &[Option<WrittenName<'_>>],
+    names: &[Option<ArgumentName<'_>>],
 ) -> String {
     no_matching_call(kind, name, args, "\n  Argument types: ", || {
-        argument_types_text(
-            args,
-            CallInput::WRITTEN.with_named(&NamedCall::as_written(written)),
-        )
+        let input = CallInput {
+            chained: false,
+            names: Some(&ArgumentNames::in_source_order(names.to_vec())),
+        };
+        argument_types_text(args, input)
     })
 }
 

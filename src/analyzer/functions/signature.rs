@@ -1,6 +1,5 @@
 use crate::analyzer::types::is_string_literal;
 use crate::ascii::AsciiCase as _;
-use crate::ascii::EqIgnoreCase as _;
 use crate::error::plural;
 use crate::function::{ArgumentCardinality, FunctionKind};
 use crate::resolved as r;
@@ -9,7 +8,7 @@ use crate::types::Type;
 
 use super::argument_type::{BuiltinArgumentType, Templated};
 use super::constraint::ArgConstraint;
-use super::named::NamedCall;
+use super::named::{ArgumentName, ArgumentNames, position_of_name};
 use BuiltinArgumentNameKind::{
     NamedOnly, PositionalOnlyNamed, PositionalOnlyUnnamed, PositionalOrNamed,
 };
@@ -38,89 +37,30 @@ impl Explain {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CallBase {
-    Written,
-    ChainedBase,
-}
-
-#[derive(Clone, Copy)]
+/// How the SQL gives a call its arguments.
+#[derive(Clone, Copy, Default)]
 pub(in crate::analyzer) struct CallInput<'a> {
-    base: CallBase,
-    named: Option<&'a NamedCall<'a>>,
+    /// Whether the first argument is the expression a chained call follows.
+    pub(super) chained: bool,
+    pub(super) names: Option<&'a ArgumentNames<'a>>,
 }
 
 impl<'a> CallInput<'a> {
-    pub(in crate::analyzer) const WRITTEN: CallInput<'static> = CallInput {
-        base: CallBase::Written,
-        named: None,
-    };
-
-    pub(in crate::analyzer) fn of(chained: bool) -> CallInput<'static> {
-        CallInput {
-            base: if chained {
-                CallBase::ChainedBase
-            } else {
-                CallBase::Written
-            },
-            named: None,
-        }
+    pub(super) fn name(self, argument: usize) -> Option<ArgumentName<'a>> {
+        self.names?.get(argument)
     }
 
-    pub(in crate::analyzer) fn with_named(self, named: &'a NamedCall<'a>) -> CallInput<'a> {
-        CallInput {
-            base: self.base,
-            named: Some(named),
-        }
-    }
-
-    pub(in crate::analyzer) fn with_named_opt(
-        self,
-        named: &'a Option<NamedCall<'a>>,
-    ) -> CallInput<'a> {
-        CallInput {
-            base: self.base,
-            named: named.as_ref(),
-        }
-    }
-
-    pub(super) fn positional(self) -> CallInput<'a> {
-        CallInput {
-            base: self.base,
-            named: None,
-        }
-    }
-
-    pub(super) fn first_argument_note(self) -> &'static str {
-        match self.base {
-            CallBase::Written => "",
-            CallBase::ChainedBase => " (from chained function call input)",
-        }
-    }
-
-    pub(super) fn named(self) -> Option<&'a NamedCall<'a>> {
-        self.named
-    }
-
-    pub(super) fn name_printing_style(self) -> NamePrintingStyle {
-        match self.named {
-            Some(named) if named.any_written_by_name() => NamePrintingStyle::IfNotPositionalOnly,
-            _ => NamePrintingStyle::IfNamedOnly,
-        }
+    pub(super) fn has_names(self) -> bool {
+        self.names.is_some_and(ArgumentNames::any)
     }
 
     fn argument_count_note(self) -> &'static str {
-        match self.base {
-            CallBase::Written => "",
-            CallBase::ChainedBase => " (including chained function call input)",
+        if self.chained {
+            " (including chained function call input)"
+        } else {
+            ""
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum NamePrintingStyle {
-    IfNamedOnly,
-    IfNotPositionalOnly,
 }
 
 pub(super) fn concat_coerces_from(from: &Type) -> bool {
@@ -596,35 +536,31 @@ impl Signature {
             optionals,
             params: None,
         };
-        let Some(named) = input.named().filter(|named| named.any_written_by_name()) else {
-            if !input.named().is_some_and(NamedCall::is_bound)
-                && let Some((argument, name)) = layout.positional_for_named_only()
-            {
+        let bound = input.names.is_some_and(ArgumentNames::is_bound);
+        if !input.has_names() {
+            if !bound && let Some((argument, name)) = layout.positional_for_named_only() {
                 return Err(explain.say(|| super::named::requires_argument_name(name, argument)));
             }
             return Ok(layout);
-        };
+        }
         let mut params = Vec::with_capacity(n);
         for (index, in_order) in layout.param_indices().enumerate() {
-            let written_name = named.slot_name(index);
-            let formal = written_name
-                .and_then(|name| {
-                    self.params.iter().position(|param| {
-                        param
-                            .named_argument_name()
-                            .is_some_and(|declared| declared.eq_ignore_case(name))
-                    })
+            let given = input.name(index);
+            let formal = given
+                .and_then(|given| {
+                    let declared = self.params.iter().map(|param| param.named_argument_name());
+                    position_of_name(declared, given.name)
                 })
                 .unwrap_or(in_order);
             let param = &self.params[formal];
-            if !named.is_bound() {
-                if written_name.is_none()
+            if !bound {
+                if given.is_none()
                     && let NamedOnly(name) = param.name
                 {
                     return Err(explain.say(|| super::named::requires_argument_name(name, index)));
                 }
                 if let Some(declared) = param.named_argument_name()
-                    && written_name.is_some()
+                    && given.is_some()
                     && params.contains(&formal)
                     && !param.is_repeated()
                 {
@@ -634,9 +570,7 @@ impl Signature {
             }
             params.push(formal);
         }
-        if !named.is_bound()
-            && let Some(missing) = (0..required).find(|param| !params.contains(param))
-        {
+        if !bound && let Some(missing) = (0..required).find(|param| !params.contains(param)) {
             return Err(explain.say(|| {
                 super::named::required_argument_is_not_provided(
                     self.params[missing].named_argument_name(),
@@ -648,12 +582,8 @@ impl Signature {
         Ok(layout)
     }
 
-    pub(super) fn user_facing_text(
-        &self,
-        sql: &Sql,
-        name: &str,
-        style: NamePrintingStyle,
-    ) -> String {
+    /// The signature as errors list it; `by_name` shows the names a call may give arguments by.
+    pub(super) fn user_facing_text(&self, sql: &Sql, name: &str, by_name: bool) -> String {
         if let Render::Extract(_) = sql.render {
             let raw: Vec<String> = self
                 .params
@@ -682,14 +612,9 @@ impl Signature {
                 continue;
             }
             let named = match p.name {
-                PositionalOnlyUnnamed | PositionalOnlyNamed(_) => ty,
-                NamedOnly(name) => {
-                    format!("{name} => {ty}")
-                }
-                PositionalOrNamed(name) => match style {
-                    NamePrintingStyle::IfNamedOnly => ty,
-                    NamePrintingStyle::IfNotPositionalOnly => format!("[{name}=>]{ty}"),
-                },
+                NamedOnly(name) => format!("{name} => {ty}"),
+                PositionalOrNamed(name) if by_name => format!("[{name}=>]{ty}"),
+                PositionalOnlyUnnamed | PositionalOnlyNamed(_) | PositionalOrNamed(_) => ty,
             };
             args.push(match p.cardinality {
                 ArgumentCardinality::Required => named,
@@ -927,28 +852,30 @@ mod tests {
     use super::*;
     use crate::error::Span;
 
+    fn lay_out(
+        signature: &'static Signature,
+        names: &[Option<&'static str>],
+    ) -> std::result::Result<ArgumentLayout, std::string::String> {
+        let span = Span::new(0, 1);
+        let name = |name: &Option<&'static str>| name.map(|name| ArgumentName { name, span });
+        let input = CallInput {
+            names: Some(&ArgumentNames::in_source_order(
+                names.iter().map(name).collect(),
+            )),
+            chained: false,
+        };
+        signature.lay_out(names.len(), Explain::Yes, input)
+    }
+
     #[test]
-    fn sparse_named_slots_retain_formal_indices_and_canonical_order() {
+    fn arguments_given_by_name_keep_their_parameters_and_sort_into_their_order() {
         static SIGNATURE: Signature = sig!([
             req(String),
             named_opt(Bool, "first"),
             named_opt(Int64, "second"),
             named_opt(Bytes, "third"),
         ] -> Bool);
-        let named = NamedCall::as_written(&[
-            None,
-            Some(super::super::named::WrittenName {
-                name: "third",
-                span: Span::new(20, 25),
-            }),
-            Some(super::super::named::WrittenName {
-                name: "second",
-                span: Span::new(35, 41),
-            }),
-        ]);
-        let mut slots = SIGNATURE
-            .lay_out(3, Explain::Yes, CallInput::WRITTEN.with_named(&named))
-            .unwrap();
+        let mut slots = lay_out(&SIGNATURE, &[None, Some("third"), Some("second")]).unwrap();
         assert_eq!(slots.param(1).unwrap().argument_name(), Some("third"));
         assert_eq!(slots.canonicalize(), Some(vec![0, 2, 1]));
         assert_eq!(slots.first_argument(1), None);
@@ -957,23 +884,13 @@ mod tests {
     }
 
     #[test]
-    fn each_signature_checks_its_own_required_named_slots() {
+    fn a_missing_required_argument_is_reported_by_name() {
         static SIGNATURE: Signature = sig!([
             pos_or_named(String, "input").required(),
             pos_or_named(ArrayString, "categories").required(),
             named_opt(String, "endpoint"),
         ] -> String);
-        let named = NamedCall::as_written(&[
-            Some(super::super::named::WrittenName {
-                name: "input",
-                span: Span::new(5, 10),
-            }),
-            Some(super::super::named::WrittenName {
-                name: "endpoint",
-                span: Span::new(20, 28),
-            }),
-        ]);
-        let result = SIGNATURE.lay_out(2, Explain::Yes, CallInput::WRITTEN.with_named(&named));
+        let result = lay_out(&SIGNATURE, &[Some("input"), Some("endpoint")]);
         assert_eq!(
             result.err().as_deref(),
             Some("Required named argument `categories` is not provided")

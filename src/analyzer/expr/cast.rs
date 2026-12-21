@@ -164,10 +164,7 @@ impl Analyzer<'_> {
         format: Option<Box<r::CastFormat>>,
     ) -> Result<Cast> {
         if is_untyped_null(&inner) {
-            return Ok(Cast::ConvertedUntyped(explicit_lit(
-                r::Value::Null,
-                target,
-            )));
+            return Ok(Cast::ConvertedUntyped(explicit_lit(r::Value::Null, target)));
         }
         if is_untyped_empty_array(&inner) {
             if matches!(target, Type::Array(_)) {

@@ -35,7 +35,7 @@ impl Analyzer<'_> {
         function: Arc<dyn UserDefinedFunction>,
         name: &str,
         args: Vec<r::Expr>,
-        argument_names: &[Option<functions::WrittenName<'_>>],
+        names: &[Option<functions::ArgumentName<'_>>],
         argument_spans: &[Span],
         span: Span,
     ) -> Result<r::Expr> {
@@ -44,12 +44,8 @@ impl Analyzer<'_> {
             .expect("the caller selected a SQL template");
         let parameters = &template.signature.arguments;
         let mismatch = |reason: String| {
-            let mut message = functions::message::no_matching_user_defined_call(
-                "function",
-                name,
-                &args,
-                argument_names,
-            );
+            let mut message =
+                functions::message::no_matching_user_defined_call("function", name, &args, names);
             functions::message::push_user_defined_signature(
                 &mut message,
                 name,
@@ -60,60 +56,34 @@ impl Analyzer<'_> {
                     };
                     (Some(argument.name.as_str()), ty)
                 }),
-                argument_names.iter().any(Option::is_some),
+                names.iter().any(Option::is_some),
                 &reason,
             );
             Error::no_matching_signature(Some(span), message)
         };
-        let slot_names: Vec<_> = parameters
+        let declared: Vec<_> = parameters
             .iter()
             .map(|parameter| Some(parameter.name.as_str()))
             .collect();
-        if let Some(undeclared) = argument_names
-            .iter()
-            .flatten()
-            .find(|entry| functions::slot_of_declared_name(&slot_names, entry.name).is_none())
-        {
-            return Err(mismatch(functions::does_not_exist_in_signature(
-                undeclared.name,
-            )));
-        }
-        if argument_names.len() < parameters.len() {
-            return Err(mismatch(functions::requires_at_least(
-                parameters.len(),
-                argument_names.len(),
-                "",
-            )));
-        }
-        if argument_names.len() > parameters.len() {
-            return Err(mismatch(functions::accepts_at_most(
-                parameters.len(),
-                argument_names.len(),
-                "",
-            )));
-        }
-        if functions::misplaced_argument(argument_names).is_some() {
+        functions::check_names_and_arity(names, &declared, declared.len(), false)
+            .map_err(mismatch)?;
+        if functions::misplaced_argument(names).is_some() {
             return Err(Error::unsupported(
                 "repeated or misplaced named arguments to a templated SQL function",
             ));
         }
-        let argument_indexes =
-            functions::bind_to_slot_names(argument_names, &slot_names).map_err(mismatch)?;
+        let bound = functions::bind_declared_names(names, &declared).map_err(mismatch)?;
         let mut coerced = Vec::with_capacity(args.len());
         let mut body_arguments = Vec::with_capacity(args.len());
         let mut signature_arguments = Vec::with_capacity(args.len());
-        for (index, (parameter, at)) in parameters
-            .iter()
-            .zip(argument_indexes.iter().copied())
-            .enumerate()
-        {
+        for (index, (parameter, at)) in parameters.iter().zip(bound.iter().copied()).enumerate() {
             let argument = &args[at];
             let argument = match &parameter.ty {
                 r::ScalarFunctionSignatureType::AnyType => argument.clone(),
                 r::ScalarFunctionSignatureType::Concrete(ty) => {
                     if !implicitly_coerces_to(argument, ty)? {
                         return Err(mismatch(functions::at_argument(
-                            argument_names[at].map(|name| name.name),
+                            names[at].map(|name| name.name),
                             index,
                             &functions::unable_to_coerce(
                                 &argument.ty().short_type_name(),
@@ -138,11 +108,11 @@ impl Analyzer<'_> {
             });
             coerced.push(argument);
         }
-        for ((argument, parameter), at) in coerced.iter().zip(parameters).zip(argument_indexes) {
+        for ((argument, parameter), at) in coerced.iter().zip(parameters).zip(bound) {
             functions::reject_sql_argument_annotations(
                 argument,
                 Some(&parameter.name),
-                argument_names[at].map_or(argument_spans[at], |name| name.span),
+                names[at].map_or(argument_spans[at], |name| name.span),
             )?;
         }
         if self.templated_functions.resolving.iter().any(|path| {
@@ -254,20 +224,29 @@ impl Analyzer<'_> {
                 )
             })?;
         for node in r::visit::Node::Expr(&body).descendants() {
-            let variable = match node.as_expr() {
-                Some(r::Expr::Constant { constant, .. }) if constant.is_script_variable() => {
-                    let variable = constant.name_path().last().expect("a constant has a name");
-                    format!("script variable {variable}")
+            match node {
+                r::visit::Node::Expr(r::Expr::Constant { constant, .. })
+                    if constant.is_script_variable() =>
+                {
+                    return Err(Error::product_restriction(
+                        None,
+                        format!(
+                            "Invalid reference to script variable {}; in templated function {name}",
+                            constant.name_path().last().expect("a constant has a name")
+                        ),
+                    ));
                 }
-                Some(r::Expr::SystemVariable { name_path, .. }) => {
-                    format!("system variable @@{}", name_path.join("."))
+                r::visit::Node::Expr(r::Expr::SystemVariable { name_path, .. }) => {
+                    return Err(Error::product_restriction(
+                        None,
+                        format!(
+                            "Invalid reference to system variable @@{}; in templated function {name}",
+                            name_path.join(".")
+                        ),
+                    ));
                 }
-                _ => continue,
-            };
-            return Err(Error::product_restriction(
-                None,
-                format!("Invalid reference to {variable}; in templated function {name}"),
-            ));
+                _ => {}
+            }
         }
         if body.value_collation().is_specified() {
             return Err(Error::invalid_clause_argument(

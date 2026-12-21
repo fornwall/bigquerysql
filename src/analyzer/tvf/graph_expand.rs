@@ -22,7 +22,7 @@ impl Analyzer<'_> {
             ));
         }
         let mut signature = graph_expand_signature();
-        let names: Vec<_> = tvf.args.iter().map(written_argument_name).collect();
+        let names: Vec<_> = tvf.args.iter().map(tvf_argument_name).collect();
         let mut resolutions = Vec::with_capacity(tvf.args.len());
         let mut graph = None;
         for (at, argument) in tvf.args.iter().enumerate() {
@@ -60,7 +60,7 @@ impl Analyzer<'_> {
         {
             return Err(Error::unsupported(NON_SCALAR_GRAPH_EXPAND_ARGUMENT));
         }
-        if let Some(error) = duplicate_or_trailing_positional(SQL_NAME, &names) {
+        if let Some(error) = misplaced_argument(&names).map(|misplaced| misplaced.error(SQL_NAME)) {
             return Err(error);
         }
         let call = Call {
