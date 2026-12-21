@@ -3,11 +3,12 @@ use crate::ascii::EqIgnoreCase as _;
 
 use crate::ast;
 use crate::catalog::PropertyGraph;
-use crate::error::{AnalysisKind, Error, Result, Span};
+use crate::error::{Error, Result, Span};
 use crate::hash::FastMap;
 use crate::resolved as r;
+use crate::types::Type;
 
-use super::super::{Analyzer, NamedColumn};
+use super::super::{Analyzer, HorizontalAggregationContext, NamedColumn, columns_of};
 use crate::analyzer::expr::literal::int_literal;
 
 mod cost;
@@ -42,42 +43,55 @@ struct PathInfo {
     has_edge_cost: bool,
 }
 
-#[derive(Clone, Copy)]
-struct QuantifierInfo {
-    lower_literal: Option<i64>,
-    upper_literal: Option<i64>,
-    unbounded: bool,
-}
-
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_pattern(
         &mut self,
         graph: &dyn PropertyGraph,
         pattern: &ast::GraphPattern,
         working_names: &[NamedColumn],
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let (path_scans, path_names) =
-            self.resolve_graph_pattern_paths(graph, pattern, working_names)?;
-        self.finish_graph_pattern(pattern, working_names, path_scans, path_names)
-    }
-
-    fn resolve_graph_pattern_paths(
-        &mut self,
-        graph: &dyn PropertyGraph,
-        pattern: &ast::GraphPattern,
-        working_names: &[NamedColumn],
-    ) -> Result<(Vec<r::Scan>, Vec<NamedColumn>)> {
+    ) -> Result<(Box<r::GraphPatternScan>, Vec<NamedColumn>)> {
         self.validate_graph_pattern(pattern)?;
         let labels = label::NamedLabels::for_pattern(graph, pattern)?;
-        let mut path_scans = Vec::with_capacity(pattern.paths.len());
+        let mut input_scan_list = Vec::with_capacity(pattern.paths.len());
         let mut path_names = Vec::new();
         for path in &pattern.paths {
             let (scan, mut names) =
                 self.resolve_top_level_graph_path(graph, path, &labels, working_names)?;
             path_names.append(&mut names);
-            path_scans.push(scan);
+            input_scan_list.push(r::Scan::GraphPath(scan));
         }
-        Ok((path_scans, path_names))
+
+        let (path_names, path_filter) = self.resolve_multiply_declared_graph_names(
+            &path_names,
+            0,
+            pattern.span,
+            "GraphPattern",
+        )?;
+        reject_redeclared_group_variable(working_names, &path_names, pattern.span)?;
+        let (names, working_filter) =
+            self.merge_reversed_multiply_declared_names(path_names, working_names, pattern.span)?;
+        let where_filter = self.resolve_graph_where_clause(
+            pattern.where_clause.as_deref(),
+            &self.graph_scope(&names),
+            HorizontalAggregationContext::Allowed,
+        )?;
+        let filters = [path_filter, working_filter, where_filter];
+        let filter_expr = self.and_of_graph_filters(filters, pattern.span)?;
+        let column_list = input_scan_list
+            .iter()
+            .flat_map(|scan| scan.column_list().iter().cloned())
+            .collect();
+        Ok((
+            Box::new(r::GraphPatternScan {
+                hint_list: Vec::new(),
+                input_scan_list,
+                filter_expr,
+                input_scan: None,
+                optional: false,
+                column_list,
+            }),
+            names,
+        ))
     }
 
     fn resolve_top_level_graph_path(
@@ -86,89 +100,24 @@ impl Analyzer<'_> {
         path: &ast::GraphPathPattern,
         labels: &label::NamedLabels<'_>,
         working_names: &[NamedColumn],
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let resolved = self.resolve_graph_path_subset(graph, path, labels, working_names)?;
-        if !cost::has_edge_cost(&resolved.0) {
-            return Ok(resolved);
+    ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
+        let (scan, names) = self.resolve_graph_path(graph, path, labels, working_names)?;
+        if scan.path_cost.is_none() {
+            return Ok((scan, names));
         }
-        let (mut scan, names) =
-            self.resolve_graph_path_subset(graph, path, labels, working_names)?;
+        // GoogleSQL resolves a path with edge costs again, which its column ids show.
+        let (mut scan, names) = self.resolve_graph_path(graph, path, labels, working_names)?;
         self.widen_top_level_graph_path_costs(&mut scan)?;
         Ok((scan, names))
     }
 
-    fn finish_graph_pattern(
-        &mut self,
-        pattern: &ast::GraphPattern,
-        working_names: &[NamedColumn],
-        path_scans: Vec<r::Scan>,
-        path_names: Vec<NamedColumn>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let (output_names, mut filters) =
-            self.prepare_graph_pattern_names(pattern, working_names, path_names)?;
-        let where_scope = self.graph_scope(&output_names);
-        let where_filter =
-            self.resolve_graph_where_clause(pattern.where_clause.as_deref(), &where_scope, true)?;
-        filters.extend(where_filter);
-        self.finish_graph_pattern_scan(path_scans, output_names, filters, pattern.span)
-    }
-
-    fn prepare_graph_pattern_names(
-        &self,
-        pattern: &ast::GraphPattern,
-        working_names: &[NamedColumn],
-        path_names: Vec<NamedColumn>,
-    ) -> Result<(Vec<NamedColumn>, Vec<r::Expr>)> {
-        let (path_names, path_filter) = self.resolve_multiply_declared_graph_names(
-            &path_names,
-            0,
-            pattern.span,
-            "GraphPattern",
-        )?;
-        reject_redeclared_group_variable(working_names, &path_names, pattern.span)?;
-        let (output_names, working_filter) =
-            self.merge_reversed_multiply_declared_names(path_names, working_names, pattern.span)?;
-        Ok((
-            output_names,
-            [path_filter, working_filter]
-                .into_iter()
-                .flatten()
-                .collect(),
-        ))
-    }
-
-    fn finish_graph_pattern_scan(
-        &self,
-        path_scans: Vec<r::Scan>,
-        output_names: Vec<NamedColumn>,
-        filters: Vec<r::Expr>,
-        span: Span,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let filter_expr = self.combine_graph_filter_exprs(filters, span)?;
-        let column_list = path_scans
-            .iter()
-            .flat_map(|scan| scan.column_list().iter().cloned())
-            .collect();
-        Ok((
-            r::Scan::GraphPattern(Box::new(r::GraphPatternScan {
-                hint_list: Vec::new(),
-                input_scan_list: path_scans,
-                filter_expr,
-                input_scan: None,
-                optional: false,
-                column_list,
-            })),
-            output_names,
-        ))
-    }
-
-    fn resolve_graph_path_subset(
+    fn resolve_graph_path(
         &mut self,
         graph: &dyn PropertyGraph,
         path: &ast::GraphPathPattern,
         labels: &label::NamedLabels<'_>,
         working_names: &[NamedColumn],
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
         let mut input = PathInput {
             scans: Vec::with_capacity(path.factors.len() + 2),
             names: Vec::new(),
@@ -179,26 +128,26 @@ impl Analyzer<'_> {
             if matches!(factor, ast::GraphPathBase::Edge(_))
                 && (input.scans.is_empty() || previous_was_edge)
             {
-                self.append_anonymous_graph_node(graph, factor.span(), &mut input)?;
+                input.push(self.bind_anonymous_graph_node(graph)?);
             }
             let bound = match factor {
                 ast::GraphPathBase::Node(node) => {
-                    self.bind_graph_node(graph, node, labels, working_names)
+                    self.bind_graph_node(graph, Some(&node.filler), labels, working_names)
                 }
                 ast::GraphPathBase::Edge(edge) => {
                     self.bind_graph_edge(graph, edge, labels, working_names)
                 }
                 ast::GraphPathBase::Path(subpath) => {
                     let (scan, mut names) =
-                        self.resolve_graph_path_subset(graph, subpath, labels, working_names)?;
+                        self.resolve_graph_path(graph, subpath, labels, working_names)?;
                     input.element_columns.extend(
-                        scan.column_list()
+                        scan.column_list
                             .iter()
-                            .filter(|column| !matches!(column.ty, crate::types::Type::GraphPath(_)))
+                            .filter(|column| !matches!(column.ty, Type::GraphPath(_)))
                             .cloned(),
                     );
                     input.names.append(&mut names);
-                    input.scans.push(scan);
+                    input.scans.push(r::Scan::GraphPath(scan));
                     previous_was_edge = false;
                     continue;
                 }
@@ -207,48 +156,32 @@ impl Analyzer<'_> {
             previous_was_edge = matches!(factor, ast::GraphPathBase::Edge(_));
         }
         if previous_was_edge {
-            self.append_anonymous_graph_node(graph, path.span, &mut input)?;
+            input.push(self.bind_anonymous_graph_node(graph)?);
         }
-        self.finish_graph_path_subset(graph, path, working_names, input)
+        self.finish_graph_path(graph, path, working_names, input)
     }
 
-    fn append_anonymous_graph_node(
-        &mut self,
-        graph: &dyn PropertyGraph,
-        span: Span,
-        input: &mut PathInput,
-    ) -> Result<()> {
-        input.push(self.bind_anonymous_graph_node(graph, span)?);
-        Ok(())
-    }
-
-    fn finish_graph_path_subset(
+    fn finish_graph_path(
         &mut self,
         graph: &dyn PropertyGraph,
         path: &ast::GraphPathPattern,
         working_names: &[NamedColumn],
         input: PathInput,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
+    ) -> Result<(Box<r::GraphPathScan>, Vec<NamedColumn>)> {
         let PathInput {
             scans: mut input_scan_list,
             mut names,
             element_columns,
         } = input;
-        let is_node = |column: &&r::ResolvedColumn| {
-            matches!(
-                &column.ty,
-                crate::types::Type::GraphElement(element) if element.is_node()
-            )
-        };
-        let unquantified_head = element_columns
+        let is_node = |column: &&r::ResolvedColumn| matches!(&column.ty, Type::GraphElement(element) if element.is_node());
+        let mut head = element_columns
             .iter()
             .find(is_node)
             .expect("validated graph path has a head node")
             .clone();
-        let unquantified_tail = element_columns
+        let mut tail = element_columns
             .iter()
-            .rev()
-            .find(is_node)
+            .rfind(is_node)
             .expect("validated graph path has a tail node")
             .clone();
         let path_column = path.path_name.as_ref().map(|path_name| {
@@ -256,52 +189,37 @@ impl Analyzer<'_> {
             names.push(named.clone());
             named.column
         });
-        let (names, multiply_declared_filter) =
+        let (mut names, multiply_declared_filter) =
             self.resolve_multiply_declared_graph_names(&names, 0, path.span, "GraphPathPattern")?;
         let where_filter = self.resolve_graph_where_clause(
             path.where_clause.as_deref(),
             &self.graph_pattern_filter_scope(&names, working_names),
-            true,
+            HorizontalAggregationContext::Allowed,
         )?;
         let filter_expr =
-            self.combine_graph_filters([multiply_declared_filter, where_filter], path.span)?;
+            self.and_of_graph_filters([multiply_declared_filter, where_filter], path.span)?;
         let path_cost = self.normalize_graph_path_costs(&mut input_scan_list, path.span)?;
-        let (quantifier, group_variable_list, names, head, tail, mut column_list) =
-            if let Some(quantifier) = path.quantifier.as_deref() {
+        let mut column_list = element_columns;
+        let mut group_variable_list = Vec::new();
+        let quantifier = match path.quantifier.as_deref() {
+            Some(quantifier) => {
                 let quantifier = self.resolve_graph_path_quantifier(quantifier)?;
-                let (group_names, group_variables) = self.quantify_graph_names(&names);
-                let head = self.graph_path_endpoint("$head", unquantified_head.ty.clone());
-                let tail = self.graph_path_endpoint("$tail", unquantified_tail.ty.clone());
-                let mut columns = Vec::with_capacity(group_names.len() + 2);
-                columns.push(head.clone());
-                columns.extend(group_names.iter().map(|named| named.column.clone()));
-                columns.push(tail.clone());
-                (
-                    Some(quantifier),
-                    group_variables,
-                    group_names,
-                    head,
-                    tail,
-                    columns,
-                )
-            } else {
-                (
-                    None,
-                    Vec::new(),
-                    names,
-                    unquantified_head,
-                    unquantified_tail,
-                    element_columns,
-                )
-            };
-        if let Some(path_column) = &path_column {
-            column_list.push(path_column.clone());
-        }
+                (names, group_variable_list) = self.quantify_graph_names(&names);
+                head = self.graph_path_endpoint("$head", head.ty.clone());
+                tail = self.graph_path_endpoint("$tail", tail.ty.clone());
+                column_list = columns_of(&names);
+                column_list.insert(0, head.clone());
+                column_list.push(tail.clone());
+                Some(quantifier)
+            }
+            None => None,
+        };
+        column_list.extend(path_column.clone());
         let path_mode = self.resolve_graph_path_mode(path.path_mode.as_ref());
         let search_prefix = self.resolve_graph_path_search_prefix(path.search_prefix.as_deref())?;
         let path_hint_list = self.resolve_hint(path.hint.as_deref())?;
         Ok((
-            r::Scan::GraphPath(Box::new(r::GraphPathScan {
+            Box::new(r::GraphPathScan {
                 input_scan_list,
                 filter_expr,
                 path: path_column,
@@ -314,7 +232,7 @@ impl Analyzer<'_> {
                 search_prefix,
                 path_cost,
                 column_list,
-            })),
+            }),
             names,
         ))
     }
@@ -361,8 +279,7 @@ impl Analyzer<'_> {
                 .search_prefix
                 .as_ref()
                 .is_some_and(|prefix| prefix.kind == ast::GraphPathSearchPrefixKind::Cheapest);
-            let info =
-                self.validate_path_internal(path, &mut variables_with_cost, in_cheapest, 0)?;
+            let info = self.path_info(path, &mut variables_with_cost, in_cheapest, 0)?;
             if info.min_node_count == 0 {
                 return invalid(path.span, "Minimum node count of path pattern cannot be 0");
             }
@@ -375,12 +292,12 @@ impl Analyzer<'_> {
         }
 
         for path in &pattern.paths {
-            self.validate_path_resolution_gates(path, 0)?;
+            self.validate_subpaths(path, 0)?;
         }
         Ok(())
     }
 
-    fn validate_path_internal(
+    fn path_info(
         &self,
         path: &ast::GraphPathPattern,
         variables_with_cost: &mut FastMap<String, bool>,
@@ -413,12 +330,8 @@ impl Analyzer<'_> {
                 }
                 ast::GraphPathBase::Path(subpath) => {
                     previous_was_edge = false;
-                    let child = self.validate_path_internal(
-                        subpath,
-                        variables_with_cost,
-                        in_cheapest,
-                        depth + 1,
-                    )?;
+                    let child =
+                        self.path_info(subpath, variables_with_cost, in_cheapest, depth + 1)?;
                     info.min_node_count += child.min_node_count;
                     info.min_path_length += child.min_path_length;
                     info.child_is_quantified |= child.child_is_quantified;
@@ -441,15 +354,7 @@ impl Analyzer<'_> {
                      cannot be 0",
                 );
             }
-            let bounds = quantifier_info(quantifier)?;
-            if bounds.unbounded {
-                return Err(Error::analysis_of(
-                    AnalysisKind::FeatureNotEnabled,
-                    Some(quantifier.span),
-                    "Unbounded quantifier is not supported",
-                ));
-            }
-            if bounds.lower_literal == Some(0) {
+            if can_match_nothing(quantifier)? {
                 info.min_node_count = 0;
                 info.min_path_length = 0;
             }
@@ -465,11 +370,7 @@ impl Analyzer<'_> {
         Ok(info)
     }
 
-    fn validate_path_resolution_gates(
-        &self,
-        path: &ast::GraphPathPattern,
-        depth: usize,
-    ) -> Result<()> {
+    fn validate_subpaths(&self, path: &ast::GraphPathPattern, depth: usize) -> Result<()> {
         if !self.recursion.has_room_at(depth) {
             return Err(crate::stack::out_of_stack_space_resolving());
         }
@@ -492,7 +393,7 @@ impl Analyzer<'_> {
                         "Path search prefix is not supported in a subpath",
                     );
                 }
-                self.validate_path_resolution_gates(subpath, depth + 1)?;
+                self.validate_subpaths(subpath, depth + 1)?;
             }
         }
         Ok(())
@@ -559,72 +460,42 @@ fn validate_edge_cost_declaration(
     Ok(())
 }
 
-fn quantifier_info(quantifier: &ast::Quantifier) -> Result<QuantifierInfo> {
+/// Checks a quantifier's literal bounds, and returns whether zero repetitions satisfy it.
+fn can_match_nothing(quantifier: &ast::Quantifier) -> Result<bool> {
     use ast::{QuantifierKind as Kind, QuantifierSymbol as Symbol};
 
-    let info = match &quantifier.kind {
-        Kind::Symbol(Symbol::QuestionMark) => QuantifierInfo {
-            lower_literal: Some(0),
-            upper_literal: Some(1),
-            unbounded: false,
-        },
-        Kind::Symbol(Symbol::Plus) => QuantifierInfo {
-            lower_literal: Some(1),
-            upper_literal: None,
-            unbounded: true,
-        },
-        Kind::Symbol(Symbol::Star) => QuantifierInfo {
-            lower_literal: Some(0),
-            upper_literal: None,
-            unbounded: true,
-        },
-        Kind::Fixed(bound) => {
-            let value = literal_int(bound)?;
-            QuantifierInfo {
-                lower_literal: value,
-                upper_literal: value,
-                unbounded: false,
-            }
-        }
-        Kind::Bounded { lower, upper } => QuantifierInfo {
-            lower_literal: lower
-                .bound
-                .as_ref()
-                .map(literal_int)
-                .transpose()?
-                .flatten()
-                .or(Some(0)),
-            upper_literal: upper.bound.as_ref().map(literal_int).transpose()?.flatten(),
-            unbounded: upper.bound.is_none(),
-        },
+    let (lower, upper) = match &quantifier.kind {
+        Kind::Symbol(Symbol::QuestionMark) => return Ok(true),
+        Kind::Symbol(Symbol::Plus | Symbol::Star) => (None, None),
+        Kind::Fixed(bound) => (Some(bound), Some(bound)),
+        Kind::Bounded { lower, upper } => (lower.bound.as_ref(), upper.bound.as_ref()),
     };
-
-    let bound_span = |upper_bound: bool| match &quantifier.kind {
-        Kind::Fixed(bound) => bound.span(),
-        Kind::Bounded { lower, upper } => {
-            let written = if upper_bound { upper } else { lower };
-            written.bound.as_ref().map_or(written.span, ast::Expr::span)
-        }
-        Kind::Symbol(_) => quantifier.span,
+    let lower_value = lower.map(literal_int).transpose()?.flatten();
+    let Some(upper) = upper else {
+        return Err(Error::feature_not_enabled(
+            Some(quantifier.span),
+            "Unbounded quantifier is not supported",
+        ));
     };
-    if info.upper_literal.is_some_and(|upper| upper <= 0) {
+    let upper_value = literal_int(upper)?;
+    if upper_value.is_some_and(|value| value <= 0) {
         return invalid(
-            bound_span(true),
+            upper.span(),
             "Value of upper bound must be greater than zero",
         );
     }
-    if let (Some(lower), Some(upper)) = (info.lower_literal, info.upper_literal)
-        && lower > upper
+    if let (Some(lower), Some(lower_value), Some(upper_value)) = (lower, lower_value, upper_value)
+        && lower_value > upper_value
     {
         return invalid(
-            bound_span(false),
+            lower.span(),
             format!(
                 "Invalid ast_lower_quantifier: lower bound cannot be greater than upper bound: \
-                 {lower} > {upper}"
+                 {lower_value} > {upper_value}"
             ),
         );
     }
-    Ok(info)
+    Ok(matches!(quantifier.kind, Kind::Bounded { .. }) && lower_value.unwrap_or(0) == 0)
 }
 
 fn literal_int(expr: &ast::Expr) -> Result<Option<i64>> {

@@ -74,7 +74,7 @@ use order_by::{
 pub(crate) use request::Request;
 use scope::{
     CorrelationScope, Lookup, NameList, NamedColumn, RangeVariable, Scope, SharedNames, TableNames,
-    is_internal_alias, lookup_with_pseudo,
+    columns_of, is_internal_alias, lookup_with_pseudo,
 };
 use select::dot_star::DeferredDotStar;
 use select::star::{StarNames, StarReplacements};

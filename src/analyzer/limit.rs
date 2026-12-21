@@ -46,14 +46,7 @@ impl Analyzer<'_> {
             .as_ref()
             .map(|o| self.resolve_limit_operand(o, scope, LimitOperandClause::Offset))
             .transpose()?;
-        let column_list = input.column_list().to_vec();
-        Ok(r::Scan::LimitOffset(Box::new(r::LimitOffsetScan {
-            is_ordered: input.is_ordered(),
-            input: r::ScanSpine::new(input),
-            limit,
-            offset,
-            column_list,
-        })))
+        Ok(limit_offset_scan(input, limit, offset))
     }
 
     pub(super) fn resolve_limit_operand(
@@ -73,11 +66,7 @@ impl Analyzer<'_> {
                  constant-fold (GoogleSQL folds the cast into the literal the clause requires)"
             )));
         }
-        let integer_literal_or_parameter = |e: &r::Expr| {
-            matches!(e, r::Expr::Literal { .. } | r::Expr::Parameter { .. })
-                && matches!(e.ty(), Type::Int64)
-        };
-        if !integer_literal_or_parameter(&resolved) {
+        if !is_int64_literal_or_parameter(&resolved) {
             return Err(Error::invalid_clause_argument(
                 Some(expr.span()),
                 format!("{clause_name} expects an integer literal or parameter"),
@@ -85,6 +74,25 @@ impl Analyzer<'_> {
         }
         non_negative_operand(clause_name, expr.span(), resolved)
     }
+}
+
+pub(super) fn limit_offset_scan(
+    input: r::Scan,
+    limit: r::Expr,
+    offset: Option<r::Expr>,
+) -> r::Scan {
+    let column_list = input.column_list().to_vec();
+    r::Scan::LimitOffset(Box::new(r::LimitOffsetScan {
+        is_ordered: input.is_ordered(),
+        input: r::ScanSpine::new(input),
+        limit,
+        offset,
+        column_list,
+    }))
+}
+
+pub(super) fn is_int64_literal_or_parameter(expr: &r::Expr) -> bool {
+    matches!(expr, r::Expr::Literal { .. } | r::Expr::Parameter { .. }) && *expr.ty() == Type::Int64
 }
 
 pub(super) fn non_negative_operand(clause: &str, span: Span, resolved: r::Expr) -> Result<r::Expr> {

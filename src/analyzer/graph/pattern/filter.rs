@@ -7,7 +7,9 @@ use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::Type;
 
-use super::super::super::{Analyzer, NamedColumn, Scope};
+use super::super::super::{
+    Analyzer, ExprContext, HorizontalAggregationContext, NamedColumn, Scope,
+};
 
 impl Analyzer<'_> {
     pub(super) fn graph_pattern_filter_scope(
@@ -49,21 +51,19 @@ impl Analyzer<'_> {
         &mut self,
         where_clause: Option<&ast::WhereClause>,
         scope: &Scope,
-        allows_horizontal_aggregation: bool,
+        horizontal_aggregation: HorizontalAggregationContext,
     ) -> Result<Option<r::Expr>> {
         let Some(where_clause) = where_clause else {
             return Ok(None);
         };
-        let resolved = if allows_horizontal_aggregation {
-            self.resolve_graph_scalar_expr(&where_clause.expr, scope, "WHERE clause")?
-        } else {
-            self.resolve_expr_in_clause("WHERE clause", &where_clause.expr, scope)?
+        let expr = &where_clause.expr;
+        let context = ExprContext {
+            horizontal_aggregation,
+            ..ExprContext::clause("WHERE clause")
         };
-        Ok(Some(self.coerce_to_bool(
-            resolved,
-            "WHERE clause",
-            where_clause.expr.span(),
-        )?))
+        let resolved = self.in_context(context, |analyzer| analyzer.resolve_expr(expr, scope))?;
+        self.coerce_to_bool(resolved, "WHERE clause", expr.span())
+            .map(Some)
     }
 
     pub(super) fn merge_reversed_multiply_declared_names(
@@ -135,7 +135,7 @@ impl Analyzer<'_> {
                     ),
                 ));
             }
-            equalities.push(self.resolve_operator(
+            equalities.push(Some(self.resolve_operator(
                 BuiltinFunction::InternalEqual,
                 vec![
                     r::Expr::ColumnRef {
@@ -149,9 +149,9 @@ impl Analyzer<'_> {
                 ],
                 [],
                 span,
-            )?);
+            )?));
         }
-        let filter = self.combine_graph_filter_exprs(equalities, span)?;
+        let filter = self.and_of_graph_filters(equalities, span)?;
         let names = unique
             .into_iter()
             .filter(|(_, is_correlated)| !is_correlated)
@@ -160,29 +160,17 @@ impl Analyzer<'_> {
         Ok((names, filter))
     }
 
-    pub(in crate::analyzer::graph) fn combine_graph_filters(
+    pub(super) fn and_of_graph_filters(
         &self,
         filters: impl IntoIterator<Item = Option<r::Expr>>,
         span: Span,
     ) -> Result<Option<r::Expr>> {
-        self.combine_graph_filter_exprs(filters.into_iter().flatten().collect(), span)
-    }
-
-    pub(in crate::analyzer::graph) fn combine_graph_filter_exprs(
-        &self,
-        mut filters: Vec<r::Expr>,
-        span: Span,
-    ) -> Result<Option<r::Expr>> {
-        match filters.len() {
-            0 => Ok(None),
-            1 => Ok(filters.pop()),
-            _ => Ok(Some(self.resolve_operator(
-                BuiltinFunction::InternalAnd,
-                filters,
-                [],
-                span,
-            )?)),
+        let mut filters: Vec<r::Expr> = filters.into_iter().flatten().collect();
+        if filters.len() < 2 {
+            return Ok(filters.pop());
         }
+        self.resolve_operator(BuiltinFunction::InternalAnd, filters, [], span)
+            .map(Some)
     }
 }
 

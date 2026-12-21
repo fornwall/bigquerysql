@@ -75,17 +75,19 @@ impl<'a> NamedLabels<'a> {
     pub(super) fn resolve(
         &self,
         graph: &dyn PropertyGraph,
-        name: Option<&ast::Identifier>,
-        filter: Option<&ast::GraphLabelFilter>,
+        filler: Option<&ast::GraphElementPatternFiller>,
         kind: GraphElementKind,
     ) -> Result<r::GraphLabelExpr> {
-        match name {
+        match filler.and_then(|filler| filler.name.as_ref()) {
             Some(name) => Ok(self
                 .0
                 .get(&CaseInsensitiveName(&name.name))
                 .expect("every named element has a pattern-scoped label expression")
                 .clone()),
-            None => super::element::resolve_label_expr(graph, filter, kind),
+            None => {
+                let label = filler.and_then(|filler| filler.label.as_ref());
+                super::element::resolve_label_expr(graph, label, kind)
+            }
         }
     }
 }

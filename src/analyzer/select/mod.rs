@@ -9,8 +9,8 @@ use super::order_by::{OrderByOrdinals, OrderByPlan};
 use super::privacy::reject_privacy_query_without_grouping;
 use super::{
     AnalyticContext, Analyzer, DeferredDotStar, ExprContext, NameList, NamedColumn, Scope,
-    SharedNames, is_internal_alias, project_scan, types, wrap_in_filter, wrap_in_order_by,
-    wrap_in_project,
+    SharedNames, columns_of, is_internal_alias, project_scan, types, wrap_in_filter,
+    wrap_in_order_by, wrap_in_project,
 };
 use crate::ast;
 use crate::ast::visit::{Node, Visitable};
@@ -995,7 +995,7 @@ impl Analyzer<'_> {
                 .transpose()?;
         }
 
-        let column_list = || columns.iter().map(|named| named.column.clone()).collect();
+        let column_list = || columns_of(columns.entries());
         let scan = match order {
             Some(plan) => wrap_in_order_by(wrap_in_project(scan, exprs), plan, column_list()),
             None if select.distinct || exprs.is_empty() && kind.keeps_input_scan() => scan,

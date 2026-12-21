@@ -6,7 +6,7 @@ use crate::analyzer::select::star::listed_identifier;
 use crate::analyzer::types::{
     add_cast_or_convert_literal, is_untyped_null, lit, set_operation_column_supertype,
 };
-use crate::analyzer::{Analyzer, NamedColumn, Scope, functions, project_scan};
+use crate::analyzer::{Analyzer, NamedColumn, Scope, columns_of, functions, project_scan};
 use crate::ast;
 use crate::error::{Error, Result, Span};
 use crate::hash::FastMap;
@@ -267,8 +267,7 @@ impl Analyzer<'_> {
                 }
             })
             .collect();
-        let column_list: Vec<r::ResolvedColumn> =
-            namelist.iter().map(|nc| nc.column.clone()).collect();
+        let column_list: Vec<r::ResolvedColumn> = columns_of(&namelist);
         self.recorded_column_access
             .extend(column_list.iter().map(|c| c.id));
 
@@ -384,7 +383,7 @@ impl Analyzer<'_> {
         targets: &[&Type],
         producer: &str,
     ) -> Result<(Vec<r::ComputedColumn>, Vec<r::ResolvedColumn>)> {
-        let mut columns: Vec<_> = namelist.iter().map(|nc| nc.column.clone()).collect();
+        let mut columns: Vec<_> = columns_of(namelist);
         let mut casts = Vec::new();
         let mut computed = None;
         for (column, target) in columns.iter_mut().zip(targets) {

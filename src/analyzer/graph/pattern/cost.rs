@@ -3,6 +3,7 @@ use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::Type;
 
+use super::super::super::value::FoldEnv;
 use super::super::super::{Analyzer, NamedColumn, types};
 
 impl Analyzer<'_> {
@@ -32,18 +33,18 @@ impl Analyzer<'_> {
         Ok(Some(resolved))
     }
 
-    pub(super) fn widen_top_level_graph_path_costs(&self, scan: &mut r::Scan) -> Result<()> {
-        let r::Scan::GraphPath(path) = &*scan else {
-            return Ok(());
+    /// Gives the costs of a whole path the type their sum has.
+    pub(super) fn widen_top_level_graph_path_costs(
+        &self,
+        path: &mut r::GraphPathScan,
+    ) -> Result<()> {
+        let sum_type = match path.path_cost.as_ref().map(|cost| &cost.cost_supertype) {
+            Some(Type::Int32) => Type::Int64,
+            Some(Type::Uint32) => Type::Uint64,
+            Some(Type::Float32) => Type::Float64,
+            _ => return Ok(()),
         };
-        let Some(widened) = path
-            .path_cost
-            .as_ref()
-            .and_then(|cost| widened_like_sum(&cost.cost_supertype))
-        else {
-            return Ok(());
-        };
-        coerce_costs(scan, &widened, self.fold_env())
+        coerce_path_costs(path, &sum_type, self.fold_env())
     }
 
     pub(super) fn normalize_graph_path_costs(
@@ -79,21 +80,6 @@ impl Analyzer<'_> {
     }
 }
 
-fn widened_like_sum(supertype: &Type) -> Option<Type> {
-    match supertype {
-        Type::Int32 => Some(Type::Int64),
-        Type::Uint32 => Some(Type::Uint64),
-        Type::Float32 => Some(Type::Float64),
-        _ => None,
-    }
-}
-
-pub(super) fn has_edge_cost(scan: &r::Scan) -> bool {
-    let mut cost_types = Vec::new();
-    collect_cost_types(scan, &mut cost_types);
-    !cost_types.is_empty()
-}
-
 fn collect_cost_types(scan: &r::Scan, out: &mut Vec<Type>) {
     match scan {
         r::Scan::GraphEdge(edge) => {
@@ -110,11 +96,7 @@ fn collect_cost_types(scan: &r::Scan, out: &mut Vec<Type>) {
     }
 }
 
-fn coerce_costs(
-    scan: &mut r::Scan,
-    supertype: &Type,
-    env: super::super::super::value::FoldEnv<'_>,
-) -> Result<()> {
+fn coerce_costs(scan: &mut r::Scan, supertype: &Type, env: FoldEnv<'_>) -> Result<()> {
     match scan {
         r::Scan::GraphEdge(edge) => {
             if let Some(cost) = edge.cost_expr.take() {
@@ -123,17 +105,22 @@ fn coerce_costs(
                 )?);
             }
         }
-        r::Scan::GraphPath(path) => {
-            for child in &mut path.input_scan_list {
-                coerce_costs(child, supertype, env)?;
-            }
-            if path.path_cost.is_some() {
-                path.path_cost = Some(r::GraphPathCost {
-                    cost_supertype: supertype.clone(),
-                });
-            }
-        }
+        r::Scan::GraphPath(path) => coerce_path_costs(path, supertype, env)?,
         _ => {}
+    }
+    Ok(())
+}
+
+fn coerce_path_costs(
+    path: &mut r::GraphPathScan,
+    supertype: &Type,
+    env: FoldEnv<'_>,
+) -> Result<()> {
+    for child in &mut path.input_scan_list {
+        coerce_costs(child, supertype, env)?;
+    }
+    if let Some(cost) = &mut path.path_cost {
+        cost.cost_supertype = supertype.clone();
     }
     Ok(())
 }

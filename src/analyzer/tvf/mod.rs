@@ -24,7 +24,7 @@ use super::functions::named::{
 };
 use super::functions::{ArgumentName, misplaced_argument, not_found_in_signature};
 use super::scope::{Lookup, NameList};
-use super::{Analyzer, NamedColumn, Scope, types};
+use super::{Analyzer, NamedColumn, Scope, columns_of, types};
 
 mod arguments;
 mod builtins;
@@ -541,8 +541,7 @@ impl Analyzer<'_> {
         let r::TvfArgument::Relation(relation) = &mut resolution.argument else {
             unreachable!("a relation argument matched a relation signature slot")
         };
-        let column_list: Vec<r::ResolvedColumn> =
-            names.iter().map(|named| named.column.clone()).collect();
+        let column_list: Vec<r::ResolvedColumn> = columns_of(&names);
         let input = std::mem::replace(&mut *relation.scan, r::Scan::SingleRow);
         *relation.scan = super::project_scan(input, exprs, column_list.clone());
         relation.argument_column_list = column_list;
@@ -658,7 +657,7 @@ fn relation_argument(
 ) -> TvfArgumentResolution {
     TvfArgumentResolution {
         argument: r::TvfArgument::Relation(Box::new(r::RelationArgument {
-            argument_column_list: names.iter().map(|named| named.column.clone()).collect(),
+            argument_column_list: columns_of(&names),
             scan: r::ScanSpine::new(scan),
         })),
         relation_columns: names,

@@ -1,56 +1,67 @@
-use crate::ast;
-use crate::error::{Error, Result};
+use crate::analyzer::Analyzer;
+use crate::catalog::PropertyGraph;
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
-use crate::types::Type;
-
-use super::super::super::Analyzer;
+use crate::types::{GraphElementType, Type};
 
 impl Analyzer<'_> {
     pub(in crate::analyzer) fn resolve_graph_element_property_access(
         &self,
-        base: r::Expr,
-        field: &ast::Identifier,
+        element: r::Expr,
+        name: &str,
+        span: Span,
     ) -> Result<r::Expr> {
-        let Type::GraphElement(element_type) = base.ty() else {
-            unreachable!("graph property access is dispatched only for graph elements")
-        };
-        let Some(property_type) = element_type.find_property_type(&field.name) else {
-            return Err(Error::invalid_clause(
-                Some(field.span),
-                format!(
-                    "Property {} is not exposed by element type {}",
-                    field.name,
-                    element_type.debug_string()
-                ),
-            ));
-        };
-        let ty = property_type.ty().clone();
-        let names: Vec<&str> = element_type
-            .graph_reference()
-            .iter()
-            .map(String::as_str)
-            .collect();
-        let Some(graph) = crate::analyzer::catalog_hit(
-            self.catalog.find_property_graph(&names),
-            Some(field.span),
-        )?
-        else {
+        let graph_name = element_type(&element).graph_reference();
+        let names: Vec<&str> = graph_name.iter().map(String::as_str).collect();
+        let found = self.catalog.find_property_graph(&names);
+        let Some(graph) = crate::analyzer::catalog_hit(found, Some(span))? else {
             return Err(Error::catalog_failure(
-                Some(field.span),
+                Some(span),
                 format!(
                     "Property graph type references missing graph: {}",
-                    element_type.graph_reference().join(".")
+                    names.join(".")
                 ),
             ));
         };
-        let declaration =
-            crate::analyzer::graph::declared_property(graph.as_ref(), &field.name, field.span)?;
-        Ok(r::Expr::GraphGetElementProperty(Box::new(
-            r::GraphGetElementProperty {
-                expr: Box::new(base),
-                property: declaration,
-                ty,
-            },
-        )))
+        property_access(graph.as_ref(), element, name, span)
+    }
+}
+
+pub(super) fn property_access(
+    graph: &dyn PropertyGraph,
+    element: r::Expr,
+    name: &str,
+    span: Span,
+) -> Result<r::Expr> {
+    let element_type = element_type(&element);
+    let Some(property_type) = element_type.find_property_type(name) else {
+        return Err(Error::invalid_clause(
+            Some(span),
+            format!(
+                "Property {name} is not exposed by element type {}",
+                element_type.debug_string()
+            ),
+        ));
+    };
+    let ty = property_type.ty().clone();
+    let property = graph.find_property_declaration(name).ok_or_else(|| {
+        Error::catalog_failure(
+            Some(span),
+            format!("No declaration found for property '{name}'."),
+        )
+    })?;
+    Ok(r::Expr::GraphGetElementProperty(Box::new(
+        r::GraphGetElementProperty {
+            expr: Box::new(element),
+            property,
+            ty,
+        },
+    )))
+}
+
+fn element_type(element: &r::Expr) -> &GraphElementType {
+    match element.ty() {
+        Type::GraphElement(element_type) => element_type,
+        other => unreachable!("a graph property is read from an element, not a {other}"),
     }
 }

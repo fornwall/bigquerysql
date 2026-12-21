@@ -278,7 +278,7 @@ impl Analyzer<'_> {
         field: &ast::Identifier,
     ) -> Result<r::Expr> {
         if matches!(base.ty(), Type::GraphElement(_)) {
-            self.resolve_graph_element_property_access(base, field)
+            self.resolve_graph_element_property_access(base, &field.name, field.span)
         } else {
             get_struct_field(base, field)
         }

@@ -1,15 +1,17 @@
 use super::{Analyzer, NamedColumn};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
+use crate::catalog::PropertyGraph;
 use crate::error::{Error, Result, Span};
 use crate::resolved as r;
+use std::sync::Arc;
 
 pub(super) const GRAPH_TABLE_PRODUCER: &str = "$graph_table";
 
 /// The graph query being resolved.
 #[derive(Default)]
 pub(super) struct GraphQuery {
-    property_graph: Option<std::sync::Arc<dyn crate::catalog::PropertyGraph>>,
+    property_graph: Option<Arc<dyn PropertyGraph>>,
     /// How many anonymous pattern elements have been named `$element<n>`.
     anonymous_element_count: usize,
     /// The input columns an inline CALL subquery captures.
@@ -26,41 +28,15 @@ pub(super) fn ambiguous_name(span: Span, name: &str) -> Error {
     )
 }
 
-fn declared_property(
-    graph: &dyn crate::catalog::PropertyGraph,
-    name: &str,
-    span: Span,
-) -> Result<std::sync::Arc<crate::catalog::GraphPropertyDeclaration>> {
-    graph.find_property_declaration(name).ok_or_else(|| {
-        Error::catalog_failure(
-            Some(span),
-            format!("No declaration found for property '{name}'."),
-        )
-    })
-}
-
-pub(super) fn is_int64_literal_or_parameter(expr: &r::Expr) -> bool {
-    matches!(
-        expr,
-        r::Expr::Literal {
-            ty: crate::types::Type::Int64,
-            ..
-        } | r::Expr::Parameter {
-            ty: crate::types::Type::Int64,
-            ..
-        }
-    )
-}
-
 mod functions;
+mod operator;
+mod order_page;
+mod pattern;
+mod subquery;
+mod table_match;
+mod tvf;
 
 pub(super) use functions::{property_exists_arity, result_type};
-mod operator;
-mod pattern;
-mod shaping;
-mod subquery;
-mod tail;
-mod tvf;
 
 impl Analyzer<'_> {
     fn reject_graph_capture_redeclaration(&self, name: &str, span: Span) -> Result<()> {
@@ -96,35 +72,16 @@ impl Analyzer<'_> {
         &mut self,
         query: &ast::GraphTableQuery,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let property_graph = self.prepare_graph_table(query)?;
-        if query.postfix.is_empty() {
-            self.resolve_graph_table_body(query, property_graph)
-        } else {
-            self.resolve_graph_table_body_with_postfix(query, property_graph)
-        }
-    }
-
-    fn resolve_graph_table_body(
-        &mut self,
-        query: &ast::GraphTableQuery,
-        property_graph: std::sync::Arc<dyn crate::catalog::PropertyGraph>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        self.with_active_property_graph(property_graph.clone(), |analyzer| match &query.body {
-            ast::GraphTableBody::Block(ops) => {
-                analyzer.resolve_graph_operator_block(property_graph, ops)
-            }
-            ast::GraphTableBody::Match { match_op, shape } => {
-                analyzer.resolve_graph_table_match(property_graph, match_op, shape.as_deref())
-            }
-        })
-    }
-
-    fn resolve_graph_table_body_with_postfix(
-        &mut self,
-        query: &ast::GraphTableQuery,
-        property_graph: std::sync::Arc<dyn crate::catalog::PropertyGraph>,
-    ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let (scan, names) = self.resolve_graph_table_body(query, property_graph)?;
+        let graph = self.graph_of_table_query(query)?;
+        let (scan, names) =
+            self.with_active_property_graph(graph.clone(), |analyzer| match &query.body {
+                ast::GraphTableBody::Block(ops) => {
+                    analyzer.resolve_graph_operator_block(graph, ops)
+                }
+                ast::GraphTableBody::Match { match_op, shape } => {
+                    analyzer.resolve_graph_table_match(graph, match_op, shape.as_deref())
+                }
+            })?;
         let resolved = self.resolve_graph_table_postfix(
             &query.postfix,
             operator::WorkingTable {
@@ -136,43 +93,32 @@ impl Analyzer<'_> {
         Ok((resolved.scan, resolved.names))
     }
 
-    fn prepare_graph_table(
-        &self,
-        query: &ast::GraphTableQuery,
-    ) -> Result<std::sync::Arc<dyn crate::catalog::PropertyGraph>> {
-        let explicit_graph = query
-            .graph
-            .as_ref()
-            .map(|graph| self.find_property_graph(graph))
-            .transpose()?;
-        let property_graph = explicit_graph.or_else(|| self.graph.property_graph.clone());
-
+    fn graph_of_table_query(&self, query: &ast::GraphTableQuery) -> Result<Arc<dyn PropertyGraph>> {
+        let graph = match &query.graph {
+            Some(path) => Some(self.find_property_graph(path)?),
+            None => self.graph.property_graph.clone(),
+        };
         self.validate_graph_table_patterns(&query.body)?;
-
-        match (&query.body, property_graph) {
-            (ast::GraphTableBody::Block(ops), Some(property_graph)) => {
-                if query.graph.is_none() && !starts_with_match(ops) {
-                    return Err(Error::invalid_clause(
-                        Some(ops.span),
-                        "Match should be the first operator when the graph reference is omitted",
-                    ));
-                }
-                Ok(property_graph)
+        match (&query.body, graph) {
+            (ast::GraphTableBody::Block(ops), Some(_))
+                if query.graph.is_none() && !starts_with_match(ops) =>
+            {
+                Err(Error::invalid_clause(
+                    Some(ops.span),
+                    "Match should be the first operator when the graph reference is omitted",
+                ))
             }
+            (_, Some(graph)) => Ok(graph),
             (ast::GraphTableBody::Block(_), None) => Err(Error::unsupported(
                 "graph-less GQL subquery outside an active property graph",
             )),
-            (ast::GraphTableBody::Match { .. }, Some(property_graph)) => Ok(property_graph),
             (ast::GraphTableBody::Match { .. }, None) => Err(Error::unsupported(
                 "graph context inheritance for a direct GRAPH_TABLE match",
             )),
         }
     }
 
-    fn find_property_graph(
-        &self,
-        path: &ast::PathExpression,
-    ) -> Result<std::sync::Arc<dyn crate::catalog::PropertyGraph>> {
+    fn find_property_graph(&self, path: &ast::PathExpression) -> Result<Arc<dyn PropertyGraph>> {
         let names = super::name_strs(path);
         self.property_graph_named(&names, Some(path.span))
     }
@@ -180,8 +126,8 @@ impl Analyzer<'_> {
     pub(super) fn property_graph_named(
         &self,
         names: &[&str],
-        span: Option<crate::error::Span>,
-    ) -> Result<std::sync::Arc<dyn crate::catalog::PropertyGraph>> {
+        span: Option<Span>,
+    ) -> Result<Arc<dyn PropertyGraph>> {
         let found = super::catalog_hit(self.catalog.find_property_graph(names), span)
             .map_err(|error| error.with_object_path(names.iter().copied()))?;
         found.ok_or_else(|| {

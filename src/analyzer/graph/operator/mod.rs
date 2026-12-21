@@ -5,11 +5,13 @@ use std::sync::Arc;
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::catalog::PropertyGraph;
-use crate::error::{AnalysisKind, Error, Result};
+use crate::error::{Error, Result};
 use crate::resolved as r;
 
 use super::super::{
-    Analyzer, NameList, NamedColumn, Scope, SelectInput, SelectKind, scope::RangeVariable,
+    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NameList, NamedColumn,
+    Scope, SelectInput, SelectKind, columns_of, project_scan,
+    scope::{RangeVariable, is_internal_alias, no_columns},
     wrap_in_filter,
 };
 
@@ -23,42 +25,50 @@ pub(super) struct WorkingTable {
     pub(super) names_span: crate::Span,
 }
 
-/// The name of a graph DML operator; BigQuery rejects them all.
+impl WorkingTable {
+    pub(super) fn single_row(span: crate::Span) -> Self {
+        WorkingTable {
+            scan: r::Scan::SingleRow,
+            names: Vec::new(),
+            names_span: span,
+        }
+    }
+}
+
+/// The name of a graph DML operator; BigQuery supports none of them.
 fn graph_dml_name(op: &ast::GqlOperator) -> Option<&'static str> {
     match op {
         ast::GqlOperator::Insert(_) => Some("INSERT"),
         ast::GqlOperator::Set(_) => Some("SET"),
         ast::GqlOperator::Remove(_) => Some("REMOVE"),
         ast::GqlOperator::Delete(_) => Some("DELETE"),
-        ast::GqlOperator::List(_)
-        | ast::GqlOperator::Match(_)
-        | ast::GqlOperator::Return(_)
-        | ast::GqlOperator::Let(_)
-        | ast::GqlOperator::Filter(_)
-        | ast::GqlOperator::OrderByAndPage(_)
-        | ast::GqlOperator::With(_)
-        | ast::GqlOperator::For(_)
-        | ast::GqlOperator::Sample(_)
-        | ast::GqlOperator::NamedCall(_)
-        | ast::GqlOperator::InlineSubqueryCall(_)
-        | ast::GqlOperator::SetOperation(_) => None,
+        _ => None,
     }
 }
 
-/// The name of a graph `SET`, `REMOVE` or `DELETE`, which nothing may follow in its linear query.
-fn terminal_update_name(op: &ast::GqlOperator) -> Option<&'static str> {
-    graph_dml_name(op).filter(|_| !matches!(op, ast::GqlOperator::Insert(_)))
+/// Each graph DML operator is an error in its turn, after the operators before it resolve.
+fn unsupported_graph_dml(op: &ast::GqlOperator) -> Error {
+    let name = graph_dml_name(op).expect("a graph DML operator");
+    Error::feature_not_enabled(Some(op.span()), format!("Graph {name} is not supported"))
 }
 
-/// BigQuery rejects an operator that follows a `SET`, `REMOVE` or `DELETE` before it resolves
-/// any operator of that linear query; the grammar lets only `RETURN` follow one.
-fn reject_an_operator_after_a_terminal_update(ops: &ast::GqlOperatorList) -> Result<()> {
-    for pair in ops.ops.windows(2) {
-        let [update, next] = pair else {
-            unreachable!("windows(2) yields pairs")
-        };
-        let Some(name) = terminal_update_name(update) else {
-            continue;
+/// Checks the order of a linear query's operators, which BigQuery does before resolving any of
+/// them. One call keeps the recursive operator-list frame to a single error temporary at
+/// opt-level 0.
+fn check_operator_order(ops: &[ast::GqlOperator]) -> Result<()> {
+    if ops.is_empty() {
+        return Err(Error::unsupported("empty GQL operator list"));
+    }
+    reject_operator_after_update(ops)?;
+    reject_order_by_limit_offset(ops)
+}
+
+/// Nothing may follow a `SET`, `REMOVE` or `DELETE`; the grammar lets only `RETURN` do so.
+fn reject_operator_after_update(ops: &[ast::GqlOperator]) -> Result<()> {
+    for (update, next) in ops.iter().zip(&ops[1..]) {
+        let name = match graph_dml_name(update) {
+            None | Some("INSERT") => continue,
+            Some(name) => name,
         };
         let message = match next {
             ast::GqlOperator::Return(_) => {
@@ -71,41 +81,35 @@ fn reject_an_operator_after_a_terminal_update(ops: &ast::GqlOperatorList) -> Res
     Ok(())
 }
 
-/// The rejections a linear query owes before any of its operators resolves. One call keeps the
-/// recursive operator-list frame to a single error temporary at opt-level 0.
-fn reject_misordered_operators(ops: &ast::GqlOperatorList) -> Result<()> {
-    if ops.ops.is_empty() {
-        return Err(Error::unsupported("empty GQL operator list"));
+/// Rejects an `ORDER BY`, a `LIMIT` and an `OFFSET` written as three consecutive operators
+/// with another after them. The queries ahead of this one resolve first:
+/// `MATCH (a:Nope) ORDER BY a.id LIMIT 1 OFFSET 1 RETURN ...` gives this error, the same after
+/// `RETURN ... NEXT` the label's (bigquerytest-503519, dry runs, 2026-12-08).
+fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
+    let clauses = |op: &ast::GqlOperator| {
+        let ast::GqlOperator::OrderByAndPage(op) = op else {
+            return (false, false, false);
+        };
+        let page = op.page.as_ref();
+        (
+            op.order_by.is_some(),
+            page.is_some_and(|page| page.limit.is_some()),
+            page.is_some_and(|page| page.offset.is_some()),
+        )
+    };
+    let order_by_limit_offset = [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ];
+    let mut windows = ops[..ops.len() - 1].windows(3);
+    match windows.find(|window| window.iter().map(clauses).eq(order_by_limit_offset)) {
+        Some(window) => Err(Error::invalid_clause(
+            Some(window[2].span()),
+            "ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT",
+        )),
+        None => Ok(()),
     }
-    reject_an_operator_after_a_terminal_update(ops)?;
-    reject_order_by_limit_offset(&ops.ops)
-}
-
-/// BigQuery's graph DML operators are all off; each is rejected in its turn, after the
-/// operators before it resolve.
-fn reject_graph_dml(op: &ast::GqlOperator) -> Error {
-    let name = graph_dml_name(op).expect("only a graph DML operator is rejected as one");
-    Error::analysis_of(
-        AnalysisKind::FeatureNotEnabled,
-        Some(op.span()),
-        format!("Graph {name} is not supported"),
-    )
-}
-
-fn finish_graph_operator_block(
-    property_graph: Arc<dyn PropertyGraph>,
-    resolved: WorkingTable,
-) -> (r::Scan, Vec<NamedColumn>) {
-    let column_list = resolved.scan.column_list().to_vec();
-    (
-        r::Scan::GraphTable(r::GraphTableScan {
-            property_graph,
-            input_scan: Box::new(resolved.scan),
-            shape_expr_list: Vec::new(),
-            column_list,
-        }),
-        resolved.names,
-    )
 }
 
 impl Analyzer<'_> {
@@ -114,16 +118,16 @@ impl Analyzer<'_> {
         property_graph: Arc<dyn PropertyGraph>,
         ops: &ast::GqlOperatorList,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let resolved = self.resolve_graph_operator_list(
-            property_graph.as_ref(),
-            ops,
-            WorkingTable {
-                scan: r::Scan::SingleRow,
-                names: Vec::new(),
-                names_span: ops.span,
-            },
-        )?;
-        Ok(finish_graph_operator_block(property_graph, resolved))
+        let input = WorkingTable::single_row(ops.span);
+        let resolved = self.resolve_graph_operator_list(property_graph.as_ref(), ops, input)?;
+        let column_list = resolved.scan.column_list().to_vec();
+        let scan = r::Scan::GraphTable(r::GraphTableScan {
+            property_graph,
+            input_scan: Box::new(resolved.scan),
+            shape_expr_list: Vec::new(),
+            column_list,
+        });
+        Ok((scan, resolved.names))
     }
 
     pub(super) fn resolve_graph_operator_list(
@@ -132,24 +136,19 @@ impl Analyzer<'_> {
         ops: &ast::GqlOperatorList,
         mut input: WorkingTable,
     ) -> Result<WorkingTable> {
-        reject_misordered_operators(ops)?;
+        check_operator_order(&ops.ops)?;
 
         let mut scan_list = Vec::with_capacity(ops.ops.len());
         for op in &ops.ops {
             let resolved = self.resolve_graph_operator(property_graph, op, input)?;
 
-            let next_columns = resolved
-                .names
-                .iter()
-                .map(|named| named.column.clone())
-                .collect();
+            let next_input = r::Scan::GraphRef(r::GraphRefScan {
+                column_list: columns_of(&resolved.names),
+            });
             scan_list.push(resolved.scan);
             input = WorkingTable {
-                scan: r::Scan::GraphRef(r::GraphRefScan {
-                    column_list: next_columns,
-                }),
-                names: resolved.names,
-                names_span: resolved.names_span,
+                scan: next_input,
+                ..resolved
             };
         }
 
@@ -163,8 +162,7 @@ impl Analyzer<'_> {
                 scan_list,
                 column_list,
             }),
-            names: input.names,
-            names_span: input.names_span,
+            ..input
         })
     }
 
@@ -213,7 +211,7 @@ impl Analyzer<'_> {
             ast::GqlOperator::Insert(_)
             | ast::GqlOperator::Set(_)
             | ast::GqlOperator::Remove(_)
-            | ast::GqlOperator::Delete(_) => Err(reject_graph_dml(op)),
+            | ast::GqlOperator::Delete(_) => Err(unsupported_graph_dml(op)),
         }
     }
 
@@ -241,18 +239,6 @@ impl Analyzer<'_> {
                 "a hint on a GQL RETURN (GoogleSQL accepts the syntax but resolves nothing from \
                  it, so no resolved node carries it, and bigquerysql does not drop a hint \
                  silently)",
-            ));
-        }
-        if select.with_modifier.is_some()
-            || select.select_as.is_some()
-            || select.from.is_some()
-            || select.where_clause.is_some()
-            || select.having.is_some()
-            || select.qualify.is_some()
-            || select.window_clause.is_some()
-        {
-            return Err(Error::unsupported(
-                "non-RETURN SELECT clause in a GQL RETURN operator",
             ));
         }
         let scope = self.graph_scope(&input.names);
@@ -288,25 +274,21 @@ impl Analyzer<'_> {
         input: WorkingTable,
     ) -> Result<WorkingTable> {
         let hint_list = self.resolve_hint(match_op.hint.as_deref())?;
-        let (mut scan, names) =
+        let (mut pattern, names) =
             self.resolve_graph_pattern(property_graph, &match_op.pattern, &input.names)?;
-        let r::Scan::GraphPattern(pattern) = &mut scan else {
-            unreachable!("resolve_graph_pattern returns a GraphPatternScan")
-        };
         pattern.hint_list = hint_list;
         let names = if match_op.optional {
             restore_multiply_declared_names(input.names, names)
         } else {
             names
         };
-        let mut column_list = input.scan.column_list().to_vec();
-        column_list.extend(pattern.column_list.iter().cloned());
-        pattern.column_list = column_list;
+        let input_columns = input.scan.column_list().iter().cloned();
+        pattern.column_list.splice(0..0, input_columns);
         pattern.input_scan = Some(Box::new(input.scan));
         pattern.optional = match_op.optional;
 
         Ok(WorkingTable {
-            scan,
+            scan: r::Scan::GraphPattern(pattern),
             names,
             names_span: match_op.pattern.span,
         })
@@ -323,7 +305,8 @@ impl Analyzer<'_> {
         let mut exprs = Vec::with_capacity(let_op.defs.len());
 
         for definition in &let_op.defs {
-            let resolved = self.resolve_graph_scalar_expr(&definition.value, &scope, "GQL LET")?;
+            let resolved =
+                self.resolve_graph_operator_expr(&definition.value, &scope, "GQL LET")?;
             self.reject_graph_capture_redeclaration(&definition.name.name, definition.name.span)?;
             let name: Arc<str> = definition.name.name.as_str().into();
             let column =
@@ -338,7 +321,7 @@ impl Analyzer<'_> {
         check_unambiguous(&names, let_op.defs_span)?;
 
         Ok(WorkingTable {
-            scan: crate::analyzer::project_scan(input.scan, exprs, column_list),
+            scan: project_scan(input.scan, exprs, column_list),
             names,
             names_span: let_op.span,
         })
@@ -351,13 +334,12 @@ impl Analyzer<'_> {
     ) -> Result<WorkingTable> {
         let scope = self.graph_scope(&input.names);
         let predicate =
-            self.resolve_graph_scalar_expr(&filter.where_clause.expr, &scope, "GQL FILTER")?;
+            self.resolve_graph_operator_expr(&filter.where_clause.expr, &scope, "GQL FILTER")?;
         let predicate =
             self.coerce_to_bool(predicate, "WHERE clause", filter.where_clause.expr.span())?;
         Ok(WorkingTable {
             scan: wrap_in_filter(input.scan, predicate),
-            names: input.names,
-            names_span: input.names_span,
+            ..input
         })
     }
 
@@ -370,14 +352,11 @@ impl Analyzer<'_> {
             scope.range_vars = Rc::new(
                 names
                     .iter()
-                    .filter(|named| {
-                        named.is_value_table_column
-                            && !super::super::scope::is_internal_alias(&named.name)
-                    })
+                    .filter(|named| named.is_value_table_column && !is_internal_alias(&named.name))
                     .map(|named| RangeVariable {
                         name: named.name.to_string(),
                         columns: Rc::new(NameList::new(vec![named.clone()])),
-                        pseudo_columns: super::super::scope::no_columns(),
+                        pseudo_columns: no_columns(),
                         value_table: true,
                         pattern_variable: false,
                     })
@@ -387,29 +366,23 @@ impl Analyzer<'_> {
         scope.correlated_by(self.correlation.clone())
     }
 
-    pub(in crate::analyzer::graph) fn resolve_graph_scalar_expr(
+    fn resolve_graph_operator_expr(
         &mut self,
         expr: &ast::Expr,
         scope: &Scope,
-        position: &'static str,
+        clause: &'static str,
     ) -> Result<r::Expr> {
-        let allows_analytic = matches!(position, "GQL LET" | "GQL FILTER");
-        let context = crate::analyzer::ExprContext {
-            clause: position,
-            horizontal_aggregation: crate::analyzer::HorizontalAggregationContext::Allowed,
-            analytic: if allows_analytic {
-                crate::analyzer::AnalyticContext::Allowed
-            } else {
-                crate::analyzer::AnalyticContext::Forbidden
-            },
-            ..crate::analyzer::ExprContext::default()
+        let context = ExprContext {
+            horizontal_aggregation: HorizontalAggregationContext::Allowed,
+            analytic: AnalyticContext::Allowed,
+            ..ExprContext::clause(clause)
         };
         self.in_graph_context(context, |analyzer| analyzer.resolve_expr(expr, scope))
     }
 
     pub(in crate::analyzer::graph) fn in_graph_context<T>(
         &mut self,
-        context: crate::analyzer::ExprContext,
+        context: ExprContext,
         resolve: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
         let position = context.clause;
@@ -465,39 +438,4 @@ fn restore_multiply_declared_names(
         .collect();
     working_names.extend(added);
     working_names
-}
-
-/// Rejects an `ORDER BY`, a `LIMIT` and an `OFFSET` written as three consecutive operators of
-/// one linear query. BigQuery checks this before resolving any of the query's operators, but
-/// after the queries ahead of it: `MATCH (a:Nope) ORDER BY a.id LIMIT 1 OFFSET 1 RETURN ...`
-/// answers this rejection, the same after `RETURN ... NEXT` answers the label first
-/// (bigquerytest-503519, dry runs, 2026-12-08).
-fn reject_order_by_limit_offset(ops: &[ast::GqlOperator]) -> Result<()> {
-    let Some(ahead_of_the_last) = ops.len().checked_sub(1) else {
-        return Ok(());
-    };
-    for window in ops[..ahead_of_the_last].windows(3) {
-        let [
-            ast::GqlOperator::OrderByAndPage(order),
-            ast::GqlOperator::OrderByAndPage(limit),
-            ast::GqlOperator::OrderByAndPage(offset),
-        ] = window
-        else {
-            continue;
-        };
-        let only_order_by = order.order_by.is_some() && order.page.is_none();
-        let only = |op: &ast::GqlOrderByAndPage, limit: bool| {
-            op.order_by.is_none()
-                && op.page.as_ref().is_some_and(|page| {
-                    page.limit.is_some() == limit && page.offset.is_some() != limit
-                })
-        };
-        if only_order_by && only(limit, true) && only(offset, false) {
-            return Err(Error::invalid_clause(
-                Some(offset.span),
-                "ORDER BY LIMIT OFFSET is not allowed; please use ORDER BY OFFSET LIMIT",
-            ));
-        }
-    }
-    Ok(())
 }

@@ -1,5 +1,5 @@
 use super::scope::{
-    Lookup, NameList, NamedColumn, RangeVariable, Scope, is_internal_alias, no_columns,
+    Lookup, NameList, NamedColumn, RangeVariable, Scope, columns_of, is_internal_alias, no_columns,
 };
 use super::{
     AnalyticContext, Analyzer, ExprContext, SelectInput, SelectKind, join, order_by_item,
@@ -531,7 +531,7 @@ fn pipe_aggregate_ordering(
     if items.is_empty() {
         return Ok(scan);
     }
-    let column_list = output.iter().map(|named| named.column.clone()).collect();
+    let column_list = columns_of(output);
     Ok(r::Scan::OrderBy(r::OrderByScan {
         hint_list: Vec::new(),
         input: r::ScanSpine::new(scan),

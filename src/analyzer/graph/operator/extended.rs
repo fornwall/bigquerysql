@@ -118,7 +118,7 @@ impl Analyzer<'_> {
         Ok(WorkingTable {
             scan,
             names: Rc::unwrap_or_clone(scope.columns).into_entries(),
-            names_span: input.names_span,
+            ..input
         })
     }
 

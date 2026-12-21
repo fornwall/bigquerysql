@@ -391,6 +391,10 @@ pub(super) fn shared_names(columns: Vec<NamedColumn>) -> SharedNames {
     }
 }
 
+pub(super) fn columns_of(names: &[NamedColumn]) -> Vec<r::ResolvedColumn> {
+    names.iter().map(|named| named.column.clone()).collect()
+}
+
 pub(super) fn no_field_exclusions() -> Shared<Arc<str>> {
     EMPTY_EXCLUDED_FIELDS.with(Rc::clone)
 }

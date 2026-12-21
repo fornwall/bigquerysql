@@ -13,6 +13,7 @@ use super::super::expr::subquery::free_columns;
 use super::super::{Analyzer, NamedColumn, Scope};
 use super::operator::WorkingTable;
 use super::operator::check_unambiguous;
+use super::subquery::graph_call_scan;
 
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_named_call(
@@ -20,11 +21,8 @@ impl Analyzer<'_> {
         call: &ast::GqlNamedCall,
         input: WorkingTable,
     ) -> Result<WorkingTable> {
-        if call.optional && input.scan.column_list().is_empty() {
-            return Err(Error::invalid_clause(
-                Some(call.span),
-                "OPTIONAL CALL is not supported on an input with no columns defined",
-            ));
+        if call.optional {
+            input.reject_optional_call_without_columns(call.span)?;
         }
         if let Some(per) = &call.per {
             if !per.names.is_empty() {
@@ -120,16 +118,8 @@ impl Analyzer<'_> {
         output_names.extend(names);
         check_unambiguous(&output_names, call.span)?;
 
-        let mut column_list = input.scan.column_list().to_vec();
-        column_list.extend(subquery.column_list().iter().cloned());
         Ok(WorkingTable {
-            scan: r::Scan::GraphCall(r::GraphCallScan {
-                optional: call.optional,
-                subquery: Box::new(subquery),
-                input_scan: Box::new(input.scan),
-                parameter_list: parameters,
-                column_list,
-            }),
+            scan: graph_call_scan(call.optional, input.scan, subquery, parameters),
             names: output_names,
             names_span: input.names_span,
         })

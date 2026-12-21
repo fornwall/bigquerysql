@@ -8,8 +8,8 @@ use crate::resolved as r;
 use crate::types::Type;
 
 use super::super::{
-    AnalyticContext, Analyzer, ExprContext, NameList, NamedColumn, Scope, names_itself,
-    output_name, unnamed_column,
+    AnalyticContext, Analyzer, ExprContext, HorizontalAggregationContext, NameList, NamedColumn,
+    Scope, columns_of, names_itself, output_name, unnamed_column,
 };
 use super::GRAPH_TABLE_PRODUCER;
 use super::operator::check_unambiguous;
@@ -30,24 +30,18 @@ impl Analyzer<'_> {
 
         let (mut pattern, pattern_names) =
             self.resolve_graph_pattern(property_graph.as_ref(), &match_op.pattern, &[])?;
-        pattern.set_hint_list(hint_list);
-        let (shape_expr_list, column_list, names) = match shape {
+        pattern.hint_list = hint_list;
+        let (shape_expr_list, names) = match shape {
             Some(shape) => self.resolve_graph_table_shape(shape, &pattern_names)?,
-            None => {
-                let columns = pattern_names
-                    .iter()
-                    .map(|named| named.column.clone())
-                    .collect::<Vec<_>>();
-                (Vec::new(), columns, pattern_names)
-            }
+            None => (Vec::new(), pattern_names),
         };
-
+        let column_list = columns_of(&names);
         self.recorded_column_access
             .extend(column_list.iter().map(|column| column.id));
         Ok((
             r::Scan::GraphTable(r::GraphTableScan {
                 property_graph,
-                input_scan: Box::new(pattern),
+                input_scan: Box::new(r::Scan::GraphPattern(pattern)),
                 shape_expr_list,
                 column_list,
             }),
@@ -59,11 +53,7 @@ impl Analyzer<'_> {
         &mut self,
         shape: &ast::Select,
         pattern_names: &[NamedColumn],
-    ) -> Result<(
-        Vec<r::ComputedColumn>,
-        Vec<r::ResolvedColumn>,
-        Vec<NamedColumn>,
-    )> {
+    ) -> Result<(Vec<r::ComputedColumn>, Vec<NamedColumn>)> {
         if shape.select_list.is_empty() {
             return Err(Error::invalid_clause(
                 Some(shape.select_list_span),
@@ -78,10 +68,8 @@ impl Analyzer<'_> {
         .correlated_by(self.correlation.clone());
         let context = ExprContext {
             clause: "graph table shape",
-            allows_aggregation: false,
-            horizontal_aggregation: crate::analyzer::HorizontalAggregationContext::Allowed,
+            horizontal_aggregation: HorizontalAggregationContext::Allowed,
             analytic: AnalyticContext::Allowed,
-            post_group_by: false,
             ..ExprContext::default()
         };
         self.begin_analytic();
@@ -118,21 +106,15 @@ impl Analyzer<'_> {
                             ),
                         ));
                     };
-                    let property_names = element_type
-                        .property_types()
-                        .iter()
-                        .map(|property| property.name().to_string())
-                        .collect::<Vec<_>>();
-                    for property_name in property_names {
+                    for property_type in Arc::clone(element_type).property_types() {
+                        let name = property_type.name();
                         let property = self.resolve_graph_element_property_access(
                             element.clone(),
-                            &ast::Identifier {
-                                name: property_name.clone(),
-                                span: *span,
-                            },
+                            name,
+                            *span,
                         )?;
                         self.add_graph_table_shape_column(
-                            property_name.into(),
+                            name.into(),
                             property,
                             &mut exprs,
                             &mut names,
@@ -167,8 +149,7 @@ impl Analyzer<'_> {
             ));
         }
         check_unambiguous(&names, shape.select_list_span)?;
-        let columns = names.iter().map(|named| named.column.clone()).collect();
-        Ok((exprs, columns, names))
+        Ok((exprs, names))
     }
 
     fn add_graph_table_shape_column(

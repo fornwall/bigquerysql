@@ -3,14 +3,16 @@ use crate::stable_sort;
 use std::sync::Arc;
 
 use crate::ast;
-use crate::catalog::{GraphElementLabel, PropertyGraph};
+use crate::catalog::{GraphElementLabel, GraphElementTable, PropertyGraph};
 use crate::error::{Error, Result};
 use crate::function::BuiltinFunction;
 use crate::resolved as r;
 use crate::types::{GraphElementKind, GraphElementType, GraphPropertyType, Type};
 
 use super::super::super::scope::Lookup;
-use super::super::super::{Analyzer, NamedColumn};
+use super::super::super::{Analyzer, HorizontalAggregationContext, NamedColumn};
+use super::expression::property_access;
+use super::label::NamedLabels;
 
 pub(super) struct BoundElement {
     pub(super) scan: r::Scan,
@@ -21,72 +23,37 @@ impl Analyzer<'_> {
     pub(super) fn bind_anonymous_graph_node(
         &mut self,
         graph: &dyn PropertyGraph,
-        span: crate::error::Span,
     ) -> Result<BoundElement> {
-        self.bind_graph_node(
-            graph,
-            &ast::GraphNodePattern {
-                filler: ast::GraphElementPatternFiller {
-                    name: None,
-                    label: None,
-                    properties: None,
-                    where_clause: None,
-                    hint: None,
-                    cost: None,
-                    span,
-                },
-                span,
-            },
-            &super::label::NamedLabels::default(),
-            &[],
-        )
+        self.bind_graph_node(graph, None, &NamedLabels::default(), &[])
     }
 
     pub(super) fn bind_graph_node(
         &mut self,
         graph: &dyn PropertyGraph,
-        node: &ast::GraphNodePattern,
-        labels: &super::label::NamedLabels<'_>,
+        filler: Option<&ast::GraphElementPatternFiller>,
+        labels: &NamedLabels<'_>,
         working_names: &[NamedColumn],
     ) -> Result<BoundElement> {
-        let label_expr = labels.resolve(
-            graph,
-            node.filler.name.as_ref(),
-            node.filler.label.as_ref(),
-            GraphElementKind::Node,
-        )?;
-        self.reject_outer_graph_element_redefinition(&node.filler, working_names)?;
-        let mut target_element_table_list: Vec<_> = graph
-            .node_tables()
-            .iter()
-            .filter(|table| label_expr_matches(&label_expr, table.element().labels()))
-            .cloned()
-            .collect();
-        stable_sort::sort_by(&mut target_element_table_list, |left, right| {
-            left.name().cmp(right.name())
-        });
+        let label_expr = labels.resolve(graph, filler, GraphElementKind::Node)?;
+        let tables = matching_tables(graph.node_tables(), |table| table.element(), &label_expr);
         let ty = element_type(
             graph,
             GraphElementKind::Node,
-            target_element_table_list
-                .iter()
-                .map(|table| table.element()),
+            tables.iter().map(|table| table.element()),
         );
-        let named = self.graph_element_column(node.filler.name.as_ref(), ty);
-        let filter_expr =
-            self.resolve_element_filter(graph, &node.filler, &named, working_names)?;
-        if let Some(cost) = &node.filler.cost {
+        let (named, filter_expr) = self.bind_graph_element(graph, filler, ty, working_names)?;
+        if let Some(cost) = filler.and_then(|filler| filler.cost.as_ref()) {
             return Err(Error::invalid_clause(
                 Some(cost.span()),
                 "Cost definition is only allowed on a graph edge pattern",
             ));
         }
-        let hint_list = self.resolve_hint(node.filler.hint.as_deref())?;
+        let hint_list = self.resolve_hint(filler.and_then(|filler| filler.hint.as_deref()))?;
         let scan = r::Scan::GraphNode(Box::new(r::GraphNodeScan {
             filter_expr,
             hint_list,
             label_expr,
-            target_element_table_list,
+            target_element_table_list: tables,
             column_list: vec![named.column.clone()],
         }));
         Ok(BoundElement { scan, named })
@@ -96,40 +63,18 @@ impl Analyzer<'_> {
         &mut self,
         graph: &dyn PropertyGraph,
         edge: &ast::GraphEdgePattern,
-        labels: &super::label::NamedLabels<'_>,
+        labels: &NamedLabels<'_>,
         working_names: &[NamedColumn],
     ) -> Result<BoundElement> {
         let filler = edge.filler.as_ref();
-        let label_expr = labels.resolve(
-            graph,
-            filler.and_then(|filler| filler.name.as_ref()),
-            filler.and_then(|filler| filler.label.as_ref()),
-            GraphElementKind::Edge,
-        )?;
-        if let Some(filler) = filler {
-            self.reject_outer_graph_element_redefinition(filler, working_names)?;
-        }
-        let mut target_element_table_list: Vec<_> = graph
-            .edge_tables()
-            .iter()
-            .filter(|table| label_expr_matches(&label_expr, table.element().labels()))
-            .cloned()
-            .collect();
-        stable_sort::sort_by(&mut target_element_table_list, |left, right| {
-            left.name().cmp(right.name())
-        });
+        let label_expr = labels.resolve(graph, filler, GraphElementKind::Edge)?;
+        let tables = matching_tables(graph.edge_tables(), |table| table.element(), &label_expr);
         let ty = element_type(
             graph,
             GraphElementKind::Edge,
-            target_element_table_list
-                .iter()
-                .map(|table| table.element()),
+            tables.iter().map(|table| table.element()),
         );
-        let named = self.graph_element_column(filler.and_then(|filler| filler.name.as_ref()), ty);
-        let filter_expr = match filler {
-            Some(filler) => self.resolve_element_filter(graph, filler, &named, working_names)?,
-            None => None,
-        };
+        let (named, filter_expr) = self.bind_graph_element(graph, filler, ty, working_names)?;
         let cost_expr = self.resolve_graph_edge_cost(
             filler.and_then(|filler| filler.cost.as_deref()),
             &named,
@@ -147,7 +92,7 @@ impl Analyzer<'_> {
             filter_expr,
             hint_list,
             label_expr,
-            target_element_table_list,
+            target_element_table_list: tables,
             orientation,
             lhs_hint_list,
             rhs_hint_list,
@@ -155,6 +100,23 @@ impl Analyzer<'_> {
             column_list: vec![named.column.clone()],
         }));
         Ok(BoundElement { scan, named })
+    }
+
+    /// Names the column of a pattern element, and resolves the filter the element carries.
+    fn bind_graph_element(
+        &mut self,
+        graph: &dyn PropertyGraph,
+        filler: Option<&ast::GraphElementPatternFiller>,
+        ty: Type,
+        working_names: &[NamedColumn],
+    ) -> Result<(NamedColumn, Option<r::Expr>)> {
+        let Some(filler) = filler else {
+            return Ok((self.graph_element_column(None, ty), None));
+        };
+        self.reject_outer_graph_element_redefinition(filler, working_names)?;
+        let named = self.graph_element_column(filler.name.as_ref(), ty);
+        let filter = self.resolve_element_filter(graph, filler, &named, working_names)?;
+        Ok((named, filter))
     }
 
     fn reject_outer_graph_element_redefinition(
@@ -221,41 +183,27 @@ impl Analyzer<'_> {
         element: &NamedColumn,
         working_names: &[NamedColumn],
     ) -> Result<Option<r::Expr>> {
-        let Type::GraphElement(element_type) = &element.column.ty else {
-            unreachable!("graph element binding minted a graph element column")
-        };
         let scope = self.graph_pattern_filter_scope(std::slice::from_ref(element), working_names);
         let mut equalities = Vec::with_capacity(specification.properties.len());
         for property in &specification.properties {
-            let name = property.name.name.as_str();
-            let Some(property_type) = element_type.find_property_type(name) else {
-                return Err(Error::invalid_clause(
-                    Some(property.name.span),
-                    format!(
-                        "Property {name} is not exposed by element type {}",
-                        element_type.debug_string()
-                    ),
-                ));
-            };
-            let declaration =
-                crate::analyzer::graph::declared_property(graph, name, property.name.span)?;
-            let access = r::Expr::GraphGetElementProperty(Box::new(r::GraphGetElementProperty {
-                expr: Box::new(r::Expr::local_column_ref(element.column.clone())),
-                property: declaration,
-                ty: property_type.ty().clone(),
-            }));
+            let access = property_access(
+                graph,
+                r::Expr::local_column_ref(element.column.clone()),
+                &property.name.name,
+                property.name.span,
+            )?;
             let value =
                 self.resolve_expr_in_clause("Property value expr", &property.value, &scope)?;
             let value_span = property.value.span();
-            equalities.push(crate::analyzer::functions::resolve_operator(
+            equalities.push(Some(crate::analyzer::functions::resolve_operator(
                 BuiltinFunction::InternalEqual,
                 vec![access, value],
                 &|index| (index == 1).then_some(value_span),
                 property.span,
                 self.fold_env(),
-            )?);
+            )?));
         }
-        self.combine_graph_filter_exprs(equalities, specification.span)
+        self.and_of_graph_filters(equalities, specification.span)
     }
 
     fn resolve_element_filter(
@@ -277,7 +225,7 @@ impl Analyzer<'_> {
         self.resolve_graph_where_clause(
             filler.where_clause.as_deref(),
             &self.graph_pattern_filter_scope(std::slice::from_ref(element), working_names),
-            false,
+            HorizontalAggregationContext::Forbidden,
         )
     }
 }
@@ -305,10 +253,10 @@ pub(super) fn resolve_label_expr(
             parse_location: None,
         });
     };
-    resolve_label_expr_inner(graph, &filter.expr, kind)
+    label_expr(graph, &filter.expr, kind)
 }
 
-fn resolve_label_expr_inner(
+fn label_expr(
     graph: &dyn PropertyGraph,
     expr: &ast::GraphLabelExpr,
     kind: GraphElementKind,
@@ -324,7 +272,17 @@ fn resolve_label_expr_inner(
                     format!("Label {name} not found in property graph {}", graph.name()),
                 ));
             };
-            if !label_applies_to_kind(graph, &label, kind) {
+            let applies = match kind {
+                GraphElementKind::Node => graph
+                    .node_tables()
+                    .iter()
+                    .any(|table| has_label(table.element(), &label)),
+                GraphElementKind::Edge => graph
+                    .edge_tables()
+                    .iter()
+                    .any(|table| has_label(table.element(), &label)),
+            };
+            if !applies {
                 let (used, valid) = match kind {
                     GraphElementKind::Node => ("node", "edge"),
                     GraphElementKind::Edge => ("edge", "node"),
@@ -352,54 +310,55 @@ fn resolve_label_expr_inner(
             operand_list: operation
                 .operands
                 .iter()
-                .map(|operand| resolve_label_expr_inner(graph, operand, kind))
+                .map(|operand| label_expr(graph, operand, kind))
                 .collect::<Result<_>>()?,
             parse_location,
         }),
     }
 }
 
-fn label_applies_to_kind(
-    graph: &dyn PropertyGraph,
-    label: &Arc<GraphElementLabel>,
-    kind: GraphElementKind,
-) -> bool {
-    let carried = |labels: &[Arc<GraphElementLabel>]| {
-        labels.iter().any(|candidate| Arc::ptr_eq(candidate, label))
-    };
-    match kind {
-        GraphElementKind::Node => graph
-            .node_tables()
-            .iter()
-            .any(|table| carried(table.element().labels())),
-        GraphElementKind::Edge => graph
-            .edge_tables()
-            .iter()
-            .any(|table| carried(table.element().labels())),
-    }
+fn has_label(element: &GraphElementTable, label: &Arc<GraphElementLabel>) -> bool {
+    let mut labels = element.labels().iter();
+    labels.any(|candidate| Arc::ptr_eq(candidate, label))
 }
 
-fn label_expr_matches(expr: &r::GraphLabelExpr, labels: &[Arc<GraphElementLabel>]) -> bool {
+/// The tables whose labels satisfy `label_expr`, in the order of their names.
+fn matching_tables<T: ?Sized>(
+    tables: &[Arc<T>],
+    element: impl Fn(&T) -> &GraphElementTable,
+    label_expr: &r::GraphLabelExpr,
+) -> Vec<Arc<T>> {
+    let mut matching: Vec<_> = tables
+        .iter()
+        .filter(|table| label_expr_matches(label_expr, element(table)))
+        .cloned()
+        .collect();
+    stable_sort::sort_by(&mut matching, |left, right| {
+        element(left).name().cmp(element(right).name())
+    });
+    matching
+}
+
+fn label_expr_matches(expr: &r::GraphLabelExpr, element: &GraphElementTable) -> bool {
     match expr {
-        r::GraphLabelExpr::Label(label) => label.label.as_ref().is_some_and(|wanted| {
-            labels
-                .iter()
-                .any(|candidate| Arc::ptr_eq(candidate, wanted))
-        }),
-        r::GraphLabelExpr::Wildcard { .. } => !labels.is_empty(),
+        r::GraphLabelExpr::Label(label) => label
+            .label
+            .as_ref()
+            .is_some_and(|label| has_label(element, label)),
+        r::GraphLabelExpr::Wildcard { .. } => !element.labels().is_empty(),
         r::GraphLabelExpr::Nary {
             op, operand_list, ..
         } => match op {
             r::GraphLabelLogicalOp::Not => {
                 debug_assert_eq!(operand_list.len(), 1);
-                !label_expr_matches(&operand_list[0], labels)
+                !label_expr_matches(&operand_list[0], element)
             }
             r::GraphLabelLogicalOp::And => operand_list
                 .iter()
-                .all(|operand| label_expr_matches(operand, labels)),
+                .all(|operand| label_expr_matches(operand, element)),
             r::GraphLabelLogicalOp::Or => operand_list
                 .iter()
-                .any(|operand| label_expr_matches(operand, labels)),
+                .any(|operand| label_expr_matches(operand, element)),
         },
     }
 }
@@ -407,7 +366,7 @@ fn label_expr_matches(expr: &r::GraphLabelExpr, labels: &[Arc<GraphElementLabel>
 fn element_type<'a>(
     graph: &dyn PropertyGraph,
     kind: GraphElementKind,
-    element_tables: impl IntoIterator<Item = &'a crate::catalog::GraphElementTable>,
+    element_tables: impl IntoIterator<Item = &'a GraphElementTable>,
 ) -> Type {
     let mut properties: Vec<GraphPropertyType> = Vec::new();
     let mut element_table_names = Vec::new();

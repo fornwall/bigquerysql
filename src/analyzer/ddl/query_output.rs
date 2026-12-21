@@ -1,6 +1,8 @@
 use super::columns::column_annotations_collation;
 use crate::analyzer::with::SubqueryName;
-use crate::analyzer::{Analyzer, NamedColumn, is_internal_alias, output_columns, types};
+use crate::analyzer::{
+    Analyzer, NamedColumn, columns_of, is_internal_alias, output_columns, types,
+};
 use crate::ascii::NameSet;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
@@ -231,7 +233,7 @@ impl Analyzer<'_> {
             .zip(definitions)
             .all(|(nc, definition)| nc.column.ty.equals(&definition.ty))
         {
-            return Ok((scan, namelist.iter().map(|nc| nc.column.clone()).collect()));
+            return Ok((scan, columns_of(namelist)));
         }
         let assignments = namelist
             .iter()
