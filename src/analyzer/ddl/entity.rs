@@ -62,7 +62,7 @@ fn reject_entity_alter_action(entity: Entity, action: &ast::AlterAction) -> Resu
         | AlterActions::OwnGrammar
         | AlterActions::ExactlyOneSetOptions => format!(
             "does not support {}",
-            crate::analyzer::alter::written_alter_action(action)
+            crate::analyzer::alter::action_name(action)
         ),
     };
     Err(Error::product_restriction(
@@ -188,7 +188,7 @@ impl Analyzer<'_> {
             ))),
             rejected => unreachable!(
                 "`reject_entity_alter_action` answers {} on ALTER {} before it is resolved",
-                crate::analyzer::alter::written_alter_action(rejected),
+                crate::analyzer::alter::action_name(rejected),
                 entity.written()
             ),
         }

@@ -1,25 +1,31 @@
-use super::gates::column_not_found;
-use super::{AlterObjectActions, column_named};
+use super::{Alter, column_action_name, column_named};
 use crate::analyzer::{Analyzer, column_default, types};
 use crate::ascii::EqIgnoreCase as _;
 use crate::ast;
 use crate::bigquery::ddl_option::OptionTarget;
 use crate::bigquery::deferred_errors::ErrorPriority;
 use crate::bigquery::field_name::reserved_column_name_error;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Span};
 use crate::resolved as r;
 use crate::types::{Type, TypeParameterTree};
 use std::sync::Arc;
 
 impl Analyzer<'_> {
-    pub(super) fn resolve_add_column<'a>(
+    pub(super) fn resolve_add_column(
         &mut self,
-        add: &'a ast::AddColumnAction,
-        alter: &mut AlterObjectActions<'a>,
+        add: &ast::AddColumnAction,
+        alter: &Alter<'_>,
     ) -> Result<r::AlterAction> {
-        alter.table_or_none()?;
-        if let Some(ast::ColumnInfo::Generated(_)) = add.definition.schema.info.as_deref()
-            && alter.has_drop_column_action
+        let table = alter.table_or_none()?;
+        let name = &add.definition.name;
+        let schema = &add.definition.schema;
+        if matches!(schema.info.as_deref(), Some(ast::ColumnInfo::Generated(_)))
+            && alter
+                .stmt
+                .actions
+                .actions
+                .iter()
+                .any(|action| matches!(action, ast::AlterAction::DropColumn { .. }))
         {
             return Err(Error::invalid_clause(
                 Some(add.span),
@@ -27,9 +33,7 @@ impl Analyzer<'_> {
                  COLUMN yet",
             ));
         }
-
-        let name = &add.definition.name;
-        if !alter.new_columns.insert(&name.name) {
+        if alter.adds(&name.name) {
             return Err(Error::duplicate_name(
                 Some(name.span),
                 format!(
@@ -38,35 +42,30 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        alter.new_columns_in_order.push(&name.name);
         if let Some(fill) = &add.fill {
             return Err(Error::invalid_clause(
                 Some(fill.span()),
                 "ALTER TABLE ADD COLUMN with FILL USING is not supported yet",
             ));
         }
-        let carries = |wanted: fn(&ast::ColumnAttribute) -> bool| {
-            crate::analyzer::ddl::column_attributes(&add.definition.schema).any(wanted)
+        let has = |wanted: fn(&ast::ColumnAttribute) -> bool| {
+            crate::analyzer::ddl::column_attributes(schema).any(wanted)
         };
-        for (present, what) in [
-            (
-                carries(|a| matches!(a, ast::ColumnAttribute::PrimaryKey { .. })),
-                "primary key",
-            ),
-            (
-                carries(|a| matches!(a, ast::ColumnAttribute::ForeignKey { .. })),
-                "foreign key",
-            ),
-        ] {
-            if present {
-                return Err(Error::invalid_clause(
-                    Some(name.span),
-                    format!(
-                        "ALTER TABLE ADD COLUMN does not support {what} attribute (column: {})",
-                        name.name
-                    ),
-                ));
-            }
+        let key = if has(|a| matches!(a, ast::ColumnAttribute::PrimaryKey { .. })) {
+            Some("primary key")
+        } else if has(|a| matches!(a, ast::ColumnAttribute::ForeignKey { .. })) {
+            Some("foreign key")
+        } else {
+            None
+        };
+        if let Some(key) = key {
+            return Err(Error::invalid_clause(
+                Some(name.span),
+                format!(
+                    "ALTER TABLE ADD COLUMN does not support {key} attribute (column: {})",
+                    name.name
+                ),
+            ));
         }
         if let Some(position) = &add.position {
             return Err(Error::invalid_clause(
@@ -77,39 +76,31 @@ impl Analyzer<'_> {
                 ),
             ));
         }
-        if let Some(table) = alter.table_or_none()?
-            && !add.is_if_not_exists
-            && !alter.columns_to_drop.contains(&name.name)
-            && column_named(table, &name.name).is_some()
-        {
+        let exists = table.is_some_and(|table| column_named(table, &name.name).is_some());
+        if exists && !add.is_if_not_exists && !alter.drops(&name.name) {
             return Err(Error::duplicate_name(
                 Some(name.span),
                 format!("Column already exists: {}", name.name),
             ));
         }
 
-        let table_name = alter.table_name.clone();
         let default_scope = column_default::scope_rejecting_every_column(
-            alter
-                .table_or_none()?
+            table
                 .into_iter()
                 .flat_map(|table| table.columns())
-                .map(|c| c.name.as_ref())
-                .chain(alter.new_columns_in_order.iter().copied())
-                .filter(|name| !alter.columns_to_drop.contains(name)),
+                .map(|column| column.name.as_ref())
+                .chain(alter.added_columns())
+                .chain([name.as_str()])
+                .filter(|name| !alter.drops(name)),
         );
         let column_definition = self.resolve_column_definition(
             &add.definition,
-            &table_name,
+            &alter.stmt.name.to_sql(),
             &default_scope,
             OptionTarget::Column,
         )?;
-        let kept_as_it_stands = add.is_if_not_exists
-            && alter
-                .table_or_none()?
-                .is_some_and(|table| column_named(table, &name.name).is_some());
-        if !kept_as_it_stands {
-            self.note_rejected_altered_field_name(reserved_column_name_error(
+        if !(exists && add.is_if_not_exists) {
+            self.defer_field_name_error(reserved_column_name_error(
                 &column_definition.name,
                 &column_definition.ty,
             ));
@@ -120,27 +111,42 @@ impl Analyzer<'_> {
         })))
     }
 
-    pub(super) fn note_rejected_altered_field_name(&mut self, rejection: Option<String>) {
-        if let Some(sentence) = rejection {
+    pub(super) fn defer_field_name_error(&mut self, error: Option<String>) {
+        if let Some(message) = error {
             self.deferred_errors
-                .defer(ErrorPriority::AlteredFieldName, sentence);
+                .defer(ErrorPriority::AlteredFieldName, message);
         }
     }
 
-    pub(super) fn resolve_alter_column<'a>(
+    pub(super) fn resolve_alter_column(
         &mut self,
-        action: &'a ast::AlterColumnAction,
-        alter: &mut AlterObjectActions<'a>,
+        action: &ast::AlterColumnAction,
+        alter: &Alter<'_>,
     ) -> Result<r::AlterAction> {
-        alter.reject_unsupported_column_action(action)?;
-        alter.table_or_none()?;
+        alter.check_column_action(action)?;
+        let name = column_action_name(&action.kind);
+        let (missing_span, restriction) = match &action.kind {
+            ast::AlterColumnKind::SetDataType(_) => (
+                action.span,
+                format!("ALTER TABLE {name} cannot change the type of"),
+            ),
+            ast::AlterColumnKind::SetOptions(_) | ast::AlterColumnKind::DropNotNull => {
+                (action.name.span, format!("{name} not supported for"))
+            }
+            _ => (action.name.span, format!("{name} is not supported for")),
+        };
+        alter.check_column(
+            &action.name,
+            action.is_if_exists,
+            missing_span,
+            "Column not found",
+            &restriction,
+        )?;
+
         let is_if_exists = action.is_if_exists;
         let column = action.name.name.clone();
         match &action.kind {
             ast::AlterColumnKind::SetOptions(options) => {
-                alter.reject_missing_or_pseudo_column(action, |name| {
-                    format!("ALTER COLUMN SET OPTIONS not supported for pseudo-column {name}")
-                })?;
                 let target = match alter.object {
                     r::AlterObject::View => OptionTarget::ViewColumn,
                     _ => OptionTarget::AlterTableSetOptions,
@@ -151,144 +157,100 @@ impl Analyzer<'_> {
                     option_list: self.resolve_options_list(Some(options), Some(target))?,
                 })
             }
-            ast::AlterColumnKind::DropNotNull => {
-                alter.reject_missing_or_pseudo_column(action, |name| {
-                    format!("ALTER COLUMN DROP NOT NULL not supported for pseudo-column {name}")
-                })?;
-                Ok(r::AlterAction::AlterColumnDropNotNull {
-                    is_if_exists,
-                    column,
-                })
-            }
-            ast::AlterColumnKind::DropDefault => {
-                alter.reject_missing_or_pseudo_column(action, |name| {
-                    format!("ALTER COLUMN DROP DEFAULT is not supported for pseudo-column {name}")
-                })?;
-                Ok(r::AlterAction::AlterColumnDropDefault {
-                    is_if_exists,
-                    column,
-                })
-            }
+            ast::AlterColumnKind::DropNotNull => Ok(r::AlterAction::AlterColumnDropNotNull {
+                is_if_exists,
+                column,
+            }),
+            ast::AlterColumnKind::DropDefault => Ok(r::AlterAction::AlterColumnDropDefault {
+                is_if_exists,
+                column,
+            }),
+            ast::AlterColumnKind::DropGenerated => Ok(r::AlterAction::AlterColumnDropGenerated {
+                is_if_exists,
+                column,
+            }),
             ast::AlterColumnKind::SetDataType(schema) => {
-                self.resolve_alter_column_set_data_type(action, schema, alter)
+                self.resolve_set_data_type(action, schema, alter)
             }
             ast::AlterColumnKind::SetDefault(expr) => {
-                self.resolve_alter_column_set_default(action, expr, alter)
-            }
-            ast::AlterColumnKind::DropGenerated => {
-                alter.reject_missing_or_pseudo_column(action, |name| {
-                    format!("ALTER COLUMN DROP GENERATED is not supported for pseudo-column {name}")
-                })?;
-                Ok(r::AlterAction::AlterColumnDropGenerated {
-                    is_if_exists,
-                    column,
-                })
+                let table = alter.table_or_none()?;
+                let ty = table
+                    .and_then(|table| column_named(table, &column))
+                    .map(|column| &column.ty);
+                let scope = column_default::scope_rejecting_every_column(
+                    table
+                        .into_iter()
+                        .flat_map(|table| table.columns())
+                        .map(|column| column.name.as_ref()),
+                );
+                Ok(r::AlterAction::AlterColumnSetDefault(Box::new(
+                    r::AlterColumnSetDefaultAction {
+                        is_if_exists,
+                        column,
+                        default_value: self.resolve_column_default_value(expr, ty, &scope)?,
+                    },
+                )))
             }
             ast::AlterColumnKind::SetGenerated(_) => {
-                unreachable!("`reject_unsupported_table_column_action` rejected it above")
+                unreachable!("`check_column_action` rejects it for every object")
             }
         }
     }
 
-    fn resolve_alter_column_set_default(
-        &mut self,
-        action: &ast::AlterColumnAction,
-        expr: &ast::Expr,
-        alter: &AlterObjectActions<'_>,
-    ) -> Result<r::AlterAction> {
-        alter.reject_missing_or_pseudo_column(action, |name| {
-            format!("ALTER COLUMN SET DEFAULT is not supported for pseudo-column {name}")
-        })?;
-        let table = alter.table_or_none()?;
-        let altered_type = table
-            .and_then(|table| column_named(table, &action.name.name))
-            .map(|c| c.ty.clone());
-        let scope = column_default::scope_rejecting_every_column(
-            table
-                .into_iter()
-                .flat_map(|table| table.columns())
-                .map(|c| c.name.as_ref()),
-        );
-        let default_value =
-            self.resolve_column_default_value(expr, altered_type.as_ref(), &scope)?;
-        Ok(r::AlterAction::AlterColumnSetDefault(Box::new(
-            r::AlterColumnSetDefaultAction {
-                is_if_exists: action.is_if_exists,
-                column: action.name.name.clone(),
-                default_value,
-            },
-        )))
-    }
-
-    fn resolve_alter_column_set_data_type(
+    fn resolve_set_data_type(
         &mut self,
         action: &ast::AlterColumnAction,
         schema: &ast::ColumnSchema,
-        alter: &AlterObjectActions<'_>,
+        alter: &Alter<'_>,
     ) -> Result<r::AlterAction> {
-        let Some(table) = alter.table_or_none()?.cloned() else {
+        let Some(table) = alter.table_or_none()? else {
             return Err(Error::unsupported(
                 "`ALTER COLUMN ... SET DATA TYPE` in `ALTER TABLE IF EXISTS` on a table that does \
                  not exist",
             ));
         };
-        let existing = column_named(&table, &action.name.name);
-        alter.reject_missing_or_pseudo_column_named(
-            &action.name,
-            action.is_if_exists,
-            |name| column_not_found(action.span, name),
-            |name| {
-                format!(
-                    "ALTER TABLE ALTER COLUMN SET DATA TYPE cannot change the type of \
-                     pseudo-column {name}"
-                )
-            },
-        )?;
-
+        let existing = column_named(table, &action.name.name);
         assert!(
             schema.info.is_none(),
             "SET DATA TYPE parses neither a DEFAULT value nor a generated expression",
         );
         let (mut updated_type, updated_annotations) =
             self.resolve_column_schema(schema, true, OptionTarget::Column)?;
-        if let Some(annotations) = &updated_annotations {
-            for (present, what) in [
-                (
-                    annotations_carry(annotations, |a| !a.option_list.is_empty()),
-                    "OPTIONS",
-                ),
-                (annotations_carry(annotations, |a| a.not_null), "NOT NULL"),
-            ] {
-                if present {
-                    return Err(Error::invalid_clause(
-                        Some(schema.span),
-                        format!(
-                            "For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type \
-                             cannot contain {what}"
-                        ),
-                    ));
-                }
+        let annotated = |wanted: fn(&r::ColumnAnnotations) -> bool| {
+            updated_annotations
+                .as_ref()
+                .is_some_and(|annotations| any_annotation(annotations, wanted))
+        };
+        for (present, what) in [
+            (annotated(|a| !a.option_list.is_empty()), "OPTIONS"),
+            (annotated(|a| a.not_null), "NOT NULL"),
+        ] {
+            if present {
+                return Err(Error::invalid_clause(
+                    Some(schema.span),
+                    format!(
+                        "For ALTER TABLE ALTER COLUMN SET DATA TYPE, the updated data type \
+                         cannot contain {what}"
+                    ),
+                ));
             }
         }
         let updated_type_parameter_tree =
             type_parameter_tree(&updated_type, updated_annotations.as_ref());
-        let updated_type_parameters = updated_type_parameter_tree.parameters;
 
-        if let Some(column) = existing
-            && !types::type_is_assignable(&column.ty, &updated_type)
-        {
-            return Err(Error::type_mismatch(
-                Some(action.span),
-                format!(
-                    "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing column \
-                     type ({}) is assignable to the new type ({})",
-                    column.ty.short_type_name(),
-                    updated_type.short_type_name(),
-                ),
-            ));
-        }
         if let Some(column) = existing {
-            preserve_struct_field_spelling(&column.ty, &mut updated_type);
+            if !types::type_is_assignable(&column.ty, &updated_type) {
+                return Err(Error::type_mismatch(
+                    Some(action.span),
+                    format!(
+                        "ALTER TABLE ALTER COLUMN SET DATA TYPE requires that the existing \
+                         column type ({}) is assignable to the new type ({})",
+                        column.ty.short_type_name(),
+                        updated_type.short_type_name(),
+                    ),
+                ));
+            }
+            keep_struct_field_case(&column.ty, &mut updated_type);
         }
 
         Ok(r::AlterAction::AlterColumnSetDataType(Box::new(
@@ -299,15 +261,13 @@ impl Analyzer<'_> {
                 existing_collation_names: existing
                     .map_or_default(|column| column.collation_names().clone()),
                 existing_type_parameters: existing
-                    .map_or_else(TypeParameterTree::default, |column| {
-                        column.type_parameter_tree().clone()
-                    }),
+                    .map_or_default(|column| column.type_parameter_tree().clone()),
                 updated_collation: crate::analyzer::ddl::column_annotations_collation(
                     updated_annotations.as_ref(),
                     &updated_type,
                 ),
                 updated_type,
-                updated_type_parameters,
+                updated_type_parameters: updated_type_parameter_tree.parameters,
                 updated_type_parameter_tree,
                 updated_annotations,
             },
@@ -315,36 +275,55 @@ impl Analyzer<'_> {
     }
 }
 
-fn preserve_struct_field_spelling(existing: &Type, updated: &mut Type) {
+/// Gives the fields of `updated` the names of the same fields of `existing`, which may differ
+/// in case.
+fn keep_struct_field_case(existing: &Type, updated: &mut Type) {
     match (existing, updated) {
         (Type::Struct(existing), Type::Struct(updated)) if existing.len() == updated.len() => {
-            let updated = Arc::make_mut(updated);
-            for (existing, updated) in existing.iter().zip(updated.iter_mut()) {
-                if existing
-                    .name
-                    .as_deref()
-                    .unwrap_or("")
-                    .eq_ignore_case(updated.name.as_deref().unwrap_or(""))
-                {
+            for (existing, updated) in existing.iter().zip(Arc::make_mut(updated)) {
+                let updated_name = updated.name.as_deref().unwrap_or("");
+                if updated_name.eq_ignore_case(existing.name.as_deref().unwrap_or("")) {
                     updated.name.clone_from(&existing.name);
-                    preserve_struct_field_spelling(&existing.ty, &mut updated.ty);
+                    keep_struct_field_case(&existing.ty, &mut updated.ty);
                 }
             }
         }
         (Type::Array(existing), Type::Array(updated)) => {
-            preserve_struct_field_spelling(existing, Arc::make_mut(updated));
+            keep_struct_field_case(existing, Arc::make_mut(updated));
         }
         _ => {}
     }
 }
 
-impl<'a> AlterObjectActions<'a> {
+impl<'a> Alter<'a> {
+    /// The columns that earlier actions add.
+    fn added_columns(&self) -> impl Iterator<Item = &'a str> {
+        self.earlier_actions
+            .iter()
+            .filter_map(|action| match action {
+                ast::AlterAction::AddColumn(add) => Some(add.definition.name.as_str()),
+                _ => None,
+            })
+    }
+
+    fn adds(&self, name: &str) -> bool {
+        self.added_columns().any(|added| added.eq_ignore_case(name))
+    }
+
+    /// Whether an earlier action drops the column.
+    fn drops(&self, column: &str) -> bool {
+        self.earlier_actions.iter().any(|action| {
+            matches!(action, ast::AlterAction::DropColumn { name, .. }
+                if name.name.eq_ignore_case(column))
+        })
+    }
+
     pub(super) fn resolve_drop_column(
-        &mut self,
+        &self,
         is_if_exists: bool,
-        name: &'a ast::Identifier,
+        name: &ast::Identifier,
     ) -> Result<r::AlterAction> {
-        if !self.columns_to_drop.insert(&name.name) {
+        if self.drops(&name.name) {
             return Err(Error::invalid_clause(
                 Some(name.span),
                 format!(
@@ -353,7 +332,7 @@ impl<'a> AlterObjectActions<'a> {
                 ),
             ));
         }
-        if self.new_columns.contains(&name.name) {
+        if self.adds(&name.name) {
             return Err(Error::invalid_clause(
                 Some(name.span),
                 format!(
@@ -362,11 +341,12 @@ impl<'a> AlterObjectActions<'a> {
                 ),
             ));
         }
-        self.reject_missing_or_pseudo_column_named(
+        self.check_column(
             name,
             is_if_exists,
-            |missing| column_not_found(name.span, missing),
-            |pseudo| format!("ALTER TABLE DROP COLUMN cannot drop pseudo-column {pseudo}"),
+            name.span,
+            "Column not found",
+            "ALTER TABLE DROP COLUMN cannot drop",
         )?;
         Ok(r::AlterAction::DropColumn {
             is_if_exists,
@@ -378,9 +358,14 @@ impl<'a> AlterObjectActions<'a> {
         &mut self,
         is_if_exists: bool,
         name: &'a ast::Identifier,
-        new_name: &ast::Identifier,
+        new_name: &'a ast::Identifier,
     ) -> Result<r::AlterAction> {
-        if self.renamed_to(&new_name.name).is_some() {
+        let renamed_to = |names: &[&str], name: &ast::Identifier| {
+            names
+                .iter()
+                .position(|new_name| new_name.eq_ignore_case(&name.name))
+        };
+        if renamed_to(&self.new_column_names, new_name).is_some() {
             return Err(Error::duplicate_name(
                 Some(new_name.span),
                 format!(
@@ -391,7 +376,7 @@ impl<'a> AlterObjectActions<'a> {
             ));
         }
         if let Some(table) = self.table_or_none()? {
-            if !self.columns_to_rename.contains(&new_name.name)
+            if !self.renamed_columns.contains(&new_name.name)
                 && column_named(table, &new_name.name).is_some()
             {
                 return Err(Error::duplicate_name(
@@ -399,10 +384,9 @@ impl<'a> AlterObjectActions<'a> {
                     format!("Column already exists: {}", new_name.name),
                 ));
             }
-            if let Some(index) = self.renamed_to(&name.name) {
-                let catalog_name = self.columns_renamed_from[index].1.clone();
-                self.columns_renamed_from[index] = (new_name.name.clone(), catalog_name);
-            } else if self.columns_to_rename.contains(&name.name) {
+            if let Some(index) = renamed_to(&self.new_column_names, name) {
+                self.new_column_names[index] = &new_name.name;
+            } else if self.renamed_columns.contains(&name.name) {
                 return Err(Error::invalid_clause(
                     Some(name.span),
                     format!(
@@ -411,22 +395,15 @@ impl<'a> AlterObjectActions<'a> {
                     ),
                 ));
             } else {
-                self.reject_missing_or_pseudo_column_named(
+                self.check_column(
                     name,
                     is_if_exists,
-                    |missing| {
-                        Error::name_not_found(
-                            Some(name.span),
-                            format!("ALTER TABLE RENAME COLUMN not found: {missing}"),
-                        )
-                    },
-                    |pseudo| {
-                        format!("ALTER TABLE RENAME COLUMN cannot rename pseudo-column {pseudo}")
-                    },
+                    name.span,
+                    "ALTER TABLE RENAME COLUMN not found",
+                    "ALTER TABLE RENAME COLUMN cannot rename",
                 )?;
-                self.columns_renamed_from
-                    .push((new_name.name.clone(), name.name.clone()));
-                self.columns_to_rename.insert(&name.name);
+                self.new_column_names.push(&new_name.name);
+                self.renamed_columns.insert(&name.name);
             }
         }
         Ok(r::AlterAction::RenameColumn {
@@ -436,22 +413,42 @@ impl<'a> AlterObjectActions<'a> {
         })
     }
 
-    fn renamed_to(&self, name: &str) -> Option<usize> {
-        self.columns_renamed_from
-            .iter()
-            .position(|(new_name, _)| new_name.eq_ignore_case(name))
+    /// Rejects a column the table lacks, as `missing` at `missing_span`, and a pseudo-column,
+    /// which `restriction` says the action may not name.
+    fn check_column(
+        &self,
+        name: &ast::Identifier,
+        is_if_exists: bool,
+        missing_span: Span,
+        missing: &str,
+        restriction: &str,
+    ) -> Result<()> {
+        let Some(table) = self.table_or_none()? else {
+            return Ok(());
+        };
+        match column_named(table, &name.name) {
+            None if !is_if_exists => Err(Error::name_not_found(
+                Some(missing_span),
+                format!("{missing}: {}", name.name),
+            )),
+            Some(column) if column.is_pseudo_column() => Err(Error::invalid_clause(
+                Some(name.span),
+                format!("{restriction} pseudo-column {}", name.name),
+            )),
+            _ => Ok(()),
+        }
     }
 }
 
-fn annotations_carry(
+fn any_annotation(
     annotations: &r::ColumnAnnotations,
-    want: fn(&r::ColumnAnnotations) -> bool,
+    wanted: fn(&r::ColumnAnnotations) -> bool,
 ) -> bool {
-    want(annotations)
+    wanted(annotations)
         || annotations
             .child_list
             .iter()
-            .any(|child| annotations_carry(child, want))
+            .any(|child| any_annotation(child, wanted))
 }
 
 fn type_parameter_tree(ty: &Type, annotations: Option<&r::ColumnAnnotations>) -> TypeParameterTree {

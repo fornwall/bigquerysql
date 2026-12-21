@@ -87,7 +87,7 @@ pub fn alter_table_if_exists_error(statement: &ast::Statement, sql: &str) -> Opt
     let ast::StatementKind::Alter(alter) = &statement.kind else {
         return None;
     };
-    analyzer::alter::rejected_if_exists(alter).map(|error| error.with_source(sql))
+    analyzer::alter::if_exists_error(alter).map(|error| error.with_source(sql))
 }
 
 /// The error BigQuery reports for an `ALTER VIEW` action that views do not support, such as
@@ -96,7 +96,7 @@ pub fn alter_view_action_error(statement: &ast::Statement, sql: &str) -> Option<
     let ast::StatementKind::Alter(alter) = &statement.kind else {
         return None;
     };
-    analyzer::alter::rejected_view_action(alter).map(|error| error.with_source(sql))
+    analyzer::alter::view_action_error(alter).map(|error| error.with_source(sql))
 }
 
 /// Checks the options of a `CREATE PROCEDURE` statement, `statement` as parsed from `sql` and

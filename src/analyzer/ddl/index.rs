@@ -244,7 +244,7 @@ impl Analyzer<'_> {
                     return Err(Error::unsupported(format!(
                         "{} on ALTER {} (BigQuery requires a BACKGROUND reservation for such an \
                          ALTER, so its response to this action is not known)",
-                        crate::analyzer::alter::written_alter_action(other),
+                        crate::analyzer::alter::action_name(other),
                         kind.written()
                     )));
                 }
@@ -372,6 +372,6 @@ fn reject_gated_alter_index_action(kind: ast::IndexType, action: &ast::AlterActi
     }
     Err(Error::product_restriction(
         Some(action.span()),
-        kind.alter_action_rejection(&crate::analyzer::alter::written_alter_action(action)),
+        kind.alter_action_rejection(&crate::analyzer::alter::action_name(action)),
     ))
 }
