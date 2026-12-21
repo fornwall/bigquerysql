@@ -1,0 +1,113 @@
+# The `statementType` BigQuery reports for a job, or none.
+
+# CREATE
+CREATE EXTERNAL TABLE ds.t OPTIONS (format = 'CSV', uris = ['gs://b/o'])
+  tree: CREATE_EXTERNAL_TABLE
+CREATE SNAPSHOT TABLE ds.s CLONE ds.t
+  tree: CREATE_SNAPSHOT_TABLE
+CREATE ROW ACCESS POLICY p ON ds.t FILTER USING (TRUE)
+  tree: CREATE_ROW_ACCESS_POLICY
+CREATE SEARCH INDEX i ON ds.t (a)
+  tree: CREATE_SEARCH_INDEX
+CREATE VECTOR INDEX i ON ds.t (a) OPTIONS (index_type = 'IVF', distance_type = 'EUCLIDEAN')
+  tree: CREATE_VECTOR_INDEX
+DROP VECTOR INDEX i ON ds.t
+  tree: DROP_VECTOR_INDEX
+DROP VECTOR INDEX IF EXISTS i ON ds.t
+  tree: DROP_VECTOR_INDEX
+
+# DROP
+DROP EXTERNAL TABLE ds.t
+  tree: DROP_EXTERNAL_TABLE
+DROP SNAPSHOT TABLE ds.s
+  tree: DROP_SNAPSHOT_TABLE
+DROP SEARCH INDEX i ON ds.t
+  tree: DROP_SEARCH_INDEX
+DROP ROW ACCESS POLICY p ON ds.t
+  tree: DROP_ROW_ACCESS_POLICY
+DROP ALL ROW ACCESS POLICIES ON ds.t
+  tree: DROP_ROW_ACCESS_POLICY
+
+# UNDROP
+UNDROP SCHEMA ds
+  tree: UNDROP_SCHEMA
+UNDROP SCHEMA IF NOT EXISTS ds
+  tree: UNDROP_SCHEMA
+
+# GRANT and REVOKE
+GRANT `roles/bigquery.dataViewer` ON TABLE ds.t TO 'user:a@b.c'
+  tree: GRANT_ON_TABLE
+GRANT `roles/bigquery.dataViewer` ON table ds.t TO 'user:a@b.c'
+  tree: GRANT_ON_TABLE
+GRANT `roles/bigquery.dataViewer` ON `TABLE` ds.t TO 'user:a@b.c'
+  tree: GRANT_ON_TABLE
+GRANT `roles/bigquery.dataViewer` ON SCHEMA ds TO 'user:a@b.c'
+  tree: GRANT_ON_SCHEMA
+REVOKE `roles/bigquery.dataViewer` ON TABLE ds.t FROM 'user:a@b.c'
+  tree: REVOKE_ON_TABLE
+REVOKE `roles/bigquery.dataViewer` ON SCHEMA ds FROM 'user:a@b.c'
+  tree: REVOKE_ON_SCHEMA
+GRANT `roles/bigquery.dataViewer` ON MATERIALIZED VIEW ds.mv TO 'user:a@b.c'
+  tree: GRANT_ON_VIEW
+GRANT `roles/bigquery.dataViewer` ON materialized view ds.mv TO 'user:a@b.c'
+  tree: GRANT_ON_VIEW
+GRANT `roles/bigquery.dataViewer` ON `MATERIALIZED` `VIEW` ds.mv TO 'user:a@b.c'
+  tree: GRANT_ON_VIEW
+REVOKE `roles/bigquery.dataViewer` ON MATERIALIZED VIEW ds.mv FROM 'user:a@b.c'
+  tree: REVOKE_ON_VIEW
+GRANT `roles/bigquery.dataViewer` ON EXTERNAL TABLE ds.t TO 'user:a@b.c'
+  tree: none
+  BigQuery: Invalid object type for GRANT statement: EXTERNAL TABLE at [1:1]
+GRANT `roles/bigquery.dataViewer` ON MODEL ds.m TO 'user:a@b.c'
+  tree: none
+  BigQuery: Invalid object type for GRANT statement: MODEL at [1:1]
+GRANT `roles/bigquery.dataViewer` ON ds.t TO 'user:a@b.c'
+  tree: none
+  BigQuery: object_type is required, but missing at [1:1]
+
+# EXPORT and LOAD
+EXPORT DATA OPTIONS (uri = 'gs://b/o') AS SELECT 1 AS a
+  tree: EXPORT_DATA
+EXPORT MODEL ds.m OPTIONS (uri = 'gs://b/o')
+  tree: EXPORT_MODEL
+LOAD DATA INTO ds.t FROM FILES (uris = ['gs://b/o'])
+  tree: LOAD_DATA
+
+# Script statements have none
+IF TRUE THEN SELECT 1; END IF
+  tree: none
+WHILE FALSE DO SELECT 1; END WHILE
+  tree: none
+FOR row IN (SELECT 1 AS a) DO SELECT 1; END FOR
+  tree: none
+DECLARE x INT64
+  tree: none
+BEGIN SELECT 1; END
+  tree: none
+SET x = 1
+  tree: none
+RAISE USING MESSAGE = 'x'
+  tree: none
+
+# Statements that BigQuery never runs
+CREATE AI INDEX i ON ds.t (a)
+  tree: none
+  BigQuery: CREATE AI INDEX is not supported
+DROP AI INDEX i ON ds.t
+  tree: none
+  BigQuery: DROP AI INDEX is not supported
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE
+  tree: none
+  BigQuery: Statement not supported: SetTransactionStatement at [1:1]
+
+# BigQuery fails these with empty query statistics, so none is assumed
+ALTER SEARCH INDEX i ON ds.t SET OPTIONS (analyzer = 'LOG_ANALYZER')
+  tree: none
+ALTER VECTOR INDEX i ON ds.t SET OPTIONS (index_type = 'IVF')
+  tree: none
+EXPORT TABLE METADATA FROM ds.t
+  tree: none
+
+# EXECUTE IMMEDIATE has none: a job that runs only this reports SCRIPT
+EXECUTE IMMEDIATE 'SELECT 1'
+  tree: none

@@ -1,0 +1,12 @@
+# Both heads are non reserved and so are names too
+import module module
+module import
+module module
+module options
+module import.module.options options(a=1)
+import module foo as TABLE
+import module foo as string
+import module foo as INT64
+module module.all
+module `all`
+import module module.all

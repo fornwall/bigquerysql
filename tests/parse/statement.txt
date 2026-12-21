@@ -1,0 +1,5 @@
+# One statement is all that is read
+SELECT 1; SELECT 'abc
+  Syntax error: Expected end of input but got keyword SELECT at [1:11]
+SELECT 1; lbl: BEGIN END
+  Syntax error: Expected end of input but got "lbl" at [1:11]

@@ -1,0 +1,8 @@
+# Hints parse in every other ported position
+select @{key = 5} 1
+select exists @{a=1} (select 1)
+select 1 in @{a=1} (select 1)
+select * from mytvf(1) @{num_workers=42}
+select f(x) @{a=1}
+select f(x) @{a=1} over w
+select f() over (partition @{p=1} by a) from T

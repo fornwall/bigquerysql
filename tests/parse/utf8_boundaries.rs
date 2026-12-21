@@ -59,33 +59,11 @@ const CHARS: &[&str] = &[
     "日本語",
 ];
 
-fn payloads() -> Vec<String> {
-    let mut out = Vec::new();
-    for c in CHARS {
-        for shape in [
-            (*c).to_string(),
-            format!("{c}{c}"),
-            format!("\\{c}"),
-            format!("{c}\\"),
-            format!("a{c}"),
-            format!("{c}a"),
-            format!("\\{c}\\{c}"),
-            format!("{c}'"),
-            format!("{c}\""),
-            format!("{c}`"),
-            format!("\\{c}'"),
-            format!("\\{c}`"),
-            format!("\\{c}\""),
-            format!("{c}\n"),
-            format!("\\{c}\r\n"),
-            format!("{c}0"),
-            format!("_{c}"),
-        ] {
-            out.push(shape);
-        }
-    }
-    out
-}
+/// What fills a hole, with `C` for one of [`CHARS`].
+const FILLERS: &[&str] = &[
+    "C", "CC", "\\C", "C\\", "aC", "Ca", "\\C\\C", "C'", "C\"", "C`", "\\C'", "\\C`", "\\C\"",
+    "C\n", "\\C\r\n", "C0", "_C",
+];
 
 fn through_every_entry_point(sql: &str) {
     let _ = parse(sql);
@@ -98,20 +76,18 @@ fn through_every_entry_point(sql: &str) {
 
 #[test]
 fn no_multibyte_input_makes_a_token_end_mid_character() {
-    let payloads = payloads();
-    let mut probed = 0usize;
-    for ctx in CONTEXTS {
-        for payload in &payloads {
-            let sql = ctx.replace("HOLE", payload);
-            through_every_entry_point(&sql);
-            probed += 1;
-            for cut in 1..sql.len() {
-                if sql.is_char_boundary(cut) {
-                    through_every_entry_point(&sql[..cut]);
-                    probed += 1;
-                }
+    let mut inputs = 0;
+    for context in CONTEXTS {
+        for (filler, char) in FILLERS
+            .iter()
+            .flat_map(|f| CHARS.iter().map(move |c| (f, c)))
+        {
+            let sql = context.replace("HOLE", &filler.replace('C', char));
+            for (end, _) in sql.char_indices().skip(1).chain([(sql.len(), ' ')]) {
+                through_every_entry_point(&sql[..end]);
+                inputs += 1;
             }
         }
     }
-    assert!(probed > 50_000, "the sweep shrank to {probed} inputs");
+    assert!(inputs > 50_000, "the sweep shrank to {inputs} inputs");
 }

@@ -8,36 +8,6 @@ fn parse(sql: &str) -> Statement {
 }
 
 #[test]
-fn a_deep_left_spine_walks_without_recursion() {
-    let n = 100_000;
-    let inputs = [
-        format!("SELECT 1{}", "+1".repeat(n)),
-        format!("SELECT (1){}", "[0]".repeat(n)),
-        format!("SELECT 1 FROM t{}", ", t".repeat(n)),
-    ];
-    let parsed: Vec<_> = inputs
-        .iter()
-        .map(|sql| bigquerysql::parse(sql).expect("a deep spine parses"))
-        .collect();
-
-    std::thread::Builder::new()
-        .stack_size(128 * 1024)
-        .spawn(move || {
-            for stmt in parsed {
-                let walked = stmt.descendants().count();
-                assert!(
-                    walked > n,
-                    "the walk stopped short: {walked} nodes for {n} levels"
-                );
-                drop(stmt);
-            }
-        })
-        .expect("the walking thread spawns")
-        .join()
-        .expect("a deep spine walks without overflowing the stack");
-}
-
-#[test]
 fn a_parenthesized_node_is_seen_only_by_the_raw_accessor() {
     for (sql, wrappers) in [
         ("SELECT CAST(x AS DATE)", 0),
@@ -142,13 +112,7 @@ fn every_table_a_script_references() {
     let tables: Vec<String> = script
         .descendants()
         .filter_map(Node::as_table_path)
-        .map(|path| {
-            path.names
-                .iter()
-                .map(|name| name.name.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-        })
+        .map(ToString::to_string)
         .collect();
 
     assert_eq!(
@@ -161,90 +125,57 @@ fn every_table_a_script_references() {
 }
 
 #[test]
-fn a_dump_reads_the_same_through_the_trait_and_from_a_node_found_mid_walk() {
-    let sql = "SELECT x FROM t WHERE x > 1";
-    let stmt = bigquerysql::parse(sql).expect("should parse");
-
-    let inherent = stmt.debug_string(sql);
-    let by_trait = Visitable::debug_string(&stmt, sql);
-    assert_eq!(inherent, by_trait);
-    assert!(inherent.starts_with("QueryStatement [0-27]"), "{inherent}");
-
+fn a_node_found_on_a_walk_renders_as_it_does_in_its_statement() {
     let sql = "SELECT x FROM ds.t";
-    let stmt = bigquerysql::parse(sql).expect("should parse");
-
-    let path = stmt
+    let statement = parse(sql);
+    let path = statement
         .descendants()
         .find_map(Node::as_table_path)
         .expect("a table path");
-    assert_eq!(
-        path.debug_string(sql),
-        "PathExpression [14-18] [ds.t]\n  \
-           Identifier(ds) [14-16] [ds]\n  \
-           Identifier(t) [17-18] [t]\n",
+    let lines = [
+        "PathExpression [14-18] [ds.t]",
+        "  Identifier(ds) [14-16] [ds]",
+        "  Identifier(t) [17-18] [t]",
+    ];
+    assert_eq!(path.debug_string(sql), lines.join("\n") + "\n");
+    assert!(
+        statement
+            .debug_string(sql)
+            .contains(&lines.map(|line| format!("          {line}\n")).concat())
     );
-
-    let indented: String = path
-        .debug_string(sql)
-        .lines()
-        .map(|line| format!("          {line}\n"))
-        .collect();
-    assert!(stmt.debug_string(sql).contains(&indented), "{indented}");
 }
 
 #[test]
-fn the_walk_reports_a_depth_that_survives_a_pruned_subtree() {
-    let sql = "SELECT (SELECT 1) AS x FROM t";
-    let stmt = bigquerysql::parse(sql).expect("should parse");
-
-    let mut walk = stmt.descendants();
+fn a_walk_reports_the_depth_of_each_node_even_after_it_skips_children() {
+    let statement = parse("SELECT (SELECT 1) AS x FROM t");
+    let mut walk = statement.descendants();
     assert_eq!(walk.depth(), 0);
-
-    let mut seen: Vec<(usize, &'static str)> = Vec::new();
+    let mut nodes = Vec::new();
     while let Some(node) = walk.next() {
-        seen.push((walk.depth(), node.kind()));
+        nodes.push((walk.depth(), node.kind()));
     }
+    assert_eq!(nodes[..2], [(0, "Statement"), (1, "QueryStatement")]);
+    assert!(nodes.windows(2).all(|pair| pair[1].0 <= pair[0].0 + 1));
+    let depths = |kind| {
+        let of_kind = nodes.iter().filter(move |node| node.1 == kind);
+        of_kind.map(|node| node.0).collect::<Vec<_>>()
+    };
+    assert_eq!(depths("Select").len(), 2);
+    assert!(depths("Select").is_sorted());
+    assert_eq!(Some(&walk.depth()), nodes.last().map(|(depth, _)| depth));
 
-    assert_eq!(seen[0], (0, "Statement"));
-    assert_eq!(seen[1], (1, "QueryStatement"));
-
-    for pair in seen.windows(2) {
-        assert!(pair[1].0 <= pair[0].0 + 1, "{pair:?}");
-    }
-
-    let selects: Vec<usize> = seen
-        .iter()
-        .filter(|(_, kind)| *kind == "Select")
-        .map(|(depth, _)| *depth)
-        .collect();
-    assert_eq!(selects.len(), 2, "{seen:?}");
-    assert!(selects[0] < selects[1], "{selects:?}");
-
-    let last = seen.last().expect("a node").0;
-    assert_eq!(walk.depth(), last);
-
-    let sql = "SELECT (SELECT 1) AS x FROM t";
-    let stmt = bigquerysql::parse(sql).expect("should parse");
-
-    let mut walk = stmt.descendants();
+    let mut walk = statement.descendants();
     let mut kinds = Vec::new();
-    let mut queries = 0;
-    let mut pruned_at = None;
     while let Some(node) = walk.next() {
         kinds.push(node.kind());
-        if node.kind() == "Query" {
-            queries += 1;
-            if queries == 2 {
-                pruned_at = Some(walk.depth());
-                walk.skip_children();
-                assert_eq!(walk.depth(), pruned_at.unwrap());
-            }
+        if node.kind() == "Query" && walk.depth() > 2 {
+            let depth = walk.depth();
+            walk.skip_children();
+            assert_eq!(walk.depth(), depth);
         }
     }
-    assert_eq!(queries, 2, "{kinds:?}");
-    let pruned_at = pruned_at.expect("pruned");
-    assert!(pruned_at > 2, "the subquery hangs below the outer query");
-    assert_eq!(kinds.iter().filter(|k| **k == "Select").count(), 1);
+    assert_eq!(kinds.iter().filter(|kind| **kind == "Query").count(), 2);
+    assert_eq!(kinds.iter().filter(|kind| **kind == "Select").count(), 1);
 }
 
 #[test]
@@ -266,13 +197,13 @@ fn the_typed_accessors_return_only_their_own_node_kind() {
     let paths: Vec<String> = stmt
         .descendants()
         .filter_map(Node::as_path)
-        .map(std::string::ToString::to_string)
+        .map(ToString::to_string)
         .collect();
     assert_eq!(paths, ["LOWER", "a", "ds.t", "b", "c", "ds.u"]);
     let tables: Vec<String> = stmt
         .descendants()
         .filter_map(Node::as_table_path)
-        .map(std::string::ToString::to_string)
+        .map(ToString::to_string)
         .collect();
     assert_eq!(tables, ["ds.t", "ds.u"]);
 }

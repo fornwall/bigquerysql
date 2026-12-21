@@ -1,0 +1,4 @@
+# Every optional clause of the export statements parses
+EXPORT DATA AS⏎GRAPH g⏎MATCH (a)⏎RETURN 1 as x
+export model m
+export model m.n with connection c

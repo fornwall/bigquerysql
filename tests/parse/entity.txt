@@ -1,0 +1,85 @@
+# The measured bigquery entity types
+# The input names an object type BigQuery's generic-entity rule lacks, and BigQuery says so at
+# the type word's own position rather than anywhere past it.
+CREATE SEMANTIC_MODEL a.b
+  SEMANTIC_MODEL is not a supported object type at [1:8]
+CREATE CAPACITY_COMMITMENT a.b
+  CAPACITY_COMMITMENT is not a supported object type at [1:8]
+CREATE FOLDER a.b
+  FOLDER is not a supported object type at [1:8]
+ALTER SCHEMA s ADD LINK r OPTIONS(a=b)
+  LINK is not a supported nested object type at [1:20]
+
+# Accepted
+CREATE OR REPLACE RESERVATION a.b
+CREATE EXPLORE a.b OPTIONS(x=y) AS """explore: e { }"""
+CREATE EXPLORE a.b AS 'body'
+CREATE PROJECT a.b
+DROP PROJECT a.b
+ALTER RESERVATION myProject.myReservation SET OPTIONS (a=b)
+ALTER RESERVATION IF EXISTS a.b SET OPTIONS (a=b)
+ALTER ORGANIZATION DROP CONSTRAINT foo
+ALTER PROJECT add.b SET OPTIONS (a=b)
+ALTER RESERVATION a.b SET AS JSON r'{"k\n1" : "v"}'
+ALTER SCHEMA s ADD REPLICA IF NOT EXISTS r OPTIONS (a=b)
+ALTER SCHEMA s ADD REPLICA r1 OPTIONS (a=b), ADD REPLICA r2 OPTIONS (c=d)
+ALTER SCHEMA s DROP REPLICA IF EXISTS r
+ALTER SCHEMA s DROP REPLICA r1, DROP REPLICA r2
+
+# Errors
+ALTER TABLE t ADD DELETION POLICY (a)
+  Syntax error: Unexpected keyword DELETION at [1:19]
+ALTER SCHEMA s ADD OPTIONS r
+  Syntax error: Unexpected keyword OPTIONS at [1:20]
+ALTER SCHEMA s DROP OPTIONS r
+  Syntax error: Unexpected keyword OPTIONS at [1:21]
+
+# Data policy statements follow bigquerys data policy grammar
+CREATE DATA_POLICY dp AS JSON '{}'
+  AS clause is not supported for CREATE DATA_POLICY at [1:23]
+CREATE DATA_POLICY dp OPTIONS(x=1) AS 'body'
+  AS clause is not supported for CREATE DATA_POLICY at [1:36]
+CREATE DATA_POLICY dp WITH CONDITION TRUE
+  Syntax error: Expected "(" but got keyword TRUE at [1:38]
+ALTER DATA_POLICY SET OPTIONS(a=1)
+  Syntax error: Unexpected keyword SET at [1:19]
+ALTER DATA_POLICY x RENAME TO y
+  Syntax error: Expected "." or keyword SET but got keyword RENAME at [1:21]
+ALTER DATA_POLICY x SET AS JSON '{}'
+  Syntax error: Expected keyword CONDITION or keyword OPTIONS but got keyword AS at [1:25]
+
+# Object types that BigQuery reads
+# The answers complain about the name or the operation, never about the type word. They are the
+# only source of `supports_generic_entity_type` and `supports_generic_sub_entity_type`.
+CREATE RESERVATION a.b
+  BigQuery: Reservation name must be in the format: [<project_id>.]region-<location>.<reservation_id>
+CREATE RESERVATION_GROUP a.b
+  BigQuery: Reservation Group name must be in the format: [<project_id>.]region-<location>.<reservation_group_id>
+CREATE CAPACITY a.b
+  BigQuery: CapacityCommitment name must be in the format: [<project_id>.]region-<location>.<capacity_commitment_id>
+CREATE ASSIGNMENT a.b
+  BigQuery: Assignment name must be in the format: [<project_id>.]region-<location>.<reservation_id>.<assignment_id>
+CREATE BI_CAPACITY a.b
+  BigQuery: CREATE BI_CAPACITY is not supported at [1:1]
+CREATE PROJECT a.b
+  BigQuery: CREATE PROJECT is not supported at [1:1]
+CREATE ORGANIZATION a.b
+  BigQuery: CREATE ORGANIZATION is not supported at [1:1]
+CREATE EXPLORE a.b
+  BigQuery: EXPLORE DDL is not supported
+ALTER SCHEMA s ADD REPLICA r OPTIONS(a=b)
+  BigQuery: Unknown option: a at [1:38]
+
+# DATA_POLICY has CREATE, ALTER and DROP rules of its own
+CREATE DATA_POLICY dp
+CREATE DATA_POLICY IF NOT EXISTS dp
+CREATE OR REPLACE DATA_POLICY dp
+CREATE OR REPLACE DATA_POLICY IF NOT EXISTS dp
+CREATE DATA_POLICY dp OPTIONS(x=1)
+CREATE DATA_POLICY dp WITH CONDITION (TRUE)
+ALTER DATA_POLICY x SET OPTIONS(a=1)
+ALTER DATA_POLICY IF EXISTS x SET OPTIONS(a=1)
+ALTER DATA_POLICY x SET OPTIONS(a=1), SET OPTIONS(b=2)
+ALTER DATA_POLICY x SET CONDITION (TRUE)
+DROP DATA_POLICY x
+DROP DATA_POLICY IF EXISTS x

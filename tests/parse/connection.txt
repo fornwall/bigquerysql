@@ -1,0 +1,40 @@
+# Create connection takes no entity body and one options list
+# The input steps outside the dedicated CREATE CONNECTION production, and BigQuery reports the
+# syntax error of a statement that has already ended: the AS body belongs to the generic-entity
+# rule, which CONNECTION does not route through. Measured by dry run.
+CREATE CONNECTION c AS JSON '{}'
+  Syntax error: Expected end of input but got keyword AS at [1:21]
+CREATE CONNECTION c OPTIONS(description='x'), OPTIONS(x=1)
+  Syntax error: Expected end of input but got "," at [1:45]
+
+# Ddl connection clauses parse property lists
+CREATE TABLE t (a INT64) WITH CONNECTION (k1 = 'v1', k2 = 'v2')
+EXPORT DATA WITH CONNECTION (k1 = 'v1') OPTIONS (x = 1) AS SELECT 1
+# Dry runs against bigquerytest-503519 on 2026-09-27: BigQuery now parses a property list in
+# every WITH CONNECTION clause and then fails each such request with an internal error, so only
+# the syntax errors inside the list are evidence.
+CREATE EXTERNAL SCHEMA foo WITH CONNECTION () OPTIONS ()
+  Syntax error: Unexpected ")" at [1:45]
+CREATE TABLE sq_scratch.t2 (a INT64) WITH CONNECTION (k1)
+  Syntax error: Expected "=" but got ")" at [1:57]
+CREATE TABLE sq_scratch.t2 (a INT64) WITH CONNECTION (k1 = 'v1',)
+  Syntax error: Unexpected ")" at [1:65]
+
+# CREATE and DROP CONNECTION parse; BigQuery answers in analysis
+CREATE CONNECTION c
+  BigQuery: connection name "c" cannot be resolved: cannot determine project name or location.
+CREATE CONNECTION c OPTIONS(description='x')
+  BigQuery: connection name "c" cannot be resolved: cannot determine project name or location.
+CREATE CONNECTION IF NOT EXISTS c
+  BigQuery: connection name "c" cannot be resolved: cannot determine project name or location.
+CREATE OR REPLACE CONNECTION c
+  BigQuery: CREATE OR REPLACE CONNECTION is not supported
+CREATE OR REPLACE CONNECTION IF NOT EXISTS c
+  BigQuery: OR REPLACE and IF NOT EXISTS are mutually exclusive for CREATE CONNECTION. at [1:1]
+CREATE CONNECTION `us.probe_conn`
+  BigQuery: CREATE CONNECTION must specify a type
+CREATE CONNECTION a.b.c OPTIONS(description='x')
+  BigQuery: CREATE CONNECTION must specify a type
+DROP CONNECTION c
+  BigQuery: connection name "c" cannot be resolved: cannot determine project name or location.
+DROP CONNECTION IF EXISTS `us.no_such_conn`

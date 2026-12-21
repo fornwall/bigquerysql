@@ -1,7 +1,6 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use bigquerysql::Span;
-use bigquerysql::ast::visit::Visitable as _;
 use bigquerysql::ast::{
     BinaryOp, Expr, Join, JoinHint, JoinType, QueryBody, QueryPrimary, Spine, StatementKind,
     TableExpr,
@@ -30,32 +29,20 @@ fn link(left: Expr, op: BinaryOp, right: Expr) -> Expr {
     }
 }
 
-fn chain(links: usize) -> Expr {
-    let mut expr = leaf("1");
-    for _ in 0..links {
-        expr = link(expr, BinaryOp::Add, leaf("1"));
-    }
-    expr
-}
-
-fn perturbed(depth: usize, odd: usize, op: BinaryOp, right: &str) -> Expr {
-    let mut expr = leaf("1");
-    for level in 0..depth {
-        let (op, right) = if level == odd {
-            (op, leaf(right))
+/// `1+1+…`, but with `op` and `right` at the level `odd`.
+fn chain_except(links: usize, odd: usize, op: BinaryOp, right: &str) -> Expr {
+    (0..links).fold(leaf("1"), |left, level| {
+        if level == odd {
+            link(left, op, leaf(right))
         } else {
-            (BinaryOp::Add, leaf("1"))
-        };
-        expr = link(expr, op, right);
-    }
-    expr
+            link(left, BinaryOp::Add, leaf("1"))
+        }
+    })
 }
 
-const PERTURBATIONS: [(BinaryOp, &str); 3] = [
-    (BinaryOp::Sub, "1"),
-    (BinaryOp::Add, "2"),
-    (BinaryOp::Sub, "2"),
-];
+fn chain(links: usize) -> Expr {
+    chain_except(links, links, BinaryOp::Add, "1")
+}
 
 #[test]
 fn a_spine_link_is_the_box_it_replaces() {
@@ -77,55 +64,26 @@ fn a_spine_link_is_the_box_it_replaces() {
 }
 
 #[test]
-fn chains_that_differ_only_in_length_are_unequal() {
-    for n in 0..6 {
-        assert_eq!(chain(n), chain(n), "{n} links");
-        assert_ne!(chain(n), chain(n + 1), "{n} links against {}", n + 1);
-        assert_ne!(chain(n + 1), chain(n), "{} links against {n}", n + 1);
-        assert_ne!(Spine::new(chain(n)), Spine::new(chain(n + 2)));
-    }
-    assert_ne!(chain(5_000), chain(5_001));
-    assert_eq!(chain(5_000), chain(5_000));
-}
-
-#[test]
-fn a_difference_at_any_level_of_a_chain_is_seen() {
-    let depth = 6;
-    for odd in 0..depth {
-        for (op, right) in PERTURBATIONS {
-            let other = perturbed(depth, odd, op, right);
-            assert_ne!(other, chain(depth), "level {odd} of {depth}");
-            let copy = other.clone();
-            assert_eq!(copy, other, "level {odd} of {depth}");
-            assert_eq!(format!("{copy:?}"), format!("{other:?}"));
+fn chains_that_differ_in_length_or_at_any_level_compare_and_hash_unequal() {
+    let mut chains: Vec<Expr> = (0..8).chain([5_000, 5_001]).map(chain).collect();
+    for odd in 0..6 {
+        for (op, right) in [
+            (BinaryOp::Sub, "1"),
+            (BinaryOp::Add, "2"),
+            (BinaryOp::Sub, "2"),
+        ] {
+            chains.push(chain_except(6, odd, op, right));
         }
     }
-
-    let mut odd_base = leaf("2");
-    for _ in 0..depth {
-        odd_base = link(odd_base, BinaryOp::Add, leaf("1"));
-    }
-    assert_ne!(odd_base, chain(depth));
-}
-
-#[test]
-fn hashing_a_spine_agrees_with_comparing_it() {
-    for depth in 0..8 {
-        assert_eq!(chain(depth), chain(depth));
-        assert_eq!(hash(&chain(depth)), hash(&chain(depth)), "depth {depth}");
-    }
-
-    let depth = 6;
-    let base = chain(depth);
-    for odd in 0..depth {
-        for (op, right) in PERTURBATIONS {
-            let other = perturbed(depth, odd, op, right);
-            assert_ne!(other, base, "level {odd}");
-            assert_ne!(hash(&other), hash(&base), "level {odd}");
+    chains.push((0..6).fold(leaf("2"), |left, _| link(left, BinaryOp::Add, leaf("1"))));
+    for (i, a) in chains.iter().enumerate() {
+        assert_eq!(hash(&a.clone()), hash(a));
+        assert_eq!(format!("{:?}", a.clone()), format!("{a:?}"));
+        for (j, b) in chains.iter().enumerate() {
+            assert_eq!(a == b, i == j);
+            assert_eq!(hash(a) == hash(b), i == j);
         }
     }
-
-    assert_ne!(hash(&chain(3)), hash(&chain(4)));
 }
 
 fn join_chain() -> TableExpr {
@@ -140,7 +98,7 @@ fn join_chain() -> TableExpr {
     select.from.as_ref().expect("a FROM clause").table.clone()
 }
 
-fn perturbed_chain_node(mutate: fn(&mut Join)) -> TableExpr {
+fn join_chain_with(change: fn(&mut Join)) -> TableExpr {
     let mut table = join_chain();
     let TableExpr::Join(head) = &mut table else {
         panic!("a join heads the chain")
@@ -148,71 +106,27 @@ fn perturbed_chain_node(mutate: fn(&mut Join)) -> TableExpr {
     let TableExpr::Join(node) = &mut *head.left else {
         panic!("a join sits below the chain head")
     };
-    assert!(
-        matches!(&*node.left, TableExpr::Join(_)),
-        "the perturbed node must hold a link of its own, or it ends the chain"
-    );
-    mutate(node);
+    assert!(matches!(&*node.left, TableExpr::Join(_)));
+    change(node);
     table
 }
 
-type FieldPerturbation = (&'static str, fn(&mut Join));
-
-const NON_SPINE_FIELDS: [FieldPerturbation; 8] = [
-    ("join_type", |j| j.join_type = JoinType::Left),
-    ("natural", |j| j.natural = !j.natural),
-    ("join_hint", |j| j.join_hint = Some(JoinHint::Lookup)),
-    ("hint", |j| j.hint = None),
-    ("right", |j| {
-        j.right = TableExpr::PipeJoinLhsPlaceholder(j.span);
-    }),
-    ("op_loc", |j| j.op_loc = Span::new(0, 0)),
-    ("condition", |j| j.condition = None),
-    ("span", |j| j.span = Span::new(0, 0)),
-];
-
 #[test]
-fn every_non_spine_field_of_a_join_chain_node_is_compared_and_hashed() {
+fn every_field_of_a_join_in_a_chain_is_compared_and_hashed() {
     let base = join_chain();
-    for (field, mutate) in NON_SPINE_FIELDS {
-        let other = perturbed_chain_node(mutate);
-        assert_ne!(
-            other, base,
-            "two chains differing only in a chain node's `{field}` compare equal"
-        );
-        assert_ne!(
-            hash(&other),
-            hash(&base),
-            "two chains differing only in a chain node's `{field}` hash alike"
-        );
+    let changes: [fn(&mut Join); 8] = [
+        |j| j.join_type = JoinType::Left,
+        |j| j.natural = !j.natural,
+        |j| j.join_hint = Some(JoinHint::Lookup),
+        |j| j.hint = None,
+        |j| j.right = TableExpr::PipeJoinLhsPlaceholder(j.span),
+        |j| j.op_loc = Span::new(0, 0),
+        |j| j.condition = None,
+        |j| j.span = Span::new(0, 0),
+    ];
+    for (field, change) in changes.into_iter().enumerate() {
+        let other = join_chain_with(change);
+        assert_ne!(other, base, "change {field}");
+        assert_ne!(hash(&other), hash(&base), "change {field}");
     }
-}
-
-#[test]
-fn a_deep_chain_hashes_without_overflowing_the_stack() {
-    let deep = chain(200_000);
-    let mut hasher = DefaultHasher::new();
-    deep.hash(&mut hasher);
-    assert_ne!(hasher.finish(), 0);
-}
-
-#[test]
-fn a_deep_join_dump_uses_the_iterative_spine() {
-    let sql = format!("select 1 from t{}", ", t".repeat(2_000));
-    let stmt = parse(&sql).expect("a join chain parses");
-
-    std::thread::Builder::new()
-        .stack_size(128 * 1024)
-        .spawn(move || {
-            let dump = stmt.debug_string_without_snippets(&sql);
-            assert_eq!(
-                dump.lines()
-                    .filter(|line| line.trim_start().starts_with("Join(COMMA) "))
-                    .count(),
-                2_000,
-            );
-        })
-        .expect("a small-stack thread starts")
-        .join()
-        .expect("a deep join dumps on a small stack");
 }

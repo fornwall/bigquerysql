@@ -1,0 +1,71 @@
+# Accepted
+select R'\q'
+select RB'\q'
+select Br'\q'
+select R"""\q"""
+select BR'''\q'''
+select range<int64(5)> 'x'
+select range<date collate 'und:ci'> 'x'
+select range<range<date>> 'x'
+select range<date> 'zzz'
+select RANGE < DATE > '[2020-01-01, 2020-02-01)'
+select RANGE<DATE> r'[2020-01-01, 2020-02-01)'
+select RANGE<DATE> """[2020-01-01, 2020-02-01)"""
+select range(1, 2)
+SELECT 2.m
+SELECT 1.BEGIN
+WITH RECURSIVE t AS (select 1) WITH DEPTH BETWEEN 1 AND 2 SELECT 1
+select 0x0 AS x
+select 1 AS x
+select 0x1 + 0x2
+select 1+2
+select 1, 2
+select (1)
+select 0x0, 0x1
+select 1/*c*/x
+select 0x1/*c*/x
+select 1.5/*c*/x
+select NUMERIC '100' `NUMERIC`
+select DATE '2020-01-01'
+
+# Errors
+WITH RECURSIVE t AS (select 1) WITH DEPTH BETWEEN 1x AND 2 SELECT 1
+  Syntax error: Expected keyword AND but got identifier "x" at [1:52]
+WITH RECURSIVE t AS (select 1) WITH DEPTH MAX 3z SELECT 1
+  Syntax error: Unexpected identifier "z" at [1:48]
+
+# Float literal forms keep their source spelling
+SELECT 1.
+  tree: FloatLiteral(1.)
+SELECT .5
+  tree: FloatLiteral(.5)
+SELECT 1e10
+  tree: FloatLiteral(1e10)
+SELECT 1E1
+  tree: FloatLiteral(1E1)
+SELECT 1E+1
+  tree: FloatLiteral(1E+1)
+SELECT 1.5e-3
+  tree: FloatLiteral(1.5e-3)
+SELECT 1.E1
+  tree: FloatLiteral(1.E1)
+SELECT .1E+1
+  tree: FloatLiteral(.1E+1)
+
+# NULL, TRUE and FALSE keep their source text
+select NULL
+  tree: NullLiteral(NULL) [7-11] [NULL]
+select null
+  tree: NullLiteral(null) [7-11] [null]
+select Null
+  tree: NullLiteral(Null) [7-11] [Null]
+select TRUE
+  tree: BooleanLiteral(TRUE) [7-11] [TRUE]
+select True
+  tree: BooleanLiteral(True) [7-11] [True]
+select true
+  tree: BooleanLiteral(true) [7-11] [true]
+select FALSE
+  tree: BooleanLiteral(FALSE) [7-12] [FALSE]
+select false
+  tree: BooleanLiteral(false) [7-12] [false]

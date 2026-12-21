@@ -1,0 +1,43 @@
+# Accepted
+BEGIN
+BEGIN TRANSACTION;
+BEGIN READ ONLY;
+BEGIN SELECT EXCEPTION, ERROR FROM Foo.Bar; END;
+CASE WHEN 1 THEN END CASE
+WHILE LOOP DO LOOP END LOOP; END WHILE
+WHILE DO DO END WHILE;
+SELECT Key AS REPEAT FROM KeyValue AS UNTIL;
+FOR x IN (WITH d AS (SELECT 1) SELECT * FROM d) DO SELECT x; END FOR;
+IF true THEN DELETE FROM t WHERE true; END IF;
+IF true THEN DELETE FROM t WHERE true THEN RETURN *; END IF;
+BEGIN DELETE FROM t WHERE true; EXCEPTION WHEN ERROR THEN SELECT 1; END;
+CASE WHEN true THEN UPDATE t SET a = 1 WHERE true; END CASE;
+BEGIN lbl: LOOP BREAK; END LOOP; END;
+BEGIN TABLE t; END;
+BEGIN (TABLE t); END;
+CREATE PROCEDURE p() BEGIN SELECT 1; END;
+CREATE PROCEDURE p(OUT a int64) LANGUAGE js AS "x";⏎SELECT 1;
+RAISE;
+SELECT RAISE, MESSAGE FROM t;
+`sel ect`: BEGIN END;
+REPEAT until: BEGIN END; UNTIL true END REPEAT;
+BEGIN exception: BEGIN END; END;
+IF true THEN elseif: BEGIN END; END IF;
+BEGIN begin: BEGIN END; END;
+BEGIN loop: LOOP END LOOP; END;
+LOOP SELECT 1; until: BEGIN END; END LOOP;
+align: BEGIN END;
+GRAPH g MATCH (a:begin),(a:forum),(a:while),(a:loop),(a:repeat) RETURN a;
+SELECT NEW T {begin: 1};
+SELECT 1;⏎ALTER PRIVILEGE RESTRICTION ON SELECT ON TABLE t ADD ('a');
+
+# An unported construct is unsupported wherever it nests
+CREATE PROCEDURE p() BEGIN SELECT 1; END;⏎SELECT COUNT() WITHIN (RANGE FROM 1 TO 2) FROM t;
+  unsupported: `WITHIN` estimator function call
+
+# A privilege restrictions tail is judged by its enclosing statement rule
+BEGIN CREATE PRIVILEGE RESTRICTION ON SELECT ON TABLE t; END
+
+# The rest after a statement is the error, not the text that is no token behind it
+SELECT 1; SELECT 2 SELECT 3 'abc
+  Syntax error: Expected end of input but got keyword SELECT at [1:20]

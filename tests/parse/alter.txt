@@ -1,0 +1,56 @@
+# Alter forms real googlesql also rejects
+ALTER ;
+  Syntax error: Unexpected ";" at [1:7]
+ALTER TABLE
+  Syntax error: Unexpected end of statement at [1:12]
+ALTER TABLE foo
+  Syntax error: Unexpected end of statement at [1:16]
+ALTER TABLE foo ON bar SET OPTIONS()
+  Syntax error: Unexpected keyword ON at [1:17]
+
+# Alter index carries its name the optional on table and the action list
+ALTER SEARCH INDEX i ON sq_scratch.t ADD COLUMN c INT64
+ALTER SEARCH INDEX i ON sq_scratch.t ADD COLUMN c
+ALTER SEARCH INDEX i ON sq_scratch.t DROP COLUMN c
+ALTER SEARCH INDEX i ON sq_scratch.t ALTER COLUMN c SET OPTIONS(a=1)
+ALTER SEARCH INDEX i ON sq_scratch.t RENAME TO j
+ALTER SEARCH INDEX i ON sq_scratch.t SET DEFAULT COLLATE 'und:ci'
+ALTER SEARCH INDEX i ON sq_scratch.t DROP CONSTRAINT c
+ALTER SEARCH INDEX i ON sq_scratch.t REBUILD, SET OPTIONS(a=1)
+ALTER SEARCH INDEX i ON sq_scratch.t SET AS JSON '{}'
+ALTER VECTOR INDEX a.b.i ON c.d REBUILD, REBUILD
+ALTER search index if exists i on t rebuild
+ALTER SEARCH INDEX i ON sq_scratch.t SET AS (SELECT 1)
+  Syntax error: Expected keyword JSON or string literal but got "(" at [1:45]
+
+# Each object kind has its own node
+ALTER TABLE foo SET OPTIONS()
+  tree: AlterTableStatement [0-29]
+ALTER VIEW foo SET OPTIONS()
+  tree: AlterViewStatement [0-28]
+ALTER MATERIALIZED VIEW foo SET OPTIONS()
+  tree: AlterMaterializedViewStatement [0-41]
+ALTER APPROX VIEW foo SET OPTIONS()
+  tree: AlterApproxViewStatement [0-35]
+ALTER SCHEMA foo SET OPTIONS()
+  tree: AlterSchemaStatement [0-30]
+ALTER EXTERNAL SCHEMA foo SET OPTIONS()
+  tree: AlterExternalSchemaStatement [0-39]
+ALTER DATABASE foo SET OPTIONS()
+  tree: AlterDatabaseStatement [0-32]
+ALTER CONNECTION foo SET OPTIONS()
+  tree: AlterConnectionStatement [0-34]
+ALTER MODEL foo SET OPTIONS()
+  tree: AlterModelStatement [0-29]
+ALTER SEQUENCE foo SET OPTIONS()
+  tree: AlterSequenceStatement [0-32]
+
+# BigQuery refuses only the plain ALTER INDEX while parsing
+ALTER INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')
+  ALTER INDEX is not supported at [1:7]
+ALTER SEARCH INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')
+  BigQuery: Cannot alter search index on table pk_t because there is no BACKGROUND reservation.
+ALTER VECTOR INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')
+  BigQuery: unsupported option description
+ALTER AI INDEX i1 ON sq_scratch.pk_t SET OPTIONS (description = 'x')
+  BigQuery: Unsupported index type in ALTER INDEX statement: 3

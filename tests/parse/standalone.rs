@@ -1,21 +1,11 @@
-use crate::nestings::ParseRoot;
-use crate::support::assert_rejects;
-use bigquerysql::ErrorKind;
+use crate::entry_points::error;
+use bigquerysql::{parse_expression, parse_type};
 
 #[test]
-fn every_standalone_root_the_type_root_refuses() {
-    assert_rejects(
-        ParseRoot::Type,
-        ErrorKind::Parse,
-        &["int32 xxx", "int32 int32", "", "."],
-    );
-}
-
-#[test]
-fn every_standalone_root_the_expression_root_refuses() {
-    assert_rejects(
-        ParseRoot::Expression,
-        ErrorKind::Parse,
-        &["1 2", "1;", "select 1", ""],
+fn an_empty_input_is_no_type_and_no_expression() {
+    assert_eq!(
+        [error(parse_type("")), error(parse_expression(""))],
+        ["type", "expression"]
+            .map(|root| format!("Syntax error: Unexpected end of {root} at [1:1]"))
     );
 }

@@ -1,24 +1,5 @@
-use crate::support::{assert_parse_errors, assert_parses};
 use bigquerysql::ast::{BoundaryType, Expr};
 use bigquerysql::parse_expression;
-
-#[test]
-fn an_analytic_call_parses_wherever_an_expression_may_and_its_frame_offset_swallows_and() {
-    assert_parse_errors(&[(
-        "select f() over (rows between a and b) from T",
-        "Syntax error: Expected keyword FOLLOWING or keyword PRECEDING but got \")\" at [1:38]",
-    )]);
-
-    assert_parses(&[
-        "select (f() over ())+1 from T",
-        "select * from T where f() over ()",
-        "select * from T group by f() over ()",
-        "select * from T order by f() over ()",
-        "select f(f() over ()) over (partition by f() over ()) from T",
-        "select f(distinct a, b ignore nulls order by c limit 1) over () from T",
-        "select count(*) over (range between unbounded preceding and current row)",
-    ]);
-}
 
 #[test]
 fn window_frame_bounds_retain_their_boundary_offset_and_span() {

@@ -1,0 +1,73 @@
+# The grammars optional clauses all parse in their grammar order
+CREATE PUBLIC PROPERTY GRAPH g NODE TABLES (t)
+CREATE PRIVATE PROPERTY GRAPH g NODE TABLES (t)
+CREATE TEMPORARY PROPERTY GRAPH g NODE TABLES (t)
+CREATE PROPERTY GRAPH g NODE TABLES (t,)
+CREATE PROPERTY GRAPH g NODE TABLES (t1, t2, t3)
+CREATE PROPERTY GRAPH g NODE TABLES (a.b.c)
+CREATE PROPERTY GRAPH g NODE TABLES (t AS `x y`)
+CREATE PROPERTY GRAPH g NODE TABLES (t AS x KEY (a, b))
+CREATE PROPERTY GRAPH g NODE TABLES (t OPTIONS(a=1))
+CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL)
+CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL OPTIONS(a=1))
+CREATE PROPERTY GRAPH g NODE TABLES (t DEFAULT LABEL DEFAULT LABEL)
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l1 LABEL l2)
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL `type`)
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l PROPERTIES (a + 1 AS c))
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l NO PROPERTIES)
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l PROPERTIES ARE ALL COLUMNS)
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l PROPERTIES ALL COLUMNS EXCEPT (a, b))
+CREATE PROPERTY GRAPH g NODE TABLES (t LABEL l1 PROPERTIES (a) DEFAULT LABEL LABEL l2 NO PROPERTIES)
+CREATE PROPERTY GRAPH g NODE TABLES (t PROPERTIES (a))
+CREATE PROPERTY GRAPH g NODE TABLES (t NO PROPERTIES)
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (d) DYNAMIC LABEL (c))
+CREATE PROPERTY GRAPH g NODE TABLES (t SOURCE KEY (a) REFERENCES u DYNAMIC LABEL (c))
+CREATE PROPERTY GRAPH g NODE TABLES (t KEY (a) DYNAMIC LABEL (c) EDGE AS f JOIN KEY (b) REFERENCES v)
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u NO PROPERTIES DYNAMIC PROPERTIES (p))
+CREATE PROPERTY GRAPH g NODE TABLES (t EDGE AS e JOIN KEY (a) REFERENCES u EDGE AS f JOIN KEY (b) REFERENCES v)
+CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e,)
+CREATE PROPERTY GRAPH g NODE TABLES (t) EDGE TABLES (e SOURCE KEY (a, b) REFERENCES t (c, d) DESTINATION KEY (x) REFERENCES t (y))
+CREATE PROPERTY GRAPH g NODE TABLES (dynamic DYNAMIC LABEL (c))
+CREATE PROPERTY GRAPH g NODE TABLES (key KEY (key))
+CREATE PROPERTY GRAPH g NODE TABLES (label LABEL label)
+CREATE PROPERTY GRAPH node NODE TABLES (edge)
+
+# A static clause after a dynamic one or a duplicate dynamic is refused
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) LABEL l)
+  Syntax error: Expected ")" or "," but got keyword LABEL at [1:58]
+# The sentence is upstream's own (parser/tm_parser_util.h's MergeDynamicLabelProperties), and
+# BigQuery repeats it verbatim, without a `Syntax error:` prefix.
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC LABEL (c) DYNAMIC LABEL (d))
+  DYNAMIC LABEL cannot be used more than once in a single element table at [1:58]
+CREATE PROPERTY GRAPH g NODE TABLES (t DYNAMIC PROPERTIES (d) DYNAMIC PROPERTIES (e))
+  DYNAMIC PROPERTIES cannot be used more than once in a single element table at [1:63]
+
+# TYPE names the graph only where no graph type can follow
+# BigQuery answers the others `Statement not supported: CreatePropertyGraphTypeStatement`.
+CREATE PROPERTY GRAPH TYPE NODE TABLES (t)
+  tree: CreatePropertyGraphStatement [0-42]
+  tree: PathExpression [22-26]
+  BigQuery: PropertyGraph "TYPE" must be qualified with a dataset (e.g. dataset.property_graph).
+CREATE PROPERTY GRAPH TYPE.a NODE TABLES (t)
+  tree: CreatePropertyGraphStatement [0-44]
+  tree: PathExpression [22-28]
+  BigQuery: Table "t" must be qualified with a dataset (e.g. dataset.table).
+CREATE PROPERTY GRAPH IF NOT EXISTS TYPE NODE TABLES (t)
+  tree: CreatePropertyGraphStatement(is_if_not_exists) [0-56]
+  tree: PathExpression [36-40]
+  BigQuery: PropertyGraph "TYPE" must be qualified with a dataset (e.g. dataset.property_graph).
+CREATE PROPERTY GRAPH TYPE g NODE TYPES (t)
+  tree: CreatePropertyGraphTypeStatement [0-43]
+  tree: PathExpression [27-28]
+CREATE PROPERTY GRAPH TYPE IF NOT EXISTS g NODE TYPES (t)
+  tree: CreatePropertyGraphTypeStatement(is_if_not_exists) [0-57]
+  tree: PathExpression [41-42]
+CREATE OR REPLACE PROPERTY GRAPH TYPE g NODE TYPES (t)
+  tree: CreatePropertyGraphTypeStatement(is_or_replace) [0-54]
+  tree: PathExpression [38-39]
+CREATE TEMP PROPERTY GRAPH TYPE g NODE TYPES (t)
+  tree: CreatePropertyGraphTypeStatement(is_temp) [0-48]
+  tree: PathExpression [32-33]
+CREATE PROPERTY GRAPH TYPE TYPE NODE TYPES (t)
+  tree: CreatePropertyGraphTypeStatement [0-46]
+  tree: PathExpression [27-31]

@@ -1,67 +1,48 @@
+#[path = "../support/cases.rs"]
+mod cases;
 #[path = "../support/nestings.rs"]
 mod nestings;
 #[path = "../support/sink.rs"]
 mod sink;
 #[path = "../support/stack_budget.rs"]
 mod stack_budget;
-mod support;
 
-mod alter;
-mod alter_action;
-mod analyze;
-mod block;
-mod column;
-mod connection;
-mod constant;
-mod create;
-mod dml;
-mod drop;
-mod entity;
 mod entry_points;
 mod errors;
-mod explain;
-mod export;
-mod expr;
-mod expr_braced;
-mod expr_call;
-mod expr_constructor;
-mod expr_literal;
 mod expr_predicate;
-mod expr_primary;
-mod from;
-mod function;
-mod grant;
-mod graph;
-mod graph_pattern;
-mod graph_subquery;
-mod group_by;
-mod hint;
-mod introspect;
-mod join;
-mod lexical;
-mod load;
-mod match_recognize;
-mod merge;
-mod model;
-mod modules;
-mod object_kind;
+mod long_chain;
+mod nesting;
 mod path;
-mod pipe;
-mod property_graph;
-mod query;
-mod schema;
-mod script;
-mod select;
 mod set_op;
 mod spine;
 mod standalone;
-mod statement_type;
-mod table;
-mod table_op;
-mod tvf;
-mod txn;
-mod ty;
 mod utf8_boundaries;
-mod view;
 mod visit;
 mod window;
+
+use bigquerysql::ast::visit::Visitable as _;
+use bigquerysql::service::StatementType;
+use bigquerysql::{Error, parse, parse_script};
+use nestings::parse_as;
+
+fn statement_type(sql: &str) -> Result<String, Error> {
+    let script = parse_script(sql)?;
+    let [statement] = &script.statements.statements[..] else {
+        panic!("one statement");
+    };
+    let statement_type = statement.kind.statement_type();
+    Ok(statement_type.map_or("none", StatementType::as_str).into())
+}
+
+#[test]
+fn case_files_have_their_recorded_outcomes() {
+    cases::assert_case_files("tests/parse", |topic| {
+        let topic = topic.to_string();
+        move |sql: &str| match topic.as_str() {
+            "entry_points" => entry_points::parse_with_all(sql),
+            "expression" | "script" | "type" => Ok(parse_as(&topic, sql)?.debug_string(sql)),
+            "statement_type" => statement_type(sql),
+            _ => Ok(parse(sql)?.debug_string(sql)),
+        }
+    });
+}

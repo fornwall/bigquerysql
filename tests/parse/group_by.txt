@@ -1,0 +1,19 @@
+# Group by boundaries
+select a from t group by a + b, c
+select f from t having count(1) > 0
+select a from t group by all
+select a from t group by rollup(a, b)
+select a from t group by cube(a, b)
+select a from t group by grouping sets(a, b)
+select a from t group by ()
+select a from t group by (), rollup(a), grouping sets(rollup(a))
+select a from t group by (a)
+SELECT *⏎FROM T⏎GROUP BY `ALL`
+select COUNT(*) from t GROUP @{key=5} BY x
+select 1 |> AGGREGATE GROUP @{h=1} AND ORDER BY x
+select a from t group a
+  Syntax error: Expected @ for hint or keyword BY but got identifier "a" at [1:23]
+select a from t group by
+  Syntax error: Unexpected end of statement at [1:25]
+select a from t group by grouping sets(grouping sets(a))
+  Syntax error: Expected "(" but got keyword SETS at [1:49]

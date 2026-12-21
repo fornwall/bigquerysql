@@ -1,37 +1,3 @@
-use crate::support::{assert_parse_errors, assert_parses};
-
-#[test]
-fn every_path_the_parser_accepts() {
-    assert_parses(&[
-        "select * from my-project.ds.t",
-        "select * from my-project.ds.t JOIN other-project.ds.u USING (k)",
-        "create table x-5-z as select * from a-3-b",
-        "create table t like source-project.ds.t",
-        "create external table t1-2 options (a=b)",
-        "create materialized view p-b-c.d.mv as select 1",
-        "alter table foo-bar-123 set options (a=b)",
-        "drop snapshot table foo-567-bar.baz",
-        "insert into project-987654321.a.b values (1)",
-        "delete db-1-2.T where true",
-        "update a-100.b.c set x=y",
-        "merge into my-project-123.a.t using project-789-abc.b.s on t1 = s1 \
-         when matched then delete",
-        "select a.*",
-        "select a.* except (b) from t",
-        "select a.(b)",
-        "select a.(b.c).d",
-        "update t set a.(b) = 1",
-    ]);
-}
-
-#[test]
-fn every_path_the_parser_refuses() {
-    assert_parse_errors(&[(
-        "select * from a-b(1)",
-        "Syntax error: Expected end of input but got \"(\" at [1:18]",
-    )]);
-}
-
 #[test]
 fn a_path_renders_as_a_value_and_as_syntax() {
     use bigquerysql::ast::visit::{Node, Visitable};

@@ -1,0 +1,4 @@
+# An analyze entry carries its column list and only the first options is the keyword
+analyze my-project.ds.t(a)
+analyze OPTIONS(a=b) Options(a,b,c)
+analyze T, OPTIONS(a, b, c)

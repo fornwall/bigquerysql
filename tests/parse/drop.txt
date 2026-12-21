@@ -1,0 +1,92 @@
+# Every ported drop object kind dumps its own name
+drop view v
+  tree: DropStatement VIEW [0-11]
+drop index i
+  tree: DropStatement INDEX [0-12]
+drop constant c
+  tree: DropStatement CONSTANT [0-15]
+drop database d
+  tree: DropStatement DATABASE [0-15]
+drop model m
+  tree: DropStatement MODEL [0-12]
+drop connection cn
+  tree: DropStatement CONNECTION [0-18]
+drop sequence s
+  tree: DropStatement SEQUENCE [0-15]
+drop procedure p
+  tree: DropStatement PROCEDURE [0-16]
+drop external schema es
+  tree: DropStatement EXTERNAL SCHEMA [0-23]
+drop approx view av
+  tree: DropStatement APPROX VIEW [0-19]
+drop live table lt
+  tree: DropStatement LIVE TABLE [0-18]
+drop property graph g
+  tree: DropStatement PROPERTY GRAPH [0-21]
+drop property graph type
+  tree: DropStatement PROPERTY GRAPH [0-24]
+
+# Drop forms real googlesql also rejects
+drop
+  Syntax error: Unexpected end of statement at [1:5]
+drop ;
+  Syntax error: Unexpected ";" at [1:6]
+drop table
+  Syntax error: Unexpected end of statement at [1:11]
+drop table bar baz
+  Syntax error: Expected end of input but got identifier "baz" at [1:16]
+drop table if
+  Syntax error: Expected keyword EXISTS but got end of statement at [1:14]
+drop table if exists
+  Syntax error: Unexpected end of statement at [1:21]
+drop table bar RESTRICT
+  Syntax error: Expected end of input but got keyword RESTRICT at [1:16]
+drop schema foo INVALID
+  Syntax error: Expected end of input but got identifier "INVALID" at [1:17]
+drop aggregate function foo
+  DROP AGGREGATE FUNCTION is not supported, use DROP FUNCTION at [1:6]
+drop external table function foo
+  EXTERNAL TABLE FUNCTION is not supported at [1:6]
+
+# Every shape undrop schema admits parses
+UNDROP SCHEMA s.t
+UNDROP SCHEMA `p`.s
+UNDROP SCHEMA IF NOT EXISTS s
+UNDROP SCHEMA s OPTIONS(a=1)
+UNDROP SCHEMA s OPTIONS()
+UNDROP SCHEMA s FOR SYSTEM_TIME AS OF x
+UNDROP SCHEMA s FOR SYSTEM TIME AS OF x
+UNDROP SCHEMA s FOR SYSTEM_TIME AS OF TIMESTAMP '2026-01-01'
+UNDROP SCHEMA IF NOT EXISTS s FOR SYSTEM_TIME AS OF x OPTIONS(a=1)
+UNDROP SCHEMA s;
+undrop schema s
+
+# A statement with a node of its own upstream has it here
+drop function foo
+  tree: DropFunctionStatement [0-17]
+drop function if exists foo
+  tree: DropFunctionStatement(is_if_exists) [0-27]
+drop table function foo
+  tree: DropTableFunctionStatement [0-23]
+drop table function if exists foo
+  tree: DropTableFunctionStatement(is_if_exists) [0-33]
+drop snapshot table a
+  tree: DropSnapshotTableStatement [0-21]
+drop snapshot table if exists a
+  tree: DropSnapshotTableStatement(is_if_exists) [0-31]
+drop materialized view a
+  tree: DropMaterializedViewStatement [0-24]
+drop materialized view if exists a
+  tree: DropMaterializedViewStatement(is_if_exists) [0-34]
+drop search index i
+  tree: DropSearchIndexStatement [0-19]
+drop search index if exists i
+  tree: DropSearchIndexStatement(is_if_exists) [0-29]
+drop vector index i on t
+  tree: DropVectorIndexStatement [0-24]
+drop vector index if exists i on t
+  tree: DropVectorIndexStatement(is_if_exists) [0-34]
+drop ai index i on t
+  tree: DropAiIndexStatement [0-20]
+drop ai index if exists i on t
+  tree: DropAiIndexStatement(is_if_exists) [0-30]

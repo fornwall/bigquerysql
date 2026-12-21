@@ -1,0 +1,12 @@
+# Every word here is a keyword that is not one
+describe describe
+describe show
+show describe
+show show
+describe describe describe
+show materialized
+show materialized from x
+describe materialized views
+desc `desc`
+describe t FROM a-b.c
+show t FROM a-b.c

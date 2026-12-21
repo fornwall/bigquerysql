@@ -1,0 +1,67 @@
+# Each entry point that reads whole statements gives the same error for these.
+
+# The first syntax error is reported, however far the text that is no token lies behind it
+SELECT ) FROM t WHERE a=1 AND 'abc
+  Syntax error: Unexpected ")" at [1:8]
+SELECT ); 'abc
+  Syntax error: Unexpected ")" at [1:8]
+SELECT $
+  Syntax error: Unexpected "$" at [1:8]
+SELECT 1 FROM t WHERE ) AND 'abc
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND '''abc
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND b'abc
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND r'abc
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND `abc
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND /* abc
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND ``
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND ¡
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND '\q'
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND '\q
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND 1abc
+  Syntax error: Unexpected ")" at [1:23]
+SELECT 1 FROM t WHERE ) AND 0x
+  Syntax error: Unexpected ")" at [1:23]
+
+# Text that is no token, where the parser reaches it
+SELECT 1 FROM 'abc
+  Lex: Syntax error: Unclosed string literal at [1:15]
+SELECT 1 'abc
+  Lex: Syntax error: Unclosed string literal at [1:10]
+SELECT 1; 'abc
+  Lex: Syntax error: Unclosed string literal at [1:11]
+SELECT 1 FROM t QUALIFY 'abc
+  Lex: Syntax error: Unclosed string literal at [1:25]
+SELECT CAST(1 AS STRING FORMAT 'abc
+  Lex: Syntax error: Unclosed string literal at [1:32]
+SELECT '''abc
+  Lex: Syntax error: Unclosed triple-quoted string literal at [1:8]
+SELECT b'abc
+  Lex: Syntax error: Unclosed bytes literal at [1:8]
+SELECT r'abc
+  Lex: Syntax error: Unclosed raw string literal at [1:8]
+SELECT `abc
+  Lex: Syntax error: Unclosed identifier literal at [1:8]
+SELECT /* abc
+  Lex: Syntax error: Unclosed comment at [1:8]
+SELECT ``
+  Lex: Syntax error: Invalid empty identifier at [1:8]
+SELECT ¡
+  Lex: Syntax error: Illegal input character "\302" at [1:8]
+SELECT '\q'
+  Lex: Syntax error: Illegal escape sequence: \q at [1:9]
+SELECT 1abc
+  Syntax error: Missing whitespace between literal and alias at [1:9]
+SELECT 0x
+  Syntax error: Missing whitespace between literal and alias at [1:9]
+SELECT 1abc'unclosed
+  Syntax error: Missing whitespace between literal and alias at [1:9]

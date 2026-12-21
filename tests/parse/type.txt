@@ -1,0 +1,55 @@
+# Errors
+ARRAY<>
+  Syntax error: Expected "<" but got "<>" at [1:6]
+RANGE<>
+  Syntax error: Expected "<" but got "<>" at [1:6]
+ARRAY< >
+  Syntax error: Unexpected ">" at [1:8]
+RANGE< >
+  Syntax error: Unexpected ">" at [1:8]
+MAP<>
+  Syntax error: Expected end of input but got "<>" at [1:4]
+MAP< >
+  Syntax error: Unexpected ">" at [1:6]
+FUNCTION<>
+  Syntax error: Expected end of input but got "<>" at [1:9]
+FUNCTION< >
+  Syntax error: Unexpected ">" at [1:11]
+MAP<INT64>
+  Syntax error: Expected "," but got ">" at [1:10]
+FUNCTION<()>
+  Syntax error: Expected -> but got ">" at [1:12]
+ARRAY<a BOOL, b STRING>
+  Syntax error: Expected ">" but got identifier "BOOL" at [1:9]
+RANGE<DATE, DATE>
+  Syntax error: Expected ">" but got "," at [1:11]
+prot<a.b>
+  Syntax error: Expected end of input but got "<" at [1:5]
+table<x int32>
+  Syntax error: Expected end of input but got "<" at [1:6]
+proto<a.b>
+  Syntax error: Unexpected keyword PROTO at [1:1]
+enum<a.b>
+  Syntax error: Unexpected keyword ENUM at [1:1]
+string(10 + 20)
+  Syntax error: Expected ")" or "," but got "+" at [1:11]
+numeric(MAX(), 10)
+  Syntax error: Expected ")" or "," but got "(" at [1:12]
+timestamp(0,1,)
+  Syntax error: Trailing comma in type parameter list is not allowed. at [1:14]
+string()
+  Syntax error: Unexpected ")" at [1:8]
+string collate concat('abc', 'def')
+  Syntax error: Expected "@" or "@@" or string literal but got identifier "concat" at [1:16]
+
+# Errors at the end of a bare type
+INT64 'abc
+  Lex: Syntax error: Unclosed string literal at [1:7]
+ARRAY<INT64 'abc
+  Lex: Syntax error: Unclosed string literal at [1:13]
+int32 xxx
+  Syntax error: Expected end of input but got identifier "xxx" at [1:7]
+int32 int32
+  Syntax error: Expected end of input but got identifier "int32" at [1:7]
+.
+  Syntax error: Unexpected "." at [1:1]

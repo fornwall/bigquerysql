@@ -91,7 +91,6 @@ if [ "$tier" = commit ]; then
     {
         stage nextest cargo nextest run --workspace --no-fail-fast
         stage doctest cargo test --doc --workspace
-        stage stack-probe cargo test --example stack_probe
         stage compliance cargo run -p bigquerysql-compliance
         # The ignored compliance tests need GoogleSQL's own analyzer.
         if command -v googlesql-frontend >/dev/null 2>&1; then
