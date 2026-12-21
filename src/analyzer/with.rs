@@ -8,32 +8,23 @@ use crate::error::{AnalysisKind, Error, Result};
 use crate::hash::{FastMap, FastSet};
 use crate::resolved as r;
 
+/// The path a WITH entry or recursive view is read by.
 #[derive(Clone)]
 pub(super) struct SubqueryName {
-    pub(super) written: String,
-    key: SubqueryKey,
-}
-
-#[derive(Clone)]
-enum SubqueryKey {
-    Single(String),
-    Path(Vec<String>),
+    path: Vec<String>,
+    pub(super) sql: String,
 }
 
 impl SubqueryName {
     pub(super) fn single(alias: &str) -> Self {
-        SubqueryName {
-            written: alias.to_string(),
-            key: SubqueryKey::Single(alias.to_lower()),
-        }
+        Self::path(&[alias.to_string()], alias.to_string())
     }
 
-    pub(super) fn path(components: &[String], written: String) -> Self {
-        let key = match components {
-            [single] => SubqueryKey::Single(single.to_lower()),
-            _ => SubqueryKey::Path(components.iter().map(|c| c.to_lower()).collect()),
-        };
-        SubqueryName { written, key }
+    pub(super) fn path(path: &[String], sql: String) -> Self {
+        SubqueryName {
+            path: path.to_vec(),
+            sql,
+        }
     }
 }
 
@@ -63,98 +54,18 @@ impl NamedSubquery {
 /// The WITH entries in scope and what resolving them recorded.
 #[derive(Default)]
 pub(super) struct WithClauses {
-    pub(super) subqueries: NamedSubqueries,
+    pub(super) subqueries: Vec<NamedSubquery>,
     /// Every recursive reference resolved so far, in resolution order.
     pub(super) recursive_refs: Vec<RecursiveRefInfo>,
-    unique_aliases: UniqueWithAliases,
+    /// The lowercased names given to WITH scans, unique across the statement.
+    unique_aliases: FastSet<String>,
 }
 
-#[derive(Default)]
-pub(super) struct NamedSubqueries {
-    entries: Vec<NamedSubquery>,
-    single_indices: FastMap<String, usize>,
-    path_indices: FastMap<Vec<String>, usize>,
-    shadowed_indices: Vec<Option<usize>>,
-}
-
-fn unshadow<K: std::hash::Hash + Eq>(
-    indices: &mut FastMap<K, usize>,
-    key: &K,
-    index: usize,
-    shadowed: Option<usize>,
-) {
-    if let Some(shadowed) = shadowed {
-        let active = indices
-            .get_mut(key)
-            .expect("every named subquery is present in the lookup index");
-        debug_assert_eq!(*active, index);
-        *active = shadowed;
-    } else {
-        debug_assert_eq!(indices.get(key), Some(&index));
-        indices.remove(key);
-    }
-}
-
-impl NamedSubqueries {
-    pub(super) fn push(&mut self, entry: NamedSubquery) {
-        let index = self.entries.len();
-        let shadowed = match &entry.name.key {
-            SubqueryKey::Single(key) => self.single_indices.insert(key.clone(), index),
-            SubqueryKey::Path(key) => self.path_indices.insert(key.clone(), index),
-        };
-        self.entries.push(entry);
-        self.shadowed_indices.push(shadowed);
-    }
-
-    pub(super) fn pop(&mut self) -> Option<NamedSubquery> {
-        let index = self.entries.len().checked_sub(1)?;
-        let entry = self.entries.pop().expect("the length was non-zero");
-        let shadowed = self
-            .shadowed_indices
-            .pop()
-            .expect("every named subquery records the definition it shadowed");
-        match &entry.name.key {
-            SubqueryKey::Single(key) => unshadow(&mut self.single_indices, key, index, shadowed),
-            SubqueryKey::Path(key) => unshadow(&mut self.path_indices, key, index, shadowed),
-        }
-        Some(entry)
-    }
-
-    fn pop_count(&mut self, count: usize) {
-        assert!(count <= self.entries.len());
-        for _ in 0..count {
-            self.pop();
-        }
-    }
-
-    fn find(&self, names: &[&str]) -> Option<usize> {
-        match names {
-            [] => None,
-            [single] => self
-                .single_indices
-                .get(ascii::lower(single).as_str())
-                .copied(),
-            _ if self.path_indices.is_empty() => None,
-            _ => {
-                let key: Vec<String> = names.iter().map(|name| name.to_lower()).collect();
-                self.path_indices.get(&key).copied()
-            }
-        }
-    }
-
-    pub(super) fn last_mut(&mut self) -> Option<&mut NamedSubquery> {
-        self.entries.last_mut()
-    }
-}
-
-#[derive(Default)]
-struct UniqueWithAliases(FastSet<String>);
-
-impl UniqueWithAliases {
-    fn claim(&mut self, alias: &str) -> String {
+impl WithClauses {
+    fn unique_alias(&mut self, alias: &str) -> String {
         let mut candidate = alias.to_string();
-        while !self.0.insert(candidate.to_lower()) {
-            candidate = format!("{candidate}_{}", self.0.len());
+        while !self.unique_aliases.insert(candidate.to_lower()) {
+            candidate = format!("{candidate}_{}", self.unique_aliases.len());
         }
         candidate
     }
@@ -165,7 +76,7 @@ pub(super) struct RecursiveRefInfo {
     pub(super) first_column_id: usize,
     pub(super) span: crate::Span,
     pub(super) recursive_query_name: String,
-    pub(super) written_name: String,
+    pub(super) sql_name: String,
 }
 
 impl Analyzer<'_> {
@@ -192,16 +103,10 @@ impl Analyzer<'_> {
         let order = if with.recursive {
             sort_recursive_entries(queries, with.span)?
         } else {
-            (0..queries.len())
-                .map(|index| SortedEntry {
-                    index,
-                    self_recursive: false,
-                })
-                .collect()
+            queries.iter().map(|&entry| (entry, false)).collect()
         };
         let mut entries = Vec::with_capacity(queries.len());
-        for sorted in order {
-            let entry = queries[sorted.index];
+        for (entry, self_recursive) in order {
             if let Some(modifiers) = &entry.modifiers {
                 return Err(Error::analysis_of(
                     AnalysisKind::FeatureNotEnabled,
@@ -209,8 +114,8 @@ impl Analyzer<'_> {
                     "Recursion depth modifier is not supported",
                 ));
             }
-            let unique_alias = self.with_clauses.unique_aliases.claim(&entry.name.name);
-            let (scan, namelist) = if sorted.self_recursive {
+            let unique_alias = self.with_clauses.unique_alias(&entry.name.name);
+            let (scan, namelist) = if self_recursive {
                 let inner_entries =
                     self.resolve_with_clause(entry.query.with_clause.as_deref(), false)?;
                 let (scan, namelist) = self.resolve_recursive_query(
@@ -242,13 +147,13 @@ impl Analyzer<'_> {
             let column_list = scan.column_list().to_vec();
             self.recorded_column_access
                 .extend(column_list.iter().map(|c| c.id));
-            if sorted.self_recursive {
+            if self_recursive {
                 let active = self
                     .with_clauses
                     .subqueries
                     .last_mut()
                     .expect("recursive resolution leaves its entry registered");
-                debug_assert!(active.name.written.eq_ignore_case(&entry.name.name));
+                debug_assert!(active.name.sql.eq_ignore_case(&entry.name.name));
                 active.column_list.clone_from(&column_list);
                 active.namelist.clone_from(&namelist);
                 active.recursive = false;
@@ -275,15 +180,19 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn pop_named_subqueries(&mut self, count: usize) {
-        self.with_clauses.subqueries.pop_count(count);
+        let kept = self.named_subquery_count() - count;
+        self.with_clauses.subqueries.truncate(kept);
     }
 
     pub(super) fn named_subquery_count(&self) -> usize {
-        self.with_clauses.subqueries.entries.len()
+        self.with_clauses.subqueries.len()
     }
 
     pub(super) fn find_named_subquery(&self, names: &[&str]) -> Option<usize> {
-        self.with_clauses.subqueries.find(names)
+        self.with_clauses
+            .subqueries
+            .iter()
+            .rposition(|entry| ascii::same_names(&entry.name.path, names))
     }
 
     pub(super) fn resolve_recursive_view_query(
@@ -291,7 +200,7 @@ impl Analyzer<'_> {
         name: &SubqueryName,
         query: &ast::Query,
     ) -> Result<(r::Scan, Vec<NamedColumn>)> {
-        let unique_alias = self.with_clauses.unique_aliases.claim("$view");
+        let unique_alias = self.with_clauses.unique_alias("$view");
         let registered = self.named_subquery_count();
         let resolved = self.resolve_recursive_query(name, query, unique_alias);
         self.pop_named_subqueries(self.named_subquery_count() - registered);
@@ -309,38 +218,24 @@ impl Analyzer<'_> {
         span: crate::Span,
     ) -> Result<(r::Scan, Scope)> {
         let ids = &mut self.column_ids;
-        let subquery = &self.with_clauses.subqueries.entries[index];
+        let subquery = &self.with_clauses.subqueries[index];
         if subquery.unavailable {
             return Err(Error::invalid_clause(
                 Some(span),
                 "Recursive reference is not allowed in non-recursive UNION term",
             ));
         }
-        let mut positions: FastMap<usize, (Option<usize>, Option<usize>)> = FastMap::default();
-        for (index, old) in subquery.column_list.iter().enumerate() {
-            positions.entry(old.id).or_default().1 = Some(index);
-        }
-        for (index, named) in subquery.namelist.iter().enumerate() {
-            positions
-                .entry(named.column.id)
-                .or_default()
-                .0
-                .get_or_insert(index);
+        let mut names = FastMap::default();
+        for named in &subquery.namelist {
+            names.entry(named.column.id).or_insert(&named.name);
         }
         let columns: Vec<r::ResolvedColumn> = subquery
             .column_list
             .iter()
             .map(|old| {
-                let name = positions
-                    .get(&old.id)
-                    .and_then(|(first, _)| *first)
-                    .map_or_else(
-                        || old.name.clone(),
-                        |first| subquery.namelist[first].name.clone(),
-                    );
                 ids.new_column_with_collation(
                     subquery.unique_alias.as_str(),
-                    name,
+                    (*names.get(&old.id).unwrap_or(&&old.name)).clone(),
                     old.ty.clone(),
                     old.collation.clone(),
                 )
@@ -348,18 +243,12 @@ impl Analyzer<'_> {
             .collect();
         self.recorded_column_access
             .extend(columns.iter().map(|c| c.id));
-
+        let column_ids = subquery.column_list.iter().map(|old| old.id);
+        let renewed: FastMap<usize, &r::ResolvedColumn> = column_ids.zip(&columns).collect();
         let namelist: Vec<NamedColumn> = subquery
             .namelist
             .iter()
-            .map(|nc| {
-                nc.with_column(
-                    positions
-                        .get(&nc.column.id)
-                        .and_then(|(_, last)| *last)
-                        .map_or_else(|| nc.column.clone(), |last| columns[last].clone()),
-                )
-            })
+            .map(|nc| nc.with_column((*renewed.get(&nc.column.id).unwrap_or(&&nc.column)).clone()))
             .collect();
 
         let scan = if subquery.recursive {
@@ -371,7 +260,7 @@ impl Analyzer<'_> {
                 first_column_id,
                 span,
                 recursive_query_name: subquery.unique_alias.clone(),
-                written_name: subquery.name.written.clone(),
+                sql_name: subquery.name.sql.clone(),
             });
             r::Scan::RecursiveRef(r::RecursiveRefScan {
                 hint_list: Vec::new(),
@@ -390,20 +279,14 @@ impl Analyzer<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct SortedEntry {
-    index: usize,
-    self_recursive: bool,
-}
-
 fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&ast::AliasedQuery>> {
-    let mut aliases = FastSet::default();
+    let mut aliases = ascii::NameSet::default();
     let mut queries = Vec::with_capacity(with.entries.len());
     let mut group_rows = None;
     for (index, entry) in with.entries.iter().enumerate() {
         match entry {
             ast::WithClauseEntry::Query(query) => {
-                if !aliases.insert(ascii::CaseInsensitiveName(&query.name.name)) {
+                if !aliases.insert(&query.name.name) {
                     return Err(Error::duplicate_name(
                         Some(query.name.span),
                         format!("Duplicate alias {} for WITH subquery", query.name.name),
@@ -412,7 +295,7 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
                 queries.push(query);
             }
             ast::WithClauseEntry::GroupRows(entry) => {
-                let rejection = if outermost {
+                let message = if outermost {
                     "GROUP ROWS are not allowed in the outer-most query"
                 } else if group_rows.is_some() {
                     "Cannot have more than one GROUP ROWS alias in a with clause"
@@ -422,7 +305,7 @@ fn with_clause_queries(with: &ast::WithClause, outermost: bool) -> Result<Vec<&a
                     group_rows = Some(entry.span);
                     continue;
                 };
-                return Err(Error::invalid_clause(Some(entry.span), rejection));
+                return Err(Error::invalid_clause(Some(entry.span), message));
             }
         }
     }
@@ -447,10 +330,11 @@ pub(super) fn reject_pipe_with_group_rows(with: &ast::WithClause) -> Result<()> 
     Ok(())
 }
 
-fn sort_recursive_entries(
-    entries: &[&ast::AliasedQuery],
+/// The entries with each after those it reads, and whether each reads itself.
+fn sort_recursive_entries<'a>(
+    entries: &[&'a ast::AliasedQuery],
     span: crate::Span,
-) -> Result<Vec<SortedEntry>> {
+) -> Result<Vec<(&'a ast::AliasedQuery, bool)>> {
     let references: Vec<Vec<usize>> = entries
         .iter()
         .map(|entry| entry_references(&entry.query, entries))
@@ -503,10 +387,7 @@ fn sort_recursive_entries(
                 debug_assert_eq!(chain.last(), Some(&index));
                 chain.pop();
                 state[index] = 2;
-                sorted.push(SortedEntry {
-                    index,
-                    self_recursive: self_recursive[index],
-                });
+                sorted.push((entries[index], self_recursive[index]));
             }
         }
     }
@@ -663,28 +544,6 @@ mod tests {
                 ("branch_cte".to_string(), vec!["outer_cte", "final_cte"]),
             ]
         );
-    }
-
-    #[test]
-    fn an_alias_holding_a_nul_byte_is_no_dotted_path() {
-        let mut subqueries = NamedSubqueries::default();
-        subqueries.push(NamedSubquery::unavailable(
-            SubqueryName::single("a\0b"),
-            "u1".to_string(),
-        ));
-        assert_eq!(subqueries.find(&["a\0b"]), Some(0));
-        assert_eq!(subqueries.find(&["a", "b"]), None);
-
-        subqueries.push(NamedSubquery::unavailable(
-            SubqueryName::path(&["a".to_string(), "b".to_string()], "a.b".to_string()),
-            "u2".to_string(),
-        ));
-        assert_eq!(subqueries.find(&["a", "b"]), Some(1));
-        assert_eq!(subqueries.find(&["a\0b"]), Some(0));
-
-        subqueries.pop();
-        assert_eq!(subqueries.find(&["a", "b"]), None);
-        assert_eq!(subqueries.find(&["a\0b"]), Some(0));
     }
 
     #[test]

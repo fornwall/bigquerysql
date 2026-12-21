@@ -3,6 +3,7 @@ use crate::ast;
 use crate::bigquery::deferred_errors;
 use crate::catalog::{Catalog, CatalogError};
 use crate::error::{Error, Position, Result, Span};
+use crate::hash::FastMap;
 use crate::options::AnalyzeOptions;
 use crate::resolved as r;
 use crate::stable_sort;
@@ -196,32 +197,8 @@ struct Analyzer<'a> {
     undeclared: undeclared::UndeclaredParameterLog,
     float_images: float_images::FloatLiteralImages,
     struct_field_spans: std::collections::BTreeMap<usize, Vec<Span>>,
-    literal_column_spans: LiteralColumnSpans,
-}
-
-#[derive(Default)]
-struct LiteralColumnSpans {
-    first: Option<(usize, Span)>,
-    additional: std::collections::BTreeMap<usize, Span>,
-}
-
-impl LiteralColumnSpans {
-    fn insert(&mut self, column: usize, span: Span) {
-        match &mut self.first {
-            None => self.first = Some((column, span)),
-            Some((first_column, first_span)) if *first_column == column => *first_span = span,
-            Some(_) => {
-                self.additional.insert(column, span);
-            }
-        }
-    }
-
-    fn get(&self, column: usize) -> Option<Span> {
-        match self.first {
-            Some((first_column, span)) if first_column == column => Some(span),
-            _ => self.additional.get(&column).copied(),
-        }
-    }
+    /// Where the literal is written that computes a select-list column, by column id.
+    literal_column_spans: FastMap<usize, Span>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -272,7 +249,7 @@ impl<'a> Analyzer<'a> {
             undeclared: undeclared::UndeclaredParameterLog::default(),
             float_images: float_images::FloatLiteralImages::default(),
             struct_field_spans: std::collections::BTreeMap::new(),
-            literal_column_spans: LiteralColumnSpans::default(),
+            literal_column_spans: FastMap::default(),
         }
     }
 

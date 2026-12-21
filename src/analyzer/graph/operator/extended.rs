@@ -1,5 +1,4 @@
 use crate::ascii::EqIgnoreCase as _;
-use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -12,8 +11,8 @@ use crate::types::Type;
 use super::super::GRAPH_TABLE_PRODUCER;
 use super::{GraphProjection, WorkingTable, advanced_grouping_span, check_unambiguous};
 use crate::analyzer::functions::array_element_collation;
-use crate::analyzer::set_op::{ProducingExprs, operation_type};
-use crate::analyzer::{Analyzer, NamedColumn, types};
+use crate::analyzer::set_op::{Branch, column_supertypes, operation_type};
+use crate::analyzer::{Analyzer, NamedColumn};
 
 impl Analyzer<'_> {
     pub(super) fn resolve_graph_with(
@@ -177,27 +176,34 @@ impl Analyzer<'_> {
             )?;
             self.recorded_column_access
                 .extend(resolved.names.iter().map(|named| named.column.id));
-            branches.push(resolved);
+            branches.push(Branch {
+                scan: resolved.scan,
+                namelist: resolved.names,
+                positions: None,
+            });
         }
 
-        let final_names = align_graph_set_branches(&mut branches, first.op_span)?;
-        let supertypes = graph_set_column_supertypes(set_op, &branches, &final_names, op_type)?;
-
-        let column_list: Vec<r::ResolvedColumn> = final_names
-            .iter()
+        let names = align_graph_set_branches(&mut branches, first.op_span)?;
+        let supertypes =
+            column_supertypes(&branches, names.iter(), op_type, set_op.inputs[1].span)?;
+        let column_list: Vec<r::ResolvedColumn> = names
+            .into_iter()
             .zip(&supertypes)
-            .map(|(name, ty)| self.new_column("$graph_set_op", Arc::clone(name), ty.clone()))
+            .map(|(name, ty)| self.new_column("$graph_set_op", name, ty.clone()))
             .collect();
         self.recorded_column_access
             .extend(column_list.iter().map(|column| column.id));
+        let targets: Vec<&Type> = supertypes.iter().collect();
         let mut input_item_list = Vec::with_capacity(branches.len());
-        for (index, branch) in branches.into_iter().enumerate() {
-            input_item_list.push(self.cast_graph_set_branch(
-                branch,
-                &final_names,
-                &supertypes,
-                index,
-            )?);
+        for (index, mut branch) in branches.into_iter().enumerate() {
+            let producer = format!("$graph_set_op{}_cast", index + 1);
+            let (casts, columns) =
+                self.cast_columns(&branch.scan, &branch.namelist, &targets, &producer)?;
+            attach_graph_projection(&mut branch.scan, casts, columns.clone());
+            input_item_list.push(r::SetOperationItem {
+                scan: r::ScanSpine::new(branch.scan),
+                output_column_list: columns,
+            });
         }
         let names = column_list
             .iter()
@@ -217,136 +223,46 @@ impl Analyzer<'_> {
             names_span: set_op.span,
         })
     }
-
-    fn cast_graph_set_branch(
-        &mut self,
-        mut branch: WorkingTable,
-        final_names: &[Arc<str>],
-        supertypes: &[Type],
-        query_index: usize,
-    ) -> Result<r::SetOperationItem> {
-        let mut output_column_list = Vec::with_capacity(final_names.len());
-        let mut cast_exprs = Vec::new();
-        let cast_producer = format!("$graph_set_op{}_cast", query_index + 1);
-        let arguments = graph_producing_exprs(&branch.scan);
-
-        for ((name, named), target) in final_names.iter().zip(&branch.names).zip(supertypes) {
-            if named.column.ty == *target {
-                output_column_list.push(named.column.clone());
-                continue;
-            }
-
-            let argument = arguments.argument_of(&named.column);
-            let expr = if types::is_untyped_null(&argument) {
-                types::lit(r::Value::Null, target.clone())
-            } else {
-                let source = if matches!(argument.as_ref(), r::Expr::Literal { .. }) {
-                    argument.into_owned()
-                } else {
-                    r::Expr::local_column_ref(named.column.clone())
-                };
-                types::add_cast_or_convert_literal(source, target, self.fold_env(), None)?
-            };
-            let casted = self.new_column(cast_producer.as_str(), Arc::clone(name), target.clone());
-            self.recorded_column_access.insert(casted.id);
-            output_column_list.push(casted.clone());
-            cast_exprs.push(r::ComputedColumn {
-                column: casted,
-                expr,
-            });
-        }
-
-        attach_graph_projection(&mut branch.scan, cast_exprs, output_column_list.clone());
-        Ok(r::SetOperationItem {
-            scan: r::ScanSpine::new(branch.scan),
-            output_column_list,
-        })
-    }
 }
 
-fn graph_set_column_supertypes(
-    set_op: &ast::GqlSetOperation,
-    branches: &[WorkingTable],
-    final_names: &[Arc<str>],
-    op_type: r::SetOperationType,
-) -> Result<Vec<Type>> {
-    let producing: Vec<ProducingExprs<'_>> = branches
-        .iter()
-        .map(|branch| graph_producing_exprs(&branch.scan))
-        .collect();
-    let mut supertypes = Vec::with_capacity(final_names.len());
-    for (index, name) in final_names.iter().enumerate() {
-        let arguments: Vec<Cow<'_, r::Expr>> = branches
-            .iter()
-            .zip(&producing)
-            .map(|(branch, producing)| producing.argument_of(&branch.names[index].column))
-            .collect();
-        let refs: Vec<&r::Expr> = arguments.iter().map(AsRef::as_ref).collect();
-        supertypes.push(types::set_operation_column_supertype(
-            &refs,
-            name,
-            op_type,
-            set_op.inputs[1].span,
-        )?);
-    }
-    Ok(supertypes)
-}
-
+/// Puts the columns of each branch in the order the first branch names them.
 fn align_graph_set_branches(
-    branches: &mut [WorkingTable],
+    branches: &mut [Branch],
     error_location: crate::Span,
 ) -> Result<Vec<Arc<str>>> {
-    let first_names: Vec<Arc<str>> = branches[0]
-        .names
-        .iter()
-        .map(|named| Arc::clone(&named.name))
-        .collect();
+    let names = |branch: &Branch| -> Vec<Arc<str>> {
+        branch
+            .namelist
+            .iter()
+            .map(|c| Arc::clone(&c.name))
+            .collect()
+    };
+    let first_names = names(&branches[0]);
     for (index, branch) in branches.iter_mut().enumerate().skip(1) {
-        let aligned = (branch.names.len() == first_names.len())
-            .then(|| {
-                first_names
-                    .iter()
-                    .map(|name| {
-                        branch
-                            .names
-                            .iter()
-                            .find(|candidate| candidate.name.eq_ignore_case(name))
-                            .cloned()
-                    })
-                    .collect::<Option<Vec<NamedColumn>>>()
-            })
-            .flatten();
-        let Some(aligned) = aligned else {
-            let first = first_names
-                .iter()
-                .map(AsRef::as_ref)
-                .collect::<Vec<_>>()
-                .join(", ");
-            let current = branch
-                .names
-                .iter()
-                .map(|named| named.name.as_ref())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(Error::invalid_clause(
-                Some(error_location),
-                format!(
-                    "GQL set operation requires all input queries to have identical column \
-                     names, but the first query has [{first}] and query {} has [{current}]",
-                    index + 1
-                ),
-            ));
+        let find = |name: &Arc<str>| {
+            let mut columns = branch.namelist.iter();
+            columns
+                .find(|column| column.name.eq_ignore_case(name))
+                .cloned()
         };
-        branch.names = aligned;
+        let aligned: Option<Vec<NamedColumn>> = first_names.iter().map(find).collect();
+        match aligned.filter(|_| branch.namelist.len() == first_names.len()) {
+            Some(aligned) => branch.namelist = aligned,
+            None => {
+                return Err(Error::invalid_clause(
+                    Some(error_location),
+                    format!(
+                        "GQL set operation requires all input queries to have identical column \
+                         names, but the first query has [{}] and query {} has [{}]",
+                        first_names.join(", "),
+                        index + 1,
+                        names(branch).join(", "),
+                    ),
+                ));
+            }
+        }
     }
     Ok(first_names)
-}
-
-fn graph_producing_exprs(scan: &r::Scan) -> ProducingExprs<'_> {
-    ProducingExprs::of(match scan {
-        r::Scan::GraphLinear(linear) => linear.scan_list.last().unwrap_or(scan),
-        _ => scan,
-    })
 }
 
 fn attach_graph_projection(

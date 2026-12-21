@@ -278,7 +278,7 @@ impl Analyzer<'_> {
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Table(table))
             | ast::QueryBody::Table(table) => {
-                return Err(set_op::reject_table_statement(table));
+                return Err(set_op::table_statement_error(table));
             }
             ast::QueryBody::Primary(ast::QueryPrimary::Aliased(aliased)) => {
                 return self
