@@ -30,41 +30,50 @@ pub fn score() -> Run {
     Run::scan(&testdata_dir())
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct Excuse<'a> {
-    pub cases: usize,
-    pub why: &'a str,
-}
-
-#[rustfmt::skip]
-pub const OVERRIDE_CENSUS: &[Excuse] = &[
-    Excuse { cases: 1, why: "+ALLOW_SLASH_PATHS, +FOR_UPDATE, +OPTIONS_FROM_STRUCT (BigQuery lacks)" },
-    Excuse { cases: 1, why: "gate error for FOR_IN (BigQuery has it)" },
-    Excuse { cases: 1, why: "gate error for REPEAT (BigQuery has it)" },
-    Excuse { cases: 2, why: "+ALLOW_SLASH_PATHS (BigQuery lacks)" },
-    Excuse { cases: 2, why: "+STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)" },
-    Excuse { cases: 2, why: "gate error for CREATE_FUNCTION_LANGUAGE_WITH_CONNECTION (BigQuery has it)" },
-    Excuse { cases: 2, why: "gate error for IS_DISTINCT (BigQuery has it)" },
-    Excuse { cases: 3, why: "GRAPH_TABLE reserved differently" },
-    Excuse { cases: 3, why: "PARTITION BY inside a TABLE argument (newer than BigQuery's parser)" },
-    Excuse { cases: 3, why: "an UPDATE without its SET clause (measured BigQuery diagnostic)" },
-    Excuse { cases: 3, why: "gate error for ALLOW_CONSECUTIVE_ON (BigQuery has it)" },
-    Excuse { cases: 3, why: "gate error for QUALIFY (BigQuery has it)" },
-    Excuse { cases: 4, why: "gate error for REMOTE_FUNCTION (BigQuery has it)" },
-    Excuse { cases: 4, why: "supported_generic_sub_entity_types" },
-    Excuse { cases: 5, why: "+ORDERED_PRIMARY_KEYS (BigQuery lacks)" },
-    Excuse { cases: 6, why: "supported_generic_entity_types" },
-    Excuse { cases: 9, why: "+RUN_STATEMENT, +STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)" },
-    Excuse { cases: 9, why: "+TTL (BigQuery lacks)" },
-    Excuse { cases: 9, why: "QUALIFY reserved differently" },
-    Excuse { cases: 13, why: "expected-token set for ENABLE_ALTER_ARRAY_OPTIONS (BigQuery has it)" },
-    Excuse { cases: 20, why: "gate error for ALLOW_DASHES_IN_TABLE_NAME (BigQuery has it)" },
-    Excuse { cases: 22, why: "+SPANNER_LEGACY_DDL (BigQuery lacks)" },
-    Excuse { cases: 26, why: "+ALLOW_SLASH_PATHS, +FOR_UPDATE (BigQuery lacks)" },
-    Excuse { cases: 35, why: "gate error for PIPES (BigQuery has it)" },
-    Excuse { cases: 37, why: "+FOR_UPDATE (BigQuery lacks)" },
-    Excuse { cases: 42, why: "macro expansion" },
-    Excuse { cases: 77, why: "ALIGN reserved differently" },
+/// How many cases are scored against BigQuery for each reason, which `cases.txt` does not record.
+pub const OVERRIDE_CENSUS: &[(&str, usize)] = &[
+    ("+ALLOW_SLASH_PATHS (BigQuery lacks)", 2),
+    ("+ALLOW_SLASH_PATHS, +FOR_UPDATE (BigQuery lacks)", 26),
+    (
+        "+ALLOW_SLASH_PATHS, +FOR_UPDATE, +OPTIONS_FROM_STRUCT (BigQuery lacks)",
+        1,
+    ),
+    ("+FOR_UPDATE (BigQuery lacks)", 37),
+    ("+ORDERED_PRIMARY_KEYS (BigQuery lacks)", 5),
+    (
+        "+RUN_STATEMENT, +STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)",
+        9,
+    ),
+    ("+SPANNER_LEGACY_DDL (BigQuery lacks)", 22),
+    ("+STATEMENT_WITH_PIPE_OPERATORS (BigQuery lacks)", 2),
+    ("+TTL (BigQuery lacks)", 9),
+    ("-ALLOW_CONSECUTIVE_ON (BigQuery has it)", 3),
+    ("-ALLOW_DASHES_IN_TABLE_NAME (BigQuery has it)", 20),
+    (
+        "-CREATE_FUNCTION_LANGUAGE_WITH_CONNECTION (BigQuery has it)",
+        2,
+    ),
+    ("-ENABLE_ALTER_ARRAY_OPTIONS (BigQuery has it)", 13),
+    ("-FOR_IN (BigQuery has it)", 1),
+    ("-IS_DISTINCT (BigQuery has it)", 2),
+    ("-PIPES (BigQuery has it)", 35),
+    ("-QUALIFY (BigQuery has it)", 3),
+    ("-REMOTE_FUNCTION (BigQuery has it)", 4),
+    ("-REPEAT (BigQuery has it)", 1),
+    ("ALIGN reserved differently", 77),
+    ("GRAPH_TABLE reserved differently", 3),
+    (
+        "PARTITION BY inside a TABLE argument (newer than BigQuery's parser)",
+        3,
+    ),
+    ("QUALIFY reserved differently", 9),
+    (
+        "an UPDATE without its SET clause (measured BigQuery diagnostic)",
+        3,
+    ),
+    ("macro expansion", 42),
+    ("supported_generic_entity_types", 6),
+    ("supported_generic_sub_entity_types", 4),
 ];
 
 #[derive(Debug, Default)]
@@ -100,13 +109,10 @@ impl Run {
         for case in &run.cases {
             let evaluation = outcome::evaluate(case);
             let key = case.key();
-            if let Some(cause) = applicability::needs_override(case).or_else(|| {
-                verified
-                    .get(&key)
-                    .and_then(|answer| applicability::verified_diagnostic_override(case, answer))
-            }) && (!evaluation.passed() || cause.is_precise())
+            if let Some(cause) = applicability::needs_override(case)
+                && (!evaluation.passed() || cause.is_certain)
             {
-                *run.override_buckets.entry(cause.bucket()).or_insert(0) += 1;
+                *run.override_buckets.entry(cause.text.clone()).or_insert(0) += 1;
                 let may_ask = cause.googlesql_frontend_can_be_asked();
                 let recorded = match upstream_trees.get(&key) {
                     _ if !may_ask => expectations::RecordedTree::Unavailable,
@@ -127,11 +133,11 @@ impl Run {
                 }
                 let entry = Override {
                     output: judgement.output,
-                    why: cause.bucket(),
+                    why: cause.text.clone(),
                 };
                 let reason = entry.reason();
                 if entry.tree_unasked() {
-                    run.tree_unasked.insert(key.clone(), cause.bucket());
+                    run.tree_unasked.insert(key.clone(), cause.text.clone());
                 }
                 match reason {
                     Some(reason) => {
@@ -145,7 +151,7 @@ impl Run {
                         run.rows
                             .insert(key.clone(), status::Row::passing_override());
                         if entry.unaskable() {
-                            run.unaskable.insert(key.clone(), cause.bucket());
+                            run.unaskable.insert(key.clone(), cause.text.clone());
                         } else if entry.output.starts_with("PARSES:") {
                             run.tree_pass += 1;
                         } else {
@@ -154,7 +160,7 @@ impl Run {
                     }
                 }
                 if evaluation.passed() {
-                    run.self_contradicting.push((key.clone(), cause.describe()));
+                    run.self_contradicting.push((key.clone(), cause.text));
                 }
                 run.evaluations.insert(
                     key.clone(),
@@ -215,16 +221,6 @@ impl Run {
 
     pub fn counts(&self) -> status::Counts {
         status::counts(&self.rows)
-    }
-
-    pub fn excuses(&self) -> Vec<Excuse<'_>> {
-        let mut out: Vec<Excuse<'_>> = self
-            .override_buckets
-            .iter()
-            .map(|(why, cases)| Excuse { cases: *cases, why })
-            .collect();
-        out.sort_by_key(|excuse| (excuse.cases, excuse.why));
-        out
     }
 
     pub fn total(&self) -> usize {

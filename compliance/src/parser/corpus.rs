@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::feature::LanguageFeature;
+use crate::feature::Features;
 
 use crate::corpus::format::{
     CaseSettings, RawCase, alternation_group_substitutions, expected_from_lines, head_line,
@@ -19,7 +19,7 @@ pub enum Mode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    pub features: BTreeSet<LanguageFeature>,
+    pub features: Features,
     pub unmodelled_features: BTreeSet<String>,
     pub reserved: BTreeSet<&'static str>,
     pub generic_entity_types: String,
@@ -310,12 +310,7 @@ fn a_default_directives_last_alternative_is_the_one_that_carries() {
     crate::corpus::format::assert_last_alternative_carries(
         &cases
             .iter()
-            .map(|c| {
-                (
-                    c.sql.clone(),
-                    c.config.features.contains(&LanguageFeature::ForUpdate),
-                )
-            })
+            .map(|c| (c.sql.clone(), c.config.features.contains("FOR_UPDATE")))
             .collect::<Vec<_>>(),
     );
 }

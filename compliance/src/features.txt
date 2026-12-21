@@ -1,0 +1,1042 @@
+# GoogleSQL's language features (`LanguageFeature` in options.proto) and whether BigQuery has them.
+#
+# A paragraph is a feature: its name, `on` if BigQuery has it, `maximum` if upstream's MAXIMUM set
+# does (options.proto marks the others in_development or ideally_enabled=false), the evidence, and
+# the errors that depend on it.
+#   off: or on:  an error GoogleSQL reports only without, or only with, the feature
+#   syntax:      the start of a syntax error it reports only without the feature
+# `*` stands for any text. What BigQuery accepts or answers are dry runs on bigquerytest-503519 of
+# statements whose names are shortened here, so an error's position may not fit. File references
+# are to the upstream code the feature decides.
+
+ADDITIONAL_STRING_FUNCTIONS on maximum
+Accepts `SELECT INSTR('abc','b')`, which only this feature registers (builtin_function_internal_3.cc:405).
+off: Function not found: LAST_DAY
+
+AGGREGATE_FILTERING on maximum
+Accepts and runs `SELECT SUM(x WHERE x > 1), COUNT(* WHERE x > 1) FROM UNNEST([1, 2, 3]) AS x`. Over a window it answers the unpositioned `WHERE clause is not supported inside Window function call`, and the feature's HAVING filter is a syntax error (2026-09-16).
+off: WHERE modifier is not supported in function calls
+off: HAVING modifier is not supported in function calls
+
+AGGREGATION_THRESHOLD on maximum
+Accepts `SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=1, privacy_unit_column=uid) COUNT(*) FROM (SELECT 1 AS uid)`.
+
+ALTER_COLUMN_DROP_GENERATED on maximum
+`ALTER TABLE t ALTER COLUMN c DROP GENERATED` answers `Cannot DROP GENERATED value from column c which does not have a GENERATED IDENTITY value`, after the column resolved (2026-08-26; resolver_alter_stmt.cc:490).
+off: ALTER TABLE does not support ALTER COLUMN DROP GENERATED
+
+ALTER_COLUMN_SET_DATA_TYPE on
+Accepts `ALTER TABLE t ALTER COLUMN c_int64 SET DATA TYPE NUMERIC` (resolver_alter_stmt.cc:344).
+off: ALTER TABLE does not support ALTER COLUMN SET DATA TYPE
+
+ALTER_COLUMN_SET_GENERATED_AS_IDENTITY off maximum
+`ALTER TABLE t ALTER COLUMN c SET GENERATED ALWAYS AS IDENTITY ()` answers `ALTER TABLE does not support ALTER COLUMN SET GENERATED at [1:30]` (resolver_alter_stmt.cc:510).
+off: ALTER TABLE does not support ALTER COLUMN SET GENERATED
+
+ALTER_MATERIALIZED_VIEW_ALTER_COLUMN_SET_OPTIONS off
+`ALTER MATERIALIZED VIEW IF EXISTS mv ALTER COLUMN c SET OPTIONS(description = 'x')` answers `ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS at [1:57]` (resolver_alter_stmt.cc:427). Without IF EXISTS a missing view is reported first.
+off: ALTER MATERIALIZED VIEW does not support ALTER COLUMN SET OPTIONS
+
+ALTER_TABLE_RENAME_COLUMN on maximum
+Accepts `ALTER TABLE t RENAME COLUMN c_int64 TO c2` on an existing table (resolver_alter_stmt.cc:388).
+off: ALTER TABLE does not support RENAME COLUMN
+
+ALTER_VIEWS_ALTER_COLUMN_SET_OPTIONS on maximum
+Accepts `ALTER VIEW IF EXISTS v ALTER COLUMN c SET OPTIONS(description = 'x')` (resolver_alter_stmt.cc:92).
+off: ALTER VIEW does not support ALTER COLUMN SET OPTIONS
+
+ALIGN_OPERATOR off
+`FROM t |> ALIGN c_timestamp PERIOD INTERVAL 1 DAY` answers `Syntax error: Expected keyword JOIN but got keyword ALIGN at [1:26]` (2026-08-10).
+
+ALLOW_CONSECUTIVE_ON on maximum
+`select 1 from t1 join t2 join t3 on c1 on c2` parses.
+syntax: Expected end of input but got keyword ON
+syntax: Expected end of input but got keyword USING
+
+ALLOW_DASHES_IN_TABLE_NAME on maximum
+BigQuery documents dashed table names in FROM; options.proto:1194-1200 cites its project names.
+syntax: Table name contains '-' character.
+
+ALLOW_LEGACY_ROW_ACCESS_POLICY_SYNTAX off maximum
+`CREATE ROW POLICY p1 ON t GRANT TO ('user:a@b.com') FILTER USING (key = 321)` and `DROP ALL ROW POLICIES ON t` answer `Expected keyword ACCESS between ROW and POLICY at [1:1]` (resolver_stmt.cc:6949, :7938); with ACCESS both are accepted.
+off: Expected keyword ACCESS between ROW and POLICY
+off: Expected keyword GRANT before TO
+off: Expected keyword FILTER before USING
+off: Omitting the GRANT TO clause is not supported for unnamed row access policies
+
+ALLOW_MISSING_PATH_EXPRESSION_IN_ALTER_DDL on maximum
+Accepts ``ALTER PROJECT SET OPTIONS(`region-us.default_time_zone`='America/Chicago')`` (2026-09-16; resolver_alter_stmt.cc:127).
+off: Missing path expression in ALTER statement
+
+ALLOW_REGEXP_EXTRACT_OPTIONALS on maximum
+Accepts `SELECT REGEXP_EXTRACT('abc', 'b', 1, 1)`, whose last two arguments only this feature adds (builtin_function_internal_3.cc:596).
+
+ALLOW_SLASH_PATHS off maximum
+For Spanner paths such as `/span/test/my-grp:db.Table` (options.proto:1364-1367); a BigQuery path is project.dataset.table.
+syntax: Table name contains '/' character.
+
+ANALYTIC_FUNCTIONS on maximum
+Accepts `SELECT ROW_NUMBER() OVER () FROM UNNEST([1]) x` (resolver_expr.cc:1343).
+off: Analytic functions not supported
+
+ANNOTATION_FRAMEWORK on maximum
+Only annotation propagation (annotation_propagator.cc:51-56) reports a collation conflict: `SELECT CONCAT(COLLATE('a','en:ci'), COLLATE('b','fr:ci'))` answers `Collation conflict: "fr:ci" vs. "en:ci". Collation on argument 2 ("fr:ci") in function CONCAT is not compatible with other arguments at [1:8]` (2026-08-03). COLLATION_SUPPORT requires it (analyzer_options.cc:850-856).
+
+ANONYMIZATION off
+`SELECT WITH ANONYMIZATION OPTIONS(epsilon=1.0) ANON_COUNT(*) FROM UNNEST([1])` answers `Invalid identifier after SELECT WITH; expected DIFFERENTIAL_PRIVACY, AGGREGATION_THRESHOLD but got: ANONYMIZATION`. ANON_COUNT, ANON_SUM, ANON_AVG, ANON_VAR_POP, ANON_STDDEV_POP, ANON_QUANTILES and ANON_PERCENTILE_CONT are functions not found, reported before their arguments (2026-11-07; builtin_function_differential_privacy.cc:87-95).
+off: Function not found: ANON_COUNT
+off: Function not found: ANON_SUM
+off: Function not found: ANON_AVG
+off: Function not found: ANON_VAR_POP
+off: Function not found: ANON_STDDEV_POP
+off: Function not found: ANON_PERCENTILE_CONT; Did you mean percentile_cont?
+off: Function not found: ANON_QUANTILES
+
+ARRAY_AGGREGATION_FUNCTIONS off maximum
+`SELECT ARRAY_SUM([1,2,3])` answers `Function not found: ARRAY_SUM at [1:8]` and ARRAY_AVG likewise, the two names builtin_function_array.cc:388-427 registers; ARRAY_SLICE is accepted. The name is reported as written and before its arguments (2026-11-07).
+off: Function not found: ARRAY_SUM
+off: Function not found: ARRAY_AVG; Did you mean array_agg?
+off: Function not found: ARRAY_AVG; Did you mean SAFE.array_agg?
+
+ARRAY_ELEMENTS_WITH_SET off maximum
+`UPDATE t SET arr[OFFSET(0)].x = 1 WHERE true` answers `UPDATE ... SET does not support array modification with [] at [1:50]`; `SET s.x = 1` is accepted (resolver_dml.cc:1391-1415).
+off: UPDATE ... SET does not support array modification with []
+
+ARRAY_EQUALITY off maximum
+`SELECT [1] = [1]` answers `Equality is not defined for arguments of type ARRAY<INT64>`, as does a STRUCT holding an array (type.cc:756-763).
+
+ARRAY_FIND_FUNCTIONS off maximum
+ARRAY_OFFSET, ARRAY_OFFSETS and ARRAY_FIND_ALL answer `Function not found: <name> at [1:8]`, and ARRAY_FIND the same with `Did you mean array_first?`: the four names builtin_function_array.cc:744-892 registers. The name is reported as written and before its arguments (2026-11-07).
+off: Function not found: ARRAY_OFFSET
+off: Function not found: ARRAY_OFFSETS
+off: Function not found: ARRAY_FIND; Did you mean array_first?
+off: Function not found: ARRAY_FIND; Did you mean SAFE.array_first?
+off: Function not found: ARRAY_FIND_ALL
+
+ARRAY_OF_ARRAY off
+`SELECT CAST(NULL AS ARRAY<ARRAY<INT64>>)` answers `Arrays of arrays are not supported at [1:21]` (2026-08-10; resolver.cc:1622).
+off: Arrays of arrays are not supported
+
+ARRAY_ORDERING off maximum
+`SELECT * FROM (SELECT [1,2] AS a) ORDER BY a` answers `ORDER BY does not support expressions of type ARRAY<INT64>`, and MIN `MIN is not defined for arguments of type ARRAY<INT64>` (array_type.cc:186-211).
+
+ARRAY_ZIP off maximum
+`SELECT ARRAY_ZIP([1,2], ['a','b'])` answers `Function not found: ARRAY_ZIP at [1:8]` (2026-08-10; builtin_function_array.cc:1768).
+off: Function not found: ARRAY_ZIP
+
+BARE_ARRAY_ACCESS on maximum
+Accepts `SELECT [1,2,3][0]` (resolver_expr.cc:8043-8049).
+off: Array element access with array[position] is not supported. Use array[OFFSET(zero_based_offset)] or array[ORDINAL(one_based_ordinal)]
+
+BIGNUMERIC_TYPE on maximum
+Accepts `SELECT CAST(1 AS BIGNUMERIC)`, `SELECT BIGNUMERIC '1.5'` and `SELECT BIGDECIMAL '1'`, and answers `Invalid BIGNUMERIC literal: "abc" at [1:8]` for `SELECT BIGNUMERIC 'abc'` (2026-11-07; simple_type.cc:215).
+off: BIGNUMERIC literals are not supported
+off: BIGDECIMAL literals are not supported
+off: Type not found: BIGNUMERIC
+off: Type not found: BIGDECIMAL
+
+BRACED_PROTO_CONSTRUCTORS off maximum
+BigQuery has no PROTO type; the syntax always parses (resolver_expr.cc:8657).
+
+BY_NAME on maximum
+Accepts `SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a` (resolver_query.cc:11610).
+off: BY NAME for set operations is not supported
+off: BY NAME ON for set operations is not supported
+
+CASE_STMT on maximum
+Accepts `CASE WHEN TRUE THEN SELECT 1; END CASE;` and `CASE 1 WHEN 1 THEN SELECT 1; ELSE SELECT 2; END CASE;`.
+syntax: Statement CASE...WHEN is not supported
+
+CAST_DIFFERENT_ARRAY_TYPES off maximum
+`SELECT CAST([1,2] AS ARRAY<FLOAT64>)` answers `Casting between arrays with incompatible element types is not supported: Invalid cast from ARRAY<INT64> to ARRAY<FLOAT64>`; a cast to ARRAY<INT64> is accepted (resolver_expr.cc:7136-7148).
+
+CBRT_FUNCTIONS on maximum
+Accepts `SELECT CBRT(8.0)`, which only this feature registers (builtin_function_internal_3.cc:2795).
+
+CHAINED_FUNCTION_CALLS on maximum
+Accepts `SELECT (1).ABS()` and `SELECT ('abc').LENGTH()` (2026-08-02; resolver_expr.cc:5893-5897).
+off: Chained function calls are not supported
+
+CHECK_CONSTRAINT off maximum
+`CREATE TABLE test.t (x INT64, CHECK (x > 0))` answers `CHECK constraints are not supported at [1:31]` (resolver_stmt.cc:2718).
+off: CHECK constraints are not supported
+off: CHECK CONSTRAINT is not supported
+
+CIVIL_TIME on maximum
+Accepts `SELECT DATETIME '2020-01-01 00:00:00', TIME '00:00:00'` and `select cast('abc' as time)`; this feature registers both types (2026-11-07; simple_type.cc:205-208).
+off: Type not found: TIME
+off: Type not found: time
+off: Type not found: DATETIME
+off: Type not found: datetime
+off: Function not found: *TIME*
+off: Function not found: LAST_DAY
+
+COLLATION_IN_EXPLICIT_CAST off
+`SELECT CAST('a' AS STRING COLLATE 'und:ci')` answers `Type with collation name is not supported in cast at [1:27]` (2026-08-10; resolver.cc:1586-1589).
+off: Type with collation name is not supported in cast
+
+COLLATION_SUPPORT on
+Accepts `SELECT COLLATE('a', 'und:ci') = COLLATE('A', 'und:ci')`, `CREATE TABLE ds.t (x STRING) DEFAULT COLLATE 'und:ci'` and collations nested in ARRAY and STRUCT columns (builtin_function_internal_3.cc:437-458).
+off: COLLATE is not supported
+off: CREATE SCHEMA with DEFAULT COLLATE is not supported
+off: CREATE TABLE with DEFAULT COLLATE is not supported
+off: CREATE EXTERNAL TABLE with DEFAULT COLLATE is not supported
+
+COLUMN_DEFAULT_VALUE on maximum
+Accepts `ALTER TABLE t ALTER COLUMN c_int64 SET DEFAULT 5` (resolver_alter_stmt.cc:462-465).
+syntax: Column DEFAULT value is not supported.
+off: Column default value is not supported
+
+COLUMN_LIST_SPEC off
+`SELECT CAST(NULL AS COLUMN_LIST_SPEC)` answers `Type not found: COLUMN_LIST_SPEC at [1:21]`. `SELECT **COLUMNS(['a', nosuch]) FROM (SELECT 1 AS a)` answers `COLUMN_LIST_SPEC feature is not enabled at [1:8]`, as do pipe SELECT, EXTEND, AGGREGATE and WINDOW; EXCEPT, DROP and GROUP BY answer `Unpack expression is not supported`, and a grouping set `Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE` (2026-11-08).
+off: COLUMN_LIST_SPEC feature is not enabled
+off: Unpack expression is not supported
+off: Unpack expression is not supported in GROUPING SETS, ROLLUP, or CUBE
+
+CONCAT_MIXED_TYPES on maximum
+Accepts `SELECT CONCAT('a', 1)` and `SELECT 'abc' || 2` (2026-11-08; builtin_function_internal_3.cc:147-157).
+off: No matching signature for operator ||*Argument types: STRING, INT64*
+
+CORRELATED_WITH_ON_SUBQUERY off
+`SELECT (WITH q AS (SELECT t.c_int64 AS x) SELECT SUM(x) FROM q) FROM t` answers `Unrecognized name: t at [1:27]`; upstream does not implement it either (2026-08-10; options.proto:2189-2195).
+
+CORRESPONDING on maximum
+Accepts `SELECT 1 AS a UNION ALL CORRESPONDING SELECT 2 AS a` (resolver_query.cc:11607).
+off: CORRESPONDING for set operations is not supported
+
+CORRESPONDING_FULL on maximum
+Accepts CORRESPONDING BY, STRICT CORRESPONDING, and FULL, OUTER, LEFT and INNER before UNION ALL CORRESPONDING (2026-07-30; resolver_query.cc:11608, :11640).
+off: CORRESPONDING BY for set operations is not supported
+off: BY NAME for set operations is not supported
+off: BY NAME ON for set operations is not supported
+off: Column propagation mode (INNER) for set operations is not supported
+off: Column propagation mode (FULL) for set operations is not supported
+off: Column propagation mode (LEFT) for set operations is not supported
+off: Column propagation mode (STRICT) for set operations is not supported
+
+CREATE_FUNCTION_LANGUAGE_WITH_CONNECTION on maximum
+``CREATE FUNCTION ds.f() RETURNS INT64 LANGUAGE js WITH CONNECTION `us.myconn` AS 'return 1;'`` answers `Not found: Connection myconn`, after parsing (googlesql.tm:2429).
+syntax: WITH CONNECTION clause is not supported
+
+CREATE_AGGREGATE_FUNCTION on maximum
+Accepts `CREATE AGGREGATE FUNCTION ds.f(x INT64) AS (SUM(x))` and a temporary JavaScript one with a NOT AGGREGATE parameter (2026-08-01; resolver_stmt.cc:5123).
+off: Aggregate functions are not supported
+
+CREATE_EXTERNAL_TABLE_WITH_CONNECTION on maximum
+`CREATE EXTERNAL TABLE ds.et WITH CONNECTION ds.c OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])` answers `Not found: Connection c`, after resolving (2026-08-02; resolver_stmt.cc:3937).
+off: WITH CONNECTION clause is unsupported for CREATE EXTERNAL TABLE
+
+CREATE_EXTERNAL_TABLE_WITH_PARTITION_COLUMNS on
+Accepts `CREATE EXTERNAL TABLE ds.et WITH PARTITION COLUMNS (y INT64) OPTIONS(format='CSV', uris=['gs://bucket/y.csv'], hive_partition_uri_prefix='gs://bucket/')`, and the clause without columns (2026-08-02; resolver_stmt.cc:3921).
+off: WITH PARTITION COLUMNS clause is unsupported for CREATE EXTERNAL TABLE
+
+CREATE_EXTERNAL_TABLE_WITH_TABLE_ELEMENT_LIST on maximum
+Accepts `CREATE EXTERNAL TABLE ds.et (x INT64) OPTIONS(format='CSV', uris=['gs://bucket/y.csv'])` (2026-08-02; resolver_stmt.cc:3752).
+off: CREATE EXTERNAL TABLE with column definition list is unsupported
+
+CREATE_INDEX_PARTITION_BY on
+`CREATE SEARCH INDEX i ON t(c_string) PARTITION BY c_date` answers `PARTITION BY is not supported for CREATE SEARCH INDEX. at [1:58]`, which follows this feature's check (2026-08-10; resolver_stmt.cc:3202-3209).
+off: CREATE INDEX with PARTITION BY is not supported.
+
+CREATE_LIVE_TABLE off
+In development (options.proto:2130); CREATE LIVE TABLE parses and does not resolve (resolver_stmt.cc:4746).
+off: CREATE LIVE TABLE is not supported
+
+CREATE_LOCALITY_GROUP off
+In development (options.proto:743), for Spanner.
+syntax: CREATE LOCALITY GROUP is not supported
+
+CREATE_MATERIALIZED_VIEW_AS_REPLICA_OF on maximum
+`CREATE MATERIALIZED VIEW ds.mv AS REPLICA OF ds.nosuch` answers that the table was not found, so the source resolves (2026-08-02; resolver_stmt.cc:531).
+off: CREATE MATERIALIZED VIEW AS REPLICA OF is not supported
+
+CREATE_MATERIALIZED_VIEW_CLUSTER_BY on maximum
+Accepts `CREATE MATERIALIZED VIEW ds.mv CLUSTER BY c_int64 AS SELECT c_date, c_int64 FROM ds.t` (2026-08-02; resolver_stmt.cc:4861).
+off: CREATE MATERIALIZED VIEW with CLUSTER BY is unsupported
+
+CREATE_MATERIALIZED_VIEW_PARTITION_BY on maximum
+`CREATE MATERIALIZED VIEW ds.mv PARTITION BY c_float64 AS …` answers `PARTITION BY expression may not be a floating point type at [1:53]`, so the expression resolves (2026-08-02; resolver_stmt.cc:4848).
+off: CREATE MATERIALIZED VIEW with PARTITION BY is unsupported
+
+CREATE_MODEL_WITH_ALIASED_QUERY_LIST on maximum
+`CREATE MODEL ds.m OPTIONS(model_type='ARIMA_PLUS') AS (training_data AS (SELECT 1 AS x), custom_holiday AS (SELECT 2 AS y))` answers `Model option TIME_SERIES_DATA_COL must be specified for ARIMA_PLUS models.` (2026-08-02; resolver_stmt.cc:3421).
+off: Aliased query list is not supported yet
+
+CREATE_SNAPSHOT_TABLE on maximum
+Accepts `CREATE SNAPSHOT TABLE ds.s CLONE ds.t` (2026-08-10).
+
+CREATE_TABLE_AS_SELECT_COLUMN_LIST on maximum
+Accepts `CREATE TABLE ds.t (x FLOAT64) AS SELECT 1.0 AS y` (resolver_stmt.cc:4027).
+
+CREATE_TABLE_CLONE on
+Accepts `CREATE TABLE ds.t2 CLONE ds.t` (2026-08-10; resolver_stmt.cc:4044).
+off: CREATE TABLE CLONE is not supported
+
+CREATE_TABLE_CLUSTER_BY on maximum
+Accepts `CREATE TABLE ds.t (x INT64) CLUSTER BY x` (resolver_stmt.cc:4074).
+
+CREATE_TABLE_COPY on maximum
+Accepts `CREATE TABLE ds.t3 COPY ds.t` (2026-08-10; resolver_stmt.cc:4050).
+off: CREATE TABLE COPY is not supported
+
+CREATE_TABLE_FIELD_ANNOTATIONS on maximum
+Accepts `CREATE TABLE ds.t (s STRUCT<a INT64 NOT NULL>)` (resolver_stmt.cc:2074).
+
+CREATE_TABLE_FUNCTION on maximum
+Accepts `CREATE TABLE FUNCTION ds.f(a INT64) AS SELECT a AS x`, no parameters, ANY TABLE and TABLE<x INT64> parameters and RETURNS TABLE<x INT64> (2026-07-31; resolver_stmt.cc:5538). TEMP table functions and ANY MODEL, CONNECTION and GRAPH parameters are errors of BigQuery's own.
+off: Creating table-valued functions is not supported
+off: Dropping table-valued functions is not supported
+
+CREATE_TABLE_LIKE on maximum
+Accepts `CREATE TABLE ds.t1 LIKE ds.t`; for an external table it answers `CREATE EXTERNAL TABLE LIKE is not supported at [1:46]`, which is not this feature's (2026-08-10; resolver_stmt.cc:4038).
+off: CREATE TABLE LIKE is not supported
+
+CREATE_TABLE_NOT_NULL on maximum
+Accepts `CREATE TABLE ds.t (x INT64 NOT NULL)` (resolver_stmt.cc:1429).
+off: NOT NULL constraint is unsupported
+
+CREATE_TABLE_WITH_CONNECTION on maximum
+`CREATE TABLE ds.t (x INT64) WITH CONNECTION ds.c OPTIONS(description='d')` answers `BigLake config must have storage_uri specified when specifying managed_table_type='BIGLAKE' or WITH CONNECTION clause.`, after resolving (2026-08-02; resolver_stmt.cc:3944).
+off: WITH CONNECTION clause is unsupported for CREATE TABLE
+
+CREATE_TEMP_GENERIC_DDL off
+`CREATE TEMP RESERVATION a.b` answers `CREATE TEMP RESERVATION is not supported at [1:1]`, as CAPACITY, ASSIGNMENT and RESERVATION_GROUP do (2026-09-26; resolver_stmt.cc:8548-8553).
+off: CREATE TEMP RESERVATION is not supported
+
+CREATE_VIEW_WITH_COLUMN_LIST on maximum
+Accepts `CREATE VIEW ds.v (col) AS SELECT 1 AS a`; a materialized view with one answers the unpositioned `Explicit column lists not supported for MATERIALIZED VIEW` (2026-08-02; resolver_stmt.cc:4712).
+off: CREATE VIEW with explicit column list is not supported
+off: CREATE MATERIALIZED VIEW with explicit column list is not supported
+off: CREATE APPROX VIEW with explicit column list is not supported
+
+CREATE_TABLE_PARTITION_BY on maximum
+Accepts `CREATE TABLE ds.t (x DATE) PARTITION BY x` (resolver_stmt.cc:4069).
+
+DATE_ARITHMETICS on maximum
+Accepts `SELECT DATE '2020-01-01' + 1`, whose signatures require this feature (builtin_function_internal_2.cc:1364-1404).
+
+DATE_TIME_CONSTRUCTORS on maximum
+Accepts `SELECT DATE(DATE '2020-01-01')` and `SELECT TIME(TIME '00:00:00')`, whose signatures require this feature (builtin_function_internal_2.cc:310-331, :430-457).
+
+DECIMAL_ALIAS on maximum
+Accepts `SELECT CAST(1 AS DECIMAL)` and `SELECT CAST(1 AS BIGDECIMAL)` (2026-11-07; simple_type.cc:537-540).
+off: Type not found: DECIMAL
+off: Type not found: BIGDECIMAL
+
+DECLARATIVE_TYPE_FRAMEWORK off
+`SELECT CAST(NULL AS VECTOR)` answers `Type not found: VECTOR at [1:21]`, the type this feature makes findable (2026-08-10; declarative_type.cc:233).
+
+DIFFERENTIAL_PRIVACY on
+Accepts `SELECT WITH DIFFERENTIAL_PRIVACY OPTIONS(epsilon=1.0, delta=1e-5, max_groups_contributed=1, privacy_unit_column=uid) COUNT(*) FROM UNNEST([STRUCT(1 AS uid)])`.
+
+DIFFERENTIAL_PRIVACY_MAX_ROWS_CONTRIBUTED off
+A differentially private SELECT with max_rows_contributed=1 answers `max_rows_contributed is not supported at [1:41]`; with max_groups_contributed=1 it is accepted (2026-08-10; resolver.cc:1348-1353).
+off: max_rows_contributed is not supported
+
+DIFFERENTIAL_PRIVACY_PER_AGGREGATION_BUDGET off
+`epsilon=>0.5` in a differentially private COUNT(*) is no argument of its one signature (dry run of 2026-07-30).
+
+DIFFERENTIAL_PRIVACY_PUBLIC_GROUPS off
+group_selection_strategy=PUBLIC_GROUPS answers `Differential privacy option group_selection_strategy PUBLIC_GROUPS has not been enabled at [1:96]` (2026-08-10; anonymization_helper.cc:3184-3188).
+off: Differential privacy option group_selection_strategy PUBLIC_GROUPS has not been enabled
+
+DIFFERENTIAL_PRIVACY_REPORT_FUNCTIONS off
+`report_format=>'JSON'` in a differentially private COUNT(*) is no argument of its signature, and WITH REPORT is an error (dry runs of 2026-07-30).
+
+DISABLE_AI_IF off
+`SELECT AI.IF('x', connection_id => 'c')` answers an error about the connection's name, so the function exists (2026-08-10; builtin_function_ai.cc:188-190).
+
+DISABLE_ARRAY_MIN_AND_MAX on
+`SELECT ARRAY_MIN([3.5, 7])` answers `Function not found: ARRAY_MIN at [1:8]` and ARRAY_MAX likewise, before their arguments (2026-11-07; builtin_function_array.cc:429-490).
+on: Function not found: ARRAY_MIN
+on: Function not found: ARRAY_MAX
+
+DISABLE_FLOAT32 on
+`SELECT CAST(1 AS FLOAT32)` answers `Type not found: FLOAT32 at [1:18]` (simple_type.cc:197-199).
+
+DISABLE_OUTER_JOIN_ARRAY on
+`SELECT 1 FROM UNNEST([1]) a RIGHT JOIN UNNEST([2]) b ON TRUE` answers `Array scan is not allowed with RIGHT JOIN: UNNEST expression at [1:40]`, and FULL JOIN likewise (resolver_query.cc:15333).
+
+DISALLOW_PIVOT_AND_UNPIVOT_ON_ARRAY_SCANS off maximum
+Accepts `SELECT * FROM UNNEST(['a', 'b']) AS k, UNNEST([1,2]) AS Value PIVOT(COUNT(Value) FOR k IN ('a', 'b'))` and ignores the PIVOT, as upstream does without the feature (resolver_query.cc:19496-19509). A lone array scan is always an error: `PIVOT is not allowed with array scans at [1:38]` (2026-12-08).
+on: PIVOT is not allowed with array scans
+on: UNPIVOT is not allowed with array scans
+
+DML_RETURNING off maximum
+`DELETE FROM t WHERE true THEN RETURN *` answers `THEN RETURN is not supported at [1:58]`, as UPDATE and WITH ACTION do (resolver_dml.cc:215, :820, :2521).
+off: THEN RETURN is not supported
+
+DML_UPDATE_WITH_JOIN on maximum
+Accepts `UPDATE t AS x SET x.a = 1 FROM s AS y WHERE x.a = y.a` (resolver_dml.cc:2406).
+
+ENABLE_ALTER_ARRAY_OPTIONS on
+Accepts `ALTER TABLE t SET OPTIONS(a += [1])`, and for `OPTIONS(a)` answers `Expected "+=" or "-=" or "=" but got ")"`, which lists the first two only with the feature (parser_internal.cc:311-316).
+syntax: Expected "=" but got 
+
+ENABLE_EDIT_DISTANCE_BYTES on
+Accepts `SELECT EDIT_DISTANCE(b'ab', b'cd')`, whose signature only this feature registers (builtin_function_internal_3.cc:471-483).
+
+ENABLE_MEASURES on maximum
+`SELECT AGG(1)` answers `No matching signature for aggregate function AGG` with the signature `AGG(MEASURE<T1>)` (builtin_function_measure.cc:33-55). A measure comes only from a property graph: `SELECT AGG(sweep_total) FROM GRAPH_EXPAND("ds.g")` is accepted, where g has `MEASURE(SUM(c_int64)) AS total`. No SQL names the type: `CAST(NULL AS MEASURE)`, a column or a RETURNS answers `Type not found: MEASURE`, and `MEASURE<…>` is a syntax error (2026-10-24; graphs are in preview).
+
+ENCRYPTION on maximum
+Accepts KEYS.NEW_KEYSET, KEYS.KEYSET_LENGTH, KEYS.ROTATE_KEYSET, AEAD.ENCRYPT, AEAD.DECRYPT_STRING and DETERMINISTIC_ENCRYPT, all registered by this feature (2026-08-10; builtin_function_internal_3.cc:3110).
+
+ENFORCE_CONDITIONAL_EVALUATION off
+Accepts, and runs, an IF or CASE over a correlated MATCH_RECOGNIZE subquery and COALESCE or CASE over MEASURES aggregates (2026-10-20; resolver_query.cc:13779-13849).
+on: Conditional evaluation is not supported with MATCH_RECOGNIZE
+
+ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE off maximum
+Accepts `SELECT CAST(INTERVAL '0:0:0.000000001' HOUR TO SECOND AS STRING)` (resolver_expr.cc:12783-12786).
+
+EXPERIMENTAL_MODULES off maximum
+`CREATE PUBLIC VIEW ds.v AS SELECT 1 AS a` answers `CREATE VIEW with PUBLIC or PRIVATE modifiers is not supported at [1:1]`, where the feature would add `only supported inside modules`; `MODULE m` and `IMPORT MODULE m` are statements not supported (2026-08-10; resolver_stmt.cc:1396-1406).
+off: only supported inside modules
+
+EXTENDED_DATE_TIME_SIGNATURES on maximum
+Accepts `SELECT FORMAT_DATE('%Y', DATETIME '2020-01-01 00:00:00')`, whose signature only this feature registers (builtin_function_internal_2.cc:1188-1204).
+
+EXTERNAL_SCHEMA_DDL on maximum
+`ALTER EXTERNAL SCHEMA ds SET OPTIONS(location = 'US')` answers `Unknown option: location at [1:46]` and `CREATE EXTERNAL SCHEMA s OPTIONS(location = 'US')` `CREATE EXTERNAL SCHEMA requires the option: external_source`, both after this feature's checks (2026-08-10; resolver_stmt.cc:933, :1041).
+off: ALTER EXTERNAL SCHEMA is not supported
+off: CREATE EXTERNAL SCHEMA is not supported
+
+FILTER_FIELDS off maximum
+`SELECT FILTER_FIELDS(c_struct, +x) FROM t` answers `Function not found: FILTER_FIELDS at [1:8]`; BigQuery has no PROTO type (2026-08-10; builtin_function_internal_3.cc:3945).
+
+FOR_IN on maximum
+Accepts `FOR record IN (SELECT 1 AS x) DO SELECT record.x; END FOR;`.
+syntax: FOR...IN is not supported
+
+FOR_SYSTEM_TIME_AS_OF on maximum
+Accepts `SELECT * FROM t FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()` (2026-09-16).
+off: FOR SYSTEM_TIME AS OF is not supported
+
+FOR_UPDATE off maximum
+`select a, b from Table1 for update` answers `FOR UPDATE is not supported at [1:25]` (googlesql.tm:8889).
+syntax: FOR UPDATE is not supported
+
+FORMAT_IN_CAST on maximum
+Accepts `SELECT CAST('a' AS BYTES FORMAT 'hex')` and `SELECT CAST(CURRENT_TIMESTAMP() AS STRING FORMAT 'YYYY' AT TIME ZONE 'UTC')`, and answers `FORMAT is not allowed for cast from STRING to BOOL at [1:25]` for `SELECT CAST('a' AS BOOL FORMAT 'hex')` (2026-08-07; resolver_expr.cc:242-285, :7192-7194).
+off: CAST with FORMAT is not supported
+
+FOREIGN_KEYS on maximum
+`CREATE TABLE ds.t (x INT64, y INT64 REFERENCES ds.u(k) NOT ENFORCED)` answers that table u was not found, after this feature's check (resolver_stmt.cc:2507).
+
+FUNCTION_ARGUMENTS_WITH_DEFAULTS off maximum
+`CREATE FUNCTION ds.f(x INT64 DEFAULT 1) AS (x)` answers `Function arguments with DEFAULT values are not supported at [1:50]` (2026-08-10; resolver_stmt.cc:6587-6591).
+off: Function arguments with DEFAULT values are not supported
+
+GEOGRAPHY on maximum
+Accepts `SELECT CAST(NULL AS GEOGRAPHY)` (simple_type.cc:211-212).
+off: Type not found: GEOGRAPHY
+
+GENERAL_QUANTIFIED_COMPARISONS off maximum
+`SELECT 1 = ANY (1, 2)`, the subquery and UNNEST forms, ALL and SOME answer `Quantified comparisons (<op> <quantifier>) are not supported` (resolver_expr.cc:4756-4762).
+
+GENERATED_BY_DEFAULT on maximum
+`CREATE TABLE t (x INT64 GENERATED BY DEFAULT AS IDENTITY (START WITH 1))` answers `Identity columns are not supported at [1:68]`, the check after this feature's (2026-08-10; resolver_stmt.cc:1693-1703).
+off: Generated by default is not supported
+
+GENERATED_COLUMNS on maximum
+`CREATE TABLE t (x INT64, y INT64 GENERATED ALWAYS AS (SUM(x)))` answers `Aggregate function SUM not allowed in computed column expression at [1:73]`, so the expression resolves; one that does answers the unpositioned `Unsupported generated column expression.` unless it is an embedding (2026-08-10; resolver_stmt.cc:2304-2306).
+off: Generated columns are not supported
+
+GROUP_BY_ALL on maximum
+Accepts `SELECT x, COUNT(*) FROM UNNEST([1]) x GROUP BY ALL`.
+
+GROUP_BY_ARRAY on maximum
+Accepts `SELECT a, COUNT(*) FROM (SELECT [1,2] AS a) GROUP BY a`, and an array within a grouped STRUCT (2026-11-07; array_type.cc:219).
+off: Grouping by expressions of type ARRAY is not allowed
+off: Grouping by expressions of type STRUCT containing ARRAY is not allowed
+
+GROUP_BY_ROLLUP on maximum
+Accepts `SELECT 1 FROM UNNEST([1]) x GROUP BY ROLLUP(x)` (resolver_query.cc:217).
+off: GROUP BY ROLLUP is unsupported
+
+GROUP_BY_STRUCT on maximum
+Accepts `SELECT s, COUNT(*) FROM UNNEST([STRUCT(1 AS a)]) s GROUP BY s` and a PIVOT with an implicit STRUCT grouping column (2026-11-08; struct_type.cc:103).
+off: Grouping by expressions of type STRUCT is not allowed
+off: Column * of type STRUCT cannot be used as an implicit grouping column of a PIVOT clause
+
+GROUPING_BUILTIN on maximum
+Accepts `SELECT GROUPING(x) FROM UNNEST([1]) x GROUP BY ROLLUP(x)`, which only this feature registers (builtin_function_internal_2.cc:1837-1838).
+
+GROUPING_SETS on maximum
+Accepts `SELECT 1 FROM UNNEST([1]) x GROUP BY GROUPING SETS (x)` (resolver_query.cc:245, :265, :8372).
+off: GROUP BY CUBE is unsupported
+off: GROUP BY GROUPING SETS is unsupported
+
+HAVING_IN_AGGREGATE on maximum
+Accepts `SELECT ANY_VALUE(x HAVING MAX y) FROM UNNEST([STRUCT(1 AS x, 2 AS y)])`; for other functions it answers an error of its own (resolver_query.cc:11826).
+
+IDENTITY_COLUMNS off maximum
+`CREATE TABLE t (x INT64 GENERATED ALWAYS AS IDENTITY (START WITH 1))` answers `Identity columns are not supported at [1:63]` (2026-08-10; resolver_stmt.cc:1700-1703).
+off: Identity columns are not supported
+
+IMPLICIT_COERCION_STRING_LITERAL_TO_BYTES off maximum
+`SELECT b'abc' = 'abc'` answers `No matching signature for operator = for argument types: BYTES, STRING`, and `SELECT CONCAT(b'abc', 'def')` `Argument 2: Unable to coerce type STRING to expected type BYTES` (2026-08-10; coercer.cc:1030-1034).
+
+INSERT_ON_CONFLICT_CLAUSE off maximum
+`INSERT INTO t VALUES (1, 2) ON CONFLICT DO NOTHING` answers `ON CONFLICT is not supported at [1:61]`, as DO UPDATE does (resolver_dml.cc:837).
+off: ON CONFLICT is not supported
+
+INLINE_LAMBDA_ARGUMENT off maximum
+`SELECT CONCAT('a', e -> e)` answers `Lambda is not supported at [1:20]`, as does ARRAY_TRANSFORM, whose signature takes one. ARRAY_FILTER and APPLY, whose every signature takes one, are functions not found (2026-11-07; resolver_expr.cc:11085-11087, builtin_function_array.cc:914-977).
+off: Lambda is not supported
+off: Function not found: ARRAY_FILTER
+off: Function not found: APPLY
+
+INTERVAL_TYPE on maximum
+Accepts `SELECT INTERVAL 1 DAY` and `SELECT INTERVAL '7684416' MILLISECOND` (2026-11-07; simple_type.cc:209-210, resolver_expr.cc:1365).
+off: Unexpected INTERVAL expression
+off: Function not found: *_BUCKET*
+
+IS_DISTINCT on maximum
+Accepts `SELECT 1 IS DISTINCT FROM 2` and `SELECT 1 IS NOT DISTINCT FROM 2`.
+syntax: IS DISTINCT FROM is not supported
+
+JSON_ARRAY_FUNCTIONS on maximum
+Accepts `SELECT JSON_VALUE_ARRAY('[1,2]')`, which this feature registers with JSON_QUERY_ARRAY and JSON_EXTRACT_STRING_ARRAY (builtin_function_internal_3.cc:2126-2191).
+
+JSON_ARRAY_VALUE_EXTRACTION_FUNCTIONS off maximum
+`SELECT INT64_ARRAY(JSON '[1,2]')` answers `Function not found: INT64_ARRAY at [1:8]`; BOOL_ARRAY, FLOAT64_ARRAY and STRING_ARRAY are registered with it (builtin_function_internal_3.cc:1719, :1761).
+
+JSON_CONSTRUCTOR_FUNCTIONS on maximum
+Accepts `SELECT JSON_ARRAY(1, 'a')` and `SELECT JSON_OBJECT('a', 1)`, the two functions it registers (2026-08-24; builtin_function_internal_3.cc:2112, :2365).
+
+JSON_CONTAINS_FUNCTION off maximum
+`SELECT JSON_CONTAINS(JSON '{"a":1}', JSON '1')` answers `Function not found: JSON_CONTAINS; Did you mean st_contains? at [1:8]` (2026-08-10; builtin_function_internal_3.cc:2336-2340).
+off: Function not found: JSON_CONTAINS; Did you mean st_contains?
+
+JSON_FLATTEN_FUNCTION on maximum
+Accepts `SELECT JSON_FLATTEN(JSON '[1,2]')` (2026-08-10; builtin_function_internal_3.cc:2361-2365).
+
+JSON_KEYS_FUNCTION on maximum
+Accepts `SELECT JSON_KEYS(JSON '{"a":1}')` (2026-08-10; builtin_function_internal_3.cc:2343-2358).
+
+JSON_MORE_VALUE_EXTRACTION_FUNCTIONS off maximum
+`SELECT INT32(JSON '1')` answers `Function not found: INT32; Did you mean int64?`; FLOAT32, UINT32 and UINT64 are registered with it (builtin_function_internal_3.cc:1798-1928).
+
+JSON_MUTATOR_FUNCTIONS on maximum
+Accepts JSON_SET, JSON_REMOVE, JSON_STRIP_NULLS, JSON_ARRAY_INSERT and JSON_ARRAY_APPEND, the five functions it registers (2026-08-10; builtin_function_internal_3.cc:2025-2316).
+
+JSON_SUBFIELDS_WITH_SET off maximum
+`UPDATE t SET j.a = 1 WHERE true` answers `UPDATE ... SET does not support modifying a JSON field at [1:46]`, and `SET j['a'] = 1` `UPDATE ... SET does not support value modification with [] for type JSON at [1:48]` (resolver_dml.cc:1419, :1733).
+off: UPDATE ... SET does not support modifying a JSON field
+off: UPDATE ... SET does not support value modification with [] for type JSON
+
+JSON_TYPE on maximum
+Accepts `SELECT JSON '1'` (2026-11-07; simple_type.cc:217-218, resolver_expr.cc:1620).
+off: JSON literals are not supported
+off: Type not found: JSON
+
+JSON_TYPE_COMPARISON off maximum
+`SELECT j FROM UNNEST([JSON '1']) j ORDER BY j` answers `ORDER BY does not support expressions of type JSON`, GROUP BY `Grouping by expressions of type JSON is not allowed` and MIN `MIN is not defined for arguments of type JSON` (type.cc:734-737).
+
+JSON_TYPE_COMPARISON_COERCION off maximum
+`SELECT JSON '1' = JSON '1'` answers `Equality is not defined for arguments of type JSON at [1:8]`, and `<` likewise (2026-08-10; builtin_function_comparison.cc:257-385).
+
+JSON_VALUE_EXTRACTION_FUNCTIONS on maximum
+Accepts `SELECT INT64(JSON '1')`, which this feature registers with STRING, BOOL, DOUBLE and JSON_TYPE (builtin_function_internal_3.cc:328, :1648).
+
+KLL_QUANTILES_EXTRACT_RELATIVE_RANK off maximum
+`SELECT KLL_QUANTILES.EXTRACT_RELATIVE_RANK_INT64(KLL_QUANTILES.INIT_INT64(1), 1)` answers `Function not found: KLL_QUANTILES.EXTRACT_RELATIVE_RANK_INT64 at [1:8]`; INIT_INT64 exists (dry run of 2026-08-10).
+
+LATERAL_COLUMN_REFERENCES off
+`SELECT 1 AS a, a + 1 AS b` answers `Unrecognized name: a at [1:16]` (2026-08-10; resolver_query.cc:4071).
+
+LATERAL_JOIN off maximum
+`SELECT * FROM UNNEST([1,2]) t, LATERAL (SELECT t)` answers `LATERAL join is not supported at [1:32]`, before any name in it resolves (resolver_query.cc:12143).
+off: LATERAL join is not supported
+
+LIKE_ANY_SOME_ALL on maximum
+Accepts `select 'a' LIKE ANY ('a', 'b', 'c')` (2026-11-07; resolver_expr.cc:4465).
+off: LIKE ANY is not supported
+off: LIKE SOME is not supported
+off: LIKE ALL is not supported
+
+LIKE_ANY_SOME_ALL_ARRAY on maximum
+Accepts `SELECT 'abc' LIKE ANY UNNEST(['a%'])` (2026-11-07; resolver_expr.cc:4399).
+off: The LIKE ANY|SOME|ALL operator does not support an array of patterns; did you mean LIKE ANY (pattern1, pattern2, ...)?
+off: The LIKE ANY|SOME|ALL operator does not support an array of patterns; did you mean LIKE SOME (pattern1, pattern2, ...)?
+off: The LIKE ANY|SOME|ALL operator does not support an array of patterns; did you mean LIKE ALL (pattern1, pattern2, ...)?
+
+LIKE_ANY_SOME_ALL_SUBQUERY off maximum
+`SELECT 'abc' LIKE ANY (SELECT 'a%')` answers `The LIKE ANY|SOME|ALL operator does not support subquery expression as patterns. Patterns must be string or bytes; did you mean LIKE ANY (pattern1, pattern2, ...)?` (resolver_expr.cc:4501-4505).
+
+LIMIT_ALL off
+`SELECT 1 LIMIT ALL` answers `LIMIT ALL is not supported` (resolver_query.cc:11878).
+off: LIMIT ALL is not supported
+
+LIMIT_IN_AGGREGATE on maximum
+Accepts `SELECT ARRAY_AGG(x LIMIT 1) FROM UNNEST([1,2]) x` (resolver_expr.cc:10393).
+
+LIMIT_OFFSET_EXPRESSIONS off maximum
+`SELECT 1 LIMIT 1+1` answers `LIMIT expects an integer literal or parameter at [1:16]` (resolver_query.cc:11791).
+off: LIMIT expects an integer literal or parameter
+off: OFFSET expects an integer literal or parameter
+off: LIMIT expects a non-negative integer literal or parameter
+off: OFFSET expects a non-negative integer literal or parameter
+off: LIMIT must not be null
+off: OFFSET must not be null
+
+LITERAL_CONCATENATION on maximum
+Accepts `SELECT 'abc' 'def'` (resolver_expr.cc:1519-1524).
+off: Concatenation of subsequent string literals is not supported. Did you mean to use the || operator?
+off: Concatenation of subsequent bytes literals is not supported. Did you mean to use the || operator?
+
+LOAD_DATA_PARTITIONS on maximum
+`LOAD DATA INTO ds.t PARTITIONS(_PARTITIONTIME = TIMESTAMP '2020-01-01') FROM FILES(format = 'CSV')` answers `required option uris missing`, as it does without PARTITIONS.
+syntax: LOAD DATA statement with PARTITIONS is not supported
+
+LOAD_DATA_TEMP_TABLE on maximum
+`LOAD DATA INTO TEMP TABLE t FROM FILES(format = 'CSV', uris = ['gs://bucket/f.csv'])` answers `Use of LOAD DATA statement with TEMP TABLE requires a script or session`, after parsing.
+syntax: LOAD DATA statement with TEMP TABLE is not supported
+
+MAP_TYPE off maximum
+`CREATE TABLE t (m MAP<STRING, INT64>)` answers `MAP type is not supported at [1:35]`, a cast to it `MAP datatype is not supported at [1:21]`, and each of the 17 MAP functions `Function not found` before its arguments (2026-11-03; resolver_stmt.cc:2186-2188, builtin_function_map.cc:310-434).
+off: MAP type is not supported
+off: Function not found: MAP_CARDINALITY
+off: Function not found: MAP_CONTAINS_KEY
+off: Function not found: MAP_DELETE
+off: Function not found: MAP_EMPTY
+off: Function not found: MAP_ENTRIES_SORTED
+off: Function not found: MAP_ENTRIES_UNSORTED
+off: Function not found: MAP_FILTER
+off: Function not found: MAP_FROM_ARRAY
+off: Function not found: MAP_GET
+off: Function not found: MAP_INSERT
+off: Function not found: MAP_INSERT_OR_REPLACE
+off: Function not found: MAP_KEYS_SORTED
+off: Function not found: MAP_KEYS_UNSORTED
+off: Function not found: MAP_REPLACE
+off: Function not found: MAP_VALUES_SORTED
+off: Function not found: MAP_VALUES_SORTED_BY_KEY
+off: Function not found: MAP_VALUES_UNSORTED
+
+MATCH_RECOGNIZE on maximum
+Accepts `SELECT * FROM (SELECT 1 AS x) MATCH_RECOGNIZE (ORDER BY x MEASURES COUNT(*) AS c PATTERN (a) DEFINE a AS TRUE)` (2026-08-01; resolver_query.cc:13720-13723).
+off: MATCH_RECOGNIZE is not supported
+
+MODEL_ARG off maximum
+`SELECT COUNT(MODEL ds.m)` answers `Model args are not supported at [1:14]`, after the function is found and before its signatures (2026-08-02; resolver_expr.cc:11077).
+off: Model args are not supported
+
+MULTI_GROUPING_SETS off maximum
+`SELECT 1 FROM UNNEST([1]) x GROUP BY x, ROLLUP(x)` answers `The GROUP BY clause only supports ROLLUP when there are no other grouping elements at [1:41]`; a ROLLUP within GROUPING SETS is accepted (resolver_query.cc:225-227).
+
+MULTILEVEL_AGGREGATION on maximum
+`SELECT SUM(COUNT(*)) FROM (SELECT 1 AS k)` answers `Multi-level aggregation requires the enclosing aggregate function to have one or more GROUP BY modifiers. at [1:8]`, reported only with the feature (resolver_expr.cc:10643-10645).
+off: Multi-level aggregation is not yet supported.
+
+MULTIWAY_UNNEST off maximum
+`SELECT 1 FROM UNNEST([1],[2])` answers `The UNNEST operator supports exactly one argument at [1:26]`, `UNNEST([1] AS a)` `Argument alias is not supported in the UNNEST operator` and `UNNEST([1], mode => 'PAD')` ``Argument `mode` is not supported`` (resolver_query.cc:17717-17765).
+off: The UNNEST operator supports exactly one argument
+off: Argument alias is not supported in the UNNEST operator
+off: Argument `mode` is not supported
+
+NAMED_ARGUMENTS on maximum
+Accepts `SELECT FLOAT64(JSON '1', wide_number_mode=>'exact')` (2026-08-09; function_resolver.cc:872-875).
+off: Named arguments are not supported
+
+NESTED_UPDATE_DELETE_WITH_OFFSET off maximum
+`UPDATE t SET (DELETE arr WITH OFFSET off WHERE off = 0) WHERE true` answers `DELETE does not support WITH OFFSET at [1:58]`; without the offset it answers the unpositioned `Nested UPDATE not yet supported.` (resolver_dml.cc:161, :2463).
+off: DELETE does not support WITH OFFSET
+off: UPDATE ... SET does not support WITH OFFSET
+
+NON_SQL_PROCEDURE on
+``CREATE PROCEDURE ds.p1() WITH CONNECTION `us.test` OPTIONS(engine='SPARK') LANGUAGE python AS r'''print(1)'''`` answers `Not found: Connection test at [1:1]`, after this feature's check (2026-08-03; resolver_stmt.cc:6245).
+
+NULL_HANDLING_MODIFIER_IN_AGGREGATE on maximum
+Accepts `SELECT ARRAY_AGG(x IGNORE NULLS) FROM UNNEST([1,2]) x` (resolver_expr.cc:10660-10664).
+off: IGNORE NULLS and RESPECT NULLS in aggregate functions are not supported
+
+NULL_HANDLING_MODIFIER_IN_ANALYTIC on maximum
+Accepts `SELECT FIRST_VALUE(x IGNORE NULLS) OVER (ORDER BY x) FROM UNNEST([1,2]) x` (analytic_function_resolver.cc:485-489).
+off: IGNORE NULLS and RESPECT NULLS in analytic functions are not supported
+
+NULLS_FIRST_LAST_IN_ORDER_BY on maximum
+Accepts `SELECT x FROM UNNEST([1]) x ORDER BY x NULLS FIRST` (resolver_query.cc:7542-7545).
+off: NULLS FIRST and NULLS LAST are not supported
+
+NUMERIC_TYPE on maximum
+Accepts `SELECT NUMERIC '1.5'` and `SELECT DECIMAL '1'`, and answers `Invalid NUMERIC literal: "abc" at [1:8]` for `SELECT NUMERIC 'abc'` (2026-11-07; simple_type.cc:213-214).
+off: NUMERIC literals are not supported
+off: DECIMAL literals are not supported
+off: Type not found: NUMERIC
+off: Type not found: DECIMAL
+
+OMIT_INSERT_COLUMN_LIST on maximum
+Accepts `INSERT INTO t VALUES (1, 2)` (resolver_dml.cc:697).
+off: INSERT must specify a column list
+
+OPTIONS_FROM_STRUCT off
+`CREATE TABLE ds.t (x INT64) OPTIONS(FROM s)` answers `Syntax error: OPTIONS (FROM <struct_expression>) is not supported at [1:69]` (googlesql.tm:12199-12204).
+syntax: OPTIONS (FROM <struct_expression>) is not supported
+off: OPTIONS (FROM <struct_expression>) is not supported
+
+ORDER_BY_COLLATE off maximum
+`SELECT c_string FROM t ORDER BY c_string COLLATE 'und:ci'` answers `COLLATE is not supported at [1:57]`, as an aggregate's ORDER BY and an INT64 key do (2026-08-10; resolver_query.cc:7525-7526).
+off: COLLATE is not supported
+
+ORDER_BY_IN_AGGREGATE on maximum
+Accepts `SELECT ARRAY_AGG(x ORDER BY x) FROM UNNEST([1,2]) x` (resolver_expr.cc:10222-10224).
+
+ORDERED_PRIMARY_KEYS off
+`CREATE TABLE ds.t (a INT64, PRIMARY KEY (a ASC) NOT ENFORCED)` answers `Ordering for primary keys is not supported at [1:77]`, as DESC and NULLS LAST do; the key without an order is accepted.
+syntax: Ordering for primary keys is not supported
+
+PARAMETERIZED_TYPES on maximum
+Accepts `CREATE TABLE ds.t (x STRING(10))` (resolver_stmt.cc:2092). In a CAST it answers `Parameterized types are not allowed in CAST expressions.` unless the operand is an untyped NULL, an empty array or ERROR(), which resolve to no cast (2026-08-05; resolver_expr.cc:7351-7371).
+off: Parameterized types are not supported
+
+PARAMETERS_IN_GRANTEE_LIST on maximum
+Accepts `CREATE ROW ACCESS POLICY p1 ON t GRANT TO (@@project_id) FILTER USING (key = 321)` (2026-08-02; resolver_stmt.cc:6821).
+off: The GRANTEE list only supports string literals, not parameters
+off: The GRANTEE list only supports string literals, not system variables
+
+PARSE_TIMESTAMP_WITH_PRECISION_AND_TIMEZONE off maximum
+`SELECT PARSE_TIMESTAMP('%Y','2020', precision => 6)` answers `No matching signature for function PARSE_TIMESTAMP` and lists only `PARSE_TIMESTAMP(STRING, STRING, [STRING])` (builtin_function_internal_2.cc:1244-1266).
+
+PIPE_AGGREGATE_WITH_DIFFERENTIAL_PRIVACY off
+`FROM (SELECT 1 AS x, 2 AS y) |> AGGREGATE WITH DIFFERENTIAL_PRIVACY COUNT(*) AS c GROUP BY x` answers `AGGREGATE WITH DIFFERENTIAL_PRIVACY is not supported at [1:43]` (2026-08-01; resolver_query.cc:1712-1719).
+off: AGGREGATE WITH DIFFERENTIAL_PRIVACY is not supported
+
+PIPE_ASSERT off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> ASSERT x > 0` answers `Pipe ASSERT not supported at [1:30]` (2026-08-01; resolver_query.cc:2064-2066).
+off: Pipe ASSERT not supported
+
+PIPE_CALL_INPUT_TABLE off maximum
+`FROM t |> CALL APPENDS(INPUT TABLE, NULL, NULL)` answers `INPUT TABLE arguments are not supported at [1:39]` (2026-08-10; resolver_query.cc:16482-16486).
+off: INPUT TABLE arguments are not supported
+
+PIPE_CREATE_TABLE off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> CREATE TABLE ds.t` answers `Pipe CREATE TABLE not supported at [1:30]` (2026-08-01; resolver_query.cc:2829-2832).
+off: Pipe CREATE TABLE not supported
+
+PIPE_DESCRIBE off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> DESCRIBE` answers `Pipe DESCRIBE not supported at [1:30]` (2026-08-01; resolver_query.cc:2264-2266).
+off: Pipe DESCRIBE not supported
+
+PIPE_EXPORT_DATA off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> EXPORT DATA OPTIONS(uri='gs://x/y', format='CSV')` answers `Pipe EXPORT DATA not supported at [1:30]` (2026-08-01; resolver_query.cc:2829-2832).
+off: Pipe EXPORT DATA not supported
+
+PIPE_FINISH off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> FINISH` answers `Pipe FINISH not supported at [1:30]` (2026-08-01; resolver_query.cc:2829-2832).
+off: Pipe FINISH not supported
+
+PIPE_FORK off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> FORK (|> WHERE x > 0)` answers `Pipe FORK not supported at [1:30]` (2026-08-01; resolver_query.cc:2829-2832).
+off: Pipe FORK not supported
+
+PIPE_IF off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> IF x > 0 THEN (|> WHERE true)` answers `Pipe IF not supported at [1:30]` (2026-08-01; resolver_query.cc:2388-2390).
+off: Pipe IF not supported
+
+PIPE_INSERT off maximum
+`FROM (SELECT 1 AS k, 2 AS x, 3 AS y) |> INSERT INTO t` answers `Pipe INSERT not supported at [1:38]` for an existing table; a missing one is reported first (2026-08-01; resolver_query.cc:2829-2832).
+off: Pipe INSERT not supported
+
+PIPE_LOG off
+`FROM (SELECT 1 AS x, 2 AS y) |> LOG` answers `Pipe LOG not supported at [1:30]` (2026-08-01; resolver_query.cc:2173-2176).
+off: Pipe LOG not supported
+
+PIPE_NAMED_WINDOWS on maximum
+Accepts `FROM (SELECT 1 AS x, 2 AS y) |> EXTEND SUM(x) OVER w AS s WINDOW w AS (ORDER BY x)` (2026-08-01; resolver_query.cc:1576-1580).
+off: Pipe SELECT does not support the WINDOW clause
+off: Pipe EXTEND does not support the WINDOW clause
+
+PIPE_RECURSIVE_UNION off maximum
+`FROM (SELECT 1 AS x) |> RECURSIVE UNION ALL (|> WHERE x < 5)` answers `Pipe RECURSIVE UNION is not supported at [1:22]`; a missing table in place of the subpipeline is reported first (2026-08-01; resolver_query.cc:19398-19400).
+off: Pipe RECURSIVE UNION is not supported
+
+PIPE_STATIC_DESCRIBE off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> STATIC_DESCRIBE` answers `Pipe STATIC_DESCRIBE not supported at [1:30]` (2026-08-01; resolver_query.cc:2298-2301).
+off: Pipe STATIC_DESCRIBE not supported
+
+PIPE_TEE off maximum
+`FROM (SELECT 1 AS x, 2 AS y) |> TEE (|> WHERE x > 0)` answers `Pipe TEE not supported at [1:30]` (2026-08-01; resolver_query.cc:2829-2832).
+off: Pipe TEE not supported
+
+PIPE_WITH on maximum
+Accepts `FROM (SELECT 1 AS x, 2 AS y) |> WITH w AS (SELECT 1)` (2026-08-01; resolver_query.cc:2657-2660).
+off: Pipe WITH not supported
+
+PIPES on maximum
+Accepts `(SELECT 1 AS x) |> WHERE x > 0` (2026-08-01; resolver_query.cc:1211-1214).
+syntax: Alias not allowed on parenthesized outer query
+syntax: Unexpected FROM
+syntax: Unexpected |
+off: Pipe query syntax not supported
+
+PIVOT on maximum
+Accepts `SELECT * FROM (SELECT 1 AS k, 'x' AS v) PIVOT(COUNT(v) FOR k IN (1))` (2026-07-30; resolver_query.cc:12661-12670).
+off: PIVOT is not supported
+
+QUALIFY on maximum
+Accepts `SELECT x FROM (SELECT 1 AS x) QUALIFY ROW_NUMBER() OVER (ORDER BY x) = 1`, and reserves the keyword.
+syntax: QUALIFY is not supported
+
+RANGE_TYPE on maximum
+Accepts `SELECT CAST(NULL AS RANGE<DATE>)` (range_type.cc:76-82).
+
+RELAXED_WITH_RECURSIVE on
+Accepts an aggregate, DISTINCT and an analytic function over a recursive reference, as in `WITH RECURSIVE q AS (SELECT 1 AS n UNION ALL SELECT COUNT(*) FROM q) SELECT * FROM q`, and one on either side of an outer join. In an expression subquery it answers `A recursive reference from inside an expression subquery is not allowed at [1:73]` (2026-09-27; resolver_query.cc:10654-10669).
+off: A subquery containing a recursive reference must not use DISTINCT, GROUP BY, or any aggregate function
+off: A subquery containing a recursive reference must not use an analytic function
+off: A query containing a recursive reference must not be used as the right operand of a LEFT JOIN
+off: A query containing a recursive reference must not be used as the left operand of a RIGHT JOIN
+off: A query containing a recursive reference must not be used as an operand of a FULL OUTER JOIN
+
+REMOTE_FUNCTION on maximum
+``CREATE FUNCTION ds.f() RETURNS INT64 REMOTE WITH CONNECTION `us.myconn` `` answers `Not found: Connection myconn`, after parsing (googlesql.tm:2429).
+syntax: Keyword REMOTE is not supported
+
+REMOTE_MODEL on maximum
+`CREATE MODEL ds.m REMOTE OPTIONS(endpoint='https://example.com')` answers `Unsupported remote model endpoint …`; WITH CONNECTION, and INPUT and OUTPUT, also resolve (2026-08-02; resolver_stmt.cc:3426-3466).
+off: REMOTE is not supported
+off: INPUT and OUTPUT clause is not supported
+off: WITH CONNECTION is not supported
+off: The AS SELECT clause is required for CREATE MODEL
+off: Either the AS SELECT clause or AS aliased query list is required for CREATE MODEL
+
+REPEAT on maximum
+Accepts `REPEAT SELECT 1; UNTIL TRUE END REPEAT;`.
+syntax: REPEAT is not supported
+
+REPLACE_FIELDS off maximum
+`select replace_fields(some_proto, 0 as int32_field)` answers `REPLACE_FIELDS() is not supported at [1:8]` (resolver_expr.cc:3672).
+off: REPLACE_FIELDS() is not supported
+
+ROUND_WITH_ROUNDING_MODE on maximum
+`SELECT ROUND(1.5, 0, 'ROUND_HALF_EVEN')` answers no matching signature and lists `ROUND(NUMERIC, INT64, ROUNDING_MODE)`, which this feature adds (dry run of 2026-08-10).
+
+ROW_TYPE off
+`SELECT CAST(NULL AS ROW)` answers ``Type not found: `ROW` at [1:21]`` and `SELECT ROW(1, 2)` `Function not found: ROW; Did you mean pow?`. A table alias selected as a value is a STRUCT: `SELECT t FROM ds.t AS t` is accepted, where the feature answers `Returning expressions of type ROW is not allowed`.
+
+RUN_STATEMENT off
+`RUN 'gs://bucket/script.sql'` and `RUN ds.some_run (a = 'b')` answer `RUN statement is not supported. at [1:1]` (googlesql.tm:1545, :1552).
+syntax: RUN statement is not supported.
+
+SAFE_FUNCTION_CALL on maximum
+Accepts `SELECT SAFE.SUBSTR('abc', 1)` (2026-11-07; resolver_expr.cc:11839-11846).
+off: Function calls with SAFE are not supported
+
+SCRIPT_LABEL on maximum
+Accepts `outer_label: BEGIN SELECT 1; END outer_label;` and `outer_label: LOOP BREAK outer_label; END LOOP;`.
+syntax: Script labels are not supported
+
+SELECT_STAR_EXCEPT_REPLACE on maximum
+Accepts `SELECT * EXCEPT (x) FROM (SELECT 1 AS x, 2 AS y)` and `SELECT * REPLACE (3 AS x) FROM (SELECT 1 AS x, 2 AS y)` (resolver_query.cc:6459-6467).
+off: SELECT * EXCEPT is not supported
+off: SELECT * REPLACE is not supported
+
+SEQUENCE_ARG off
+`SELECT COUNT(SEQUENCE ds.s)` answers `Sequence args are not supported at [1:14]`, after the function is found (2026-08-02; resolver_expr.cc:11058).
+off: Sequence args are not supported
+
+SPANNER_LEGACY_DDL off
+For the Cloud Spanner emulator (options.proto:669-677).
+syntax: PRIMARY KEY must be defined in the table element list as column attribute or constraint.
+syntax: A table must define at least one column.
+syntax: null_filtered is not a supported object type
+
+SQL_GRAPH on maximum
+Accepts `SELECT * FROM GRAPH_TABLE(pg MATCH (n:Person) COLUMNS (n.id AS id))` (graph_query_resolver.cc:622). Graphs are in preview.
+off: Graph query is not supported
+
+SQL_GRAPH_ADVANCED_QUERY on maximum
+Accepts `GRAPH pg MATCH (n) RETURN 1 AS x`, LET, NEXT, FILTER and `GRAPH pg RETURN EXISTS { (p:Person)-[k:Knows]->(q:Person) } AS r` (graph_query_resolver.cc:648, :832).
+off: Graph query with GQL extension is not supported
+off: GQL subquery is not supported
+
+SQL_GRAPH_BOUNDED_PATH_QUANTIFICATION on maximum
+Accepts `GRAPH pg MATCH (a)-[e]->{1,3}(b) RETURN 1 AS x` (graph_query_resolver.cc:1995).
+off: Graph query with quantifiers is not supported
+
+SQL_GRAPH_CALL on maximum
+Accepts `GRAPH pg MATCH (n) CALL (n) { RETURN n AS m } RETURN m AS m`, and OPTIONAL CALL (graph_query_resolver.cc:4077, :4261).
+off: CALL is not supported
+
+SQL_GRAPH_CHEAPEST_PATH on maximum
+Accepts `GRAPH pg MATCH ANY CHEAPEST (a)-[e COST 1.0]->(b) RETURN 1 AS x`; ALL answers `ALL CHEAPEST search is not supported at [1:27]` (2026-08-10; graph_query_resolver.cc:1368, :1867-1884).
+off: Cost definition is not supported
+off: CHEAPEST search is unimplemented
+
+SQL_GRAPH_DEFAULT_LABEL_AND_PROPERTY_DEFINITION_OPTIONS on maximum
+Accepts `DEFAULT LABEL OPTIONS (synonyms = ['human', 'individual'])` and `PROPERTIES (id, name AS nm OPTIONS (description = 'the name'))` in CREATE PROPERTY GRAPH; `descriptions`, which the DDL reference prints, is an unknown option (graph_ddl_resolver.cc:929-931, :1081-1083).
+off: OPTIONS clause is not supported for labels
+off: OPTIONS clause is not supported for property definitions
+
+SQL_GRAPH_EXPOSE_GRAPH_ELEMENT on maximum
+Accepts `SELECT TO_JSON(n) AS j FROM GRAPH_TABLE(pg MATCH (n:Person) COLUMNS (n AS n))` (resolver_expr.cc:1455-1459, graph_query_resolver.cc:706-710).
+off: Graph query without COLUMNS clause is not supported
+
+SQL_GRAPH_MEASURE_ALLOW_COLUMNS off maximum
+`PROPERTIES (id, MEASURE(COUNT(name)) AS n_names)`, where name is a column and no property, answers `Columns are not supported in graph measure property expressions at [4:48]` (resolver_expr.cc:2149-2153).
+off: Columns are not supported in graph measure property expressions
+
+SQL_GRAPH_MEASURE_DDL on maximum
+Accepts `MEASURE(COUNT(id)) AS cnt` in the PROPERTIES of CREATE PROPERTY GRAPH (graph_ddl_resolver.cc:942-944).
+off: MEASURE is not supported for property definitions
+
+SQL_GRAPH_PATH_MODE on maximum
+Accepts WALK, TRAIL and ACYCLIC, as in `SELECT * FROM GRAPH_TABLE(pg MATCH TRAIL (a)-[e]->(b) COLUMNS (1 AS x))`; SIMPLE answers the unpositioned `SIMPLE path mode not supported` (2026-08-14; graph_query_resolver.cc:1783-1787).
+off: path mode is not supported
+
+SQL_GRAPH_PATH_SEARCH_PREFIX_PATH_COUNT off maximum
+`GRAPH pg MATCH SHORTEST 2 (a)-[e]->(b) RETURN 1 AS x` answers `Path search prefix with path count is not supported at [1:36]`; ANY and ANY SHORTEST are accepted (2026-08-10; graph_query_resolver.cc:1799-1802).
+off: Path search prefix with path count is not supported
+
+SQL_GRAPH_PATH_TYPE on maximum
+Accepts `SELECT * FROM GRAPH_TABLE(pg MATCH p = (a)-[e]->(b) COLUMNS (PATH_LENGTH(p) AS n))` (graph_path_type.cc:72).
+
+SQL_GRAPH_RETURN_EXTENSIONS on maximum
+Accepts `GRAPH pg MATCH (n) WITH n.id AS id RETURN id AS id`, an aggregate-only RETURN and `*` beside another item (graph_query_resolver.cc:4560).
+off: WITH is not supported
+
+SQL_GRAPH_SET_OPERATION_PROPAGATION_MODE off maximum
+`GRAPH pg RETURN 1 AS x FULL UNION ALL RETURN 2 AS y`, LEFT and INNER answer `Gql set operation does not support column propagation mode at [1:35]` (2026-07-30; graph_query_resolver.cc:3038-3047).
+off: Gql set operation does not support column propagation mode
+
+SQL_GRAPH_TERMINAL_INSERT off
+`GRAPH pg INSERT (n:Person {id: 1})` answers `Graph INSERT is not supported at [1:39]` (graph_query_resolver.cc:2905-2906).
+off: Graph INSERT is not supported
+
+SQL_GRAPH_UNBOUNDED_PATH_QUANTIFICATION off maximum
+`GRAPH pg MATCH (a)-[e]->{1,}(b) RETURN 1 AS x` and `->*` answer `Unbounded quantifier is not supported at [1:54]` (graph_query_resolver.cc:582-584).
+off: Unbounded quantifier is not supported
+
+STATEMENT_WITH_PIPE_OPERATORS off
+Not part of the language by default (options.proto:925).
+syntax: Pipe operators are not supported on this statement
+
+STRATIFIED_RESERVOIR_TABLESAMPLE on maximum
+`SELECT * FROM (SELECT 1 AS x) TABLESAMPLE SYSTEM (1 ROWS PARTITION BY x)` answers `The TABLESAMPLE SYSTEM method does not support PARTITION BY. Remove PARTITION BY, or use the TABLESAMPLE RESERVOIR method at [1:58]`, after this feature's check (resolver_query.cc:14829-14840).
+off: TABLESAMPLE does not support the PARTITION BY clause
+
+STRUCT_BRACED_CONSTRUCTORS off
+Unused upstream (options.proto:1809-1812).
+
+STRUCT_POSITIONAL_ACCESSOR on maximum
+Accepts `SELECT STRUCT(1 AS a, 2 AS b)[0]` and its OFFSET, ORDINAL and SAFE_OFFSET forms (resolver_expr.cc:7687-7693).
+
+TABLE_VALUED_FUNCTIONS on maximum
+Accepts `SELECT * FROM APPENDS(TABLE ds.t, NULL, NULL)`, GAP_FILL and VECTOR_SEARCH, with relation, model, connection and descriptor arguments; a GRAPH argument is a syntax error (2026-07-31; resolver_query.cc:16044).
+off: Table-valued functions are not supported
+
+TABLESAMPLE on maximum
+BigQuery documents TABLESAMPLE SYSTEM (resolver_query.cc:14799-14800).
+off: TABLESAMPLE not supported
+
+TABLESAMPLE_FROM_TABLE_VALUED_FUNCTIONS off maximum
+`SELECT * FROM APPENDS(TABLE ds.t, NULL, NULL) TABLESAMPLE SYSTEM (10 PERCENT)` answers `TABLESAMPLE from table-valued function calls is not supported at [1:59]` (2026-07-31; resolver_query.cc:16394-16397).
+off: TABLESAMPLE from table-valued function calls is not supported
+
+TAG_DATA_POLICY_DDL off
+`CREATE DATA_POLICY ds.p WITH CONDITION (TRUE)` answers `Syntax error: Expected end of input but got keyword WITH at [1:40]` and `ALTER DATA_POLICY ds.p SET CONDITION (TRUE)` `Syntax error: Expected keyword AS or keyword DEFAULT or keyword ON or keyword OPTIONS but got identifier "CONDITION" at [1:43]`: BigQuery's grammar lacks the clause.
+syntax: WITH CONDITION is not supported.
+syntax: SET CONDITION is not supported.
+
+TEMPLATE_FUNCTIONS on maximum
+Accepts `CREATE TEMP FUNCTION anyf(x ANY TYPE) AS (x + 1); SELECT anyf(1)` and an ANY TABLE parameter of a persistent table function; ANY PROTO, ENUM, STRUCT and ARRAY are errors (2026-08-01; resolver_stmt.cc:6153, :6182).
+off: Functions with templated arguments are not supported
+
+TIME_BUCKET_FUNCTIONS on maximum
+Accepts DATE_BUCKET, TIMESTAMP_BUCKET and DATETIME_BUCKET, the three functions it registers (2026-08-10; builtin_function_internal_2.cc:1050-1103).
+off: Function not found: *_BUCKET*
+
+TIMESTAMP_NANOS off maximum
+`SELECT TIMESTAMP '2020-01-01 00:00:00.1234567'` answers `Invalid TIMESTAMP literal at [1:8]`, as DATETIME and TIME do; six digits are accepted (date_time_util.cc:318-321).
+
+TIMESTAMP_PICOS off maximum
+Requires TIMESTAMP_NANOS (options.proto:161).
+
+TIMESTAMP_PRECISION off maximum
+`CREATE TABLE ds.t (t TIMESTAMP(3))` answers `Timestamp precision type parameter is not supported at [1:40]` (resolver_expr.cc:7513).
+off: Timestamp precision type parameter is not supported
+
+TOKENIZED_SEARCH off maximum
+`SELECT CAST(NULL AS TOKENLIST)` answers `Type not found: TOKENLIST at [1:21]` (simple_type.cc:219-220).
+
+TOP_LEVEL_TABLE_STATEMENTS off maximum
+`INSERT INTO t TABLE s` answers `TABLE statements are not supported at [1:47]` (resolver_query.cc:4646-4655).
+off: TABLE statements are not supported
+
+TUMBLE_HOP_TVFS off
+TUMBLE and HOP answer `Table-valued function not found` over an existing table; BigQuery documents TUMBLE, in preview, for continuous queries alone (dry runs of 2026-07-31; builtin_function_time_series.cc:152, :160).
+off: Table-valued function not found: TUMBLE
+off: Table-valued function not found: HOP
+
+TTL off
+In development (options.proto:1417), for Spanner.
+syntax: ADD ROW DELETION POLICY clause is not supported.
+syntax: REPLACE ROW DELETION POLICY clause is not supported.
+syntax: DROP ROW DELETION POLICY clause is not supported.
+syntax: ROW DELETION POLICY clause is not supported.
+
+TYPE_MODIFIERS_IN_EXPLICIT_CONSTRUCTORS_AND_UDF off
+`SELECT ARRAY<STRING(10)>['ab']` answers `Parameterized types are not supported in literal value construction at [1:20]`, and a STRUCT constructor likewise (2026-08-10; resolver_expr.cc:9251-9258, :9631-9638).
+
+TYPEOF_FUNCTION on maximum
+Accepts `SELECT TYPEOF(1) = 'INT64'`, which only this feature registers (builtin_function_internal_3.cc:3917-3922).
+off: Function not found: TYPEOF
+
+UDF_LAMBDA_ARGUMENTS off
+`CREATE FUNCTION ds.f(g FUNCTION<INT64->INT64>) AS (1)` answers `Function-typed arguments in UDFs are not supported at [1:37]` (2026-08-10; resolver_stmt.cc:6642-6644).
+off: Function-typed arguments in UDFs are not supported
+
+UNENFORCED_PRIMARY_KEYS on maximum
+Accepts `CREATE TABLE ds.t (x INT64, PRIMARY KEY (x) NOT ENFORCED)` (resolver_stmt.cc:2351).
+
+UNNEST_AND_FLATTEN_ARRAYS off maximum
+`SELECT FLATTEN([1,2,3])` answers `Function not found: FLATTEN at [1:8]`, but only after its arguments resolve and their number is checked: `SELECT FLATTEN()` answers `Number of arguments does not match for function FLATTEN.` and `SELECT FLATTEN(nosuch)` `Unrecognized name: nosuch at [1:16]`. A field of an array, `t.arr.f`, answers `Cannot access field f on a value with type ARRAY<STRUCT<f INT64>>` (2026-11-07; builtin_function_array.cc:135).
+
+UNPIVOT on maximum
+Accepts `SELECT * FROM (SELECT 1 AS a) UNPIVOT(v FOR k IN (a))` (2026-07-30; resolver_query.cc:13028-13037).
+off: UNPIVOT is not supported
+
+UUID_TYPE off maximum
+`SELECT CAST(NULL AS UUID)` answers `Type not found: UUID at [1:21]` (simple_type.cc:221-222).
+
+VECTOR_SEARCH_TVF on maximum
+Accepts VECTOR_SEARCH with a query table or a single value; its signature and top_k check differ from upstream's (dry runs of 2026-09-16).
+off: Table-valued function not found: vector_search
+off: Table-valued function not found: VECTOR_SEARCH
+
+VECTOR_TYPE off
+`SELECT CAST(NULL AS VECTOR)` answers `Type not found: VECTOR at [1:21]`, `VECTOR<FLOAT32>` is a syntax error, and the feature's four functions are not found, before their arguments (2026-11-04; builtin_function_vector.cc:37-83).
+off: Type not found: VECTOR
+off: Function not found: ENCODE_VECTOR
+off: Function not found: DECODE_VECTOR
+off: Function not found: VECTOR_DIMENSION_COUNT
+off: Function not found: VECTOR_ENCODING
+
+VERSION_AWARE_DML off
+Accepts and ignores `INSERT INTO t AT (5) VALUES (1, 2)`, AT in DELETE and UPDATE, and WITH TIMESTAMP: the expression parses and is never resolved, as in `AT (nosuch)`, nor honored when run.
+
+WEEK_WITH_WEEKDAY on maximum
+Accepts `SELECT EXTRACT(WEEK(MONDAY) FROM DATE '2020-01-01')` (resolver_expr.cc:5138-5142).
+off: Date part arguments are not supported
+
+WITH_EXPRESSION on maximum
+Accepts `SELECT WITH(a AS 2, b AS 3 * 4, a + b)` (resolver_expr.cc:12816-12823).
+off: WITH expressions are not enabled.
+
+WITH_GROUP_ROWS off
+`SELECT (WITH f() AS GROUP ROWS SELECT 1)` answers `GROUP ROWS is not supported at [1:14]` (2026-09-28; resolver_query.cc:921-926).
+off: GROUP ROWS is not supported
+
+WITH_ON_SUBQUERY on maximum
+Accepts `SELECT * FROM (WITH q AS (SELECT 1 a) SELECT * FROM q)`.
+off: WITH is not supported on subqueries in this language version
+
+WITH_RECURSIVE on maximum
+Accepts `WITH RECURSIVE q AS (SELECT 1 AS a UNION ALL SELECT a+1 FROM q WHERE a < 3) SELECT * FROM q` (resolver_query.cc:933).
+off: RECURSIVE is not supported in the WITH clause
+
+WITH_RECURSIVE_DEPTH_MODIFIER off maximum
+`WITH RECURSIVE q AS (…) WITH DEPTH SELECT * FROM q` answers `Recursion depth modifier is not supported`, before the names in it resolve (options.proto:1819).
+off: Recursion depth modifier is not supported

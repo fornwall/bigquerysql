@@ -5,12 +5,12 @@ use std::sync::LazyLock;
 
 use crate::analyzer::corpus::{Case, Mode, ProductMode, split_position};
 use crate::analyzer::outcome::{RESOLVED_SUCCESSFULLY, Reason};
-use crate::feature::{LanguageFeature, wildcard};
+use crate::feature::{self, FEATURES, Feature, wildcard};
 
 struct Rule {
     /// `None` where the recording stands and the case fails.
     reason: Option<Reason>,
-    feature: Option<LanguageFeature>,
+    feature: Option<&'static Feature>,
     evidence: String,
     /// Each condition by its kind: `+`, `-`, `~`, `file:`, `sql:` or `despite:`.
     conditions: Vec<(&'static str, &'static str)>,
@@ -30,7 +30,7 @@ impl Rule {
         let scope = lines.next().unwrap_or_default();
         let feature = scope
             .strip_prefix("[feature ")
-            .and_then(|name| LanguageFeature::from_upstream_name(name.strip_suffix(']')?));
+            .and_then(|name| feature::find(name.strip_suffix(']')?));
         let reason = match (scope, feature) {
             (_, Some(feature)) => Some(Reason::for_feature(feature)),
             ("[failing]", _) => None,
@@ -72,7 +72,7 @@ impl Rule {
         options: &[&str],
     ) -> Option<String> {
         let applies = match self.feature {
-            Some(feature) => case.config.features.contains(&feature) != feature.enabled(),
+            Some(feature) => case.config.features.contains(feature.name) != feature.enabled,
             None => {
                 self.reason != Some(Reason::ProductModeInternal)
                     || case.config.product_mode == ProductMode::Internal
@@ -151,20 +151,20 @@ fn is_earlier_error(recorded: &str, ours: &str) -> bool {
 /// The feature whose setting in the case, where BigQuery's differs, explains the difference:
 /// ours is an error of BigQuery's setting, or the recording one of the case's setting where we
 /// went on. A standalone type has no other error to go on to.
-pub fn feature_explaining(case: &Case, ours: &str, recorded: &str) -> Option<LanguageFeature> {
+pub fn feature_explaining(case: &Case, ours: &str, recorded: &str) -> Option<&'static Feature> {
     let goes_on = case.mode == Mode::Type
         || ours == RESOLVED_SUCCESSFULLY
         || wildcard("ERROR: * does not support the * date part*", ours).is_some()
         || wildcard("ERROR: * does not support AT TIME ZONE*", ours).is_some();
-    LanguageFeature::all()
-        .filter(|feature| case.config.features.contains(feature) != feature.enabled())
+    FEATURES
+        .iter()
+        .filter(|feature| case.config.features.contains(feature.name) != feature.enabled)
         .filter(|feature| {
-            let info = feature.info();
-            info.is_error_with(feature.enabled(), ours)
-                || goes_on && info.is_error_with(!feature.enabled(), recorded)
+            feature.is_error_with(feature.enabled, ours)
+                || goes_on && feature.is_error_with(!feature.enabled, recorded)
         })
         // GoogleSQL looks up a type before the feature for its other name.
-        .min_by_key(|feature| *feature == LanguageFeature::DecimalAlias)
+        .min_by_key(|feature| feature.name == "DECIMAL_ALIAS")
 }
 
 /// Why BigQuery answers `ours` and not `recorded`, and `ours` with the evidence. `options` are the
@@ -185,8 +185,8 @@ pub fn find(case: &Case, ours: &str, recorded: &str, options: &[&str]) -> Option
             .iter()
             .all(|option| *option == "prune_unused_columns")
     })?;
-    let name = feature.upstream_name();
-    Some(if case.mode == Mode::Type && feature.enabled() {
+    let name = feature.name;
+    Some(if case.mode == Mode::Type && feature.enabled {
         (
             Reason::InapplicableConfiguration,
             format!(

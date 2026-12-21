@@ -10,17 +10,19 @@ use bigquerysql_compliance::parser::{self, corpus::Case};
 use bigquerysql_compliance::reference::{catalog, dump};
 
 #[test]
-fn every_excused_case_is_accounted_for_by_bucket() {
+fn the_parser_overrides_are_counted_by_reason() {
     let run = parser::score();
+    let counts: Vec<(&str, usize)> = run
+        .override_buckets
+        .iter()
+        .map(|(reason, cases)| (reason.as_str(), *cases))
+        .collect();
     assert_eq!(
-        run.excuses(),
+        counts,
         parser::OVERRIDE_CENSUS,
-        "\nthe number of parser overrides changed. Review cases in new or growing buckets \
-         against BigQuery evidence before updating OVERRIDE_CENSUS.\n\
-         This count check cannot detect cases exchanged between buckets without changing \
-         their sizes. Inspect bucket membership with:\n  \
-         PARSER_GOLDEN_BY_BUCKET=<substring of the excuse> cargo run -p bigquerysql-compliance\n  \
-         (add PARSER_GOLDEN_BY_BUCKET_LIMIT=0 for a bucket larger than 20.)",
+        "\nReview the cases of a changed reason against BigQuery before updating \
+         OVERRIDE_CENSUS, listed by:\n  \
+         PARSER_GOLDEN_BY_BUCKET=<part of the reason> cargo run -p bigquerysql-compliance",
     );
 }
 
@@ -65,7 +67,7 @@ fn every_feature_named_by_the_parser_corpus_is_modelled() {
     }
     assert!(
         unmodelled.is_empty(),
-        "the corpus enables features with no row in LanguageFeature's table: {unmodelled:?}",
+        "the corpus enables features that src/features.txt lacks: {unmodelled:?}",
     );
 }
 

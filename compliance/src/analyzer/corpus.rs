@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::feature::LanguageFeature;
+use crate::feature::Features;
 
 use crate::corpus::format::{
     CaseSettings, RawCase, alternation_group_substitutions, expected_from_lines,
@@ -35,7 +35,7 @@ pub enum ParameterMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    pub features: BTreeSet<LanguageFeature>,
+    pub features: Features,
     pub unmodelled_features: BTreeSet<String>,
     pub product_mode: ProductMode,
     pub parameter_mode: ParameterMode,
@@ -554,7 +554,7 @@ fn a_negative_delta_removes_a_feature() {
         .iter()
         .next()
         .expect("MAXIMUM enables something");
-    config.set_language_features(&format!("MAXIMUM,ignored,é,-{}", some.upstream_name()));
+    config.set_language_features(&format!("MAXIMUM,ignored,é,-{some}"));
     assert!(!config.features.contains(&some));
 }
 
@@ -876,12 +876,7 @@ fn a_default_directives_last_alternative_is_the_one_that_carries() {
     crate::corpus::format::assert_last_alternative_carries(
         &cases
             .iter()
-            .map(|c| {
-                (
-                    c.sql.clone(),
-                    c.config.features.contains(&LanguageFeature::ForUpdate),
-                )
-            })
+            .map(|c| (c.sql.clone(), c.config.features.contains("FOR_UPDATE")))
             .collect::<Vec<_>>(),
     );
 }

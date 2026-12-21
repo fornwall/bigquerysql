@@ -25,12 +25,12 @@ Scores the parser and analyzer against GoogleSQL corpora; reports track measured
   unrepresentable Rust inputs or absent recorded output; growth is a regression.
 - Compare analyzer trees/errors byte-for-byte with `src/reference/`'s catalog.
   Explain a recording BigQuery contradicts by a rule in `src/analyzer/overrides.txt`
-  with its dry-run or upstream evidence, or by a feature's errors in `src/feature.rs`.
+  with its dry-run or upstream evidence, or by a feature's errors in `src/features.txt`.
   Fixture gaps fail; syntax evidence is not resolved-tree evidence.
 - Use only `src/reference/googlesql_frontend.rs` to call the reference from Rust.
   Differential cases predict verdicts and fail when stale. Put renderer assertions
   in `tests/reference_dump/`, BigQuery acceptance in `bigquerysql`.
-- Require evidence for every `src/feature.rs` verdict; enable only confirmed
+- Give the evidence for every feature in `src/features.txt`; enable only confirmed
   features. Review the frontend on flips; preserve upstream analyzer-option validation.
 
 ## Library

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use crate::feature::LanguageFeature;
+use crate::feature::{self, FEATURES, Features};
 
 pub fn assert_every_directive_is_recognized<'a, C>(
     cases: &'a [C],
@@ -223,7 +223,7 @@ pub fn split_bigquery_position(message: &str) -> (&str, Option<&str>) {
 
 pub fn set_language_features(
     value: &str,
-    features: &mut BTreeSet<LanguageFeature>,
+    features: &mut Features,
     unmodelled: &mut BTreeSet<String>,
 ) {
     features.clear();
@@ -231,20 +231,22 @@ pub fn set_language_features(
     for part in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
         match part {
             "NONE" => {}
-            "MAXIMUM" => features.extend(LanguageFeature::maximum_set()),
-            "ALL" => features.extend(LanguageFeature::all()),
+            "MAXIMUM" => {
+                features.extend(FEATURES.iter().filter(|f| f.in_maximum).map(|f| f.name));
+            }
+            "ALL" => features.extend(FEATURES.iter().map(|f| f.name)),
             _ => {
                 let (enable, name) = match part.split_at_checked(1) {
                     Some(("+", rest)) => (true, rest),
                     Some(("-", rest)) => (false, rest),
                     _ => continue,
                 };
-                match LanguageFeature::from_upstream_name(name) {
+                match feature::find(name) {
                     Some(feature) if enable => {
-                        features.insert(feature);
+                        features.insert(feature.name);
                     }
                     Some(feature) => {
-                        features.remove(&feature);
+                        features.remove(feature.name);
                     }
                     None if enable => {
                         unmodelled.insert(name.to_string());

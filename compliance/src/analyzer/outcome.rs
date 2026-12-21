@@ -1,7 +1,7 @@
 use crate::analyzer::corpus::{self, Case, Expected, Mode, ParameterMode};
 use crate::analyzer::expectations::{SYNTAX_ERROR_PREFIX, recording_allows_syntax_evidence};
 use crate::analyzer::{overrides, pacific_time, tables_looked_up_first};
-use crate::feature::LanguageFeature;
+use crate::feature::Feature;
 pub use crate::harness::outcome::Reach;
 use crate::harness::outcome::{ErrorMismatch, classify_error};
 use crate::reference::catalog::Blocker;
@@ -359,8 +359,8 @@ impl Reason {
     }
 
     /// The reason a recording under the other setting of `feature` than BigQuery's differs.
-    pub fn for_feature(feature: LanguageFeature) -> Reason {
-        if feature.enabled() {
+    pub fn for_feature(feature: &Feature) -> Reason {
+        if feature.enabled {
             Reason::FeatureOffBigQueryHasIt
         } else {
             Reason::FeatureOnBigQueryLacksIt

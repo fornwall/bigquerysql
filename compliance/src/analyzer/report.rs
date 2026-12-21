@@ -93,7 +93,7 @@ pub fn summary(run: &Run, dir: &std::path::Path) -> String {
 
     ranked(
         &mut report,
-        "  Features missing from LanguageFeature, with no recorded BigQuery verdict:\n",
+        "  Features missing from compliance/src/features.txt, with no recorded BigQuery verdict:\n",
         &run.unmodelled_features,
     );
 

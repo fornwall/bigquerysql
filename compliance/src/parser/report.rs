@@ -232,7 +232,7 @@ pub fn drift(run: &Run) -> Option<String> {
     if !run.self_contradicting.is_empty() {
         message.push_str(&format!(
             "\n{} overridden case(s) unexpectedly match upstream exactly. Review:\n  \
-             - the BigQuery verdict in LanguageFeature;\n  \
+             - the features of BigQuery in src/features.txt;\n  \
              - whether the frontend follows BigQuery's configuration;\n  \
              - whether needs_override is too broad for this input.\n",
             run.self_contradicting.len(),

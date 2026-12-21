@@ -4,25 +4,11 @@ use std::collections::HashMap;
 
 use bigquerysql_compliance::analyzer::{
     self,
-    corpus::{Case, Expected, split_position},
+    corpus::{Case, Expected},
     outcome::RESOLVED_SUCCESSFULLY,
     overrides::feature_explaining,
 };
-use bigquerysql_compliance::feature;
-
-fn is_error_without_a_feature_bigquery_has(error: &str) -> bool {
-    let (message, _) = split_position(error);
-    let sentence = message.trim_start_matches("ERROR: ");
-    let sentence = sentence.strip_prefix("Syntax error: ").unwrap_or(sentence);
-    feature::enabled_features().any(|feature| {
-        let info = feature.info();
-        info.is_error_with(false, error)
-            || info
-                .gate_errors
-                .iter()
-                .any(|gate| sentence.starts_with(gate))
-    })
-}
+use bigquerysql_compliance::feature::FEATURES;
 
 #[test]
 fn a_feature_off_override_never_stands_where_the_feature_on_recording_is_another_error() {
@@ -42,12 +28,12 @@ fn a_feature_off_override_never_stands_where_the_feature_on_recording_is_another
             continue;
         }
         let Some(off) = feature_explaining(case, RESOLVED_SUCCESSFULLY, &evaluation.expected)
-            .filter(|feature| feature.enabled())
+            .filter(|feature| feature.enabled)
         else {
             continue;
         };
         let mut features = case.config.features.clone();
-        features.insert(off);
+        features.insert(off.name);
         for sibling in &by_input[&(case.file.as_str(), case.sql.as_str())] {
             if sibling.mode != case.mode || sibling.config.features != features {
                 continue;
@@ -56,13 +42,16 @@ fn a_feature_off_override_never_stands_where_the_feature_on_recording_is_another
             let Some(Expected::Error { line, .. }) = &sibling.expected else {
                 continue;
             };
-            if is_error_without_a_feature_bigquery_has(line) {
+            if FEATURES
+                .iter()
+                .any(|feature| feature.enabled && feature.is_error_with(false, line))
+            {
                 continue;
             }
             unexplained.push(format!(
                 "{} (FEATURE_{}) beside {}: {line:?}",
                 case.key(),
-                off.upstream_name(),
+                off.name,
                 sibling.key(),
             ));
         }

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use bigquerysql_compliance::corpus;
-use bigquerysql_compliance::feature::LanguageFeature;
+use bigquerysql_compliance::feature;
 
 const ANALYZER_OPTIONS_CC: &str = "googlesql/public/analyzer_options.cc";
 const VALIDATOR_HEAD: &str = "absl::Status ValidateAnalyzerOptions(";
@@ -112,14 +112,13 @@ fn no_feature_this_crate_enables_needs_one_it_leaves_off() {
                  feature."
             )
         });
-        let Some(feature) = LanguageFeature::from_upstream_name(requiring) else {
+        let Some(feature) = feature::find(requiring) else {
             continue;
         };
-        if !feature.enabled() {
+        if !feature.enabled {
             continue;
         }
-        let held =
-            LanguageFeature::from_upstream_name(required).is_some_and(LanguageFeature::enabled);
+        let held = feature::find(required).is_some_and(|feature| feature.enabled);
         assert!(
             held,
             "src/feature.rs enables {requiring} and does not enable {required}, a pair \

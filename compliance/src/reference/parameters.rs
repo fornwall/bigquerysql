@@ -1,7 +1,6 @@
-use std::collections::BTreeSet;
+use crate::feature::Features;
 
 use super::array;
-use crate::feature::LanguageFeature;
 use bigquerysql::{QueryParameters, Type, types::StructField};
 
 pub fn positional_types(written: &str) -> Option<Vec<Type>> {
@@ -151,12 +150,12 @@ const UNMODELLED_PARAMETERS: &[(&str, &str)] = &[
     ),
 ];
 
-fn supported(ty: &Type, features: &BTreeSet<LanguageFeature>) -> bool {
+fn supported(ty: &Type, features: &Features) -> bool {
     match ty {
-        Type::Numeric => features.contains(&LanguageFeature::NumericType),
-        Type::BigNumeric => features.contains(&LanguageFeature::BigNumericType),
-        Type::Json => features.contains(&LanguageFeature::JsonType),
-        Type::Float32 => !features.contains(&LanguageFeature::DisableFloat32),
+        Type::Numeric => features.contains("NUMERIC_TYPE"),
+        Type::BigNumeric => features.contains("BIGNUMERIC_TYPE"),
+        Type::Json => features.contains("JSON_TYPE"),
+        Type::Float32 => !features.contains("DISABLE_FLOAT32"),
         Type::Bool
         | Type::Int32
         | Type::Int64
@@ -172,16 +171,16 @@ fn supported(ty: &Type, features: &BTreeSet<LanguageFeature>) -> bool {
     }
 }
 
-pub fn standard_named(features: &BTreeSet<LanguageFeature>) -> QueryParameters {
+pub fn standard_named(features: &Features) -> QueryParameters {
     QueryParameters::named(supported_declarations(features))
 }
 
-pub fn standard_named_allowing_undeclared(features: &BTreeSet<LanguageFeature>) -> QueryParameters {
+pub fn standard_named_allowing_undeclared(features: &Features) -> QueryParameters {
     QueryParameters::undeclared_named(supported_declarations(features))
 }
 
 fn supported_declarations(
-    features: &BTreeSet<LanguageFeature>,
+    features: &Features,
 ) -> impl Iterator<Item = (&'static str, Type)> + use<'_> {
     declared()
         .into_iter()

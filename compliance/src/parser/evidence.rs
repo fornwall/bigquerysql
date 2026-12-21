@@ -71,7 +71,7 @@ fn tree_problems(run: &Run) -> Vec<RowProblems> {
                         problems.wrong.push(format!(
                             "the case is overridden as `{}`, a configuration googlesql-frontend's \
                              request cannot express",
-                            cause.bucket(),
+                            cause.text,
                         ));
                     }
                     Some(_) => {}
