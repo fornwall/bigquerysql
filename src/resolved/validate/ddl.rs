@@ -1,292 +1,361 @@
-use super::{IdSet, Validator, ViolationKind};
+use super::{IdSet, Named, Validator, ViolationKind};
 use crate::ascii::NameSet;
-use crate::resolved::{
-    AlterAction, AlterObjectStmt, ColumnAnnotations, ColumnDefinition, CreateModelStmt,
-    CreateTableBase, CreateViewBase, Scan,
-};
+use crate::catalog::{TableValuedFunctionArgumentKind, TableValuedFunctionResult};
+use crate::resolved::*;
 use crate::types::Type;
 
+fn defined_columns<'a>(
+    definitions: impl IntoIterator<Item = &'a ColumnDefinition>,
+) -> impl Iterator<Item = &'a ResolvedColumn> {
+    definitions.into_iter().map(|definition| &definition.column)
+}
+
 impl Validator<'_> {
-    pub(super) fn check_create_view_base(
-        &mut self,
-        node: &'static str,
-        base: &CreateViewBase,
-    ) -> IdSet {
-        let produced = match &base.query {
-            Some(query) => {
-                self.report_if(
-                    base.sql.is_empty(),
-                    ViolationKind::UnrecordedWrittenSql,
-                    node,
-                    || "the written SQL of the view body was not recorded",
-                );
-                IdSet::from_columns(query.column_list())
-            }
-            None => {
-                self.report_if(
-                    !base.sql.is_empty(),
-                    ViolationKind::ContradictoryStatementModifiers,
-                    node,
-                    || "a view with no query carries the written SQL of one",
-                );
-                IdSet::default()
-            }
-        };
-        self.check_output_columns(node, &base.output_column_list, &produced);
-        if base.is_value_table && base.query.is_some() {
-            self.check_value_table_output(node, &base.output_column_list);
+    pub(super) fn check_create_view(&mut self, node: &'static str, base: &CreateViewBase) -> IdSet {
+        let (query, outputs) = (base.query.as_ref(), &base.output_column_list);
+        report! { self, node,
+            UnrecordedWrittenSql if query.is_some() && base.sql.is_empty() =>
+                "the SQL of the view body was not recorded";
+            ContradictoryStatementModifiers if query.is_none() && !base.sql.is_empty() =>
+                "a view with no query carries the SQL of one";
         }
-        self.check_len(
-            node,
-            "output_column_list",
-            base.output_column_list.len(),
-            "column_definition_list",
-            base.column_definition_list.len(),
-        );
-        for (oc, cd) in base
-            .output_column_list
-            .iter()
-            .zip(&base.column_definition_list)
-        {
-            if oc.column.ty != cd.ty {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    node,
-                    format!(
-                        "column definition {} is {} where the output column it matches is {}",
-                        cd.name,
-                        cd.ty.debug_string(),
-                        oc.column.ty.debug_string(),
-                    ),
-                );
+        let produced = self.check_query_output(node, query, outputs, base.is_value_table);
+        check_len! { self, node, "output_column_list": outputs,
+        "column_definition_list": base.column_definition_list }
+        for (output, definition) in outputs.iter().zip(&base.column_definition_list) {
+            report! { self, node,
+                TypeMismatch if output.column.ty != definition.ty =>
+                    "column definition {} is {} where the output column it matches is {}",
+                    definition.name, definition.ty, output.column.ty;
             }
-            if let Some(a) = &cd.annotations {
-                self.check_annotation_shape(&cd.ty, a);
+            if let Some(annotations) = &definition.annotations {
+                self.check_annotations(&definition.ty, annotations);
             }
         }
         produced
     }
 
-    pub(super) fn check_derived_table_sources(&mut self, c: &crate::resolved::CreateTableStmt) {
-        const NODE: &str = "CreateTableStmt";
-        for (message, held) in [
-            (
-                "CLONE and LIKE cannot both be used for CREATE TABLE",
-                c.base.like_table.is_some() && c.clone_from.is_some(),
-            ),
-            (
-                "COPY and LIKE cannot both be used for CREATE TABLE",
-                c.base.like_table.is_some() && c.copy_from.is_some(),
-            ),
-            (
-                "COPY and CLONE cannot both be used for CREATE TABLE",
-                c.clone_from.is_some() && c.copy_from.is_some(),
-            ),
-        ] {
-            self.report_if(
-                held,
-                ViolationKind::ContradictoryStatementModifiers,
-                NODE,
-                || message,
-            );
+    pub(super) fn check_create_materialized_view(
+        &mut self,
+        c: &CreateMaterializedViewStmt,
+    ) -> IdSet {
+        let is_replica = c.replica_source.is_some();
+        report! { self, "CreateMaterializedViewStmt",
+            ContradictoryStatementModifiers if is_replica && c.base.query.is_some() =>
+                "a query and a replica source cannot both be present";
+            ContradictoryStatementModifiers if is_replica
+                && c.base.sql_security != SqlSecurity::Unspecified =>
+                "SQL SECURITY cannot be specified with AS REPLICA OF";
         }
-        for source in [c.clone_from.as_ref(), c.copy_from.as_ref()]
-            .into_iter()
-            .flatten()
-        {
-            self.check_clone_source_shape(NODE, source);
+        self.check_create_view("CreateMaterializedViewStmt", &c.base)
+            .with(defined_columns(&c.base.column_definition_list))
+    }
+
+    pub(super) fn check_derived_table_sources(&mut self, c: &CreateTableStmt) {
+        let like = c.base.like_table.is_some();
+        let (clone, copy) = (c.clone_from.as_ref(), c.copy_from.as_ref());
+        report! { self, "CreateTableStmt",
+            ContradictoryStatementModifiers if clone.is_some() && like =>
+                "CLONE and LIKE cannot both be used for CREATE TABLE";
+            ContradictoryStatementModifiers if copy.is_some() && like =>
+                "COPY and LIKE cannot both be used for CREATE TABLE";
+            ContradictoryStatementModifiers if copy.is_some() && clone.is_some() =>
+                "COPY and CLONE cannot both be used for CREATE TABLE";
+        }
+        for source in clone.into_iter().chain(copy) {
+            self.check_clone_source("CreateTableStmt", source);
         }
     }
 
-    pub(super) fn check_clone_source_shape(&mut self, node: &'static str, source: &Scan) {
-        let shaped = match source {
-            Scan::Table(_) => true,
-            Scan::Filter(f) => matches!(&*f.input, Scan::Table(_)),
-            _ => false,
+    pub(super) fn check_clone_source(&mut self, node: &'static str, source: &Scan) {
+        let table = match source {
+            Scan::Filter(filter) => &filter.input,
+            _ => source,
         };
-        self.report_if(
-            !shaped,
-            ViolationKind::MalformedCloneSource,
-            node,
-            || "a CLONE or COPY source is a table scan, or a filter over one",
-        );
+        report! { self, node,
+            MalformedCloneSource if !matches!(table, Scan::Table(_)) =>
+                "a CLONE or COPY source is a table scan, or a filter over one";
+        }
     }
 
-    pub(super) fn check_create_table_base(&mut self, node: &'static str, base: &CreateTableBase) {
-        self.check_collation(node, &Type::String, &base.collation_name);
+    pub(super) fn check_create_table_base(
+        &mut self,
+        node: &'static str,
+        base: &CreateTableBase,
+    ) -> IdSet {
+        self.check_collation_name(node, &Type::String, &base.collation_name);
         let columns = base.column_definition_list.len();
-        let offsets = base
-            .primary_key
-            .iter()
-            .flat_map(|pk| pk.column_offset_list.iter().map(|at| ("PRIMARY KEY", *at)))
-            .chain(base.foreign_key_list.iter().flat_map(|fk| {
-                fk.referencing_column_offset_list
-                    .iter()
-                    .map(|at| ("FOREIGN KEY", *at))
-            }));
-        for (which, at) in offsets.filter(|&(_, at)| at >= columns) {
-            self.report(
-                ViolationKind::LengthMismatch,
-                node,
-                format!(
-                    "{which} names column offset {at}, past the end of the {columns} column \
-                     definition(s)",
-                ),
-            );
+        if let Some(key) = &base.primary_key {
+            check_len! { self, node, "primary_key.column_offset_list": key.column_offset_list,
+            "primary_key.column_name_list": key.column_name_list }
+            self.check_column_offsets(node, "PRIMARY KEY", &key.column_offset_list, columns);
         }
-        if let Some(pk) = &base.primary_key {
-            self.check_len(
-                node,
-                "primary_key.column_offset_list",
-                pk.column_offset_list.len(),
-                "primary_key.column_name_list",
-                pk.column_name_list.len(),
-            );
+        for key in &base.foreign_key_list {
+            let referencing = &key.referencing_column_offset_list;
+            let referenced = &key.referenced_column_offset_list;
+            check_len! { self, node, "foreign_key.referencing_column_offset_list": referencing,
+            "foreign_key.referenced_column_offset_list": referenced }
+            self.check_column_offsets(node, "FOREIGN KEY", referencing, columns);
+            let columns = key.referenced_table.columns().len();
+            self.check_column_offsets(node, "FOREIGN KEY reference", referenced, columns);
         }
-        for fk in &base.foreign_key_list {
-            self.check_len(
-                node,
-                "foreign_key.referencing_column_offset_list",
-                fk.referencing_column_offset_list.len(),
-                "foreign_key.referenced_column_offset_list",
-                fk.referenced_column_offset_list.len(),
-            );
-            let referenced = fk.referenced_table.columns().len();
-            for &at in &fk.referenced_column_offset_list {
-                if at >= referenced {
-                    self.report(
-                        ViolationKind::LengthMismatch,
-                        node,
-                        format!(
-                            "FOREIGN KEY references column offset {at} of {}, which has \
-                             {referenced} column(s)",
-                            fk.referenced_table.name(),
-                        ),
-                    );
-                }
+        IdSet::of(&base.pseudo_column_list).with(defined_columns(&base.column_definition_list))
+    }
+
+    fn check_column_offsets(
+        &mut self,
+        node: &'static str,
+        what: &str,
+        offsets: &[usize],
+        columns: usize,
+    ) {
+        for &offset in offsets {
+            report! { self, node,
+                LengthMismatch if offset >= columns =>
+                    "{what} names column offset {offset}, past the end of the {columns} column(s)";
             }
         }
     }
 
-    pub(super) fn check_distinct_column_names<'a>(
+    pub(super) fn check_create_external_table(&mut self, c: &CreateExternalTableStmt) -> IdSet {
+        const NODE: &str = "CreateExternalTableStmt";
+        report! { self, NODE,
+            ContradictoryStatementModifiers if c.base.is_value_table =>
+                "is a value table, which only a statement with a query can be";
+        }
+        let partitions = c.with_partition_columns.iter();
+        let partitions = partitions.flat_map(|with| &with.column_definition_list);
+        let definitions = c
+            .base
+            .column_definition_list
+            .iter()
+            .chain(partitions.clone());
+        self.check_distinct_column_names(NODE, definitions);
+        self.check_create_table_base(NODE, &c.base)
+            .with(defined_columns(partitions))
+    }
+
+    pub(super) fn check_load_data(&mut self, load: &LoadDataStmt) -> IdSet {
+        let base = &load.base;
+        report! { self, "LoadDataStmt",
+            ContradictoryStatementModifiers if base.like_table.is_some() =>
+                "copies a table it has no LIKE clause to name";
+            ContradictoryStatementModifiers if base.is_value_table =>
+                "writes a value table from a file list";
+            ContradictoryStatementModifiers if !base.pseudo_column_list.is_empty()
+                && load.partition_by_list.is_empty()
+                && load.cluster_by_list.is_empty() =>
+                "carries pseudo columns without a partitioning clause";
+        }
+        self.check_create_table_base("LoadDataStmt", base)
+    }
+
+    pub(super) fn check_column_definition(&mut self, definition: &ColumnDefinition) {
+        if let Some(annotations) = &definition.annotations {
+            self.check_annotations(&definition.ty, annotations);
+        }
+        if let Some(default_value) = &definition.default_value {
+            let ty = default_value.expression.ty();
+            report! { self, "ColumnDefaultValue",
+                TypeMismatch if *ty != definition.ty =>
+                    "default value of column {} has type {ty}, not the column's {}",
+                    definition.name, definition.ty;
+            }
+        }
+    }
+
+    pub(super) fn check_create_index(&mut self, c: &CreateIndexStmt) -> IdSet {
+        report! { self, "CreateIndexStmt",
+            ContradictoryStatementModifiers if c.index_all_columns
+                && !c.index_item_list.is_empty() =>
+                "indexes every column and yet names some";
+            ContradictoryStatementModifiers if c.index_all_columns
+                && c.index_type != IndexType::Search =>
+                "indexes every column outside a search index";
+            ContradictoryStatementModifiers if !c.index_all_columns
+                && c.index_item_list.is_empty() =>
+                "names no column and does not index every column";
+        }
+        let mut indexed = IdSet::default();
+        for item in &c.index_item_list {
+            match &item.column_ref {
+                Expr::ColumnRef { column, .. } => report! { self, "IndexItem",
+                    DuplicateColumnId if !indexed.insert(column.id) =>
+                        "column indexed twice: {}", Named(column);
+                },
+                _ => report! { self, "IndexItem",
+                    MalformedFieldPath => "an index item that is not a column reference";
+                },
+            }
+        }
+        IdSet::of(&c.table_scan.column_list)
+    }
+
+    fn check_distinct_column_names<'a>(
         &mut self,
         node: &'static str,
-        definitions: impl Iterator<Item = &'a ColumnDefinition>,
+        definitions: impl IntoIterator<Item = &'a ColumnDefinition>,
     ) {
         let mut seen = NameSet::default();
         for definition in definitions {
-            self.report_if(
-                !seen.insert(&definition.name),
-                ViolationKind::DuplicateColumnName,
-                node,
-                || format!("column {} is defined twice", definition.name),
-            );
+            report! { self, node,
+                DuplicateColumnName if !seen.insert(&definition.name) =>
+                    "column {} is defined twice", definition.name;
+            }
         }
     }
 
-    pub(super) fn check_create_model(&mut self, c: &CreateModelStmt) {
-        if c.query.is_some() && !c.aliased_query_list.is_empty() {
-            self.report(
-                ViolationKind::ContradictoryStatementModifiers,
-                "CreateModelStmt",
-                "carries both a query and an aliased query list, and at most one may be set",
-            );
-        }
+    pub(super) fn check_create_model(&mut self, c: &CreateModelStmt) -> IdSet {
+        const NODE: &str = "CreateModelStmt";
+        let (inputs, outputs) = (
+            &c.input_column_definition_list,
+            &c.output_column_definition_list,
+        );
         let has_query = c.query.is_some() || !c.aliased_query_list.is_empty();
-        if has_query
-            && !(c.input_column_definition_list.is_empty()
-                && c.output_column_definition_list.is_empty())
-        {
-            self.report(
-                ViolationKind::ContradictoryStatementModifiers,
-                "CreateModelStmt",
-                "declares INPUT/OUTPUT columns beside a query, and the two are alternatives",
-            );
+        report! { self, NODE,
+            ContradictoryStatementModifiers if c.query.is_some()
+                && !c.aliased_query_list.is_empty() =>
+                "carries both a query and an aliased query list, and at most one may be set";
+            ContradictoryStatementModifiers if has_query
+                && !(inputs.is_empty() && outputs.is_empty()) =>
+                "declares INPUT/OUTPUT columns beside a query, and the two are alternatives";
+            ContradictoryStatementModifiers if c.query.is_none()
+                && !c.output_column_list.is_empty() =>
+                "has output columns with no query for them to come from";
+            ContradictoryStatementModifiers if !c.is_remote && c.connection.is_some() =>
+                "names a connection without being remote";
         }
-        self.report_if(
-            c.query.is_none() && !c.output_column_list.is_empty(),
-            ViolationKind::ContradictoryStatementModifiers,
-            "CreateModelStmt",
-            || "has output columns with no query for them to come from",
-        );
-        self.report_if(
-            !c.is_remote && c.connection.is_some(),
-            ViolationKind::ContradictoryStatementModifiers,
-            "CreateModelStmt",
-            || "names a connection without being remote",
-        );
-        self.check_distinct_column_names("CreateModelStmt", c.input_column_definition_list.iter());
-        self.check_distinct_column_names("CreateModelStmt", c.output_column_definition_list.iter());
+        self.check_distinct_column_names(NODE, inputs);
+        self.check_distinct_column_names(NODE, outputs);
+        self.check_query_output(NODE, c.query.as_ref(), &c.output_column_list, false)
+            .with(defined_columns(inputs.iter().chain(outputs)))
     }
 
-    pub(super) fn check_alter_object_column_actions(&mut self, alter: &AlterObjectStmt) {
+    pub(super) fn check_create_function(&mut self, c: &CreateFunctionStmt) -> IdSet {
+        use ScalarFunctionSignatureType::{AnyType, Concrete};
+        let body = c.function_expression.as_ref();
+        let mut arguments = c.signature.arguments.iter();
+        let is_templated = arguments.any(|argument| matches!(argument.ty, AnyType));
+        report! { self, "CreateFunctionStmt",
+            TypeMismatch if matches!(&c.signature.result, Concrete(ty) if *ty != c.return_type) =>
+                "return_type is {}, which the signature does not return", c.return_type;
+            LengthMismatch if body.is_some() != (c.language == "SQL" && !is_templated) =>
+                "only a non-templated SQL function has a resolved body";
+            TypeMismatch if body.is_some_and(|body| *body.ty() != c.return_type) =>
+                "the body does not produce the return type {}", c.return_type;
+            MisplacedAggregate if !c.aggregate_expression_list.is_empty() && !c.is_aggregate =>
+                "only CREATE AGGREGATE FUNCTION computes aggregates before the final expression";
+        }
+        IdSet::of(c.aggregate_expression_list.iter().map(|cc| &cc.column))
+    }
+
+    pub(super) fn check_create_table_function(&mut self, c: &CreateTableFunctionStmt) -> IdSet {
+        use TableValuedFunctionArgumentKind::{AnyRelation, AnyScalar};
+        const NODE: &str = "CreateTableFunctionStmt";
+        check_len! { self, NODE, "argument_name_list": c.argument_name_list,
+        "signature arguments": c.signature.arguments }
+        let mut arguments = c.signature.arguments.iter();
+        let is_templated =
+            arguments.any(|argument| matches!(argument.kind, AnyScalar | AnyRelation));
+        let returns_schema = matches!(
+            c.signature.result,
+            TableValuedFunctionResult::RelationWithSchema(_)
+        );
+        report! { self, NODE,
+            LengthMismatch if c.query.is_some() != (c.language == "SQL" && !is_templated) =>
+                "only a non-templated SQL table function has a resolved body";
+            TypeMismatch if c.has_explicit_return_schema && !returns_schema =>
+                "the signature does not return the columns RETURNS TABLE<...> names";
+        }
+        let (query, outputs) = (c.query.as_ref(), &c.output_column_list);
+        self.check_query_output(NODE, query, outputs, c.is_value_table)
+    }
+
+    pub(super) fn check_create_procedure(&mut self, c: &CreateProcedureStmt) {
+        const NODE: &str = "CreateProcedureStmt";
+        check_len! { self, NODE, "argument_name_list": c.argument_name_list,
+        "signature arguments": c.signature.arguments }
+        for (name, argument) in c.argument_name_list.iter().zip(&c.signature.arguments) {
+            use ProcedureArgumentKind::{AnyTable, Relation};
+            use ProcedureArgumentMode::{InOut, Out};
+            report! { self, NODE,
+                UnrecordedWrittenSql if *name != argument.name =>
+                    "argument_name_list names {name:?} where the signature names {:?}",
+                    argument.name;
+                ContradictoryStatementModifiers if matches!(argument.kind, AnyTable | Relation(_))
+                    && matches!(argument.mode, Out | InOut) =>
+                    "table argument {name:?} carries mode {:?}, which only a scalar argument can have",
+                    argument.mode.label();
+            }
+        }
+        let (has_body, has_language) = (!c.procedure_body.is_empty(), !c.language.is_empty());
+        let presence = if has_body { "present" } else { "absent" };
+        report! { self, NODE,
+            ContradictoryStatementModifiers if has_body == has_language =>
+                "procedure_body is {presence} and language is {presence}; exactly one is required";
+            ContradictoryStatementModifiers if !c.code.is_empty() && !has_language =>
+                "code is present where language is absent";
+            ContradictoryStatementModifiers if has_body
+                && c.external_security != SqlSecurity::Unspecified =>
+                "external_security is set on a procedure with a BEGIN...END body";
+        }
+    }
+
+    pub(super) fn check_alter_actions(
+        &mut self,
+        node: &'static str,
+        actions: &[AlterAction],
+        target: &str,
+        is_supported: impl Fn(&AlterAction) -> bool,
+    ) {
+        report! { self, node,
+            MalformedAlterAction if actions.is_empty() => "an alter action list with no actions";
+        }
+        for action in actions {
+            report! { self, node,
+                MalformedAlterAction if !is_supported(action) =>
+                    "the action {} on {target}", action.written();
+            }
+        }
+    }
+
+    pub(super) fn check_alter_object(&mut self, alter: &AlterObjectStmt) {
         let node = alter.object.node_name();
         let actions = &alter.alter_action_list;
         let mut added = NameSet::default();
         let mut dropped = NameSet::default();
-        let mut renames = 0;
         for action in actions {
-            if !alter.object.admits(action) {
-                self.report(
-                    ViolationKind::MalformedAlterAction,
-                    node,
-                    format!(
-                        "{} is an action ALTER {} does not admit",
-                        action.written(),
-                        alter.object.written(),
-                    ),
-                );
+            report! { self, node,
+                MalformedAlterAction if !alter.object.admits(action) =>
+                    "ALTER {} does not support the action {}",
+                    alter.object.written(), action.written();
             }
             match action {
                 AlterAction::AddColumn(add) => {
                     let name = &add.column_definition.name;
-                    self.report_if(
-                        !added.insert(name),
-                        ViolationKind::MalformedAlterAction,
-                        node,
-                        || format!("column added twice: {name}"),
-                    );
+                    report! { self, node,
+                        MalformedAlterAction if !added.insert(name) => "column added twice: {name}";
+                    }
                 }
-                AlterAction::DropColumn { name, .. } => {
-                    self.report_if(
-                        !dropped.insert(name),
-                        ViolationKind::MalformedAlterAction,
-                        node,
-                        || format!("column dropped twice: {name}"),
-                    );
-                    self.report_if(
-                        added.contains(name),
-                        ViolationKind::MalformedAlterAction,
-                        node,
-                        || format!("newly added column is being dropped: {name}"),
-                    );
-                }
-                AlterAction::RenameColumn { .. } => renames += 1,
-                AlterAction::SetOptions { .. }
-                | AlterAction::AddConstraint(_)
-                | AlterAction::DropConstraint { .. }
-                | AlterAction::DropPrimaryKey { .. }
-                | AlterAction::RenameTo { .. }
-                | AlterAction::SetCollate { .. }
-                | AlterAction::AlterColumnOptions { .. }
-                | AlterAction::AlterColumnDropNotNull { .. }
-                | AlterAction::AlterColumnDropDefault { .. }
-                | AlterAction::AlterColumnDropGenerated { .. }
-                | AlterAction::AlterColumnSetDefault(_)
-                | AlterAction::AlterColumnSetDataType(_)
-                | AlterAction::Rebuild => {}
+                AlterAction::DropColumn { name, .. } => report! { self, node,
+                    MalformedAlterAction if !dropped.insert(name) =>
+                        "column dropped twice: {name}";
+                    MalformedAlterAction if added.contains(name) =>
+                        "newly added column is being dropped: {name}";
+                },
+                _ => {}
             }
         }
-        self.report_if(
-            renames > 0 && renames != actions.len(),
-            ViolationKind::MalformedAlterAction,
-            node,
-            || "RENAME COLUMN cannot be used with another alter action",
-        );
+        let is_rename = |action: &&AlterAction| matches!(action, AlterAction::RenameColumn { .. });
+        let renames = actions.iter().filter(is_rename).count();
+        report! { self, node,
+            MalformedAlterAction if renames > 0 && renames < actions.len() =>
+                "RENAME COLUMN cannot be used with another alter action";
+        }
     }
 
     pub(super) fn check_alter_action(&mut self, action: &AlterAction) {
-        let named = match action {
+        let (node, column) = match action {
             AlterAction::AddColumn(add) => ("AddColumnAction", &add.column_definition.name),
             AlterAction::DropColumn { name, .. } => ("DropColumnAction", name),
             AlterAction::RenameColumn { name, .. } => ("RenameColumnAction", name),
@@ -302,86 +371,13 @@ impl Validator<'_> {
             }
             AlterAction::AlterColumnSetDefault(set) => ("AlterColumnSetDefaultAction", &set.column),
             AlterAction::AlterColumnSetDataType(set) => {
-                if set
-                    .existing_type
-                    .as_ref()
-                    .is_some_and(|ty| !set.existing_collation_names.is_compatible_with(ty))
-                {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "AlterColumnSetDataTypeAction",
-                        "existing collation names cannot annotate the existing type",
-                    );
-                }
-                if !set.updated_collation.is_compatible_with(&set.updated_type) {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "AlterColumnSetDataTypeAction",
-                        "updated collation cannot annotate the updated type",
-                    );
-                }
-                if let Some(existing_type) = &set.existing_type
-                    && !set
-                        .existing_type_parameters
-                        .is_compatible_with(existing_type)
-                {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "AlterColumnSetDataTypeAction",
-                        format!(
-                            "existing type parameters {:?} cannot annotate type {}",
-                            set.existing_type_parameters,
-                            existing_type.debug_string()
-                        ),
-                    );
-                }
-                if !set
-                    .updated_type_parameters
-                    .is_compatible_with(&set.updated_type)
-                {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "AlterColumnSetDataTypeAction",
-                        format!(
-                            "type parameters {:?} cannot annotate type {}",
-                            set.updated_type_parameters,
-                            set.updated_type.debug_string()
-                        ),
-                    );
-                }
-                if set.updated_type_parameter_tree.parameters != set.updated_type_parameters {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "AlterColumnSetDataTypeAction",
-                        "updated parameter tree root differs from updated_type_parameters",
-                    );
-                }
-                if !set
-                    .updated_type_parameter_tree
-                    .is_compatible_with(&set.updated_type)
-                {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "AlterColumnSetDataTypeAction",
-                        format!(
-                            "updated type parameter tree {:?} cannot annotate type {}",
-                            set.updated_type_parameter_tree,
-                            set.updated_type.debug_string()
-                        ),
-                    );
-                }
-                if let Some(annotations) = &set.updated_annotations {
-                    self.check_annotation_shape(&set.updated_type, annotations);
-                }
+                self.check_set_data_type(set);
                 ("AlterColumnSetDataTypeAction", &set.column)
             }
             AlterAction::RenameTo { new_path } => {
-                self.report_if(
-                    new_path.is_empty(),
-                    ViolationKind::MalformedAlterAction,
-                    "RenameToAction",
-                    || "new_path is empty",
-                );
+                report! { self, "RenameToAction",
+                    MalformedAlterAction if new_path.is_empty() => "new_path is empty";
+                }
                 return;
             }
             AlterAction::SetOptions { .. }
@@ -391,51 +387,54 @@ impl Validator<'_> {
             | AlterAction::SetCollate { .. }
             | AlterAction::Rebuild => return,
         };
-        let (kind, name) = named;
-        self.report_if(
-            name.is_empty(),
-            ViolationKind::MalformedAlterAction,
-            kind,
-            || "names an empty column",
-        );
+        report! { self, node, MalformedAlterAction if column.is_empty() => "names an empty column" }
     }
 
-    pub(super) fn check_annotation_shape(&mut self, ty: &Type, annotations: &ColumnAnnotations) {
-        self.check_collation("ColumnAnnotations", ty, &annotations.collation_name);
-        if !annotations.type_parameters.is_compatible_with(ty) {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "ColumnAnnotations",
-                format!(
-                    "type parameters {:?} cannot annotate type {}",
-                    annotations.type_parameters,
-                    ty.debug_string()
-                ),
-            );
+    fn check_set_data_type(&mut self, set: &AlterColumnSetDataTypeAction) {
+        const NODE: &str = "AlterColumnSetDataTypeAction";
+        if let Some(ty) = &set.existing_type {
+            let parameters = &set.existing_type_parameters;
+            report! { self, NODE,
+                TypeMismatch if !set.existing_collation_names.is_compatible_with(ty) =>
+                    "existing collation names cannot annotate the existing type";
+                TypeMismatch if !parameters.is_compatible_with(ty) =>
+                    "existing type parameters {parameters:?} cannot annotate type {ty}";
+            }
         }
-        let children = annotations.child_list.len();
-        match ty {
-            Type::Array(element) if children <= 1 => {
-                if let Some(child) = annotations.child_list.first() {
-                    self.check_annotation_shape(element, child);
-                }
-            }
-            Type::Struct(fields) if children <= fields.len() => {
-                for (field, child) in fields.iter().zip(&annotations.child_list) {
-                    self.check_annotation_shape(&field.ty, child);
-                }
-            }
-            _ if children == 0 => {}
-            _ => {
-                self.report(
-                    ViolationKind::LengthMismatch,
-                    "ColumnAnnotations",
-                    format!(
-                        "child_list has {children} entries, which type {} cannot describe",
-                        ty.debug_string(),
-                    ),
-                );
-            }
+        let ty = &set.updated_type;
+        let parameters = &set.updated_type_parameters;
+        let tree = &set.updated_type_parameter_tree;
+        self.check_collation(NODE, ty, &set.updated_collation);
+        report! { self, NODE,
+            TypeMismatch if !parameters.is_compatible_with(ty) =>
+                "type parameters {parameters:?} cannot annotate type {ty}";
+            TypeMismatch if tree.parameters != *parameters =>
+                "updated parameter tree root differs from updated_type_parameters";
+            TypeMismatch if !tree.is_compatible_with(ty) =>
+                "updated type parameter tree {tree:?} cannot annotate type {ty}";
+        }
+        if let Some(annotations) = &set.updated_annotations {
+            self.check_annotations(ty, annotations);
+        }
+    }
+
+    fn check_annotations(&mut self, ty: &Type, annotations: &ColumnAnnotations) {
+        const NODE: &str = "ColumnAnnotations";
+        self.check_collation_name(NODE, ty, &annotations.collation_name);
+        let (parameters, children) = (&annotations.type_parameters, &annotations.child_list);
+        let child_types: Vec<&Type> = match ty {
+            Type::Array(element) => vec![element],
+            Type::Struct(fields) => fields.iter().map(|field| &field.ty).collect(),
+            _ => Vec::new(),
+        };
+        report! { self, NODE,
+            TypeMismatch if !parameters.is_compatible_with(ty) =>
+                "type parameters {parameters:?} cannot annotate type {ty}";
+            LengthMismatch if children.len() > child_types.len() =>
+                "child_list has {} entries, which type {ty} cannot describe", children.len();
+        }
+        for (ty, child) in child_types.into_iter().zip(children) {
+            self.check_annotations(ty, child);
         }
     }
 }

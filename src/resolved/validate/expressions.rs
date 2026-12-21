@@ -1,289 +1,122 @@
-use super::{Ctx, IdSet, Named, Validator, ViolationKind, address, aggregate_output_ids};
+use super::{IdSet, Named, Scope, Validator, ViolationKind};
 use crate::ascii::AsciiCase as _;
 use crate::function::FunctionKind;
-use crate::resolved::visit::Node;
-use crate::resolved::{
-    AggregateBase, AggregateCall, AnalyticCall, AnalyticFunctionGroup, ArgumentKind, BoundaryType,
-    ComputedColumn, Expr, GroupingSet, ResolvedColumn, ResolvedOption, WindowFrame,
-};
-use crate::types::Type;
+use crate::resolved::visit::Visitable as _;
+use crate::resolved::*;
+use crate::types::{ProtoField, ProtoFieldCardinality, Type};
+use std::ptr;
 
 impl Validator<'_> {
-    pub(super) fn check_expr(&mut self, expr: &Expr, ctx: &Ctx) {
+    pub(super) fn check_expr(&mut self, expr: &Expr, scope: &Scope) {
         self.check_collation("Expr", expr.ty(), &expr.value_collation());
         match expr {
-            Expr::CatalogColumnRef { name, .. } => {
-                self.report_if(
-                    name.is_empty()
-                        || self
-                            .catalog_property_positions
-                            .binary_search(&address(expr))
-                            .is_err(),
-                    ViolationKind::BadGraphReference,
-                    "CatalogColumnRef",
-                    || "a named graph property reference belongs to a measure definition",
-                );
-            }
+            Expr::Parameter { .. } | Expr::SystemVariable { .. } => {}
+            Expr::Literal { value, ty, .. } => report! { self, "Literal",
+                LiteralValueMismatch if !value.has_type(ty) => "value does not match type {ty}";
+            },
+            Expr::Constant { constant, ty } => report! { self, "Constant",
+                InconsistentColumnType if constant.ty() != ty =>
+                    "node type is {ty}, but constant {} has type {}",
+                    constant.full_name(), constant.ty();
+            },
+            Expr::CatalogColumnRef { name, .. } => report! { self, "CatalogColumnRef",
+                BadGraphReference if name.is_empty()
+                    || !self.measure_properties.contains(&ptr::from_ref(expr)) =>
+                    "a named graph property reference belongs to a measure definition";
+            },
             Expr::ArgumentRef {
                 name,
-                ty: _,
                 argument_kind,
                 parse_location,
+                ..
             } => {
-                if (*argument_kind == ArgumentKind::Aggregate) != parse_location.is_some() {
-                    self.report(
-                        ViolationKind::MissingParseLocation,
-                        "ArgumentRef",
-                        "an aggregate argument keeps the position the deferred \
-                         outside-an-aggregate check reports, and no other kind carries one",
-                    );
-                }
-                if name.is_empty() {
-                    self.report(
-                        ViolationKind::LengthMismatch,
-                        "ArgumentRef",
-                        "the reference names the declared argument it reads, and a function \
-                         declaration cannot declare an unnamed one",
-                    );
+                let is_aggregate = *argument_kind == ArgumentKind::Aggregate;
+                report! { self, "ArgumentRef",
+                    MissingParseLocation if is_aggregate != parse_location.is_some() =>
+                        "only an aggregate argument keeps its position, which the check for \
+                         arguments outside an aggregate reports";
+                    LengthMismatch if name.is_empty() => "the reference names no argument";
                 }
             }
             Expr::ColumnRef {
                 column,
                 is_correlated,
-            } => self.check_column_ref("ColumnRef", column, *is_correlated, ctx),
+            } => self.check_column_ref("ColumnRef", column, *is_correlated, scope),
             Expr::MakeStruct { fields, ty } => self.check_make_struct(fields, ty),
             Expr::MakeProto { fields, ty } => self.check_make_proto(fields, ty),
             Expr::GetStructField {
-                expr: input,
+                expr,
                 field_idx,
                 ty,
                 ..
-            } => self.check_get_struct_field(input, *field_idx, ty),
+            } => self.check_get_struct_field(expr.ty(), *field_idx, ty),
             Expr::GetProtoField {
-                expr: input,
+                expr,
                 field,
                 get_has_bit,
                 ty,
-            } => self.check_get_proto_field(input, field, *get_has_bit, ty),
-            Expr::GetJsonField {
-                expr: input, ty, ..
-            } => self.check_get_json_field(input, ty),
-            Expr::WithExpr(with_expr) => self.check_with_expr(with_expr),
-            Expr::GraphGetElementProperty(property) => {
-                self.check_graph_get_element_property(property);
-            }
-            Expr::ArrayAggregate(array) => {
-                self.check_type("ArrayAggregate", &array.element_column);
-                self.report_if(
-                    array.array.ty().array_element() != Some(&array.element_column.ty),
-                    ViolationKind::InconsistentColumnType,
-                    "ArrayAggregate",
-                    || "element_column must have the input array's element type",
-                );
-                self.report_if(
-                    !matches!(array.aggregate, Expr::AggregateFunctionCall(_)),
-                    ViolationKind::MisplacedAggregate,
-                    "ArrayAggregate",
-                    || "aggregate must be an AggregateFunctionCall",
-                );
-                self.report_if(
-                    matches!(&array.aggregate, Expr::AggregateFunctionCall(call)
-                        if call.where_expr.is_some() || call.multi_level.is_some()),
-                    ViolationKind::ContradictoryStatementModifiers,
-                    "ArrayAggregate",
-                    || "horizontal aggregates cannot filter rows or group multiple levels",
-                );
-                let element_collation = array.array.value_collation().child(0);
-                self.report_if(
-                    array.element_column.collation != element_collation,
-                    ViolationKind::InconsistentColumnType,
-                    "ArrayAggregate",
-                    || "element_column must have the input array's element collation",
-                );
-            }
+            } => self.check_get_proto_field(expr.ty(), field, *get_has_bit, ty),
+            Expr::GetJsonField { expr, ty, .. } => report! { self, "GetJsonField",
+                InconsistentColumnType if *expr.ty() != Type::Json =>
+                    "input type is {}, not JSON", expr.ty();
+                InconsistentColumnType if *ty != Type::Json => "node type is {ty}, not JSON";
+            },
+            Expr::WithExpr(with) => report! { self, "WithExpr",
+                LengthMismatch if with.assignment_list.is_empty() => "assignment_list is empty";
+                InconsistentColumnType if with.ty != *with.expr.ty() =>
+                    "node type is {} but the output expression has {}", with.ty, with.expr.ty();
+            },
+            Expr::GraphGetElementProperty(property) => self.check_graph_property(property),
+            Expr::ArrayAggregate(array) => self.check_array_aggregate(array),
             Expr::AggregateFunctionCall(call) => {
-                let AggregateCall {
-                    hint_list,
-                    function,
-                    where_expr,
-                    order_by_item_list,
-                    limit,
-                    multi_level,
-                    having_modifier,
-                    signature,
-                    args,
-                    ty,
-                    ..
-                } = &**call;
-                self.check_hint_list("FunctionCall", hint_list);
-                if let Some(grouping) = multi_level {
-                    self.check_hint_list("AggregateGrouping", &grouping.hint_list);
-                    for computed in &grouping.aggregate_list {
-                        self.report_if(
-                            computed.expr.as_aggregate_call().is_none(),
-                            ViolationKind::MisplacedAggregate,
-                            "AggregateGrouping",
-                            || "aggregate_list entry is not an AggregateFunctionCall",
-                        );
-                    }
-                }
+                self.check_hint_list("FunctionCall", &call.hint_list);
                 self.check_call(
                     "AggregateFunctionCall",
                     FunctionKind::Aggregate,
-                    function,
-                    args,
-                    ty,
-                    signature,
+                    &call.function,
+                    &call.args,
+                    &call.ty,
+                    &call.signature,
                 );
-                if self
-                    .aggregate_positions
-                    .binary_search(&address(expr))
-                    .is_err()
-                {
-                    self.report(
-                        ViolationKind::MisplacedAggregate,
-                        "AggregateFunctionCall",
-                        format!(
-                            "{function} stands outside an AggregateScan's aggregate_list, where only \
-                             a ColumnRef to the computed column is legal",
-                        ),
-                    );
+                report! { self, "AggregateFunctionCall",
+                    MisplacedAggregate if !self.aggregate_calls.contains(&ptr::from_ref(expr)) =>
+                        "{} stands outside an AggregateScan's aggregate_list, where only a \
+                         ColumnRef to the computed column is legal", call.function;
                 }
-                let contradictory_multi_level = multi_level.as_ref().is_some_and(|grouping| {
-                    grouping.group_by_list.is_empty() || having_modifier.is_some()
-                });
-                self.report_if(
-                    contradictory_multi_level,
-                    ViolationKind::ContradictoryStatementModifiers,
-                    "AggregateFunctionCall",
-                    || {
-                        "multi-level aggregate fields require grouping keys and exclude HAVING \
-                         MAX/MIN"
-                    },
-                );
-                for item in order_by_item_list {
-                    let column = &item.column_ref.column;
-                    self.check_type("OrderByItem", column);
-                    self.check_collation("OrderByItem", &column.ty, &item.collation);
-                    let visible = multi_level.as_ref().map_or_else(
-                        || ctx.visible.contains(column.id),
-                        |grouping| {
-                            grouping
-                                .group_by_list
-                                .iter()
-                                .chain(&grouping.aggregate_list)
-                                .any(|cc| cc.column.id == column.id)
-                        },
-                    );
-                    if item.column_ref.is_correlated {
-                        self.report(
-                            ViolationKind::ColumnNotVisible,
-                            "OrderByItem",
-                            format!(
-                                "aggregate sort key {} is correlated, but an aggregate ORDER BY \
-                                 computes an outer key into a local column",
-                                Named(column)
-                            ),
-                        );
-                    } else if !visible {
-                        self.report(
-                            ViolationKind::ColumnNotVisible,
-                            "OrderByItem",
-                            format!(
-                                "aggregate sort key {} is not visible at the aggregate call",
-                                Named(column)
-                            ),
-                        );
-                    }
-                }
-                if let Some(limit) = limit {
-                    self.check_expr_type("AggregateFunctionCall", "limit", limit, &Type::Int64);
-                }
-                if let Some(predicate) = where_expr {
-                    self.check_expr_type(
-                        "AggregateFunctionCall",
-                        "where_expr",
-                        predicate,
-                        &Type::Bool,
-                    );
-                }
-                if let Some(predicate) = multi_level
-                    .as_ref()
-                    .and_then(|grouping| grouping.having_expr.as_ref())
-                {
-                    self.check_expr_type(
-                        "AggregateFunctionCall",
-                        "having_expr",
-                        predicate,
-                        &Type::Bool,
-                    );
-                }
+                self.check_aggregate_call(call, scope);
             }
             Expr::AnalyticFunctionCall(call) => {
-                let AnalyticCall {
-                    hint_list,
-                    function,
-                    where_expr,
-                    window_frame,
-                    signature,
-                    args,
-                    ty,
-                    ..
-                } = &**call;
-                self.check_hint_list("FunctionCall", hint_list);
+                const NODE: &str = "AnalyticFunctionCall";
+                self.check_hint_list("FunctionCall", &call.hint_list);
                 self.check_call(
-                    "AnalyticFunctionCall",
+                    NODE,
                     FunctionKind::Analytic,
-                    function,
-                    args,
-                    ty,
-                    signature,
+                    &call.function,
+                    &call.args,
+                    &call.ty,
+                    &call.signature,
                 );
-                if self
-                    .analytic_positions
-                    .binary_search(&address(expr))
-                    .is_err()
-                {
-                    self.report(
-                        ViolationKind::MisplacedAnalytic,
-                        "AnalyticFunctionCall",
-                        format!(
-                            "{function} stands outside an AnalyticFunctionGroup's \
-                             analytic_function_list, where only a ColumnRef to the computed \
-                             column is legal",
-                        ),
-                    );
+                report! { self, NODE,
+                    MisplacedAnalytic if !self.analytic_calls.contains(&ptr::from_ref(expr)) =>
+                        "{} stands outside an AnalyticFunctionGroup's analytic_function_list, \
+                         where only a ColumnRef to the computed column is legal", call.function;
                 }
-                if let Some(frame) = window_frame {
-                    self.check_window_frame(frame);
+                if let Some(WindowFrame { start, end, .. }) = call.window_frame.as_deref() {
+                    report! { self, "WindowFrame",
+                        BadWindowFrame if start.boundary_type() == BoundaryType::UnboundedFollowing =>
+                            "start_expr is UNBOUNDED FOLLOWING";
+                        BadWindowFrame if end.boundary_type() == BoundaryType::UnboundedPreceding =>
+                            "end_expr is UNBOUNDED PRECEDING";
+                    }
                 }
-                if let Some(predicate) = where_expr {
-                    self.check_expr_type(
-                        "AnalyticFunctionCall",
-                        "where_expr",
-                        predicate,
-                        &Type::Bool,
-                    );
-                }
-            }
-            Expr::Constant { constant, ty } => {
-                if constant.ty() != ty {
-                    self.report(
-                        ViolationKind::InconsistentColumnType,
-                        "Constant",
-                        format!(
-                            "node type is {}, but constant {} has type {}",
-                            ty.debug_string(),
-                            constant.full_name(),
-                            constant.ty().debug_string(),
-                        ),
-                    );
+                if let Some(predicate) = &call.where_expr {
+                    self.check_expr_type(NODE, "where_expr", predicate, &Type::Bool);
                 }
             }
             Expr::Cast { format, .. } => {
-                if let Some(format) = format {
-                    self.check_expr_type("Cast", "FORMAT", &format.format, &Type::String);
-                    if let Some(time_zone) = &format.time_zone {
+                if let Some(CastFormat { format, time_zone }) = format.as_deref() {
+                    self.check_expr_type("Cast", "FORMAT", format, &Type::String);
+                    if let Some(time_zone) = time_zone {
                         self.check_expr_type("Cast", "AT TIME ZONE", time_zone, &Type::String);
                     }
                 }
@@ -308,513 +141,325 @@ impl Validator<'_> {
             }
             Expr::SubqueryExpr(subquery) => {
                 self.check_hint_list("SubqueryExpr", &subquery.hint_list);
-                self.check_subquery_expr(subquery);
+                self.check_subquery_expr(subquery, scope);
             }
-            Expr::Literal { value, ty, .. } => self.report_if(
-                !value.has_type(ty),
-                ViolationKind::LiteralValueMismatch,
-                "Literal",
-                || format!("value does not match type {}", ty.debug_string()),
-            ),
-            Expr::Parameter { .. } | Expr::SystemVariable { .. } => {}
+        }
+    }
+
+    fn check_array_aggregate(&mut self, array: &ArrayAggregate) {
+        let element = &array.element_column;
+        let call = array.aggregate.as_aggregate_call();
+        let is_plain =
+            |call: &AggregateCall| call.where_expr.is_none() && call.multi_level.is_none();
+        self.check_type("ArrayAggregate", element);
+        report! { self, "ArrayAggregate",
+            InconsistentColumnType if array.array.ty().array_element() != Some(&element.ty) =>
+                "element_column must have the input array's element type";
+            MisplacedAggregate if call.is_none() => "aggregate must be an AggregateFunctionCall";
+            ContradictoryStatementModifiers if call.is_some_and(|call| !is_plain(call)) =>
+                "horizontal aggregates cannot filter rows or group multiple levels";
+            InconsistentColumnType if element.collation != array.array.value_collation().child(0) =>
+                "element_column must have the input array's element collation";
+        }
+    }
+
+    fn check_aggregate_call(&mut self, call: &AggregateCall, scope: &Scope) {
+        const NODE: &str = "AggregateFunctionCall";
+        let visible = if let Some(grouping) = &call.multi_level {
+            report! { self, NODE,
+                ContradictoryStatementModifiers if grouping.group_by_list.is_empty()
+                    || call.having_modifier.is_some() =>
+                    "multi-level aggregate fields require grouping keys and exclude HAVING MAX/MIN";
+            }
+            if let Some(predicate) = &grouping.having_expr {
+                self.check_expr_type(NODE, "having_expr", predicate, &Type::Bool);
+            }
+            self.check_hint_list("AggregateGrouping", &grouping.hint_list);
+            for computed in &grouping.aggregate_list {
+                report! { self, "AggregateGrouping",
+                    MisplacedAggregate if computed.expr.as_aggregate_call().is_none() =>
+                        "aggregate_list entry is not an AggregateFunctionCall";
+                }
+            }
+            let computed = grouping
+                .group_by_list
+                .iter()
+                .chain(&grouping.aggregate_list);
+            IdSet::of(computed.map(|computed| &computed.column))
+        } else {
+            scope.visible.clone()
+        };
+        for item in &call.order_by_item_list {
+            self.check_order_by_item(item);
+            let KeyColumnRef {
+                column,
+                is_correlated,
+            } = &item.column_ref;
+            report! { self, "OrderByItem",
+                ColumnNotVisible if *is_correlated =>
+                    "aggregate sort key {} is correlated, but an aggregate ORDER BY computes an \
+                     outer key into a local column", Named(column);
+                ColumnNotVisible if !is_correlated && !visible.contains(column.id) =>
+                    "aggregate sort key {} is not visible at the aggregate call", Named(column);
+            }
+        }
+        if let Some(limit) = &call.limit {
+            self.check_expr_type(NODE, "limit", limit, &Type::Int64);
+        }
+        if let Some(predicate) = &call.where_expr {
+            self.check_expr_type(NODE, "where_expr", predicate, &Type::Bool);
         }
     }
 
     fn check_make_struct(&mut self, fields: &[Expr], ty: &Type) {
-        if let Type::Struct(declared) = ty {
-            self.check_len(
-                "MakeStruct",
-                "fields",
-                fields.len(),
-                "struct type fields",
-                declared.len(),
-            );
-            for (index, (field, expr)) in declared.iter().zip(fields).enumerate() {
-                if field.ty != *expr.ty() {
-                    self.report(
-                        ViolationKind::InconsistentColumnType,
-                        "MakeStruct",
-                        format!(
-                            "field {index} has type {} but its expression has {}",
-                            field.ty.debug_string(),
-                            expr.ty().debug_string(),
-                        ),
-                    );
-                }
+        let Type::Struct(declared) = ty else {
+            report! { self, "MakeStruct", LengthMismatch => "type is {ty}, not a STRUCT" }
+            return;
+        };
+        check_len! { self, "MakeStruct", "fields": fields, "struct type fields": declared }
+        for (index, (field, expr)) in declared.iter().zip(fields).enumerate() {
+            report! { self, "MakeStruct",
+                InconsistentColumnType if field.ty != *expr.ty() =>
+                    "field {index} has type {} but its expression has {}", field.ty, expr.ty();
             }
-        } else {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "MakeStruct",
-                format!("type is {}, not a STRUCT", ty.debug_string()),
-            );
         }
     }
 
-    fn check_make_proto(&mut self, fields: &[crate::resolved::MakeProtoField], ty: &Type) {
+    fn check_make_proto(&mut self, fields: &[MakeProtoField], ty: &Type) {
         let Type::Proto(proto) = ty else {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "MakeProto",
-                format!("type is {}, not a PROTO", ty.debug_string()),
-            );
+            report! { self, "MakeProto", LengthMismatch => "type is {ty}, not a PROTO" }
             return;
         };
-        for (index, field) in fields.iter().enumerate() {
-            if !proto.fields().contains(&field.field) {
-                self.report(
-                    ViolationKind::InconsistentColumnType,
-                    "MakeProto",
-                    format!(
-                        "field {} is not declared by {}",
-                        field.field.name(),
-                        proto.descriptor_name(),
-                    ),
-                );
-            }
-            if field.expr.ty() != field.field.ty() {
-                self.report(
-                    ViolationKind::InconsistentColumnType,
-                    "MakeProto",
-                    format!(
-                        "field {} expects {} but its expression has {}",
-                        field.field.name(),
-                        field.field.ty().debug_string(),
-                        field.expr.ty().debug_string(),
-                    ),
-                );
-            }
-            if fields[..index]
-                .iter()
-                .any(|earlier| earlier.field.number() == field.field.number())
-            {
-                self.report(
-                    ViolationKind::LengthMismatch,
-                    "MakeProto",
-                    format!("tag number {} is assigned twice", field.field.number()),
-                );
+        for (index, MakeProtoField { field, expr }) in fields.iter().enumerate() {
+            let (name, number) = (field.name(), field.number());
+            let mut earlier = fields[..index].iter();
+            report! { self, "MakeProto",
+                InconsistentColumnType if !proto.fields().contains(field) =>
+                    "field {name} is not declared by {}", proto.descriptor_name();
+                InconsistentColumnType if expr.ty() != field.ty() =>
+                    "field {name} expects {} but its expression has {}", field.ty(), expr.ty();
+                LengthMismatch if earlier.any(|earlier| earlier.field.number() == number) =>
+                    "tag number {number} is assigned twice";
             }
         }
-        for required in proto
-            .fields()
-            .iter()
-            .filter(|field| field.cardinality() == crate::types::ProtoFieldCardinality::Required)
-        {
-            if !fields
-                .iter()
-                .any(|assigned| assigned.field.number() == required.number())
-            {
-                self.report(
-                    ViolationKind::LengthMismatch,
-                    "MakeProto",
-                    format!("required field {} is missing", required.name()),
-                );
+        for declared in proto.fields() {
+            let is_required = declared.cardinality() == ProtoFieldCardinality::Required;
+            let mut assigned = fields.iter().map(|assigned| assigned.field.number());
+            report! { self, "MakeProto",
+                LengthMismatch if is_required && !assigned.any(|n| n == declared.number()) =>
+                    "required field {} is missing", declared.name();
             }
         }
     }
 
-    fn check_get_struct_field(&mut self, input: &Expr, field_idx: usize, ty: &Type) {
-        let Type::Struct(fields) = input.ty() else {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "GetStructField",
-                format!("input type is {}, not a STRUCT", input.ty().debug_string()),
-            );
+    fn check_get_struct_field(&mut self, input: &Type, index: usize, ty: &Type) {
+        let Type::Struct(fields) = input else {
+            report! { self, "GetStructField",
+                LengthMismatch => "input type is {input}, not a STRUCT";
+            }
             return;
         };
-        match fields.get(field_idx) {
-            None => self.report(
-                ViolationKind::LengthMismatch,
-                "GetStructField",
-                format!(
-                    "field_idx {field_idx} is out of range for a {}-field STRUCT",
-                    fields.len(),
-                ),
-            ),
-            Some(field) if field.ty != *ty => self.report(
-                ViolationKind::InconsistentColumnType,
-                "GetStructField",
-                format!(
-                    "field {field_idx} has type {} but the node reports {}",
-                    field.ty.debug_string(),
-                    ty.debug_string(),
-                ),
-            ),
-            Some(_) => {}
+        match fields.get(index) {
+            Some(field) => report! { self, "GetStructField",
+                InconsistentColumnType if field.ty != *ty =>
+                    "field {index} has type {} but the node reports {ty}", field.ty;
+            },
+            None => report! { self, "GetStructField",
+                LengthMismatch => "field_idx {index} is out of range for a {}-field STRUCT",
+                    fields.len();
+            },
         }
     }
 
     fn check_get_proto_field(
         &mut self,
-        input: &Expr,
-        field: &crate::types::ProtoField,
+        input: &Type,
+        field: &ProtoField,
         get_has_bit: bool,
         ty: &Type,
     ) {
-        let Type::Proto(proto) = input.ty() else {
-            self.report(
-                ViolationKind::InconsistentColumnType,
-                "GetProtoField",
-                format!("input type is {}, not a PROTO", input.ty().debug_string()),
-            );
+        let Type::Proto(proto) = input else {
+            report! { self, "GetProtoField",
+                InconsistentColumnType => "input type is {input}, not a PROTO";
+            }
             return;
         };
-        if !proto.fields().contains(field) {
-            self.report(
-                ViolationKind::InconsistentColumnType,
-                "GetProtoField",
-                format!(
-                    "field {} is not declared by {}",
-                    field.name(),
-                    proto.descriptor_name(),
-                ),
-            );
-        }
-        let expected = if get_has_bit {
-            self.report_if(
-                field.cardinality() == crate::types::ProtoFieldCardinality::Repeated,
-                ViolationKind::InconsistentColumnType,
-                "GetProtoField",
-                || format!("repeated field {} has no presence bit", field.name()),
-            );
-            &Type::Bool
-        } else {
-            field.ty()
-        };
-        if ty != expected {
-            self.report(
-                ViolationKind::InconsistentColumnType,
-                "GetProtoField",
-                format!(
-                    "field {} expects {} but the node reports {}",
-                    field.name(),
-                    expected.debug_string(),
-                    ty.debug_string(),
-                ),
-            );
+        let name = field.name();
+        let is_repeated = field.cardinality() == ProtoFieldCardinality::Repeated;
+        let expected = if get_has_bit { &Type::Bool } else { field.ty() };
+        report! { self, "GetProtoField",
+            InconsistentColumnType if !proto.fields().contains(field) =>
+                "field {name} is not declared by {}", proto.descriptor_name();
+            InconsistentColumnType if get_has_bit && is_repeated =>
+                "repeated field {name} has no presence bit";
+            InconsistentColumnType if ty != expected =>
+                "field {name} expects {expected} but the node reports {ty}";
         }
     }
 
-    fn check_get_json_field(&mut self, input: &Expr, ty: &Type) {
-        self.report_if(
-            *input.ty() != Type::Json,
-            ViolationKind::InconsistentColumnType,
-            "GetJsonField",
-            || format!("input type is {}, not JSON", input.ty().debug_string()),
-        );
-        self.report_if(
-            *ty != Type::Json,
-            ViolationKind::InconsistentColumnType,
-            "GetJsonField",
-            || format!("node type is {}, not JSON", ty.debug_string()),
-        );
-    }
-
-    fn check_with_expr(&mut self, with_expr: &crate::resolved::WithExpr) {
-        if with_expr.assignment_list.is_empty() {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "WithExpr",
-                "the grammar requires at least one `name AS value` before the output \
-                 expression, so an empty assignment_list is a node no query can write",
-            );
-        }
-        if with_expr.ty != *with_expr.expr.ty() {
-            self.report(
-                ViolationKind::InconsistentColumnType,
-                "WithExpr",
-                format!(
-                    "node type is {} but the output expression has {}",
-                    with_expr.ty.debug_string(),
-                    with_expr.expr.ty().debug_string(),
-                ),
-            );
-        }
-    }
-
-    fn check_column_ref(
+    pub(super) fn check_column_ref(
         &mut self,
         node: &'static str,
         column: &ResolvedColumn,
         is_correlated: bool,
-        ctx: &Ctx,
+        scope: &Scope,
     ) {
         self.check_type(node, column);
-        let (set, expected) = if is_correlated {
-            (&ctx.params, "passed down as a correlated parameter")
+        let (columns, expected) = if is_correlated {
+            (&scope.params, "passed down as a correlated parameter")
         } else {
-            (&ctx.visible, "produced below")
+            (&scope.visible, "produced below")
         };
-        if !set.contains(column.id) {
-            self.report(
-                ViolationKind::ColumnNotVisible,
-                node,
-                format!(
-                    "{} is marked is_correlated={is_correlated} and so must be {expected}",
-                    Named(column),
-                ),
-            );
+        report! { self, node,
+            ColumnNotVisible if !columns.contains(column.id) =>
+                "{} is marked is_correlated={is_correlated} and so must be {expected}",
+                Named(column);
         }
     }
 
-    pub(super) fn check_analytic_group(&mut self, group: &AnalyticFunctionGroup, ctx: &Ctx) {
-        if let Some(p) = &group.partition_by {
-            for (collation, key) in p.key_collations().zip(&p.partition_by_list) {
-                self.check_collation("WindowPartitioning", &key.column.ty, collation);
+    pub(super) fn check_analytic_group(&mut self, group: &AnalyticFunctionGroup, scope: &Scope) {
+        if let Some(partitioning) = &group.partition_by {
+            const NODE: &str = "WindowPartitioning";
+            let keys = &partitioning.partition_by_list;
+            self.check_hint_list(NODE, &partitioning.hint_list);
+            for (collation, key) in partitioning.key_collations().zip(keys) {
+                self.check_collation(NODE, &key.column.ty, collation);
             }
-            for key in &p.partition_by_list {
-                self.check_column_ref("WindowPartitioning", &key.column, key.is_correlated, ctx);
+            for key in keys {
+                self.check_column_ref(NODE, &key.column, key.is_correlated, scope);
+            }
+            report! { self, NODE,
+                LengthMismatch if keys.is_empty() => "partition_by_list is empty";
             }
         }
-        if let Some(o) = &group.order_by {
-            for item in &o.order_by_item_list {
+        if let Some(ordering) = &group.order_by {
+            self.check_hint_list("WindowOrdering", &ordering.hint_list);
+            for item in &ordering.order_by_item_list {
                 let key = &item.column_ref;
-                self.check_column_ref("OrderByItem", &key.column, key.is_correlated, ctx);
+                self.check_column_ref("OrderByItem", &key.column, key.is_correlated, scope);
                 self.check_collation("OrderByItem", &key.column.ty, &item.collation);
             }
-            self.report_if(
-                o.order_by_item_list.is_empty(),
-                ViolationKind::LengthMismatch,
-                "WindowOrdering",
-                || "order_by_item_list is empty",
-            );
-        }
-        if let Some(p) = &group.partition_by
-            && p.partition_by_list.is_empty()
-        {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "WindowPartitioning",
-                "partition_by_list is empty",
-            );
+            report! { self, "WindowOrdering",
+                LengthMismatch if ordering.order_by_item_list.is_empty() =>
+                    "order_by_item_list is empty";
+            }
         }
     }
 
-    fn check_window_frame(&mut self, frame: &WindowFrame) {
-        self.report_if(
-            frame.start.boundary_type() == BoundaryType::UnboundedFollowing,
-            ViolationKind::BadWindowFrame,
-            "WindowFrame",
-            || "start_expr is UNBOUNDED FOLLOWING",
-        );
-        self.report_if(
-            frame.end.boundary_type() == BoundaryType::UnboundedPreceding,
-            ViolationKind::BadWindowFrame,
-            "WindowFrame",
-            || "end_expr is UNBOUNDED PRECEDING",
-        );
-    }
-
-    pub(super) fn check_aggregate_parts(&mut self, node: &'static str, base: &AggregateBase) {
-        for (collation, key) in base.key_collations().zip(&base.group_by_list) {
-            self.check_collation(node, &key.column.ty, collation);
+    pub(super) fn check_aggregate(&mut self, node: &'static str, base: &AggregateBase) {
+        let keys = base.group_by_list.iter().map(|key| &key.column);
+        for (collation, key) in base.key_collations().zip(keys.clone()) {
+            self.check_collation(node, &key.ty, collation);
         }
-        let grouped = IdSet::of(base.group_by_list.iter().map(|cc| cc.column.id));
+        let grouped = IdSet::of(keys.clone());
         for call in &base.grouping_call_list {
-            self.check_type("GroupingCall", &call.group_by_column);
-            self.check_type("GroupingCall", &call.output_column);
-            if !grouped.contains(call.group_by_column.id) {
-                self.report(
-                    ViolationKind::ColumnNotProduced,
-                    "GroupingCall",
-                    format!(
-                        "argument {} is not produced by group_by_list",
-                        Named(&call.group_by_column),
-                    ),
-                );
-            }
-            if call.output_column.ty != Type::Int64 {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "GroupingCall",
-                    format!(
-                        "output #{} has type {}, not INT64",
-                        call.output_column.id,
-                        call.output_column.ty.debug_string(),
-                    ),
-                );
+            let key = &call.group_by_column;
+            self.check_type("GroupingCall", key);
+            self.check_column_type("GroupingCall", "output", &call.output_column, &Type::Int64);
+            report! { self, "GroupingCall",
+                ColumnNotProduced if !grouped.contains(key.id) =>
+                    "argument {} is not produced by group_by_list", Named(key);
             }
         }
-        let exposed = aggregate_output_ids(base);
+        let aggregates = base.aggregate_list.iter().map(|computed| &computed.column);
+        let calls = base
+            .grouping_call_list
+            .iter()
+            .map(|call| &call.output_column);
+        let exposed = grouped.with(aggregates.chain(calls));
         self.check_exposed(node, &base.column_list, &exposed);
-        self.check_grouping_sets(node, &base.group_by_list, &base.grouping_set_list);
-    }
-
-    fn check_grouping_sets(
-        &mut self,
-        node: &'static str,
-        group_by_list: &[ComputedColumn],
-        grouping_set_list: &[GroupingSet],
-    ) {
-        if grouping_set_list.is_empty() {
+        if base.grouping_set_list.is_empty() {
             return;
         }
-        let group_columns = IdSet::of(group_by_list.iter().map(|cc| cc.column.id));
         let mut covered = IdSet::default();
-        for set in grouping_set_list {
+        for set in &base.grouping_set_list {
             match set {
                 GroupingSet::Set(columns) => {
-                    self.check_grouping_set_columns(columns, &group_columns, &mut covered);
+                    self.check_grouping_set(columns, &grouped, &mut covered);
                 }
                 GroupingSet::Rollup(items) | GroupingSet::Cube(items) => {
-                    for item in items {
-                        self.report_if(
-                            item.column_list.is_empty(),
-                            ViolationKind::LengthMismatch,
-                            "GroupingSetMultiColumn",
-                            || "column_list is empty",
-                        );
-                        self.check_grouping_set_columns(
-                            &item.column_list,
-                            &group_columns,
-                            &mut covered,
-                        );
+                    for GroupingSetMultiColumn { column_list, .. } in items {
+                        report! { self, "GroupingSetMultiColumn",
+                            LengthMismatch if column_list.is_empty() => "column_list is empty";
+                        }
+                        self.check_grouping_set(column_list, &grouped, &mut covered);
                     }
                 }
             }
         }
-        for cc in group_by_list {
-            if !covered.contains(cc.column.id) {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    node,
-                    format!(
-                        "group-by column {} is not referenced by any grouping set",
-                        Named(&cc.column)
-                    ),
-                );
+        for key in keys {
+            report! { self, node,
+                ColumnNotVisible if !covered.contains(key.id) =>
+                    "group-by column {} is not referenced by any grouping set", Named(key);
             }
         }
     }
 
-    fn check_grouping_set_columns(
-        &mut self,
-        columns: &[Expr],
-        group_columns: &IdSet,
-        covered: &mut IdSet,
-    ) {
-        let mut in_element = IdSet::default();
+    fn check_grouping_set(&mut self, columns: &[Expr], grouped: &IdSet, covered: &mut IdSet) {
+        let mut seen = IdSet::default();
         for expr in columns {
             let Expr::ColumnRef { column, .. } = expr else {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "GroupingSet",
-                    "column list entry is not a ColumnRef",
-                );
+                report! { self, "GroupingSet",
+                    TypeMismatch => "column list entry is not a ColumnRef";
+                }
                 continue;
             };
             self.check_type("GroupingSet", column);
-            if !group_columns.contains(column.id) {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "GroupingSet",
-                    format!(
-                        "column {} is not in AggregateScan.group_by_list",
-                        Named(column)
-                    ),
-                );
+            report! { self, "GroupingSet",
+                ColumnNotVisible if !grouped.contains(column.id) =>
+                    "column {} is not in AggregateScan.group_by_list", Named(column);
+                DuplicateColumnId if !seen.insert(column.id) =>
+                    "column #{} occurs more than once in one grouping set", column.id;
             }
-            if in_element.contains(column.id) {
-                self.report(
-                    ViolationKind::DuplicateColumnId,
-                    "GroupingSet",
-                    format!(
-                        "column #{} occurs more than once in one grouping set",
-                        column.id
-                    ),
-                );
-            }
-            in_element.insert(column.id);
             covered.insert(column.id);
         }
     }
 
     pub(super) fn check_hint_list(&mut self, node: &'static str, hints: &[ResolvedOption]) {
         for hint in hints {
-            let references_a_column = Node::Expr(&hint.value)
-                .descendants()
-                .any(|node| matches!(node.as_expr(), Some(Expr::ColumnRef { .. })));
-            if references_a_column {
-                self.report(
-                    ViolationKind::InvalidOption,
-                    node,
-                    format!(
-                        "hint {} reads a column, and upstream's `ValidateHintList` validates a \
-                         hint value with no visible columns at all (`ValidateResolvedExpr({{}}, \
-                         {{}}, hint->value())`) because a hint value must be constant",
-                        hint.name
-                    ),
-                );
+            let mut nodes = hint.value.descendants();
+            let reads_a_column =
+                nodes.any(|node| matches!(node.as_expr(), Some(Expr::ColumnRef { .. })));
+            report! { self, node,
+                InvalidOption if reads_a_column =>
+                    "hint {} reads a column, but a hint value is constant", hint.name;
             }
         }
     }
 
-    pub(super) fn check_option_shape(&mut self, option: &ResolvedOption) {
-        self.report_if(
-            option.name.is_empty(),
-            ViolationKind::InvalidOption,
-            "ResolvedOption",
-            || "empty name",
-        );
-        if option.qualifier.is_some()
-            && let Some(op) = option.assignment_op.compound_label()
-        {
-            self.report(
-                ViolationKind::InvalidOption,
-                "ResolvedOption",
-                format!("qualified option {} carries {op}", option.name),
-            );
+    pub(super) fn check_option(&mut self, option: &ResolvedOption) {
+        let operator = option.assignment_op.compound_label();
+        report! { self, "ResolvedOption",
+            InvalidOption if option.name.is_empty() => "empty name";
+            InvalidOption if option.qualifier.is_some() && operator.is_some() =>
+                "qualified option {} has a compound assignment", option.name;
         }
     }
 
     pub(super) fn check_aggregation_threshold_options(&mut self, options: &[ResolvedOption]) {
-        let mut seen = Vec::<String>::new();
-        let mut has_max_groups = false;
-        let mut has_max_rows = false;
+        let mut names = Vec::new();
         for option in options {
             let name = option.name.to_lower();
-            has_max_groups |= name == "max_groups_contributed";
-            has_max_rows |= name == "max_rows_contributed";
-            if seen.contains(&name) {
-                self.report(
-                    ViolationKind::InvalidOption,
-                    "AggregationThresholdAggregateScan",
-                    format!("duplicate option {}", option.name),
-                );
-            } else {
-                seen.push(name.clone());
-            }
-            match name.as_str() {
-                "threshold" | "max_groups_contributed" | "max_rows_contributed"
-                    if option.value.ty() != &Type::Int64 =>
-                {
-                    self.report(
-                        ViolationKind::InvalidOption,
-                        "AggregationThresholdAggregateScan",
-                        format!(
-                            "option {} has type {}, not INT64",
-                            option.name,
-                            option.value.ty().debug_string(),
-                        ),
-                    );
-                }
+            let ty = option.value.ty();
+            let is_known = matches!(
+                &*name,
                 "threshold"
-                | "max_groups_contributed"
-                | "max_rows_contributed"
-                | "privacy_unit_column" => {}
-                _ => self.report(
-                    ViolationKind::InvalidOption,
-                    "AggregationThresholdAggregateScan",
-                    format!("unknown option {}", option.name),
-                ),
-            }
-        }
-        if has_max_groups && has_max_rows {
-            self.report(
-                ViolationKind::InvalidOption,
-                "AggregationThresholdAggregateScan",
-                "max_groups_contributed and max_rows_contributed are mutually exclusive",
+                    | "max_groups_contributed"
+                    | "max_rows_contributed"
+                    | "privacy_unit_column"
             );
+            report! { self, "AggregationThresholdAggregateScan",
+                InvalidOption if !is_known => "unknown option {}", option.name;
+                InvalidOption if names.contains(&name) => "duplicate option {}", option.name;
+                InvalidOption if is_known && name != "privacy_unit_column" && *ty != Type::Int64 =>
+                    "option {} has type {ty}, not INT64", option.name;
+            }
+            names.push(name);
+        }
+        let has = |name| names.iter().any(|other| *other == name);
+        report! { self, "AggregationThresholdAggregateScan",
+            InvalidOption if has("max_groups_contributed") && has("max_rows_contributed") =>
+                "max_groups_contributed and max_rows_contributed are mutually exclusive";
         }
     }
 }

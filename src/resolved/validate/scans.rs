@@ -1,903 +1,509 @@
-use super::{Ctx, IdSet, Named, Validator, ViolationKind};
+use super::{IdSet, Named, Scope, Validator, ViolationKind};
 use crate::ascii::EqIgnoreCase as _;
-use crate::resolved::{
-    BuiltinTableValuedFunction, ConcreteTvfArgument, Expr, HistoryInput, PivotScan, SampleUnit,
-    Scan, SetOperationItem, TableScan, TableValuedFunctionIdentity, TvfArgument, TvfScan,
-    UnpivotScan,
-};
+use crate::bigquery::time_travel::unsupported_snapshot_expression;
+use crate::resolved::*;
 use crate::types::{GraphElementKind, Type};
-use std::rc::Rc;
+use std::iter;
+
+impl MatchRecognizeScan {
+    /// The columns the scan defines for `MATCH_NUMBER()`, `MATCH_ROW_NUMBER()` and
+    /// `CLASSIFIER()`.
+    pub(super) fn function_columns(&self) -> [&ResolvedColumn; 3] {
+        [
+            &self.match_number_column,
+            &self.match_row_number_column,
+            &self.classifier_column,
+        ]
+    }
+}
 
 impl Validator<'_> {
-    pub(super) fn check_scan(&mut self, scan: &Scan, ctx: &Ctx) -> Option<Rc<IdSet>> {
+    /// Checks the scan and returns the columns its expressions can refer to.
+    pub(super) fn check_scan(&mut self, scan: &Scan, scope: &Scope) -> IdSet {
+        let mut visible = IdSet::default();
         match scan {
-            Scan::SingleRow => None,
-            Scan::Table(t) => {
-                self.check_table_scan(t);
-                None
+            Scan::SingleRow => {}
+            Scan::Table(s) => self.check_table_scan(s),
+            Scan::RelationArgument(s) => self.check_relation_argument_scan(s),
+            Scan::Tvf(s) => self.check_tvf_scan(s),
+            Scan::Array(s) => self.check_array_scan(s),
+            Scan::Sample(s) => {
+                visible = IdSet::of(s.input_scan.column_list());
+                self.check_sample_scan(s, &visible);
             }
-            Scan::RelationArgument(r) => self.check_relation_argument_scan(r),
-            Scan::Tvf(tvf) => {
-                self.check_tvf_scan(tvf);
-                None
-            }
-            Scan::Array(s) => {
-                self.check_array_scan(s);
-                None
-            }
-            Scan::Sample(s) => self.check_sample_scan(s),
             Scan::Filter(s) => {
+                visible = IdSet::of(s.input.column_list());
                 self.check_expr_type("FilterScan", "predicate", &s.predicate, &Type::Bool);
-                let visible = Rc::new(IdSet::from_columns(s.input.column_list()));
                 self.check_exposed("FilterScan", &s.column_list, &visible);
-                Some(visible)
             }
             Scan::Project(s) => {
-                let visible = Rc::new(IdSet::from_columns(s.input.column_list()));
-                let exposed = IdSet::of(
-                    s.input
-                        .column_list()
-                        .iter()
-                        .chain(s.exprs.iter().map(|cc| &cc.column))
-                        .map(|c| c.id),
-                );
+                visible = IdSet::of(s.input.column_list());
+                let exposed = visible.with(s.exprs.iter().map(|computed| &computed.column));
                 self.check_exposed("ProjectScan", &s.column_list, &exposed);
-                Some(visible)
             }
-            Scan::Aggregate(s) => {
-                self.check_aggregate_parts("AggregateScan", &s.base);
-                None
-            }
+            Scan::Aggregate(s) => self.check_aggregate("AggregateScan", &s.base),
             Scan::DifferentialPrivacyAggregate(s) => {
-                self.check_aggregate_parts("DifferentialPrivacyAggregateScan", &s.base);
-                None
+                self.check_aggregate("DifferentialPrivacyAggregateScan", &s.base);
             }
             Scan::AggregationThresholdAggregate(s) => {
-                self.check_aggregate_parts("AggregationThresholdAggregateScan", &s.base);
+                self.check_aggregate("AggregationThresholdAggregateScan", &s.base);
                 self.check_aggregation_threshold_options(&s.option_list);
-                None
             }
-            Scan::Pivot(s) => self.check_pivot_scan(s),
-            Scan::Unpivot(s) => self.check_unpivot_scan(s),
-            Scan::Analytic(s) => self.check_analytic_scan(s),
-            Scan::MatchRecognize(s) => self.check_match_recognize_scan(s),
-            Scan::OrderBy(s) => self.check_order_by_scan(s),
+            Scan::Pivot(s) => {
+                visible = IdSet::of(s.input.column_list());
+                self.check_pivot_scan(s, &visible);
+            }
+            Scan::Unpivot(s) => {
+                visible = IdSet::of(s.input.column_list());
+                self.check_unpivot_scan(s, &visible);
+            }
+            Scan::Analytic(s) => {
+                visible = IdSet::of(s.input.column_list());
+                self.check_analytic_scan(s, &visible);
+            }
+            Scan::MatchRecognize(s) => {
+                let input = IdSet::of(s.input.column_list());
+                self.check_match_recognize_scan(s, &input);
+                let groups = s.analytic_function_group_list.iter();
+                let computed = groups.flat_map(|group| &group.analytic_function_list);
+                let computed = computed.map(|computed| &computed.column);
+                visible = input.with(s.function_columns().into_iter().chain(computed));
+            }
+            Scan::OrderBy(s) => {
+                visible = IdSet::of(s.input.column_list());
+                self.check_order_by_scan(s, &visible);
+            }
             Scan::LimitOffset(s) => {
                 self.check_expr_type("LimitOffsetScan", "limit", &s.limit, &Type::Int64);
                 if let Some(offset) = &s.offset {
                     self.check_expr_type("LimitOffsetScan", "offset", offset, &Type::Int64);
                 }
-                let visible = IdSet::from_columns(s.input.column_list());
-                self.check_exposed("LimitOffsetScan", &s.column_list, &visible);
-                None
+                let input = IdSet::of(s.input.column_list());
+                self.check_exposed("LimitOffsetScan", &s.column_list, &input);
             }
             Scan::Join(s) => {
+                visible = IdSet::of(s.left.column_list().iter().chain(s.right.column_list()));
                 if let Some(condition) = &s.join_expr {
                     self.check_expr_type("JoinScan", "join_expr", condition, &Type::Bool);
                 }
-                let visible = Rc::new(IdSet::union_of(s.left.column_list(), s.right.column_list()));
                 self.check_exposed("JoinScan", &s.column_list, &visible);
-                Some(visible)
             }
-            Scan::SetOperation(s) => self.check_set_operation_scan(s),
+            Scan::SetOperation(s) => {
+                for (at, item) in s.input_item_list.iter().enumerate() {
+                    check_len! { self, "SetOperationItem", "column_list": s.column_list,
+                    "input_item_list[{at}].output_column_list": item.output_column_list }
+                    let branch = format!("branch {at}");
+                    self.check_set_operation_item(
+                        item,
+                        &branch,
+                        "which that branch's scan does not produce",
+                    );
+                }
+            }
             Scan::Recursive(s) => self.check_recursive_scan(s),
             Scan::RecursiveRef(s) => {
-                self.check_recursive_reference(s, ctx.recursive_scan);
-                for column in &s.column_list {
-                    self.check_type("RecursiveRefScan", column);
-                }
-                None
+                self.check_recursive_reference(s, scope.recursive_scan);
+                self.check_types("RecursiveRefScan", &s.column_list);
             }
             Scan::With(s) => {
-                let produced = IdSet::from_columns(s.query.column_list());
+                let produced = IdSet::of(s.query.column_list());
                 self.check_exposed("WithScan", &s.column_list, &produced);
-                None
             }
             Scan::WithRef(s) => self.check_with_ref_scan(s),
             Scan::GraphRef(s) => {
-                self.check_graph_reference(s, ctx.graph_input);
-                for column in &s.column_list {
-                    self.check_type("GraphRefScan", column);
-                }
-                None
+                self.check_graph_reference(s, scope.graph_input);
+                self.check_types("GraphRefScan", &s.column_list);
             }
-            Scan::GraphPattern(s) => self.check_graph_pattern_scan(s),
+            Scan::GraphPattern(s) => visible = self.check_graph_pattern_scan(s),
             Scan::GraphNode(s) => {
+                visible = IdSet::of(&s.column_list);
+                let tables = s.target_element_table_list.iter();
                 self.check_graph_element_scan(
                     "GraphNodeScan",
                     &s.column_list,
                     &s.label_expr,
-                    s.target_element_table_list
-                        .iter()
-                        .map(|table| table.element()),
+                    tables.map(|table| table.element()),
                     GraphElementKind::Node,
                 );
-                Some(Rc::new(IdSet::from_columns(&s.column_list)))
             }
-            Scan::GraphEdge(s) => self.check_graph_edge_scan(s),
-            Scan::GraphPath(s) => self.check_graph_path_scan(s),
-            Scan::GraphLinear(s) => {
-                let Some(last) = s.scan_list.last() else {
-                    self.report(
-                        ViolationKind::LengthMismatch,
-                        "GraphLinearScan",
-                        "scan_list is empty",
-                    );
-                    return None;
-                };
-                let produced = IdSet::from_columns(last.column_list());
-                self.check_exposed("GraphLinearScan", &s.column_list, &produced);
-                None
+            Scan::GraphEdge(s) => {
+                visible = IdSet::of(&s.column_list);
+                self.check_graph_edge_scan(s);
             }
-            Scan::GraphTable(s) => self.check_graph_table_scan(s),
-            Scan::GraphCall(s) => {
-                self.check_graph_call_scan(s);
-                None
+            Scan::GraphPath(s) => visible = self.check_graph_path_scan(s),
+            Scan::GraphLinear(s) => match s.scan_list.last() {
+                Some(last) => {
+                    let produced = IdSet::of(last.column_list());
+                    self.check_exposed("GraphLinearScan", &s.column_list, &produced);
+                }
+                None => report! { self, "GraphLinearScan", LengthMismatch => "scan_list is empty" },
+            },
+            Scan::GraphTable(s) => {
+                visible = IdSet::of(s.input_scan.column_list());
+                self.check_graph_table_scan(s, &visible);
             }
+            Scan::GraphCall(s) => self.check_graph_call_scan(s, scope),
         }
+        visible
     }
 
-    pub(super) fn check_snapshot_is_evaluable(&mut self, node: &'static str, expr: &Expr) {
-        self.report_if(
-            crate::bigquery::time_travel::unsupported_snapshot_expression(expr).is_some(),
-            ViolationKind::NonConstantSnapshot,
-            node,
-            || "a FOR SYSTEM_TIME AS OF expression BigQuery cannot evaluate",
-        );
+    pub(super) fn check_snapshot(&mut self, node: &'static str, expr: &Expr) {
+        self.check_expr_type(node, "for_system_time_expr", expr, &Type::Timestamp);
+        report! { self, node,
+            NonConstantSnapshot if unsupported_snapshot_expression(expr).is_some() =>
+                "a FOR SYSTEM_TIME AS OF expression BigQuery cannot evaluate";
+        }
     }
 
     pub(super) fn check_table_scan(&mut self, t: &TableScan) {
         if let Some(expr) = &t.for_system_time_expr {
-            self.report_if(
-                *expr.ty() != Type::Timestamp,
-                ViolationKind::TypeMismatch,
-                "TableScan",
-                || {
-                    format!(
-                        "for_system_time_expr has type {}, expected TIMESTAMP",
-                        expr.ty().debug_string()
-                    )
-                },
-            );
-            self.check_snapshot_is_evaluable("TableScan", expr);
+            self.check_snapshot("TableScan", expr);
         }
-        self.check_len(
-            "TableScan",
-            "column_list",
-            t.column_list.len(),
-            "column_index_list",
-            t.column_index_list.len(),
-        );
+        check_len! { self, "TableScan",
+        "column_list": t.column_list, "column_index_list": t.column_index_list }
         let catalog = t.table.columns();
         for (c, &at) in t.column_list.iter().zip(&t.column_index_list) {
             let Some(declared) = catalog.get(at) else {
-                self.report(
-                    ViolationKind::TableIndexMismatch,
-                    "TableScan",
-                    format!(
+                report! { self, "TableScan",
+                    TableIndexMismatch =>
                         "{} has catalog ordinal {at}, past the end of {}'s {} column(s)",
-                        Named(c),
-                        t.table.name(),
-                        catalog.len(),
-                    ),
-                );
+                        Named(c), t.table.name(), catalog.len();
+                }
                 continue;
             };
-            if *declared.name != *c.name
-                || declared.ty != c.ty
-                || declared.collation() != &c.collation
-            {
-                self.report(
-                    ViolationKind::TableIndexMismatch,
-                    "TableScan",
-                    format!(
-                        "#{} is {}:{} {:?} but its catalog ordinal {at} is {}:{} {:?}",
-                        c.id,
-                        c.name,
-                        c.ty.debug_string(),
-                        c.collation,
-                        declared.name,
-                        declared.ty.debug_string(),
-                        declared.collation(),
-                    ),
-                );
+            report! { self, "TableScan",
+                TableIndexMismatch if *declared.name != *c.name
+                    || declared.ty != c.ty
+                    || *declared.collation() != c.collation =>
+                    "#{} is {}:{} {:?} but its catalog ordinal {at} is {}:{} {:?}",
+                    c.id, c.name, c.ty, c.collation,
+                    declared.name, declared.ty, declared.collation();
             }
         }
     }
 
     fn check_history_bounds(&mut self, tvf: &TvfScan) {
+        use BuiltinTableValuedFunction::{Appends, Changes};
         let reads_history = matches!(
             tvf.tvf,
-            TableValuedFunctionIdentity::Builtin(
-                BuiltinTableValuedFunction::Appends | BuiltinTableValuedFunction::Changes
-            )
+            TableValuedFunctionIdentity::Builtin(Appends | Changes)
         );
-        self.report_if(
-            reads_history != tvf.history_bounds.is_some(),
-            ViolationKind::MisplacedHistoryBounds,
-            "TvfScan",
-            || {
-                format!(
-                    "history bounds are {} on a call that {} change history",
-                    if tvf.history_bounds.is_some() {
-                        "present"
-                    } else {
-                        "absent"
-                    },
-                    if reads_history {
-                        "reads"
-                    } else {
-                        "does not read"
-                    },
-                )
-            },
-        );
-        let Some(bounds) = tvf.history_bounds else {
-            return;
-        };
-        let reads_a_table = tvf
-            .argument_list
-            .first()
-            .and_then(TvfArgument::as_relation)
-            .is_some_and(|relation| matches!(&*relation.scan, Scan::Table(_)));
-        self.report_if(
-            bounds.input != HistoryInput::NotABaseTable && !reads_a_table,
-            ViolationKind::MisplacedHistoryBounds,
-            "TvfScan",
-            || {
-                format!(
+        let input = tvf.argument_list.first().and_then(TvfArgument::as_relation);
+        let reads_a_table = input.is_some_and(|input| matches!(*input.scan, Scan::Table(_)));
+        report! { self, "TvfScan",
+            MisplacedHistoryBounds if reads_history && tvf.history_bounds.is_none() =>
+                "history bounds are absent on a call that reads change history";
+            MisplacedHistoryBounds if !reads_history && tvf.history_bounds.is_some() =>
+                "history bounds are present on a call that does not read change history";
+        }
+        if let Some(bounds) = tvf.history_bounds {
+            report! { self, "TvfScan",
+                MisplacedHistoryBounds if bounds.input != HistoryInput::NotABaseTable
+                    && !reads_a_table =>
                     "a history call whose input is a {} does not read a table scan",
-                    bounds.input.label()
-                )
-            },
-        );
+                    bounds.input.label();
+            }
+        }
     }
 
     fn check_tvf_scan(&mut self, tvf: &TvfScan) {
-        self.check_len(
-            "TvfScan",
-            "column_list",
-            tvf.column_list.len(),
-            "column_index_list",
-            tvf.column_index_list.len(),
-        );
-        self.check_len(
-            "TvfScan",
-            "argument_list",
-            tvf.argument_list.len(),
-            "signature arguments",
-            tvf.signature.arguments.len(),
-        );
+        let arguments = &tvf.argument_list;
+        let declared = &tvf.function_call_signature.arguments;
+        check_len! { self, "TvfScan",
+        "column_list": tvf.column_list, "column_index_list": tvf.column_index_list }
+        check_len! { self, "TvfScan",
+        "argument_list": arguments, "signature arguments": tvf.signature.arguments }
         self.check_history_bounds(tvf);
         if let TableValuedFunctionIdentity::GraphExpand(call) = &tvf.tvf {
-            self.check_len(
-                "TvfScan",
-                "GRAPH_EXPAND input columns",
-                call.result_width(),
-                "result_schema",
-                tvf.signature.result_schema.len(),
-            );
+            let (width, schema) = (call.result_width(), tvf.signature.result_schema.len());
+            report! { self, "TvfScan",
+                LengthMismatch if width != schema =>
+                    "GRAPH_EXPAND input columns has {width} entries and result_schema has {schema}";
+            }
         }
-        if !matches!(tvf.tvf, TableValuedFunctionIdentity::Catalog(_))
-            || tvf.argument_list.len() > tvf.function_call_signature.arguments.len()
-            || tvf
-                .function_call_signature
-                .arguments
-                .iter()
-                .skip(tvf.argument_list.len())
-                .any(|argument| !argument.optional || argument.default_value.is_some())
-        {
-            self.check_len(
-                "TvfScan",
-                "argument_list",
-                tvf.argument_list.len(),
-                "function_call_signature arguments",
-                tvf.function_call_signature.arguments.len(),
-            );
+        let may_omit_the_rest = matches!(tvf.tvf, TableValuedFunctionIdentity::Catalog(_))
+            && declared.get(arguments.len()..).is_some_and(|rest| {
+                rest.iter()
+                    .all(|argument| argument.optional && argument.default_value.is_none())
+            });
+        if !may_omit_the_rest {
+            check_len! { self, "TvfScan",
+            "argument_list": arguments, "function_call_signature arguments": declared }
         }
-        for (index, (argument, expected)) in tvf
-            .argument_list
-            .iter()
-            .zip(&tvf.signature.arguments)
-            .enumerate()
+        for (index, (argument, expected)) in
+            arguments.iter().zip(&tvf.signature.arguments).enumerate()
         {
             match (argument, expected) {
                 (TvfArgument::Omitted, ConcreteTvfArgument::Omitted) => {
-                    if !tvf
-                        .function_call_signature
-                        .arguments
+                    let optional = declared
                         .get(index)
-                        .is_some_and(|argument| argument.optional)
-                    {
-                        self.report(
-                            ViolationKind::TypeMismatch,
-                            "TvfScan",
-                            format!("required argument {} is omitted", index + 1),
-                        );
+                        .is_some_and(|argument| argument.optional);
+                    report! { self, "TvfScan",
+                        TypeMismatch if !optional => "required argument {} is omitted", index + 1;
                     }
                 }
                 (TvfArgument::Expr(expr), ConcreteTvfArgument::Scalar { ty, literal_value }) => {
-                    if expr.ty() != ty {
-                        self.report(
-                            ViolationKind::TypeMismatch,
-                            "TvfScan",
-                            format!(
-                                "argument has type {}, signature argument has type {}",
-                                expr.ty().debug_string(),
-                                ty.debug_string()
-                            ),
-                        );
-                    }
-                    let expr_value = match expr {
+                    let value = match expr {
                         Expr::Literal { value, .. } => Some(value),
                         _ => None,
                     };
-                    let agrees = match (literal_value.as_ref(), expr_value) {
-                        (None, None) => true,
-                        (Some(slot), Some(argument)) => slot.equals(argument),
-                        _ => false,
+                    let same_value = match (literal_value, value) {
+                        (Some(declared), Some(value)) => declared.equals(value),
+                        (declared, value) => declared.is_none() && value.is_none(),
                     };
-                    if !agrees {
-                        self.report(
-                            ViolationKind::LiteralValueMismatch,
-                            "TvfScan",
-                            format!(
-                                "the concrete signature carries {literal_value:?}, the argument \
-                                 expression carries {expr_value:?}"
-                            ),
-                        );
+                    report! { self, "TvfScan",
+                        TypeMismatch if expr.ty() != ty =>
+                            "argument has type {}, signature argument has type {ty}", expr.ty();
+                        LiteralValueMismatch if !same_value =>
+                            "the concrete signature carries {literal_value:?}, the argument \
+                             expression carries {value:?}";
                     }
                 }
                 (TvfArgument::Relation(relation), ConcreteTvfArgument::Relation(schema)) => {
-                    self.check_len(
-                        "TvfScan",
-                        "argument_column_list",
-                        relation.argument_column_list.len(),
-                        "concrete relation schema",
-                        schema.len(),
-                    );
-                    for (column, expected) in relation.argument_column_list.iter().zip(schema) {
-                        if &column.ty != expected.ty() {
-                            self.report(
-                                ViolationKind::TypeMismatch,
-                                "TvfScan",
-                                format!(
-                                    "relation argument column {} has type {}, the concrete \
-                                     signature says {}",
-                                    column.name,
-                                    column.ty.debug_string(),
-                                    expected.ty().debug_string()
-                                ),
-                            );
+                    let columns = &relation.argument_column_list;
+                    check_len! { self, "TvfScan",
+                    "argument_column_list": columns, "concrete relation schema": schema }
+                    for (column, expected) in columns.iter().zip(schema) {
+                        report! { self, "TvfScan",
+                            TypeMismatch if column.ty != *expected.ty() =>
+                                "relation argument column {} has type {}, the concrete signature \
+                                 says {}", column.name, column.ty, expected.ty();
                         }
                     }
-                    let visible = IdSet::from_columns(relation.scan.column_list());
-                    for column in &relation.argument_column_list {
-                        if !visible.contains(column.id) {
-                            self.report(
-                                ViolationKind::ColumnNotVisible,
-                                "TvfScan",
-                                format!(
-                                    "relation argument column #{} is not produced by the \
-                                     argument's own scan",
-                                    column.id
-                                ),
-                            );
+                    let produced = IdSet::of(relation.scan.column_list());
+                    for column in columns {
+                        report! { self, "TvfScan",
+                            ColumnNotVisible if !produced.contains(column.id) =>
+                                "relation argument column #{} is not produced by the argument's \
+                                 own scan", column.id;
                         }
                     }
                 }
                 (TvfArgument::Model(_), ConcreteTvfArgument::Model)
                 | (TvfArgument::Connection(_), ConcreteTvfArgument::Connection)
                 | (TvfArgument::Descriptor(_), ConcreteTvfArgument::Descriptor) => {}
-                (argument, expected) => self.report(
-                    ViolationKind::TypeMismatch,
-                    "TvfScan",
-                    format!(
-                        "a {} argument fills a {} signature slot",
-                        argument.kind_name(),
-                        expected.slot_name()
-                    ),
-                ),
+                (argument, expected) => report! { self, "TvfScan",
+                    TypeMismatch => "a {} argument is declared as a {} argument",
+                        argument.kind_name(), expected.slot_name();
+                },
             }
         }
-        for argument in &tvf.argument_list {
-            let Some(descriptor) = argument.as_descriptor() else {
-                continue;
-            };
-            if descriptor.descriptor_column_list.is_empty() {
+        for descriptor in arguments.iter().filter_map(TvfArgument::as_descriptor) {
+            let columns = &descriptor.descriptor_column_list;
+            if columns.is_empty() {
                 continue;
             }
-            self.check_len(
-                "TvfScan",
-                "descriptor_column_list",
-                descriptor.descriptor_column_list.len(),
-                "descriptor_column_name_list",
-                descriptor.descriptor_column_name_list.len(),
-            );
-            let projected_by_some_relation = tvf.argument_list.iter().any(|candidate| {
-                candidate.as_relation().is_some_and(|relation| {
-                    descriptor.descriptor_column_list.iter().all(|column| {
-                        relation
-                            .argument_column_list
-                            .iter()
-                            .any(|available| available.id == column.id)
-                    })
-                })
+            check_len! { self, "TvfScan", "descriptor_column_list": columns,
+            "descriptor_column_name_list": descriptor.descriptor_column_name_list }
+            let mut relations = arguments.iter().filter_map(TvfArgument::as_relation);
+            let described = relations.any(|relation| {
+                let passed = IdSet::of(&relation.argument_column_list);
+                columns.iter().all(|column| passed.contains(column.id))
             });
-            if !projected_by_some_relation {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "TvfScan",
+            report! { self, "TvfScan",
+                ColumnNotVisible if !described =>
                     "a descriptor argument names a resolved column that no relation argument of \
-                     the same call projects",
-                );
+                     the same call projects";
             }
         }
         for (column, &index) in tvf.column_list.iter().zip(&tvf.column_index_list) {
             self.check_type("TvfScan", column);
             match tvf.signature.result_schema.get(index) {
-                Some(expected) => {
-                    if expected.ty() != &column.ty {
-                        self.report(
-                            ViolationKind::TypeMismatch,
-                            "TvfScan",
-                            format!(
-                                "column #{} has type {}, signature column {index} has type {}",
-                                column.id,
-                                column.ty.debug_string(),
-                                expected.ty().debug_string()
-                            ),
-                        );
-                    }
-                    if expected.name() != column.name.as_ref() {
-                        self.report(
-                            ViolationKind::TableIndexMismatch,
-                            "TvfScan",
-                            format!(
-                                "column #{} is named {}, signature column {index} is named {}",
-                                column.id,
-                                column.name,
-                                expected.name()
-                            ),
-                        );
-                    }
-                }
-                None => self.report(
-                    ViolationKind::TableIndexMismatch,
-                    "TvfScan",
-                    format!("column index {index} is outside the result schema"),
-                ),
+                Some(expected) => report! { self, "TvfScan",
+                    TypeMismatch if *expected.ty() != column.ty =>
+                        "column #{} has type {}, signature column {index} has type {}",
+                        column.id, column.ty, expected.ty();
+                    TableIndexMismatch if *expected.name() != *column.name =>
+                        "column #{} is named {}, signature column {index} is named {}",
+                        column.id, column.name, expected.name();
+                },
+                None => report! { self, "TvfScan",
+                    TableIndexMismatch => "column index {index} is outside the result schema";
+                },
             }
         }
     }
 
-    fn check_relation_argument_scan(
-        &mut self,
-        r: &crate::resolved::RelationArgumentScan,
-    ) -> Option<Rc<IdSet>> {
-        if r.name.is_empty() {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "RelationArgumentScan",
-                "the scan names the relation argument it stands for, and a function \
-                 declaration cannot declare an unnamed one",
-            );
+    fn check_relation_argument_scan(&mut self, s: &RelationArgumentScan) {
+        self.check_types("RelationArgumentScan", &s.column_list);
+        report! { self, "RelationArgumentScan",
+            LengthMismatch if s.name.is_empty() => "the relation argument has no name";
+            ValueTableShape if s.is_value_table && s.column_list.len() != 1 =>
+                "a value-table relation argument has exactly one column; this one has {}",
+                s.column_list.len();
         }
-        for column in &r.column_list {
-            self.check_type("RelationArgumentScan", column);
-        }
-        if r.is_value_table && r.column_list.len() != 1 {
-            self.report(
-                ViolationKind::ValueTableShape,
-                "RelationArgumentScan",
-                format!(
-                    "a value-table relation argument has exactly one column; this one \
-                     has {}",
-                    r.column_list.len()
-                ),
-            );
-        }
-        None
     }
 
-    fn check_array_scan(&mut self, s: &crate::resolved::ArrayScan) {
-        self.report_if(
-            s.array_expr_list.len() != 1,
-            ViolationKind::LengthMismatch,
-            "ArrayScan",
-            || {
-                format!(
-                    "array_expr_list has {} entries, but UNNEST requires exactly one",
-                    s.array_expr_list.len(),
-                )
-            },
-        );
-        self.check_len(
-            "ArrayScan",
-            "array_expr_list",
-            s.array_expr_list.len(),
-            "element_column_list",
-            s.element_column_list.len(),
-        );
+    fn check_array_scan(&mut self, s: &ArrayScan) {
+        report! { self, "ArrayScan",
+            LengthMismatch if s.array_expr_list.len() != 1 =>
+                "array_expr_list has {} entries, but UNNEST requires exactly one",
+                s.array_expr_list.len();
+        }
+        check_len! { self, "ArrayScan",
+        "array_expr_list": s.array_expr_list, "element_column_list": s.element_column_list }
         for (expr, column) in s.array_expr_list.iter().zip(&s.element_column_list) {
-            self.check_type("ArrayScan", column);
-            match expr.ty() {
-                Type::Array(element) if **element == column.ty => {}
-                Type::Array(element) => self.report(
-                    ViolationKind::TypeMismatch,
-                    "ArrayScan",
-                    format!(
-                        "element column {} has type {} where its array's element type \
-                         is {}",
-                        Named(column),
-                        column.ty.debug_string(),
-                        element.debug_string(),
-                    ),
-                ),
-                other => self.report(
-                    ViolationKind::TypeMismatch,
-                    "ArrayScan",
-                    format!(
-                        "array_expr_list entry has type {}, not an ARRAY",
-                        other.debug_string()
-                    ),
-                ),
+            match expr.ty().array_element() {
+                Some(element) => {
+                    self.check_column_type("ArrayScan", "element column", column, element);
+                }
+                None => report! { self, "ArrayScan",
+                    TypeMismatch => "array_expr_list entry has type {}, not an ARRAY", expr.ty();
+                },
             }
         }
         if let Some(offset) = &s.array_offset_column {
-            self.check_type("ArrayScan", offset);
-            if offset.ty != Type::Int64 {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "ArrayScan",
-                    format!(
-                        "array_offset_column {} has type {}, not INT64",
-                        Named(offset),
-                        offset.ty.debug_string(),
-                    ),
-                );
-            }
+            self.check_column_type("ArrayScan", "array_offset_column", offset, &Type::Int64);
         }
         if let Some(join_expr) = &s.join_expr {
             self.check_expr_type("ArrayScan", "join_expr", join_expr, &Type::Bool);
         }
-        let exposed = IdSet::of(
-            s.input
-                .as_deref()
-                .map_or_default(Scan::column_list)
-                .iter()
-                .chain(&s.element_column_list)
-                .chain(&s.array_offset_column)
-                .map(|c| c.id),
-        );
+        let input = s.input.as_deref().map_or_default(Scan::column_list);
+        let unnested = s.element_column_list.iter().chain(&s.array_offset_column);
+        let exposed = IdSet::of(input.iter().chain(unnested));
         self.check_exposed("ArrayScan", &s.column_list, &exposed);
     }
 
-    fn check_sample_scan(&mut self, s: &crate::resolved::SampleScan) -> Option<Rc<IdSet>> {
-        self.report_if(
-            s.method.is_empty(),
-            ViolationKind::LengthMismatch,
-            "SampleScan",
-            || "method is empty",
-        );
-        self.report_if(
-            s.method.bytes().any(|byte| byte.is_ascii_uppercase()),
-            ViolationKind::TypeMismatch,
-            "SampleScan",
-            || "method is not lower-case",
-        );
+    fn check_sample_scan(&mut self, s: &SampleScan, input: &IdSet) {
+        let partitionable = s.unit == SampleUnit::Rows && s.method.eq_ignore_case("reservoir");
+        report! { self, "SampleScan",
+            LengthMismatch if s.method.is_empty() => "method is empty";
+            TypeMismatch if s.method.bytes().any(|byte| byte.is_ascii_uppercase()) =>
+                "method is not lower-case";
+            TypeMismatch if !s.partition_by_list.is_empty() && !partitionable =>
+                "partition_by_list requires method RESERVOIR and unit ROWS";
+        }
         match s.unit {
-            SampleUnit::Rows => self.check_sample_int_argument("size", &s.size),
+            SampleUnit::Rows => self.check_sample_int64("size", &s.size),
             SampleUnit::Percent => self.check_sample_percent(&s.size),
         }
         if let Some(repeatable) = &s.repeatable_argument {
-            self.check_sample_int_argument("repeatable_argument", repeatable);
+            self.check_sample_int64("repeatable_argument", repeatable);
         }
         if let Some(weight) = &s.weight_column {
-            self.check_type("SampleScan", weight);
-            self.report_if(
-                weight.ty != Type::Float64,
-                ViolationKind::TypeMismatch,
-                "SampleScan",
-                || "weight_column is not DOUBLE",
-            );
+            self.check_column_type("SampleScan", "weight_column", weight, &Type::Float64);
         }
-        if !s.partition_by_list.is_empty()
-            && (s.unit != SampleUnit::Rows || !s.method.eq_ignore_case("reservoir"))
-        {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "SampleScan",
-                "partition_by_list requires method RESERVOIR and unit ROWS",
-            );
-        }
-        let exposed = IdSet::of(
-            s.input_scan
-                .column_list()
-                .iter()
-                .chain(s.weight_column.iter())
-                .map(|column| column.id),
-        );
-        self.check_exposed("SampleScan", &s.column_list, &exposed);
-        Some(Rc::new(IdSet::from_columns(s.input_scan.column_list())))
+        self.check_exposed("SampleScan", &s.column_list, &input.with(&s.weight_column));
     }
 
-    fn check_sample_int_argument(&mut self, field: &'static str, expr: &Expr) {
-        if !self.check_expr_type("SampleScan", field, expr, &Type::Int64) {
-            return;
-        }
-        let literal_or_parameter =
-            |e: &Expr| matches!(e, Expr::Literal { .. } | Expr::Parameter { .. });
-        let valid_kind = literal_or_parameter(expr)
-            || matches!(expr, Expr::Cast { expr: inner, .. } if literal_or_parameter(inner));
-        self.report_if(
-            !valid_kind,
-            ViolationKind::TypeMismatch,
-            "SampleScan",
-            || format!("{field} is not a literal, parameter, or permitted cast"),
-        );
-        if let Expr::Literal { value, .. } = expr {
-            match value {
-                crate::resolved::Value::Int64(value) if *value >= 0 => {}
-                crate::resolved::Value::Int64(_) => self.report(
-                    ViolationKind::TypeMismatch,
-                    "SampleScan",
-                    format!("{field} is negative"),
-                ),
-                crate::resolved::Value::Null => self.report(
-                    ViolationKind::TypeMismatch,
-                    "SampleScan",
-                    format!("{field} is NULL"),
-                ),
-                _ => self.report(
-                    ViolationKind::TypeMismatch,
-                    "SampleScan",
-                    format!("{field}'s literal value is not INT64"),
-                ),
-            }
-        }
-    }
-
-    fn check_sample_percent(&mut self, expr: &Expr) {
-        let literal = match expr {
-            Expr::Literal { value, .. } => Some(value),
-            Expr::Parameter { .. } => None,
-            Expr::ColumnRef { .. }
-            | Expr::CatalogColumnRef { .. }
-            | Expr::ArgumentRef { .. }
-            | Expr::FunctionCall { .. }
-            | Expr::AggregateFunctionCall(_)
-            | Expr::ArrayAggregate(_)
-            | Expr::AnalyticFunctionCall(_)
-            | Expr::Constant { .. }
-            | Expr::SystemVariable { .. }
-            | Expr::Cast { .. }
-            | Expr::MakeStruct { .. }
-            | Expr::MakeProto { .. }
-            | Expr::SubqueryExpr(_)
-            | Expr::GetStructField { .. }
-            | Expr::GetProtoField { .. }
-            | Expr::GetJsonField { .. }
-            | Expr::WithExpr(_)
-            | Expr::GraphGetElementProperty(_) => {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "SampleScan",
-                    "PERCENT size is not a literal or parameter",
-                );
-                return;
-            }
+    fn check_sample_int64(&mut self, field: &str, expr: &Expr) {
+        self.check_expr_type("SampleScan", field, expr, &Type::Int64);
+        let value = match expr {
+            Expr::Cast { expr: input, .. } => input,
+            _ => expr,
         };
-        if !matches!(expr.ty(), Type::Int64 | Type::Float64) {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "SampleScan",
-                format!(
-                    "PERCENT size has type {}, not INT64 or DOUBLE",
-                    expr.ty().debug_string(),
-                ),
-            );
-            return;
+        report! { self, "SampleScan",
+            TypeMismatch if !matches!(value, Expr::Literal { .. } | Expr::Parameter { .. }) =>
+                "{field} is not a literal, parameter, or permitted cast";
+            TypeMismatch if matches!(expr, Expr::Literal { value: Value::Null, .. }) =>
+                "{field} is NULL";
+            TypeMismatch if matches!(expr, Expr::Literal { value: Value::Int64(..0), .. }) =>
+                "{field} is negative";
         }
-        let valid = match literal {
-            None => true,
-            Some(crate::resolved::Value::Int64(value)) => (0..=100).contains(value),
-            Some(crate::resolved::Value::Float64(value)) => (0.0..=100.0).contains(value),
-            Some(_) => false,
-        };
-        self.report_if(
-            !valid,
-            ViolationKind::TypeMismatch,
-            "SampleScan",
-            || "PERCENT size is outside [0, 100]",
-        );
     }
 
-    fn check_analytic_scan(&mut self, s: &crate::resolved::AnalyticScan) -> Option<Rc<IdSet>> {
-        let visible = Rc::new(IdSet::from_columns(s.input.column_list()));
-        let exposed = IdSet::of(
-            s.input
-                .column_list()
-                .iter()
-                .chain(
-                    s.function_group_list
-                        .iter()
-                        .flat_map(|g| g.analytic_function_list.iter())
-                        .map(|cc| &cc.column),
-                )
-                .map(|c| c.id),
-        );
+    fn check_sample_percent(&mut self, size: &Expr) {
+        let in_range = match size {
+            Expr::Literal { value, .. } => match value {
+                Value::Int64(value) => (0..=100).contains(value),
+                Value::Float64(value) => (0.0..=100.0).contains(value),
+                _ => false,
+            },
+            _ => true,
+        };
+        report! { self, "SampleScan",
+            TypeMismatch if !matches!(size, Expr::Literal { .. } | Expr::Parameter { .. }) =>
+                "PERCENT size is not a literal or parameter";
+            TypeMismatch if !matches!(size.ty(), Type::Int64 | Type::Float64) =>
+                "PERCENT size has type {}, not INT64 or FLOAT64", size.ty();
+            TypeMismatch if !in_range => "PERCENT size is outside [0, 100]";
+        }
+    }
+
+    fn check_analytic_scan(&mut self, s: &AnalyticScan, input: &IdSet) {
+        let groups = &s.function_group_list;
+        let computed = groups
+            .iter()
+            .flat_map(|group| &group.analytic_function_list);
+        let exposed = input.with(computed.map(|computed| &computed.column));
         self.check_exposed("AnalyticScan", &s.column_list, &exposed);
-        self.report_if(
-            s.function_group_list.is_empty(),
-            ViolationKind::LengthMismatch,
-            "AnalyticScan",
-            || "function_group_list is empty",
-        );
-        for group in &s.function_group_list {
-            self.report_if(
-                group.analytic_function_list.is_empty(),
-                ViolationKind::LengthMismatch,
-                "AnalyticFunctionGroup",
-                || "analytic_function_list is empty",
-            );
+        report! { self, "AnalyticScan",
+            LengthMismatch if groups.is_empty() => "function_group_list is empty";
         }
-        Some(visible)
+        for group in groups {
+            report! { self, "AnalyticFunctionGroup",
+                LengthMismatch if group.analytic_function_list.is_empty() =>
+                    "analytic_function_list is empty";
+            }
+        }
     }
 
-    fn check_match_recognize_scan(
-        &mut self,
-        s: &crate::resolved::MatchRecognizeScan,
-    ) -> Option<Rc<IdSet>> {
-        let input_visible = Rc::new(IdSet::of(
-            s.input
-                .column_list()
-                .iter()
-                .map(|column| column.id)
-                .chain([
-                    s.match_number_column.id,
-                    s.match_row_number_column.id,
-                    s.classifier_column.id,
-                ])
-                .chain(
-                    s.analytic_function_group_list
-                        .iter()
-                        .flat_map(|group| &group.analytic_function_list)
-                        .map(|computed| computed.column.id),
-                ),
-        ));
-        if s.analytic_function_group_list.len() != 1 {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "MatchRecognizeScan",
-                format!(
-                    "analytic_function_group_list has {} entries, expected exactly one",
-                    s.analytic_function_group_list.len()
-                ),
-            );
+    fn check_match_recognize_scan(&mut self, s: &MatchRecognizeScan, input: &IdSet) {
+        const NODE: &str = "MatchRecognizeScan";
+        let groups = &s.analytic_function_group_list;
+        report! { self, NODE,
+            LengthMismatch if groups.len() != 1 =>
+                "analytic_function_group_list has {} entries, expected exactly one", groups.len();
         }
-        for (name, column, ty) in [
-            ("match_number_column", &s.match_number_column, &Type::Int64),
-            (
-                "match_row_number_column",
-                &s.match_row_number_column,
-                &Type::Int64,
-            ),
-            ("classifier_column", &s.classifier_column, &Type::String),
-        ] {
-            self.check_type("MatchRecognizeScan", column);
-            if &column.ty != ty {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "MatchRecognizeScan",
-                    format!(
-                        "{name} has type {}, not {}",
-                        column.ty.debug_string(),
-                        ty.debug_string()
-                    ),
-                );
-            }
-        }
-        let input_produced = IdSet::from_columns(s.input.column_list());
-        for group in &s.analytic_function_group_list {
-            for key in group.partition_by.iter().flat_map(|p| &p.partition_by_list) {
-                if !input_produced.contains(key.column.id) {
-                    self.report(
-                        ViolationKind::ColumnNotProduced,
-                        "MatchRecognizeScan",
-                        format!(
-                            "partitions by {}, which its input does not produce",
-                            Named(&key.column),
-                        ),
-                    );
-                }
-            }
-            for item in group.order_by.iter().flat_map(|o| &o.order_by_item_list) {
-                let key = &item.column_ref;
-                if !key.is_correlated && !input_produced.contains(key.column.id) {
-                    self.report(
-                        ViolationKind::ColumnNotProduced,
-                        "MatchRecognizeScan",
-                        format!(
-                            "orders by {}, which its input does not produce",
-                            Named(&key.column),
-                        ),
-                    );
-                }
-            }
-        }
-        let exposed = IdSet::of(
-            s.analytic_function_group_list
-                .iter()
-                .filter_map(|g| g.partition_by.as_ref())
-                .flat_map(|p| p.partition_by_list.iter())
-                .map(|key| key.column.id)
-                .chain(
-                    s.measure_group_list
-                        .iter()
-                        .flat_map(|g| g.aggregate_list.iter())
-                        .map(|cc| cc.column.id),
-                )
-                .chain([
-                    s.match_number_column.id,
-                    s.match_row_number_column.id,
-                    s.classifier_column.id,
-                ]),
+        let (number, row_number) = (&s.match_number_column, &s.match_row_number_column);
+        self.check_column_type(NODE, "match_number_column", number, &Type::Int64);
+        self.check_column_type(NODE, "match_row_number_column", row_number, &Type::Int64);
+        self.check_column_type(
+            NODE,
+            "classifier_column",
+            &s.classifier_column,
+            &Type::String,
         );
-        self.check_exposed("MatchRecognizeScan", &s.column_list, &exposed);
-        Some(input_visible)
+        let partitions = groups
+            .iter()
+            .filter_map(|group| group.partition_by.as_ref());
+        let partition_keys = partitions.flat_map(|partition| &partition.partition_by_list);
+        for key in partition_keys.clone() {
+            report! { self, NODE,
+                ColumnNotProduced if !input.contains(key.column.id) =>
+                    "partitions by {}, which its input does not produce", Named(&key.column);
+            }
+        }
+        let orders = groups.iter().filter_map(|group| group.order_by.as_ref());
+        for item in orders.flat_map(|order| &order.order_by_item_list) {
+            let key = &item.column_ref;
+            report! { self, NODE,
+                ColumnNotProduced if !key.is_correlated && !input.contains(key.column.id) =>
+                    "orders by {}, which its input does not produce", Named(&key.column);
+            }
+        }
+        let measures = s
+            .measure_group_list
+            .iter()
+            .flat_map(|group| &group.aggregate_list);
+        let exposed = IdSet::of(s.function_columns())
+            .with(partition_keys.map(|key| &key.column))
+            .with(measures.map(|measure| &measure.column));
+        self.check_exposed(NODE, &s.column_list, &exposed);
     }
 
-    fn check_order_by_scan(&mut self, s: &crate::resolved::OrderByScan) -> Option<Rc<IdSet>> {
-        let visible = Rc::new(IdSet::from_columns(s.input.column_list()));
-        self.check_exposed("OrderByScan", &s.column_list, &visible);
+    fn check_order_by_scan(&mut self, s: &OrderByScan, input: &IdSet) {
+        self.check_exposed("OrderByScan", &s.column_list, input);
         for item in &s.items {
-            let column = &item.column_ref.column;
-            self.check_type("OrderByItem", column);
-            self.check_collation("OrderByItem", &column.ty, &item.collation);
-            if item.column_ref.is_correlated {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "OrderByItem",
-                    format!(
-                        "sort key {} is correlated, but ORDER BY computes an outer key into a \
-                         local column",
-                        Named(column),
-                    ),
-                );
-            } else if !visible.contains(column.id) {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "OrderByItem",
-                    format!(
-                        "sort key {} is not produced by the scan being ordered",
-                        Named(column),
-                    ),
-                );
+            self.check_order_by_item(item);
+            let KeyColumnRef {
+                column,
+                is_correlated,
+            } = &item.column_ref;
+            report! { self, "OrderByItem",
+                ColumnNotVisible if *is_correlated =>
+                    "sort key {} is correlated, but ORDER BY computes an outer key into a local \
+                     column", Named(column);
+                ColumnNotVisible if !is_correlated && !input.contains(column.id) =>
+                    "sort key {} is not produced by the scan being ordered", Named(column);
             }
         }
-        Some(visible)
     }
 
-    fn check_set_operation_scan(
-        &mut self,
-        s: &crate::resolved::SetOperationScan,
-    ) -> Option<Rc<IdSet>> {
-        for (at, item) in s.input_item_list.iter().enumerate() {
-            self.check_len(
-                "SetOperationItem",
-                "column_list",
-                s.column_list.len(),
-                &format!("input_item_list[{at}].output_column_list"),
-                item.output_column_list.len(),
-            );
-            self.check_set_operation_item(
-                item,
-                &format!("branch {at}"),
-                "which that branch's scan does not produce",
-            );
-        }
-        None
+    pub(super) fn check_order_by_item(&mut self, item: &OrderByItem) {
+        let column = &item.column_ref.column;
+        self.check_type("OrderByItem", column);
+        self.check_collation("OrderByItem", &column.ty, &item.collation);
     }
 
     fn check_set_operation_item(
@@ -906,448 +512,214 @@ impl Validator<'_> {
         mapping: &str,
         not_produced: &str,
     ) {
-        let produced = IdSet::from_columns(item.scan.column_list());
+        let produced = IdSet::of(item.scan.column_list());
         for column in &item.output_column_list {
             self.check_type("SetOperationItem", column);
-            if !produced.contains(column.id) {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "SetOperationItem",
-                    format!(
-                        "{mapping} maps output column {}, {not_produced}",
-                        Named(column),
-                    ),
-                );
+            report! { self, "SetOperationItem",
+                ColumnNotVisible if !produced.contains(column.id) =>
+                    "{mapping} maps output column {}, {not_produced}", Named(column);
             }
         }
     }
 
-    fn check_recursive_scan(&mut self, s: &crate::resolved::RecursiveScan) -> Option<Rc<IdSet>> {
+    fn check_recursive_scan(&mut self, s: &RecursiveScan) {
         for (name, item) in [
-            ("non_recursive_term", &*s.non_recursive_term),
-            ("recursive_term", &*s.recursive_term),
+            ("non_recursive_term", &s.non_recursive_term),
+            ("recursive_term", &s.recursive_term),
         ] {
-            self.check_len(
-                "RecursiveScan",
-                "data column_list",
-                s.column_list.len(),
-                &format!("{name}.output_column_list"),
-                item.output_column_list.len(),
-            );
+            check_len! { self, "RecursiveScan", "data column_list": s.column_list,
+            "{name}.output_column_list": item.output_column_list }
             self.check_set_operation_item(item, name, "which its scan does not produce");
-            for (index, (output, input)) in s
-                .column_list
-                .iter()
-                .zip(&item.output_column_list)
-                .enumerate()
-            {
-                if output.ty != input.ty || output.collation != input.collation {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "RecursiveScan",
-                        format!(
-                            "{name}.output_column_list[{index}] does not match the type and \
-                             collation of data column_list[{index}]"
-                        ),
-                    );
+            let columns = s.column_list.iter().zip(&item.output_column_list);
+            for (index, (output, input)) in columns.enumerate() {
+                report! { self, "RecursiveScan",
+                    TypeMismatch if output.ty != input.ty || output.collation != input.collation =>
+                        "{name}.output_column_list[{index}] does not match the type and collation \
+                         of data column_list[{index}]";
                 }
             }
         }
-        None
     }
 
-    fn check_recursive_reference(
-        &mut self,
-        reference: &crate::resolved::RecursiveRefScan,
-        recursive_scan: Option<&crate::resolved::RecursiveScan>,
-    ) {
-        let Some(scan) = recursive_scan else {
-            self.report(
-                ViolationKind::BadRecursiveReference,
-                "RecursiveRefScan",
-                "appears outside a recursive term",
-            );
+    fn check_recursive_reference(&mut self, s: &RecursiveRefScan, scan: Option<&RecursiveScan>) {
+        let Some(scan) = scan else {
+            report! { self, "RecursiveRefScan",
+                BadRecursiveReference => "appears outside a recursive term";
+            }
             return;
         };
-        if reference.column_list.len() != scan.column_list.len() {
-            self.report(
-                ViolationKind::BadRecursiveReference,
-                "RecursiveRefScan",
-                format!(
-                    "exposes {} column(s) where the recursive scan has {} data column(s)",
-                    reference.column_list.len(),
-                    scan.column_list.len(),
-                ),
-            );
+        report! { self, "RecursiveRefScan",
+            BadRecursiveReference if s.column_list.len() != scan.column_list.len() =>
+                "exposes {} column(s) where the recursive scan has {} data column(s)",
+                s.column_list.len(), scan.column_list.len();
         }
-        for (actual, expected) in reference.column_list.iter().zip(&scan.column_list) {
-            if actual.ty != expected.ty {
-                self.report(
-                    ViolationKind::InconsistentColumnType,
-                    "RecursiveRefScan",
-                    format!(
-                        "column {} has type {} where recursive column #{} has type {}",
-                        Named(actual),
-                        actual.ty.debug_string(),
-                        expected.id,
-                        expected.ty.debug_string(),
-                    ),
-                );
+        for (actual, expected) in s.column_list.iter().zip(&scan.column_list) {
+            report! { self, "RecursiveRefScan",
+                InconsistentColumnType if actual.ty != expected.ty =>
+                    "column {} has type {} where recursive column #{} has type {}",
+                    Named(actual), actual.ty, expected.id, expected.ty;
             }
         }
     }
 
-    fn check_with_ref_scan(&mut self, s: &crate::resolved::WithRefScan) -> Option<Rc<IdSet>> {
-        match self.with_entries.get(s.with_query_name.as_str()).copied() {
-            None => self.report(
-                ViolationKind::BadWithReference,
-                "WithRefScan",
-                format!("names no WITH entry: {}", s.with_query_name),
-            ),
-            Some(columns) => {
-                self.report_if(
-                    columns.len() != s.column_list.len(),
-                    ViolationKind::BadWithReference,
-                    "WithRefScan",
-                    || {
-                        format!(
-                            "{} exposes {} column(s) where its entry's subquery exposes {}",
-                            s.with_query_name,
-                            s.column_list.len(),
-                            columns.len(),
-                        )
-                    },
-                );
-                for (index, (reference, source)) in s.column_list.iter().zip(columns).enumerate() {
-                    self.report_if(
-                        !reference.ty.equals(&source.ty),
-                        ViolationKind::InconsistentColumnType,
-                        "WithRefScan",
-                        || {
-                            format!(
-                                "{} column {index} has type {} but its entry produces {}",
-                                s.with_query_name,
-                                reference.ty.debug_string(),
-                                source.ty.debug_string(),
-                            )
-                        },
-                    );
-                    self.report_if(
-                        reference.collation != source.collation,
-                        ViolationKind::InconsistentColumnCollation,
-                        "WithRefScan",
-                        || {
-                            format!(
-                                "{} column {index} has a different collation from its entry",
-                                s.with_query_name,
-                            )
-                        },
-                    );
-                }
+    fn check_with_ref_scan(&mut self, s: &WithRefScan) {
+        let name = &s.with_query_name;
+        let Some(&columns) = self.with_entries.get(name.as_str()) else {
+            report! { self, "WithRefScan", BadWithReference => "names no WITH entry: {name}" }
+            return;
+        };
+        report! { self, "WithRefScan",
+            BadWithReference if columns.len() != s.column_list.len() =>
+                "{name} exposes {} column(s) where its entry's subquery exposes {}",
+                s.column_list.len(), columns.len();
+        }
+        for (index, (reference, source)) in s.column_list.iter().zip(columns).enumerate() {
+            report! { self, "WithRefScan",
+                InconsistentColumnType if !reference.ty.equals(&source.ty) =>
+                    "{name} column {index} has type {} but its entry produces {}",
+                    reference.ty, source.ty;
+                InconsistentColumnCollation if reference.collation != source.collation =>
+                    "{name} column {index} has a different collation from its entry";
             }
         }
-        None
     }
 
-    fn visible_column_ref<'a>(
+    /// The input column an expression of a `PIVOT` or `UNPIVOT` refers to.
+    fn input_column<'a>(
         &mut self,
         node: &'static str,
-        entry: &str,
-        role: &str,
+        field: &str,
         expr: &'a Expr,
-        visible: &IdSet,
-    ) -> Option<&'a crate::resolved::ResolvedColumn> {
+        input: &IdSet,
+    ) -> Option<&'a ResolvedColumn> {
         let Expr::ColumnRef { column, .. } = expr else {
-            self.report(
-                ViolationKind::TypeMismatch,
-                node,
-                format!("{entry} is not a ColumnRef"),
-            );
+            report! { self, node, TypeMismatch => "{field} is not a ColumnRef" }
             return None;
         };
-        if !visible.contains(column.id) {
-            self.report(
-                ViolationKind::ColumnNotVisible,
-                node,
-                format!("{role} #{} is not produced by input_scan", column.id),
-            );
-            return None;
+        let produced = input.contains(column.id);
+        report! { self, node,
+            ColumnNotVisible if !produced =>
+                "{field} #{} is not produced by the input scan", column.id;
         }
-        Some(column)
+        produced.then_some(column)
     }
 
-    fn check_pivot_scan(&mut self, s: &PivotScan) -> Option<Rc<IdSet>> {
-        let visible = Rc::new(IdSet::from_columns(s.input.column_list()));
-        for group in &s.group_by_list {
-            let Some(column) = self.visible_column_ref(
-                "PivotScan",
-                "group_by_list expression",
-                "group-by input",
-                &group.expr,
-                &visible,
-            ) else {
-                continue;
-            };
-            if column.ty != group.column.ty {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "PivotScan",
-                    format!(
-                        "group-by output #{} has type {}, but input #{} has type {}",
-                        group.column.id,
-                        group.column.ty.debug_string(),
-                        column.id,
-                        column.ty.debug_string(),
-                    ),
-                );
+    /// Checks that `output` is `input` passed through under a new id.
+    fn check_renamed(
+        &mut self,
+        node: &'static str,
+        output: &ResolvedColumn,
+        input: &ResolvedColumn,
+    ) {
+        report! { self, node,
+            TypeMismatch if output.ty != input.ty =>
+                "output #{} has type {}, but input #{} has type {}",
+                output.id, output.ty, input.id, input.ty;
+            InconsistentColumnCollation if output.collation != input.collation =>
+                "output #{} has collation {:?}, but input #{} has {:?}",
+                output.id, output.collation, input.id, input.collation;
+        }
+    }
+
+    fn check_pivot_scan(&mut self, s: &PivotScan, input: &IdSet) {
+        for key in &s.group_by_list {
+            let column = self.input_column("PivotScan", "group_by_list", &key.expr, input);
+            if let Some(column) = column {
+                self.check_renamed("PivotScan", &key.column, column);
             }
         }
-        for expr in &s.pivot_expr_list {
-            self.report_if(
-                expr.expr.as_aggregate_call().is_none(),
-                ViolationKind::MisplacedAggregate,
-                "PivotScan",
-                || "pivot_expr_list entry is not an AggregateFunctionCall",
-            );
+        for pivot in &s.pivot_expr_list {
+            report! { self, "PivotScan",
+                MisplacedAggregate if pivot.expr.as_aggregate_call().is_none() =>
+                    "pivot_expr_list entry is not an AggregateFunctionCall";
+            }
         }
+        let for_type = s.for_expr.expr.ty();
         for value in &s.pivot_value_list {
-            if value.expr.ty() != s.for_expr.expr.ty() {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "PivotScan",
-                    format!(
-                        "pivot value type {} differs from FOR expression type {}",
-                        value.expr.ty().debug_string(),
-                        s.for_expr.expr.ty().debug_string(),
-                    ),
-                );
-            }
+            self.check_expr_type("PivotScan", "pivot value", &value.expr, for_type);
         }
         let mut pairs = Vec::new();
-        for column in &s.pivot_column_list {
-            if column.pivot_expr_index >= s.pivot_expr_list.len()
-                || column.pivot_value_index >= s.pivot_value_list.len()
-            {
-                self.report(
-                    ViolationKind::LengthMismatch,
-                    "PivotColumn",
-                    format!(
-                        "indexes ({}, {}) exceed expression/value lengths ({}, {})",
-                        column.pivot_expr_index,
-                        column.pivot_value_index,
-                        s.pivot_expr_list.len(),
-                        s.pivot_value_list.len(),
-                    ),
-                );
-                continue;
+        for pivoted in &s.pivot_column_list {
+            let (expr, value) = (pivoted.pivot_expr_index, pivoted.pivot_value_index);
+            report! { self, "PivotColumn",
+                LengthMismatch if value >= s.pivot_value_list.len() =>
+                    "pivot value index {value} is out of range";
+                LengthMismatch if pairs.contains(&(expr, value)) =>
+                    "duplicate expression/value indexes ({expr}, {value})";
             }
-            let pair = (column.pivot_expr_index, column.pivot_value_index);
-            if pairs.contains(&pair) {
-                self.report(
-                    ViolationKind::LengthMismatch,
-                    "PivotColumn",
-                    format!(
-                        "duplicate expression/value indexes ({}, {})",
-                        pair.0, pair.1
-                    ),
-                );
-            } else {
-                pairs.push(pair);
-            }
-            let expected = s.pivot_expr_list[column.pivot_expr_index].expr.ty();
-            if &column.column.ty != expected {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "PivotColumn",
-                    format!(
-                        "output #{} has type {}, but pivot expression {} has type {}",
-                        column.column.id,
-                        column.column.ty.debug_string(),
-                        column.pivot_expr_index,
-                        expected.debug_string(),
-                    ),
-                );
+            pairs.push((expr, value));
+            let column = &pivoted.column;
+            match s.pivot_expr_list.get(expr) {
+                Some(pivot) => report! { self, "PivotColumn",
+                    TypeMismatch if column.ty != *pivot.expr.ty() =>
+                        "output #{} has type {}, but pivot expression {expr} has type {}",
+                        column.id, column.ty, pivot.expr.ty();
+                },
+                None => report! { self, "PivotColumn",
+                    LengthMismatch => "pivot expression index {expr} is out of range";
+                },
             }
         }
-        let exposed = IdSet::of(
-            s.group_by_list
-                .iter()
-                .map(|cc| cc.column.id)
-                .chain(s.pivot_column_list.iter().map(|c| c.column.id)),
-        );
-        self.check_exposed("PivotScan", &s.column_list, &exposed);
-        Some(visible)
+        let keys = s.group_by_list.iter().map(|key| &key.column);
+        let pivoted = s.pivot_column_list.iter().map(|pivoted| &pivoted.column);
+        self.check_exposed("PivotScan", &s.column_list, &IdSet::of(keys.chain(pivoted)));
     }
 
-    fn check_unpivot_scan(&mut self, s: &UnpivotScan) -> Option<Rc<IdSet>> {
-        let visible = Rc::new(IdSet::from_columns(s.input.column_list()));
-        let mut projected_inputs = IdSet::default();
-        for projected in &s.projected_input_column_list {
-            let Some(column) = self.visible_column_ref(
-                "UnpivotScan",
-                "projected_input_column_list expression",
-                "projected input",
-                &projected.expr,
-                &visible,
-            ) else {
-                continue;
-            };
-            let output = &projected.column;
-            projected_inputs.insert(column.id);
-            if column.ty != output.ty {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "UnpivotScan",
-                    format!(
-                        "projected output #{} has type {}, but input #{} has type {}",
-                        output.id,
-                        output.ty.debug_string(),
-                        column.id,
-                        column.ty.debug_string(),
-                    ),
-                );
-            }
-            if column.collation != output.collation {
-                self.report(
-                    ViolationKind::InconsistentColumnCollation,
-                    "UnpivotScan",
-                    format!(
-                        "projected output #{} has collation {:?}, but input #{} has {:?}",
-                        output.id, output.collation, column.id, column.collation,
-                    ),
-                );
+    fn check_unpivot_scan(&mut self, s: &UnpivotScan, input: &IdSet) {
+        const NODE: &str = "UnpivotScan";
+        let mut projected = IdSet::default();
+        for computed in &s.projected_input_column_list {
+            let field = "projected_input_column_list";
+            if let Some(column) = self.input_column(NODE, field, &computed.expr, input) {
+                self.check_renamed(NODE, &computed.column, column);
+                projected.insert(column.id);
             }
         }
-        self.check_len(
-            "UnpivotScan",
-            "label_list",
-            s.label_list.len(),
-            "unpivot_arg_list",
-            s.unpivot_arg_list.len(),
-        );
-        if !matches!(s.label_column.ty, Type::String | Type::Int64) {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "UnpivotScan",
-                format!(
-                    "label column has type {}, not STRING or INT64",
-                    s.label_column.ty.debug_string()
-                ),
-            );
+        check_len! { self, NODE,
+        "label_list": s.label_list, "unpivot_arg_list": s.unpivot_arg_list }
+        report! { self, NODE,
+            TypeMismatch if !matches!(s.label_column.ty, Type::String | Type::Int64) =>
+                "label column has type {}, not STRING or INT64", s.label_column.ty;
         }
         for label in &s.label_list {
-            if label.ty() != &s.label_column.ty {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "UnpivotScan",
-                    format!(
-                        "label type {} differs from label column type {}",
-                        label.ty().debug_string(),
-                        s.label_column.ty.debug_string(),
-                    ),
-                );
-            }
-            if !matches!(
-                label,
-                Expr::Literal {
-                    ty: Type::String | Type::Int64,
-                    ..
-                }
-            ) {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "UnpivotScan",
-                    "label_list entry is not a STRING or INT64 Literal",
-                );
+            self.check_expr_type(NODE, "label", label, &s.label_column.ty);
+            report! { self, NODE,
+                TypeMismatch if !matches!(label, Expr::Literal { .. }) =>
+                    "label_list entry is not a Literal";
             }
         }
-        let mut argument_inputs = IdSet::default();
+        let mut unpivoted = IdSet::default();
         for arg in &s.unpivot_arg_list {
-            self.check_len(
-                "UnpivotArg",
-                "column_list",
-                arg.column_list.len(),
-                "value_column_list",
-                s.value_column_list.len(),
-            );
+            check_len! { self, "UnpivotArg",
+            "column_list": arg.column_list, "value_column_list": s.value_column_list }
             for (index, expr) in arg.column_list.iter().enumerate() {
-                let Some(column) = self.visible_column_ref(
-                    "UnpivotArg",
-                    "column_list entry",
-                    "input column",
-                    expr,
-                    &visible,
-                ) else {
+                let Some(column) = self.input_column("UnpivotArg", "column_list", expr, input)
+                else {
                     continue;
                 };
-                if argument_inputs.contains(column.id) {
-                    self.report(
-                        ViolationKind::LengthMismatch,
-                        "UnpivotArg",
-                        format!("input column #{} is repeated", column.id),
-                    );
-                } else {
-                    argument_inputs.insert(column.id);
+                report! { self, "UnpivotArg",
+                    LengthMismatch if !unpivoted.insert(column.id) =>
+                        "input column #{} is repeated", column.id;
+                    ColumnNotVisible if projected.contains(column.id) =>
+                        "input column #{} is also projected through", column.id;
                 }
-                self.report_if(
-                    projected_inputs.contains(column.id),
-                    ViolationKind::ColumnNotVisible,
-                    "UnpivotArg",
-                    || format!("input column #{} is also projected through", column.id),
-                );
-                let Some(output) = s.value_column_list.get(index) else {
-                    continue;
-                };
-                if column.ty != output.ty {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "UnpivotArg",
-                        format!(
-                            "input #{} has type {}, but value column #{} has type {}",
-                            column.id,
-                            column.ty.debug_string(),
-                            output.id,
-                            output.ty.debug_string(),
-                        ),
-                    );
-                }
-                if column.collation != output.collation {
-                    self.report(
-                        ViolationKind::InconsistentColumnCollation,
-                        "UnpivotArg",
-                        format!(
-                            "input #{} has collation {:?}, but value column #{} has {:?}",
-                            column.id, column.collation, output.id, output.collation,
-                        ),
-                    );
+                if let Some(value) = s.value_column_list.get(index) {
+                    self.check_renamed("UnpivotArg", value, column);
                 }
             }
         }
-        let expected_order = s
-            .projected_input_column_list
-            .iter()
-            .map(|cc| cc.column.id)
-            .chain(s.value_column_list.iter().map(|column| column.id))
-            .chain(std::iter::once(s.label_column.id))
-            .collect::<Vec<_>>();
-        let exposed = IdSet::of(expected_order.iter().copied());
-        self.check_exposed("UnpivotScan", &s.column_list, &exposed);
-        let mut previous = None;
-        for column in &s.column_list {
-            let Some(position) = expected_order.iter().position(|id| *id == column.id) else {
-                continue;
-            };
-            if previous.is_some_and(|before| position <= before) {
-                self.report(
-                    ViolationKind::LengthMismatch,
-                    "UnpivotScan",
-                    "column_list does not retain projected/value/label order",
-                );
-                break;
-            }
-            previous = Some(position);
+        let projected = s.projected_input_column_list.iter().map(|cc| &cc.column);
+        let columns = projected
+            .chain(&s.value_column_list)
+            .chain(iter::once(&s.label_column));
+        self.check_exposed(NODE, &s.column_list, &IdSet::of(columns.clone()));
+        let ids: Vec<usize> = columns.map(|column| column.id).collect();
+        let positions = s.column_list.iter();
+        let positions = positions.filter_map(|column| ids.iter().position(|id| *id == column.id));
+        report! { self, NODE,
+            LengthMismatch if !positions.is_sorted_by(|before, after| before < after) =>
+                "column_list does not retain projected/value/label order";
         }
-        Some(visible)
     }
 }
 

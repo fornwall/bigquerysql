@@ -29,13 +29,7 @@ pub(super) fn grouping_set_size_limits(nodes: &Nodes<'_>) -> Result<()> {
 }
 
 fn grouping_set_list(node: r::visit::Node<'_>) -> Option<&[r::GroupingSet]> {
-    let base = match node.as_scan()? {
-        r::Scan::Aggregate(scan) => &scan.base,
-        r::Scan::DifferentialPrivacyAggregate(scan) => &scan.base,
-        r::Scan::AggregationThresholdAggregate(scan) => &scan.base,
-        _ => return None,
-    };
-    Some(&base.grouping_set_list)
+    Some(&node.as_scan()?.aggregate_base()?.grouping_set_list)
 }
 
 fn distinct_grouping_columns(list: &[r::GroupingSet]) -> usize {

@@ -2,7 +2,17 @@ use super::{Validator, ViolationKind};
 use crate::Type;
 use crate::analyzer::functions::matches_fixed_signature;
 use crate::function::{ArgumentCardinality, Function, FunctionKind};
-use crate::resolved::{CallSignature, CallSignatureRepr, Expr};
+use crate::resolved::{CallSignature, CallSignatureRepr, Expr, SignatureArgument};
+
+fn supports_windows(function: &Function) -> bool {
+    match function {
+        Function::Builtin(builtin) => builtin.window().is_some(),
+        Function::UserDefined(function) => {
+            let options = function.catalog_function_options();
+            options.is_some_and(|options| options.window.is_some())
+        }
+    }
+}
 
 impl Validator<'_> {
     pub(super) fn check_call(
@@ -14,108 +24,80 @@ impl Validator<'_> {
         result: &Type,
         signature: &CallSignature,
     ) {
-        let kind_matches = match expected_kind {
-            FunctionKind::Scalar | FunctionKind::Aggregate => function.kind() == expected_kind,
-            FunctionKind::Analytic => {
-                function.kind() != FunctionKind::Scalar
-                    && match function {
-                        Function::Builtin(builtin) => builtin.window().is_some(),
-                        Function::UserDefined(function) => function
-                            .catalog_function_options()
-                            .is_some_and(|options| options.window.is_some()),
-                    }
-            }
+        let kind = function.kind();
+        let fits = match expected_kind {
+            FunctionKind::Scalar | FunctionKind::Aggregate => kind == expected_kind,
+            FunctionKind::Analytic => kind != FunctionKind::Scalar && supports_windows(function),
         };
-        self.report_if(!kind_matches, ViolationKind::TypeMismatch, node, || {
-            format!("{function} has incompatible kind {:?}", function.kind())
-        });
-        if let Function::Builtin(builtin) = function {
-            self.report_if(
-                matches_fixed_signature(*builtin, args, result) == Some(false),
-                ViolationKind::TypeMismatch,
-                node,
-                || {
-                    format!(
-                        "{function} argument and result types match no fixed registry signature"
-                    )
-                },
-            );
+        let matches_a_signature = match function {
+            Function::Builtin(builtin) => matches_fixed_signature(*builtin, args, result),
+            Function::UserDefined(_) => None,
+        };
+        report! { self, node,
+            TypeMismatch if !fits => "{function} has incompatible kind {kind:?}";
+            TypeMismatch if matches_a_signature == Some(false) =>
+                "{function} argument and result types match no fixed registry signature";
         }
-        self.check_call_signature(node, signature, args);
+        if let CallSignatureRepr::Concrete(arguments) = signature.repr() {
+            self.check_call_signature(node, arguments, args);
+        }
     }
 
     fn check_call_signature(
         &mut self,
         node: &'static str,
-        signature: &CallSignature,
+        arguments: &[SignatureArgument],
         args: &[Expr],
     ) {
-        let CallSignatureRepr::Concrete(arguments) = signature.repr() else {
-            return;
-        };
-        self.report_if(
-            arguments.is_empty(),
-            ViolationKind::LengthMismatch,
-            node,
-            || {
-                "an empty Concrete signature says the same thing as EachArgumentRequired, so \
-             one meaning would have two representations; CallSignature::of collapses it"
-            },
-        );
+        report! { self, node,
+            LengthMismatch if arguments.is_empty() =>
+                "a Concrete signature is empty, which EachArgumentRequired already says";
+        }
         for (index, argument) in arguments.iter().enumerate() {
-            let valid = match argument.cardinality {
-                ArgumentCardinality::Required => argument.occurrences == 1,
-                ArgumentCardinality::Optional => argument.occurrences <= 1,
+            let (cardinality, occurrences) = (argument.cardinality, argument.occurrences);
+            let valid = match cardinality {
+                ArgumentCardinality::Required => occurrences == 1,
+                ArgumentCardinality::Optional => occurrences <= 1,
                 ArgumentCardinality::Repeated => true,
             };
-            self.report_if(!valid, ViolationKind::LengthMismatch, node, || {
-                format!(
-                    "signature argument {index} has invalid {:?} occurrence count {}",
-                    argument.cardinality, argument.occurrences
-                )
-            });
-            self.report_if(
-                argument.occurrences > 0 && argument.ty.is_none(),
-                ViolationKind::TypeMismatch,
-                node,
-                || format!("signature argument {index} occurs without a concrete type"),
-            );
+            report! { self, node,
+                LengthMismatch if !valid =>
+                    "signature argument {index} has invalid {cardinality:?} occurrence count \
+                     {occurrences}";
+                TypeMismatch if occurrences > 0 && argument.ty.is_none() =>
+                    "signature argument {index} occurs without a concrete type";
+            }
         }
-        let total = arguments
-            .iter()
-            .try_fold(0usize, |sum, arg| sum.checked_add(arg.occurrences));
+        let mut occurrences = arguments.iter().map(|argument| argument.occurrences);
+        let total = occurrences.try_fold(0, usize::checked_add);
         if total != Some(args.len()) {
-            self.report(
-                ViolationKind::LengthMismatch,
-                node,
-                "signature occurrence counts do not match the argument count",
-            );
+            report! { self, node,
+                LengthMismatch =>
+                    "signature occurrence counts do not match the argument count";
+            }
             return;
         }
-        let mut remaining = arguments.as_ref();
-        let mut offset = 0;
-        while let Some(first) = remaining.first() {
-            let width = if first.cardinality == ArgumentCardinality::Repeated {
-                remaining
-                    .iter()
-                    .take_while(|arg| arg.cardinality == ArgumentCardinality::Repeated)
-                    .count()
-            } else {
-                1
-            };
-            let (group, rest) = remaining.split_at(width);
-            if group.iter().all(|arg| arg.occurrences == first.occurrences) {
-                for occurrence in 0..first.occurrences {
-                    for (index, argument) in group.iter().enumerate() {
-                        let at = offset + occurrence * width + index;
-                        if let Some(ty) = &argument.ty {
-                            self.check_expr_type(node, &format!("argument {at}"), &args[at], ty);
-                        }
+        // Consecutive repeated arguments take turns: a, b, a, b.
+        let is_repeated =
+            |argument: &SignatureArgument| argument.cardinality == ArgumentCardinality::Repeated;
+        let mut position = 0;
+        for group in arguments.chunk_by(|a, b| is_repeated(a) && is_repeated(b)) {
+            let occurrences = group[0].occurrences;
+            if group
+                .iter()
+                .all(|argument| argument.occurrences == occurrences)
+            {
+                let turns = (0..occurrences).flat_map(|_| group);
+                for (at, argument) in (position..).zip(turns) {
+                    if let Some(ty) = &argument.ty {
+                        self.check_expr_type(node, &format!("argument {at}"), &args[at], ty);
                     }
                 }
             }
-            offset += group.iter().map(|arg| arg.occurrences).sum::<usize>();
-            remaining = rest;
+            position += group
+                .iter()
+                .map(|argument| argument.occurrences)
+                .sum::<usize>();
         }
     }
 }

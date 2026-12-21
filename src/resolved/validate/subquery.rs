@@ -1,87 +1,52 @@
-use super::{Validator, ViolationKind};
+use super::{Scope, Validator, ViolationKind};
 use crate::resolved::{SubqueryExpr, SubqueryType};
 use crate::types::Type;
 
 impl Validator<'_> {
-    pub(super) fn check_subquery_expr(&mut self, subquery: &SubqueryExpr) {
+    pub(super) fn check_subquery_expr(&mut self, subquery: &SubqueryExpr, scope: &Scope) {
+        const NODE: &str = "SubqueryExpr";
+        let parameters = &subquery.parameter_list;
+        for parameter in parameters {
+            self.check_column_ref(NODE, &parameter.column, parameter.is_correlated, scope);
+        }
         let columns = subquery.subquery.column_list();
-        let is_in = subquery.subquery_type == SubqueryType::In;
-        self.report_if(
-            is_in != subquery.in_expr.is_some(),
-            ViolationKind::ContradictoryStatementModifiers,
-            "SubqueryExpr",
-            || "in_expr must be present exactly for IN subqueries",
-        );
-        self.report_if(
-            !is_in && subquery.in_collation.is_specified(),
-            ViolationKind::TypeMismatch,
-            "SubqueryExpr",
-            || "in_collation is specified for a non-IN subquery",
-        );
-        if let Some(in_expr) = &subquery.in_expr {
-            self.check_collation("SubqueryExpr", in_expr.ty(), &subquery.in_collation);
-            if let Some(output) = columns.first() {
-                self.check_collation("SubqueryExpr", &output.ty, &subquery.in_collation);
-                self.report_if(
-                    is_in && !in_expr.ty().equivalent(&output.ty),
-                    ViolationKind::TypeMismatch,
-                    "SubqueryExpr",
-                    || {
-                        format!(
-                            "IN operand has type {}, but the output column has type {}",
-                            in_expr.ty().debug_string(),
-                            output.ty.debug_string(),
-                        )
-                    },
-                );
+        let output = columns.first().map(|column| &column.ty);
+        let (kind, ty) = (subquery.subquery_type, &subquery.ty);
+        let is_in = kind == SubqueryType::In;
+        report! { self, NODE,
+            UnorderedParameterList if !parameters.is_sorted_by(|a, b| a.column.id < b.column.id) =>
+                "parameter_list is not strictly increasing by column id";
+            ContradictoryStatementModifiers if is_in != subquery.in_expr.is_some() =>
+                "in_expr must be present exactly for IN subqueries";
+            TypeMismatch if !is_in && subquery.in_collation.is_specified() =>
+                "in_collation is specified for a non-IN subquery";
+            LengthMismatch if kind != SubqueryType::Exists && columns.len() != 1 =>
+                "{} subquery requires one output column, found {}", kind.label(), columns.len();
+        }
+        if let Some(operand) = subquery.in_expr.as_ref().map(|expr| expr.ty()) {
+            self.check_collation(NODE, operand, &subquery.in_collation);
+            if let Some(output) = output {
+                self.check_collation(NODE, output, &subquery.in_collation);
+                report! { self, NODE,
+                    TypeMismatch if is_in && !operand.equivalent(output) =>
+                        "IN operand has type {operand}, but the output column has type {output}";
+                }
             }
         }
-        if subquery.subquery_type != SubqueryType::Exists {
-            self.report_if(
-                columns.len() != 1,
-                ViolationKind::LengthMismatch,
-                "SubqueryExpr",
-                || {
-                    format!(
-                        "{} subquery requires one output column, found {}",
-                        subquery.subquery_type.label(),
-                        columns.len(),
-                    )
-                },
-            );
-        }
-        let (actual, expected, field) = match subquery.subquery_type {
-            SubqueryType::Scalar => (&subquery.ty, columns.first().map(|c| &c.ty), "result"),
-            SubqueryType::Array => {
-                let Some(element) = subquery.ty.array_element() else {
-                    self.report(
-                        ViolationKind::TypeMismatch,
-                        "SubqueryExpr",
-                        format!(
-                            "ARRAY subquery result has type {}, not ARRAY",
-                            subquery.ty.debug_string(),
-                        ),
-                    );
-                    return;
-                };
-                (element, columns.first().map(|c| &c.ty), "element")
-            }
-            SubqueryType::Exists | SubqueryType::In => (&subquery.ty, Some(&Type::Bool), "result"),
+        let (field, actual, expected) = match kind {
+            SubqueryType::Scalar => ("result", Some(ty), output),
+            SubqueryType::Array => ("element", ty.array_element(), output),
+            SubqueryType::Exists | SubqueryType::In => ("result", Some(ty), Some(&Type::Bool)),
         };
-        if let Some(expected) = expected {
-            self.report_if(
-                !actual.equals(expected),
-                ViolationKind::TypeMismatch,
-                "SubqueryExpr",
-                || {
-                    format!(
-                        "{} subquery {field} has type {}, not {}",
-                        subquery.subquery_type.label(),
-                        actual.debug_string(),
-                        expected.debug_string(),
-                    )
-                },
-            );
+        match (actual, expected) {
+            (None, _) => report! { self, NODE,
+                TypeMismatch => "ARRAY subquery result has type {ty}, not ARRAY";
+            },
+            (Some(actual), Some(expected)) => report! { self, NODE,
+                TypeMismatch if !actual.equals(expected) =>
+                    "{} subquery {field} has type {actual}, not {expected}", kind.label();
+            },
+            (Some(_), None) => {}
         }
     }
 }

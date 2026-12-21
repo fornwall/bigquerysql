@@ -1,364 +1,211 @@
-use super::{IdSet, Named, Validator, ViolationKind};
-use crate::ascii::{CaseInsensitiveName, same_names};
-use crate::catalog::GraphElementTable;
-use crate::resolved::{
-    GraphCallScan, GraphLabel, GraphLabelExpr, GraphLabelLogicalOp, GraphPathScan, GraphRefScan,
-    ResolvedColumn, Scan,
-};
+use super::{IdSet, Named, Scope, Validator, ViolationKind};
+use crate::ascii::{CaseInsensitiveName, EqIgnoreCase as _, same_names};
+use crate::catalog;
+use crate::resolved::visit::{Node, Visitable as _};
+use crate::resolved::*;
 use crate::stable_sort;
 use crate::types::{GraphElementKind, Type};
-use std::rc::Rc;
 
 impl Validator<'_> {
-    pub(super) fn check_graph_pattern_scan(
-        &mut self,
-        s: &crate::resolved::GraphPatternScan,
-    ) -> Option<Rc<IdSet>> {
-        self.report_if(
-            s.input_scan_list.is_empty(),
-            ViolationKind::LengthMismatch,
-            "GraphPatternScan",
-            || "input_scan_list is empty",
-        );
-        for input in &s.input_scan_list {
-            self.report_if(
-                !matches!(input, Scan::GraphPath(_)),
-                ViolationKind::BadGraphReference,
-                "GraphPatternScan",
-                || "input_scan_list contains a non-GraphPathScan",
-            );
+    pub(super) fn check_graph_pattern_scan(&mut self, s: &GraphPatternScan) -> IdSet {
+        const NODE: &str = "GraphPatternScan";
+        let input = s.input_scan.as_deref();
+        let is_reference = matches!(input, None | Some(Scan::SingleRow | Scan::GraphRef(_)));
+        report! { self, NODE,
+            LengthMismatch if s.input_scan_list.is_empty() => "input_scan_list is empty";
+            BadGraphReference if s.optional && input.is_none() =>
+                "OPTIONAL MATCH has no input_scan";
+            BadGraphReference if !is_reference =>
+                "resolved input_scan is neither SingleRowScan nor GraphRefScan";
         }
-        self.report_if(
-            s.optional && s.input_scan.is_none(),
-            ViolationKind::BadGraphReference,
-            "GraphPatternScan",
-            || "OPTIONAL MATCH has no input_scan",
-        );
-        if let Some(input) = &s.input_scan
-            && !matches!(&**input, Scan::SingleRow | Scan::GraphRef(_))
-        {
-            self.report(
-                ViolationKind::BadGraphReference,
-                "GraphPatternScan",
-                "resolved input_scan is neither SingleRowScan nor GraphRefScan",
-            );
+        for path in &s.input_scan_list {
+            report! { self, NODE,
+                BadGraphReference if !matches!(path, Scan::GraphPath(_)) =>
+                    "input_scan_list contains a non-GraphPathScan";
+            }
         }
-        let visible = IdSet::of(
-            s.input_scan_list
-                .iter()
-                .flat_map(Scan::column_list)
-                .chain(
-                    s.input_scan
-                        .iter()
-                        .flat_map(|scan| scan.column_list().iter()),
-                )
-                .map(|column| column.id),
-        );
-        self.check_exposed("GraphPatternScan", &s.column_list, &visible);
-        Some(Rc::new(visible))
+        let inputs = s.input_scan_list.iter().chain(input);
+        let visible = IdSet::of(inputs.flat_map(Scan::column_list));
+        self.check_exposed(NODE, &s.column_list, &visible);
+        visible
     }
 
     pub(super) fn check_graph_reference(
         &mut self,
-        reference: &GraphRefScan,
+        s: &GraphRefScan,
         input: Option<&[ResolvedColumn]>,
     ) {
-        let Some(previous) = input else {
-            self.report(
-                ViolationKind::BadGraphReference,
-                "GraphRefScan",
-                "appears without a preceding operator in an enclosing GraphLinearScan",
-            );
+        const NODE: &str = "GraphRefScan";
+        let Some(input) = input else {
+            report! { self, NODE,
+                BadGraphReference =>
+                    "appears without a preceding operator in an enclosing GraphLinearScan";
+            }
             return;
         };
-        for column in &reference.column_list {
-            match previous.iter().find(|candidate| candidate.id == column.id) {
-                None => self.report(
-                    ViolationKind::BadGraphReference,
-                    "GraphRefScan",
-                    format!(
-                        "column {} is not produced by the preceding operator",
-                        Named(column),
-                    ),
-                ),
-                Some(expected) if expected.ty != column.ty => self.report(
-                    ViolationKind::InconsistentColumnType,
-                    "GraphRefScan",
-                    format!(
+        for column in &s.column_list {
+            match input.iter().find(|produced| produced.id == column.id) {
+                Some(produced) => report! { self, NODE,
+                    InconsistentColumnType if produced.ty != column.ty =>
                         "column #{} has type {} where the preceding operator has {}",
-                        column.id,
-                        column.ty.debug_string(),
-                        expected.ty.debug_string(),
-                    ),
-                ),
-                Some(_) => {}
+                        column.id, column.ty, produced.ty;
+                },
+                None => report! { self, NODE,
+                    BadGraphReference =>
+                        "column {} is not produced by the preceding operator", Named(column);
+                },
             }
         }
     }
 
-    pub(super) fn check_graph_path_scan(&mut self, s: &GraphPathScan) -> Option<Rc<IdSet>> {
-        self.check_hint_list("GraphPathScan", &s.path_hint_list);
-        self.report_if(
-            s.input_scan_list.is_empty(),
-            ViolationKind::LengthMismatch,
-            "GraphPathScan",
-            || "input_scan_list is empty",
-        );
-        for input in &s.input_scan_list {
-            if !matches!(
+    pub(super) fn check_graph_path_scan(&mut self, s: &GraphPathScan) -> IdSet {
+        const NODE: &str = "GraphPathScan";
+        let inputs = &s.input_scan_list;
+        self.check_hint_list(NODE, &s.path_hint_list);
+        report! { self, NODE, LengthMismatch if inputs.is_empty() => "input_scan_list is empty" }
+        for input in inputs {
+            let is_element = matches!(
                 input,
                 Scan::GraphNode(_) | Scan::GraphEdge(_) | Scan::GraphPath(_)
-            ) {
-                self.report(
-                    ViolationKind::BadGraphReference,
-                    "GraphPathScan",
-                    "input_scan_list contains a scan outside GraphPathScanBase",
-                );
+            );
+            report! { self, NODE,
+                BadGraphReference if !is_element =>
+                    "input_scan_list contains a scan outside GraphPathScanBase";
             }
         }
-        self.check_graph_node_column("GraphPathScan.head", &s.head);
-        self.check_graph_node_column("GraphPathScan.tail", &s.tail);
-        let visible = IdSet::of(
-            s.input_scan_list
-                .iter()
-                .flat_map(Scan::column_list)
-                .map(|column| column.id),
-        );
+        for (node, column) in [
+            ("GraphPathScan.head", &s.head),
+            ("GraphPathScan.tail", &s.tail),
+        ] {
+            self.check_type(node, column);
+            report! { self, node,
+                TypeMismatch if element_kind(&column.ty) != Some(GraphElementKind::Node) =>
+                    "column is not a graph node";
+            }
+        }
+        let visible = IdSet::of(inputs.iter().flat_map(Scan::column_list));
+        let variables = &s.group_variable_list;
         if let Some(quantifier) = &s.quantifier {
-            self.report_if(
-                quantifier.lower_bound.ty() != &Type::Int64,
-                ViolationKind::TypeMismatch,
-                "GraphPathPatternQuantifier",
-                || "lower_bound is not INT64",
-            );
-            if let Some(upper) = &quantifier.upper_bound
-                && upper.ty() != &Type::Int64
-            {
-                self.report(
-                    ViolationKind::TypeMismatch,
-                    "GraphPathPatternQuantifier",
-                    "upper_bound is not INT64",
-                );
+            const NODE: &str = "GraphPathPatternQuantifier";
+            self.check_expr_type(NODE, "lower_bound", &quantifier.lower_bound, &Type::Int64);
+            if let Some(bound) = &quantifier.upper_bound {
+                self.check_expr_type(NODE, "upper_bound", bound, &Type::Int64);
             }
-            self.report_if(
-                s.group_variable_list.is_empty(),
-                ViolationKind::LengthMismatch,
-                "GraphPathScan",
-                || "quantifier has no group variables",
-            );
-            self.report_if(
-                s.column_list.first() != Some(&s.head),
-                ViolationKind::ColumnNotProduced,
-                "GraphPathScan",
-                || "quantified path head is not its first output column",
-            );
-        } else if !s.group_variable_list.is_empty() {
-            self.report(
-                ViolationKind::LengthMismatch,
-                "GraphPathScan",
-                "group variables exist without a quantifier",
-            );
+            report! { self, "GraphPathScan",
+                LengthMismatch if variables.is_empty() => "quantifier has no group variables";
+                ColumnNotProduced if s.column_list.first() != Some(&s.head) =>
+                    "quantified path head is not its first output column";
+            }
+        } else if !variables.is_empty() {
+            report! { self, NODE,
+                LengthMismatch => "group variables exist without a quantifier";
+            }
         } else {
-            if s.input_scan_list
-                .first()
-                .and_then(|scan| scan.column_list().first())
-                != Some(&s.head)
-            {
-                self.report(
-                    ViolationKind::ColumnNotProduced,
-                    "GraphPathScan",
-                    "unquantified path head is not its first input element",
-                );
+            let head = inputs.first().and_then(|input| input.column_list().first());
+            let mut last = inputs.last().map_or_default(Scan::column_list).iter();
+            let tail = last.rfind(|column| element_kind(&column.ty).is_some());
+            report! { self, NODE,
+                ColumnNotProduced if head != Some(&s.head) =>
+                    "unquantified path head is not its first input element";
+                ColumnNotProduced if tail != Some(&s.tail) =>
+                    "unquantified path tail is not its final input element";
             }
-            let expected_tail = s.input_scan_list.last().and_then(|scan| {
-                scan.column_list()
-                    .iter()
-                    .rev()
-                    .find(|column| matches!(column.ty, Type::GraphElement(_)))
-            });
-            self.report_if(
-                expected_tail != Some(&s.tail),
-                ViolationKind::ColumnNotProduced,
-                "GraphPathScan",
-                || "unquantified path tail is not its final input element",
-            );
         }
-        for variable in &s.group_variable_list {
-            if !visible.contains(variable.element.id) {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "GraphMakeArrayVariable",
-                    format!(
-                        "element column #{} is not produced by a path input",
-                        variable.element.id
-                    ),
-                );
-            }
-            match &variable.array.ty {
-                Type::Array(element) if **element == variable.element.ty => {}
-                _ => self.report(
-                    ViolationKind::TypeMismatch,
-                    "GraphMakeArrayVariable",
-                    "array column does not wrap the element column's type",
-                ),
+        for GraphMakeArrayVariable { element, array, .. } in variables {
+            report! { self, "GraphMakeArrayVariable",
+                ColumnNotVisible if !visible.contains(element.id) =>
+                    "element column #{} is not produced by a path input", element.id;
+                TypeMismatch if array.ty.array_element() != Some(&element.ty) =>
+                    "array column does not wrap the element column's type";
             }
         }
         if let Some(path) = &s.path {
-            self.report_if(
-                !matches!(path.ty, Type::GraphPath(_)),
-                ViolationKind::TypeMismatch,
-                "GraphPathScan",
-                || "named path column does not have graph path type",
-            );
-            self.report_if(
-                s.column_list.last() != Some(path),
-                ViolationKind::ColumnNotProduced,
-                "GraphPathScan",
-                || "named path column is not the final output column",
-            );
+            report! { self, NODE,
+                TypeMismatch if !matches!(path.ty, Type::GraphPath(_)) =>
+                    "named path column does not have graph path type";
+                ColumnNotProduced if s.column_list.last() != Some(path) =>
+                    "named path column is not the final output column";
+            }
         }
-        if let Some(search) = &s.search_prefix
-            && let Some(count) = &search.path_count
-            && count.ty() != &Type::Int64
+        if let Some(count) = s
+            .search_prefix
+            .as_ref()
+            .and_then(|search| search.path_count.as_ref())
         {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "GraphPathSearchPrefix",
-                "path_count is not INT64",
-            );
+            self.check_expr_type("GraphPathSearchPrefix", "path_count", count, &Type::Int64);
         }
-        if let Some(cost) = &s.path_cost
-            && !cost.cost_supertype.is_numeric()
-        {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "GraphPathCost",
-                "cost_supertype is not numerical",
-            );
+        if let Some(cost) = &s.path_cost {
+            report! { self, "GraphPathCost",
+                TypeMismatch if !cost.cost_supertype.is_numeric() =>
+                    "cost_supertype is not numerical";
+            }
         }
-        let produced = IdSet::of(
-            s.input_scan_list
-                .iter()
-                .flat_map(Scan::column_list)
-                .chain(s.path.iter())
-                .chain(s.group_variable_list.iter().map(|variable| &variable.array))
-                .chain(std::iter::once(&s.head))
-                .chain(std::iter::once(&s.tail))
-                .map(|column| column.id),
-        );
-        self.check_exposed("GraphPathScan", &s.column_list, &produced);
-        Some(Rc::new(visible))
+        let arrays = variables.iter().map(|variable| &variable.array);
+        let defined = s.path.iter().chain(arrays).chain([&s.head, &s.tail]);
+        self.check_exposed(NODE, &s.column_list, &visible.with(defined));
+        visible
     }
 
-    pub(super) fn check_graph_edge_scan(
-        &mut self,
-        s: &crate::resolved::GraphEdgeScan,
-    ) -> Option<Rc<IdSet>> {
-        self.check_hint_list("GraphEdgeScan", &s.lhs_hint_list);
-        self.check_hint_list("GraphEdgeScan", &s.rhs_hint_list);
-        if let Some(cost) = &s.cost_expr
-            && !cost.ty().is_numeric()
-        {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "GraphEdgeScan",
-                format!(
-                    "cost expression has non-numerical type {}",
-                    cost.ty().debug_string()
-                ),
-            );
+    pub(super) fn check_graph_edge_scan(&mut self, s: &GraphEdgeScan) {
+        const NODE: &str = "GraphEdgeScan";
+        self.check_hint_list(NODE, &s.lhs_hint_list);
+        self.check_hint_list(NODE, &s.rhs_hint_list);
+        if let Some(cost) = &s.cost_expr {
+            report! { self, NODE,
+                TypeMismatch if !cost.ty().is_numeric() =>
+                    "cost expression has non-numerical type {}", cost.ty();
+            }
         }
+        let tables = s.target_element_table_list.iter();
         self.check_graph_element_scan(
-            "GraphEdgeScan",
+            NODE,
             &s.column_list,
             &s.label_expr,
-            s.target_element_table_list
-                .iter()
-                .map(|table| table.element()),
+            tables.map(|table| table.element()),
             GraphElementKind::Edge,
         );
-        Some(Rc::new(IdSet::from_columns(&s.column_list)))
     }
 
     pub(super) fn check_graph_element_scan<'a>(
         &mut self,
         node: &'static str,
-        column_list: &[ResolvedColumn],
+        columns: &[ResolvedColumn],
         label_expr: &GraphLabelExpr,
-        target_element_table_list: impl Iterator<Item = &'a GraphElementTable> + Clone,
-        expected_kind: GraphElementKind,
+        tables: impl Iterator<Item = &'a catalog::GraphElementTable> + Clone,
+        kind: GraphElementKind,
     ) {
-        if column_list.len() != 1 {
-            self.report(
-                ViolationKind::LengthMismatch,
-                node,
-                format!(
-                    "column_list has {} columns, expected exactly one",
-                    column_list.len()
-                ),
-            );
-        } else {
-            self.check_type(node, &column_list[0]);
-            match &column_list[0].ty {
-                Type::GraphElement(element) if element.element_kind() == expected_kind => {}
-                Type::GraphElement(element) => self.report(
-                    ViolationKind::TypeMismatch,
-                    node,
-                    format!(
-                        "output is {:?}, expected {expected_kind:?}",
-                        element.element_kind()
-                    ),
-                ),
-                other => self.report(
-                    ViolationKind::TypeMismatch,
-                    node,
-                    format!(
-                        "output has type {}, not GRAPH_ELEMENT",
-                        other.debug_string()
-                    ),
-                ),
-            }
-        }
+        self.check_types(node, columns);
         self.check_graph_label_expr(label_expr);
-        if let Some(Type::GraphElement(element)) = column_list.first().map(|column| &column.ty) {
-            if !same_element_table_names(
-                element.element_table_names(),
-                target_element_table_list
-                    .clone()
-                    .map(GraphElementTable::name),
-            ) {
-                self.report(
-                    ViolationKind::BadGraphReference,
-                    node,
-                    "element type tables do not match target_element_table_list",
-                );
+        let [column] = columns else {
+            report! { self, node,
+                LengthMismatch => "column_list has {} columns, expected exactly one",
+                    columns.len();
             }
-            for table in target_element_table_list {
-                if !same_names(element.graph_reference(), table.property_graph_name_path()) {
-                    self.report(
-                        ViolationKind::BadGraphReference,
-                        node,
-                        format!(
-                            "target table {} belongs to a different property graph",
-                            table.full_name()
-                        ),
-                    );
-                }
+            return;
+        };
+        let Type::GraphElement(element) = &column.ty else {
+            report! { self, node,
+                TypeMismatch => "output has type {}, not GRAPH_ELEMENT", column.ty;
             }
+            return;
+        };
+        let mut names: Vec<_> = tables
+            .clone()
+            .map(catalog::GraphElementTable::name)
+            .collect();
+        stable_sort::sort_by_key(&mut names, |name| CaseInsensitiveName(name));
+        report! { self, node,
+            TypeMismatch if element.element_kind() != kind =>
+                "output is {:?}, expected {kind:?}", element.element_kind();
+            BadGraphReference if !same_names(element.element_table_names(), names) =>
+                "element type tables do not match target_element_table_list";
         }
-    }
-
-    fn check_graph_node_column(&mut self, node: &'static str, column: &ResolvedColumn) {
-        self.check_type(node, column);
-        if !matches!(
-            &column.ty,
-            Type::GraphElement(element) if element.element_kind() == GraphElementKind::Node
-        ) {
-            self.report(
-                ViolationKind::TypeMismatch,
-                node,
-                "column is not a graph node",
-            );
+        for table in tables {
+            let graph = table.property_graph_name_path();
+            report! { self, node,
+                BadGraphReference if !same_names(element.graph_reference(), graph) =>
+                    "target table {} belongs to a different property graph", table.full_name();
+            }
         }
     }
 
@@ -370,185 +217,200 @@ impl Validator<'_> {
                 GraphLabelExpr::Label(GraphLabel {
                     label, label_name, ..
                 }) => {
-                    self.report_if(
-                        label.is_none() && label_name.is_none(),
-                        ViolationKind::BadGraphReference,
-                        "GraphLabel",
-                        || "neither static label nor dynamic label_name is set",
-                    );
-                    if let Some(name) = label_name
-                        && name.ty() != &Type::String
-                    {
-                        self.report(
-                            ViolationKind::TypeMismatch,
-                            "GraphLabel",
-                            "label_name is not STRING",
-                        );
+                    report! { self, "GraphLabel",
+                        BadGraphReference if label.is_none() && label_name.is_none() =>
+                            "neither static label nor dynamic label_name is set";
+                    }
+                    if let Some(name) = label_name {
+                        self.check_expr_type("GraphLabel", "label_name", name, &Type::String);
                     }
                 }
                 GraphLabelExpr::Nary {
                     op, operand_list, ..
                 } => {
-                    let valid = match op {
-                        GraphLabelLogicalOp::Not => operand_list.len() == 1,
-                        GraphLabelLogicalOp::And | GraphLabelLogicalOp::Or => {
-                            operand_list.len() > 1
-                        }
-                    };
-                    self.report_if(
-                        !valid,
-                        ViolationKind::LengthMismatch,
-                        "GraphLabelNaryExpr",
-                        || format!("{op:?} has {} operand(s)", operand_list.len()),
-                    );
+                    let count = operand_list.len();
+                    let takes_one = *op == GraphLabelLogicalOp::Not;
+                    report! { self, "GraphLabelNaryExpr",
+                        LengthMismatch if count == 0 || takes_one != (count == 1) =>
+                            "{op:?} has {count} operand(s)";
+                    }
                     stack.extend(operand_list.iter().rev());
                 }
             }
         }
     }
 
-    pub(super) fn check_graph_table_scan(
-        &mut self,
-        s: &crate::resolved::GraphTableScan,
-    ) -> Option<Rc<IdSet>> {
-        self.report_if(
-            s.property_graph.name_path().is_empty(),
-            ViolationKind::BadGraphReference,
-            "GraphTableScan",
-            || "property_graph has an empty name path",
-        );
-        self.report_if(
-            !matches!(&*s.input_scan, Scan::GraphLinear(_) | Scan::GraphPattern(_)),
-            ViolationKind::BadGraphReference,
-            "GraphTableScan",
-            || "input_scan is neither a GraphLinearScan nor a GraphPatternScan",
-        );
-        let visible = Rc::new(IdSet::from_columns(s.input_scan.column_list()));
-        let exposed = IdSet::of(
-            s.input_scan
-                .column_list()
-                .iter()
-                .chain(s.shape_expr_list.iter().map(|cc| &cc.column))
-                .map(|column| column.id),
-        );
+    pub(super) fn check_graph_table_scan(&mut self, s: &GraphTableScan, input: &IdSet) {
+        let is_graph_query = matches!(*s.input_scan, Scan::GraphLinear(_) | Scan::GraphPattern(_));
+        report! { self, "GraphTableScan",
+            BadGraphReference if s.property_graph.name_path().is_empty() =>
+                "property_graph has an empty name path";
+            BadGraphReference if !is_graph_query =>
+                "input_scan is neither a GraphLinearScan nor a GraphPatternScan";
+        }
+        let exposed = input.with(s.shape_expr_list.iter().map(|computed| &computed.column));
         self.check_exposed("GraphTableScan", &s.column_list, &exposed);
-        Some(visible)
     }
 
-    pub(super) fn check_graph_call_scan(&mut self, s: &GraphCallScan) {
-        self.report_if(
-            s.optional && !matches!(&*s.input_scan, Scan::GraphRef(_)),
-            ViolationKind::BadGraphReference,
-            "GraphCallScan",
-            || "OPTIONAL CALL input_scan is not a GraphRefScan",
-        );
-        self.report_if(
-            !matches!(&*s.subquery, Scan::GraphTable(_) | Scan::Tvf(_)),
-            ViolationKind::BadGraphReference,
-            "GraphCallScan",
-            || "subquery is neither a GraphTableScan nor a TvfScan",
-        );
-        if let Scan::GraphTable(table) = &*s.subquery
-            && !table.shape_expr_list.is_empty()
-        {
-            self.report(
-                ViolationKind::BadGraphReference,
-                "GraphCallScan",
-                "graph-table subquery has a non-empty shape_expr_list",
-            );
+    pub(super) fn check_graph_call_scan(&mut self, s: &GraphCallScan, scope: &Scope) {
+        const NODE: &str = "GraphCallScan";
+        let (input, subquery) = (&*s.input_scan, &*s.subquery);
+        let is_table =
+            matches!(subquery, Scan::GraphTable(table) if table.shape_expr_list.is_empty());
+        report! { self, NODE,
+            BadGraphReference if s.optional && !matches!(input, Scan::GraphRef(_)) =>
+                "OPTIONAL CALL input_scan is not a GraphRefScan";
+            BadGraphReference if !is_table && !matches!(subquery, Scan::Tvf(_)) =>
+                "subquery is neither a GraphTableScan without a shape_expr_list nor a TvfScan";
         }
-
-        let left = IdSet::from_columns(s.input_scan.column_list());
-        let right = IdSet::from_columns(s.subquery.column_list());
-        for parameter in &s.parameter_list {
-            self.check_type("CorrelatedParameter", &parameter.column);
-            let on_left = left.contains(parameter.column.id);
-            if on_left == parameter.is_correlated {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "CorrelatedParameter",
-                    if parameter.is_correlated {
-                        format!(
-                            "correlated column #{} also comes from the call's input scan",
-                            parameter.column.id
-                        )
-                    } else {
-                        format!(
-                            "column #{} does not come from the call's input scan",
-                            parameter.column.id
-                        )
-                    },
-                );
+        let produced = IdSet::of(input.column_list());
+        for KeyColumnRef {
+            column,
+            is_correlated,
+        } in &s.parameter_list
+        {
+            self.check_type("CorrelatedParameter", column);
+            let from_input = produced.contains(column.id);
+            let enclosing = scope.visible.contains(column.id) || scope.params.contains(column.id);
+            report! { self, "CorrelatedParameter",
+                ColumnNotVisible if *is_correlated && from_input =>
+                    "correlated column #{} also comes from the call's input scan", column.id;
+                ColumnNotVisible if *is_correlated && !enclosing =>
+                    "correlated parameter {} is not in the enclosing scope", Named(column);
+                ColumnNotVisible if !is_correlated && !from_input =>
+                    "column #{} does not come from the call's input scan", column.id;
             }
         }
-        for column in s.input_scan.column_list() {
-            self.report_if(
-                right.contains(column.id),
-                ViolationKind::DuplicateColumnId,
-                "GraphCallScan",
-                || format!("input and subquery both expose column {}", Named(column)),
-            );
+        for column in subquery.column_list() {
+            report! { self, NODE,
+                DuplicateColumnId if produced.contains(column.id) =>
+                    "input and subquery both expose column {}", Named(column);
+            }
         }
-        let exposed = IdSet::union_of(s.input_scan.column_list(), s.subquery.column_list());
-        self.check_exposed("GraphCallScan", &s.column_list, &exposed);
+        let exposed = produced.with(subquery.column_list());
+        self.check_exposed(NODE, &s.column_list, &exposed);
     }
 
-    pub(super) fn check_graph_get_element_property(
-        &mut self,
-        property: &crate::resolved::GraphGetElementProperty,
-    ) {
-        let Type::GraphElement(element_type) = property.expr.ty() else {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "GraphGetElementProperty",
-                format!(
-                    "input type is {}, not GRAPH_ELEMENT",
-                    property.expr.ty().debug_string()
-                ),
-            );
+    pub(super) fn check_graph_property(&mut self, access: &GraphGetElementProperty) {
+        const NODE: &str = "GraphGetElementProperty";
+        let Type::GraphElement(element) = access.expr.ty() else {
+            report! { self, NODE,
+                TypeMismatch => "input type is {}, not GRAPH_ELEMENT", access.expr.ty();
+            }
             return;
         };
-        let declaration = &property.property;
-        if declaration.ty() != &property.ty {
-            self.report(
-                ViolationKind::TypeMismatch,
-                "GraphGetElementProperty",
-                format!(
-                    "property `{}` has type {}, but node reports {}",
-                    declaration.name(),
-                    declaration.ty().debug_string(),
-                    property.ty.debug_string()
-                ),
-            );
+        let (name, ty) = (access.property.name(), access.property.ty());
+        let declared = element.find_property_type(name);
+        report! { self, NODE,
+            TypeMismatch if *ty != access.ty =>
+                "property `{name}` has type {ty}, but node reports {}", access.ty;
+            BadGraphReference if declared.is_none_or(|declared| declared.ty() != ty) =>
+                "property `{name}` is absent from the static element type";
         }
-        if !element_type
-            .find_property_type(declaration.name())
-            .is_some_and(|declared| declared.ty() == declaration.ty())
-        {
-            self.report(
-                ViolationKind::BadGraphReference,
-                "GraphGetElementProperty",
-                format!(
-                    "property `{}` is absent from the static element type",
-                    declaration.name()
-                ),
-            );
+    }
+
+    pub(super) fn check_create_property_graph(&mut self, c: &CreatePropertyGraphStmt) {
+        report! { self, "CreatePropertyGraphStmt",
+            BadGraphReference if c.node_table_list.is_empty() =>
+                "a property graph declares no node table";
+        }
+        let find_property = |name: &str| {
+            let mut declarations = c.property_declaration_list.iter();
+            declarations.find(|declaration| declaration.name.eq_ignore_case(name))
+        };
+        for table in c.node_table_list.iter().chain(&c.edge_table_list) {
+            for name in &table.label_name_list {
+                let mut labels = c.label_list.iter();
+                report! { self, "GraphElementTable",
+                    BadGraphReference if !labels.any(|label| label.name.eq_ignore_case(name)) =>
+                        "label {name} is not in the statement's label_list";
+                }
+            }
+            for definition in &table.property_definition_list {
+                let (name, ty) = (&definition.property_declaration_name, definition.expr.ty());
+                match find_property(name) {
+                    Some(declaration) => report! { self, "GraphPropertyDefinition",
+                        TypeMismatch if declaration.ty != *ty =>
+                            "{name} is declared {} and defined {ty}", declaration.ty;
+                    },
+                    None => report! { self, "GraphPropertyDefinition",
+                        BadGraphReference =>
+                            "{name} is not in the statement's property_declaration_list";
+                    },
+                }
+                if definition.is_measure {
+                    self.check_measure(definition, table);
+                }
+            }
+            let references = [&table.source_node_reference, &table.dest_node_reference];
+            for reference in references.into_iter().flatten() {
+                let name = &reference.node_table_identifier;
+                let mut tables = c.node_table_list.iter();
+                let Some(table) = tables.find(|table| table.alias == *name) else {
+                    report! { self, "GraphNodeTableReference",
+                        BadGraphReference => "{name} is not a node table of this graph";
+                    }
+                    continue;
+                };
+                let columns = IdSet::of(&table.input_scan.column_list);
+                for expr in &reference.node_table_column_list {
+                    if let Expr::ColumnRef { column, .. } = expr {
+                        report! { self, "GraphNodeTableReference",
+                            ColumnNotVisible if !columns.contains(column.id) =>
+                                "{} is not a column of {name}", Named(column);
+                        }
+                    }
+                }
+            }
+        }
+        for label in &c.label_list {
+            for name in &label.property_declaration_name_list {
+                report! { self, "GraphElementLabel",
+                    BadGraphReference if find_property(name).is_none() =>
+                        "{name} is not in the statement's property_declaration_list";
+                }
+            }
+        }
+    }
+
+    fn check_measure(&mut self, measure: &GraphPropertyDefinition, table: &GraphElementTable) {
+        report! { self, "GraphPropertyDefinition",
+            UnrecordedWrittenSql if measure.sql.is_empty() =>
+                "a measure keeps the SQL of its aggregate's argument";
+        }
+        for expr in measure.expr.descendants().filter_map(Node::as_expr) {
+            match expr {
+                Expr::CatalogColumnRef { name, ty } => {
+                    let mut properties = table.property_definition_list.iter();
+                    let is_property = properties.any(|property| {
+                        !property.is_measure
+                            && property.property_declaration_name.eq_ignore_case(name)
+                            && property.expr.ty() == ty
+                    });
+                    report! { self, "CatalogColumnRef",
+                        BadGraphReference if !is_property =>
+                            "{name} does not name a scalar property of this element table with \
+                             type {ty}";
+                    }
+                }
+                Expr::ColumnRef { .. } => report! { self, "GraphPropertyDefinition",
+                    BadGraphReference => "a measure cannot refer directly to a source scan column";
+                },
+                _ => {}
+            }
         }
     }
 }
 
-fn same_element_table_names<'a>(
-    retained: &[String],
-    targets: impl IntoIterator<Item = &'a str>,
-) -> bool {
-    let mut targets: Vec<_> = targets.into_iter().collect();
-    stable_sort::sort_by_key(&mut targets, |target| CaseInsensitiveName(target));
-    same_names(retained, targets)
+fn element_kind(ty: &Type) -> Option<GraphElementKind> {
+    match ty {
+        Type::GraphElement(element) => Some(element.element_kind()),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::same_element_table_names;
     use crate::catalog::{Column, GraphElementTable, GraphPropertyDeclaration, SimpleTable};
     use crate::resolved::validate::test_support::*;
     use crate::resolved::validate::{ViolationKind, validate};
@@ -645,13 +507,6 @@ mod tests {
             _ => false,
         });
         assert!(kinds(&stmt).contains(&ViolationKind::TypeMismatch));
-    }
-
-    #[test]
-    fn element_table_name_comparison_consumes_each_target_once() {
-        let retained = vec!["Alpha".to_string(), "alpha".to_string()];
-        assert!(!same_element_table_names(&retained, ["ALPHA", "Beta"]));
-        assert!(same_element_table_names(&retained, ["alpha", "ALPHA"]));
     }
 
     #[test]

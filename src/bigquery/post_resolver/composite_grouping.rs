@@ -8,9 +8,10 @@ pub(super) fn struct_grouping_key_in_a_called_body(nodes: &Nodes<'_>) -> Result<
             continue;
         }
         let keys = match node {
-            Node::Scan(r::Scan::Aggregate(scan)) => &scan.base.group_by_list,
-            Node::Scan(r::Scan::DifferentialPrivacyAggregate(scan)) => &scan.base.group_by_list,
-            Node::Scan(r::Scan::AggregationThresholdAggregate(scan)) => &scan.base.group_by_list,
+            Node::Scan(scan) => match scan.aggregate_base() {
+                Some(base) => &base.group_by_list,
+                None => continue,
+            },
             Node::Expr(r::Expr::AggregateFunctionCall(call)) => match &call.multi_level {
                 Some(grouping) => &grouping.group_by_list,
                 None => continue,

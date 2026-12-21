@@ -1,4 +1,4 @@
-use super::{ColumnLists, NodeSource, ResolvedColumn, ResolvedOption, Scan};
+use super::{AggregateBase, ColumnLists, NodeSource, ResolvedColumn, ResolvedOption, Scan};
 
 macro_rules! scan_base_fields {
     ( $( $variant:ident {
@@ -210,4 +210,16 @@ scan_base_fields! {
     GraphCall {
         column_list: plain, hint_list: absent, is_ordered: absent, node_source: absent,
     },
+}
+
+impl Scan {
+    /// What the three kinds of aggregate scan have in common.
+    pub(crate) fn aggregate_base(&self) -> Option<&AggregateBase> {
+        match self {
+            Scan::Aggregate(scan) => Some(&scan.base),
+            Scan::DifferentialPrivacyAggregate(scan) => Some(&scan.base),
+            Scan::AggregationThresholdAggregate(scan) => Some(&scan.base),
+            _ => None,
+        }
+    }
 }

@@ -15,13 +15,33 @@
 //! ```
 
 use crate::labelled_enum::labelled_enum;
-use crate::resolved::{
-    AggregateBase, Expr, OutputColumn, RecursiveScan, ResolvedColumn, Statement,
-};
+use crate::resolved::{Expr, OutputColumn, RecursiveScan, ResolvedColumn, Statement};
 use crate::types::{Collation, CollationName, Type};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+
+/// Reports each listed violation whose condition holds:
+/// `report! { self, "NodeName", Kind if condition => "what is wrong: {}", arg; }`.
+macro_rules! report {
+    ($validator:ident, $node:expr, $( $kind:ident $(if $broken:expr)? => $detail:literal $(, $arg:expr)* );+ $(;)?) => {{
+        $( report!(@one [$($broken)?] $validator.report(ViolationKind::$kind, $node, format!($detail $(, $arg)*))); )+
+    }};
+    (@one [] $report:expr) => { $report };
+    (@one [$broken:expr] $report:expr) => { if $broken { $report } };
+}
+
+/// Reports two parallel lists of different lengths:
+/// `check_len! { self, "NodeName", "first_list": first, "second_list": second }`.
+macro_rules! check_len {
+    ($validator:ident, $node:expr, $left_name:literal: $left:expr, $right_name:literal: $right:expr) => {{
+        let (left, right) = ($left.len(), $right.len());
+        report! { $validator, $node,
+            LengthMismatch if left != right =>
+                "{} has {left} entries and {} has {right}", format_args!($left_name), format_args!($right_name);
+        }
+    }};
+}
 
 #[cfg(test)]
 mod array_aggregate_tests;
@@ -144,73 +164,77 @@ impl fmt::Display for Named<'_> {
     }
 }
 
+/// A sorted set of column ids, cheap to clone.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct IdSet(Vec<usize>);
+struct IdSet(Rc<Vec<usize>>);
 
 impl IdSet {
-    fn from_columns(columns: &[ResolvedColumn]) -> IdSet {
-        IdSet::of(columns.iter().map(|c| c.id))
+    fn of<'c>(columns: impl IntoIterator<Item = &'c ResolvedColumn>) -> IdSet {
+        IdSet::default().with(columns)
     }
 
-    fn of(ids: impl Iterator<Item = usize>) -> IdSet {
-        let mut v: Vec<usize> = ids.collect();
-        v.sort_unstable();
-        v.dedup();
-        IdSet(v)
-    }
-
-    fn union_of(a: &[ResolvedColumn], b: &[ResolvedColumn]) -> IdSet {
-        IdSet::of(a.iter().chain(b).map(|c| c.id))
+    /// The set with `columns` added.
+    fn with<'c>(&self, columns: impl IntoIterator<Item = &'c ResolvedColumn>) -> IdSet {
+        let mut ids = self.0.to_vec();
+        ids.extend(columns.into_iter().map(|column| column.id));
+        ids.sort_unstable();
+        ids.dedup();
+        IdSet(Rc::new(ids))
     }
 
     fn contains(&self, id: usize) -> bool {
         self.0.binary_search(&id).is_ok()
     }
 
-    fn insert(&mut self, id: usize) {
-        match self.0.binary_search(&id) {
-            Ok(_) => {}
-            Err(at) => self.0.insert(at, id),
+    /// Adds `id` and returns whether it is new.
+    fn insert(&mut self, id: usize) -> bool {
+        let position = self.0.binary_search(&id);
+        if let Err(at) = position {
+            Rc::make_mut(&mut self.0).insert(at, id);
         }
+        position.is_err()
     }
 }
 
+/// What the expressions of a node can refer to.
 #[derive(Clone, Default)]
-struct Ctx<'a> {
-    visible: Rc<IdSet>,
-    params: Rc<IdSet>,
+struct Scope<'a> {
+    /// The columns the node's inputs produce.
+    visible: IdSet,
+    /// The columns the enclosing queries pass down.
+    params: IdSet,
     recursive_scan: Option<&'a RecursiveScan>,
+    /// The columns of the preceding operator of a linear graph query.
     graph_input: Option<&'a [ResolvedColumn]>,
 }
 
-impl<'a> Ctx<'a> {
-    fn with_visible(&self, visible: IdSet) -> Ctx<'a> {
-        self.with_visible_shared(Rc::new(visible))
-    }
-
-    fn with_visible_shared(&self, visible: Rc<IdSet>) -> Ctx<'a> {
-        Ctx {
+impl Scope<'_> {
+    fn with_visible(&self, visible: IdSet) -> Self {
+        Scope {
             visible,
-            params: Rc::clone(&self.params),
-            ..*self
+            ..self.clone()
         }
     }
 
-    fn with_params(&self, params: IdSet) -> Ctx<'a> {
-        Ctx {
-            visible: Rc::default(),
-            params: Rc::new(params),
-            ..*self
+    /// The scope inside a subquery that these columns are passed to.
+    fn with_params(&self, params: IdSet) -> Self {
+        Scope {
+            visible: IdSet::default(),
+            params,
+            ..self.clone()
         }
     }
 }
 
+#[derive(Default)]
 struct Validator<'stmt> {
-    introduced: HashMap<usize, &'stmt ResolvedColumn>,
+    /// Each column by id, as its definition has it.
+    defined: HashMap<usize, &'stmt ResolvedColumn>,
     with_entries: HashMap<&'stmt str, &'stmt [ResolvedColumn]>,
-    catalog_property_positions: Vec<usize>,
-    aggregate_positions: Vec<usize>,
-    analytic_positions: Vec<usize>,
+    /// The expressions in a position that takes one of the kind.
+    measure_properties: HashSet<*const Expr>,
+    aggregate_calls: HashSet<*const Expr>,
+    analytic_calls: HashSet<*const Expr>,
     out: Vec<Violation>,
     #[cfg(test)]
     walked: Vec<(&'static str, *const ())>,
@@ -218,136 +242,95 @@ struct Validator<'stmt> {
 
 impl<'stmt> Validator<'stmt> {
     fn run(stmt: &'stmt Statement) -> Self {
-        let mut v = Validator {
-            introduced: HashMap::new(),
-            with_entries: HashMap::new(),
-            catalog_property_positions: Vec::new(),
-            aggregate_positions: Vec::new(),
-            analytic_positions: Vec::new(),
-            out: Vec::new(),
-            #[cfg(test)]
-            walked: Vec::new(),
-        };
-        v.collect_introductions(stmt);
-        v.walk(stmt);
-        v
+        let mut validator = Validator::default();
+        validator.collect_definitions(stmt);
+        validator.walk(stmt);
+        validator
     }
 
-    fn report(&mut self, kind: ViolationKind, node: &'static str, detail: impl Into<String>) {
-        self.out.push(Violation {
-            kind,
-            node,
-            detail: detail.into(),
-        });
+    fn report(&mut self, kind: ViolationKind, node: &'static str, detail: String) {
+        self.out.push(Violation { kind, node, detail });
     }
 
-    fn report_if<D: Into<String>>(
+    /// Records the columns `node` defines.
+    fn define(
         &mut self,
-        bad: bool,
-        kind: ViolationKind,
         node: &'static str,
-        detail: impl FnOnce() -> D,
+        columns: impl IntoIterator<Item = &'stmt ResolvedColumn>,
     ) {
-        if bad {
-            self.report(kind, node, detail());
-        }
-    }
-
-    fn introduce(&mut self, node: &'static str, columns: &'stmt [ResolvedColumn]) {
         for column in columns {
-            self.introduce_one(node, column);
+            self.check_collation(node, &column.ty, &column.collation);
+            if let Some(previous) = self.defined.insert(column.id, column) {
+                report! { self, node,
+                    DuplicateColumnId => "{} was already defined as {}",
+                        Named(column), Named(previous);
+                }
+            }
         }
     }
 
-    fn introduce_one(&mut self, node: &'static str, column: &'stmt ResolvedColumn) {
-        self.check_collation(node, &column.ty, &column.collation);
-        if let Some(previous) = self.introduced.insert(column.id, column) {
-            self.report(
-                ViolationKind::DuplicateColumnId,
-                node,
-                format!(
-                    "column id #{} minted twice: {}.{} and {}.{}",
-                    column.id, previous.table_name, previous.name, column.table_name, column.name,
-                ),
-            );
+    fn check_expr_type(&mut self, node: &'static str, field: &str, expr: &Expr, expected: &Type) {
+        report! { self, node,
+            TypeMismatch if !expr.ty().equals(expected) =>
+                "{field} has type {}, not {expected}", expr.ty();
         }
     }
 
-    fn check_expr_type(
+    fn check_column_type(
         &mut self,
         node: &'static str,
         field: &str,
-        expr: &Expr,
+        column: &ResolvedColumn,
         expected: &Type,
-    ) -> bool {
-        if expr.ty().equals(expected) {
-            return true;
+    ) {
+        self.check_type(node, column);
+        report! { self, node,
+            TypeMismatch if column.ty != *expected =>
+                "{field} {} has type {}, not {expected}", Named(column), column.ty;
         }
-        self.report(
-            ViolationKind::TypeMismatch,
-            node,
-            format!(
-                "{field} has type {}, not {}",
-                expr.ty().debug_string(),
-                expected.debug_string()
-            ),
-        );
-        false
     }
 
+    /// Checks an occurrence of a column against its definition.
     fn check_type(&mut self, node: &'static str, column: &ResolvedColumn) {
-        let Some(minted) = self.introduced.get(&column.id) else {
+        let Some(defined) = self.defined.get(&column.id) else {
             return;
         };
-        let disagreeing_type = (minted.ty != column.ty).then(|| {
-            format!(
-                "column {} was minted as {} and occurs here as {}",
-                Named(column),
-                minted.ty.debug_string(),
-                column.ty.debug_string(),
-            )
-        });
-        let disagreeing_collation = (minted.collation != column.collation).then(|| {
-            let (want, got) = (&minted.collation, &column.collation);
-            format!(
-                "column {} was minted with {want:?} and occurs here with {got:?}",
-                Named(column),
-            )
-        });
-        if let Some(detail) = disagreeing_type {
-            self.report(ViolationKind::InconsistentColumnType, node, detail);
-        }
-        if let Some(detail) = disagreeing_collation {
-            self.report(ViolationKind::InconsistentColumnCollation, node, detail);
+        let (ty, collation) = (&defined.ty, &defined.collation);
+        report! { self, node,
+            InconsistentColumnType if *ty != column.ty =>
+                "column {} was minted as {ty} and occurs here as {}", Named(column), column.ty;
+            InconsistentColumnCollation if *collation != column.collation =>
+                "column {} was minted with {collation:?} and occurs here with {:?}",
+                Named(column), column.collation;
         }
     }
 
-    fn check_collation<A: Annotating>(&mut self, node: &'static str, ty: &Type, annotation: &A) {
-        if !annotation.annotates(ty) {
-            self.report(
-                ViolationKind::TypeMismatch,
-                node,
-                format!(
-                    "{} {annotation:?} cannot annotate type {}",
-                    A::NOUN,
-                    ty.debug_string()
-                ),
-            );
+    fn check_types(&mut self, node: &'static str, columns: &[ResolvedColumn]) {
+        for column in columns {
+            self.check_type(node, column);
+        }
+    }
+
+    fn check_collation(&mut self, node: &'static str, ty: &Type, collation: &Collation) {
+        report! { self, node,
+            TypeMismatch if !collation.is_compatible_with(ty) =>
+                "collation {collation:?} cannot annotate type {ty}";
+        }
+    }
+
+    fn check_collation_name(&mut self, node: &'static str, ty: &Type, name: &CollationName) {
+        report! { self, node,
+            TypeMismatch if !name.is_compatible_with(ty) =>
+                "collation name {name:?} cannot annotate type {ty}";
         }
     }
 
     fn check_exposed(&mut self, node: &'static str, column_list: &[ResolvedColumn], from: &IdSet) {
-        for c in column_list {
-            self.check_type(node, c);
-            if !from.contains(c.id) {
-                self.report(
-                    ViolationKind::ColumnNotProduced,
-                    node,
-                    format!(
-                        "exposes {}, which neither its input produces nor it computes",
-                        Named(c),
-                    ),
-                );
+        for column in column_list {
+            self.check_type(node, column);
+            report! { self, node,
+                ColumnNotProduced if !from.contains(column.id) =>
+                    "exposes {}, which neither its input produces nor it computes", Named(column);
             }
         }
     }
@@ -358,125 +341,40 @@ impl<'stmt> Validator<'stmt> {
         outputs: &[OutputColumn],
         produced: &IdSet,
     ) {
-        for output in outputs {
-            self.check_type("OutputColumn", &output.column);
-            if !produced.contains(output.column.id) {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    node,
-                    format!(
-                        "output column {} names {}, which the query does not produce",
-                        output.name,
-                        Named(&output.column),
-                    ),
-                );
+        for OutputColumn { name, column } in outputs {
+            self.check_type("OutputColumn", column);
+            report! { self, node,
+                ColumnNotVisible if !produced.contains(column.id) =>
+                    "output column {name} names {}, which the query does not produce", Named(column);
             }
         }
     }
 
     fn check_value_table_output(&mut self, node: &'static str, outputs: &[OutputColumn]) {
-        let [only] = outputs else {
-            self.report(
-                ViolationKind::ValueTableShape,
-                node,
-                format!(
-                    "a value table produces exactly one output column; this one has {}",
-                    outputs.len()
-                ),
-            );
-            return;
-        };
-        if !only.name.starts_with('$') {
-            self.report(
-                ViolationKind::ValueTableShape,
-                node,
-                format!(
-                    "a value table's output column is anonymous; this one is named {}",
-                    only.name
-                ),
-            );
+        match outputs {
+            [OutputColumn { name, .. }] => report! { self, node,
+                ValueTableShape if !name.starts_with('$') =>
+                    "a value table's output column is anonymous; this one is named {name}";
+            },
+            _ => report! { self, node,
+                ValueTableShape => "a value table produces exactly one output column; this one has {}",
+                    outputs.len();
+            },
         }
     }
+}
 
-    fn check_len(
-        &mut self,
-        node: &'static str,
-        left: &str,
-        left_len: usize,
-        right: &str,
-        right_len: usize,
-    ) {
-        self.report_if(
-            left_len != right_len,
-            ViolationKind::LengthMismatch,
-            node,
-            || format!("{left} has {left_len} entries and {right} has {right_len}"),
-        );
+/// The column a chain of field accesses starts from.
+fn field_path_root(mut expr: &Expr) -> Option<&ResolvedColumn> {
+    while let Expr::GetStructField { expr: input, .. }
+    | Expr::GetProtoField { expr: input, .. }
+    | Expr::GetJsonField { expr: input, .. } = expr
+    {
+        expr = input;
     }
-}
-
-fn aggregate_output_ids(base: &AggregateBase) -> IdSet {
-    IdSet::of(
-        base.group_by_list
-            .iter()
-            .chain(&base.aggregate_list)
-            .map(|cc| cc.column.id)
-            .chain(
-                base.grouping_call_list
-                    .iter()
-                    .map(|call| call.output_column.id),
-            ),
-    )
-}
-
-trait Annotating: std::fmt::Debug {
-    const NOUN: &'static str;
-
-    fn annotates(&self, ty: &Type) -> bool;
-}
-
-impl Annotating for Collation {
-    const NOUN: &'static str = "collation";
-
-    fn annotates(&self, ty: &Type) -> bool {
-        self.is_compatible_with(ty)
-    }
-}
-
-impl Annotating for CollationName {
-    const NOUN: &'static str = "collation name";
-
-    fn annotates(&self, ty: &Type) -> bool {
-        self.is_compatible_with(ty)
-    }
-}
-
-fn address(expr: &Expr) -> usize {
-    std::ptr::from_ref(expr) as usize
-}
-
-fn field_path_root(expr: &Expr) -> Option<&ResolvedColumn> {
     match expr {
         Expr::ColumnRef { column, .. } => Some(column),
-        Expr::GetStructField { expr, .. }
-        | Expr::GetProtoField { expr, .. }
-        | Expr::GetJsonField { expr, .. } => field_path_root(expr),
-        Expr::Literal { .. }
-        | Expr::CatalogColumnRef { .. }
-        | Expr::ArgumentRef { .. }
-        | Expr::FunctionCall { .. }
-        | Expr::AggregateFunctionCall(_)
-        | Expr::ArrayAggregate(_)
-        | Expr::AnalyticFunctionCall(_)
-        | Expr::Parameter { .. }
-        | Expr::Constant { .. }
-        | Expr::SystemVariable { .. }
-        | Expr::Cast { .. }
-        | Expr::MakeStruct { .. }
-        | Expr::MakeProto { .. }
-        | Expr::SubqueryExpr(_)
-        | Expr::WithExpr(_)
-        | Expr::GraphGetElementProperty(_) => None,
+        _ => None,
     }
 }
 

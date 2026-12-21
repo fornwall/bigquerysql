@@ -1,708 +1,295 @@
-use super::{Ctx, IdSet, Named, Validator, ViolationKind, address};
+use super::{IdSet, Scope, Validator, ViolationKind};
 use crate::resolved::visit::{Node, Visitable};
 use crate::resolved::{
-    AggregateBase, AggregateCall, AggregateGrouping, AggregateHavingModifier, AggregateScan,
-    AggregationThresholdAggregateScan, AnalyticFunctionGroup, ArrayScan, ComputedColumn,
-    DifferentialPrivacyAggregateScan, Expr, GraphCallScan, GraphLinearScan, MergeMatchType,
-    MergeStmt, PivotColumn, RecursiveScan, ResolvedOption, Scan, Statement, SubqueryExpr,
-    TableScan, WithExpr,
+    AggregateBase, ComputedColumn, Expr, MergeMatchType, ResolvedOption, Scan, Statement,
 };
-use std::rc::Rc;
 
-impl<'stmt> Validator<'stmt> {
-    pub(super) fn collect_introductions(&mut self, stmt: &'stmt Statement) {
-        for node in stmt.descendants() {
-            self.collect_from_node(node);
-        }
-        self.catalog_property_positions.sort_unstable();
-        self.aggregate_positions.sort_unstable();
-        self.analytic_positions.sort_unstable();
+/// The nodes still to check and what each can refer to, last first.
+struct Pending<'a>(Vec<(Node<'a>, Scope<'a>)>);
+
+impl<'a> Pending<'a> {
+    fn push<T: Visitable + 'a>(
+        &mut self,
+        nodes: impl IntoIterator<Item = &'a T, IntoIter: DoubleEndedIterator>,
+        scope: &Scope<'a>,
+    ) {
+        let nodes = nodes.into_iter().rev();
+        self.0
+            .extend(nodes.map(|node| (node.as_node(), scope.clone())));
     }
 
-    fn collect_from_node(&mut self, node: Node<'stmt>) {
-        match node {
-            Node::Expr(Expr::ArrayAggregate(array)) => {
-                self.introduce_one("ArrayAggregate", &array.element_column);
-                self.aggregate_positions.push(address(&array.aggregate));
-            }
-            Node::Expr(Expr::AggregateFunctionCall(call)) => {
-                if let Some(grouping) = &call.multi_level {
-                    self.record_aggregate_positions(&grouping.aggregate_list);
+    /// Queues hints, whose values see no columns.
+    fn push_hints(&mut self, hints: &'a [ResolvedOption], scope: &Scope<'a>) {
+        self.push(hints, &scope.with_params(IdSet::default()));
+    }
+
+    fn push_aggregate(
+        &mut self,
+        input: &'a Scan,
+        base: &'a AggregateBase,
+        options: &'a [ResolvedOption],
+        scope: &Scope<'a>,
+    ) {
+        let keys = base.group_by_list.iter().map(|key| &key.column);
+        let grouped = scope.with_visible(IdSet::of(keys));
+        let inner = scope.with_visible(IdSet::of(input.column_list()));
+        self.push(options, &inner);
+        self.push(&base.grouping_call_list, &grouped);
+        self.push(&base.grouping_set_list, &grouped);
+        self.push(&base.aggregate_list, &inner);
+        self.push(&base.group_by_list, &inner);
+        self.push([input], scope);
+    }
+}
+
+impl<'stmt> Validator<'stmt> {
+    /// Records the columns nodes define, and the positions that take only some expressions.
+    pub(super) fn collect_definitions(&mut self, stmt: &'stmt Statement) {
+        for node in stmt.descendants() {
+            match node {
+                Node::Scan(scan) => self.collect_from_scan(scan),
+                Node::TableScan(t) => self.define("TableScan", &t.column_list),
+                Node::ComputedColumn(computed) => self.define("ComputedColumn", [&computed.column]),
+                Node::GroupingCall(call) => self.define("GroupingCall", [&call.output_column]),
+                Node::PivotColumn(pivoted) => self.define("PivotColumn", [&pivoted.column]),
+                Node::ColumnDefinition(cd) => self.define("ColumnDefinition", [&cd.column]),
+                Node::CreateTableStmt(c) => {
+                    self.define("CreateTableStmt", &c.base.pseudo_column_list);
                 }
-            }
-            Node::GraphPropertyDefinition(definition) => {
-                if definition.is_measure {
-                    for node in definition.expr.descendants() {
-                        match node.as_expr() {
-                            Some(expr @ Expr::CatalogColumnRef { .. }) => {
-                                self.catalog_property_positions.push(address(expr));
-                            }
-                            Some(expr @ Expr::AggregateFunctionCall(_)) => {
-                                self.aggregate_positions.push(address(expr));
-                            }
-                            _ => {}
-                        }
+                Node::CreateTableAsSelectStmt(c) => {
+                    self.define("CreateTableAsSelectStmt", &c.base.pseudo_column_list);
+                }
+                Node::CreateExternalTableStmt(c) => {
+                    self.define("CreateExternalTableStmt", &c.base.pseudo_column_list);
+                }
+                Node::WithEntry(entry) => {
+                    let columns = entry.subquery.column_list();
+                    let previous = self.with_entries.insert(&entry.name, columns);
+                    report! { self, "WithEntry",
+                        BadWithReference if previous.is_some() =>
+                            "duplicate resolved WITH entry name: {}", entry.name;
                     }
                 }
-            }
-            Node::Scan(scan) => self.collect_from_scan(scan),
-            Node::TableScan(t) => self.introduce("TableScan", &t.column_list),
-            Node::ComputedColumn(cc) => self.introduce_one("ComputedColumn", &cc.column),
-            Node::GroupingCall(call) => self.introduce_one("GroupingCall", &call.output_column),
-            Node::PivotColumn(PivotColumn { column, .. }) => {
-                self.introduce_one("PivotColumn", column);
-            }
-            Node::ColumnDefinition(cd) => self.introduce_one("ColumnDefinition", &cd.column),
-            Node::CreateTableStmt(c) => {
-                self.introduce("CreateTableStmt", &c.base.pseudo_column_list);
-            }
-            Node::CreateTableAsSelectStmt(c) => {
-                self.introduce("CreateTableAsSelectStmt", &c.base.pseudo_column_list);
-            }
-            Node::CreateExternalTableStmt(c) => {
-                self.introduce("CreateExternalTableStmt", &c.base.pseudo_column_list);
-            }
-            Node::WithEntry(entry) => {
-                if self
-                    .with_entries
-                    .insert(&entry.name, entry.subquery.column_list())
-                    .is_some()
-                {
-                    self.report(
-                        ViolationKind::BadWithReference,
-                        "WithEntry",
-                        format!("duplicate resolved WITH entry name: {}", entry.name),
-                    );
+                Node::Expr(Expr::ArrayAggregate(array)) => {
+                    self.define("ArrayAggregate", [&array.element_column]);
+                    self.aggregate_calls.insert(&array.aggregate);
                 }
-            }
-            Node::AnalyticFunctionGroup(group) => {
-                self.record_analytic_positions(group);
-            }
-            Node::Statement(_)
-            | Node::QueryStmt(_)
-            | Node::InsertStmt(_)
-            | Node::DeleteStmt(_)
-            | Node::UpdateStmt(_)
-            | Node::MergeStmt(_)
-            | Node::TruncateStmt(_)
-            | Node::MergeWhen(_)
-            | Node::AssertRowsModified(_)
-            | Node::InsertRow(_)
-            | Node::DmlValue(_)
-            | Node::UpdateItem(_)
-            | Node::CreateModelStmt(_)
-            | Node::CreateModelAliasedQuery(_)
-            | Node::WithPartitionColumns(_)
-            | Node::Connection(_)
-            | Node::CreateViewStmt(_)
-            | Node::CreateMaterializedViewStmt(_)
-            | Node::CreateSnapshotTableStmt(_)
-            | Node::CreateSchemaStmt(_)
-            | Node::CreateEntityStmt(_)
-            | Node::AlterEntityStmt(_)
-            | Node::CreateIndexStmt(_)
-            | Node::IndexItem(_)
-            | Node::AlterIndexStmt(_)
-            | Node::DropIndexStmt(_)
-            | Node::ExportDataStmt(_)
-            | Node::ExportModelStmt(_)
-            | Node::LoadDataStmt(_)
-            | Node::CreateConnectionStmt(_)
-            | Node::CreateExternalSchemaStmt(_)
-            | Node::UndropStmt(_)
-            | Node::CreateTableFunctionStmt(_)
-            | Node::CreateProcedureStmt(_)
-            | Node::CreatePropertyGraphStmt(_)
-            | Node::GraphElementTable(_)
-            | Node::GraphNodeTableReference(_)
-            | Node::GraphElementLabel(_)
-            | Node::GraphPropertyDeclaration(_)
-            | Node::CreateRowAccessPolicyStmt(_)
-            | Node::DropStmt(_)
-            | Node::DropFunctionStmt(_)
-            | Node::DropTableFunctionStmt(_)
-            | Node::DropMaterializedViewStmt(_)
-            | Node::DropSnapshotTableStmt(_)
-            | Node::DropRowAccessPolicyStmt(_)
-            | Node::GrantStmt(_)
-            | Node::RevokeStmt(_)
-            | Node::Privilege(_)
-            | Node::ObjectUnit(_)
-            | Node::AlterObjectStmt(_)
-            | Node::AlterTableSetOptionsStmt(_)
-            | Node::AssertStmt(_)
-            | Node::BeginStmt(_)
-            | Node::CommitStmt(_)
-            | Node::RollbackStmt(_)
-            | Node::AlterAction(_)
-            | Node::ColumnAnnotations(_)
-            | Node::ColumnDefaultValue(_)
-            | Node::PrimaryKey(_)
-            | Node::ForeignKey(_)
-            | Node::ResolvedOption(_)
-            | Node::OutputColumn(_)
-            | Node::SetOperationItem(_)
-            | Node::TvfArgument(_)
-            | Node::UnpivotArg(_)
-            | Node::OrderByItem(_)
-            | Node::MatchRecognizeVariableDefinition(_)
-            | Node::MeasureGroup(_)
-            | Node::MatchRecognizePatternExpr(_)
-            | Node::GroupingSet(_)
-            | Node::GroupingSetMultiColumn(_)
-            | Node::CallStmt(_)
-            | Node::CallArgument(_)
-            | Node::Expr(_) => {}
-            Node::CreateFunctionStmt(c) => {
-                self.record_aggregate_positions(&c.aggregate_expression_list);
+                Node::Expr(Expr::AggregateFunctionCall(call)) => {
+                    if let Some(grouping) = &call.multi_level {
+                        self.allow_aggregates(&grouping.aggregate_list);
+                    }
+                }
+                Node::AnalyticFunctionGroup(group) => {
+                    let calls = group.analytic_function_list.iter();
+                    self.analytic_calls
+                        .extend(calls.map(|computed| &raw const computed.expr));
+                }
+                Node::CreateFunctionStmt(c) => {
+                    self.allow_aggregates(&c.aggregate_expression_list);
+                }
+                Node::GraphPropertyDefinition(definition) if definition.is_measure => {
+                    for expr in definition.expr.descendants().filter_map(Node::as_expr) {
+                        self.measure_properties.insert(expr);
+                        self.aggregate_calls.insert(expr);
+                    }
+                }
+                // `check_node` lists every node.
+                _ => {}
             }
         }
     }
 
     fn collect_from_scan(&mut self, scan: &'stmt Scan) {
+        if let Some(base) = scan.aggregate_base() {
+            self.allow_aggregates(&base.aggregate_list);
+        }
         match scan {
-            Scan::Table(t) => self.introduce("TableScan", &t.column_list),
-            Scan::RelationArgument(r) => {
-                self.introduce("RelationArgumentScan", &r.column_list);
+            Scan::Table(s) => self.define("TableScan", &s.column_list),
+            Scan::RelationArgument(s) => self.define("RelationArgumentScan", &s.column_list),
+            Scan::Tvf(s) => self.define("TvfScan", &s.column_list),
+            Scan::Array(s) => {
+                let columns = s.element_column_list.iter().chain(&s.array_offset_column);
+                self.define("ArrayScan", columns);
             }
-            Scan::Tvf(s) => self.introduce("TvfScan", &s.column_list),
-            Scan::Array(a) => {
-                self.introduce("ArrayScan", &a.element_column_list);
-                if let Some(offset) = &a.array_offset_column {
-                    self.introduce_one("ArrayScan", offset);
-                }
-            }
-            Scan::Sample(s) => {
-                if let Some(weight) = &s.weight_column {
-                    self.introduce_one("SampleScan", weight);
-                }
-            }
-            Scan::Aggregate(s) => self.record_aggregate_positions(&s.base.aggregate_list),
-            Scan::DifferentialPrivacyAggregate(s) => {
-                self.record_aggregate_positions(&s.base.aggregate_list);
-            }
-            Scan::AggregationThresholdAggregate(s) => {
-                self.record_aggregate_positions(&s.base.aggregate_list);
-            }
+            Scan::Sample(s) => self.define("SampleScan", &s.weight_column),
             Scan::Pivot(s) => {
-                self.aggregate_positions
-                    .extend(s.pivot_expr_list.iter().map(|expr| address(&expr.expr)));
+                let calls = s.pivot_expr_list.iter().map(|pivot| &raw const pivot.expr);
+                self.aggregate_calls.extend(calls);
             }
             Scan::Unpivot(s) => {
-                self.introduce("UnpivotScan", &s.value_column_list);
-                self.introduce_one("UnpivotScan", &s.label_column);
+                let columns = s.value_column_list.iter().chain([&s.label_column]);
+                self.define("UnpivotScan", columns);
             }
             Scan::MatchRecognize(s) => {
-                self.introduce_one("MatchRecognizeScan", &s.match_number_column);
-                self.introduce_one("MatchRecognizeScan", &s.match_row_number_column);
-                self.introduce_one("MatchRecognizeScan", &s.classifier_column);
+                self.define("MatchRecognizeScan", s.function_columns());
                 for group in &s.measure_group_list {
-                    self.record_aggregate_positions(&group.aggregate_list);
+                    self.allow_aggregates(&group.aggregate_list);
                 }
             }
-            Scan::SetOperation(s) => self.introduce("SetOperationScan", &s.column_list),
-            Scan::Recursive(s) => self.introduce("RecursiveScan", &s.column_list),
-            Scan::RecursiveRef(s) => self.introduce("RecursiveRefScan", &s.column_list),
-            Scan::WithRef(s) => self.introduce("WithRefScan", &s.column_list),
-            Scan::GraphNode(s) => self.introduce("GraphNodeScan", &s.column_list),
-            Scan::GraphEdge(s) => self.introduce("GraphEdgeScan", &s.column_list),
+            Scan::SetOperation(s) => self.define("SetOperationScan", &s.column_list),
+            Scan::Recursive(s) => self.define("RecursiveScan", &s.column_list),
+            Scan::RecursiveRef(s) => self.define("RecursiveRefScan", &s.column_list),
+            Scan::WithRef(s) => self.define("WithRefScan", &s.column_list),
+            Scan::GraphNode(s) => self.define("GraphNodeScan", &s.column_list),
+            Scan::GraphEdge(s) => self.define("GraphEdgeScan", &s.column_list),
             Scan::GraphPath(s) => {
-                if let Some(path) = &s.path {
-                    self.introduce_one("GraphPathScan", path);
-                }
+                self.define("GraphPathScan", &s.path);
                 if s.quantifier.is_some() {
-                    self.introduce_one("GraphPathScan", &s.head);
-                    self.introduce_one("GraphPathScan", &s.tail);
-                    for variable in &s.group_variable_list {
-                        self.introduce_one("GraphPathScan", &variable.array);
-                    }
+                    let arrays = s.group_variable_list.iter().map(|variable| &variable.array);
+                    self.define("GraphPathScan", arrays.chain([&s.head, &s.tail]));
                 }
             }
-            Scan::SingleRow
-            | Scan::Filter(_)
-            | Scan::Project(_)
-            | Scan::Analytic(_)
-            | Scan::OrderBy(_)
-            | Scan::LimitOffset(_)
-            | Scan::Join(_)
-            | Scan::With(_)
-            | Scan::GraphRef(_)
-            | Scan::GraphPattern(_)
-            | Scan::GraphLinear(_)
-            | Scan::GraphTable(_)
-            | Scan::GraphCall(_) => {}
+            // `check_scan` lists every scan.
+            _ => {}
         }
     }
 
-    fn record_aggregate_positions(&mut self, aggregate_list: &[ComputedColumn]) {
-        self.aggregate_positions
-            .extend(aggregate_list.iter().map(|cc| address(&cc.expr)));
+    fn allow_aggregates(&mut self, computed: &[ComputedColumn]) {
+        let calls = computed.iter().map(|computed| &raw const computed.expr);
+        self.aggregate_calls.extend(calls);
     }
 
-    fn record_analytic_positions(&mut self, group: &AnalyticFunctionGroup) {
-        self.analytic_positions.extend(
-            group
-                .analytic_function_list
-                .iter()
-                .map(|cc| address(&cc.expr)),
-        );
-    }
-
-    pub(super) fn walk(&mut self, stmt: &Statement) {
-        let empty = Rc::new(IdSet::default());
-        let mut stack: Vec<(Node<'_>, Ctx<'_>)> = vec![(stmt.as_node(), Ctx::default())];
-        let mut buf: Vec<Node<'_>> = Vec::new();
-        while let Some((node, ctx)) = stack.pop() {
+    /// Checks every node, giving each the scope its position has.
+    pub(super) fn walk(&mut self, stmt: &'stmt Statement) {
+        let mut pending = Pending(vec![(stmt.as_node(), Scope::default())]);
+        let mut children = Vec::new();
+        while let Some((node, scope)) = pending.0.pop() {
             #[cfg(test)]
             self.walked.push((node.kind(), node.address()));
-            let visible = self.check_node(node, &ctx);
+            let inner = scope.with_visible(self.check_node(node, &scope));
             match node {
+                _ if let Some(table) = node.base_table() => {
+                    let snapshot = table.for_system_time_expr.as_deref();
+                    pending.push(snapshot, &scope.with_params(IdSet::default()));
+                    pending.push_hints(&table.hint_list, &scope);
+                }
                 Node::Expr(Expr::AggregateFunctionCall(call))
                     if let Some(grouping) = &call.multi_level =>
                 {
-                    let AggregateCall {
-                        hint_list,
-                        function: _,
-                        written_alias: _,
-                        args,
-                        collation_list: _,
-                        distinct: _,
-                        null_handling: _,
-                        where_expr,
-                        having_modifier,
-                        order_by_item_list,
-                        limit,
-                        multi_level: _,
-                        ty: _,
-                        error_mode: _,
-                        signature: _,
-                    } = &**call;
-                    let AggregateGrouping {
-                        group_by_list,
-                        hint_list: grouping_hint_list,
-                        aggregate_list,
-                        having_expr,
-                    } = &**grouping;
-                    let grouped = ctx.with_visible(IdSet::of(
-                        group_by_list
-                            .iter()
-                            .chain(aggregate_list)
-                            .map(|cc| cc.column.id),
-                    ));
-                    stack.extend(args.iter().map(|expr| (Node::Expr(expr), grouped.clone())));
-                    stack.extend(
-                        group_by_list
-                            .iter()
-                            .chain(aggregate_list)
-                            .map(|cc| (Node::ComputedColumn(cc), ctx.clone())),
-                    );
-                    if let Some(predicate) = where_expr {
-                        stack.push((Node::Expr(predicate), ctx.clone()));
-                    }
-                    if let Some(predicate) = having_expr {
-                        stack.push((Node::Expr(predicate), grouped.clone()));
-                    }
-                    if let Some(having) = having_modifier {
-                        let AggregateHavingModifier { kind: _, expr } = &**having;
-                        stack.push((Node::Expr(expr), grouped.clone()));
-                    }
-                    if let Some(limit) = limit {
-                        stack.push((Node::Expr(limit), grouped.clone()));
-                    }
-                    stack.extend(
-                        order_by_item_list
-                            .iter()
-                            .map(|item| (Node::OrderByItem(item), grouped.clone())),
-                    );
-                    Self::push_hints(hint_list, &ctx, &mut stack);
-                    Self::push_hints(grouping_hint_list, &ctx, &mut stack);
+                    let computed = grouping
+                        .group_by_list
+                        .iter()
+                        .chain(&grouping.aggregate_list);
+                    let grouped = scope.with_visible(IdSet::of(computed.map(|cc| &cc.column)));
+                    pending.push(&call.order_by_item_list, &grouped);
+                    pending.push(call.limit.as_deref(), &grouped);
+                    let having = call.having_modifier.iter().map(|having| &having.expr);
+                    pending.push(having, &grouped);
+                    pending.push(grouping.having_expr.as_deref(), &grouped);
+                    pending.push(&call.args, &grouped);
+                    pending.push(&grouping.aggregate_list, &scope);
+                    pending.push(&grouping.group_by_list, &scope);
+                    pending.push(call.where_expr.as_deref(), &scope);
+                    pending.push_hints(&grouping.hint_list, &scope);
+                    pending.push_hints(&call.hint_list, &scope);
                 }
                 Node::Expr(Expr::ArrayAggregate(array)) => {
-                    let crate::resolved::ArrayAggregate {
-                        array,
-                        element_column,
-                        pre_aggregate_computed_column_list,
-                        aggregate,
-                    } = &**array;
-                    let mut input = (*ctx.visible).clone();
-                    input.insert(element_column.id);
-                    let mut aggregated = input.clone();
-                    for computed in pre_aggregate_computed_column_list {
-                        aggregated.insert(computed.column.id);
-                    }
-                    stack.push((Node::Expr(aggregate), ctx.with_visible(aggregated)));
-                    let input = ctx.with_visible(input);
-                    stack.extend(
-                        pre_aggregate_computed_column_list
-                            .iter()
-                            .rev()
-                            .map(|cc| (Node::ComputedColumn(cc), input.clone())),
-                    );
-                    stack.push((Node::Expr(array), ctx.clone()));
+                    let computed = &array.pre_aggregate_computed_column_list;
+                    let element = scope.with_visible(scope.visible.with([&array.element_column]));
+                    let columns = computed.iter().map(|cc| &cc.column);
+                    let aggregated = scope.with_visible(element.visible.with(columns));
+                    pending.push([&array.aggregate], &aggregated);
+                    pending.push(computed, &element);
+                    pending.push([&array.array], &scope);
                 }
                 Node::Expr(Expr::SubqueryExpr(subquery)) => {
-                    self.push_subquery(subquery, &ctx, &mut stack);
+                    let passed = subquery
+                        .parameter_list
+                        .iter()
+                        .map(|parameter| &parameter.column);
+                    pending.push([&*subquery.subquery], &scope.with_params(IdSet::of(passed)));
+                    pending.push(subquery.in_expr.as_deref(), &scope);
+                    pending.push_hints(&subquery.hint_list, &scope);
                 }
-                Node::Expr(Expr::WithExpr(with_expr)) => {
-                    Self::push_with_expr(with_expr, &ctx, &mut stack);
-                }
-                Node::MergeStmt(merge) => self.push_merge(merge, &ctx, &mut stack),
-                Node::Scan(Scan::Table(table)) => Self::push_table(table, &ctx, &mut stack),
-                Node::TableScan(table) => Self::push_table(table, &ctx, &mut stack),
-                Node::Scan(Scan::Aggregate(aggregate)) => {
-                    let AggregateScan {
-                        hint_list,
-                        input,
-                        base,
-                    } = &**aggregate;
-                    Self::push_aggregate_parts(input, base, hint_list, &[], &ctx, &mut stack);
-                }
-                Node::Scan(Scan::DifferentialPrivacyAggregate(aggregate)) => {
-                    let DifferentialPrivacyAggregateScan {
-                        hint_list,
-                        input,
-                        base,
-                        option_list,
-                    } = &**aggregate;
-                    Self::push_aggregate_parts(
-                        input,
-                        base,
-                        hint_list,
-                        option_list,
-                        &ctx,
-                        &mut stack,
-                    );
-                }
-                Node::Scan(Scan::AggregationThresholdAggregate(aggregate)) => {
-                    let AggregationThresholdAggregateScan {
-                        hint_list,
-                        input,
-                        base,
-                        option_list,
-                    } = &**aggregate;
-                    Self::push_aggregate_parts(
-                        input,
-                        base,
-                        hint_list,
-                        option_list,
-                        &ctx,
-                        &mut stack,
-                    );
-                }
-                Node::Scan(Scan::GraphCall(call)) => self.push_graph_call(call, &ctx, &mut stack),
-                Node::Scan(Scan::Array(array)) => Self::push_array(array, &ctx, &mut stack),
-                Node::Scan(Scan::Recursive(recursive)) => {
-                    let RecursiveScan {
-                        hint_list,
-                        op_type: _,
-                        non_recursive_term,
-                        recursive_term,
-                        column_list: _,
-                    } = &**recursive;
-                    let child =
-                        ctx.with_visible_shared(visible.unwrap_or_else(|| Rc::clone(&empty)));
-                    let recursive_ctx = Ctx {
-                        recursive_scan: Some(recursive),
-                        ..child.clone()
-                    };
-                    stack.push((Node::SetOperationItem(recursive_term), recursive_ctx));
-                    stack.push((Node::SetOperationItem(non_recursive_term), child.clone()));
-                    Self::push_options(hint_list, &child, &mut stack);
-                }
-                Node::Scan(Scan::GraphLinear(linear)) => {
-                    let GraphLinearScan {
-                        scan_list,
-                        column_list: _,
-                    } = linear;
-                    let child =
-                        ctx.with_visible_shared(visible.unwrap_or_else(|| Rc::clone(&empty)));
-                    for (index, scan) in scan_list.iter().enumerate().rev() {
-                        let graph_input = match index {
-                            0 => ctx.graph_input,
-                            _ => Some(scan_list[index - 1].column_list()),
-                        };
-                        let input_ctx = Ctx {
-                            graph_input,
-                            ..child.clone()
-                        };
-                        stack.push((Node::Scan(scan), input_ctx));
+                Node::Expr(Expr::WithExpr(with)) => {
+                    let mut scope = scope;
+                    let first = pending.0.len();
+                    for assignment in &with.assignment_list {
+                        pending.push([assignment], &scope);
+                        scope.visible.insert(assignment.column.id);
                     }
+                    pending.push([&with.expr], &scope);
+                    pending.0[first..].reverse();
+                }
+                Node::MergeStmt(merge) => {
+                    let target = &merge.table_scan.column_list;
+                    let source = merge.from_scan.column_list();
+                    let both = scope.with_visible(IdSet::of(target.iter().chain(source)));
+                    for when in merge.when_clause_list.iter().rev() {
+                        let visible = match when.match_type {
+                            MergeMatchType::Matched => both.clone(),
+                            MergeMatchType::NotMatchedBySource => {
+                                scope.with_visible(IdSet::of(target))
+                            }
+                            MergeMatchType::NotMatchedByTarget => {
+                                scope.with_visible(IdSet::of(source))
+                            }
+                        };
+                        pending.push([when], &visible);
+                    }
+                    pending.push([&merge.merge_expr], &both);
+                    pending.push([&merge.from_scan], &scope);
+                    pending.push([&merge.table_scan], &scope);
+                    pending.push_hints(&merge.hint_list, &scope);
+                }
+                Node::Scan(Scan::Aggregate(s)) => {
+                    pending.push_aggregate(&s.input, &s.base, &[], &scope);
+                    pending.push_hints(&s.hint_list, &scope);
+                }
+                Node::Scan(Scan::DifferentialPrivacyAggregate(s)) => {
+                    pending.push_aggregate(&s.input, &s.base, &s.option_list, &scope);
+                    pending.push_hints(&s.hint_list, &scope);
+                }
+                Node::Scan(Scan::AggregationThresholdAggregate(s)) => {
+                    pending.push_aggregate(&s.input, &s.base, &s.option_list, &scope);
+                    pending.push_hints(&s.hint_list, &scope);
+                }
+                Node::Scan(Scan::Array(s)) => {
+                    let input = s.input.as_deref().map_or_default(Scan::column_list);
+                    let input = scope.with_visible(IdSet::of(input));
+                    let columns = s.element_column_list.iter().chain(&s.array_offset_column);
+                    let joined = scope.with_visible(input.visible.with(columns));
+                    pending.push(&s.join_expr, &joined);
+                    pending.push(&s.array_expr_list, &input);
+                    pending.push(s.input.as_deref(), &scope);
+                    pending.push_hints(&s.hint_list, &scope);
+                }
+                Node::Scan(Scan::Recursive(s)) => {
+                    let recursive = Scope {
+                        recursive_scan: Some(s),
+                        ..inner.clone()
+                    };
+                    pending.push([&*s.recursive_term], &recursive);
+                    pending.push([&*s.non_recursive_term], &inner);
+                    pending.push(&s.hint_list, &inner);
+                }
+                Node::Scan(Scan::GraphLinear(s)) => {
+                    let first = pending.0.len();
+                    let mut graph_input = scope.graph_input;
+                    for operator in &s.scan_list {
+                        let operator_scope = Scope {
+                            graph_input,
+                            ..inner.clone()
+                        };
+                        pending.push([operator], &operator_scope);
+                        graph_input = Some(operator.column_list());
+                    }
+                    pending.0[first..].reverse();
+                }
+                Node::Scan(Scan::GraphCall(s)) => {
+                    let passed = s.parameter_list.iter().map(|parameter| &parameter.column);
+                    pending.push([&*s.subquery], &scope.with_params(IdSet::of(passed)));
+                    pending.push([&*s.input_scan], &scope);
                 }
                 _ => {
-                    let child =
-                        ctx.with_visible_shared(visible.unwrap_or_else(|| Rc::clone(&empty)));
-                    buf.clear();
-                    node.children(&mut buf);
-                    stack.extend(buf.drain(..).rev().map(|c| (c, child.clone())));
+                    node.children(&mut children);
+                    let children = children.drain(..).rev();
+                    pending
+                        .0
+                        .extend(children.map(|child| (child, inner.clone())));
                 }
             }
         }
-    }
-
-    fn push_table<'a>(table: &'a TableScan, ctx: &Ctx<'a>, stack: &mut Vec<(Node<'a>, Ctx<'a>)>) {
-        let TableScan {
-            hint_list,
-            table: _,
-            written_path: _,
-            for_system_time_expr,
-            alias: _,
-            column_list: _,
-            column_index_list: _,
-            node_source: _,
-        } = table;
-        if let Some(expr) = for_system_time_expr {
-            stack.push((Node::Expr(expr), ctx.with_params(IdSet::default())));
-        }
-        Self::push_hints(hint_list, ctx, stack);
-    }
-
-    fn push_array<'a>(array: &'a ArrayScan, ctx: &Ctx<'a>, stack: &mut Vec<(Node<'a>, Ctx<'a>)>) {
-        let ArrayScan {
-            hint_list,
-            input: input_scan,
-            array_expr_list,
-            element_column_list,
-            array_offset_column,
-            join_expr,
-            is_outer: _,
-            column_list: _,
-        } = array;
-        let mut visible =
-            IdSet::from_columns(input_scan.as_deref().map_or_default(Scan::column_list));
-        let input = ctx.with_visible(visible.clone());
-        for column in element_column_list {
-            visible.insert(column.id);
-        }
-        if let Some(offset) = array_offset_column {
-            visible.insert(offset.id);
-        }
-        if let Some(join_expr) = join_expr {
-            stack.push((Node::Expr(join_expr), ctx.with_visible(visible)));
-        }
-        stack.extend(
-            array_expr_list
-                .iter()
-                .rev()
-                .map(|expr| (Node::Expr(expr), input.clone())),
-        );
-        if let Some(input) = input_scan.as_deref() {
-            stack.push((Node::Scan(input), ctx.clone()));
-        }
-        Self::push_hints(hint_list, ctx, stack);
-    }
-
-    fn push_with_expr<'a>(
-        with_expr: &'a WithExpr,
-        ctx: &Ctx<'a>,
-        stack: &mut Vec<(Node<'a>, Ctx<'a>)>,
-    ) {
-        let WithExpr {
-            assignment_list,
-            expr,
-            ty: _,
-        } = with_expr;
-        let mut visible = (*ctx.visible).clone();
-        let mut assignments = Vec::with_capacity(assignment_list.len());
-        for assignment in assignment_list {
-            assignments.push((
-                Node::ComputedColumn(assignment),
-                ctx.with_visible(visible.clone()),
-            ));
-            visible.insert(assignment.column.id);
-        }
-        stack.push((Node::Expr(expr), ctx.with_visible(visible)));
-        stack.extend(assignments.into_iter().rev());
-    }
-
-    fn push_subquery<'a>(
-        &mut self,
-        subquery: &'a SubqueryExpr,
-        ctx: &Ctx<'a>,
-        stack: &mut Vec<(Node<'a>, Ctx<'a>)>,
-    ) {
-        let SubqueryExpr {
-            hint_list,
-            subquery_type: _,
-            parameter_list,
-            in_expr,
-            in_collation: _,
-            subquery,
-            ty: _,
-        } = subquery;
-        if parameter_list
-            .windows(2)
-            .any(|pair| pair[0].column.id >= pair[1].column.id)
-        {
-            let ids: Vec<usize> = parameter_list.iter().map(|p| p.column.id).collect();
-            self.report(
-                ViolationKind::UnorderedParameterList,
-                "SubqueryExpr",
-                format!("parameter_list is not strictly increasing by column id: {ids:?}"),
-            );
-        }
-        for p in parameter_list {
-            self.check_type("SubqueryExpr", &p.column);
-            let (set, expected) = if p.is_correlated {
-                (&ctx.params, "passed down as a correlated parameter")
-            } else {
-                (&ctx.visible, "produced")
-            };
-            if !set.contains(p.column.id) {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "SubqueryExpr",
-                    format!(
-                        "correlated parameter {} is marked is_correlated={} and so must be \
-                         {expected} where the subquery sits",
-                        Named(&p.column),
-                        p.is_correlated,
-                    ),
-                );
-            }
-        }
-        let inner = ctx.with_params(IdSet::of(parameter_list.iter().map(|p| p.column.id)));
-        stack.push((Node::Scan(subquery), inner));
-        if let Some(in_expr) = in_expr {
-            stack.push((Node::Expr(in_expr), ctx.clone()));
-        }
-        Self::push_hints(hint_list, ctx, stack);
-    }
-
-    fn push_graph_call<'a>(
-        &mut self,
-        call: &'a GraphCallScan,
-        ctx: &Ctx<'a>,
-        stack: &mut Vec<(Node<'a>, Ctx<'a>)>,
-    ) {
-        let GraphCallScan {
-            optional: _,
-            subquery,
-            input_scan,
-            parameter_list,
-            column_list: _,
-        } = call;
-        for parameter in parameter_list {
-            if parameter.is_correlated
-                && !ctx.visible.contains(parameter.column.id)
-                && !ctx.params.contains(parameter.column.id)
-            {
-                self.report(
-                    ViolationKind::ColumnNotVisible,
-                    "CorrelatedParameter",
-                    format!(
-                        "correlated parameter {} is not in the enclosing scope",
-                        Named(&parameter.column),
-                    ),
-                );
-            }
-        }
-        let inner = ctx.with_params(IdSet::of(
-            parameter_list.iter().map(|parameter| parameter.column.id),
-        ));
-        stack.push((Node::Scan(subquery), inner));
-        stack.push((Node::Scan(input_scan), ctx.clone()));
-    }
-
-    fn push_aggregate_parts<'a>(
-        input_scan: &'a Scan,
-        base: &'a AggregateBase,
-        hint_list: &'a [ResolvedOption],
-        option_list: &'a [ResolvedOption],
-        ctx: &Ctx<'a>,
-        stack: &mut Vec<(Node<'a>, Ctx<'a>)>,
-    ) {
-        let AggregateBase {
-            group_by_list,
-            aggregate_list,
-            grouping_set_list,
-            grouping_call_list,
-            column_list: _,
-        } = base;
-        let input = ctx.with_visible(IdSet::from_columns(input_scan.column_list()));
-        let grouped = ctx.with_visible(IdSet::of(group_by_list.iter().map(|cc| cc.column.id)));
-        Self::push_options(option_list, &input, stack);
-        stack.extend(
-            grouping_call_list
-                .iter()
-                .rev()
-                .map(|call| (Node::GroupingCall(call), grouped.clone())),
-        );
-        stack.extend(
-            grouping_set_list
-                .iter()
-                .rev()
-                .map(|set| (Node::GroupingSet(set), grouped.clone())),
-        );
-        stack.extend(
-            aggregate_list
-                .iter()
-                .rev()
-                .map(|cc| (Node::ComputedColumn(cc), input.clone())),
-        );
-        stack.extend(
-            group_by_list
-                .iter()
-                .rev()
-                .map(|cc| (Node::ComputedColumn(cc), input.clone())),
-        );
-        stack.push((Node::Scan(input_scan), ctx.clone()));
-        Self::push_hints(hint_list, ctx, stack);
-    }
-
-    fn push_merge<'a>(
-        &mut self,
-        merge: &'a MergeStmt,
-        ctx: &Ctx<'a>,
-        stack: &mut Vec<(Node<'a>, Ctx<'a>)>,
-    ) {
-        let MergeStmt {
-            hint_list,
-            table_scan,
-            column_access_list: _,
-            from_scan,
-            merge_expr,
-            when_clause_list,
-        } = merge;
-        let target = Rc::new(IdSet::from_columns(&table_scan.column_list));
-        let source = Rc::new(IdSet::from_columns(from_scan.column_list()));
-        let all = Rc::new(IdSet::union_of(
-            &table_scan.column_list,
-            from_scan.column_list(),
-        ));
-        let merged = ctx.with_visible_shared(Rc::clone(&all));
-        for when in when_clause_list.iter().rev() {
-            let visible = match when.match_type {
-                MergeMatchType::Matched => Rc::clone(&all),
-                MergeMatchType::NotMatchedBySource => Rc::clone(&target),
-                MergeMatchType::NotMatchedByTarget => Rc::clone(&source),
-            };
-            stack.push((Node::MergeWhen(when), ctx.with_visible_shared(visible)));
-        }
-        stack.push((Node::Expr(merge_expr), merged));
-        stack.push((Node::Scan(from_scan), ctx.clone()));
-        stack.push((Node::TableScan(table_scan), ctx.clone()));
-        Self::push_hints(hint_list, ctx, stack);
-    }
-
-    fn push_options<'a>(
-        options: &'a [ResolvedOption],
-        ctx: &Ctx<'a>,
-        stack: &mut Vec<(Node<'a>, Ctx<'a>)>,
-    ) {
-        stack.extend(
-            options
-                .iter()
-                .rev()
-                .map(|option| (Node::ResolvedOption(option), ctx.clone())),
-        );
-    }
-
-    fn push_hints<'a>(
-        hints: &'a [ResolvedOption],
-        ctx: &Ctx<'a>,
-        stack: &mut Vec<(Node<'a>, Ctx<'a>)>,
-    ) {
-        Self::push_options(hints, &ctx.with_params(IdSet::default()), stack);
     }
 }
 
